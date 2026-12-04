@@ -102,6 +102,11 @@ There is no root export; import the narrowest subpath, as in t3.
   `commandId` itself, so its retry sends the same command again. A side
   chat's start and the removal of an unused one are t3's `forkSideChat` and
   `deleteThread` (`onlyIfUnused`).
+- `./operations/attachment-read`: `readAttachmentImage`, an image a message
+  carries, read whole from the host a chunk at a time
+  (`@consola/conversation/attachmentRead`), each chunk asked again after a lost
+  socket. It fails for an image the host does not have, one that is not the
+  size its message says, and a host that does not offer reads.
 - `./operations/side-chat` (CON-262): `/side` and `/btw` as t3's chat's
   `useSideChat` ran them, without its atoms (`startSideChat`): fork the
   session's thread at its last settled point into a thread titled "Side chat",

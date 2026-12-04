@@ -5,6 +5,7 @@
 import {
   MessageId,
   NodeId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
@@ -14,6 +15,7 @@ import {
 } from '@consola/conversation';
 import type {
   OrchestrationV2ConversationMessage,
+  OrchestrationV2ProviderThread,
   OrchestrationV2Run,
   OrchestrationV2RuntimeRequest,
   OrchestrationV2ThreadProjection,
@@ -203,3 +205,47 @@ export function recordingRunner(
   };
   return { commands, run };
 }
+
+/** The provider's own thread, which says whose agent runs the fixtures' thread: Claude's. */
+export const CLAUDE_THREAD: OrchestrationV2ProviderThread = {
+  id: ProviderThreadId.make('provider-thread-sprocket'),
+  driver: ProviderDriverKind.make('claudeAgent'),
+  providerInstanceId: ProviderInstanceId.make('claude'),
+  providerSessionId: null,
+  appThreadId: FIXTURE_THREAD,
+  ownerNodeId: null,
+  nativeThreadRef: null,
+  nativeConversationHeadRef: null,
+  status: 'idle',
+  firstRunOrdinal: null,
+  lastRunOrdinal: null,
+  handoffIds: [],
+  forkedFrom: null,
+  pendingBackgroundTasks: [],
+  contextUsage: null,
+  nativeMetadata: null,
+  goal: null,
+  createdAt: FIXTURE_AT,
+  updatedAt: FIXTURE_AT,
+};
+
+/** The person's message, as the thread holds it apart from its item. */
+export const messageOf = (
+  id: string,
+  text: string,
+  over: Partial<OrchestrationV2ConversationMessage> = {},
+): OrchestrationV2ConversationMessage => ({
+  id: MessageId.make(id),
+  threadId: FIXTURE_THREAD,
+  runId: RUN_ID,
+  nodeId: null,
+  role: 'user',
+  text,
+  attachments: [],
+  streaming: false,
+  createdAt: FIXTURE_AT,
+  updatedAt: FIXTURE_AT,
+  createdBy: 'user',
+  creationSource: 'web',
+  ...over,
+});

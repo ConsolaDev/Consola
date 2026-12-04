@@ -12,6 +12,7 @@ import {
   EnvironmentId,
   MessageId,
   NodeId,
+  PROVIDER_SIGNED_OUT_CODE,
   ProjectId,
   ProviderInstanceId,
   ProviderSessionId,
@@ -2287,6 +2288,392 @@ describe('CodexAdapterV2 post-settle continuation', () => {
       ),
   );
 
+  const effortSelection = (effort: string | undefined) => ({
+    ...CODEX_TEST_MODEL_SELECTION,
+    ...(effort === undefined ? {} : { options: [{ id: 'reasoningEffort', value: effort }] }),
+  });
+  /** Each request with its answer, numbered on from a session's first turn. */
+  const effortExchanges = (
+    exchanges: ReadonlyArray<
+      readonly [
+        method: string,
+        params: Record<string, unknown>,
+        answer?: Record<string, unknown> | undefined,
+      ]
+    >,
+  ): CodexReplay.CodexAppServerReplayEntry[] =>
+    exchanges.flatMap(([method, params, answer], index) => [
+      { type: 'expect_outbound', label: method, frame: { id: 4 + index, method, params } },
+      { type: 'emit_inbound', frame: { id: 4 + index, ...(answer ?? { result: {} }) } },
+    ]);
+  const startedProviderTurn = (
+    events: readonly ProviderAdapter.ProviderAdapterV2Event[],
+    nativeTurnId: string,
+  ) =>
+    events.flatMap((event) =>
+      event.type === 'provider_turn.updated' &&
+      event.providerTurn.nativeTurnRef?.nativeId === nativeTurnId
+        ? [event.providerTurn.id]
+        : [],
+    )[0];
+
+  it.effect.each([
+    { turn: 'takes it', effort: 'high', reply: { result: { status: 'applied' } } },
+    { turn: 'just ended', effort: 'high', reply: { result: { status: 'targetUnavailable' } } },
+    {
+      turn: 'runs on an older Codex',
+      effort: 'high',
+      reply: { error: { code: -32_601, message: 'Method not found' } },
+    },
+    { turn: 'has that effort already', effort: 'low', reply: undefined },
+    { turn: 'is steered with no effort', effort: undefined, reply: undefined },
+  ] as const)('a steer gives its effort to the running turn, when the turn $turn', (testCase) =>
+    Effect.gen(function* () {
+      const { effort, reply } = testCase;
+      const nativeThreadId = 'steer-effort-thread';
+      const nativeTurnId = 'steer-effort-turn';
+      type Exchange = Parameters<typeof effortExchanges>[0][number];
+      const steer = (text: string): Exchange => [
+        'turn/steer',
+        {
+          threadId: nativeThreadId,
+          expectedTurnId: nativeTurnId,
+          input: [{ type: 'text', text }],
+        },
+        { result: { turnId: nativeTurnId } },
+      ];
+      const update: Exchange = [
+        'turn/settings/update',
+        { threadId: nativeThreadId, turnId: nativeTurnId, effort },
+        reply,
+      ];
+      const applied = testCase.turn === 'takes it';
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: 'steer-effort',
+          entries: [
+            ...codexReplayPreamble({
+              nativeThreadId,
+              nativeTurnId,
+              prompt: 'Work.',
+              effort: 'low',
+            }),
+            ...effortExchanges([
+              ...(reply === undefined ? [] : [update]),
+              ...(applied
+                ? [['thread/settings/update', { threadId: nativeThreadId, effort }] as const]
+                : []),
+              steer('First.'),
+              // Asked again only while the turn has not taken it.
+              ...(reply === undefined || applied ? [] : [update]),
+              steer('Second.'),
+            ]),
+            {
+              type: 'emit_inbound',
+              frame: {
+                method: 'turn/completed',
+                params: {
+                  threadId: nativeThreadId,
+                  turn: makeCodexReplayTurn({ id: nativeTurnId, status: 'completed' }),
+                },
+              },
+            },
+          ],
+        }),
+      );
+      const turnInput = {
+        ...makeCodexTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make('steer-effort-attempt'),
+          text: 'Work.',
+        }),
+        modelSelection: effortSelection('low'),
+      };
+      yield* harness.runtime.startTurn(turnInput);
+      yield* harness.until(() => startedProviderTurn(harness.events, nativeTurnId) !== undefined);
+      const providerTurnId = startedProviderTurn(harness.events, nativeTurnId);
+      if (providerTurnId === undefined) return assert.fail('The turn did not start.');
+      for (const text of ['First.', 'Second.']) {
+        yield* harness.runtime.steerTurn({
+          ...turnInput,
+          providerTurnId,
+          modelSelection: effortSelection(effort),
+          message: { ...turnInput.message, text },
+        });
+      }
+      yield* harness.firstTerminal;
+      assert.deepEqual(
+        harness.terminalEvents().map((event) => event.status),
+        ['completed'],
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect('a steer that changes the effort does not hold up a Stop', () =>
+    Effect.gen(function* () {
+      const nativeThreadId = 'steer-effort-stop-thread';
+      const nativeTurnId = 'steer-effort-stop-turn';
+      const asked = yield* Deferred.make<void>();
+      let turnStarts = 0;
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: 'steer-effort-stop',
+          entries: [
+            ...codexReplayPreamble({
+              nativeThreadId,
+              nativeTurnId,
+              prompt: 'Work.',
+              effort: 'low',
+            }),
+            {
+              type: 'expect_outbound',
+              frame: {
+                id: 4,
+                method: 'turn/settings/update',
+                params: { threadId: nativeThreadId, turnId: nativeTurnId, effort: 'high' },
+              },
+            },
+            // Says the request above was sent.
+            {
+              type: 'emit_inbound',
+              frame: {
+                method: 'turn/started',
+                params: {
+                  threadId: nativeThreadId,
+                  turn: makeCodexReplayTurn({ id: nativeTurnId, status: 'inProgress' }),
+                },
+              },
+            },
+            {
+              type: 'expect_outbound',
+              frame: {
+                id: 5,
+                method: 'turn/interrupt',
+                params: { threadId: nativeThreadId, turnId: nativeTurnId },
+              },
+            },
+            { type: 'emit_inbound', frame: { id: 5, result: {} } },
+            {
+              type: 'emit_inbound',
+              frame: {
+                method: 'turn/completed',
+                params: {
+                  threadId: nativeThreadId,
+                  turn: makeCodexReplayTurn({ id: nativeTurnId, status: 'interrupted' }),
+                },
+              },
+            },
+            // Codex answers only once the turn it was asked about is gone.
+            { type: 'emit_inbound', frame: { id: 4, result: { status: 'targetUnavailable' } } },
+            {
+              type: 'expect_outbound',
+              frame: {
+                id: 6,
+                method: 'turn/steer',
+                params: {
+                  threadId: nativeThreadId,
+                  expectedTurnId: nativeTurnId,
+                  input: [{ type: 'text', text: 'More.' }],
+                },
+              },
+            },
+            {
+              type: 'emit_inbound',
+              frame: { id: 6, error: { code: -32_600, message: 'no active turn to steer' } },
+            },
+          ],
+        }),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        (method) => {
+          if (method === 'turn/started') turnStarts += 1;
+          return turnStarts === 2 ? Deferred.succeed(asked, undefined) : Effect.void;
+        },
+      );
+      const turnInput = {
+        ...makeCodexTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make('steer-effort-stop-attempt'),
+          text: 'Work.',
+        }),
+        modelSelection: effortSelection('low'),
+      };
+      yield* harness.runtime.startTurn(turnInput);
+      yield* harness.until(() => startedProviderTurn(harness.events, nativeTurnId) !== undefined);
+      const providerTurnId = startedProviderTurn(harness.events, nativeTurnId);
+      if (providerTurnId === undefined) return assert.fail('The turn did not start.');
+      const steering = yield* harness.runtime
+        .steerTurn({
+          ...turnInput,
+          providerTurnId,
+          modelSelection: effortSelection('high'),
+          message: { ...turnInput.message, text: 'More.' },
+        })
+        .pipe(Effect.exit, Effect.forkScoped);
+      yield* Deferred.await(asked);
+      yield* harness.runtime.interruptTurn({
+        providerThread: harness.providerThread,
+        providerTurnId,
+      });
+      yield* harness.firstTerminal;
+      // A refused steer, which the orchestrator sends as the next run.
+      assert.equal((yield* Fiber.join(steering))._tag, 'Failure');
+      assert.deepEqual(
+        harness.terminalEvents().map((event) => event.status),
+        ['interrupted'],
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect('a capacity retry keeps the effort a steer gave its turn', () =>
+    Effect.gen(function* () {
+      const nativeThreadId = 'steer-effort-retry-thread';
+      const nativeTurnId = 'steer-effort-retry-turn';
+      const retriedTurnId = 'steer-effort-retried-turn';
+      const retrying = yield* Deferred.make<void>();
+      const retry = codexReplayPreamble({
+        nativeThreadId,
+        nativeTurnId: retriedTurnId,
+        prompt: 'Work.',
+        effort: 'high',
+      }).slice(-3);
+      const completed = (id: string, error: unknown) => ({
+        type: 'emit_inbound' as const,
+        frame: {
+          method: 'turn/completed',
+          params: {
+            threadId: nativeThreadId,
+            turn: {
+              ...makeCodexReplayTurn({ id, status: error === null ? 'completed' : 'failed' }),
+              error,
+            },
+          },
+        },
+      });
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: 'steer-effort-retry',
+          entries: [
+            ...codexReplayPreamble({
+              nativeThreadId,
+              nativeTurnId,
+              prompt: 'Work.',
+              effort: 'low',
+            }),
+            ...effortExchanges([
+              [
+                'turn/settings/update',
+                { threadId: nativeThreadId, turnId: nativeTurnId, effort: 'high' },
+                { result: { status: 'applied' } },
+              ],
+              ['thread/settings/update', { threadId: nativeThreadId, effort: 'high' }],
+              [
+                'turn/steer',
+                {
+                  threadId: nativeThreadId,
+                  expectedTurnId: nativeTurnId,
+                  input: [{ type: 'text', text: 'More.' }],
+                },
+                { result: { turnId: nativeTurnId } },
+              ],
+            ]),
+            completed(nativeTurnId, {
+              message: 'Selected model is at capacity.',
+              codexErrorInfo: 'serverOverloaded',
+            }),
+            ...retry.map((entry) =>
+              entry.type === 'expect_outbound' && Predicate.isObject(entry.frame)
+                ? {
+                    ...entry,
+                    frame: {
+                      ...entry.frame,
+                      id: 7,
+                      params: {
+                        ...(entry.frame as { params: Record<string, unknown> }).params,
+                        input: [],
+                      },
+                    },
+                  }
+                : withReplayRequestId(entry, 7),
+            ),
+            completed(retriedTurnId, null),
+          ],
+        }),
+        (event) =>
+          event.type === 'turn_item.updated' &&
+          event.turnItem.type === 'error' &&
+          event.turnItem.status === 'running'
+            ? Deferred.succeed(retrying, undefined)
+            : Effect.void,
+      );
+      const turnInput = {
+        ...makeCodexTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make('steer-effort-retry-attempt'),
+          text: 'Work.',
+        }),
+        modelSelection: effortSelection('low'),
+      };
+      yield* harness.runtime.startTurn(turnInput);
+      yield* harness.until(() => startedProviderTurn(harness.events, nativeTurnId) !== undefined);
+      const providerTurnId = startedProviderTurn(harness.events, nativeTurnId);
+      if (providerTurnId === undefined) return assert.fail('The turn did not start.');
+      yield* harness.runtime.steerTurn({
+        ...turnInput,
+        providerTurnId,
+        modelSelection: effortSelection('high'),
+        message: { ...turnInput.message, text: 'More.' },
+      });
+      yield* Deferred.await(retrying);
+      yield* TestClock.adjust('2 seconds');
+      yield* harness.awaitTerminal(1);
+      assert.deepEqual(
+        harness.terminalEvents().map((event) => event.status),
+        ['completed'],
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   // regression: #38541 an MCP app note that changes mid-turn reaches the next steer, once.
   it.effect('steers carry MCP app notes Codex has not been sent', () =>
     Effect.gen(function* () {
@@ -2798,6 +3185,7 @@ describe('CodexAdapterV2 post-settle continuation', () => {
             'tools.update_plan.enabled': true,
             mcp_optional_startup_grace_ms: 10_000,
             'features.concurrent_reasoning_summaries': true,
+            'features.step_model_switching': true,
             'shell_environment_policy.set.CONSOLA_THREAD_ID': `thread-${scenario}`,
             'mcp_servers.envprobe.env.CONSOLA_THREAD_ID': `thread-${scenario}`,
             'mcp_servers.t3-code': {
@@ -9509,6 +9897,93 @@ describe('CodexAdapterV2 post-settle continuation', () => {
     ),
   );
 
+  it.effect('says Codex is signed out when its sign-in cannot be renewed', () =>
+    Effect.gen(function* () {
+      const nativeThreadId = 'native-signed-out';
+      const nativeTurnId = 'turn-signed-out';
+      const message = 'Your access token could not be refreshed. Please log out and sign in again.';
+      const error = { message, codexErrorInfo: 'unauthorized', additionalDetails: null };
+      const usage = {
+        totalTokens: 1,
+        inputTokens: 1,
+        cachedInputTokens: 0,
+        outputTokens: 0,
+        reasoningOutputTokens: 0,
+      };
+      const transcript = makeCodexReplayTranscript({
+        scenario: 'codex-signed-out',
+        entries: [
+          ...codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt: 'say hi' }),
+          {
+            type: 'emit_inbound',
+            label: 'error',
+            frame: {
+              method: 'error',
+              params: { threadId: nativeThreadId, turnId: nativeTurnId, willRetry: false, error },
+            },
+          },
+          {
+            type: 'emit_inbound',
+            label: 'turn/completed',
+            frame: {
+              method: 'turn/completed',
+              params: {
+                threadId: nativeThreadId,
+                turn: { ...makeCodexReplayTurn({ id: nativeTurnId, status: 'failed' }), error },
+              },
+            },
+          },
+          // Notifications dispatch in order, so this marks turn/completed as handled.
+          {
+            type: 'emit_inbound',
+            label: 'usage',
+            frame: {
+              method: 'thread/tokenUsage/updated',
+              params: {
+                threadId: nativeThreadId,
+                turnId: nativeTurnId,
+                tokenUsage: { total: usage, last: usage, modelContextWindow: 200_000 },
+              },
+            },
+          },
+        ],
+      });
+      const harness = yield* makeCodexReplayHarness(transcript);
+      yield* harness.runtime.startTurn(
+        makeCodexTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          text: 'say hi',
+          attemptId: RunAttemptId.make('attempt-signed-out'),
+        }),
+      );
+      yield* harness.until(
+        () =>
+          harness.terminalEvents().length > 0 ||
+          harness.events.some(
+            (event) =>
+              event.type === 'provider_turn.updated' && event.providerTurn.tokenUsage != null,
+          ),
+      );
+      const terminal = harness.terminalEvents()[0];
+      assert.equal(terminal?.status, 'failed');
+      if (terminal?.status !== 'failed') return;
+      assert.equal(terminal.failure.message, message);
+      assert.equal(terminal.failure.code, PROVIDER_SIGNED_OUT_CODE);
+      assert.equal(terminal.failure.class, 'provider_error');
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   const FAILED_SCENARIO = 'codex-failed-mid-command';
   const FAILED_NATIVE_THREAD = 'native-codex-failed-thread';
   const FAILED_NATIVE_TURN = 'native-codex-failed-turn';
@@ -10450,6 +10925,80 @@ describe('CodexAdapterV2 post-settle continuation', () => {
       rootFinished: entries.slice(rootCompleted - 1, rootCompleted + 1),
     };
   };
+
+  it.effect('a steer that changes the effort leaves a running native child alone', () =>
+    Effect.gen(function* () {
+      const { spawned, rootFinished } = lateChildPrefix();
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: 'steer-effort-child',
+          entries: [
+            ...spawned,
+            ...effortExchanges([
+              [
+                'turn/settings/update',
+                { threadId: RESUME_NATIVE_THREAD, turnId: RESUME_NATIVE_TURN, effort: 'high' },
+                { result: { status: 'applied' } },
+              ],
+              ['thread/settings/update', { threadId: RESUME_NATIVE_THREAD, effort: 'high' }],
+              [
+                'turn/steer',
+                {
+                  threadId: RESUME_NATIVE_THREAD,
+                  expectedTurnId: RESUME_NATIVE_TURN,
+                  input: [{ type: 'text', text: 'More.' }],
+                },
+                { result: { turnId: RESUME_NATIVE_TURN } },
+              ],
+            ]),
+            childAgentMessage({
+              id: 'child-through-steer',
+              text: 'CHILD_THROUGH_STEER_DONE',
+              turnId: RESUME_CHILD_TURN_1,
+              completedAtMs: 1_782_622_480_000,
+            }),
+            childTurnCompleted(RESUME_CHILD_TURN_1),
+            ...rootFinished,
+          ],
+        }),
+      );
+      const turnInput = makeCodexTestTurnInput({
+        threadId: harness.threadId,
+        providerThread: harness.providerThread,
+        now: yield* DateTime.now,
+        attemptId: RunAttemptId.make('steer-effort-child'),
+        text: RESUME_PROMPT,
+      });
+      yield* harness.runtime.startTurn(turnInput);
+      yield* harness.until(() => harness.subagentUpdates().length > 0);
+      const providerTurnId = startedProviderTurn(harness.events, RESUME_NATIVE_TURN);
+      if (providerTurnId === undefined) return assert.fail('The turn did not start.');
+      yield* harness.runtime.steerTurn({
+        ...turnInput,
+        providerTurnId,
+        modelSelection: effortSelection('high'),
+        message: { ...turnInput.message, text: 'More.' },
+      });
+      yield* harness.awaitTerminal(1);
+      const child = harness.subagentUpdates().at(-1)?.subagent;
+      assert.equal(child?.status, 'completed');
+      assert.equal(child?.result, 'CHILD_THROUGH_STEER_DONE');
+      assert.deepEqual(
+        harness.terminalEvents().map((event) => event.status),
+        ['completed'],
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
 
   it.effect.each(['completed', 'failed', 'interrupted', 'starting', 'replied-last'] as const)(
     'handles a late native child after the capacity retry %s',

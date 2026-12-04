@@ -133,6 +133,11 @@ package never imports it. What the orchestration used of the rest of
   point of its own, so the barrel stays what `contracts` exported.
 - `@consola/conversation/attachmentUpload`: an attachment's upload, an entry
   point of its own for the same reason.
+- `@consola/conversation/attachmentRead`: an attached image, read back from the
+  session's host (`attachments.read`, Consola's own: `AttachmentReadRpcGroup`,
+  merged beside the thread's as the upload's is), an entry point of its own for
+  the same reason. A chunk at a time, from an offset, only of an image a message
+  of the thread shows.
 - `@consola/conversation/sideChats`: a session's side chats (CON-262), an entry
   point of its own for the same reason.
 - `@consola/conversation/sandboxLink`: Consola's sandbox link tool as the

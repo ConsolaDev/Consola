@@ -44,6 +44,7 @@ import {
   ProviderInstanceId,
   ProviderDriverKind,
   ProviderSessionId,
+  PROVIDER_SIGNED_OUT_CODE,
   ProviderTurnId,
   RunAttemptId,
   RunId,
@@ -7906,67 +7907,222 @@ describe('ClaudeAdapterV2 background wake turns', () => {
     ),
   );
 
-  it.effect('asks to sign in to a configured MCP server, but not to a claude.ai connector', () =>
-    Effect.gen(function* () {
-      const harness = yield* makeWakeHarnessWithOptions({
-        mcp: {
-          mcpServerStatus: Effect.succeed([
-            { name: 'linear', status: 'needs-auth' },
-            { name: 'claude.ai Gmail', status: 'needs-auth', scope: 'claudeai' },
-            { name: 'docs', status: 'connected' },
-          ]),
-          readMcpResource: () => Effect.die('unexpected MCP resource read'),
-          callMcpTool: () => Effect.die('unexpected MCP tool call'),
-        },
-      });
-      yield* harness.runtime.startTurn(
-        makeClaudeTestTurnInput({
-          threadId: harness.threadId,
-          providerThread: harness.providerThread,
-          now: yield* DateTime.now,
-          attemptId: RunAttemptId.make('mcp-sign-in'),
-          text: 'Plan the sprint',
-          attachments: [],
-        }),
-      );
-      // Remote servers are still connecting at init; whether they need a sign-in settles later.
-      yield* harness.offerAndWait(
-        claudeSdkFrame({
-          type: 'system',
-          subtype: 'init',
-          uuid: 'mcp-sign-in-init',
-          session_id: WAKE_NATIVE_SESSION,
-          mcp_servers: [
-            { name: 'linear', status: 'pending' },
-            { name: 'claude.ai Gmail', status: 'needs-auth' },
-            { name: 'docs', status: 'connected' },
-          ],
-        }),
-      );
-      yield* Queue.offer(
-        harness.sdkMessages,
-        makeResultFrame({ uuid: 'mcp-sign-in-result', result: 'Planned' }),
-      );
-      yield* Queue.take(harness.terminalReceipts);
-      const signIns = harness.events.flatMap((event) =>
-        event.type === 'turn_item.updated' &&
-        event.turnItem.type === 'system_notice' &&
-        event.turnItem.mcpSignIn !== undefined
-          ? [event.turnItem.mcpSignIn.server]
-          : [],
-      );
-      assert.deepEqual(signIns, ['linear']);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          NodeServices.layer,
-          NodeCrypto.layer,
+  it.effect(
+    'asks to sign in to a configured MCP server, but not to claude.ai connectors or plugin servers',
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarnessWithOptions({
+          mcp: {
+            mcpServerStatus: Effect.succeed([
+              { name: 'linear', status: 'needs-auth' },
+              { name: 'claude.ai Gmail', status: 'needs-auth', scope: 'claudeai' },
+              { name: 'gmail-connector', status: 'needs-auth', source: 'claudeai' },
+              { name: 'plugin:supabase:supabase', status: 'needs-auth', source: 'plugin' },
+              { name: 'plugin:vercel:vercel', status: 'needs-auth' },
+              { name: 'bundled-tool', status: 'needs-auth', source: 'plugin' },
+              { name: 'docs', status: 'connected' },
+            ]),
+            readMcpResource: () => Effect.die('unexpected MCP resource read'),
+            callMcpTool: () => Effect.die('unexpected MCP tool call'),
+          },
+        });
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make('mcp-sign-in'),
+            text: 'Plan the sprint',
+            attachments: [],
+          }),
+        );
+        // Remote servers are still connecting at init; whether they need a sign-in settles later.
+        yield* harness.offerAndWait(
+          claudeSdkFrame({
+            type: 'system',
+            subtype: 'init',
+            uuid: 'mcp-sign-in-init',
+            session_id: WAKE_NATIVE_SESSION,
+            mcp_servers: [
+              { name: 'linear', status: 'pending' },
+              { name: 'claude.ai Gmail', status: 'needs-auth' },
+              { name: 'gmail-connector', status: 'needs-auth', source: 'claudeai' },
+              { name: 'plugin:supabase:supabase', status: 'needs-auth', source: 'plugin' },
+              { name: 'plugin:vercel:vercel', status: 'pending' },
+              { name: 'docs', status: 'connected' },
+            ],
+          }),
+        );
+        yield* Queue.offer(
+          harness.sdkMessages,
+          makeResultFrame({ uuid: 'mcp-sign-in-result', result: 'Planned' }),
+        );
+        yield* Queue.take(harness.terminalReceipts);
+        const signIns = harness.events.flatMap((event) =>
+          event.type === 'turn_item.updated' &&
+          event.turnItem.type === 'system_notice' &&
+          event.turnItem.mcpSignIn !== undefined
+            ? [event.turnItem.mcpSignIn.server]
+            : [],
+        );
+        assert.deepEqual(signIns, ['linear']);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
         ),
       ),
-    ),
+  );
+
+  it.effect(
+    'skips querying mcpServerStatus when only plugin or claude.ai servers are pending or needs-auth',
+    () =>
+      Effect.gen(function* () {
+        let statusCalls = 0;
+        const harness = yield* makeWakeHarnessWithOptions({
+          mcp: {
+            mcpServerStatus: Effect.sync(() => {
+              statusCalls += 1;
+              return [];
+            }),
+            readMcpResource: () => Effect.die('unexpected MCP resource read'),
+            callMcpTool: () => Effect.die('unexpected MCP tool call'),
+          },
+        });
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make('mcp-sign-in-skip-plugins'),
+            text: 'Plan the sprint',
+            attachments: [],
+          }),
+        );
+        yield* harness.offerAndWait(
+          claudeSdkFrame({
+            type: 'system',
+            subtype: 'init',
+            uuid: 'mcp-sign-in-skip-plugins-init',
+            session_id: WAKE_NATIVE_SESSION,
+            mcp_servers: [
+              { name: 'plugin:supabase:supabase', status: 'needs-auth', source: 'plugin' },
+              { name: 'plugin:cloudflare:cloudflare', status: 'pending' },
+              { name: 'claude.ai Notion', status: 'needs-auth' },
+              { name: 'docs', status: 'connected' },
+            ],
+          }),
+        );
+        yield* Queue.offer(
+          harness.sdkMessages,
+          makeResultFrame({ uuid: 'mcp-sign-in-skip-plugins-result', result: 'Planned' }),
+        );
+        yield* Queue.take(harness.terminalReceipts);
+        assert.strictEqual(statusCalls, 0);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
+  it.effect(
+    'does not announce MCP sign-ins on a failed turn, and checks on the next completed turn',
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarnessWithOptions({
+          mcp: {
+            mcpServerStatus: Effect.succeed([{ name: 'notion', status: 'needs-auth' }]),
+            readMcpResource: () => Effect.die('unexpected MCP resource read'),
+            callMcpTool: () => Effect.die('unexpected MCP tool call'),
+          },
+        });
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make('mcp-sign-in-failed-turn'),
+            text: 'Plan the sprint',
+            attachments: [],
+          }),
+        );
+        yield* harness.offerAndWait(
+          claudeSdkFrame({
+            type: 'system',
+            subtype: 'init',
+            uuid: 'mcp-sign-in-failed-init',
+            session_id: WAKE_NATIVE_SESSION,
+            mcp_servers: [{ name: 'notion', status: 'needs-auth' }],
+          }),
+        );
+        yield* Queue.offer(
+          harness.sdkMessages,
+          makeResultFrame({
+            uuid: 'mcp-sign-in-failed-result',
+            isError: true,
+            apiErrorStatus: 429,
+            terminalReason: 'api_error',
+            result: "You've hit your 5-hour limit",
+          }),
+        );
+        yield* Queue.take(harness.terminalReceipts);
+        const signInsAfterFailure = harness.events.flatMap((event) =>
+          event.type === 'turn_item.updated' &&
+          event.turnItem.type === 'system_notice' &&
+          event.turnItem.mcpSignIn !== undefined
+            ? [event.turnItem.mcpSignIn.server]
+            : [],
+        );
+        assert.deepEqual(signInsAfterFailure, []);
+
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make('mcp-sign-in-next-turn'),
+            providerTurnOrdinal: 2,
+            nativeThreadHasTurns: true,
+            text: 'Try again',
+            attachments: [],
+          }),
+        );
+        yield* Queue.offer(
+          harness.sdkMessages,
+          makeResultFrame({ uuid: 'mcp-sign-in-next-result', result: 'Planned' }),
+        );
+        yield* Queue.take(harness.terminalReceipts);
+        const signInsAfterSuccess = harness.events.flatMap((event) =>
+          event.type === 'turn_item.updated' &&
+          event.turnItem.type === 'system_notice' &&
+          event.turnItem.mcpSignIn !== undefined
+            ? [event.turnItem.mcpSignIn.server]
+            : [],
+        );
+        assert.deepEqual(signInsAfterSuccess, ['notion']);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
   );
 
   it.effect(
@@ -9102,6 +9258,123 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         { effortLevel: 'high', fastMode: null, ultracode: null },
       ]);
       assert.lengthOf(harness.offeredMessages, 2);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  // Claude Code keeps a prompt's effort until the prompt ends.
+  it.effect.each([
+    { steered: 'xhigh', pauses: true },
+    { steered: 'low', pauses: false },
+  ])('pauses after the running tools for a steer at $steered effort: $pauses', (testCase) =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarness;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const at = (effort: string) =>
+        ({
+          instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+          model: 'claude-opus-5-5',
+          options: [{ id: 'effort', value: effort }],
+        }) satisfies ModelSelection;
+      const input = makeClaudeTestTurnInput({
+        threadId: harness.threadId,
+        providerThread: harness.providerThread,
+        now: yield* DateTime.now,
+        attemptId: RunAttemptId.make('attempt-steer-effort-change'),
+        text: 'Run the slow build.',
+        attachments: [],
+        modelSelection: at('low'),
+      });
+      yield* harness.runtime.startTurn(input);
+      const toolsEnd = (agentId?: string) =>
+        Effect.promise(() =>
+          Promise.all(
+            (harness.getOpenedOptions()?.hooks?.PostToolBatch ?? []).flatMap((matcher) =>
+              matcher.hooks.map((hook) =>
+                hook(
+                  {
+                    hook_event_name: 'PostToolBatch',
+                    tool_calls: [],
+                    session_id: WAKE_NATIVE_SESSION,
+                    transcript_path: '/transcript.jsonl',
+                    cwd: '/workspace',
+                    ...(agentId === undefined ? {} : { agent_id: agentId }),
+                  },
+                  undefined,
+                  { signal: new AbortController().signal },
+                ),
+              ),
+            ),
+          ),
+        );
+      assert.deepEqual(yield* toolsEnd(), [{}]);
+
+      yield* harness.runtime.steerTurn({
+        threadId: harness.threadId,
+        runId: input.runId,
+        providerThread: harness.providerThread,
+        providerTurnId: idAllocator.derive.providerTurn({
+          driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+          nativeTurnId: `turn:${input.attemptId}`,
+        }),
+        modelSelection: at(testCase.steered),
+        message: {
+          createdBy: 'user',
+          creationSource: 'web',
+          messageId: MessageId.make('steer-effort-change'),
+          text: 'Think harder.',
+          attachments: [],
+        },
+      });
+      // A subagent's tools never pause it.
+      assert.deepEqual(yield* toolsEnd('agent-1'), [{}]);
+      const [paused] = yield* toolsEnd();
+      assert.equal(paused !== undefined && 'continue' in paused, testCase.pauses);
+      if (!testCase.pauses) return;
+      assert.propertyVal(paused, 'continue', false);
+
+      // The pause's result leaves the turn open: Claude still holds the steer, and starts it next.
+      const promptUuid = harness.promptUuid(0);
+      const steerUuid = harness.promptUuid(1);
+      const result = (index: number, text: string, echoed: string, reason: string) =>
+        harness.offerAndWait(
+          claudeSdkFrame({
+            ...makeResultFrame({
+              uuid: `00000000-0000-4000-8000-00000000e00${index}`,
+              result: text,
+            }),
+            terminal_reason: reason,
+            user_message_uuid: echoed,
+          }),
+        );
+      yield* result(1, '', promptUuid, 'hook_stopped');
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: 'command_lifecycle',
+          command_uuid: steerUuid,
+          state: 'started',
+          uuid: '00000000-0000-4000-8000-00000000e002',
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      yield* harness.until(() =>
+        harness.events.some(
+          (event) => event.type === 'steer.updated' && event.status === 'completed',
+        ),
+      );
+      assert.equal(yield* Queue.size(harness.terminalReceipts), 0);
+      // Nothing is left to pause for.
+      assert.deepEqual(yield* toolsEnd(), [{}]);
+      yield* result(3, 'Done.', steerUuid, 'completed');
+      assert.equal((yield* Queue.take(harness.terminalReceipts)).status, 'completed');
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -10283,10 +10556,12 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       const terminal = yield* Queue.take(harness.terminalReceipts);
       assert.equal(terminal.status, 'failed');
       if (terminal.status !== 'failed') return;
-      assert.include(terminal.failure.message, 'run `claude auth login`');
-      assert.include(terminal.failure.message, configDir);
-      assert.include(terminal.failure.message, JSON.stringify(cwd));
-      assert.notInclude(terminal.failure.message, 'repeated API errors');
+      assert.equal(
+        terminal.failure.message,
+        `Claude is signed out. Run \`claude auth login\` with CLAUDE_CONFIG_DIR set to ${JSON.stringify(configDir)} on this machine, then send the message again. If you use an API key, check this profile's key instead.`,
+      );
+      assert.equal(terminal.failure.code, PROVIDER_SIGNED_OUT_CODE);
+      assert.equal(terminal.failure.class, 'provider_error');
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -10298,6 +10573,96 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       ),
     ),
   );
+
+  describe('a turn after one that failed signed out', () => {
+    const startTurn = Effect.fnUntraced(function* (
+      harness: Effect.Success<ReturnType<typeof makeWakeHarnessWithOptions>>,
+      ordinal: number,
+    ) {
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make(`attempt-claude-signed-out-${ordinal}`),
+          providerTurnOrdinal: ordinal,
+          text: 'Continue.',
+          attachments: [],
+        }),
+      );
+    });
+    const failSignedOut = Effect.fnUntraced(function* (
+      harness: Effect.Success<ReturnType<typeof makeWakeHarnessWithOptions>>,
+      apiErrorStatus?: number,
+    ) {
+      yield* Queue.offerAll(harness.sdkMessages, [
+        makeAssistantErrorFrame({
+          uuid: '00000000-0000-4000-8000-000000000616',
+          error: 'authentication_failed',
+        }),
+        makeResultFrame({
+          uuid: '00000000-0000-4000-8000-000000000617',
+          result: 'Not logged in.',
+          isError: true,
+          terminalReason: 'api_error',
+          ...(apiErrorStatus === undefined ? {} : { apiErrorStatus }),
+        }),
+      ]);
+      const terminal = yield* Queue.take(harness.terminalReceipts);
+      assert.equal(terminal.status, 'failed');
+    });
+    const provided = Effect.provide(
+      Layer.mergeAll(
+        IdAllocator.layer,
+        McpProviderSessions.layer,
+        NodeServices.layer,
+        NodeCrypto.layer,
+      ),
+    );
+
+    it.effect('starts a fresh process that resumes the conversation, to read the new sign-in', () =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarnessWithOptions({ freshQueueOnReopen: true });
+        yield* startTurn(harness, 1);
+        yield* failSignedOut(harness);
+        assert.lengthOf(harness.processQueues, 1);
+
+        yield* startTurn(harness, 2);
+        assert.lengthOf(harness.processQueues, 2);
+        assert.equal(harness.getOpenedOptions()?.resume, WAKE_NATIVE_SESSION);
+
+        yield* harness.offerAndWait(makeResultFrame({ uuid: 'signed-in-result', result: 'Done.' }));
+        const terminal = yield* Queue.take(harness.terminalReceipts);
+        assert.equal(terminal.status, 'completed');
+
+        // It is signed in now: the next turn reuses the process.
+        yield* startTurn(harness, 3);
+        assert.lengthOf(harness.processQueues, 2);
+      }).pipe(provided),
+    );
+
+    it.effect('keeps a process that runs background work', () =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarnessWithOptions({ freshQueueOnReopen: true });
+        yield* startTurn(harness, 1);
+        yield* harness.offerAndWait(wakeTaskStarted);
+        yield* failSignedOut(harness);
+        assert.isTrue(yield* harness.hasPendingBackgroundWork);
+        yield* startTurn(harness, 2);
+        assert.lengthOf(harness.processQueues, 1);
+      }).pipe(provided),
+    );
+
+    it.effect('reuses the process after a 403, which signing in does not fix', () =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarnessWithOptions({ freshQueueOnReopen: true });
+        yield* startTurn(harness, 1);
+        yield* failSignedOut(harness, 403);
+        yield* startTurn(harness, 2);
+        assert.lengthOf(harness.processQueues, 1);
+      }).pipe(provided),
+    );
+  });
 
   it.effect('shows a 403 permission error instead of the login hint', () =>
     Effect.gen(function* () {

@@ -1,0 +1,24 @@
+/*
+ * Radix's cyan, held to the themes' own rules (see dark.css): what sits on the accent is
+ * near-black, since Radix's white scores only 3:1 on it, and the keyboard's outline is the
+ * themes' own. Every Radix control and `@consola/conversation-ui` read these, so a button
+ * needs no colour of its own. The doubled selector outranks Radix's rules.
+ */
+.radix-themes[data-accent-color] {
+  --cyan-contrast: var(--color-accent-text);
+  --focus-8: var(--color-focus);
+}
+
+/* A solid button takes the themes' accent, so every blue button is one blue. Only the button: a
+   thin mark in Radix's own, darker cyan stays visible on white. */
+.radix-themes
+  .rt-BaseButton.rt-variant-solid:where(:not([data-accent-color]), [data-accent-color=""]) {
+  --accent-9: var(--color-accent);
+  --accent-10: var(--color-accent-hover);
+}
+
+/* Accent text on its own tint (a soft button): Radix's #107d98 scores 4.3:1 there, 4:1 hovered. */
+.radix-themes:is(.light, .light-theme) {
+  --cyan-11: #0b6a82;
+  --cyan-a11: #0b6a82;
+}

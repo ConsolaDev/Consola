@@ -816,7 +816,7 @@ Bridge services are in `src/renderer/services/`:
 - `gitBridge.ts` - Git status
 - `browserBridge.ts` - In-app browser tabs and page actions
 - `labsBridge.ts` - Which hidden sections this computer turned on
-- `conversationBridge.ts` - A session's conversation on the machine host: a port to it, the person's folder answers, and an MCP app's document address
+- `conversationBridge.ts` - A session's conversation on the machine host: a port to it, the person's folder answers, an MCP app's document address, and a picture an answer embeds by its path
 
 The website's demo runs the renderer against a hand-written stand-in for the
 whole bridge (`apps/website/demo/mock.ts`, typed by `DemoBridge` to hold every
@@ -1052,11 +1052,23 @@ socket is running any binary as the person, so:
   `MessagePortConnection` over `conversationBridge.openPort`, a target that
   is the session's thread on the host, its `claudeSessionId`, and `local`).
   Images load from no origin (`CONVERSATION_IMAGE_ORIGINS`, and the page's
-  `img-src`, which adds only `blob:` for the composer's previews of the
-  person's own files); attachments are on (the host stores uploads); an MCP
+  `img-src`, which adds only `blob:` for the pictures the person attached);
+  attachments are on (the host stores uploads), and a sent message's images are
+  drawn from the bytes the window reads back over the same port
+  (`attachments.read`, kept by `services/attachmentImages.ts`); an MCP
   app is drawn in its tool's place, from the document main serves (below).
   Mounting it takes the keyboard into the composer, as a terminal's pane
   does; `keyboardToConversation` finds it there too.
+- **A picture an answer embeds by its path is main's to read**
+  (`conversation:read-image`, `machineHost/localImages.ts`): only for a
+  conversation of the window's workspace, only a regular file that is a
+  PNG, JPEG, GIF or WebP by its bytes, of at most 20 MiB and 40 million pixels
+  as its header says, and only in the home folder, the temporary folders or
+  the session's own, a few at a time. The path is walked a part at a time
+  (`walkInside`), and no part, a link's target or a `..` included, is looked at
+  before it is known to be in one of those folders or on the way to one, so no
+  path reaches a server through a network mount. The view draws it from a
+  `blob:` URL (`loadLocalImage`), so `img-src` is unchanged.
 - **An MCP app's document is main's to serve (42.43, CON-211).** It is
   untrusted HTML, which the machine host saved for the session's thread
   (`userdata/attachments` in its state folder, shared by every session), and
@@ -1176,6 +1188,19 @@ socket is running any binary as the person, so:
   again, or for the pane to be shown again, which asks again (a worktree
   that could not be rebuilt or a folder not there yet may not last);
   `unavailable` is tried again with backoff.
+- **Signing in from a failed run.** A run that failed because its agent is
+  signed out offers Sign in on its row, and then Resend message (conversation-ui's
+  `ConversationSignIn`, `useConversationSignIn`). The window names the session
+  and the failed run; main finds the harness in its own records and runs its
+  CLI's own sign-in (`HarnessDriver.signInCommand`, `main/harnessSignIn/`),
+  which opens the person's browser and keeps the credential itself. One runs
+  at a time per harness, for ten minutes at most, in a process group that
+  Cancel and quitting end. What it prints can hold the sign-in link, so it is
+  never logged, and a window sees at most one line of it with every address
+  taken out (`signInWords.ts`). Its state names the runs it was asked for, so
+  a run that fails signed out later reads as signed out again. Only the
+  person's press starts one, and only their press sends the message again
+  (`sendAgain`).
 - **Main follows every open conversation itself** (42.38, CON-206), with or
   without a window on it, since a turn runs on in the host after its pane
   closes: `ConversationFollowers` gives each session `ConversationService`
@@ -2549,7 +2574,7 @@ All channel names are defined in `src/shared/constants.ts`. Key patterns:
 - `browser:*` - In-app browser tabs, page actions and snapshots; every id is checked against the sender's workspace
 - `secrets:*` - A workspace's secret names and bindings (never a value); bind and unbind
 - `automations:check-server` - Check server: start a factory server once, on a person's press, and list its tools
-- `conversation:*` - A port to a session's conversation on the machine host, which main builds from its own records, the person's answer to a folder question, and where an MCP app's saved document is served for the window (`conversation:app-document-address`)
+- `conversation:*` - A port to a session's conversation on the machine host, which main builds from its own records, the person's answer to a folder question, a picture an answer embeds by its path (`conversation:read-image`), where an MCP app's saved document is served for the window (`conversation:app-document-address`), and the CLI's own sign-in for a session's harness (`conversation:sign-in`, by the session and its failed run)
 
 Every terminal message carries `instanceId`; there is one terminal per session.
 

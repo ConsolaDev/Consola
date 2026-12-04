@@ -62,7 +62,7 @@
 }
 
 .factory-dialog-close:focus-visible {
-  outline: 1px solid var(--cyan);
+  outline: 1px solid var(--focus-ring);
   outline-offset: -1px;
 }
 

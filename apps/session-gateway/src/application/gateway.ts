@@ -2,6 +2,7 @@ import type { HostHeaders } from '@consola/runner-protocol';
 import {
   badGateway,
   documentNotFound,
+  healthy,
   linkNotFound,
   notFound,
   passRefused,
@@ -14,7 +15,14 @@ import { towardBrowser, towardHost } from '../domain/headers.js';
 import { REQUEST_BODY_MAX_BYTES } from '../domain/limits.js';
 import { bearerOf, judgePass } from '../domain/pass.js';
 import type { PassClaims, PassRefusal } from '../domain/pass.js';
-import { kindOf, PASS_PARAM, SOCKET_PATH, TICKET_PARAM, TICKET_PATH } from '../domain/requests.js';
+import {
+  isHealthProbe,
+  kindOf,
+  PASS_PARAM,
+  SOCKET_PATH,
+  TICKET_PARAM,
+  TICKET_PATH,
+} from '../domain/requests.js';
 import { sandboxLinkOfHost } from '../domain/sandboxLinks.js';
 import { sessionOfHost } from '../domain/sessionHost.js';
 import type { SessionAddress } from '../domain/sessionHost.js';
@@ -191,6 +199,11 @@ function missing(lookup: Exclude<Lookup, { kind: 'route' }>): Response {
  * issued (`TICKET_PARAM`), never a pass; it is served from the route held (a ticket was issued
  * through it), never asking the API, relayed for the ticket's person, and held, so the sockets'
  * check can close it (`socketWatch`).
+ *
+ * `GET /healthz` on a host outside every configured gateway suffix (sessions, app documents and
+ * sandbox links) is answered `200` `{"ok":true}` for Kubernetes probes and load-balancer health
+ * checks, with no auth, no API call and nothing logged; `/healthz` on any gateway host is never
+ * intercepted.
  */
 export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
   const bodyMax = settings.bodyMaxBytes ?? REQUEST_BODY_MAX_BYTES;
@@ -213,6 +226,9 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
           hostSuffix: settings.links.hostSuffix,
           server: sandboxLinkServer(ports, settings.links),
         };
+  const gatewaySuffixes = [settings.hostSuffix];
+  if (documents !== null) gatewaySuffixes.push(documents.hostSuffix);
+  if (links !== null) gatewaySuffixes.push(links.hostSuffix);
 
   /** The sandbox link `url` names, when links are served and its host is one's; else null. */
   const linkOf = (url: URL) =>
@@ -245,6 +261,10 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
 
   async function handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    // Probes hit a pod IP, loopback or service name; a gateway origin is never intercepted here.
+    if (isHealthProbe(request.method, url.pathname, url.hostname, gatewaySuffixes)) {
+      return healthy();
+    }
     // A sandbox link's origin serves that link and nothing else, never a session's host.
     const link = linkOf(url);
     if (links !== null && link !== null) return links.server.serve(request, link);

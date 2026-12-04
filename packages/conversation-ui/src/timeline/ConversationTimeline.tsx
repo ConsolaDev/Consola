@@ -10,7 +10,7 @@
  * It holds no connection. The app follows the thread with `conversation-client` (live, or folded
  * from a stored record) and hands the projection in, with the thread's status.
  */
-import type { ChatAttachment, OrchestrationV2ThreadProjection } from '@consola/conversation';
+import type { ChatAttachment, OrchestrationV2ThreadProjection, RunId } from '@consola/conversation';
 import type { ConversationThreadStatus } from '@consola/conversation-client/state/thread';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -21,14 +21,17 @@ import type { ConversationViewSettings } from '../context.ts';
 import type { ConversationAppHost } from '../apps/appHost.ts';
 import type { ConversationSandboxLinks } from '../links/sandboxLinks.ts';
 import type { InlineSkill } from '@consola/conversation-client/shared/inline-skills';
+import { currentFailure as currentFailureOf } from '../items/failure.ts';
 import type { HostMessagePresenter } from '../items/hostMessages.ts';
+import { McpSignInGroupView } from '../items/notices.tsx';
+import type { ConversationSignIn } from '../items/signIn.ts';
 import { TurnItemView } from '../items/TurnItemView.tsx';
 import { makeImagePolicy } from '../markdown/imagePolicy.ts';
 import { announcementFor } from './announce.ts';
 import { PositionRail } from './PositionRail.tsx';
 import { positionInView, positionMarks } from './positions.ts';
 import type { PositionMark } from './positions.ts';
-import { timelineRows } from './rows.ts';
+import { groupTimelineRows, timelineRows } from './rows.ts';
 import type { TimelineRow } from './rows.ts';
 
 /** How near the end, in pixels, still counts as at the end. */
@@ -54,6 +57,12 @@ export interface ConversationTimelineProps {
   readonly imageOrigins?: readonly string[] | undefined;
   /** A `data:` or `blob:` URL the app made for an attachment's preview (`ConversationViewSettings`). */
   readonly attachmentPreviewUrl?: ((attachment: ChatAttachment) => string | undefined) | undefined;
+  /** Reads a picture an answer embeds by its absolute path (`ConversationViewSettings`). */
+  readonly loadLocalImage?: ((path: string) => Promise<Blob | undefined>) | undefined;
+  /** Loads an image a message carries, as its bytes (`ConversationViewSettings`). */
+  readonly loadAttachmentImage?:
+    | ((attachment: ChatAttachment) => Promise<Blob | undefined>)
+    | undefined;
   /**
    * Draws MCP apps: where their saved documents are served and how their requests run
    * (`ConversationAppHost`). Without it, a tool with an app is a plain row.
@@ -75,6 +84,23 @@ export interface ConversationTimelineProps {
    * Consola" over its text.
    */
   readonly hostMessages?: HostMessagePresenter | undefined;
+  /**
+   * Leave out the latest run's usage-limit rows (its limit error, pause notices and the provider's
+   * own limit message) while the composer's usage-limit strip shows the same stop.
+   */
+  readonly hideUsageLimitNotice?: boolean | undefined;
+  /**
+   * How a run that failed because its agent is signed out is fixed (`items/signIn.ts`): the app's
+   * sign-in, and where it stands. Left out (a cloud session, whose machine the person cannot sign
+   * in), the row says what happened and offers no sign-in.
+   */
+  readonly signIn?: ConversationSignIn | undefined;
+  /**
+   * Sends a failed run's message again (`resendCommand`), on the person's press. It settles once
+   * the host took the message and fails with what refused it, whose words the row says. Left out,
+   * no row offers to.
+   */
+  readonly onTryAgain?: ((runId: RunId) => Promise<void>) | undefined;
   readonly 'aria-label'?: string | undefined;
 }
 
@@ -123,15 +149,25 @@ export function ConversationTimeline({
   error,
   imageOrigins,
   attachmentPreviewUrl,
+  loadLocalImage,
+  loadAttachmentImage,
   appHost,
   sandboxLinks,
   skills,
   hostMessages,
+  hideUsageLimitNotice,
+  signIn,
+  onTryAgain,
   'aria-label': ariaLabel = 'Conversation',
 }: ConversationTimelineProps) {
-  const rows = useMemo(() => timelineRows(projection), [projection]);
-  const marks = useMemo(() => positionMarks(rows, rows), [rows]);
+  const rows = useMemo(
+    () => timelineRows(projection, { hideUsageLimitNotice }),
+    [projection, hideUsageLimitNotice],
+  );
+  const entries = useMemo(() => groupTimelineRows(rows), [rows]);
+  const marks = useMemo(() => positionMarks(rows, entries), [rows, entries]);
   const firstMessageId = useMemo(() => firstMessageIdOf(rows), [rows]);
+  const currentFailure = useMemo(() => currentFailureOf(projection), [projection]);
   // Keyed by the list's contents, so a list made again on every render keeps its policy.
   const originsKey = (imageOrigins ?? []).join('\n');
   const imagePolicy = useMemo(
@@ -142,20 +178,30 @@ export function ConversationTimeline({
     () => ({
       imagePolicy,
       attachmentPreviewUrl,
+      loadLocalImage,
+      loadAttachmentImage,
       appHost,
       sandboxLinks,
       skills,
       hostMessages,
       firstMessageId,
+      currentFailure,
+      signIn,
+      onTryAgain,
     }),
     [
       imagePolicy,
       attachmentPreviewUrl,
+      loadLocalImage,
+      loadAttachmentImage,
       appHost,
       sandboxLinks,
       skills,
       hostMessages,
       firstMessageId,
+      currentFailure,
+      signIn,
+      onTryAgain,
     ],
   );
 
@@ -170,13 +216,20 @@ export function ConversationTimeline({
 
   // oxlint-disable-next-line react/incompatible-library -- the virtualizer's own functions change with every measure, which the React Compiler cannot memoize, so this component stays uncompiled
   const virtualizer = useVirtualizer({
-    count: rows.length,
+    count: entries.length,
     getScrollElement: () => scroller.current,
     estimateSize: () => ESTIMATED_ROW_PX,
     overscan: OVERSCAN_ROWS,
     scrollPaddingStart: JUMP_OFFSET_PX,
-    getItemKey: (index) => rows[index]?.key ?? index,
+    getItemKey: (index) => entries[index]?.key ?? index,
   });
+  // A row wholly above the view that grows keeps the person's place, scrolling up too, which the
+  // virtualizer leaves out by itself: a picture an answer embeds is as tall as it is only once
+  // read. A row measured first is the virtualizer's own rule.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
+    const offset = instance.scrollOffset ?? 0;
+    return instance.itemSizeCache.has(item.key) ? item.end <= offset : item.start < offset;
+  };
   const totalSize = virtualizer.getTotalSize();
   const virtualItems = virtualizer.getVirtualItems();
   const viewTop = virtualizer.scrollOffset ?? 0;
@@ -269,7 +322,7 @@ export function ConversationTimeline({
       : status === undefined
         ? undefined
         : STATUS_LINES[status];
-  const empty = rows.length === 0 && projection !== null && status !== 'loading';
+  const empty = entries.length === 0 && projection !== null && status !== 'loading';
   const loading = projection === null && status === 'loading';
 
   return (
@@ -292,12 +345,12 @@ export function ConversationTimeline({
           {empty ? <div className="cui-timeline-empty">Nothing has been said yet.</div> : null}
           <ul className="cui-timeline-rows" style={{ height: totalSize }}>
             {virtualItems.map((virtualRow) => {
-              const row = rows[virtualRow.index];
-              if (row === undefined) return null;
+              const entry = entries[virtualRow.index];
+              if (entry === undefined) return null;
               return (
                 <li
                   aria-posinset={virtualRow.index + 1}
-                  aria-setsize={rows.length}
+                  aria-setsize={entries.length}
                   className="cui-timeline-row"
                   data-index={virtualRow.index}
                   data-landed={landed === virtualRow.key ? '' : undefined}
@@ -308,7 +361,11 @@ export function ConversationTimeline({
                   ref={virtualizer.measureElement}
                   style={{ transform: `translateY(${virtualRow.start}px)` }}
                 >
-                  <TurnItemView item={row.item} />
+                  {entry.kind === 'mcp_sign_in_group' ? (
+                    <McpSignInGroupView items={entry.items} />
+                  ) : (
+                    <TurnItemView item={entry.item} />
+                  )}
                 </li>
               );
             })}
