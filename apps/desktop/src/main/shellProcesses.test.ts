@@ -4,6 +4,7 @@ import {
   parseCommands,
   parseProcessTable,
   processName,
+  PS_PROGRAM,
   readShellProcesses,
   samePids,
 } from './shellProcesses';
@@ -115,6 +116,21 @@ describe('readShellProcesses', () => {
         args.includes('-A') ? TABLE : '  903 git fetch\n',
       );
       expect((await readShellProcesses(900, ps)).map((each) => each.pid)).toEqual([903]);
+    },
+  );
+
+  it.runIf(process.platform !== 'win32')(
+    'runs ps by its path, whatever the PATH names',
+    async () => {
+      expect(PS_PROGRAM).toBe('/bin/ps');
+      const path = process.env.PATH;
+      process.env.PATH = '/nowhere';
+      try {
+        // The test's own process has no children worth naming; ps must run all the same.
+        await expect(readShellProcesses(process.pid)).resolves.toEqual(expect.any(Array));
+      } finally {
+        process.env.PATH = path;
+      }
     },
   );
 

@@ -10,11 +10,15 @@ import type { ShellProcess } from '../shared/shell';
  * changing the person's shell, so the process tree is the one answer that
  * sees both without touching the shell.
  *
- * `ps` runs with an argument list, never through a shell, twice: once for
- * every process's parent and name, which finds the descendants, and, only
- * when there are some, once for their command lines. Each free-text column
- * comes last in its call, so a name or a command with spaces in it parses.
+ * `ps` runs by its path (`PS_PROGRAM`), never found on the PATH, with an
+ * argument list, never through a shell, twice: once for every process's
+ * parent and name, which finds the descendants, and, only when there are
+ * some, once for their command lines. Each free-text column comes last in
+ * its call, so a name or a command with spaces in it parses.
  */
+
+/** Where `ps` is, on macOS and Linux alike: the PATH could name any program. */
+export const PS_PROGRAM = '/bin/ps';
 
 /** Runs `ps` with these arguments and answers what it printed. */
 export type RunPs = (args: readonly string[]) => Promise<string>;
@@ -118,7 +122,7 @@ export function samePids(processes: readonly ShellProcess[], expected: readonly 
 const runPs: RunPs = (args) =>
   new Promise((resolve, reject) => {
     execFile(
-      'ps',
+      PS_PROGRAM,
       [...args],
       { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 5000 },
       (error, stdout) => {
