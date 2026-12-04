@@ -99,6 +99,16 @@ const click = async (element: HTMLElement) => {
 const key = (keys: string) => act(() => userEvent.keyboard(keys));
 const later = (milliseconds: number) =>
   act(() => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
+/**
+ * Holds the page's clock half a second into a second, so a time said does not hang on when in its
+ * second the test runs (the work log's clock counts whole seconds). Answers that time.
+ */
+const holdClock = (): number => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const now = Math.floor(Date.now() / 1000) * 1000 + 500;
+  vi.setSystemTime(now);
+  return now;
+};
 /** Draws the list as where scrollbars take no room (macOS's own), whatever the test's browser does. */
 const withoutScrollbar = async (container: ParentNode) => {
   one(container, '.cui-timeline').style.setProperty('--cui-scrollbar', '0px');
@@ -112,12 +122,13 @@ const moving = (element: Element): string[] =>
 
 describe('a subagent’s row', () => {
   it('says its title, what it does and how long it has run, and ticks', async () => {
+    const now = holdClock();
     const { container } = await draw(
       parentOf({
         one: {
           title: 'Subagent: Find timers',
           progress: `Reading ${WORKSPACE_ROOT}/src/clock.ts`,
-          from: Date.now() - 64_500,
+          from: now - 64_500,
         },
       }),
     );
@@ -127,6 +138,7 @@ describe('a subagent’s row', () => {
     expect(getComputedStyle(one(container, '.cui-agent-end > span')).fontVariantNumeric).toBe(
       'tabular-nums',
     );
+    vi.setSystemTime(now + 1000);
     await later(1200);
     expect(one(container, '.cui-agent-end').textContent).toBe('1m 05s');
   });
@@ -738,9 +750,7 @@ describe('a subagent’s own view', () => {
   );
 
   it('says whose it is, its task and how it stands, with nothing to write in', async () => {
-    // On a whole second, so the time said does not hang on when in its second the test runs.
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(Math.floor(Date.now() / 1000) * 1000 + 500);
+    holdClock();
     const { container } = await render(view());
     await frames();
     expect(one(container, '.cui-agent-of-button').textContent).toBe(
