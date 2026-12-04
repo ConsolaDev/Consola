@@ -272,8 +272,9 @@ describe('the look', () => {
       const boxBox = box.getBoundingClientRect();
       expect(cardBox.bottom).toBeLessThanOrEqual(boxBox.top);
       // Its last stage is inside its own outline, above the box.
-      const stages = card.querySelectorAll('.cui-worktree-setup-stage');
-      const last = stages[stages.length - 1]?.getBoundingClientRect();
+      const last = [...card.querySelectorAll('.cui-worktree-setup-stage')]
+        .at(-1)
+        ?.getBoundingClientRect();
       expect(last?.bottom).toBeLessThanOrEqual(cardBox.bottom);
       // Its title reads stronger than its stages.
       const title = card.querySelector('.cui-worktree-setup-title') as HTMLElement;

@@ -73,10 +73,10 @@ describe('a pushed change with records', () => {
   });
 
   it("counts a session made after the window opened from its turn's start, not its making", () => {
-    const session = { id: 's-new', lastActiveAt: 1_000, scopeId: 'scope' } as Session;
+    const session = { id: 's-new', lastActiveAt: 1000, scopeId: 'scope' } as Session;
     // Main's snapshot came before the session was made: no record of it.
     useAttentionStore.setState({ records: {}, attention: {} });
-    expect(sessionEntries([session], store(), [])[0]?.activityAt).toBe(1_000);
+    expect(sessionEntries([session], store(), [])[0]?.activityAt).toBe(1000);
 
     // Twenty seconds later its first message starts a turn: the broadcast carries the ledger.
     applyAttentionChange({

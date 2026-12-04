@@ -63,7 +63,7 @@ describe('AttentionService', () => {
 
   it("carries each changed session's ledger record, so a window counts a turn from its start", () => {
     const records = new Map<string, AttentionRecord>([
-      ['a', { sessionId: 'a', workspaceId: 'w', lastActiveAt: 1_000 }],
+      ['a', { sessionId: 'a', workspaceId: 'w', lastActiveAt: 1000 }],
     ]);
     const service = new AttentionService({ recordOf: (key) => records.get(key) });
     const fake = fakeSource({ a: 'ready', b: 'ready', 'run:1': 'ready' });
@@ -73,7 +73,7 @@ describe('AttentionService', () => {
     service.onChange((change) => changes.push(change));
 
     // The turn started: the ledger was touched on the edge, and the broadcast carries it.
-    records.set('a', { sessionId: 'a', workspaceId: 'w', lastActiveAt: 5_000 });
+    records.set('a', { sessionId: 'a', workspaceId: 'w', lastActiveAt: 5000 });
     fake.set({ a: 'working', b: 'ready', 'run:1': 'working' });
     vi.advanceTimersByTime(BROADCAST_MS);
     expect(changes).toEqual([
@@ -81,7 +81,7 @@ describe('AttentionService', () => {
         changed: { a: 'working', 'run:1': 'working' },
         removed: [],
         // A run has no ledger record, so none is sent for it.
-        records: { a: { sessionId: 'a', workspaceId: 'w', lastActiveAt: 5_000 } },
+        records: { a: { sessionId: 'a', workspaceId: 'w', lastActiveAt: 5000 } },
       },
     ]);
 
