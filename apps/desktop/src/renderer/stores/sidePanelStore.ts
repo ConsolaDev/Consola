@@ -84,15 +84,19 @@ import type { UsageLog } from '../sidePanel/usage';
  *
  * **What is stored** (`sidePanel/sidePanelStorage.ts`). Each window shares
  * localStorage with every other window, and each window shows its own
- * workspace's sessions, so each session's layout has a key of its own,
- * written only when that session's layout changes and only while
- * remembering. The window's preferences have one key, written when they
- * change, and the last window to write them wins. A window follows other
- * windows' writes of layouts and of the remember setting (`followStorage`)
- * without writing anything back, so a workspace that moves to another window
- * keeps its sessions' panels. A session's layout goes with the session
- * (`forgetSession`, and `keepSessions` at launch), so the keys do not pile
- * up.
+ * workspace's sessions, so each session's layout has a key of its own. A
+ * window writes a session's layout only when it changes, only while
+ * remembering, and only for a session of the workspace it shows
+ * (`writeLayoutsOnlyFor`): any other session may be on screen in another
+ * window, which a copy from here would change behind the person's back.
+ * Turning remembering on, here or in another window, writes the layouts of
+ * the sessions this window shows, never every layout it holds. The window's
+ * preferences have one key, written when they change, and the last window to
+ * write them wins. A window follows other windows' writes of layouts and of
+ * the remember setting (`followStorage`) without writing them back, so a
+ * workspace that moves to another window keeps its sessions' panels. A
+ * session's layout goes with the session (`forgetSession`, and
+ * `keepSessions` at launch), so the keys do not pile up.
  */
 
 /** How long a focus request waits for its view to mount and take it. */
@@ -155,7 +159,10 @@ export interface SidePanelState {
   toggleVisible(sessionId: string): void;
   /** The person's own show or hide. The toggles go through `toggleInfoPanel`, which knows what is on screen. */
   setInfoVisible(visible: boolean): void;
-  /** Off removes every stored layout and keeps what is on screen; on writes the layouts in memory. */
+  /**
+   * Off removes every stored layout and keeps what is on screen; on writes
+   * the layouts of the sessions this window shows.
+   */
   setRememberLayout(remember: boolean): void;
   /** True once, and clears it, when `kind` was requested for this session within the TTL. */
   takeFocusRequest(sessionId: string, kind: FocusTarget): boolean;
@@ -209,18 +216,38 @@ export function preferencesFrom(saved: unknown, now: number): Preferences {
 }
 
 /**
- * The sessions this window arranged while nothing was written. Another
- * window turning remembering back on writes the layouts it holds, which for
- * these are older than this window's, so this window writes these again
- * first (`followStorage`).
+ * Whether a session is one of the workspace this window shows. A window
+ * writes the layouts of those sessions only: another window may show any
+ * other session, and a copy written from here, perhaps one read at launch,
+ * would change that window's panel with nothing done there. Until it is told
+ * (`writeLayoutsOnlyFor`, at startup), a window writes no layout.
  */
-const unsaved = new Set<string>();
+let ownSession: (sessionId: string) => boolean = () => false;
+
+/**
+ * Says which sessions' layouts this window writes: `hydrateWorkspaceStore`
+ * gives the sessions of the workspace on screen (`sessionShownHere`), which
+ * this module cannot read itself, since those stores lead back to it.
+ */
+export function writeLayoutsOnlyFor(isOwnSession: (sessionId: string) => boolean): void {
+  ownSession = isOwnSession;
+}
+
+/**
+ * Writes the layout of every session in `layouts` this window shows: what
+ * turning remembering on writes, here or in another window, since turning it
+ * off removed them. Never another window's sessions.
+ */
+function writeOwnLayouts(layouts: SidePanelState['layouts']): void {
+  for (const [sessionId, arranged] of Object.entries(layouts)) {
+    if (ownSession(sessionId)) writeLayout(sessionId, arranged);
+  }
+}
 
 export const useSidePanelStore = create<SidePanelState>()((set, get) => {
   const savePreferences = () => writePreferences(partializeSidePanel(get()));
   const saveLayout = (sessionId: string, layout: SidePanelLayout) => {
-    if (get().rememberLayout) writeLayout(sessionId, layout);
-    else unsaved.add(sessionId);
+    if (get().rememberLayout && ownSession(sessionId)) writeLayout(sessionId, layout);
   };
   const withLayout = (sessionId: string, layout: SidePanelLayout) => ({
     ...get().layouts,
@@ -309,14 +336,8 @@ export const useSidePanelStore = create<SidePanelState>()((set, get) => {
       // The setting first: another window hears of it before the layouts,
       // so it neither drops what it shows nor writes over what comes next.
       savePreferences();
-      if (rememberLayout) {
-        for (const [sessionId, arranged] of Object.entries(get().layouts)) {
-          writeLayout(sessionId, arranged);
-        }
-        unsaved.clear();
-      } else {
-        removeLayouts(() => true);
-      }
+      if (rememberLayout) writeOwnLayouts(get().layouts);
+      else removeLayouts(() => true);
     },
     takeFocusRequest: (sessionId, kind) => {
       const request = get().focusRequest;
@@ -325,7 +346,6 @@ export const useSidePanelStore = create<SidePanelState>()((set, get) => {
       return Date.now() - request.at < FOCUS_REQUEST_TTL_MS;
     },
     forgetSession: (sessionId) => {
-      unsaved.delete(sessionId);
       removeLayout(sessionId);
       if (!Object.hasOwn(get().layouts, sessionId)) return;
       const { [sessionId]: _gone, ...rest } = get().layouts;
@@ -350,9 +370,10 @@ function launched(): Preferences & Pick<SidePanelState, 'layouts'> {
  * Another window wrote `key`. A session's layout is read again from storage,
  * which holds the latest write by now, and dropped when it is gone; the
  * remember setting is followed. Nothing is written back, except, when
- * remembering comes back on, the layouts this window arranged while it was
- * off (`unsaved`), so another window's older copy of them does not win.
- * Uses and whether the info panel shows stay this window's own.
+ * remembering comes back on, the layouts of the sessions this window shows
+ * (`writeOwnLayouts`): turning it off removed them, and this window is the
+ * only one showing them. Uses and whether the info panel shows stay this
+ * window's own.
  */
 export function followStorage({ key }: { key: string | null }): void {
   const store = useSidePanelStore;
@@ -360,9 +381,7 @@ export function followStorage({ key }: { key: string | null }): void {
     const { rememberLayout } = preferencesFrom(readPreferences(), Date.now());
     if (rememberLayout === store.getState().rememberLayout) return;
     store.setState({ rememberLayout });
-    if (!rememberLayout) return;
-    for (const sessionId of unsaved) writeLayout(sessionId, layoutOf(store.getState(), sessionId));
-    unsaved.clear();
+    if (rememberLayout) writeOwnLayouts(store.getState().layouts);
     return;
   }
   const sessionId = sessionOfLayoutKey(key);

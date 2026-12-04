@@ -4,6 +4,8 @@ import { create } from 'zustand';
 import { workspaceBridge } from '../services/workspaceBridge';
 import { forgetSessionLocally, keepOnlySessionsOf } from '../utils/forgetSession';
 import { vanishedSessions } from '../utils/vanishedSessions';
+import { useNavigationStore } from './navigationStore';
+import { writeLayoutsOnlyFor } from './sidePanelStore';
 import type { InboxSection } from '../../shared/inboxSections';
 import type { WorkItemAction } from '../../shared/workItemActions';
 import type {
@@ -157,6 +159,18 @@ export const useWorkspaceStore = create<WorkspaceState>()((_set, get) => ({
     workspaceBridge.unassignLabel(workspaceId, sessionId, labelId),
 }));
 
+/**
+ * Whether a session is one of the workspace this window shows: the only
+ * sessions whose side panel layouts this window writes (`writeLayoutsOnlyFor`).
+ */
+export function sessionShownHere(sessionId: string): boolean {
+  const workspaceId = useNavigationStore.getState().activeWorkspaceId;
+  return (
+    workspaceId !== null &&
+    useWorkspaceStore.getState().getSession(workspaceId, sessionId) !== undefined
+  );
+}
+
 const LEGACY_STORAGE_KEY = 'consola-workspaces';
 
 /**
@@ -191,7 +205,8 @@ function readLegacyState(): { workspaces: Workspace[]; version: number } | null 
  * would mistake for "no workspaces yet". The localStorage copy is deliberately
  * left in place after a successful import — it is the fallback for one release.
  * Once main's snapshot is in, the side panel layouts stored for sessions in
- * none of its workspaces are dropped.
+ * none of its workspaces are dropped, and the side panel store is told which
+ * sessions' layouts this window writes: those of the workspace it shows.
  */
 export async function hydrateWorkspaceStore(): Promise<void> {
   let snapshot = await workspaceBridge.getSnapshot();
@@ -206,6 +221,7 @@ export async function hydrateWorkspaceStore(): Promise<void> {
 
   useWorkspaceStore.setState({ workspaces: snapshot.workspaces });
   keepOnlySessionsOf(snapshot.workspaces);
+  writeLayoutsOnlyFor(sessionShownHere);
 
   workspaceBridge.onChanged((workspaces) => {
     const gone = vanishedSessions(useWorkspaceStore.getState().workspaces, workspaces);

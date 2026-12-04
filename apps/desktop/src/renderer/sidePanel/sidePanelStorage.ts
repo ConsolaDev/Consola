@@ -4,12 +4,17 @@
  *
  * Every window of the app shares one localStorage, and each window shows its
  * own workspace's sessions. So each session's layout has a key of its own
- * (`layoutKey`), and a window writes only the key of a session it changed. A
- * single map of every session's layout, written whole, would let one window
- * write its stale copy of another window's sessions over theirs. What is the
- * window's alone (whether the info panel shows, the uses, the remember
- * setting) sits under `SIDE_PANEL_STORAGE_KEY`, in the `{ state, version }`
- * envelope it has always had.
+ * (`layoutKey`), and a window writes the key of a session only for a session
+ * of the workspace it shows (the store decides, `writeLayoutsOnlyFor`): when
+ * that session's layout changes, and when remembering is turned back on. A
+ * single map of every session's layout, written whole, or a window writing
+ * any session it holds a copy of, would let one window write its stale copy
+ * of another window's sessions over theirs. Removing is not held to this: a
+ * session that no longer exists, or remembering turned off, removes keys
+ * whoever shows the session. What is the window's alone (whether the info
+ * panel shows, the uses, the remember setting) sits under
+ * `SIDE_PANEL_STORAGE_KEY`, in the `{ state, version }` envelope it has
+ * always had.
  *
  * Storage can be off, full, or hold anything a profile from another build
  * left there. So nothing here throws: a read that fails is no answer, a

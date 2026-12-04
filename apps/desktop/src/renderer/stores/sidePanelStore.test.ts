@@ -42,11 +42,19 @@ import {
   partializeSidePanel,
   preferencesFrom,
   useSidePanelStore,
+  writeLayoutsOnlyFor,
 } from './sidePanelStore';
 
 /** Two sessions of the window: what is done to A must not be seen in B. */
 const A = 'session-a';
 const B = 'session-b';
+/** A session of a workspace another window shows. */
+const C = 'session-c';
+/**
+ * The sessions of the workspace this window shows, the only ones whose
+ * layouts it writes: A and B unless a test moves one away.
+ */
+const shown = new Set<string>();
 
 const NOW = Date.UTC(2026, 10, 20, 12);
 
@@ -65,6 +73,10 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
   failing.failing = false;
+  shown.clear();
+  shown.add(A);
+  shown.add(B);
+  writeLayoutsOnlyFor((sessionId) => shown.has(sessionId));
   useSidePanelStore.setState(useSidePanelStore.getInitialState(), true);
   storage.clear();
 });
@@ -725,7 +737,7 @@ describe('remembering turned off and on', () => {
     expect(storage.has(layoutKey(A))).toBe(false);
   });
 
-  it('on writes the layouts in memory at once', () => {
+  it('on writes, at once, the layouts of the sessions this window shows', () => {
     state().openKind(A, 'changes');
     state().setRememberLayout(false);
     state().openKind(B, 'files');
@@ -814,26 +826,59 @@ describe('another window’s writes', () => {
     expect(storage.has(layoutKey(A))).toBe(false);
   });
 
-  it('turning it on again never brings back a layout this window has since changed', () => {
-    state().openKind(A, 'changes');
+  it('turning it back on, this window writes the layouts of the sessions it shows, as it shows them', () => {
     state().openKind(B, 'changes');
-    const staleA = storage.get(layoutKey(A))!;
     rememberFromAnotherWindow(false);
-    state().openKind(A, 'files');
-    const a = layout(A);
-
-    // The other window writes the setting, then every layout it has in
-    // memory: A's from before this window changed it, and B's.
-    storage.delete(layoutKey(A));
+    // The other window removes every layout as it turns remembering off.
     storage.delete(layoutKey(B));
+    state().openKind(A, 'files');
+    expect(storage.has(layoutKey(A))).toBe(false);
+
     rememberFromAnotherWindow(true);
     expect(state().rememberLayout).toBe(true);
-    expect(writtenLayout(A)).toEqual(a);
-    expect(storage.has(layoutKey(B))).toBe(false);
-    // Its stale write of A came before this window's, which is what storage holds.
-    expect(staleA).not.toBe(storage.get(layoutKey(A)));
-    hearOf(layoutKey(A));
-    expect(layout(A)).toEqual(a);
+    // A, changed while nothing was written, and B, which was not but whose
+    // stored layout went: both are this window's to show, and so to write.
+    expect(writtenLayout(A)).toEqual(layout(A));
+    expect(writtenLayout(B)).toEqual(layout(B));
+  });
+});
+
+describe('a window writes only the layouts of the workspace it shows', () => {
+  it('keeps a change to another workspace’s session in memory, and writes nothing for it', () => {
+    state().openKind(C, 'files');
+    expect(isInFront(layout(C), 'files')).toBe(true);
+    expect(storage.has(layoutKey(C))).toBe(false);
+    state().openKind(A, 'changes');
+    expect(writtenLayout(A)).toEqual(layout(A));
+  });
+
+  it('turning remembering on writes no layout of a session another window shows', () => {
+    // C's layout, followed from the window that shows C while remembering.
+    writeFromAnotherWindow(C, showing('terminal'));
+    state().openKind(A, 'changes');
+    state().setRememberLayout(false);
+
+    // Writing C's copy here would open C's side panel, Terminal in front, in
+    // the window that shows C, with nothing done there.
+    state().setRememberLayout(true);
+    expect(writtenLayout(A)).toEqual(layout(A));
+    expect(storage.has(layoutKey(C))).toBe(false);
+  });
+
+  it('following remembering back on writes nothing for a session whose workspace moved away', () => {
+    const moved = 'session-moved';
+    shown.add(moved);
+    state().setRememberLayout(false);
+    state().openKind(moved, 'changes');
+
+    // Its workspace moves to the other window, which arranges it there and
+    // turns remembering on: the setting first, then its layouts.
+    shown.delete(moved);
+    rememberFromAnotherWindow(true);
+    expect(storage.has(layoutKey(moved))).toBe(false);
+    writeFromAnotherWindow(moved, showing('browser'));
+    expect(layout(moved)).toEqual(showing('browser'));
+    expect(writtenLayout(moved)).toEqual(showing('browser'));
   });
 });
 

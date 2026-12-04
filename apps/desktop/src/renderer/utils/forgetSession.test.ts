@@ -33,7 +33,9 @@ import { createSessionRecord, createWorkspaceRecord } from '../../shared/workspa
 import { INFO_PANEL_ROOM_PX } from '../infoPanel/stepAside';
 import { layoutKey } from '../sidePanel/sidePanelStorage';
 import { toggleInfoPanel, useInfoPanelRoomStore } from '../stores/infoPanelRoomStore';
-import { useSidePanelStore } from '../stores/sidePanelStore';
+import { useNavigationStore } from '../stores/navigationStore';
+import { useSidePanelStore, writeLayoutsOnlyFor } from '../stores/sidePanelStore';
+import { sessionShownHere, useWorkspaceStore } from '../stores/workspaceStore';
 import { forgetSessionLocally, keepOnlySessionsOf } from './forgetSession';
 
 const workspace = createWorkspaceRecord('catalog-portal', '/repos/catalog-portal', true);
@@ -50,7 +52,15 @@ const gone = sessionOf('Fix flaky upload test', 'i2');
 
 const sidePanel = () => useSidePanelStore.getState();
 
+/** This window shows the workspace, so it writes its sessions' layouts, as a launch sets it up. */
+function showWorkspace() {
+  useWorkspaceStore.setState({ workspaces: [{ ...workspace, sessions: [kept, gone] }] });
+  useNavigationStore.setState({ activeWorkspaceId: workspace.id, activeSessionId: kept.id });
+  writeLayoutsOnlyFor(sessionShownHere);
+}
+
 beforeEach(() => {
+  showWorkspace();
   useSidePanelStore.setState(useSidePanelStore.getInitialState(), true);
   useInfoPanelRoomStore.setState(useInfoPanelRoomStore.getInitialState(), true);
   storage.clear();
@@ -89,5 +99,36 @@ describe('keepOnlySessionsOf', () => {
     keepOnlySessionsOf([]);
     expect(sidePanel().layouts).toEqual({});
     expect(storage.has(layoutKey(kept.id))).toBe(false);
+  });
+});
+
+describe('sessionShownHere', () => {
+  it('is true for a session of the workspace this window shows, and only for one', () => {
+    expect(sessionShownHere(kept.id)).toBe(true);
+    expect(sessionShownHere('session-elsewhere')).toBe(false);
+
+    const other = createWorkspaceRecord('notes', '/repos/notes', false);
+    const theirs = { ...sessionOf('Write the notes', 'i3'), workspaceId: other.id };
+    useWorkspaceStore.setState({
+      workspaces: [
+        { ...workspace, sessions: [kept, gone] },
+        { ...other, sessions: [theirs] },
+      ],
+    });
+    expect(sessionShownHere(theirs.id)).toBe(false);
+    useNavigationStore.setState({ activeWorkspaceId: other.id, activeSessionId: null });
+    expect(sessionShownHere(theirs.id)).toBe(true);
+    expect(sessionShownHere(kept.id)).toBe(false);
+    useNavigationStore.setState({ activeWorkspaceId: null, activeSessionId: null });
+    expect(sessionShownHere(theirs.id)).toBe(false);
+  });
+
+  it('decides which layouts this window writes', () => {
+    useNavigationStore.setState({ activeWorkspaceId: null, activeSessionId: null });
+    sidePanel().openKind(kept.id, 'changes');
+    expect(storage.has(layoutKey(kept.id))).toBe(false);
+    useNavigationStore.setState({ activeWorkspaceId: workspace.id, activeSessionId: kept.id });
+    sidePanel().openKind(kept.id, 'files');
+    expect(storage.has(layoutKey(kept.id))).toBe(true);
   });
 });

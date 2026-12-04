@@ -1562,19 +1562,24 @@ record.
 - **Layouts, use counts and the setting live in `sidePanelStore`**, on
   localStorage, never in `Preferences` (`sidePanel/sidePanelStorage.ts` is
   the only code that touches those keys). Each session's layout has a key of
-  its own (`consola-side-panel-layout:<session id>`), written only when that
-  session's layout changes. One key per session, not one map of all of
-  them, because every window shares localStorage and each window shows
-  another workspace's sessions: a window that wrote the whole map would
-  write its stale copy of another window's sessions over theirs. The
+  its own (`consola-side-panel-layout:<session id>`). One key per session,
+  not one map of all of them, because every window shares localStorage and
+  each window shows another workspace's sessions. For the same reason a
+  window writes a session's layout only for a session of the workspace it
+  shows (`writeLayoutsOnlyFor`, given `sessionShownHere` by
+  `hydrateWorkspaceStore`): when that session's layout changes, and when
+  remembering is turned on, by this window or another, which writes the
+  layouts of the sessions it shows and never every layout it holds. A copy
+  of another window's session, perhaps one read at launch, written from
+  here would change that window's panel with nothing done there. The
   window's own preferences (uses, the setting, the info panel) stay under
   `consola-side-panel`, and the last window to write them wins. A window
   follows other windows' writes of layouts and of the setting (a `storage`
-  listener, `followStorage`) without writing anything back, so a workspace
-  that moves to another window keeps its sessions' panels. Layouts are
-  written and read only while "Remember the side panel's layout" is on;
-  turning it off removes the stored layouts and keeps what is on screen, and
-  every session then starts as one hidden group at the next launch. A
+  listener, `followStorage`) without writing them back, so a workspace that
+  moves to another window keeps its sessions' panels. Layouts are written
+  and read only while "Remember the side panel's layout" is on; turning it
+  off removes every stored layout and keeps what is on screen, and every
+  session then starts as one hidden group at the next launch. A
   session's layout goes with the session (`forgetSessionLocally`), and at
   launch, once main's first snapshot is in, stored layouts of sessions in no
   workspace are dropped (`keepOnlySessionsOf`); never from the empty list the
