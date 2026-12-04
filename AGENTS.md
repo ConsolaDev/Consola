@@ -1370,10 +1370,10 @@ leave a macOS guest blank for good. DevTools open in a window of their own
   closes the next tab, and with no tab left it closes nothing, not the
   side panel's Browser tab either. With the keyboard anywhere else, ⌘W
   closes no page: it closes the side panel's front tab ("The Side Panel
-  Holds Tabs"), which may be the Browser tab, and its pages stay. A new
-  window-level shortcut must join the forwarded set, or be attached to pages
-  and popups, or it is dead in a page. A key taken for the app is still the
-  person's input on the tab.
+  Holds Tabs"), which may be the Browser tab, and its pages stay. Under a
+  modal dialog it closes neither. A new window-level shortcut must join the
+  forwarded set, or be attached to pages and popups, or it is dead in a
+  page. A key taken for the app is still the person's input on the tab.
 
 ### Agents Use Pages Without Taking Them
 
@@ -1512,11 +1512,14 @@ or `Session` record.
   holds any number, each `<kind>:<n>` (`sidePanel/tabIds.ts`), titled by its
   number after the first (Terminal, Terminal 2), and a new one takes the
   lowest number its session's layout does not use. Code reads a tab's kind
-  with `tabKindOf` and its title with `titleOfTab`, never by comparing ids
-  to a kind's. Browser and Side chats hold one tab each until they become
-  kinds of many tabs of their own; that is a new value of `tabs`, not a new
-  place to look. Use counts, the header's shortcuts and `TAB_MARKS` stay
-  per kind: a second terminal counts as Terminal. Opening a numbered kind
+  with `tabKindOf` and its title with `titleOfTab`. A one-tab kind's tab is
+  named by its kind's id, so asking for it by that id is right
+  (`isInFront(layout, 'pull-request')`); a numbered kind's tab never is, so
+  nothing compares one to its kind's id. Browser and Side chats hold one
+  tab each until they become kinds of many tabs of their own; that is a new
+  value of `tabs`, not a new place to look. Use counts, the header's
+  shortcuts and `TAB_MARKS` stay per kind: a second terminal counts as
+  Terminal. Opening a numbered kind
   (`openKind`: its chord, header button, palette row) fronts the tab of it
   the person last used (`lastTabOf`: last brought in front, or last given
   the keyboard, `noteUsed`), else makes one; its chord hides the side panel
@@ -1561,12 +1564,15 @@ or `Session` record.
   panel or for a removed worktree starts nothing. Every terminal of a
   session attaches through the same `shell:attach`, which resolves the
   session, its folder and a removed worktree's rebuild in main, never from
-  the renderer. A shell takes the keyboard only on the person's own request
-  (`takeFocusRequest`). `openKind`, `openNewTab`, `pressShortcut`,
-  `bringToFront` and `choosePlaceholder` set a request only when the tab was
-  not in front in that session's panel before and is after; a launch, a
-  session switch or a return from an overlay sets no request by itself, so
-  keys meant for Claude never land in a shell. A request names its session
+  the renderer. Attaching makes the window the shell's owner, which alone
+  types into it and gets its output, so `shell:attach` and `shell:restart`
+  are taken only from a window that holds the session's workspace. A shell
+  takes the keyboard only on the person's own request (`takeFocusRequest`).
+  `openKind`, `openNewTab`, `pressShortcut`, `bringToFront` and
+  `choosePlaceholder` set a request only when the tab was not in front in
+  that session's panel before and is after; a launch, a session switch or a
+  return from an overlay sets no request by itself, so keys meant for
+  Claude never land in a shell. A request names its session
   and its tab, and only that tab's view in that session takes it: a shell in
   front in another session never takes the keyboard after a switch. The "+" list takes the
   keyboard by the same rule. Under the Inbox or Automations the side panel's chords do nothing,
@@ -1574,22 +1580,30 @@ or `Session` record.
   the person runs there (the browser's, as on main) is their own action.
 - **Every close of a side panel tab goes through `closeSidePanelTabs`**
   (`components/SidePanel/closeTabs.ts`): the tab's ✕ and Delete, its menu's
-  Close, Close group, a view's own close and ⌘W. Closing a terminal's tab
-  ends its shell, and the tab goes once main has ended it. While "Ask before
+  Close, Close group, a view's own close, the "+" list's Escape and ⌘W.
+  Closing a terminal's tab ends its shell, and the tab goes once main has
+  ended it: a close main could not finish (it could not read what runs, or
+  the window does not hold the session) keeps the tab and its shell, a
+  toast says why, and nothing tries again by itself. While "Ask before
   closing a terminal with running processes" is on (Settings › Sessions,
   `settingsStore.askBeforeClosingTerminal`, on by default), a terminal with
   something running besides its shell, in the foreground or the background,
   asks first (`CloseTerminalDialog`, drawn from `terminalCloseStore`); an
   idle one closes at once. A close that takes several busy terminals (Close
-  group) asks once, listing them all. Main reads what runs from the shell's
-  process tree (`shellProcesses.ts`: every descendant of its pid, from `ps`
-  run with an argument list) on `shell:processes`, and `shell:close` takes
-  the pids the person was shown and ends the shell only while that set is
-  unchanged, else answers what runs now, and the question comes again. Both
+  group) asks once, listing them all, and closes only the tabs it took as
+  it began: the side panel's chords do nothing while a close question is
+  up, and a tab that joins the group anyway stays. Main reads what runs
+  from the shell's process tree (`shellProcesses.ts`: every descendant of
+  its pid, from `/bin/ps`, run by its path with an argument list) on
+  `shell:processes`, and `shell:close` takes the pids the person was shown
+  and ends the shell only while that set is unchanged, else answers what
+  runs now, and the question comes again. Both
   are taken only from the shell's owner or a window that holds its session's
-  workspace. "Don't ask again" counts only with Close. Cancel and Escape
-  close nothing they asked about and give the keyboard back to where it was
-  (the terminal, for ⌘W from it). Hiding the side panel, switching sessions,
+  workspace. "Don't ask again" counts only with Close, and from the next
+  close: the one it is ticked in still ends only what the person was shown,
+  and asks again should that have changed. Cancel and Escape close nothing
+  they asked about and give the keyboard back to where it was (the
+  terminal, for ⌘W from it). Hiding the side panel, switching sessions,
   Maximize and dragging never come here: they only hide a terminal's view.
 - **⌘W closes the nearest thing** (`closeTarget`, macOS only), front to
   back: the Inbox or Automations; with the keyboard in a page or the browser
@@ -1598,7 +1612,10 @@ or `Session` record.
   the session's side panel open, the front tab of the group the keyboard is
   in, else of the group last pressed in (`pressedGroup.ts`, kept for the
   run and never stored), else of the first group on screen; otherwise
-  nothing. It acts on nothing while a close question is up.
+  nothing. While a modal dialog is open (Settings, the palette, a
+  confirmation, a terminal's close question), it closes nothing behind it
+  but the Inbox or Automations (`closeTarget`'s `modalOpen`), a page's
+  forwarded ⌘W included.
 - **The side panel's own closes, and the chords that hide it, never drop
   the keyboard to the body** (`keyboardAfterClose.ts`). The palette's
   "Hide side panel" row is not one of them: run with the keyboard in a
