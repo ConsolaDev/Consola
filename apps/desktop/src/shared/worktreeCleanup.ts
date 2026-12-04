@@ -315,14 +315,19 @@ export interface CleanupPreviewRequest {
   override?: { workspaceId: string; value: WorkspaceWorktreeCleanup | null };
 }
 
-/** What deleting a session will do to its worktree, as main's sentence; null when nothing beyond today's delete. */
+/**
+ * What deleting a session will do to its worktree, as main's sentence; null when nothing beyond
+ * today's delete. With a `choice`, the sentence says what removing the worktree does, or why it
+ * stays, whichever way the person answers.
+ */
 export interface SessionDeletePreview {
   worktree: string | null;
   /**
-   * Offered when the session works in a managed worktree no other session uses: the person may
-   * choose whether it goes with the session ("Also remove its worktree"), checked by default when
-   * the "you delete the session" rule would remove it. Their answer is `deleteSession`'s
-   * `removeWorktree`.
+   * Offered when the session works in a managed worktree (its `cwd`'s or its `agentCwd`'s) no
+   * other session uses: the person may choose whether it goes with the session ("Also remove its
+   * worktree"), checked by default when the "you delete the session" rule is on and the worktree
+   * could go now. Their answer is `deleteSession`'s `removeWorktree`; removal is judged again
+   * either way, so a worktree git would refuse to remove stays.
    */
   choice?: { path: string; branch: string | null; defaultRemove: boolean };
 }

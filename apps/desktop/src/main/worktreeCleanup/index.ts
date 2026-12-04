@@ -19,7 +19,7 @@ import { judge, userBlockers } from './policy';
 import type { TreeFacts } from './policy';
 import type { ProcessSnapshot } from './ProcessCwdIndex';
 import { judgeLookup, PullRequestResolver, toFact } from './PullRequestResolver';
-import { indexTrees, withRunOwnedTrees } from './TreeIndex';
+import { indexTrees, treesOfSession, withRunOwnedTrees } from './TreeIndex';
 import type { TreeUser } from './TreeIndex';
 import { WorktreeExecutor } from './WorktreeExecutor';
 import type { Execution, ExecutorDeps } from './WorktreeExecutor';
@@ -111,6 +111,21 @@ export class WorktreeCleanupService {
     return this.gatherer.users(tree);
   }
 
+  /**
+   * The Consola worktrees a session works in: the one its own folder is in (`cwd`) and the one
+   * its agent or its conversation's thread moved it into (`agentCwd`), each once.
+   */
+  public treesOf(session: Session): string[] {
+    return treesOfSession(session, (dir) => this.treeOf(dir));
+  }
+
+  /** The session's worktrees no other live session uses, in any workspace. */
+  private ownTreesOf(session: Session): string[] {
+    return this.treesOf(session).filter((tree) =>
+      this.users(tree).every((user) => user.session.id === session.id),
+    );
+  }
+
   /** What would happen to one tree right now. Changes nothing. */
   public async evaluateTree(tree: string, options: GatherOptions): Promise<Evaluation> {
     const { facts, inspection } = await this.gatherer.gather(tree, options);
@@ -178,17 +193,22 @@ export class WorktreeCleanupService {
   }
 
   /**
-   * What deleting this session would do to its worktree, under the
-   * "you delete the session" rule. Null when that rule is off here, or the
-   * session has no Consola worktree: the delete is just a delete.
+   * What deleting this session would do to its worktree.
+   *
+   * A session whose worktree is its own (no other live session works in it) is offered a choice:
+   * whether the worktree goes too, checked when the "you delete the session" rule is on and the
+   * worktree could go now. The sentence then says what removing it does, or why it stays. A
+   * worktree another session uses is never offered: under the rule the sentence says it stays, and
+   * without it the delete is just a delete. So is a session whose worktree a rule already removed,
+   * whose branch goes under the rule.
    */
   public async previewDelete(
     workspace: Workspace,
     session: Session,
   ): Promise<SessionDeletePreview> {
-    const rules = this.rulesFor(workspace);
-    if (!rules?.sessionDeleted) return { worktree: null };
+    const ruleOn = this.rulesFor(workspace)?.sessionDeleted === true;
     if (session.removedWorktree) {
+      if (!ruleOn) return { worktree: null };
       const branch = await this.removedBranchFate(workspace, session);
       return {
         worktree: branch
@@ -196,43 +216,65 @@ export class WorktreeCleanupService {
           : null,
       };
     }
-    const tree = this.treeOf(session.cwd);
-    if (!tree) return { worktree: null };
+    const trees = this.treesOf(session);
+    if (trees.length === 0) return { worktree: null };
+    const own = this.ownTreesOf(session);
+    const tree = own[0] ?? trees[0];
+    if (own.length === 0 && !ruleOn) return { worktree: null };
     const { pullRequests, env } = await this.pullRequestOf(workspace, session);
     const { verdict, facts } = await this.evaluateTree(tree, {
       request: { trigger: 'session-deleted', targets: new Set([session.id]), now: this.deps.now() },
       pullRequests,
       env,
     });
-    if (verdict.decision === 'keep') {
-      return { worktree: `Its worktree stays: ${verdict.blockers[0].detail}.` };
+    const branch = facts.disk.branch ?? null;
+    if (own.length === 0) {
+      return {
+        worktree:
+          verdict.decision === 'keep'
+            ? `Its worktree stays: ${verdict.blockers[0].detail}.`
+            : `Its worktree will be removed too${branch ? `; branch ${branch} stays` : ''}.`,
+      };
     }
-    const branch = facts.disk.branch;
-    if (verdict.branch === 'delete-at-head' && branch) {
-      return { worktree: `Its worktree and branch ${branch} will be removed too.` };
+    if (verdict.decision === 'keep') {
+      return {
+        worktree: `Its worktree stays: ${verdict.blockers[0].detail}.`,
+        choice: { path: tree, branch, defaultRemove: false },
+      };
     }
     return {
-      worktree: `Its worktree will be removed too${branch ? `; branch ${branch} stays` : ''}.`,
+      worktree:
+        verdict.branch === 'delete-at-head' && branch
+          ? `Removing its worktree also deletes branch ${branch}.`
+          : branch
+            ? `Removing its worktree keeps branch ${branch}.`
+            : 'Its worktree can be removed with it.',
+      choice: { path: tree, branch, defaultRemove: ruleOn },
     };
   }
 
   /**
    * A person deleting a session. The record always goes, first, exactly as
    * it did before any rule existed (`removeRecord` throws, and nothing else
-   * happens, when it cannot). With the rule on, the worktree follows — after
-   * the record, in the background, so the delete itself never waits on git
-   * — and `settled` hears how that went.
+   * happens, when it cannot). When the person asked for its worktree to go
+   * (`removeWorktree`, their answer to the preview's choice), or, unasked,
+   * the "you delete the session" rule is on, each worktree the session works
+   * in follows — after the record, in the background, so the delete itself
+   * never waits on git — and `settled` hears how that went. Removal judges
+   * every worktree again, so one another session uses, or that git would
+   * refuse, stays whatever was asked.
    */
   public async deleteForPerson(
     workspace: Workspace,
     session: Session,
     removeRecord: () => void,
     settled: (outcome: SessionDeleteOutcome) => void,
+    options: { removeWorktree?: boolean } = {},
   ): Promise<SessionDeleteOutcome> {
     const none: SessionDeleteOutcome = { worktree: 'none', branch: 'none' };
-    const rules = this.rulesFor(workspace);
-    const tree = this.treeOf(session.cwd);
-    if (!rules?.sessionDeleted || (!tree && !session.removedWorktree)) {
+    const removing = options.removeWorktree ?? this.rulesFor(workspace)?.sessionDeleted === true;
+    const trees = this.treesOf(session);
+    if (!removing || (trees.length === 0 && !session.removedWorktree)) {
       removeRecord();
       return none;
     }
@@ -279,12 +321,17 @@ export class WorktreeCleanupService {
       try {
         const { pullRequests, env } = await this.pullRequestOf(workspace, session);
         const finished = pullRequests.get(session.id)?.fact.kind === 'finished';
-        const execution = await this.executor.remove(tree!, {
-          request: { ...request, targets: new Set(), finishedPullRequest: finished },
-          pullRequests,
-          env,
-        });
-        outcome = outcomeOf(name, execution);
+        const executions: Execution[] = [];
+        for (const tree of trees) {
+          executions.push(
+            await this.executor.remove(tree, {
+              request: { ...request, targets: new Set(), finishedPullRequest: finished },
+              pullRequests,
+              env,
+            }),
+          );
+        }
+        outcome = outcomeOfAll(name, executions);
       } catch (error) {
         outcome = {
           worktree: 'kept',
@@ -501,6 +548,24 @@ function outcomeOf(name: string, execution: Execution): SessionDeleteOutcome {
     worktree: 'kept',
     branch: 'none',
     message: `Deleted ${name}. Its worktree could not be removed: ${execution.error}`,
+  };
+}
+
+/**
+ * What removing each of a deleted session's worktrees did, as one outcome: one worktree's own, or,
+ * for several, the first that stayed, else all removed.
+ */
+function outcomeOfAll(name: string, executions: Execution[]): SessionDeleteOutcome {
+  if (executions.length === 1) return outcomeOf(name, executions[0]);
+  const stayed = executions.find((execution) => execution.kind !== 'removed');
+  if (stayed) return outcomeOf(name, stayed);
+  const branches = executions.map((execution) =>
+    execution.kind === 'removed' ? execution.branch : 'none',
+  );
+  return {
+    worktree: 'removed',
+    branch: branches.includes('deleted') ? 'deleted' : branches.includes('kept') ? 'kept' : 'none',
+    message: `Deleted ${name} and its ${executions.length} worktrees.`,
   };
 }
 

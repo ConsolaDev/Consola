@@ -777,16 +777,20 @@ export function setupIpcHandlers(): boolean {
 
   ipcMain.handle(
     IPC_CHANNELS.WORKSPACE_SESSION_DELETE,
-    async (event, workspaceId: string, sessionId: string) => {
+    async (event, workspaceId: string, sessionId: string, options?: unknown) => {
       const workspace = workspaces.getAll().find((w) => w.id === workspaceId);
       const session = workspace?.sessions.find((s) => s.id === sessionId);
       if (!workspace || !session) {
         workspaces.deleteSession(workspaceId, sessionId);
         return undefined;
       }
+      // The person's answer to the preview's choice, read from a boolean alone: anything else
+      // leaves it to the rule.
+      const asked = (options as { removeWorktree?: unknown } | null | undefined)?.removeWorktree;
       // Record first, then the PTY, shell and MCP endpoint — in main,
-      // so the delete is whole even when no renderer sends the rest. With
-      // the "you delete the session" rule on, its worktree follows.
+      // so the delete is whole even when no renderer sends the rest. When the
+      // person asked for it, or with the "you delete the session" rule on
+      // unasked, its worktree follows.
       return worktreeCleanupService!.deleteForPerson(
         workspace,
         session,
@@ -796,6 +800,7 @@ export function setupIpcHandlers(): boolean {
             event.sender.send(IPC_CHANNELS.WORKTREE_CLEANUP_DELETED, outcome);
           }
         },
+        typeof asked === 'boolean' ? { removeWorktree: asked } : {},
       );
     },
   );

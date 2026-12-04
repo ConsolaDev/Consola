@@ -106,7 +106,13 @@ class Rig {
     return dir;
   }
 
-  session(name: string, cwd: string, workspaceId = 'ws-1', extra: Partial<Session> = {}): Session {
+  /** A session in `cwd`, or (undefined) in its scope's folder. */
+  session(
+    name: string,
+    cwd: string | undefined,
+    workspaceId = 'ws-1',
+    extra: Partial<Session> = {},
+  ): Session {
     const id = `s-${++this.sequence}`;
     const session: Session = {
       id,
@@ -118,7 +124,7 @@ class Rig {
       harnessId: 'claude',
       scopeId: `${workspaceId}-scope`,
       kind: 'interactive',
-      cwd,
+      ...(cwd === undefined ? {} : { cwd }),
       createdAt: 0,
       lastActiveAt: NOW - 5 * DAY,
       ...extra,
@@ -319,7 +325,7 @@ describe('deleting a session', () => {
   const ON: WorktreeCleanupRules = { ...DEFAULT_WORKTREE_CLEANUP_RULES, sessionDeleted: true };
 
   /** Delete through the facade, the record removed the way main removes it. */
-  async function remove(session: Session) {
+  async function remove(session: Session, options?: { removeWorktree?: boolean }) {
     const workspace = rig.workspaces.find((candidate) => candidate.id === session.workspaceId)!;
     let settled: (value: unknown) => void = () => {};
     const done = new Promise((resolve) => {
@@ -332,18 +338,76 @@ describe('deleting a session', () => {
         workspace.sessions = workspace.sessions.filter((candidate) => candidate.id !== session.id);
       },
       (final) => settled(final),
+      options,
     );
     return { outcome, final: outcome.worktree === 'removing' ? await done : undefined };
   }
 
-  it('is a plain delete while the rule is off', async () => {
+  it('is a plain delete while the rule is off, and offers the session’s own worktree unchecked', async () => {
     rig.global = DEFAULT_WORKTREE_CLEANUP_RULES;
     const dir = rig.tree('consola/session-a');
     const session = rig.session('Done', dir);
     const workspace = rig.workspaces[0];
-    expect(await rig.service().previewDelete(workspace, session)).toEqual({ worktree: null });
+    expect(await rig.service().previewDelete(workspace, session)).toEqual({
+      worktree: 'Removing its worktree also deletes branch consola/session-a.',
+      choice: { path: dir, branch: 'consola/session-a', defaultRemove: false },
+    });
     expect((await remove(session)).outcome).toEqual({ worktree: 'none', branch: 'none' });
     expect(rig.workspaces[0].sessions).toEqual([]);
+    expect(fs.existsSync(dir)).toBe(true);
+  });
+
+  it('removes the worktree when the person asks, the rule off', async () => {
+    rig.global = DEFAULT_WORKTREE_CLEANUP_RULES;
+    const dir = rig.tree('consola/asked');
+    const session = rig.session('Asked', dir);
+    const { outcome, final } = await remove(session, { removeWorktree: true });
+    expect(outcome).toEqual({ worktree: 'removing', branch: 'none' });
+    expect(final).toMatchObject({ worktree: 'removed', branch: 'deleted' });
+    expect(fs.existsSync(dir)).toBe(false);
+  });
+
+  it('keeps the worktree when the person unchecks it, the rule on', async () => {
+    rig.global = ON;
+    const dir = rig.tree('consola/unchecked');
+    const session = rig.session('Unchecked', dir);
+    expect((await remove(session, { removeWorktree: false })).outcome).toEqual({
+      worktree: 'none',
+      branch: 'none',
+    });
+    expect(rig.workspaces[0].sessions).toEqual([]);
+    expect(fs.existsSync(dir)).toBe(true);
+    expect(git(rig.clone, 'branch', '--list', 'consola/unchecked')).not.toBe('');
+  });
+
+  it('judges the worktree a conversation’s thread moved into, its own folder the scope’s', async () => {
+    rig.global = ON;
+    const dir = rig.tree('consola/thread');
+    // A conversation launched in the scope folder: its thread's worktree is `agentCwd` alone.
+    const session = rig.session('Thread', undefined, 'ws-1', {
+      onMachineHost: true,
+      agentCwd: dir,
+    });
+    expect(await rig.service().previewDelete(rig.workspaces[0], session)).toEqual({
+      worktree: 'Removing its worktree also deletes branch consola/thread.',
+      choice: { path: dir, branch: 'consola/thread', defaultRemove: true },
+    });
+    const { final } = await remove(session);
+    expect(final).toMatchObject({ worktree: 'removed', branch: 'deleted' });
+    expect(fs.existsSync(dir)).toBe(false);
+  });
+
+  it('offers no choice for a worktree another session works in, through its thread or its folder', async () => {
+    rig.global = DEFAULT_WORKTREE_CLEANUP_RULES;
+    const dir = rig.tree('consola/visited');
+    const going = rig.session('Going', dir);
+    rig.session('Visitor', rig.clone, 'ws-1', { agentCwd: dir });
+    expect(await rig.service().previewDelete(rig.workspaces[0], going)).toEqual({
+      worktree: null,
+    });
+    // Asked anyway, the worktree stays: another session still uses it.
+    const { final } = await remove(going, { removeWorktree: true });
+    expect(final).toMatchObject({ worktree: 'kept' });
     expect(fs.existsSync(dir)).toBe(true);
   });
 
@@ -353,7 +417,8 @@ describe('deleting a session', () => {
     const session = rig.session('Done', dir, 'ws-1', { lastActiveAt: NOW });
     rig.shown.add(session.instanceId);
     expect(await rig.service().previewDelete(rig.workspaces[0], session)).toEqual({
-      worktree: 'Its worktree and branch consola/session-a will be removed too.',
+      worktree: 'Removing its worktree also deletes branch consola/session-a.',
+      choice: { path: dir, branch: 'consola/session-a', defaultRemove: true },
     });
 
     const { outcome, final } = await remove(session);
@@ -372,14 +437,17 @@ describe('deleting a session', () => {
     const own = rig.tree('feature/mine');
     const ownSession = rig.session('Mine', own);
     expect(await rig.service().previewDelete(rig.workspaces[0], ownSession)).toEqual({
-      worktree: 'Its worktree will be removed too; branch feature/mine stays.',
+      worktree: 'Removing its worktree keeps branch feature/mine.',
+      choice: { path: own, branch: 'feature/mine', defaultRemove: true },
     });
 
     const dirty = rig.tree('consola/dirty');
     fs.writeFileSync(path.join(dirty, 'wip.txt'), 'unsaved');
     const dirtySession = rig.session('Dirty', dirty);
+    // Its own, so the person may still ask; it is not checked, since git would refuse it.
     expect(await rig.service().previewDelete(rig.workspaces[0], dirtySession)).toEqual({
       worktree: 'Its worktree stays: 1 file has uncommitted changes.',
+      choice: { path: dirty, branch: 'consola/dirty', defaultRemove: false },
     });
     const { final } = await remove(dirtySession);
     expect(final).toMatchObject({
@@ -413,6 +481,7 @@ describe('deleting a session', () => {
     rig.heldByRuns.add(dir);
     expect(await rig.service().previewDelete(rig.workspaces[0], step)).toEqual({
       worktree: 'Its worktree stays: an automation run is holding it.',
+      choice: { path: dir, branch: null, defaultRemove: false },
     });
     const { final } = await remove(step);
     expect(final).toMatchObject({ worktree: 'kept' });

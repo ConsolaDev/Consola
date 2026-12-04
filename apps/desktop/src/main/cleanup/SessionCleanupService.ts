@@ -188,7 +188,7 @@ export class SessionCleanupService {
     }
 
     const removal: Removal = { workspace, session, verdict: verdictFor(workspace, session) };
-    const tree = this.deps.cleanup.treeOf(session.cwd);
+    const tree = this.workTreeOf(session);
     if (!tree) return removal;
     const { pr, env } = await this.resolver.prFor(workspace, session);
     removal.env = env;
@@ -208,6 +208,23 @@ export class SessionCleanupService {
       };
     }
     return removal;
+  }
+
+  /**
+   * The folder a session works in: a conversation's own worktree (`agentCwd`, where its thread
+   * moved it) when that lies in one of Consola's, else its own folder (`cwd`). A terminal agent's
+   * visit elsewhere (`EnterWorktree`) is not the session's. Undefined in its scope folder.
+   */
+  private workFolderOf(session: Session): string | undefined {
+    if (session.onMachineHost && session.agentCwd && this.deps.cleanup.treeOf(session.agentCwd)) {
+      return session.agentCwd;
+    }
+    return session.cwd;
+  }
+
+  /** The Consola worktree a session works in (`workFolderOf`), or null. */
+  private workTreeOf(session: Session): string | null {
+    return this.deps.cleanup.treeOf(this.workFolderOf(session));
   }
 
   private exclusive<T>(work: () => Promise<T>): Promise<T> {
@@ -333,21 +350,22 @@ export class SessionCleanupService {
       pullRequest: { fact: toFact(judged), state: pr },
       env,
     };
-    if (!session.cwd) {
+    const folder = this.workFolderOf(session);
+    if (!folder) {
       return kept(
         'not-managed-worktree',
         'It runs in its scope folder, which cleanup never touches.',
         pr,
       );
     }
-    const exists = attribution.inspection ?? (await this.deps.worktrees.inspect(session.cwd));
+    const exists = attribution.inspection ?? (await this.deps.worktrees.inspect(folder));
     if (!exists) {
       // Linked to a finished PR and nothing left on disk: the record is
       // all there is to remove.
       removal.verdict.detail = 'Its worktree is already gone.';
       return { removal };
     }
-    const tree = this.deps.cleanup.treeOf(session.cwd);
+    const tree = this.deps.cleanup.treeOf(folder);
     if (!tree) return kept('not-managed-worktree', 'It is not a worktree Consola created.', pr);
     removal.tree = tree;
     return { removal };
