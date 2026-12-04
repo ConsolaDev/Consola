@@ -143,7 +143,11 @@ t3's copy comes from here:
   phases (`WorktreeSetupTracker`'s shapes) moved to
   `@consola/conversation/worktrees`, where a conversation's client reads them;
   this file re-exports them under the same names, beside t3's
-  `worktreeSetup.cancel` shapes, which stay here.
+  `worktreeSetup.cancel` shapes, which stay here. The environment's
+  capabilities (`contracts/environment.ts`, `ExecutionEnvironmentCapabilities`)
+  name Consola's `worktrees` beside t3's: a host that makes a conversation's own
+  worktree when its first message asks for one (the machine host's,
+  `packages/host/AGENTS.md`, "A conversation's own worktree").
 - `config.ts` `layerEmbedded(baseDir)`: t3's `ServerConfig` for a program that
   runs the orchestration inside itself, with no HTTP server, browser or
   telemetry of t3's, over t3's paths under `baseDir`.
