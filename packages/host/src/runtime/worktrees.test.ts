@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - The tests read the repositories they make on disk.
-// A conversation's own worktree, end to end on t3's orchestration over a replay of a recorded
+// A conversation's own worktree, end to end on the orchestration over a replay of a recorded
 // Claude fixture, in a real git repository: the first message's worktree, its setup card's actions,
 // a Stop, a restart, an existing worktree, a fetch from origin, and the agent's handoff.
 import { execFileSync } from 'node:child_process';
@@ -124,7 +124,7 @@ type Session = {
 
 /**
  * Opens a session as the machine host opens one with a worktrees folder (the host's policy, its
- * check, its watcher), on t3's orchestration whose Claude driver replays `name`, in a git
+ * check, its watcher), on the orchestration whose Claude driver replays `name`, in a git
  * repository of the fixture's own, and runs `body` on it.
  */
 const withWorktreeSession = <A, E>(
