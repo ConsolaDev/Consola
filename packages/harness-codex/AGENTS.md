@@ -98,6 +98,25 @@ Consola host):
 - `ProviderAnalytics` (`@consola/harness-core/server/ProviderAnalytics`),
   read optionally: the sign-in's product events. No Consola host fills it.
 
+## A thread in a worktree
+
+Codex resolves a linked worktree's trust through its main repository: where
+the person trusts the repository in Codex, a worktree made from any branch
+would load that branch's `.codex` config layer (its developer instructions, MCP
+servers, hooks), seen with codex-cli 0.172.0 (`codex debug prompt-input` in
+such a worktree shows the branch's instructions). So a thread whose runtime
+policy names a `projectRoot` other than its `cwd` (a conversation's own
+worktree, `packages/host/AGENTS.md`) starts and resumes with the worktree and
+the root untrusted in its own config (`codexWorktreeProjectTrust`: `projects`,
+by every name, as given and their real paths), which Codex merges into its
+project trust for that thread alone: it loads no project config layer there,
+which is less than the root would, never more. A `-c` override would not do
+it: one app-server serves every thread of an instance, and a dotted key splits
+a path on its dots. Checked through `codex app-server` with a stand-in model
+provider recording the request (the branch's instructions there without it,
+absent with it, a worktree under a dotted folder included); recheck on a Codex
+upgrade. The branch's skills still load, as an untrusted folder's do.
+
 ## MCP apps
 
 The adapter keeps t3's capture (Codex's `mcpAppUi`): when a tool's call names

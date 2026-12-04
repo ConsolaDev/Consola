@@ -1,3 +1,5 @@
+// @effect-diagnostics nodeBuiltinImport:off - A worktree's real path names it in Codex's project trust.
+import { realpathSync } from 'node:fs';
 import { pipe } from 'effect/Function';
 import { brokenRuntimeError } from '@consola/harness-core/server/compatibility';
 import {
@@ -1731,7 +1733,44 @@ function codexStdioMcpServerNames(mcpServers: unknown): readonly string[] {
     .map(([name]) => name);
 }
 
-function codexThreadRuntimeParams(input: {
+/** `path` resolved through its links, or `path` itself where it cannot be. */
+const realPathOrSame = (path: string): string => {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return path;
+  }
+};
+
+/**
+ * The project trust a thread whose folder is a worktree of its project starts with: the worktree
+ * and the project's root untrusted, by every name (as given and their real paths), for that
+ * thread alone. Codex resolves a linked worktree's trust through its main repository, so where the
+ * person trusts the repository a worktree made from any branch would load that branch's `.codex`
+ * config layer (its instructions, MCP servers and hooks); untrusted, it loads none, which is less
+ * than the root would, never more (seen with codex-cli 0.172.0 through `codex app-server`). A
+ * thread in its project's root changes nothing (undefined).
+ */
+export function codexWorktreeProjectTrust(
+  runtimePolicy:
+    | Pick<ProviderAdapter.ProviderAdapterV2RuntimePolicy, 'cwd' | 'projectRoot'>
+    | undefined,
+  realPath: (path: string) => string = realPathOrSame,
+):
+  | { readonly projects: Readonly<Record<string, { readonly trust_level: 'untrusted' }>> }
+  | undefined {
+  const cwd = runtimePolicy?.cwd;
+  const root = runtimePolicy?.projectRoot;
+  if (cwd == null || root === undefined || root === cwd) return undefined;
+  const names = [...new Set([cwd, root, realPath(cwd), realPath(root)])];
+  return {
+    projects: Object.fromEntries(
+      names.map((name) => [name, { trust_level: 'untrusted' as const }]),
+    ),
+  };
+}
+
+export function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly stdioMcpServers?: readonly string[];
@@ -1756,6 +1795,8 @@ function codexThreadRuntimeParams(input: {
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
     config: {
       ...CODEX_THREAD_CONFIG,
+      // A thread in a worktree loads no project config layer from it (`codexWorktreeProjectTrust`).
+      ...codexWorktreeProjectTrust(input.runtimePolicy),
       // One app-server serves many threads, so the id goes in per-thread shell config, not its env.
       ...(input.threadId === null
         ? {}

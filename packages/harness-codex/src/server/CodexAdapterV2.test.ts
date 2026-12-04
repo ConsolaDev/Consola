@@ -164,6 +164,54 @@ describe('CodexAdapterV2 assistant message streaming', () => {
 });
 
 describe('CodexAdapterV2 runtime policy', () => {
+  // Codex resolves a linked worktree's trust through its main repository: where the person
+  // trusts the repository, a worktree made from any branch would load that branch's `.codex`
+  // config layer. A thread in a worktree starts with the worktree and the root untrusted, by every
+  // name, so it loads none (seen with codex-cli 0.172.0 through `codex app-server`).
+  it('starts a thread in a worktree of its project with the worktree and the root untrusted', () => {
+    const inRoot = CodexAdapterV2.codexThreadRuntimeParams({
+      threadId: ThreadId.make('thread-root'),
+      mcpSession: undefined,
+      runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+    });
+    assert.notProperty(inRoot.config, 'projects');
+    const inWorktree = CodexAdapterV2.codexThreadRuntimeParams({
+      threadId: ThreadId.make('thread-worktree'),
+      mcpSession: undefined,
+      runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        ...CODEX_TEST_RUNTIME_POLICY,
+        cwd: '/Users/sprocket/.consola/worktrees/catalog-portal-1a2b3c4d',
+        projectRoot: '/Users/sprocket/src/catalog-portal',
+      }),
+    });
+    assert.equal(inWorktree.cwd, '/Users/sprocket/.consola/worktrees/catalog-portal-1a2b3c4d');
+    assert.deepEqual(inWorktree.config.projects, {
+      '/Users/sprocket/.consola/worktrees/catalog-portal-1a2b3c4d': { trust_level: 'untrusted' },
+      '/Users/sprocket/src/catalog-portal': { trust_level: 'untrusted' },
+    });
+    // Every name Codex may key it by: the folders' real paths too.
+    assert.deepEqual(
+      Object.keys(
+        CodexAdapterV2.codexWorktreeProjectTrust(
+          { cwd: '/var/w/catalog-portal-1a2b3c4d', projectRoot: '/var/src/catalog-portal' },
+          (path) => `/private${path}`,
+        )?.projects ?? {},
+      ),
+      [
+        '/var/w/catalog-portal-1a2b3c4d',
+        '/var/src/catalog-portal',
+        '/private/var/w/catalog-portal-1a2b3c4d',
+        '/private/var/src/catalog-portal',
+      ],
+    );
+    assert.isUndefined(
+      CodexAdapterV2.codexWorktreeProjectTrust({
+        cwd: '/var/src/catalog-portal',
+        projectRoot: '/var/src/catalog-portal',
+      }),
+    );
+  });
+
   it.effect('routes subscription-sharing subagents through Consola delegation', () =>
     Effect.gen(function* () {
       const build = (subscriptionSharing: boolean) =>
