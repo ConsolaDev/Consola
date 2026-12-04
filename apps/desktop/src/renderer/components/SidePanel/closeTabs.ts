@@ -1,4 +1,4 @@
-import type { ShellProcess } from '../../../shared/shell';
+import type { ShellCloseResult, ShellProcess } from '../../../shared/shell';
 import { shellBridge } from '../../services/shellBridge';
 import { groupsOf } from '../../sidePanel/layout';
 import type { GroupId, TabId } from '../../sidePanel/layout';
@@ -8,6 +8,8 @@ import { useSettingsStore } from '../../stores/settingsStore';
 import { layoutOf, useSidePanelStore } from '../../stores/sidePanelStore';
 import { askToCloseTerminals } from '../../stores/terminalCloseStore';
 import type { BusyTerminal } from '../../stores/terminalCloseStore';
+import { showToast } from '../../stores/toastStore';
+import { ipcErrorMessage } from '../../utils/ipcErrorMessage';
 import { keyboardToConversation } from './keyboardAfterClose';
 
 /** Where the keyboard goes once a close is over. */
@@ -42,7 +44,9 @@ export interface CloseRequest {
  * included), listing what runs; an idle one closes at once. Main ends a
  * shell only while what runs in it is what the person was shown, so one
  * that started something since is asked about again. Cancel closes nothing
- * the person was asked about and hands the keyboard back. Every other tab
+ * the person was asked about and hands the keyboard back. A shell main
+ * could not end (it could not read what runs, say) keeps its tab and runs
+ * on, a toast says why, and nothing tries again by itself. Every other tab
  * closes at once, before this returns.
  *
  * Hiding the side panel, switching sessions, Maximize and dragging never
@@ -68,18 +72,19 @@ export async function closeSidePanelTabs(request: CloseRequest): Promise<boolean
     return true;
   }
 
-  const ended = await endShells(facts, terminals, keyboard.before);
+  const { ended, failed, agreed } = await endShells(facts, terminals, keyboard.before);
+  if (failed.size > 0) tellNotClosed(facts, failed);
   const kept = terminals.filter((tab) => !ended.has(tab));
   if (kept.length === 0) {
     closeInLayout(sessionId, groupId, request.tabs);
     placeAfterClose(keyboard);
     return true;
   }
-  // Cancelled: the terminals still running stay, and so does the group. A
-  // tab whose shell ended on the way goes, or showing it would start a new
-  // shell; every other tab Close group took goes once the person has said
-  // yes to anything.
-  const closing = ended.size > 0 ? tabs.filter((tab) => !kept.includes(tab)) : [];
+  // Cancelled, or a shell main could not end: the terminals still running
+  // stay, and so does the group. A tab whose shell ended on the way goes, or
+  // showing it would start a new shell; every other tab Close group took
+  // goes once the person has said yes to anything.
+  const closing = agreed ? tabs.filter((tab) => !kept.includes(tab)) : [];
   const store = useSidePanelStore.getState();
   for (const tab of closing) store.closeTab(sessionId, groupId, tab);
   return false;
@@ -111,19 +116,31 @@ function placeAfterClose({ handOn, before }: KeyboardPlan): void {
   });
 }
 
+/** What came of ending a close's shells. */
+interface ShellsEnded {
+  /** The terminals whose shells ended. */
+  ended: Set<TabId>;
+  /** Those main could not end, each with why; their shells run on. */
+  failed: Map<TabId, string>;
+  /** Whether any close went to main: nothing asked, or the person said yes once. */
+  agreed: boolean;
+}
+
 /**
  * Ends the shells of `terminals`, asking first about the busy ones while the
  * setting says to, and again about any whose processes changed before main
- * could end it. Answers the terminals whose shells ended (every one, unless
- * the person cancelled).
+ * could end it. Every terminal's shell ends, unless the person cancels or
+ * main cannot end it; one main fails on is not tried again.
  */
 async function endShells(
   facts: TabFacts,
   terminals: readonly TabId[],
   before: Element | null,
-): Promise<Set<TabId>> {
+): Promise<ShellsEnded> {
   const instanceId = facts.session.instanceId;
   const ended = new Set<TabId>();
+  const failed = new Map<TabId, string>();
+  let agreed = false;
   let ask = useSettingsStore.getState().askBeforeClosingTerminal;
   // What the person was shown running in each terminal, which main must
   // still find there to end it: none for an idle one, null when unread.
@@ -147,25 +164,27 @@ async function endShells(
         ),
         before,
       );
-      if (!answer.close) return ended;
+      if (!answer.close) return { ended, failed, agreed };
       if (answer.dontAskAgain) {
         useSettingsStore.getState().setAskBeforeClosingTerminal(false);
         ask = false;
       }
     }
+    agreed = true;
     const refused: TabId[] = [];
     await Promise.all(
       pending.map(async (tab) => {
         const expected = ask ? expectedOf(shown.get(tab)) : null;
         const result = await closeShell(instanceId, tab, expected);
-        if (result === 'closed') ended.add(tab);
+        if ('failed' in result) failed.set(tab, result.failed);
+        else if (result.closed) ended.add(tab);
         else {
-          shown.set(tab, result);
+          shown.set(tab, result.processes);
           refused.push(tab);
         }
       }),
     );
-    if (refused.length === 0) return ended;
+    if (refused.length === 0) return { ended, failed, agreed };
     pending = refused;
   }
 }
@@ -187,22 +206,32 @@ function expectedOf(processes: ShellProcess[] | null | undefined): number[] | nu
 }
 
 /**
- * Ends a terminal's shell: 'closed', or what runs in it now, when that is no
- * longer what the person was shown. A shell main cannot end (the session went
- * on the way) counts as closed, so its tab does not outlive it.
+ * Ends a terminal's shell, as main answers (closed, or what runs in it now,
+ * when that is no longer what the person was shown), or why main could not:
+ * it could not read what runs, or the window no longer shows the session. A
+ * session that went on the way is no failure: main answers its shell closed.
  */
 async function closeShell(
   instanceId: string,
   tab: TabId,
   expected: number[] | null,
-): Promise<'closed' | ShellProcess[]> {
+): Promise<ShellCloseResult | { failed: string }> {
   try {
-    const result = await shellBridge.close(instanceId, terminalIdOf(tab) ?? '', expected);
-    return result.closed ? 'closed' : result.processes;
+    return await shellBridge.close(instanceId, terminalIdOf(tab) ?? '', expected);
   } catch (error) {
     console.warn('Could not end a terminal’s shell:', error);
-    return 'closed';
+    return { failed: ipcErrorMessage(error) };
   }
+}
+
+/** Says which terminals stayed open because main could not end their shells, and why. */
+function tellNotClosed(facts: TabFacts, failed: ReadonlyMap<TabId, string>): void {
+  const [[tab, reason]] = failed;
+  showToast(
+    failed.size === 1
+      ? `Couldn’t close ${titleOf(facts, tab)}, so its shell is still running: ${reason}`
+      : `Couldn’t close ${failed.size} terminals, so their shells are still running: ${reason}`,
+  );
 }
 
 function titleOf(facts: TabFacts, tab: TabId): string {

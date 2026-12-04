@@ -154,6 +154,8 @@ export class ShellManager {
    * close that asked nothing). When that has changed it keeps running, and
    * the answer lists what runs now, so the person can be asked again. A
    * shell that is not there, never started or already ended, is closed.
+   * When what runs cannot be read (`ps` timed out, say), nothing is ended
+   * and the close fails, in words the window shows: the tab stays.
    *
    * Ending kills the shell's process, as a terminal window closing does: the
    * shell and the processes of its terminal are sent SIGHUP.
@@ -169,7 +171,13 @@ export class ShellManager {
     if (!shell) return { closed: true };
     this.checkCaller(shell, caller, callerHoldsSession);
     if (expected !== null && shell.process) {
-      const running = await this.readProcesses(shell.process.pid);
+      let running: ShellProcess[];
+      try {
+        running = await this.readProcesses(shell.process.pid);
+      } catch (error) {
+        console.warn('Could not read what runs in a shell:', error);
+        throw new Error('Consola could not see what is running in the terminal.');
+      }
       if (!samePids(running, expected)) return { closed: false, processes: running };
     }
     // Another close, or the session going, may have ended it while `ps` ran.

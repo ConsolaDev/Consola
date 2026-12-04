@@ -48,6 +48,7 @@ import { tabFactsFor } from '../../sidePanel/tabKinds';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { layoutOf, useSidePanelStore } from '../../stores/sidePanelStore';
 import { useTerminalCloseStore } from '../../stores/terminalCloseStore';
+import { useToastStore } from '../../stores/toastStore';
 import { closeSidePanelTabs } from './closeTabs';
 
 const workspace = createWorkspaceRecord('catalog-portal', '/repos/catalog-portal', true, 'default');
@@ -77,6 +78,7 @@ const keyboard = { handOn: null, before: null };
 beforeEach(() => {
   useSidePanelStore.setState(useSidePanelStore.getInitialState(), true);
   useTerminalCloseStore.setState({ question: null });
+  useToastStore.setState({ toasts: [] });
   useSettingsStore.getState().setAskBeforeClosingTerminal(true);
   running = {};
   ended.length = 0;
@@ -215,6 +217,48 @@ describe('closeSidePanelTabs', () => {
     question()!.answer({ close: true, dontAskAgain: false });
     expect(await closing).toBe(true);
     expect(shell.close).toHaveBeenCalledWith('shell-i1', '1', null);
+  });
+
+  it('keeps the tab of a shell main could not end, and says why, trying nothing more', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    running['2'] = sleeping(901);
+    shell.close.mockRejectedValueOnce(
+      new Error(
+        "Error invoking remote method 'shell:close': Error: Consola could not see what is running in the terminal.",
+      ),
+    );
+    const handOn = vi.fn(() => true);
+    const closing = closeSidePanelTabs({
+      facts,
+      groupId: 'g1',
+      tabs: 'terminal:2',
+      keyboard: { handOn, before: null },
+    });
+    await settle();
+    question()!.answer({ close: true, dontAskAgain: false });
+    expect(await closing).toBe(false);
+    expect(shell.close).toHaveBeenCalledTimes(1);
+    expect(ended).toEqual([]);
+    expect(tabsOf()).toEqual([['terminal:1', 'terminal:2', 'files']]);
+    expect(handOn).not.toHaveBeenCalled();
+    expect(useToastStore.getState().toasts.map((toast) => toast.message)).toEqual([
+      'Couldn’t close Terminal 2, so its shell is still running: Consola could not see what is running in the terminal.',
+    ]);
+  });
+
+  it('Close group closes what it could and keeps a terminal main could not end', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const close = shell.close.getMockImplementation()!;
+    shell.close.mockImplementation(async (instanceId, terminalId, expected) => {
+      if (terminalId === '1') throw new Error('This window does not show that session.');
+      return close(instanceId, terminalId, expected);
+    });
+    expect(await closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'group', keyboard })).toBe(false);
+    expect(ended).toEqual(['2']);
+    expect(tabsOf()).toEqual([['terminal:1']]);
+    expect(useToastStore.getState().toasts.map((toast) => toast.message)).toEqual([
+      'Couldn’t close Terminal, so its shell is still running: This window does not show that session.',
+    ]);
   });
 
   it('places the keyboard once the tab is gone', async () => {

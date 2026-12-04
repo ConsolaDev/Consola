@@ -232,6 +232,23 @@ describe('a session with several shells', () => {
     expect(one.child.kill).toHaveBeenCalledTimes(1);
   });
 
+  it('ends nothing when what runs cannot be read, and says so in words', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const read = vi.fn(async (_pid: number): Promise<ShellProcess[]> => {
+      throw new Error('Command failed: /bin/ps -A -o pid=,ppid=,comm=');
+    });
+    const manager = new ShellManager(read);
+    const one = fakePty();
+    const view = owner();
+    await manager.attach(options, '/a', view);
+    await expect(manager.close(options.instanceId, '1', [7001], view, false)).rejects.toThrow(
+      'Consola could not see what is running in the terminal.',
+    );
+    expect(one.child.kill).not.toHaveBeenCalled();
+    expect(manager.pids(options.instanceId)).toEqual([one.child.pid]);
+    manager.destroyAll();
+  });
+
   it('closes a shell that is not there, or has exited, without reading anything', async () => {
     const read = vi.fn(async (_pid: number) => running(7001));
     const manager = new ShellManager(read);
