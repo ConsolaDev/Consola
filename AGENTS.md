@@ -58,7 +58,8 @@ when the code the app loads actually changes: compiled tests (`*.test.js`) and
 rebuilds that emit identical output (`pnpm build`, which `test:e2e` runs first)
 leave the running app alone, because every restart pulls its window to the
 front. E2E runs themselves are already hidden and unfocusable
-(`src/main/test-mode.ts`); set `CONSOLA_E2E_HEADED=1` to watch them.
+(`src/main/test-mode.ts`); set `CONSOLA_E2E_HEADED=1` to watch them. They run
+as many apps side by side as half the cores, or `CONSOLA_E2E_WORKERS`.
 
 No desktop unit test can find or start your own agent CLI: vitest's
 `setupFiles` (`src/main/drivers/realCliIsolation.setup.ts`, which needs
@@ -145,7 +146,7 @@ CI (`.github/workflows/ci.yml`) runs a pull request's checks only where its
 change can fail them. `.github/scripts/ci-scope.mjs` asks Turborepo which
 packages the change affects (`turbo ls --affected`: the changed packages and
 every package that depends on them), and each job runs for those alone, so
-a change to one cloud app never starts the desktop's macOS jobs. A new
+a change to one cloud app never starts the desktop's macOS job. A new
 workspace package gets its own job without the workflow naming it. A
 package's job runs its typecheck, tests and build, and its `generate:check`
 when it has one (the protocol clients, whose code is checked against the
@@ -175,12 +176,11 @@ relayed port), so the desktop lists `@consola/host`,
 devDependencies, and depends on `@consola/runner-protocol`. Turborepo counts
 those: a change to the host, any harness it registers, `harness-core`, the
 orchestration, `conversation` or `runner-protocol` runs the desktop's macOS
-jobs, both Desktop E2E shards, and the website, which follows the desktop.
+job and the website, which follows the desktop.
 
 `CI`, the workflow's last job, is the one status check the main branch's
 ruleset requires. It passes when every job it waits on passed or was
-skipped. Desktop E2E runs but does not block a merge yet, because main has
-known failures. CodeQL (`codeql.yml`) and a dependency review run on every
+skipped. CodeQL (`codeql.yml`) and a dependency review run on every
 pull request, and the lint job checks every installed dependency's licence
 (`.github/scripts/check-licenses.mjs`), that no package lists one made for
 tests (`@consola/harness-testing`) outside `devDependencies`
@@ -189,6 +189,28 @@ agent SDK is a dependency of its own harness alone
 (`.github/scripts/check-closed-source-sdks.mjs`). Its tests of the
 repository's scripts include `tools/closed-source-sdks.test.mjs`, which
 builds fixtures through each browser app's own Vite config.
+
+The desktop's Playwright E2E suite runs in a workflow of its own
+(`.github/workflows/desktop-e2e.yml`), because it holds macOS runners for
+many minutes: on every push to main, by hand, and on a pull request only
+while it carries the `e2e` label. Adding the label starts a run, and every
+push after it another; a pull request without it starts no macOS runner,
+and adding any other label starts or cancels nothing. A newer run on the
+same pull request, or on main, cancels the one before it. It does not block
+a merge: `CI` does not wait on it, because main has known failures.
+
+It runs on four shards with two workers each. Playwright splits shards by
+test count but keeps a file's tests together unless they may run in
+parallel, so `fullyParallel` is on: every test is its own unit, and the
+shards hold about as many tests each. The workflow sets the workers
+(`CONSOLA_E2E_WORKERS`), since Playwright's default, half the cores, is one
+on the runner's three. So two apps run side by side, and no test may share
+anything with another: each launches its own app on a profile of its own,
+and `launchElectron` gives that profile its own worktree and factory
+folders unless the spec names others. A describe whose tests share one app
+(launched in `beforeAll`) keeps them in one worker with
+`test.describe.configure({ mode: 'default' })`, or `'serial'` when each
+test builds on the one before.
 
 ## Architecture Overview
 
