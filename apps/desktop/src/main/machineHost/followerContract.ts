@@ -50,6 +50,13 @@ export interface ConversationFacts {
   readonly lastPersonActAt: number | null;
   /** Whether the thread has had a turn at all. */
   readonly hasRuns: boolean;
+  /**
+   * The worktree the session's thread works in (`thread.worktreePath`), or null for the session's
+   * own folder. A side chat never moves it: it is the session's thread's alone.
+   */
+  readonly worktreePath: string | null;
+  /** The branch the thread names (`thread.branch`), or null. */
+  readonly branch: string | null;
 }
 
 export interface FollowConversationOptions {

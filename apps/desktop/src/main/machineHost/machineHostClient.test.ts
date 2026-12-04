@@ -13,10 +13,14 @@ import {
   APP_DOCUMENT_SANDBOX,
   APP_DOCUMENTS_SEGMENT,
   MACHINE_SESSIONS_PATH,
+  MACHINE_WORKTREES_PATH,
+  MachineHostAnswerTooLarge,
   MachineHostCallFailed,
+  WORKTREES_ANSWER_MAX_BYTES,
   SESSION_QUERY_PARAM,
   closeMachineSession,
   listMachineSessions,
+  listMachineWorktrees,
   openMachineSession,
   readMachineAppDocument,
   readOpenAnswer,
@@ -246,6 +250,72 @@ describe("main's calls to the machine host", () => {
       'DELETE /machine/sessions/c0ffee',
       'DELETE /machine/sessions/gone',
     ]);
+  });
+
+  it("lists the worktrees the host's threads name, and the folders it is preparing", async () => {
+    // The host's route (`@consola/host`'s `MACHINE_WORKTREES_PATH`, lane A of "A conversation's
+    // own worktree"): compared with the host's own constant once both are on one branch.
+    expect(MACHINE_WORKTREES_PATH).toBe('/machine/worktrees');
+    const answer = {
+      worktrees: [
+        {
+          threadId: 'thread-1',
+          parentThreadId: null,
+          worktreePath: '/Users/sprocket/.consola/worktrees/catalog-portal-1a2b3c4d',
+        },
+        {
+          threadId: 'side-1',
+          parentThreadId: 'thread-1',
+          worktreePath: '/Users/sprocket/.consola/worktrees/catalog-portal-1a2b3c4d',
+        },
+      ],
+      preparing: ['/Users/sprocket/.consola/worktrees/catalog-portal-9f8e7d6c'],
+    };
+    const { socketPath, seen } = await serve(() => ({ status: 200, body: answer }));
+    await expect(listMachineWorktrees(socketPath)).resolves.toEqual(answer);
+    expect(seen.map(({ method, url }) => `${method} ${url}`)).toEqual(['GET /machine/worktrees']);
+  });
+
+  it('reads a long worktree listing, and says plainly when one is past what main reads', async () => {
+    const entry = (index: number) => ({
+      threadId: `thread-${index}`,
+      parentThreadId: null,
+      worktreePath: `/Users/sprocket/.consola/worktrees/catalog-portal-${String(index).padStart(8, '0')}`,
+    });
+    // Past the 256 KiB other answers may be: a record full of archived threads.
+    const long = { worktrees: Array.from({ length: 3000 }, (_, i) => entry(i)), preparing: [] };
+    expect(JSON.stringify(long).length).toBeGreaterThan(256 * 1024);
+    const { socketPath } = await serve(() => ({ status: 200, body: long }));
+    await expect(listMachineWorktrees(socketPath)).resolves.toEqual(long);
+
+    const count = Math.ceil(WORKTREES_ANSWER_MAX_BYTES / JSON.stringify(entry(0)).length) + 10;
+    const huge = { worktrees: Array.from({ length: count }, (_, i) => entry(i)), preparing: [] };
+    const { socketPath: hugeSocket } = await serve(() => ({ status: 200, body: huge }));
+    await expect(listMachineWorktrees(hugeSocket)).rejects.toBeInstanceOf(
+      MachineHostAnswerTooLarge,
+    );
+  });
+
+  it('refuses a worktree listing it cannot read: main finds no orphan on a guess', async () => {
+    const unreadable = [
+      { status: 404, body: { error: 'Not found.' } },
+      { status: 200, body: { worktrees: [] } },
+      { status: 200, body: { preparing: [] } },
+      { status: 200, body: { worktrees: [{ threadId: 't' }], preparing: [] } },
+      {
+        status: 200,
+        body: {
+          worktrees: [{ threadId: 't', parentThreadId: null, worktreePath: 'relative/path' }],
+          preparing: [],
+        },
+      },
+      { status: 200, body: { worktrees: [], preparing: [7] } },
+      { status: 200, body: { worktrees: [], preparing: ['relative'] } },
+    ];
+    for (const reply of unreadable) {
+      const { socketPath } = await serve(() => reply);
+      await expect(listMachineWorktrees(socketPath)).rejects.toBeInstanceOf(MachineHostCallFailed);
+    }
   });
 
   it('fails in words when no host is on the socket', async () => {

@@ -9,12 +9,14 @@ import {
   effectiveWorktreeCleanup,
 } from '../../shared/worktreeCleanup';
 import type { WorktreeCleanupRules } from '../../shared/worktreeCleanup';
+import type { MachineWorktrees } from '../machineHost/machineHostClient';
 import type { GitProviderDriver } from '../providers/GitProviderDriver';
 import type { PullRequestQuery, PullRequestState } from '../providers/pullRequests';
 import { WorktreeService } from '../WorktreeService';
 import { WorktreeCleanupService } from '.';
 import { treeHeldByRun } from './FactGatherer';
 import { PathLock } from './PathLock';
+import type { ProcessEntry } from './ProcessCwdIndex';
 import { KEEP_REF, RunOwnedRig } from './runOwned.test-helpers';
 
 /**
@@ -53,11 +55,25 @@ class Rig {
   readonly worktrees = new WorktreeService(this.root);
   global: WorktreeCleanupRules = SETTLED;
   readonly shown = new Set<string>();
+  /** The sessions whose conversation main has open on the machine host. */
+  readonly openOnHost = new Set<string>();
   /** The folders an automation run holds as its checkout, as the engine names them. */
   readonly heldByRuns = new Set<string>();
   readonly settledAt = new Map<string, number>();
   readonly prs = new Map<string, PullRequestState[]>();
   lookups = 0;
+  /** What the machine host answers for its worktrees; null when it does not answer. */
+  host: MachineWorktrees | null = { worktrees: [], preparing: [] };
+  /** Answers the host's listing at each ask, in place of `host`. */
+  hostAnswer: (() => MachineWorktrees | null) | undefined = undefined;
+  /** The processes `lsof` would list, read at each snapshot. */
+  processes: () => ProcessEntry[] = () => [];
+  /** The machine host's process id. */
+  hostPid: number | undefined = undefined;
+  /** What waiting for a session's conversation to close on the host does. */
+  conversationClosed: (sessionId: string) => Promise<void> = async () => undefined;
+  /** Time the cleanup waited, on its own clock (its sleeps add to it). */
+  elapsed = 0;
   readonly workspaces: Workspace[] = [];
   private sequence = 0;
 
@@ -106,7 +122,24 @@ class Rig {
     return dir;
   }
 
-  session(name: string, cwd: string, workspaceId = 'ws-1', extra: Partial<Session> = {}): Session {
+  /**
+   * A pushed worktree no session names, made `ageMs` ago as its folder's time says: what a
+   * session deleted while its worktree was kept leaves behind.
+   */
+  orphan(branch: string, ageMs = 2 * 60 * 60_000): string {
+    const dir = this.tree(branch);
+    const then = new Date(Date.now() - ageMs);
+    fs.utimesSync(dir, then, then);
+    return dir;
+  }
+
+  /** A session in `cwd`, or (undefined) in its scope's folder. */
+  session(
+    name: string,
+    cwd: string | undefined,
+    workspaceId = 'ws-1',
+    extra: Partial<Session> = {},
+  ): Session {
     const id = `s-${++this.sequence}`;
     const session: Session = {
       id,
@@ -118,7 +151,7 @@ class Rig {
       harnessId: 'claude',
       scopeId: `${workspaceId}-scope`,
       kind: 'interactive',
-      cwd,
+      ...(cwd === undefined ? {} : { cwd }),
       createdAt: 0,
       lastActiveAt: NOW - 5 * DAY,
       ...extra,
@@ -145,12 +178,15 @@ class Rig {
       getWorkspaces: () => this.workspaces,
       status: () => 'exited',
       isShown: (instanceId) => this.shown.has(instanceId),
+      isOpenOnHost: (session) => this.openOnHost.has(session.id),
       heldSessionIds: () => new Set(),
       runHolds: (tree) => this.heldByRuns.has(tree),
       lastActiveAt: (session) => session.lastActiveAt,
       ownProcessIds: () => ({ agents: new Set(), shells: new Set() }),
       worktrees: this.worktrees,
-      processes: { snapshot: async () => ({ kind: 'ok', entries: [] }) },
+      processes: { snapshot: async () => ({ kind: 'ok', entries: this.processes() }) },
+      hostPid: () => this.hostPid,
+      conversationClosed: (sessionId) => this.conversationClosed(sessionId),
       lock: new PathLock(),
       stop: () => {},
       recordRemoved: (entries) => {
@@ -161,15 +197,22 @@ class Rig {
       clearRemoved: () => {},
       rules: {
         rulesFor: (workspace) => effectiveWorktreeCleanup(this.global, workspace.worktreeCleanup),
+        global: () => this.global,
         settledAt: (session) => this.settledAt.get(session.id) ?? null,
         runEndedAt: () => undefined,
+      },
+      hostWorktrees: async () => {
+        const answer = this.hostAnswer ? this.hostAnswer() : this.host;
+        return answer ? structuredClone(answer) : null;
       },
       pullRequests: {
         driverFor: () => driver,
         composeEnv: async () => process.env,
       },
-      now: () => NOW,
-      sleep: async () => {},
+      now: () => NOW + this.elapsed,
+      sleep: async (ms) => {
+        this.elapsed += ms;
+      },
     });
   }
 }
@@ -225,6 +268,24 @@ describe('sweep', () => {
     ]);
     await rig.service().sweep();
     expect(fs.existsSync(shown) && fs.existsSync(active)).toBe(true);
+  });
+
+  it('keeps a conversation open on the machine host, until Consola restarts or it is deleted', async () => {
+    const dir = rig.tree('consola/open-thread');
+    const session = rig.session('Open thread', undefined, 'ws-1', {
+      onMachineHost: true,
+      agentCwd: dir,
+    });
+    rig.openOnHost.add(session.id);
+    expect((await rig.service().scan()).entries.map((entry) => entry.reason)).toEqual([
+      'Its conversation is open; it can be removed after Consola restarts',
+    ]);
+    expect((await rig.service().sweep()).removed).toEqual([]);
+    expect(fs.existsSync(dir)).toBe(true);
+    // Not open after a restart: the rule removes it, and the session stays to rebuild it.
+    rig.openOnHost.clear();
+    expect((await rig.service().sweep()).removed.map((entry) => entry.tree)).toEqual([dir]);
+    expect(session.removedWorktree).toMatchObject({ path: dir, trigger: 'settled' });
   });
 
   it('keeps the checkout of a run parked at a gate, its step session settled for days (3-A code review S1)', async () => {
@@ -319,7 +380,7 @@ describe('deleting a session', () => {
   const ON: WorktreeCleanupRules = { ...DEFAULT_WORKTREE_CLEANUP_RULES, sessionDeleted: true };
 
   /** Delete through the facade, the record removed the way main removes it. */
-  async function remove(session: Session) {
+  async function remove(session: Session, options?: { removeWorktree?: boolean }) {
     const workspace = rig.workspaces.find((candidate) => candidate.id === session.workspaceId)!;
     let settled: (value: unknown) => void = () => {};
     const done = new Promise((resolve) => {
@@ -332,18 +393,214 @@ describe('deleting a session', () => {
         workspace.sessions = workspace.sessions.filter((candidate) => candidate.id !== session.id);
       },
       (final) => settled(final),
+      options,
     );
     return { outcome, final: outcome.worktree === 'removing' ? await done : undefined };
   }
 
-  it('is a plain delete while the rule is off', async () => {
+  it('is a plain delete while the rule is off, and offers the session’s own worktree unchecked', async () => {
     rig.global = DEFAULT_WORKTREE_CLEANUP_RULES;
     const dir = rig.tree('consola/session-a');
     const session = rig.session('Done', dir);
     const workspace = rig.workspaces[0];
-    expect(await rig.service().previewDelete(workspace, session)).toEqual({ worktree: null });
+    expect(await rig.service().previewDelete(workspace, session)).toEqual({
+      worktree: 'Removing its worktree also deletes branch consola/session-a.',
+      choice: { path: dir, branch: 'consola/session-a', defaultRemove: false },
+    });
     expect((await remove(session)).outcome).toEqual({ worktree: 'none', branch: 'none' });
     expect(rig.workspaces[0].sessions).toEqual([]);
+    expect(fs.existsSync(dir)).toBe(true);
+  });
+
+  it('takes the worktree of a conversation open on the host when the person deletes it', async () => {
+    rig.global = ON;
+    const dir = rig.tree('consola/deleted-open');
+    const session = rig.session('Open', undefined, 'ws-1', { onMachineHost: true, agentCwd: dir });
+    rig.openOnHost.add(session.id);
+    const { final } = await remove(session);
+    expect(final).toMatchObject({ worktree: 'removed' });
+    expect(fs.existsSync(dir)).toBe(false);
+  });
+
+  describe('a conversation open on the machine host', () => {
+    const HOST = 900;
+    const CLI = 901;
+    /** The conversation's CLI, the host's child, in `dir` until it has been polled `after` more times once closed. */
+    function cliIn(dir: string, after: number) {
+      let closed = false;
+      let polls = 0;
+      rig.hostPid = HOST;
+      rig.conversationClosed = async () => {
+        closed = true;
+      };
+      rig.processes = () => {
+        if (closed) polls += 1;
+        const host = { pid: HOST, ppid: 1, command: 'Electron', cwd: '/' };
+        return closed && polls > after
+          ? [host]
+          : [host, { pid: CLI, ppid: HOST, command: 'claude', cwd: dir }];
+      };
+    }
+
+    it('offers its worktree though its CLI runs there, and removes it once the CLI has left', async () => {
+      rig.global = ON;
+      const dir = rig.tree('consola/open-cli');
+      const session = rig.session('Open', undefined, 'ws-1', {
+        onMachineHost: true,
+        agentCwd: dir,
+      });
+      rig.openOnHost.add(session.id);
+      cliIn(dir, 3);
+      // The delete closes the conversation first, so its own CLI is no reason to keep it.
+      expect(await rig.service().previewDelete(rig.workspaces[0], session)).toEqual({
+        worktree: 'Removing its worktree also deletes branch consola/open-cli.',
+        choice: { path: dir, branch: 'consola/open-cli', defaultRemove: true },
+      });
+      const { final } = await remove(session, { removeWorktree: true });
+      expect(final).toMatchObject({ worktree: 'removed', branch: 'deleted' });
+      expect(fs.existsSync(dir)).toBe(false);
+    });
+
+    it('keeps its worktree, and says so, when the CLI never leaves', async () => {
+      rig.global = ON;
+      const dir = rig.tree('consola/stuck-cli');
+      const session = rig.session('Stuck', undefined, 'ws-1', {
+        onMachineHost: true,
+        agentCwd: dir,
+      });
+      cliIn(dir, Number.POSITIVE_INFINITY);
+      const { final } = await remove(session, { removeWorktree: true });
+      expect(final).toMatchObject({
+        worktree: 'kept',
+        message: 'Deleted “Stuck”. Its worktree stays: claude is still running in it.',
+      });
+      expect(fs.existsSync(dir)).toBe(true);
+      // It waited, on its own clock, but not for ever.
+      expect(rig.elapsed).toBeGreaterThan(3000);
+    });
+
+    it('never excuses the host’s processes for a terminal session', async () => {
+      rig.global = ON;
+      const dir = rig.tree('consola/terminal-cli');
+      const session = rig.session('Terminal', dir);
+      cliIn(dir, Number.POSITIVE_INFINITY);
+      expect(await rig.service().previewDelete(rig.workspaces[0], session)).toEqual({
+        worktree: 'Its worktree stays: claude is still running in it.',
+      });
+    });
+  });
+
+  describe('a worktree a conversation on the host works in', () => {
+    it('stays when another live session’s thread works in it, though main has not recorded it yet', async () => {
+      rig.global = ON;
+      const dir = rig.tree('consola/shared-by-thread');
+      const going = rig.session('Going', dir);
+      // Started in "the previous worktree": the host bound its thread before main followed it.
+      const picker = rig.session('Picker', undefined, 'ws-1', { onMachineHost: true });
+      rig.host = {
+        worktrees: [{ threadId: picker.claudeSessionId, parentThreadId: null, worktreePath: dir }],
+        preparing: [],
+      };
+      expect(await rig.service().previewDelete(rig.workspaces[0], going)).toEqual({
+        worktree: 'Its worktree stays: "Picker" works in it through its conversation.',
+      });
+      const { final } = await remove(going, { removeWorktree: true });
+      expect(final).toMatchObject({
+        worktree: 'kept',
+        message:
+          'Deleted “Going”. Its worktree stays: "Picker" works in it through its conversation.',
+      });
+      expect(fs.existsSync(dir)).toBe(true);
+    });
+
+    it('stays while the host is preparing it', async () => {
+      rig.global = ON;
+      const dir = rig.tree('consola/claimed');
+      const going = rig.session('Going', dir);
+      rig.host = { worktrees: [], preparing: [dir] };
+      const { final } = await remove(going);
+      expect(final).toMatchObject({ worktree: 'kept' });
+      expect(fs.existsSync(dir)).toBe(true);
+    });
+
+    it('stays when a conversation is deleted while the host cannot say who works in it', async () => {
+      rig.global = ON;
+      const dir = rig.tree('consola/unknown-host');
+      const going = rig.session('Thread', undefined, 'ws-1', {
+        onMachineHost: true,
+        agentCwd: dir,
+      });
+      rig.host = null;
+      expect(await rig.service().previewDelete(rig.workspaces[0], going)).toEqual({
+        worktree:
+          'Its worktree stays: the machine host could not say whether a conversation works in it.',
+      });
+      const { final } = await remove(going, { removeWorktree: true });
+      expect(final).toMatchObject({ worktree: 'kept' });
+      expect(fs.existsSync(dir)).toBe(true);
+    });
+
+    it('goes with a terminal session though the host cannot answer: no conversation is involved', async () => {
+      rig.global = ON;
+      const dir = rig.tree('consola/terminal-only');
+      const going = rig.session('Terminal', dir);
+      rig.host = null;
+      const { final } = await remove(going);
+      expect(final).toMatchObject({ worktree: 'removed' });
+    });
+  });
+
+  it('removes the worktree when the person asks, the rule off', async () => {
+    rig.global = DEFAULT_WORKTREE_CLEANUP_RULES;
+    const dir = rig.tree('consola/asked');
+    const session = rig.session('Asked', dir);
+    const { outcome, final } = await remove(session, { removeWorktree: true });
+    expect(outcome).toEqual({ worktree: 'removing', branch: 'none' });
+    expect(final).toMatchObject({ worktree: 'removed', branch: 'deleted' });
+    expect(fs.existsSync(dir)).toBe(false);
+  });
+
+  it('keeps the worktree when the person unchecks it, the rule on', async () => {
+    rig.global = ON;
+    const dir = rig.tree('consola/unchecked');
+    const session = rig.session('Unchecked', dir);
+    expect((await remove(session, { removeWorktree: false })).outcome).toEqual({
+      worktree: 'none',
+      branch: 'none',
+    });
+    expect(rig.workspaces[0].sessions).toEqual([]);
+    expect(fs.existsSync(dir)).toBe(true);
+    expect(git(rig.clone, 'branch', '--list', 'consola/unchecked')).not.toBe('');
+  });
+
+  it('judges the worktree a conversation’s thread moved into, its own folder the scope’s', async () => {
+    rig.global = ON;
+    const dir = rig.tree('consola/thread');
+    // A conversation launched in the scope folder: its thread's worktree is `agentCwd` alone.
+    const session = rig.session('Thread', undefined, 'ws-1', {
+      onMachineHost: true,
+      agentCwd: dir,
+    });
+    expect(await rig.service().previewDelete(rig.workspaces[0], session)).toEqual({
+      worktree: 'Removing its worktree also deletes branch consola/thread.',
+      choice: { path: dir, branch: 'consola/thread', defaultRemove: true },
+    });
+    const { final } = await remove(session);
+    expect(final).toMatchObject({ worktree: 'removed', branch: 'deleted' });
+    expect(fs.existsSync(dir)).toBe(false);
+  });
+
+  it('offers no choice for a worktree another session works in, through its thread or its folder', async () => {
+    rig.global = DEFAULT_WORKTREE_CLEANUP_RULES;
+    const dir = rig.tree('consola/visited');
+    const going = rig.session('Going', dir);
+    rig.session('Visitor', rig.clone, 'ws-1', { agentCwd: dir });
+    expect(await rig.service().previewDelete(rig.workspaces[0], going)).toEqual({
+      worktree: null,
+    });
+    // Asked anyway, the worktree stays: another session still uses it.
+    const { final } = await remove(going, { removeWorktree: true });
+    expect(final).toMatchObject({ worktree: 'kept' });
     expect(fs.existsSync(dir)).toBe(true);
   });
 
@@ -353,7 +610,8 @@ describe('deleting a session', () => {
     const session = rig.session('Done', dir, 'ws-1', { lastActiveAt: NOW });
     rig.shown.add(session.instanceId);
     expect(await rig.service().previewDelete(rig.workspaces[0], session)).toEqual({
-      worktree: 'Its worktree and branch consola/session-a will be removed too.',
+      worktree: 'Removing its worktree also deletes branch consola/session-a.',
+      choice: { path: dir, branch: 'consola/session-a', defaultRemove: true },
     });
 
     const { outcome, final } = await remove(session);
@@ -372,12 +630,14 @@ describe('deleting a session', () => {
     const own = rig.tree('feature/mine');
     const ownSession = rig.session('Mine', own);
     expect(await rig.service().previewDelete(rig.workspaces[0], ownSession)).toEqual({
-      worktree: 'Its worktree will be removed too; branch feature/mine stays.',
+      worktree: 'Removing its worktree keeps branch feature/mine.',
+      choice: { path: own, branch: 'feature/mine', defaultRemove: true },
     });
 
     const dirty = rig.tree('consola/dirty');
     fs.writeFileSync(path.join(dirty, 'wip.txt'), 'unsaved');
     const dirtySession = rig.session('Dirty', dirty);
+    // Its own, but kept whatever the person chose: no choice is offered, and the sentence says why.
     expect(await rig.service().previewDelete(rig.workspaces[0], dirtySession)).toEqual({
       worktree: 'Its worktree stays: 1 file has uncommitted changes.',
     });
@@ -432,6 +692,145 @@ describe('deleting a session', () => {
     const { outcome } = await remove(session);
     expect(outcome).toMatchObject({ branch: 'deleted' });
     expect(git(rig.clone, 'branch', '--list', 'consola/session-z')).toBe('');
+  });
+});
+
+describe('a worktree no session names any more', () => {
+  const ON: WorktreeCleanupRules = { ...DEFAULT_WORKTREE_CLEANUP_RULES, sessionDeleted: true };
+  const exists = (dir: string) => fs.existsSync(dir);
+
+  it('is removed by the sweep once "you delete the session" is on, and listed as no one’s', async () => {
+    const dir = rig.orphan('consola/left-behind');
+    rig.global = DEFAULT_WORKTREE_CLEANUP_RULES;
+    expect(
+      rig
+        .service()
+        .anySweepRuleOn((workspace) =>
+          effectiveWorktreeCleanup(rig.global, workspace.worktreeCleanup),
+        ),
+    ).toBe(false);
+    expect((await rig.service().sweep()).removed).toEqual([]);
+    // The preview lists it, and why it stays.
+    expect((await rig.service().scan()).entries).toEqual([
+      expect.objectContaining({
+        tree: dir,
+        sessions: [],
+        decision: 'keep',
+        reason: 'No session uses it any more; the "you delete the session" rule is off',
+      }),
+    ]);
+
+    rig.global = ON;
+    // The rule that never runs on its own does, for these.
+    expect(
+      rig
+        .service()
+        .anySweepRuleOn((workspace) =>
+          effectiveWorktreeCleanup(rig.global, workspace.worktreeCleanup),
+        ),
+    ).toBe(true);
+    expect((await rig.service().scan()).entries).toEqual([
+      expect.objectContaining({
+        tree: dir,
+        decision: 'remove',
+        reason: 'No session uses it any more',
+      }),
+    ]);
+    const report = await rig.service().sweep();
+    expect(report.removed.map((entry) => entry.tree)).toEqual([dir]);
+    expect(exists(dir)).toBe(false);
+    // Its consola/ branch goes as a deleted session's does.
+    expect(git(rig.clone, 'branch', '--list', 'consola/left-behind')).toBe('');
+  });
+
+  it('keeps one a session works in, and a sweep never touches a session’s tree on this rule alone', async () => {
+    rig.global = ON;
+    const used = rig.orphan('consola/used');
+    rig.session('Thread', undefined, 'ws-1', { onMachineHost: true, agentCwd: used });
+    // A record of a removal over a folder still there (a crash between the two): the rebuild's.
+    const recorded = rig.orphan('consola/recorded');
+    rig.session('Removed', recorded, 'ws-1', {
+      removedWorktree: { path: recorded } as Session['removedWorktree'],
+    });
+    expect((await rig.service().sweep()).removed).toEqual([]);
+    expect(exists(used) && exists(recorded)).toBe(true);
+  });
+
+  it('keeps one the host is preparing, or a live session’s thread names, but not a deleted one’s', async () => {
+    rig.global = ON;
+    const preparing = rig.orphan('consola/preparing');
+    const bound = rig.orphan('consola/bound');
+    const sideChat = rig.orphan('consola/side-chat');
+    const deleted = rig.orphan('consola/deleted');
+    // A live session main has not yet recorded the move of, and a side chat of one.
+    const live = rig.session('Live', undefined, 'ws-1', { onMachineHost: true });
+    rig.host = {
+      worktrees: [
+        { threadId: live.claudeSessionId, parentThreadId: null, worktreePath: bound },
+        { threadId: 'side-1', parentThreadId: live.claudeSessionId, worktreePath: sideChat },
+        { threadId: 'thread-of-a-deleted-session', parentThreadId: null, worktreePath: deleted },
+      ],
+      preparing: [preparing],
+    };
+    const report = await rig.service().sweep();
+    expect(report.removed.map((entry) => entry.tree)).toEqual([deleted]);
+    for (const kept of [preparing, bound, sideChat]) expect(exists(kept)).toBe(true);
+    expect(exists(deleted)).toBe(false);
+  });
+
+  it('asks the host again right before each one goes, so one bound meanwhile stays', async () => {
+    rig.global = ON;
+    const first = rig.orphan('consola/first');
+    const second = rig.orphan('consola/second');
+    const live = rig.session('Live', undefined, 'ws-1', { onMachineHost: true });
+    // Once the first is gone, the host binds the second to a live thread ("previous worktree").
+    rig.hostAnswer = () => ({
+      worktrees: fs.existsSync(first)
+        ? []
+        : [{ threadId: live.claudeSessionId, parentThreadId: null, worktreePath: second }],
+      preparing: [],
+    });
+    const report = await rig.service().sweep();
+    expect(report.removed.map((entry) => entry.tree)).toEqual([first]);
+    expect(report.kept).toEqual([
+      expect.objectContaining({
+        tree: second,
+        reason: 'A session or the machine host uses it again',
+      }),
+    ]);
+    expect(exists(second)).toBe(true);
+  });
+
+  it('keeps every one while the host does not answer, and one made within the hour', async () => {
+    rig.global = ON;
+    const old = rig.orphan('consola/old');
+    const young = rig.orphan('consola/young', 10 * 60_000);
+    rig.host = null;
+    expect((await rig.service().sweep()).removed).toEqual([]);
+    expect((await rig.service().scan()).entries).toEqual([]);
+    rig.host = { worktrees: [], preparing: [] };
+    expect((await rig.service().sweep()).removed.map((entry) => entry.tree)).toEqual([old]);
+    expect(exists(young)).toBe(true);
+  });
+
+  it('keeps one with uncommitted work, and one whose repository’s workspace turns the rule off', async () => {
+    rig.global = ON;
+    const dirty = rig.orphan('consola/dirty');
+    fs.writeFileSync(path.join(dirty, 'wip.txt'), 'unsaved');
+    const then = new Date(Date.now() - 2 * 60 * 60_000);
+    fs.utimesSync(dirty, then, then);
+    const report = await rig.service().sweep();
+    expect(report.removed).toEqual([]);
+    expect(report.kept).toEqual([
+      expect.objectContaining({ tree: dirty, reason: '1 file has uncommitted changes' }),
+    ]);
+    expect(exists(path.join(dirty, 'wip.txt'))).toBe(true);
+
+    fs.rmSync(path.join(dirty, 'wip.txt'));
+    fs.utimesSync(dirty, then, then);
+    rig.workspaces[0].worktreeCleanup = { mode: 'off' };
+    expect((await rig.service().sweep()).removed).toEqual([]);
+    expect(exists(dirty)).toBe(true);
   });
 });
 

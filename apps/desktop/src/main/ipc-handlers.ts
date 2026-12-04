@@ -92,6 +92,7 @@ import { SessionCleanupService } from './cleanup/SessionCleanupService';
 import { WorktreeCleanupService } from './worktreeCleanup';
 import { WorktreeRebuilder } from './worktreeCleanup/WorktreeRebuilder';
 import { treeHeldByRun } from './worktreeCleanup/FactGatherer';
+import { sessionsNaming } from './worktreeCleanup/TreeIndex';
 import { CleanupHistory } from './worktreeCleanup/CleanupHistory';
 import {
   RUN_ENDED_DEBOUNCE_MS,
@@ -279,6 +280,7 @@ import { automationsShown, labs } from './labs';
 import { noticeTarget } from './automations/noticeTarget';
 import { setupConversationSignIn } from './harnessSignIn/signInIpc';
 import { setupConversations } from './machineHost/conversationIpc';
+import { sessionFolder } from './machineHost/ConversationService';
 import type { Conversations } from './machineHost/conversationIpc';
 
 // One terminal per session tab, kept alive while the session is open
@@ -675,6 +677,10 @@ export function setupIpcHandlers(): boolean {
     // listening socket and a config file nothing can name again.
     releaseMcp: (sessionId) => mcpHost.unregister(sessionId),
     removeHandoffs: (sessionId) => handoffs.removeAll(sessionId),
+    // A conversation's CLI runs in the host, not a terminal: closing it there is its stop.
+    closeConversation: async (sessionId) => {
+      await conversations?.service.close(sessionId);
+    },
     releaseRemovedWorktree: releaseRemovedWorktreeWith({
       stillNamed: (worktreePath) =>
         workspaces
@@ -776,16 +782,20 @@ export function setupIpcHandlers(): boolean {
 
   ipcMain.handle(
     IPC_CHANNELS.WORKSPACE_SESSION_DELETE,
-    async (event, workspaceId: string, sessionId: string) => {
+    async (event, workspaceId: string, sessionId: string, options?: unknown) => {
       const workspace = workspaces.getAll().find((w) => w.id === workspaceId);
       const session = workspace?.sessions.find((s) => s.id === sessionId);
       if (!workspace || !session) {
         workspaces.deleteSession(workspaceId, sessionId);
         return undefined;
       }
+      // The person's answer to the preview's choice, read from a boolean alone: anything else
+      // leaves it to the rule.
+      const asked = (options as { removeWorktree?: unknown } | null | undefined)?.removeWorktree;
       // Record first, then the PTY, shell and MCP endpoint — in main,
-      // so the delete is whole even when no renderer sends the rest. With
-      // the "you delete the session" rule on, its worktree follows.
+      // so the delete is whole even when no renderer sends the rest. When the
+      // person asked for it, or with the "you delete the session" rule on
+      // unasked, its worktree follows.
       return worktreeCleanupService!.deleteForPerson(
         workspace,
         session,
@@ -795,6 +805,7 @@ export function setupIpcHandlers(): boolean {
             event.sender.send(IPC_CHANNELS.WORKTREE_CLEANUP_DELETED, outcome);
           }
         },
+        typeof asked === 'boolean' ? { removeWorktree: asked } : {},
       );
     },
   );
@@ -1035,13 +1046,7 @@ export function setupIpcHandlers(): boolean {
     }
   });
   const sessionNamesAt = (worktreePath: string) => {
-    const named = workspaces
-      .getAll()
-      .flatMap((workspace) => workspace.sessions.map((session) => ({ workspace, session })))
-      .filter(
-        ({ session }) =>
-          session.cwd === worktreePath || session.removedWorktree?.path === worktreePath,
-      );
+    const named = sessionsNaming(workspaces.getAll(), worktreePath);
     return {
       sessionNames: named.map(({ session }) => session.name),
       workspaceIds: [...new Set(named.map(({ workspace }) => workspace.id))],
@@ -1132,6 +1137,10 @@ export function setupIpcHandlers(): boolean {
     terminalRunning: (instanceId) => terminalManager?.has(instanceId) ?? false,
     // A new conversation opens in the mode the person last chose in a conversation's switcher.
     runtimeMode: () => preferences.get().conversationRuntimeMode,
+    // A conversation's own worktrees go where every Consola worktree goes.
+    worktreesDir: worktrees.worktreeRoot,
+    isManagedPath: (dir) => worktrees.isManagedPath(dir),
+    checkoutContext: (folder) => sessionCheckouts.list(folder),
   });
   conversationSignIn = setupConversationSignIn({
     workspaces,
@@ -1401,6 +1410,22 @@ export function setupIpcHandlers(): boolean {
     },
     namer: {
       conversationChanged: (sessionId, facts) => sessionNamer.conversationChanged(sessionId, facts),
+    },
+    // Git state belongs to the checkout the thread edits: its own worktree, or the session's
+    // folder, which clears the record (`recordAgentCwd`, still its one writer).
+    folder: {
+      moved: (sessionId, worktreePath) => {
+        const located = findSessionById(workspaces.getAll(), sessionId);
+        if (!located?.session.onMachineHost) return;
+        const reported = worktreePath ?? sessionFolder(located.workspace, located.session);
+        if (!reported) return;
+        try {
+          workspaces.recordAgentCwd(located.workspace.id, sessionId, reported);
+        } catch (error) {
+          // Runs from a follower's reading, where a throw would be uncaught.
+          console.error('Could not record where a conversation works:', error);
+        }
+      },
     },
   });
   const attentionSessions = new SessionSource({
@@ -2010,6 +2035,9 @@ export function setupIpcHandlers(): boolean {
     getWorkspaces: () => workspaces.getAll(),
     status: sessionStatus,
     isShown: (instanceId) => viewing.isShown(instanceId),
+    // Main follows every conversation it opened until Consola quits, and windows reconnect to
+    // theirs: the sweep leaves an open one's worktree until a restart.
+    isOpenOnHost: (session) => conversations?.service.isOpenOnHost(session.id) ?? false,
     heldSessionIds: () => new Set(attention.holds().keys()),
     // A run parked at a gate holds its checkout with no process and settled sessions (3-A code
     // review S1). Read at call time, once the runner below exists.
@@ -2036,6 +2064,8 @@ export function setupIpcHandlers(): boolean {
     recordRunCheckoutRemoved: (runId, removed) => automations.recordCheckoutRemoved(runId, removed),
     rules: {
       rulesFor: cleanupRulesFor,
+      // An orphan (a worktree no session names) is in no workspace: the global rule decides it.
+      global: () => preferences.get().worktreeCleanup,
       // The shelf's own clock: when it went there, if it reads settled now.
       settledAt: (session) =>
         attention.get(session.id) === 'settled'
@@ -2096,6 +2126,13 @@ export function setupIpcHandlers(): boolean {
               : ''
         }`,
       }),
+    // What the machine host's threads hold, so an orphan is never one a thread works in or the
+    // host is preparing; with no host, or no answer, there are no orphans.
+    hostWorktrees: async () => (await conversations?.service.hostWorktrees()) ?? null,
+    // A deleted conversation's CLI runs under the host: excused while judging, waited for after.
+    hostPid: () => conversations?.host.pid,
+    conversationClosed: (sessionId) =>
+      conversations?.service.whenClosed(sessionId) ?? Promise.resolve(),
     now: () => Date.now(),
   });
 
@@ -2151,6 +2188,8 @@ export function setupIpcHandlers(): boolean {
     return worktreeCleanup.scan({
       ...(typeof asked.workspaceId === 'string' ? { workspaceId: asked.workspaceId } : {}),
       ...(rulesFor ? { rulesFor } : {}),
+      // Orphans are judged by the global rules, the proposed ones when the person is choosing.
+      ...(asked.global ? { globalRules: normalizeRules(asked.global) } : {}),
     });
   });
   ipcMain.handle(IPC_CHANNELS.WORKTREE_CLEANUP_RUN, (_event, workspaceId: unknown) =>

@@ -10,10 +10,12 @@ import { IPC_CHANNELS } from '../../shared/constants';
 import type { Harness } from '../../shared/harness';
 import { CONVERSATION_REQUEST_ID, MCP_APP_DOCUMENT_SCHEME } from '../../shared/machineConversation';
 import type {
+  ConversationCheckoutOptions,
   ConversationFolderAnswerResult,
   ConversationImage,
   ConversationPortAnswer,
 } from '../../shared/machineConversation';
+import type { CheckoutContext } from '../../shared/sessionCheckout';
 import type { NewSessionFields, Session, Workspace } from '../../shared/workspace';
 import { guardedIpc } from '../guardedIpc';
 import { getLoginEnv } from '../LoginEnvironment';
@@ -21,6 +23,7 @@ import { JsonStateFile } from '../state/JsonStateFile';
 import { exposeToTests, isTest } from '../test-mode';
 import { getWorkspaceFor } from '../window-manager';
 import { AppDocuments } from './appDocuments';
+import { answerCheckoutOptions, currentCheckoutOnly } from './checkoutOptions';
 import { ConversationFollowers } from './ConversationFollowers';
 import { ConversationService, hostSessionIdOf, startsAsConversation } from './ConversationService';
 import type { ConversationWindow } from './ConversationService';
@@ -57,6 +60,15 @@ export interface ConversationRecordsAccess {
   terminalRunning(instanceId: string): boolean;
   /** The access mode a new conversation opens in: the person's last choice (`Preferences`). */
   runtimeMode(): ConversationRuntimeMode;
+  /**
+   * The managed worktrees folder (`WorktreeService.worktreeRoot`): the host puts a conversation's
+   * own worktrees there, so main's rules for its worktrees hold for them.
+   */
+  worktreesDir: string;
+  /** Whether a folder is one of Consola's own worktrees (`WorktreeService.isManagedPath`). */
+  isManagedPath(dir: string): boolean;
+  /** A folder's branches and worktrees (`SessionCheckoutService.list`). */
+  checkoutContext(folder: string): Promise<CheckoutContext>;
 }
 
 export interface Conversations {
@@ -163,6 +175,7 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     program,
     stateDir: folders.stateDir,
     socketPath: folders.socketPath,
+    worktreesDir: records.worktreesDir,
     env: getLoginEnv,
     logFile: machineHostLogFile({
       installed: app.isPackaged && !isTest,
@@ -309,6 +322,25 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     },
   );
 
+  guardedIpc.handle(
+    IPC_CHANNELS.CONVERSATION_CHECKOUT_OPTIONS,
+    async (event, sessionId: unknown): Promise<ConversationCheckoutOptions> => {
+      if (typeof sessionId !== 'string' || sessionId.length > SESSION_ID_MAX) {
+        return currentCheckoutOnly('');
+      }
+      // Only a window that holds the session's workspace is told anything of its folder.
+      return answerCheckoutOptions(
+        windowOf(event.sender, event.senderFrame).workspaceId(),
+        locate(sessionId),
+        {
+          hostOffersWorktrees: host.offersWorktrees,
+          isManagedPath: records.isManagedPath,
+          checkoutContext: records.checkoutContext,
+        },
+      );
+    },
+  );
+
   host.start();
   // Quitting stops the host: SIGTERM now, and its stdin pipe closes as Consola's process ends.
   const stopHost = () => void host.stop();
@@ -344,6 +376,7 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
       guardedIpc.removeHandler(IPC_CHANNELS.CONVERSATION_ANSWER_FOLDER);
       guardedIpc.removeHandler(IPC_CHANNELS.CONVERSATION_READ_IMAGE);
       guardedIpc.removeHandler(IPC_CHANNELS.CONVERSATION_APP_DOCUMENT_ADDRESS);
+      guardedIpc.removeHandler(IPC_CHANNELS.CONVERSATION_CHECKOUT_OPTIONS);
       if (protocol.isProtocolHandled(MCP_APP_DOCUMENT_SCHEME)) {
         protocol.unhandle(MCP_APP_DOCUMENT_SCHEME);
       }

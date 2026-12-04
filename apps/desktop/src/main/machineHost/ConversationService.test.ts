@@ -21,7 +21,9 @@ import type {
   MachineAppDocument,
   MachineOpenAnswer,
   MachineOpenRequest,
+  MachineWorktrees,
 } from './machineHostClient';
+import { MachineHostAnswerTooLarge } from './machineHostClient';
 import type { Relay } from './relay';
 
 const SOCKET = '/tmp/consola-test/host.sock';
@@ -102,6 +104,7 @@ type Setup = {
   prepareFolder?: ConversationServiceDeps['prepareFolder'];
   terminalRunning?: ConversationServiceDeps['terminalRunning'];
   runtimeMode?: () => RuntimeMode;
+  worktrees?: () => Promise<MachineWorktrees>;
 };
 
 function setUp(setup: Setup = {}) {
@@ -149,6 +152,7 @@ function setUp(setup: Setup = {}) {
           policy: "sandbox allow-scripts allow-forms; default-src 'none'",
         }),
       ),
+      worktrees: vi.fn(setup.worktrees ?? (async () => ({ worktrees: [], preparing: [] }))),
     },
     locate: (sessionId) => {
       for (const candidate of workspaces) {
@@ -736,6 +740,61 @@ describe('ConversationService', () => {
     expect(setup.closed).toEqual(['host-two', 'host-one']);
   });
 
+  it('closes a session’s conversation on the host and in every window when asked, and forgets it', async () => {
+    const one = session({ id: 'one', claudeSessionId: 'host-one' });
+    const two = session({ id: 'two', claudeSessionId: 'host-two' });
+    const setup = setUp({ workspaces: [workspace([one, two])] });
+    await setup.service.openPort(setup.window(7), 'one', 'a');
+    await setup.service.openPort(setup.window(7), 'two', 'b');
+    const seen: string[][] = [];
+    setup.service.onOpenedChange(() => seen.push([...setup.service.openSessions().keys()]));
+
+    await setup.service.close('one');
+    expect(setup.closed).toEqual(['host-one']);
+    expect(setup.relays.map((relay) => relay.isClosed())).toEqual([true, false]);
+    expect(seen).toEqual([['host-two']]);
+    // One not open on the host is nothing to close.
+    await setup.service.close('one');
+    await setup.service.close('nobody');
+    expect(setup.closed).toEqual(['host-one']);
+  });
+
+  it('says when a closing conversation is closed on the host, whichever way it was asked', async () => {
+    const one = session({ id: 'one', claudeSessionId: 'host-one' });
+    const two = session({ id: 'two', claudeSessionId: 'host-two' });
+    const setup = setUp({ workspaces: [workspace([one, two])] });
+    await setup.service.openPort(setup.window(7), 'one', 'a');
+    await setup.service.openPort(setup.window(7), 'two', 'b');
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(setup.deps.calls.close).mockImplementation(async (_socket, id: string) => {
+      await held;
+      setup.closed.push(id);
+      return true;
+    });
+    let closedOne = false;
+    void setup.service.close('one');
+    void setup.service.whenClosed('one').then(() => {
+      closedOne = true;
+    });
+    // A deleted record's prune closes `two`, and is waited for the same way.
+    void setup.service.prune(new Map([['one', 'host-one']]));
+    let closedTwo = false;
+    void setup.service.whenClosed('two').then(() => {
+      closedTwo = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect([closedOne, closedTwo]).toEqual([false, false]);
+    release();
+    await setup.service.whenClosed('one');
+    await setup.service.whenClosed('two');
+    expect(setup.closed).toEqual(expect.arrayContaining(['host-one', 'host-two']));
+    // Nothing closing: settled at once.
+    await expect(setup.service.whenClosed('nobody')).resolves.toBeUndefined();
+  });
+
   it('tells its listeners each time what it has open changes, for main’s followers (42.38)', async () => {
     const one = session({ id: 'one', claudeSessionId: 'host-one' });
     const setup = setUp({ workspaces: [workspace([one])] });
@@ -755,6 +814,54 @@ describe('ConversationService', () => {
     stop();
     await setup.service.openPort(setup.window(7), 'one', 'd');
     expect(seen).toHaveLength(4);
+  });
+
+  describe("the host's worktrees", () => {
+    const listing: MachineWorktrees = {
+      worktrees: [
+        {
+          threadId: 'host-one',
+          parentThreadId: null,
+          worktreePath: '/Users/sprocket/.consola/worktrees/catalog-portal-1a2b3c4d',
+        },
+      ],
+      preparing: ['/Users/sprocket/.consola/worktrees/catalog-portal-9f8e7d6c'],
+    };
+
+    it("are the host's answer, asked on its socket", async () => {
+      const { service, deps } = setUp({ worktrees: async () => listing });
+      await expect(service.hostWorktrees()).resolves.toEqual(listing);
+      expect(deps.calls.worktrees).toHaveBeenCalledWith(SOCKET);
+    });
+
+    it('are null past what main reads, said once in the log', async () => {
+      const lines: string[] = [];
+      const { service, deps } = setUp({
+        worktrees: async () => {
+          throw new MachineHostAnswerTooLarge('The machine host answered more than main reads.');
+        },
+      });
+      deps.log = (line) => lines.push(line);
+      await expect(service.hostWorktrees()).resolves.toBeNull();
+      await expect(service.hostWorktrees()).resolves.toBeNull();
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(/worktrees no session names are kept/);
+    });
+
+    it('are null, never a guess, while the host is not there or its answer is unreadable', async () => {
+      const away = setUp({
+        ready: async () => {
+          throw new Error('The machine host is starting.');
+        },
+      });
+      await expect(away.service.hostWorktrees()).resolves.toBeNull();
+      const garbled = setUp({
+        worktrees: async () => {
+          throw new Error('The machine host did not list its worktrees (404).');
+        },
+      });
+      await expect(garbled.service.hostWorktrees()).resolves.toBeNull();
+    });
   });
 
   describe('a window with the session open (42.43, CON-211)', () => {

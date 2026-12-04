@@ -58,6 +58,12 @@ export interface SessionRemoverDeps {
    * would rebuild it; once no session names that folder, nothing will.
    */
   releaseRemovedWorktree?(session: Pick<Session, 'removedWorktree'>): void;
+  /**
+   * The session's conversation on the machine host, closed there and in every window
+   * (`ConversationService.close`): its CLI leaves the folder, so a removal that follows finds no
+   * process of it there. Nothing for a session not open on the host.
+   */
+  closeConversation?(sessionId: string): Promise<void>;
 }
 
 /**
@@ -80,6 +86,13 @@ export class SessionRemover {
     this.deps.destroyTerminal(session.instanceId);
     this.deps.destroyShell(session.instanceId);
     this.deps.releaseMcp(session.id);
+    try {
+      this.deps.closeConversation?.(session.id).catch((error: unknown) => {
+        console.error(`Could not close the conversation of session ${session.id}:`, error);
+      });
+    } catch (error) {
+      console.error(`Could not close the conversation of session ${session.id}:`, error);
+    }
   }
 
   /**

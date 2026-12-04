@@ -5,8 +5,8 @@ import type { ConversationRuntimeMode } from '../../shared/preferences';
 
 /**
  * Main's calls to the machine host, over its Unix socket (`@consola/host`'s
- * `machine/adapters/machineServer.ts`): list, open and close sessions, and read an open
- * session's saved MCP app document. No credential travels: the socket is `0600` in a `0700`
+ * `machine/adapters/machineServer.ts`): list, open and close sessions, read an open session's
+ * saved MCP app document, and list the worktrees the host's threads name. No credential travels: the socket is `0600` in a `0700`
  * folder, the person's own user's alone.
  *
  * An open names its harness record whole, `binaryPath` included, and the host runs that binary
@@ -27,6 +27,12 @@ export const SESSION_QUERY_PARAM = 'session';
 
 /** `<MACHINE_SESSIONS_PATH>/<id>/<APP_DOCUMENTS_SEGMENT>/<attachment id>`: a saved app document. */
 export const APP_DOCUMENTS_SEGMENT = 'app-documents';
+
+/**
+ * The worktrees the host's threads name, and the folders it is preparing (`@consola/host`'s
+ * `MACHINE_WORKTREES_PATH`): what main reads before it calls a managed worktree an orphan.
+ */
+export const MACHINE_WORKTREES_PATH = '/machine/worktrees';
 
 /**
  * The sandbox every app document is served in (`@consola/conversation/mcpApp`'s
@@ -63,6 +69,12 @@ const CALL_TIMEOUT_MS = 15_000;
 
 /** The largest answer main reads. */
 const ANSWER_MAX_BYTES = 256 * 1024;
+
+/**
+ * The largest worktree listing main reads: every thread in the host's record names its folder,
+ * archived ones included, so it outgrows the other answers (about twenty thousand threads).
+ */
+export const WORKTREES_ANSWER_MAX_BYTES = 4 * 1024 * 1024;
 
 /** A harness record as the host reads it: the desktop's `Harness` launch fields. */
 export interface MachineHarnessRecord {
@@ -110,11 +122,36 @@ export type MachineAppDocument =
   | { status: 'document'; body: Buffer; policy: string }
   | { status: 'none'; reason: string };
 
+/** A worktree a thread on the host names, archived threads' included. */
+export interface MachineThreadWorktree {
+  threadId: string;
+  /** The session's thread a side chat belongs to; null for a session's own thread. */
+  parentThreadId: string | null;
+  worktreePath: string;
+}
+
+/**
+ * What the host answers for `MACHINE_WORKTREES_PATH`: every worktree its threads name, and the
+ * folders a preparation or a handoff claimed and has not yet bound or removed.
+ */
+export interface MachineWorktrees {
+  worktrees: MachineThreadWorktree[];
+  preparing: string[];
+}
+
 /** The host answered something main cannot read, or did not answer. */
 export class MachineHostCallFailed extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'MachineHostCallFailed';
+  }
+}
+
+/** The host answered more than main reads for that call. */
+export class MachineHostAnswerTooLarge extends MachineHostCallFailed {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MachineHostAnswerTooLarge';
   }
 }
 
@@ -158,7 +195,9 @@ function call(
           size += chunk.length;
           if (size > maxBytes) {
             response.destroy();
-            reject(new MachineHostCallFailed('The machine host answered more than main reads.'));
+            reject(
+              new MachineHostAnswerTooLarge('The machine host answered more than main reads.'),
+            );
             return;
           }
           chunks.push(chunk);
@@ -294,6 +333,52 @@ export async function listMachineSessions(socketPath: string): Promise<MachineSe
   });
 }
 
+const absolute = (value: unknown): value is string =>
+  typeof value === 'string' && value.startsWith('/');
+
+/**
+ * Reads the host's worktree listing, or null when any part of it is not what main reads: every
+ * thread's id, its parent (a string or null) and an absolute folder, and every preparing folder
+ * absolute. Fields beyond those are left unread. A listing main cannot read whole is none: a
+ * folder judged an orphan on a partial listing could be a live thread's.
+ */
+export function readWorktreesAnswer(value: unknown): MachineWorktrees | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const { worktrees, preparing } = value as Record<string, unknown>;
+  if (!Array.isArray(worktrees) || !Array.isArray(preparing)) return null;
+  const read: MachineThreadWorktree[] = [];
+  for (const entry of worktrees as unknown[]) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return null;
+    const { threadId, parentThreadId, worktreePath } = entry as Record<string, unknown>;
+    if (typeof threadId !== 'string' || threadId === '') return null;
+    if (parentThreadId !== null && typeof parentThreadId !== 'string') return null;
+    if (!absolute(worktreePath)) return null;
+    read.push({ threadId, parentThreadId, worktreePath });
+  }
+  if (!(preparing as unknown[]).every(absolute)) return null;
+  return { worktrees: read, preparing: [...(preparing as string[])] };
+}
+
+/** The worktrees the host's threads name, and the folders it is preparing. */
+export async function listMachineWorktrees(socketPath: string): Promise<MachineWorktrees> {
+  const answer = await call(
+    socketPath,
+    'GET',
+    MACHINE_WORKTREES_PATH,
+    undefined,
+    CALL_TIMEOUT_MS,
+    WORKTREES_ANSWER_MAX_BYTES,
+  );
+  if (answer.status !== 200) {
+    throw new MachineHostCallFailed(
+      `The machine host did not list its worktrees (${answer.status}).`,
+    );
+  }
+  const read = readWorktreesAnswer(json(answer.body));
+  if (!read) throw new MachineHostCallFailed('The machine host listed worktrees unreadably.');
+  return read;
+}
+
 /** Closes an open session: true when it was open, false when none was. */
 export async function closeMachineSession(socketPath: string, sessionId: string): Promise<boolean> {
   const answer = await call(
@@ -370,6 +455,7 @@ export interface MachineHostCalls {
     hostSessionId: string,
     attachmentId: string,
   ) => Promise<MachineAppDocument>;
+  worktrees: (socketPath: string) => Promise<MachineWorktrees>;
 }
 
 export const machineHostCalls: MachineHostCalls = {
@@ -377,4 +463,5 @@ export const machineHostCalls: MachineHostCalls = {
   list: listMachineSessions,
   close: closeMachineSession,
   appDocument: readMachineAppDocument,
+  worktrees: listMachineWorktrees,
 };

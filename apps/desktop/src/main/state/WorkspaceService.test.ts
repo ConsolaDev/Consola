@@ -1143,6 +1143,27 @@ describe('WorkspaceService', () => {
     expect(listener).toHaveBeenCalledTimes(2);
   });
 
+  it('recordAgentCwd follows a conversation’s thread into its own worktree and back', () => {
+    const workspace = service.createWorkspace('consola', '/code/consola', true);
+    const session = service.createSession(workspace.id, {
+      name: 'Fix search',
+      workspaceId: workspace.id,
+      instanceId: 'instance-1',
+      harnessId: 'default',
+      scopeId: workspace.scopes[0].id,
+      onMachineHost: true,
+    })!;
+    const tree = '/home/me/.consola/worktrees/consola-1a2b3c4d';
+
+    // The thread moved into its worktree: the record names it, and its launch folder stays.
+    service.recordAgentCwd(workspace.id, session.id, tree);
+    expect(build().getAll()[0].sessions[0]).toMatchObject({ agentCwd: tree, onMachineHost: true });
+    expect(build().getAll()[0].sessions[0].cwd).toBeUndefined();
+    // Its worktree gone from the thread (null), main reports the session's folder: cleared.
+    service.recordAgentCwd(workspace.id, session.id, '/code/consola');
+    expect(build().getAll()[0].sessions[0]).not.toHaveProperty('agentCwd');
+  });
+
   it('recordAgentCwd measures against the checkout Consola launched the session in', () => {
     const workspace = service.createWorkspace('consola', '/code/consola', true);
     const session = service.createSession(workspace.id, {

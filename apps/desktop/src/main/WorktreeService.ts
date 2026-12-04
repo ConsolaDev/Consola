@@ -717,6 +717,42 @@ export class WorktreeService {
   }
 
   /**
+   * Every one of Consola's own worktrees on disk, by real path: the root's direct children that
+   * are linked worktrees (a `.git` file, not a folder, and not a link), less every run's own
+   * checkout (`runOwnedFolders`), which is its run's. Whether a session or a thread uses one is
+   * the cleanup's to ask.
+   */
+  public managedFolders(): string[] {
+    const root = realpathOrNull(this.root);
+    if (root === null) return [];
+    let names: string[];
+    try {
+      names = fs.readdirSync(root);
+    } catch {
+      return [];
+    }
+    return names
+      .map((name) => path.join(root, name))
+      .filter((dir) => {
+        try {
+          if (!fs.lstatSync(dir).isDirectory()) return false;
+          if (!fs.lstatSync(path.join(dir, '.git')).isFile()) return false;
+        } catch {
+          return false;
+        }
+        return !this.hasRunGitFolder(dir);
+      });
+  }
+
+  /** The clone a linked worktree belongs to (its git common dir's folder), or null. */
+  public async mainRepoOf(dir: string): Promise<string | null> {
+    const read = await this.git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+    const commonDir = read.stdout.trim();
+    if (read.code !== 0 || commonDir === '') return null;
+    return path.dirname(commonDir);
+  }
+
+  /**
    * The direct children of the root that have a git folder in `run-git/`
    * (`runCloneGitDirFor`): the shape of a run's own checkout (slice 3-B).
    * Whose they are is `runOwnedConfig`'s and the run record's to say.

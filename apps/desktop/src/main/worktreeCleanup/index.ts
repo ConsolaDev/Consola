@@ -1,6 +1,7 @@
 import type { Session, Workspace } from '../../shared/workspace';
 import { anySweepRuleOn, describeTrigger } from '../../shared/worktreeCleanup';
 import type {
+  Blocker,
   CleanupEntry,
   CleanupPreview,
   CleanupReport,
@@ -10,16 +11,25 @@ import type {
   TreeVerdict,
   WorktreeCleanupRules,
 } from '../../shared/worktreeCleanup';
+import type { MachineWorktrees } from '../machineHost/machineHostClient';
 import type { GitProviderDriver } from '../providers/GitProviderDriver';
 import type { WorktreeInspection } from '../WorktreeService';
 import { FactGatherer } from './FactGatherer';
 import type { FactSources, GatherOptions, ResolvedPullRequest } from './FactGatherer';
 import type { PathLock } from './PathLock';
+import {
+  findOrphans,
+  folderChangedAt,
+  HOST_SILENT,
+  hostClaim,
+  ORPHAN_REASON,
+  workspacesOfRepository,
+} from './orphans';
 import { judge, userBlockers } from './policy';
-import type { TreeFacts } from './policy';
+import type { JudgeRequest, TreeFacts } from './policy';
 import type { ProcessSnapshot } from './ProcessCwdIndex';
 import { judgeLookup, PullRequestResolver, toFact } from './PullRequestResolver';
-import { indexTrees, withRunOwnedTrees } from './TreeIndex';
+import { indexTrees, treesOfSession, withRunOwnedTrees } from './TreeIndex';
 import type { TreeUser } from './TreeIndex';
 import { WorktreeExecutor } from './WorktreeExecutor';
 import type { Execution, ExecutorDeps } from './WorktreeExecutor';
@@ -27,7 +37,25 @@ import type { Execution, ExecutorDeps } from './WorktreeExecutor';
 export interface WorktreeCleanupDeps extends Omit<FactSources, 'lock' | 'worktrees'> {
   lock: Pick<PathLock, 'run' | 'recentlyPrepared'>;
   worktrees: FactSources['worktrees'] &
-    ExecutorDeps['worktrees'] & { isManagedPath(dir: string): boolean };
+    ExecutorDeps['worktrees'] & {
+      isManagedPath(dir: string): boolean;
+      /** Every one of Consola's own worktrees on disk, less runs' own checkouts. */
+      managedFolders(): string[];
+      /** The clone a linked worktree belongs to, or null. */
+      mainRepoOf(dir: string): Promise<string | null>;
+    };
+  /**
+   * The worktrees the machine host's threads name and the folders it is preparing, or null when
+   * it did not answer (`ConversationService.hostWorktrees`). An orphan is found only on its
+   * answer; absent, there are none.
+   */
+  hostWorktrees?(): Promise<MachineWorktrees | null>;
+  /**
+   * Settles once the session's conversation is closed on the machine host, as stopping it asked
+   * (`ConversationService.whenClosed`); at once for one not closing. A delete waits for it, so
+   * the folder is checked after the conversation's CLI was told to go.
+   */
+  conversationClosed?(sessionId: string): Promise<void>;
   stop(session: Pick<Session, 'id' | 'instanceId'>): void;
   recordRemoved(entries: Array<{ sessionId: string; removed: RemovedWorktree }>): void;
   clearRemoved(worktreePath: string): void;
@@ -53,6 +81,8 @@ export interface SweepOptions {
   workspaceId?: string;
   /** Judge by these rules instead of the stored ones (what turning one on would do). */
   rulesFor?(workspace: Workspace): WorktreeCleanupRules | null;
+  /** The global rules to judge orphans by instead of the stored ones. */
+  globalRules?: WorktreeCleanupRules;
   /** Ask the provider again even when its answer is still fresh. */
   refreshPullRequests?: boolean;
 }
@@ -61,6 +91,43 @@ export interface SweepOptions {
 export const PULL_REQUEST_FRESH_MS = 15 * 60_000;
 /** How long a local sweep may lean on an older answer before treating it as unknown. */
 const PULL_REQUEST_STALE_MS = 35 * 60_000;
+
+/** One tree judged for a sweep or a preview, and how it would be removed. */
+interface Evaluated {
+  tree: string;
+  users: TreeUser[];
+  verdict: TreeVerdict;
+  pullRequests: Map<string, ResolvedPullRequest>;
+  env?: NodeJS.ProcessEnv;
+  /** A worktree no session names (`orphans.ts`), judged as a deleted session's. */
+  orphan?: true;
+}
+
+/** How long a delete waits for the host to close a deleted conversation. */
+export const CONVERSATION_CLOSE_WAIT_MS = 10_000;
+/** How long a deleted conversation's CLI gets to leave its folder once closed. */
+export const CONVERSATION_EXIT_WAIT_MS = 10_000;
+
+/** Waits for `work`, but no longer than `ms`; a rejection counts as done. */
+function within(work: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref?.();
+    work.then(
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+    );
+  });
+}
+
+/** Why an orphan stays while the rule that would remove it is off. */
+const ORPHAN_RULE_OFF = 'no session uses it any more; the "you delete the session" rule is off';
 
 /**
  * Removing Consola's worktrees when their work is done.
@@ -111,6 +178,21 @@ export class WorktreeCleanupService {
     return this.gatherer.users(tree);
   }
 
+  /**
+   * The Consola worktrees a session works in: the one its own folder is in (`cwd`) and the one
+   * its agent or its conversation's thread moved it into (`agentCwd`), each once.
+   */
+  public treesOf(session: Session): string[] {
+    return treesOfSession(session, (dir) => this.treeOf(dir));
+  }
+
+  /** The session's worktrees no other live session uses, in any workspace. */
+  private ownTreesOf(session: Session): string[] {
+    return this.treesOf(session).filter((tree) =>
+      this.users(tree).every((user) => user.session.id === session.id),
+    );
+  }
+
   /** What would happen to one tree right now. Changes nothing. */
   public async evaluateTree(tree: string, options: GatherOptions): Promise<Evaluation> {
     const { facts, inspection } = await this.gatherer.gather(tree, options);
@@ -119,14 +201,52 @@ export class WorktreeCleanupService {
 
   /** Remove one tree, if it still qualifies under the folder's lock. */
   public remove(tree: string, options: GatherOptions): Promise<Execution> {
-    return this.executor.remove(tree, options);
+    const { targets } = options.request;
+    return this.executor.remove(tree, {
+      ...options,
+      claim: options.claim ?? this.claimFor(this.anyConversation(targets), targets),
+    });
+  }
+
+  /**
+   * What the executor asks right before it stops anything (`GatherOptions.claim`): whether the
+   * machine host holds the tree for a live session main's records do not name there yet
+   * (`hostClaim`), not counting `deleting` or the sessions on it. When the host does not answer,
+   * a conversation's delete keeps the tree (`failClosed`): only the host knows where its threads
+   * work. Anything else goes on, since a host thread binds a worktree only for a conversation,
+   * which main records within moments. No host to ask, no claim.
+   */
+  private claimFor(
+    failClosed: boolean,
+    deleting: ReadonlySet<string> = new Set(),
+  ): GatherOptions['claim'] {
+    if (!this.deps.hostWorktrees) return undefined;
+    return async (tree, users) => {
+      const listing = await this.deps.hostWorktrees?.();
+      if (!listing) return failClosed ? { kind: 'unknown', detail: HOST_SILENT } : null;
+      const ignore = new Set([...deleting, ...users.map((user) => user.id)]);
+      return hostClaim(tree, listing, this.deps.getWorkspaces(), ignore, (dir) => this.treeOf(dir));
+    };
+  }
+
+  /** Whether any of these sessions is a conversation on the machine host. */
+  private anyConversation(sessionIds: ReadonlySet<string>): boolean {
+    return this.deps
+      .getWorkspaces()
+      .some((workspace) =>
+        workspace.sessions.some(
+          (session) => sessionIds.has(session.id) && session.onMachineHost === true,
+        ),
+      );
   }
 
   /** Preview: what the rules would remove now, and why everything else stays. */
   public scan(options: SweepOptions = {}): Promise<CleanupPreview> {
     return this.exclusive(async () => {
       const evaluations = await this.evaluateAll(options, false);
-      const entries = evaluations.map(({ tree, users, verdict }) => entryFor(tree, users, verdict));
+      const entries = evaluations.map(({ tree, users, verdict, orphan }) =>
+        entryFor(tree, users, verdict, orphan),
+      );
       entries.sort((a, b) => Number(b.decision === 'remove') - Number(a.decision === 'remove'));
       const removable = entries.filter((entry) => entry.decision === 'remove').length;
       return {
@@ -150,23 +270,29 @@ export class WorktreeCleanupService {
     return this.exclusive(async () => {
       const evaluations = await this.evaluateAll(options, true);
       const report: CleanupReport = { removed: [], kept: [], failed: [], summary: '' };
-      for (const { tree, users, verdict, pullRequests, env } of evaluations) {
+      for (const { tree, users, verdict, pullRequests, env, orphan } of evaluations) {
         if (verdict.decision === 'keep') {
-          report.kept.push(entryFor(tree, users, verdict));
+          report.kept.push(entryFor(tree, users, verdict, orphan));
           continue;
         }
         const execution = await this.executor.remove(tree, {
-          request: { trigger: 'sweep', targets: new Set(), now: this.deps.now() },
+          request: {
+            trigger: orphan ? 'session-deleted' : 'sweep',
+            targets: new Set(),
+            now: this.deps.now(),
+          },
           pullRequests,
           env,
           ...(options.rulesFor ? { rulesFor: options.rulesFor } : {}),
+          // An orphan is asked of the host again, under its lock, right before it goes.
+          claim: orphan ? (candidate) => this.stillAnOrphan(candidate) : this.claimFor(false),
         });
         if (execution.kind === 'removed') {
-          report.removed.push(entryFor(tree, users, execution.verdict));
+          report.removed.push(entryFor(tree, users, execution.verdict, orphan));
         } else if (execution.kind === 'kept') {
-          report.kept.push(entryFor(tree, users, execution.verdict));
+          report.kept.push(entryFor(tree, users, execution.verdict, orphan));
         } else {
-          report.failed.push({ ...entryFor(tree, users, verdict), error: execution.error });
+          report.failed.push({ ...entryFor(tree, users, verdict, orphan), error: execution.error });
         }
       }
       const parts = [`Removed ${plural(report.removed.length, 'worktree')}`];
@@ -178,17 +304,23 @@ export class WorktreeCleanupService {
   }
 
   /**
-   * What deleting this session would do to its worktree, under the
-   * "you delete the session" rule. Null when that rule is off here, or the
-   * session has no Consola worktree: the delete is just a delete.
+   * What deleting this session would do to its worktree.
+   *
+   * A session whose worktree is its own (no other live session works in it) and could go now is
+   * offered a choice: whether the worktree goes too, checked when the "you delete the session"
+   * rule is on. The sentence then says what removing it does. One its own guards would keep
+   * whatever the person chose (uncommitted work, a run holding it) is offered nothing, and the
+   * sentence says why it stays. A worktree another session uses is never offered: under the rule
+   * the sentence says it stays, and without it the delete is just a delete. So is a session whose
+   * worktree a rule already removed, whose branch goes under the rule.
    */
   public async previewDelete(
     workspace: Workspace,
     session: Session,
   ): Promise<SessionDeletePreview> {
-    const rules = this.rulesFor(workspace);
-    if (!rules?.sessionDeleted) return { worktree: null };
+    const ruleOn = this.rulesFor(workspace)?.sessionDeleted === true;
     if (session.removedWorktree) {
+      if (!ruleOn) return { worktree: null };
       const branch = await this.removedBranchFate(workspace, session);
       return {
         worktree: branch
@@ -196,43 +328,69 @@ export class WorktreeCleanupService {
           : null,
       };
     }
-    const tree = this.treeOf(session.cwd);
-    if (!tree) return { worktree: null };
+    const trees = this.treesOf(session);
+    if (trees.length === 0) return { worktree: null };
+    const own = this.ownTreesOf(session);
+    const tree = own[0] ?? trees[0];
+    if (own.length === 0 && !ruleOn) return { worktree: null };
     const { pullRequests, env } = await this.pullRequestOf(workspace, session);
     const { verdict, facts } = await this.evaluateTree(tree, {
       request: { trigger: 'session-deleted', targets: new Set([session.id]), now: this.deps.now() },
       pullRequests,
       env,
+      // A conversation's CLI runs under the host, in its folder: the delete closes it first.
+      excuseHost: session.onMachineHost === true,
     });
+    const branch = facts.disk.branch ?? null;
+    if (own.length === 0) {
+      return {
+        worktree:
+          verdict.decision === 'keep'
+            ? `Its worktree stays: ${verdict.blockers[0].detail}.`
+            : `Its worktree will be removed too${branch ? `; branch ${branch} stays` : ''}.`,
+      };
+    }
     if (verdict.decision === 'keep') {
       return { worktree: `Its worktree stays: ${verdict.blockers[0].detail}.` };
     }
-    const branch = facts.disk.branch;
-    if (verdict.branch === 'delete-at-head' && branch) {
-      return { worktree: `Its worktree and branch ${branch} will be removed too.` };
-    }
+    const claimed = await this.claimFor(session.onMachineHost === true, new Set([session.id]))?.(
+      tree,
+      this.users(tree).map((user) => user.session),
+    );
+    if (claimed) return { worktree: `Its worktree stays: ${claimed.detail}.` };
     return {
-      worktree: `Its worktree will be removed too${branch ? `; branch ${branch} stays` : ''}.`,
+      worktree:
+        verdict.branch === 'delete-at-head' && branch
+          ? `Removing its worktree also deletes branch ${branch}.`
+          : branch
+            ? `Removing its worktree keeps branch ${branch}.`
+            : 'Its worktree can be removed with it.',
+      choice: { path: tree, branch, defaultRemove: ruleOn },
     };
   }
 
   /**
    * A person deleting a session. The record always goes, first, exactly as
    * it did before any rule existed (`removeRecord` throws, and nothing else
-   * happens, when it cannot). With the rule on, the worktree follows — after
-   * the record, in the background, so the delete itself never waits on git
-   * — and `settled` hears how that went.
+   * happens, when it cannot). When the person asked for its worktree to go
+   * (`removeWorktree`, their answer to the preview's choice), or, unasked,
+   * the "you delete the session" rule is on, each worktree the session works
+   * in follows — after the record, in the background, so the delete itself
+   * never waits on git — and `settled` hears how that went. Removal judges
+   * every worktree again, so one another session uses, or that git would
+   * refuse, stays whatever was asked.
    */
   public async deleteForPerson(
     workspace: Workspace,
     session: Session,
     removeRecord: () => void,
     settled: (outcome: SessionDeleteOutcome) => void,
+    options: { removeWorktree?: boolean } = {},
   ): Promise<SessionDeleteOutcome> {
     const none: SessionDeleteOutcome = { worktree: 'none', branch: 'none' };
-    const rules = this.rulesFor(workspace);
-    const tree = this.treeOf(session.cwd);
-    if (!rules?.sessionDeleted || (!tree && !session.removedWorktree)) {
+    const removing = options.removeWorktree ?? this.rulesFor(workspace)?.sessionDeleted === true;
+    const trees = this.treesOf(session);
+    if (!removing || (trees.length === 0 && !session.removedWorktree)) {
       removeRecord();
       return none;
     }
@@ -274,17 +432,31 @@ export class WorktreeCleanupService {
       };
     }
 
+    const conversation = session.onMachineHost === true;
     void (async () => {
       let outcome: SessionDeleteOutcome;
       try {
+        // Stopping it asked the host to close its conversation: its CLI leaves the folder once
+        // closed, so the folder is judged with the host's processes excused, then checked again
+        // with nothing excused, for a while, before anything is removed.
+        if (conversation && this.deps.conversationClosed) {
+          await within(this.deps.conversationClosed(session.id), CONVERSATION_CLOSE_WAIT_MS);
+        }
         const { pullRequests, env } = await this.pullRequestOf(workspace, session);
         const finished = pullRequests.get(session.id)?.fact.kind === 'finished';
-        const execution = await this.executor.remove(tree!, {
-          request: { ...request, targets: new Set(), finishedPullRequest: finished },
-          pullRequests,
-          env,
-        });
-        outcome = outcomeOf(name, execution);
+        const executions: Execution[] = [];
+        for (const tree of trees) {
+          executions.push(
+            await this.executor.remove(tree, {
+              request: { ...request, targets: new Set(), finishedPullRequest: finished },
+              pullRequests,
+              env,
+              ...(conversation ? { excuseHost: true, exitWaitMs: CONVERSATION_EXIT_WAIT_MS } : {}),
+              claim: this.claimFor(conversation, new Set([session.id])),
+            }),
+          );
+        }
+        outcome = outcomeOfAll(name, executions);
       } catch (error) {
         outcome = {
           worktree: 'kept',
@@ -297,9 +469,23 @@ export class WorktreeCleanupService {
     return { worktree: 'removing', branch: 'none' };
   }
 
-  /** Whether any workspace has a rule on that removes worktrees on its own. */
+  /**
+   * Whether any rule is on that removes worktrees on its own: a workspace's sweep rule, or the
+   * global "you delete the session", which removes orphans (worktrees no session names).
+   */
   public anySweepRuleOn(rulesFor: (workspace: Workspace) => WorktreeCleanupRules | null): boolean {
-    return this.deps.getWorkspaces().some((workspace) => anySweepRuleOn(rulesFor(workspace)));
+    return (
+      this.orphanRuleOn() ||
+      this.deps.getWorkspaces().some((workspace) => anySweepRuleOn(rulesFor(workspace)))
+    );
+  }
+
+  /** Whether orphans can be removed at all: the host can be asked, and the global rule is on. */
+  private orphanRuleOn(global?: WorktreeCleanupRules): boolean {
+    return (
+      this.deps.hostWorktrees !== undefined &&
+      (global ?? this.deps.rules?.global?.())?.sessionDeleted === true
+    );
   }
 
   private rulesFor(workspace: Workspace): WorktreeCleanupRules | null {
@@ -380,21 +566,21 @@ export class WorktreeCleanupService {
           return workspace !== null && anySweepRuleOn(rulesFor(workspace));
         })
       : trees;
-    if (candidates.length === 0) return [];
 
     const wantsPr = candidates.flatMap(([, users]) =>
       users.filter((user) => rulesFor(user.workspace)?.prFinished),
     );
-    const resolved = await this.resolvePullRequests(wantsPr, options.refreshPullRequests ?? false);
+    const resolved =
+      candidates.length === 0
+        ? new Map<string, { resolved: ResolvedPullRequest; env: NodeJS.ProcessEnv }>()
+        : await this.resolvePullRequests(wantsPr, options.refreshPullRequests ?? false);
     let snapshot: ProcessSnapshot | undefined;
+    const snapshotOnce = async () => {
+      snapshot ??= await this.deps.processes.snapshot();
+      return snapshot;
+    };
     const now = this.deps.now();
-    const results: Array<{
-      tree: string;
-      users: TreeUser[];
-      verdict: TreeVerdict;
-      pullRequests: Map<string, ResolvedPullRequest>;
-      env?: NodeJS.ProcessEnv;
-    }> = [];
+    const results: Evaluated[] = [];
     for (const [tree, users] of candidates) {
       snapshot ??= await this.deps.processes.snapshot();
       const pullRequests = new Map<string, ResolvedPullRequest>();
@@ -414,7 +600,100 @@ export class WorktreeCleanupService {
       });
       results.push({ tree, users, verdict, pullRequests, env });
     }
+    const orphans = await this.evaluateOrphans(indexed, options, sweepOnly, rulesFor, snapshotOnce);
+    return [...results, ...orphans];
+  }
+
+  /**
+   * Every orphan in scope (`orphans.ts`), judged as a deleted session's tree with no session on
+   * it, so every tree blocker still keeps it. The rule that removes one is the global "you delete
+   * the session", unless a workspace holding its repository turns it off; while it is off, an
+   * orphan stays, and a preview says why. `sweepOnly` leaves out every orphan no rule could touch.
+   */
+  private async evaluateOrphans(
+    indexed: ReadonlyMap<string, TreeUser[]>,
+    options: SweepOptions,
+    sweepOnly: boolean,
+    rulesFor: (workspace: Workspace) => WorktreeCleanupRules | null,
+    snapshot: () => Promise<ProcessSnapshot>,
+  ): Promise<Evaluated[]> {
+    if (!this.deps.hostWorktrees) return [];
+    const global = options.globalRules ?? this.deps.rules?.global?.() ?? null;
+    if (sweepOnly && !this.orphanRuleOn(global ?? undefined)) return [];
+    const workspaces = this.deps.getWorkspaces();
+    const orphans = await this.orphansAmong(
+      this.deps.worktrees.managedFolders().filter((folder) => !indexed.has(folder)),
+    );
+    const results: Evaluated[] = [];
+    for (const tree of orphans) {
+      const mainRepo = await this.deps.worktrees.mainRepoOf(tree);
+      const holders = mainRepo ? workspacesOfRepository(workspaces, mainRepo) : [];
+      if (
+        options.workspaceId &&
+        !holders.some((workspace) => workspace.id === options.workspaceId)
+      ) {
+        continue;
+      }
+      const ruleOn =
+        mainRepo !== null &&
+        global?.sessionDeleted === true &&
+        holders.every((workspace) => rulesFor(workspace)?.sessionDeleted === true);
+      if (sweepOnly && !ruleOn) continue;
+      const request: JudgeRequest = {
+        trigger: 'session-deleted',
+        targets: new Set(),
+        now: this.deps.now(),
+      };
+      const { verdict: judged } = await this.evaluateTree(tree, {
+        request,
+        processSnapshot: await snapshot(),
+      });
+      const verdict: TreeVerdict =
+        judged.decision === 'remove' && !ruleOn
+          ? {
+              decision: 'keep',
+              tree,
+              sessionIds: [],
+              blockers: [{ kind: 'not-due', detail: ORPHAN_RULE_OFF }],
+            }
+          : judged;
+      results.push({ tree, users: [], verdict, pullRequests: new Map(), orphan: true });
+    }
     return results;
+  }
+
+  /** The folders among `folders` that are orphans on the host's answer now; none without one. */
+  private async orphansAmong(folders: string[]): Promise<string[]> {
+    if (folders.length === 0 || !this.deps.hostWorktrees) return [];
+    return findOrphans({
+      folders,
+      workspaces: this.deps.getWorkspaces(),
+      treeOf: (dir) => this.treeOf(dir),
+      host: await this.deps.hostWorktrees(),
+      changedAt: folderChangedAt,
+      now: this.deps.now(),
+    });
+  }
+
+  /**
+   * Why an orphan a sweep is about to remove is one no longer, asked of the host again right
+   * before: it shares no lock with main, and may have bound or claimed it since it was judged. A
+   * host that does not answer keeps it; null while every orphan's guard still holds.
+   */
+  private async stillAnOrphan(tree: string): Promise<Blocker | null> {
+    const host = (await this.deps.hostWorktrees?.()) ?? null;
+    if (host === null) return { kind: 'unknown', detail: HOST_SILENT };
+    const still = findOrphans({
+      folders: [tree],
+      workspaces: this.deps.getWorkspaces(),
+      treeOf: (dir) => this.treeOf(dir),
+      host,
+      changedAt: folderChangedAt,
+      now: this.deps.now(),
+    });
+    return still.length > 0
+      ? null
+      : { kind: 'shared', detail: 'a session or the machine host uses it again' };
   }
 
   /**
@@ -504,7 +783,30 @@ function outcomeOf(name: string, execution: Execution): SessionDeleteOutcome {
   };
 }
 
-function entryFor(tree: string, users: TreeUser[], verdict: TreeVerdict): CleanupEntry {
+/**
+ * What removing each of a deleted session's worktrees did, as one outcome: one worktree's own, or,
+ * for several, the first that stayed, else all removed.
+ */
+function outcomeOfAll(name: string, executions: Execution[]): SessionDeleteOutcome {
+  if (executions.length === 1) return outcomeOf(name, executions[0]);
+  const stayed = executions.find((execution) => execution.kind !== 'removed');
+  if (stayed) return outcomeOf(name, stayed);
+  const branches = new Set(
+    executions.map((execution) => (execution.kind === 'removed' ? execution.branch : 'none')),
+  );
+  return {
+    worktree: 'removed',
+    branch: branches.has('deleted') ? 'deleted' : branches.has('kept') ? 'kept' : 'none',
+    message: `Deleted ${name} and its ${executions.length} worktrees.`,
+  };
+}
+
+function entryFor(
+  tree: string,
+  users: TreeUser[],
+  verdict: TreeVerdict,
+  orphan?: boolean,
+): CleanupEntry {
   const sessions = users.map(({ session, workspace }) => ({
     id: session.id,
     name: session.name,
@@ -515,7 +817,7 @@ function entryFor(tree: string, users: TreeUser[], verdict: TreeVerdict): Cleanu
       tree,
       sessions,
       decision: 'remove',
-      reason: describeTrigger(verdict.trigger),
+      reason: orphan ? ORPHAN_REASON : describeTrigger(verdict.trigger),
       trigger: verdict.trigger,
     };
   }
