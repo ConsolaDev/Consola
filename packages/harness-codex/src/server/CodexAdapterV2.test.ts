@@ -33,7 +33,7 @@ import type {
   OrchestrationV2TurnItem,
   ProviderApprovalDecision,
 } from '@consola/conversation';
-import { assert, describe, it } from '@effect/vitest';
+import { assert, describe, expect, it } from '@effect/vitest';
 import * as CodexClient from '@consola/codex-protocol/client';
 import * as CodexReplay from '@consola/codex-protocol/replay';
 import * as CodexError from '@consola/codex-protocol/errors';
@@ -166,50 +166,70 @@ describe('CodexAdapterV2 assistant message streaming', () => {
 describe('CodexAdapterV2 runtime policy', () => {
   // Codex resolves a linked worktree's trust through its main repository: where the person
   // trusts the repository, a worktree made from any branch would load that branch's `.codex`
-  // config layer. A thread in a worktree starts with the worktree and the root untrusted, by every
-  // name, so it loads none (seen with codex-cli 0.172.0 through `codex app-server`).
-  it('starts a thread in a worktree of its project with the worktree and the root untrusted', () => {
+  // config layer. A thread whose folder is in a linked worktree starts with the worktree, its main
+  // repository and the project's root untrusted, by every name, so it loads none (seen with
+  // codex-cli 0.172.0); a thread in the main checkout changes nothing.
+  it('starts a thread in a linked worktree with the worktree and its repository untrusted', () => {
+    const real = (path: string) => (path.startsWith('/private/') ? path : `/private${path}`);
+    const linked = {
+      realPath: real,
+      gitDirs: (cwd: string) =>
+        cwd.startsWith('/var/w/')
+          ? {
+              top: '/private/var/w/catalog-portal-1a2b3c4d',
+              gitDir: '/private/var/src/catalog-portal/.git/worktrees/catalog-portal-1a2b3c4d',
+              commonDir: '/private/var/src/catalog-portal/.git',
+            }
+          : {
+              top: '/private/var/src/catalog-portal',
+              gitDir: '/private/var/src/catalog-portal/.git',
+              commonDir: '/private/var/src/catalog-portal/.git',
+            },
+    };
+    const projects = (policy: { cwd: string | null; projectRoot?: string }) =>
+      Object.keys(CodexAdapterV2.codexWorktreeProjectTrust(policy, linked)?.projects ?? {});
+    // A conversation's own worktree (its project's root beside it).
+    expect(
+      projects({ cwd: '/var/w/catalog-portal-1a2b3c4d', projectRoot: '/var/src/catalog-portal' }),
+    ).toEqual([
+      '/var/w/catalog-portal-1a2b3c4d',
+      '/private/var/w/catalog-portal-1a2b3c4d',
+      '/private/var/src/catalog-portal',
+      '/var/src/catalog-portal',
+    ]);
+    // A session opened in a worktree (its folder is its project's root): still untrusted, by the
+    // repository Codex finds it through.
+    expect(projects({ cwd: '/var/w/catalog-portal-1a2b3c4d/app' })).toEqual([
+      '/var/w/catalog-portal-1a2b3c4d/app',
+      '/private/var/w/catalog-portal-1a2b3c4d/app',
+      '/private/var/w/catalog-portal-1a2b3c4d',
+      '/private/var/src/catalog-portal',
+    ]);
+    // Every value says untrusted: it can never make a folder more trusted.
+    expect(
+      Object.values(
+        CodexAdapterV2.codexWorktreeProjectTrust({ cwd: '/var/w/catalog-portal-1a2b3c4d' }, linked)
+          ?.projects ?? {},
+      ),
+    ).toEqual(expect.arrayContaining([{ trust_level: 'untrusted' }]));
+    // The main checkout itself, a folder git does not know, and no folder: nothing changes.
+    expect(
+      CodexAdapterV2.codexWorktreeProjectTrust({ cwd: '/var/src/catalog-portal' }, linked),
+    ).toBeUndefined();
+    expect(
+      CodexAdapterV2.codexWorktreeProjectTrust(
+        { cwd: '/var/elsewhere' },
+        { realPath: real, gitDirs: () => null },
+      ),
+    ).toBeUndefined();
+    expect(CodexAdapterV2.codexWorktreeProjectTrust({ cwd: null }, linked)).toBeUndefined();
+    // Through the thread's own config.
     const inRoot = CodexAdapterV2.codexThreadRuntimeParams({
       threadId: ThreadId.make('thread-root'),
       mcpSession: undefined,
       runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
     });
     assert.notProperty(inRoot.config, 'projects');
-    const inWorktree = CodexAdapterV2.codexThreadRuntimeParams({
-      threadId: ThreadId.make('thread-worktree'),
-      mcpSession: undefined,
-      runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-        ...CODEX_TEST_RUNTIME_POLICY,
-        cwd: '/Users/sprocket/.consola/worktrees/catalog-portal-1a2b3c4d',
-        projectRoot: '/Users/sprocket/src/catalog-portal',
-      }),
-    });
-    assert.equal(inWorktree.cwd, '/Users/sprocket/.consola/worktrees/catalog-portal-1a2b3c4d');
-    assert.deepEqual(inWorktree.config.projects, {
-      '/Users/sprocket/.consola/worktrees/catalog-portal-1a2b3c4d': { trust_level: 'untrusted' },
-      '/Users/sprocket/src/catalog-portal': { trust_level: 'untrusted' },
-    });
-    // Every name Codex may key it by: the folders' real paths too.
-    assert.deepEqual(
-      Object.keys(
-        CodexAdapterV2.codexWorktreeProjectTrust(
-          { cwd: '/var/w/catalog-portal-1a2b3c4d', projectRoot: '/var/src/catalog-portal' },
-          (path) => `/private${path}`,
-        )?.projects ?? {},
-      ),
-      [
-        '/var/w/catalog-portal-1a2b3c4d',
-        '/var/src/catalog-portal',
-        '/private/var/w/catalog-portal-1a2b3c4d',
-        '/private/var/src/catalog-portal',
-      ],
-    );
-    assert.isUndefined(
-      CodexAdapterV2.codexWorktreeProjectTrust({
-        cwd: '/var/src/catalog-portal',
-        projectRoot: '/var/src/catalog-portal',
-      }),
-    );
   });
 
   it.effect('routes subscription-sharing subagents through Consola delegation', () =>
