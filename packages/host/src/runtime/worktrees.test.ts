@@ -48,7 +48,7 @@ import type { HostDriversEnv } from './drivers.ts';
 import { consolaToolServer } from './consolaMcp.ts';
 import { layerCompositionForTests } from './orchestration.ts';
 import { buildComposition, NOTHING_ADDED, openSessionIn } from './threadRuntime.ts';
-import type { Composition, ThreadHandle } from './threadRuntime.ts';
+import type { Composition, OpenWorktrees, ThreadHandle } from './threadRuntime.ts';
 import {
   conversationFolder,
   makeWorktreeHost,
@@ -142,6 +142,8 @@ const withWorktreeSession = <A, E>(
     /** The recording is not played to its end: no turn runs. */
     readonly cutShort?: boolean;
     readonly rewrite?: (transcript: ReplayTranscript) => ReplayTranscript;
+    /** The policy the session opens with, from the host's. */
+    readonly policy?: (open: OpenWorktrees) => OpenWorktrees;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -171,7 +173,7 @@ const withWorktreeSession = <A, E>(
           commands: MACHINE_HOST_COMMANDS,
           textModel: 'settings',
           stop: 'commands',
-          worktrees: host.open,
+          worktrees: options.policy === undefined ? host.open : options.policy(host.open),
         });
         const worktreeSession: WorktreeSession = { threadId, projectRoot: cwd, handle };
         const watch = host.watch(worktreeSession);
@@ -631,6 +633,65 @@ describe('a conversation’s own worktree', () => {
           rmSync(elsewhere, { recursive: true, force: true });
         }),
       ),
+    REPLAY_TIMEOUT_MS,
+  );
+});
+
+describe('a message while a worktree start is decided', () => {
+  it(
+    'waits: no first message slips in between the check and the dispatch',
+    () =>
+      Effect.gen(function* () {
+        const gate = yield* Deferred.make<void>();
+        const checking = yield* Deferred.make<void>();
+        return yield* Effect.promise(() =>
+          withWorktreeSession(
+            'simple',
+            (session) =>
+              Effect.gen(function* () {
+                const { handle, cwd, threadId } = session;
+                const base = git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD');
+                const deferredStart = yield* handle
+                  .dispatch(
+                    session.firstMessage({
+                      type: 'worktree',
+                      baseRef: base,
+                      startFromOrigin: false,
+                    }),
+                  )
+                  .pipe(Effect.flip, Effect.forkChild);
+                yield* Deferred.await(checking);
+                // A plain first message while the worktree start is being decided.
+                const plain = yield* handle
+                  .dispatch({
+                    ...sendMessage(session.spec, session.messages[0] ?? '', session.modelSelection),
+                    commandId: CommandId.make(`command:${session.spec.sessionId}:plain`),
+                  })
+                  .pipe(Effect.forkChild);
+                yield* Effect.sleep('300 millis');
+                expect((yield* handle.readNow(threadId)).messages).toEqual([]);
+                yield* Deferred.succeed(gate, undefined);
+                const refused = yield* Fiber.join(deferredStart);
+                expect(refused.message).toBe('Refused by the test.');
+                yield* Fiber.join(plain);
+                const done = yield* waitForSnapshot(handle, (current) =>
+                  statuses(current).includes('completed'),
+                );
+                expect(done.thread.worktreePath).toBeNull();
+              }),
+            {
+              policy: (open) => ({
+                ...open,
+                check: () =>
+                  Deferred.succeed(checking, undefined).pipe(
+                    Effect.andThen(Deferred.await(gate)),
+                    Effect.as('Refused by the test.'),
+                  ),
+              }),
+            },
+          ),
+        );
+      }).pipe(Effect.runPromise),
     REPLAY_TIMEOUT_MS,
   );
 });

@@ -1039,8 +1039,9 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
   const closed = yield* Deferred.make<void>();
   let isClosed = false;
   const dispatching = yield* Semaphore.make(DISPATCH_PERMITS);
-  // One message that defers its start for a worktree at a time: its check and its dispatch hold
-  // together, so two first messages cannot both read the thread as empty.
+  // A message that defers its start for a worktree holds its check and its dispatch together, and
+  // every other message to the session's thread waits for it: no message lands between the check
+  // that read the thread as empty and the dispatch that relied on it.
   const deferredStarts = yield* Semaphore.make(1);
   const closeSession = Effect.gen(function* () {
     isClosed = true;
@@ -1163,7 +1164,9 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
               : undefined;
           const dispatched =
             deferredStart === undefined
-              ? yield* dispatchStored
+              ? command.type === 'message.dispatch' && target === threadId
+                ? yield* deferredStarts.withPermits(1)(dispatchStored)
+                : yield* dispatchStored
               : yield* deferredStarts.withPermits(1)(
                   Effect.gen(function* () {
                     const worktrees = policy.worktrees;
