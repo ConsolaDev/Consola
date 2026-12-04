@@ -1,6 +1,7 @@
 import * as Schema from 'effect/Schema';
 import { describe, expect, it } from 'vite-plus/test';
 
+import { RunId } from './baseSchemas.ts';
 import { OrchestrationV2Command } from './orchestrationV2.ts';
 import {
   CONSOLA_BRANCH_PREFIX,
@@ -13,7 +14,9 @@ import {
   WorktreeSetupStreamEvent,
   WorktreeSetupSubscribeInput,
   WorktreesRpcGroup,
+  WORKSPACE_PREPARATION_SIGNAL,
   readConversationWorkspaceStart,
+  workspacePreparationTurnItemId,
   worktreeSetupStageLabel,
 } from './worktrees.ts';
 
@@ -192,5 +195,19 @@ describe('the setup stages and the branch prefix', () => {
 
   it("names Consola's branches under consola/", () => {
     expect(CONSOLA_BRANCH_PREFIX).toBe('consola/');
+  });
+});
+
+describe('the workspace preparation item', () => {
+  it("is named in a run's signals, which no harness's item is named in", () => {
+    expect(WORKSPACE_PREPARATION_SIGNAL).toBe('workspace-preparation');
+    expect(workspacePreparationTurnItemId(RunId.make('run:thread-1:ordinal:1'))).toBe(
+      'turn-item:run:run%3Athread-1%3Aordinal%3A1:signal:workspace-preparation',
+    );
+    // Every item a harness reports is named `turn-item:provider:<driver>:native-item:<id>`, its
+    // parts encoded, so no run id or native id can make one read as a run's signal.
+    expect(workspacePreparationTurnItemId(RunId.make('x:signal:workspace-preparation'))).toBe(
+      'turn-item:run:x%3Asignal%3Aworkspace-preparation:signal:workspace-preparation',
+    );
   });
 });

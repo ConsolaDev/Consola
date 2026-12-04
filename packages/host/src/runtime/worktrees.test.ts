@@ -22,6 +22,7 @@ import type {
   OrchestrationV2ThreadProjection,
 } from '@consola/conversation';
 import { withMessageSenderNote } from '@consola/conversation';
+import { workspacePreparationTurnItemId } from '@consola/conversation/worktrees';
 import type { ConversationWorkspaceStart } from '@consola/conversation/worktrees';
 import type { AnyProviderDriver } from '@consola/harness-core/server/driver';
 import * as ServerConfig from '@consola/orchestration/config.ts';
@@ -371,6 +372,18 @@ describe('a conversation’s own worktree', () => {
           expect(branches(cwd).filter((branch) => !before.has(branch))).toEqual([
             'consola/replay-branch',
           ]);
+          // The wait was the orchestration's own item, named as the run's signal, which no harness's
+          // item can be named as: a view tells it by that id, never by its words.
+          const run = done.runs[0];
+          if (run === undefined) return yield* Effect.die(new Error('no run'));
+          const preparation = done.turnItems.find(
+            (item) => item.id === workspacePreparationTurnItemId(run.id),
+          );
+          expect(preparation).toMatchObject({
+            type: 'command_execution',
+            status: 'completed',
+            runId: run.id,
+          });
           // The run started only once the thread was bound.
           expect(
             seen

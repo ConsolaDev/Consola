@@ -1,15 +1,22 @@
 import { ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE } from '@consola/conversation';
 import type { OrchestrationV2Run, OrchestrationV2TurnItem } from '@consola/conversation';
+import { workspacePreparationTurnItemId } from '@consola/conversation/worktrees';
 
 import type { ThreadStructureTurnItem } from './models.ts';
 
 export type { ThreadStructureTurnItem };
 
-const WORKSPACE_PREPARATION_INPUT = 'Preparing workspace';
-
+/**
+ * Whether `item` is the orchestration's own record of a run's workspace preparation: its item of
+ * the wait, told by the id only the orchestration gives it (`workspacePreparationTurnItemId`),
+ * never by its words, which an agent's command could copy; or a preparation failure a retry
+ * cancelled.
+ */
 export function turnItemIsWorkspacePreparation(item: OrchestrationV2TurnItem): boolean {
   return (
-    (item.type === 'command_execution' && item.input === WORKSPACE_PREPARATION_INPUT) ||
+    (item.type === 'command_execution' &&
+      item.runId !== null &&
+      item.id === workspacePreparationTurnItemId(item.runId)) ||
     (item.type === 'error' &&
       item.status === 'cancelled' &&
       item.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE)

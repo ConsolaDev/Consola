@@ -26,8 +26,10 @@ import {
   GitRefName,
   IsoDateTime,
   NonNegativeInt,
+  type RunId,
   ThreadId,
   TrimmedNonEmptyString,
+  TurnItemId,
 } from './baseSchemas.ts';
 import { RpcScopeAuthorization } from './rpc.ts';
 
@@ -38,6 +40,23 @@ export const WORKTREES_WS_METHODS = {
 
 /** The prefix of every branch Consola makes for a conversation's worktree. */
 export const CONSOLA_BRANCH_PREFIX = 'consola/';
+
+/** The run signal the orchestration names its item of a run's workspace preparation by. */
+export const WORKSPACE_PREPARATION_SIGNAL = 'workspace-preparation';
+
+/**
+ * The id of the item the orchestration keeps on a run while it prepares the run's workspace (a
+ * `command_execution` in the orchestration's words, though no command runs): the id allocator's
+ * name for that run's signal (harness-core's `runSignalTurnItem`,
+ * `turn-item:run:<run>:signal:<signal>`, each part encoded). Every item a harness reports is named
+ * `turn-item:provider:…`, and a run's signals are the host's own words, so no agent's item can
+ * take this id. A view tells the preparation by it, never by the item's text, which an agent's
+ * command could copy.
+ */
+export const workspacePreparationTurnItemId = (runId: RunId): TurnItemId =>
+  TurnItemId.make(
+    `turn-item:run:${encodeURIComponent(runId)}:signal:${encodeURIComponent(WORKSPACE_PREPARATION_SIGNAL)}`,
+  );
 
 /** Producers clamp free text to these before publishing so encoding never fails. */
 export const WORKTREE_SETUP_DETAIL_MAX_LENGTH = 200;

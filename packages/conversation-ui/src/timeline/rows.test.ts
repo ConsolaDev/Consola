@@ -1,4 +1,5 @@
 import { NodeId, ProviderDriverKind, ProviderTurnId, RunId } from '@consola/conversation';
+import { workspacePreparationTurnItemId } from '@consola/conversation/worktrees';
 import { describe, expect, it } from 'vite-plus/test';
 
 import type { ItemOf } from '../items/messages.tsx';
@@ -82,6 +83,7 @@ describe('timelineRows', () => {
     const prompt = { ...userMessage('prompt', 0, 'Fix it.'), runId: preparing };
     const preparation: ItemOf<'command_execution'> = {
       ...itemBase('preparation', 1, 'running'),
+      id: workspacePreparationTurnItemId(preparing),
       runId: preparing,
       type: 'command_execution',
       title: 'Preparing worktree',
@@ -102,12 +104,16 @@ describe('timelineRows', () => {
     });
     const ids = (projection: typeof base, hideWorktreeSetup?: boolean) =>
       timelineRows(projection, { hideWorktreeSetup }).map((row) => row.item.id);
-    expect(ids(runWith(null, 'preparing'))).toEqual(['prompt', 'preparation']);
+    expect(ids(runWith(null, 'preparing'))).toEqual(['prompt', preparation.id]);
     expect(ids(runWith(null, 'preparing'), true)).toEqual(['prompt']);
     // Once its run started, the card is gone and the preparation is the run's first line.
-    expect(ids(runWith(FIXTURE_AT, 'running'), true)).toEqual(['prompt', 'preparation']);
-    // A command of the agent's is never left out.
-    const command = { ...ITEM_FIXTURES.command_execution, runId: preparing };
+    expect(ids(runWith(FIXTURE_AT, 'running'), true)).toEqual(['prompt', preparation.id]);
+    // A command of the agent's is never left out, in the preparation's very words too.
+    const command = {
+      ...ITEM_FIXTURES.command_execution,
+      runId: preparing,
+      input: 'Preparing workspace',
+    };
     const withCommand = {
       ...projectionOf([prompt, command]),
       runs: runWith(null, 'preparing').runs,

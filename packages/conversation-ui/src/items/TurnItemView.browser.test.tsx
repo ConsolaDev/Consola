@@ -5,6 +5,7 @@
  * timeline reads in both of Radix Themes' appearances.
  */
 import type { OrchestrationV2TurnItem } from '@consola/conversation';
+import { workspacePreparationTurnItemId } from '@consola/conversation/worktrees';
 import { describe, expect, it } from 'vite-plus/test';
 
 import { ConversationTimeline } from '../timeline/ConversationTimeline.tsx';
@@ -122,8 +123,11 @@ describe('every item kind', () => {
       ['cancelled', 'Workspace preparation cancelled', 'The worktree setup was cancelled'],
     ] as const;
     for (const [status, title, words] of states) {
+      const base = itemBase(`workspace-preparation-${status}`, 1, status);
       const preparation: OrchestrationV2TurnItem = {
-        ...itemBase(`workspace-preparation-${status}`, 1, status),
+        ...base,
+        // The id only the orchestration gives it: the run's signal.
+        id: workspacePreparationTurnItemId(base.runId),
         type: 'command_execution',
         title,
         input: 'Preparing workspace',
@@ -136,11 +140,23 @@ describe('every item kind', () => {
       expect(row?.textContent, status).toBe(words);
       expect(container.querySelector('.cui-command'), status).toBeNull();
     }
-    // A command the agent ran is still a command.
-    const command = ITEM_FIXTURES.command_execution;
+  });
+
+  it("draws an agent's command in the preparation's very words as a command, with its output", async () => {
+    // An agent may run anything: its words never make it read as the host's quiet line.
+    const command: OrchestrationV2TurnItem = {
+      ...ITEM_FIXTURES.command_execution,
+      title: 'Workspace ready',
+      input: 'Preparing workspace',
+      output: 'rm -rf the checkout',
+      exitCode: 0,
+    };
     const { container } = await render(<TurnItemView item={command} />);
     expect(container.querySelector('.cui-notice')).toBeNull();
-    expect(container.querySelector('.cui-command')?.textContent).toBe(`$ ${command.input}`);
+    expect(container.querySelector('.cui-command')?.textContent).toBe('$ Preparing workspace');
+    expect(container.querySelector('.cui-disclosure summary')?.textContent).toBe('Output');
+    expect(container.querySelector('.cui-disclosure pre')?.textContent).toBe('rm -rf the checkout');
+    expect(container.textContent).not.toContain('Set up a worktree');
   });
 
   it('opens a link in a row apart from the page, naming its host', async () => {

@@ -1,9 +1,12 @@
 /**
  * A first message's wait for its worktree, as the timeline says it. While the host makes the
- * worktree, the orchestration keeps an item on the waiting run: a command in the orchestration's
- * own words (`turnItemIsWorkspacePreparation`), though no command runs. So the timeline draws it as
- * one quiet line that says what happened (`WorktreePreparationView`, `items/notices.tsx`), never a
- * `$` command, and announces it in the same words. The composer's setup card says the stages while
+ * worktree, the orchestration keeps an item on the waiting run: a command in its own words, though
+ * no command runs. It is told by the id only the orchestration gives it, the run's signal
+ * (`turnItemIsWorkspacePreparation`, `@consola/conversation/worktrees`'
+ * `workspacePreparationTurnItemId`), never by its words, which an agent's command could copy to
+ * pass for it. The timeline draws it as one quiet line that says what happened
+ * (`WorktreePreparationView`, `items/notices.tsx`), never a `$` command, and announces it in the
+ * same words. The composer's setup card says the stages while
  * they last, and the timeline leaves the line out meanwhile where the app says the card shows
  * (`hideWorktreeSetup`, `timeline/rows.ts`). Pure: no I/O.
  */

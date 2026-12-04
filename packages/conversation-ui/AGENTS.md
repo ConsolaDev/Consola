@@ -163,11 +163,14 @@ label, a question's answer).
 
 - **A worktree being prepared** (the item the orchestration keeps on a first
   message's run while the host makes its worktree: a `command_execution` in
-  the orchestration's own words, `turnItemIsWorkspacePreparation`, though no
-  command runs) draws as one quiet line with the worktree's mark, "Setting up
-  a worktree", then "Set up a worktree" or why it did not
-  (`items/worktreePreparation.ts`, `WorktreePreparationView`), never as a `$`
-  command, and is announced in the same words.
+  its own words, though no command runs) draws as one quiet line with the
+  worktree's mark, "Setting up a worktree", then "Set up a worktree" or why
+  it did not (`items/worktreePreparation.ts`, `WorktreePreparationView`),
+  never as a `$` command, and is announced in the same words. It is told only
+  by the id the orchestration gives it, the run's signal
+  (`workspacePreparationTurnItemId`, which no harness's item can be named
+  as), never by its words: an agent's command in the same words is drawn as a
+  command, with its output.
 - **An unknown kind** (a newer host's, or one of Consola's own before its
   view lands) draws as a plain row naming its kind and title
   (`UnknownItemView`), never as nothing.
