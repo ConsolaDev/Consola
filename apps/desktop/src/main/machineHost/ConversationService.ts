@@ -386,7 +386,8 @@ export class ConversationService {
         if (socketPath !== null) await this.closeOnHost(socketPath, hostSessionId);
       }
     })();
-    for (const [, opened] of gone) this.trackClosing(opened.sessionId, done);
+    // Each tracked closing settles with `done`, which is awaited here.
+    for (const [, opened] of gone) void this.trackClosing(opened.sessionId, done);
     await done;
   }
 
