@@ -15,6 +15,7 @@ import type {
   ConversationImage,
   ConversationPortAnswer,
 } from '../../shared/machineConversation';
+import type { CheckoutContext } from '../../shared/sessionCheckout';
 import type { NewSessionFields, Session, Workspace } from '../../shared/workspace';
 import { guardedIpc } from '../guardedIpc';
 import { getLoginEnv } from '../LoginEnvironment';
@@ -22,14 +23,9 @@ import { JsonStateFile } from '../state/JsonStateFile';
 import { exposeToTests, isTest } from '../test-mode';
 import { getWorkspaceFor } from '../window-manager';
 import { AppDocuments } from './appDocuments';
-import { currentCheckoutOnly, defaultCheckoutChoice } from './checkoutOptions';
+import { answerCheckoutOptions, currentCheckoutOnly } from './checkoutOptions';
 import { ConversationFollowers } from './ConversationFollowers';
-import {
-  ConversationService,
-  hostSessionIdOf,
-  sessionFolder,
-  startsAsConversation,
-} from './ConversationService';
+import { ConversationService, hostSessionIdOf, startsAsConversation } from './ConversationService';
 import type { ConversationWindow } from './ConversationService';
 import { FolderAnswerStore } from './FolderAnswerStore';
 import { loadFollowerModule } from './followerModule';
@@ -69,6 +65,10 @@ export interface ConversationRecordsAccess {
    * own worktrees there, so main's rules for its worktrees hold for them.
    */
   worktreesDir: string;
+  /** Whether a folder is one of Consola's own worktrees (`WorktreeService.isManagedPath`). */
+  isManagedPath(dir: string): boolean;
+  /** A folder's branches and worktrees (`SessionCheckoutService.list`). */
+  checkoutContext(folder: string): Promise<CheckoutContext>;
 }
 
 export interface Conversations {
@@ -328,14 +328,15 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
       if (typeof sessionId !== 'string' || sessionId.length > SESSION_ID_MAX) {
         return currentCheckoutOnly('');
       }
-      const located = locate(sessionId);
-      const window = windowOf(event.sender, event.senderFrame);
       // Only a window that holds the session's workspace is told anything of its folder.
-      if (!located || window.workspaceId() !== located.workspace.id) return currentCheckoutOnly('');
-      const { workspace, session } = located;
-      return currentCheckoutOnly(
-        sessionFolder(workspace, session) ?? '',
-        defaultCheckoutChoice(workspace),
+      return answerCheckoutOptions(
+        windowOf(event.sender, event.senderFrame).workspaceId(),
+        locate(sessionId),
+        {
+          hostOffersWorktrees: host.offersWorktrees,
+          isManagedPath: records.isManagedPath,
+          checkoutContext: records.checkoutContext,
+        },
       );
     },
   );

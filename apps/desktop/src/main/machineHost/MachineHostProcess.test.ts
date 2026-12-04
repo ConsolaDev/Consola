@@ -130,8 +130,10 @@ describe('MachineHostProcess', () => {
     made.push(home);
     const worktreesDir = join(home, '.consola', 'worktrees');
     const { host, starts } = setUp('serve', { worktreesDir });
+    expect(host.offersWorktrees).toBe(false);
     host.start();
     await host.ready();
+    expect(host.offersWorktrees).toBe(true);
     expect(starts()[0]?.argv.slice(-3)).toEqual([
       '--worktrees-dir',
       worktreesDir,
@@ -150,6 +152,7 @@ describe('MachineHostProcess', () => {
     await host.ready();
     expect(starts()[0]?.argv).not.toContain('--worktrees-dir');
     expect(lines.join('\n')).toMatch(/without worktrees/);
+    expect(host.offersWorktrees).toBe(false);
   });
 
   it('starts a host that ended unasked again, and tells main it ended', async () => {

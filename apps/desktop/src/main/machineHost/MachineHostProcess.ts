@@ -123,10 +123,21 @@ export class MachineHostProcess {
   private readonly exitListeners = new Set<() => void>();
   private stopping: Promise<void> | null = null;
 
+  /** Whether the last start handed the host the managed worktrees folder. */
+  private worktreesHanded = false;
+
   constructor(private readonly options: MachineHostOptions) {}
 
   public get status(): MachineHostState {
     return this.state;
+  }
+
+  /**
+   * Whether the host can give a conversation a worktree of its own: its last start was handed the
+   * managed worktrees folder (`--worktrees-dir`). False before any start.
+   */
+  public get offersWorktrees(): boolean {
+    return this.worktreesHanded;
   }
 
   /** The running host's process id, while there is one. */
@@ -233,6 +244,7 @@ export class MachineHostProcess {
   /** The worktrees folder's flag, once the folder is there; none when it cannot be made. */
   private worktreesArgs(): string[] {
     const dir = this.options.worktreesDir;
+    this.worktreesHanded = false;
     if (dir === undefined) return [];
     try {
       fs.mkdirSync(dir, { recursive: true });
@@ -242,6 +254,7 @@ export class MachineHostProcess {
       );
       return [];
     }
+    this.worktreesHanded = true;
     return [WORKTREES_DIR_FLAG, dir];
   }
 

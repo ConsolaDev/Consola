@@ -1135,6 +1135,8 @@ export function setupIpcHandlers(): boolean {
     runtimeMode: () => preferences.get().conversationRuntimeMode,
     // A conversation's own worktrees go where every Consola worktree goes.
     worktreesDir: worktrees.worktreeRoot,
+    isManagedPath: (dir) => worktrees.isManagedPath(dir),
+    checkoutContext: (folder) => sessionCheckouts.list(folder),
   });
   conversationSignIn = setupConversationSignIn({
     workspaces,

@@ -103,9 +103,15 @@ export interface ConversationCheckoutOptions {
   defaultBase: string | null;
   /** Whether the repository has a remote: "Start from origin" is offered only then. */
   hasRemote: boolean;
-  /** The most recently active other conversation's worktree of the same repository, if any. */
+  /**
+   * The most recently active other session's worktree of the same repository, if any: one of
+   * Consola's own worktrees, there now. Null where no worktree is offered.
+   */
   previous: { path: string; branch: string | null } | null;
-  /** The workspace's choice for new conversations (`Workspace.conversationCheckout`). */
+  /**
+   * The workspace's choice for new conversations (`Workspace.conversationCheckout`); always
+   * `current` where no worktree is offered.
+   */
   defaultChoice: 'current' | 'new-worktree';
 }
 
