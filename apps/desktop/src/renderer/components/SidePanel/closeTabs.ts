@@ -163,7 +163,7 @@ async function endShells(
   const ended = new Set<TabId>();
   const failed = new Map<TabId, string>();
   let agreed = false;
-  let ask = useSettingsStore.getState().askBeforeClosingTerminal;
+  const ask = useSettingsStore.getState().askBeforeClosingTerminal;
   // What the person was shown running in each terminal, which main must
   // still find there to end it: none for an idle one, null when unread.
   const shown = new Map<TabId, ShellProcess[] | null>();
@@ -187,10 +187,9 @@ async function endShells(
         before,
       );
       if (!answer.close) return { ended, failed, agreed };
-      if (answer.dontAskAgain) {
-        useSettingsStore.getState().setAskBeforeClosingTerminal(false);
-        ask = false;
-      }
+      // For later closes: this one still ends only what the person was
+      // shown, and asks again should that have changed.
+      if (answer.dontAskAgain) useSettingsStore.getState().setAskBeforeClosingTerminal(false);
     }
     agreed = true;
     const refused: TabId[] = [];

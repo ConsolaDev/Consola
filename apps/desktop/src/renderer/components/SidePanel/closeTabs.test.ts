@@ -229,6 +229,8 @@ describe('closeSidePanelTabs', () => {
     question()!.answer({ close: true, dontAskAgain: true });
     expect(await closing).toBe(true);
     expect(useSettingsStore.getState().askBeforeClosingTerminal).toBe(false);
+    // This close still ends only what the person was shown.
+    expect(shell.close).toHaveBeenCalledWith('shell-i1', '2', [902]);
 
     running['1'] = sleeping(901);
     expect(await closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'terminal:1', keyboard })).toBe(
@@ -237,6 +239,23 @@ describe('closeSidePanelTabs', () => {
     expect(shell.processes).toHaveBeenCalledTimes(1);
     expect(shell.close).toHaveBeenLastCalledWith('shell-i1', '1', null);
     expect(tabsOf()).toEqual([['files']]);
+  });
+
+  it('"Don’t ask again" still asks this close again when what runs changed', async () => {
+    running['2'] = sleeping(902);
+    const closing = closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'terminal:2', keyboard });
+    await settle();
+    running['2'] = sleeping(902, 904);
+    question()!.answer({ close: true, dontAskAgain: true });
+    await settle();
+    expect(shell.close).toHaveBeenLastCalledWith('shell-i1', '2', [902]);
+    expect(ended).toEqual([]);
+    expect(question()?.terminals[0].processes).toEqual(sleeping(902, 904));
+    question()!.answer({ close: false, dontAskAgain: false });
+    expect(await closing).toBe(false);
+    expect(tabsOf()).toEqual([['terminal:1', 'terminal:2', 'files']]);
+    // The setting is off for the closes after it.
+    expect(useSettingsStore.getState().askBeforeClosingTerminal).toBe(false);
   });
 
   it('a terminal main could not read asks, and closes whatever runs on Close', async () => {
