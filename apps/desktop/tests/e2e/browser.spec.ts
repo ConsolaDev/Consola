@@ -273,8 +273,9 @@ test.describe('in-app browser', () => {
 
     await expect.poll(() => cookiesIn(ids.alpha.workspaceId)).toContain('fixture=signed-in');
 
+    // Beta's session has its own side panel, so its Browser tab is opened there.
     await openSession(page, 'Beta');
-    await expect(panel(page)).toBeVisible();
+    await showBrowser(page);
     await typeAddress(page, `${fixtures.host}/a.html`);
     await expect.poll(() => guestUrls(app)).toEqual([fixtures.url('/a.html')]);
 

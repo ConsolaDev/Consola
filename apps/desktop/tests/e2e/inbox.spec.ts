@@ -1188,13 +1188,14 @@ test('a linked session shows its item pane beside the terminal, and Fix pastes i
     await expect(panel).toHaveCount(0);
 
     // Back on #51: its own side panel is as it was left, the pane behind
-    // Changes. Brought forward, it shows #51 again.
+    // Changes. Brought forward, it shows #51 again. Behind, the tab carries
+    // its failing check's mark in its name.
     await page.locator('.session-nav-item', { hasText: 'PR #51 · Fix CI' }).click();
     await expect(tabs.getByRole('tab', { name: 'Changes', exact: true })).toHaveAttribute(
       'aria-selected',
       'true',
     );
-    await tabOf51.click();
+    await tabs.getByRole('tab', { name: /^Pull request #51/ }).click();
     await expect(pane.getByRole('heading', { name: 'Extract billing client' })).toBeVisible();
     await expect(thisRow).toContainText('This session');
     await expect(tabOf51).toHaveAttribute('aria-selected', 'true');
