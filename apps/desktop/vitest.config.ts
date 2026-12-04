@@ -18,6 +18,11 @@ const WORKSPACE_SOURCES = {
   ),
 };
 
+/** What the key commands use of Playwright's page (the provider's command context). */
+interface KeyboardPage {
+  page: { keyboard: { down(key: string): Promise<void>; up(key: string): Promise<void> } };
+}
+
 // Two projects (AGENTS.md, "Testing"). `unit` deliberately does not extend
 // vite.config.ts: that config roots itself at src/renderer, which would make
 // main-process and shared tests invisible. `browser` does, so a renderer test
@@ -80,8 +85,8 @@ export default defineConfig({
             // a key before pressing it again: a key pressed while held is a
             // repeat (`event.repeat`), as a key held down is (`testing/keys.ts`).
             commands: {
-              keyDown: async ({ page }, key: string) => page.keyboard.down(key),
-              keyUp: async ({ page }, key: string) => page.keyboard.up(key),
+              keyDown: async ({ page }: KeyboardPage, key: string) => page.keyboard.down(key),
+              keyUp: async ({ page }: KeyboardPage, key: string) => page.keyboard.up(key),
               /**
                * What this server's plugins say to the renderer importing
                * `specifier` (or loading a file by path): the bundle guard's
