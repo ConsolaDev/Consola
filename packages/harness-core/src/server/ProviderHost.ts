@@ -1,4 +1,4 @@
-import type { ChatAttachment, ThreadId } from '@consola/conversation';
+import type { ChatAttachment, ThreadId, TurnItemId } from '@consola/conversation';
 import type { McpAppReference } from '@consola/conversation/mcpApp';
 import * as Context from 'effect/Context';
 import type * as Effect from 'effect/Effect';
@@ -52,6 +52,29 @@ export interface AgentCommandStopWatcher {
   readonly onStop: (command: string) => Effect.Effect<void>;
   /** The signal never reached the command, so it is still running or ended by itself. */
   readonly onStopAbandoned: (command: string) => Effect.Effect<void>;
+}
+
+/** One of an agent's commands, running now. */
+export interface AgentCommand {
+  /** The thread its item is in: the agent's own, or one of its subagents'. */
+  readonly threadId: ThreadId;
+  readonly itemId: TurnItemId;
+  /** What its adapter stops it by (`stopCommand`). */
+  readonly taskId: string;
+  /** The agent left it running; otherwise its turn waits on it. */
+  readonly background: boolean;
+}
+
+/** Which of an agent CLI's commands a process is part of (`traceAgentCommands`). */
+export interface AgentCommandTracer {
+  /** The variable the CLI names each command by in its environment, where it sets one. */
+  readonly variable?: string;
+  readonly commandOf: (process: {
+    /** The files it, and what started it, print to: its own first. */
+    readonly outputs: readonly string[];
+    /** What its environment holds for `variable`. */
+    readonly variable: string | undefined;
+  }) => Effect.Effect<AgentCommand | undefined>;
 }
 
 export interface ProviderCredentials {
@@ -115,6 +138,14 @@ export class ProviderHost extends Context.Service<
      */
     readonly watchAgentCommandStops?: (
       watcher: AgentCommandStopWatcher,
+    ) => Effect.Effect<void, never, Scope.Scope>;
+    /**
+     * Asks an agent CLI's adapter which of its commands started a server, so the server is shown
+     * with that command and stopped through it. Absent, or for one no adapter knows, a server
+     * stands on its own.
+     */
+    readonly traceAgentCommands?: (
+      tracer: AgentCommandTracer,
     ) => Effect.Effect<void, never, Scope.Scope>;
     /**
      * Appends a Markdown image embed for each saved image a reply does not already show, read

@@ -50,6 +50,7 @@ describe('serveHostHttp', () => {
         sessionId: 'session-sprocket',
         namesMachine: false,
         sideChats: false,
+        subagentThreads: false,
       }),
     };
     const url = new URL(`http://127.0.0.1:7420${path}`);

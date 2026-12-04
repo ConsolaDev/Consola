@@ -125,5 +125,5 @@ export const TAB_VIEWS: Record<TabKindId, ComponentType<TabViewProps>> = {
   browser: BrowserView,
   'pull-request': PullRequestView,
   // Side chats is unavailable but for a conversation, whose client the window holds.
-  'side-chats': ({ facts }) => <SessionSideChatsPane session={facts.session} />,
+  'side-chats': ({ facts }) => <SessionSideChatsPane facts={facts} />,
 };

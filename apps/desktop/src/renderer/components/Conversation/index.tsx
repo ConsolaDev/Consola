@@ -2,6 +2,9 @@ import { Component, lazy, Suspense, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import type { Session } from '../../../shared/workspace';
 import { keepConversationsOf, keepSessionsOf } from '../../services/conversationRegistry';
+import type { SessionSubagents } from '../../hooks/useHeldSubagents';
+import type { SessionRunning } from '../../hooks/useHeldRunning';
+import type { TabFacts } from '../../sidePanel/tabKinds';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import type { Workspace } from '../../../shared/workspace';
 import './styles.css';
@@ -16,35 +19,53 @@ import './styles.css';
 const ConversationPane = lazy(() => import('./ConversationPane'));
 /** The session's side chats (CON-262), in the side panel: loaded as the pane is, when shown. */
 const SideChatsPane = lazy(() => import('./SideChatsPane'));
+/** The rows of the info panel's Lineage section, which draw the view's avatars. */
+const SubagentRows = lazy(() => import('./SubagentRows'));
+/** The rows of the info panel's Running section, which draw the view's clock. */
+const RunningRows = lazy(() => import('./RunningRows'));
 
 /** What the pane says when its code could not load. */
 export const PANE_NOT_LOADED_WORDS =
   'The conversation could not be loaded. Restart Consola to try again.';
 
-export function SessionConversationPane({
-  session,
-}: {
-  session: Pick<Session, 'id' | 'claudeSessionId' | 'harnessId'>;
-}) {
+export function SessionConversationPane({ facts }: { facts: TabFacts }) {
   return (
     <PaneBoundary>
       <Suspense fallback={<div className="conversation-pane-loading" />}>
-        <ConversationPane session={session} />
+        <ConversationPane facts={facts} />
       </Suspense>
     </PaneBoundary>
   );
 }
 
 /** The session's side chats, for the side panel's Side chats tab. */
-export function SessionSideChatsPane({
-  session,
-}: {
-  session: Pick<Session, 'id' | 'claudeSessionId'>;
-}) {
+export function SessionSideChatsPane({ facts }: { facts: TabFacts }) {
   return (
     <PaneBoundary>
       <Suspense fallback={<div className="conversation-pane-loading" />}>
-        <SideChatsPane session={session} />
+        <SideChatsPane facts={facts} />
+      </Suspense>
+    </PaneBoundary>
+  );
+}
+
+/** The rows of the info panel's Lineage section. */
+export function SessionSubagentRows(props: { session: Session; subagents: SessionSubagents }) {
+  return (
+    <PaneBoundary>
+      <Suspense fallback={null}>
+        <SubagentRows {...props} />
+      </Suspense>
+    </PaneBoundary>
+  );
+}
+
+/** The rows of the info panel's Running section. */
+export function SessionRunningRows(props: { session: Session; running: SessionRunning }) {
+  return (
+    <PaneBoundary>
+      <Suspense fallback={null}>
+        <RunningRows {...props} />
       </Suspense>
     </PaneBoundary>
   );

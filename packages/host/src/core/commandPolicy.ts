@@ -1,13 +1,14 @@
 /**
  * The commands of t3's chat RPC that one Consola session runs, on either program: a message, a
  * stop, an answer, the model, and the queue behind a turn (resuming the queue a stop held, or one
- * run of it, and removing a queued message). Everything else t3 can do to a thread (fork,
- * rollback, archive, rename, editing a queued message or steering with one) is the product's, not
- * this host's. The session host offers these alone (`OpenPolicy.commands`).
+ * run of it, sending a queued message into the turn under way, and removing one). Everything else
+ * t3 can do to a thread (fork, rollback, archive, rename, editing a queued message) is the
+ * product's, not this host's. The session host offers these alone (`OpenPolicy.commands`).
  */
 export const OFFERED_COMMANDS: ReadonlySet<string> = new Set([
   'message.dispatch',
   'queue.resume',
+  'queued-message.promote-to-steer',
   'queued-run.cancel',
   'queued-run.start',
   'run.interrupt',
@@ -177,7 +178,10 @@ export function claimsHostId(command: {
   );
 }
 
-/** What a client's command on one queued run (`queued-run.cancel`, `queued-run.start`) is checked by. */
+/**
+ * What a client's command on one queued run (`queued-run.cancel`, `queued-run.start`,
+ * `queued-message.promote-to-steer`) is checked by.
+ */
 export interface QueuedRunMessage {
   /** The id of the message the run carries (the run's `userMessageId`). */
   readonly messageId: string;
@@ -188,8 +192,8 @@ export interface QueuedRunMessage {
 }
 
 /**
- * Whether a client may remove or start one queued run: only one that carries a person's own
- * message. A message the host dispatched itself (`HOST_ID_PREFIX`: an agent run's report of a
+ * Whether a client may remove, start or send into a running turn one queued run: only one that
+ * carries a person's own message. A message the host dispatched itself (`HOST_ID_PREFIX`: an agent run's report of a
  * dispatched agent, or a person's follow-up it fenced), a subagent's report and a provider's
  * notification are the orchestrator's to read. Removed, what it was told would come never does
  * (the host marks a report delivered as it queues it); started, it runs out of its order. Letting
@@ -211,6 +215,40 @@ export const USAGE_LIMIT_HOLDS_QUEUE =
 /** What t3's refusal of a removal of a run that has left the queue reads as instead. */
 export const NO_LONGER_QUEUED = 'That message is no longer queued.';
 
+/** What a refusal to join a turn that has ended, is stopping or takes no message reads as. */
+export const TURN_TAKES_NO_MESSAGE = 'The current turn can take no more messages.';
+
+/** What a refusal to send a queued message into a turn that waits on the person reads as. */
+export const TURN_WAITS_ON_PERSON =
+  'The agent is waiting for your answer. Answer it first, or the message is sent after this turn.';
+
+/** What decides whether a turn waits on the person (`waitsOnPerson`). */
+export interface PendingRequest {
+  readonly status: string;
+  readonly responseCapability: { readonly type: string };
+}
+
+/**
+ * Whether a turn waits on the person: the provider holds a request open for an answer (`live`).
+ * A request answered by a message (Codex's asynchronous questions, one recovered after a restart)
+ * stops no turn, so a message may still join one.
+ */
+export function waitsOnPerson(requests: readonly PendingRequest[]): boolean {
+  return requests.some(
+    (request) => request.status === 'pending' && request.responseCapability.type === 'live',
+  );
+}
+
+/** The orchestrator's refusals of a message into a turn that took none: the turn is not the one to join. */
+const CANNOT_JOIN_TURN = [
+  /^Target run \S+ (?:was not found|has no root node|is \S+ and cannot be steered)\.$/,
+  /^Provider thread \S+ has no active provider session for steering\.$/,
+  /^No running provider turn found for active run \S+\.$/,
+  /^Provider session \S+ is not active\.$/,
+  /^Wait for (?:context compaction|sign-out) to finish before steering the thread\.$/,
+  /cannot redirect an active run\. Stop it first, then send the message\.$/,
+];
+
 /**
  * The words a client is answered with for t3's refusal `orchestrationWords` of one of the queue's commands:
  * t3's own, but where they name what Consola's composer does not offer (t3's Continue, for a thread
@@ -220,6 +258,9 @@ export function hostRefusalWords(orchestrationWords: string): string {
   if (orchestrationWords === 'Continue the limited thread before resuming its queue.') {
     return USAGE_LIMIT_HOLDS_QUEUE;
   }
-  if (/^Run \S+ is not queued\.$/.test(orchestrationWords)) return NO_LONGER_QUEUED;
+  if (/^(?:Run|Queued run) \S+ is not queued\.$/.test(orchestrationWords)) return NO_LONGER_QUEUED;
+  if (CANNOT_JOIN_TURN.some((words) => words.test(orchestrationWords))) {
+    return TURN_TAKES_NO_MESSAGE;
+  }
   return orchestrationWords;
 }

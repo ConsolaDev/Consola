@@ -19,7 +19,10 @@
  * `CONSOLA_TEST_MCP_APP=<file>`, every instance's CLI answers its MCP connection for the stand-in
  * server that file holds (`mcpAppReplay.ts`), as `replaySession.ts`' does, so a tool of that
  * server that names a `ui://` document is drawn as an app; the MCP app fixture
- * (`MCP_APP_REPLAY_FIXTURE`) with no file replays `replayScrapeApp()`.
+ * (`MCP_APP_REPLAY_FIXTURE`) with no file replays `replayScrapeApp()`. With
+ * `CONSOLA_TEST_TOOL_CALLS=<file>`, Claude makes the tool calls that file holds before it answers
+ * (`toolCallReplay.ts`). With `CONSOLA_TEST_CLAUDE_TMPDIR=<dir>`, that is Claude's temporary
+ * folder, where the test writes what Claude's commands print.
  */
 import { appendFileSync } from 'node:fs';
 import type { RuntimeMode } from '@consola/conversation';
@@ -47,6 +50,7 @@ import {
   replayClaudeDriverPerInstance,
   transcriptPart,
 } from './replay.ts';
+import { readReplayToolCalls, withToolCalls } from './toolCallReplay.ts';
 
 const [asked = '', mode = 'default', ...argv] = process.argv.slice(2);
 const outboundFile = process.env.CONSOLA_TEST_OUTBOUND_FILE;
@@ -74,6 +78,10 @@ const mcpApp =
       : fixture === MCP_APP_REPLAY_FIXTURE
         ? replayScrapeApp()
         : undefined;
+const toolCallFile = process.env.CONSOLA_TEST_TOOL_CALLS;
+const toolCalls =
+  toolCallFile !== undefined && toolCallFile !== '' ? readReplayToolCalls(toolCallFile) : [];
+const claudeTemp = process.env.CONSOLA_TEST_CLAUDE_TMPDIR;
 const paceMs = Number(process.env.CONSOLA_TEST_REPLAY_PACE_MS ?? '0');
 
 runMachineProcess(
@@ -83,7 +91,11 @@ runMachineProcess(
       })
     : Effect.scoped(
         Effect.gen(function* () {
-          const { transcript } = yield* loadReplay(fixture);
+          const loaded = yield* loadReplay(fixture);
+          const transcript =
+            toolCalls.length === 0
+              ? loaded.transcript
+              : withToolCalls(loaded.transcript, toolCalls);
           const recorded = pacedTranscript(
             part === undefined ? transcript : transcriptPart(transcript, Number(part)),
             paceMs,
@@ -104,6 +116,7 @@ runMachineProcess(
                       : mcpApp === undefined
                         ? undefined
                         : replayMcpAnswers(mcpApp),
+                    claudeTemp === '' ? undefined : claudeTemp,
                   ),
                 ]),
                 mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode },

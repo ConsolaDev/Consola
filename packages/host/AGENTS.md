@@ -116,7 +116,9 @@ No ring of either program reaches the other's, and no core ring reaches either.
 - `src/testing/` is what tests share: `machine.ts` (a machine of a test's own,
   with fake CLIs), `setup.ts` (Vitest's setup file, which isolates the whole
   test process; "Tests" below), `replay.ts` (sessions whose Claude driver
-  replays one of t3's recorded fixtures), `hostClient.ts` (a raw RPC client
+  replays one of t3's recorded fixtures; `loadCodexReplay` and
+  `replayCodexDriver` do the same for Codex, on
+  `@consola/harness-codex/testing`'s replay adapter), `hostClient.ts` (a raw RPC client
   of the host's wire, `WsRpcGroup`, with none of `@consola/conversation-client`'s
   checks, connected as t3's client connected: a ticket for the pass, then the
   socket; the host's own tests and `@consola/conversation-ui`'s use it, and a
@@ -133,7 +135,11 @@ No ring of either program reaches the other's, and no core ring reaches either.
   `CONSOLA_TEST_MCP_APP=<file>`, or for the MCP app fixture, every instance's
   CLI answers its MCP connection for the stand-in server, as
   `replaySession.ts` does: the machine host's app document route's test and
-  the desktop's `mcp-app.spec.ts` use it),
+  the desktop's `mcp-app.spec.ts` use it; and with
+  `CONSOLA_TEST_TOOL_CALLS=<file>` its Claude makes the tool calls that file
+  holds before it answers, `toolCallReplay.ts`, as the desktop's
+  `open-in-changes.spec.ts` asks; the fixture `subagent`, paced, is a turn
+  whose two Claude subagents are seen working, then done),
   `cellPass.ts` (a pass signed as the cell's `passSigner` signs one) and
   `conversationRecord.ts` (a session's stored events kept as an ended session's
   record in JSON, read back and folded as a client folds the live stream, with
@@ -448,6 +454,7 @@ type ThreadHandle = {
   stop: Effect<number, ThreadRuntimeError>; // closes it early, ends its run, answers its last sequence
   children: ChildThreads | null; // threads a program's addition started (an agent run's agents)
   sideChats: SideChats | null; // the session's side chats (CON-262), null for an agent run's session
+  subagents: SubagentThreads | null; // its subagents' threads, read-only, null for an agent run's session
 };
 
 type ThreadServerView = {
@@ -478,7 +485,8 @@ type ThreadServerView = {
   `queued-run.start` (letting the queue a stop held go, or one run of it) and
   `queued-run.cancel` (removing a queued message), which
   `threadRuntime.test.ts` runs on a queue the `turn_interrupt` replay's stop
-  held. Editing a queued message and steering with one are not. The machine
+  held, and `queued-message.promote-to-steer` (sending one into the turn under
+  way, its `message_steering` replay). Editing a queued message is not. The machine
   host adds the person's change of the thread's access mode
   (`MACHINE_HOST_COMMANDS`: `thread.runtime-mode.set`, "The host never moves a
   thread's access mode" below), which is refused with
@@ -487,10 +495,15 @@ type ThreadServerView = {
   fresh snapshot): t3's orchestrator ends such a session for the change, which
   would end the turn with it. A command
   that takes an id the host keeps for its own (`claimsHostId`, "Agent runs") is
-  refused with `HostIdRefused`; a `queued-run.cancel` or `queued-run.start`
-  whose run carries a message that is not a person's (`decideQueuedRun`: the
+  refused with `HostIdRefused`; a `queued-run.cancel`, `queued-run.start` or
+  `queued-message.promote-to-steer` whose run carries a message that is not a person's (`decideQueuedRun`: the
   host's own, a subagent's report, a provider's notification; read from a
-  fresh snapshot) with `QueuedRunRefused`; one whose `modelSelection` (a
+  fresh snapshot) with `QueuedRunRefused`; a
+  `queued-message.promote-to-steer` whose `targetRunId` is not the thread's
+  active run with `NotTheTurnUnderWay`, and one into a turn that waits on the
+  person's answer (`waitsOnPerson`: a pending `live` request) with
+  `TurnWaitsOnPerson`, where a `message.dispatch` that would join it queues
+  instead; one whose `modelSelection` (a
   message's, or `thread.model-selection.set`'s) or `providerInstanceId` names a
   provider instance other than the thread's own, the one it opened on
   (`otherInstanceNamed`), with
@@ -533,6 +546,11 @@ type ThreadServerView = {
   `ws.ts` does, `projectTurnItemForDetail`): what the thread's projection
   leaves out, such as the result an MCP app's tool returned, which its frame
   hands the app.
+- `commandOutput(itemId)` is one of the thread's commands' output (the
+  orchestration's `CommandOutputHub`): the bounded tail, what the command
+  prints as it runs, then its final output, which ends the stream.
+- `turnItemImage(itemId, image, offset)` is one image of one of the thread's
+  items ("An item's images", below).
 - `appDocument(attachmentId)` is an MCP app's document as the orchestration
   saved it (`McpAppSnapshot`, under its state folder's `userdata/attachments`,
   found as its attachment store finds one, `resolveAttachmentPathById`): its
@@ -583,6 +601,27 @@ type ThreadServerView = {
   lets a closed session's side chats' provider sessions go with its own; the
   session host's record holds the session's own thread alone, so an ended
   cloud session's record carries no side chat.
+- `subagents` are the threads of the session's subagents: each subagent an
+  agent starts (Claude's Agent tool, Codex's collaboration tools) has a thread
+  of its own in the record, with no runs (its work is a root turn with none). A
+  thread is one when the record says so as it is asked
+  (`makeSubagentThreads`): its lineage is a subagent's
+  (`relationshipToParent`), and its parents lead, through subagents alone, to
+  the session's own thread or one of its side chats. A deleted thread on the
+  way, a chain that comes back to itself and one over `MAX_SUBAGENT_DEPTH`
+  lead nowhere, so neither another session's subagent, a fork nor an id a
+  client made up reads as one. A client reads one as it reads a side chat
+  (`readable`, `items`: `ReadableThreads`, which both are), and writes nothing
+  to it: every command naming one is `ThreadNotServed`, and no upload or MCP
+  app's request reaches one. A subagent's approvals are asked on the thread that
+  holds the turn it was started in, where they can be answered, and so are
+  Claude's questions (`subagentThreads.test.ts` answers a Codex subagent's
+  approval). Two cases are not: Claude denies a background subagent that asks
+  after that turn ended, and a Codex subagent's question is put on the
+  subagent's own thread, which nothing can answer. Claude keeps a subagent's own subagents on the thread
+  whose turn they run in, beside the one that started them, and Codex keeps
+  each on the thread of the one that started it. `null` for a session a program
+  added threads to (an agent run's).
 
 ## The WebSocket server
 
@@ -671,11 +710,12 @@ port does not close an idle chat.
   (its `AGENTS.md`, "How it connects").
 - **What is served** is `SERVED_METHODS`, the one list, with why each is
   there and who calls it: what `@consola/conversation-client` calls, and
-  nothing else. t3's client also called `orchestration.subscribeCommandOutput`
-  and `orchestration.subscribeShell`, which the host served until no client
-  called them (42.55, CON-223, removed it) and refuses like any other method
-  since (CON-222). It refused `server.refreshProviders` from CON-222 too, until
-  the composer's menus came back (CON-262, below). The list:
+  nothing else. t3's client also called `orchestration.subscribeShell`, which
+  the host served until no client called it (42.55, CON-223, removed it) and
+  refuses like any other method since (CON-222). It refused
+  `server.refreshProviders` from CON-222 too, until the composer's menus came
+  back (CON-262, below), and `orchestration.subscribeCommandOutput`, until the
+  work log drew a command's output as it runs. The list:
   `orchestration.subscribeThread` and `orchestration.dispatchCommand` (the
   thread), `subscribeServerConfig`
   (a client's session, `@consola/conversation-client`'s `rpc/session.ts` as
@@ -687,9 +727,13 @@ port does not close an idle chat.
   app drawn in the session's own thread; another thread, or a context for
   another conversation, is `McpAppRequestError` `not-an-app` before the
   orchestration is asked), and `orchestration.getTurnItem` (one of the
-  session's thread's items read whole, `ThreadHandle.turnItem`: the frame
-  reads the result an app's tool returned, which the projection leaves out;
-  another thread is t3's typed not-found error), and the two the composer's
+  session's thread's items read whole, `ThreadHandle.turnItem`: what the
+  projection leaves out, for a row the person opens, and for an app's frame,
+  which hands the app the result its tool returned; another thread is t3's
+  typed not-found error), `orchestration.subscribeCommandOutput` (one
+  command's output while its row is open, `ThreadHandle.commandOutput`: live
+  as it runs, then its final output; another thread is t3's
+  `OrchestrationV2CommandOutputError`), and the two the composer's
   menus read (CON-262): `server.refreshProviders` (the slash commands and
   skills of the session's folder, which the `/` and `$` menus list:
   `refreshSessionProviders`, one scan of the session's own folder on the
@@ -714,19 +758,23 @@ port does not close an idle chat.
   (`@consola/conversation/sideChats`, CON-262: the session's side chats, then
   the list again as it changes, `ThreadHandle.sideChats`; none for a session
   that offers none), which a client finds them by, since t3's client read
-  them from its shell, which the host no longer serves. Nothing else of t3's
+  them from its shell, which the host no longer serves; and
+  `running.subscribeServers`, `running.stopServer` and `running.stopCommand`
+  ("What the agent has running", below). Nothing else of t3's
   `projects.*` is served: no content search,
   listing or write. Whether a tool that writes may run is the person's,
   asked by the frame (`@consola/conversation-ui`, "MCP apps"); the host checks
-  what an app may reach. Consola's own, beside t3's group, is
-  `attachments.upload` ("Attachments", below). Each of t3's follows its
+  what an app may reach. Consola's own, beside t3's group, are
+  `attachments.upload` and `attachments.read` ("Attachments", below) and
+  `turnItems.readImage` ("An item's images", below). Each of t3's follows its
   `ws.ts` handler; what the host leaves out is named at the handler
   (keybindings, themes, usage-limit sources, host pressure, bounded history
   windows, on-demand machine catalogs). Only the session's own thread is
   served (and, read-only, an agent run's dispatched agents' threads, "Agent
-  runs", and, read and written, the session's side chats,
-  `ThreadHandle.sideChats`): another thread id is t3's typed not-found error,
-  and a command naming one is refused (`ThreadNotServed`). A
+  runs", and the session's subagents', `ThreadHandle.subagents`, and, read and
+  written, the session's side chats, `ThreadHandle.sideChats`): another thread
+  id is t3's typed not-found error, and a command naming one is refused
+  (`ThreadNotServed`). A
   command t3's orchestrator refuses is answered as `ws.ts` answers it: t3's
   `userFacingDispatchErrorMessage` of the refusal in `message` and `detail`,
   except where t3's words for the queue's commands name what Consola does not
@@ -748,10 +796,12 @@ port does not close an idle chat.
   session id, it advertises no optional capability but `freshContext` (a
   message sent with `freshContext: true` starts a new provider session in the
   same thread, which the composer's `/clear` arms, CON-262; `message.dispatch`
-  carries it to the orchestration as it is) and, where the session offers
-  them, `sideChats` (`/side` and `/btw`, `ThreadHandle.sideChats`; an agent
-  run's session does not): what the host does not serve, a client does not
-  offer. Its auth descriptor is its access's (the session
+  carries it to the orchestration as it is), `commandOutputStreaming` (it
+  serves `orchestration.subscribeCommandOutput`) and, where the session offers
+  them, `sideChats` (`/side` and `/btw`, `ThreadHandle.sideChats`) and
+  `subagentThreads` (its subagents' threads may be followed and their items
+  read, `ThreadHandle.subagents`; an agent run's session offers neither): what
+  the host does not serve, a client does not offer. Its auth descriptor is its access's (the session
   host's says a bearer pass lets a client in).
 - **Before the socket** (`src/adapters/hostHttp.ts`). A client connects to a
   backend on another origin as t3's web app connected to a desktop's secondary
@@ -941,6 +991,87 @@ message naming it twice refused, and one naming it once reaching the thread,
 with Claude's harness reading the stored file into its prompt (an image block
 of its bytes, among the frames `CONSOLA_TEST_OUTBOUND_FILE` records) and no
 failure but the replay's own at that prompt frame.
+
+### An item's images
+
+A row can show the image its tool opened, or the images its result holds. A
+client asks for one with `turnItems.readImage`
+(`@consola/conversation/turnItemImage`), naming the thread, the item and which
+image, never a path. It gets the bytes a chunk at a time
+(`TURN_ITEM_IMAGE_CHUNK_MAX_BYTES`, 1 MiB). Both programs serve it.
+
+- **Which threads:** the session's own, its side chats and its subagents'. Not
+  an agent run's dispatched agents' threads, as for
+  `orchestration.getTurnItem`.
+- **Which file:** the path in the item's own stored record (`viewedImagePath`),
+  read against the session's folder when it is relative. In a subagent's thread
+  a relative path is not read: the subagent may work in a worktree of its own,
+  and the same path in the session's folder is another file. Only a tool call that
+  completed counts: one the person refused, or that failed, opened nothing
+  (`core/turnItemImage.ts`).
+- **What is read** (`runtime/turnItemImages.ts`): links are resolved, then the
+  file they lead to must be a regular file, opened without following a link,
+  and still the file that was looked at. Its first bytes must be PNG, JPEG, GIF
+  or WebP, whatever its name says (no SVG), and it holds at most 10 MiB
+  (`PROVIDER_SEND_TURN_MAX_IMAGE_BYTES`). An image in a result is checked the
+  same way, and decoded once for all its chunks: a thread keeps at most four of
+  them, until the last chunk is read or five seconds pass (`OutputImages`). A
+  reading from the start decodes it anew.
+- **Anything else is `not-found`**, in the same words, so the answer says
+  nothing about another thread or a file. `failed` is the host's own failure to
+  read its record.
+
+The agent picks the path, so it can name any file. That gains it nothing. The
+bytes go to the person's client and to nobody else: no tool, model or thread
+sees them. The host runs as the same user as the agent, which is the person on
+their Mac, or the sandbox's user in a cloud session, so it opens no file that
+user could not. A file may have changed since the agent read it: what is shown
+is the file now, checked again on every chunk.
+
+### What the agent has running
+
+`ThreadHandle.running` (`runtime/running.ts`), the machine host's alone
+(`OpenPolicy.running`, `machine`), and null for a session with an addition. The
+session host composes no scanner and stops nothing: its subscription answers one
+empty list, and both stops are refused.
+
+- **The servers** (`running.subscribeServers`,
+  `@consola/conversation/running`) are the ports the session's agent has open,
+  as the port scanner reads them (`packages/orchestration/AGENTS.md`, "The port
+  scanner"). A server is the session's when the agent that started it runs the
+  session's thread or a side chat's, asked of the record each time, so no
+  session is ever sent another's. What a subagent starts carries its parent's
+  thread, since it runs in its parent's CLI. The machine is read every 3 s, and
+  only while a client follows: t3 also waited for a client to report itself in
+  front, which no client of the host's does, so `layerPortScanner` takes the
+  host's own power state in its place.
+- **A server names the command that runs it** where its harness can tell, and
+  whether a stop can end it: through that command once the agent does not wait on
+  it, else by itself, unless it shares the agent's own processes (an MCP server).
+- **A server's stop** (`running.stopServer`) names the process and the port it
+  was listed with. The host reads the machine again and refuses anything that is
+  not on its list for this session (another session's reads as `not-running`, as
+  one that ended does); when the machine cannot be read it says so. One a command
+  runs is stopped through the command, in the thread that runs it, so the agent
+  is not woken by an end it cannot explain. Only a server nobody's command runs is
+  signaled, and the scanner reads the machine once more first.
+- **A command's stop** (`running.stopCommand`) names a background task, or a
+  command's item by its native id, in the session's thread or a side chat's:
+  never a process. `runningCommandsOf` over the record says whether it runs in
+  the background now; the harness that runs it (`stopCommand` on its adapter)
+  stops it and nothing else. A command the turn waits on is refused: the
+  composer's Stop is its stop. One that has just ended needs no stop, so it is
+  no failure.
+- **A command's output past its call** is read only while a client follows it
+  with `background` (`orchestration.subscribeCommandOutput`): `alone` (the info
+  panel), or `after-result`, under the call's own result (the desktop's chat).
+  It is served for the session's thread and its side chats, so not for a
+  subagent's command, whose item is in the subagent's thread.
+  Without it, as for every client of the session host, the call's result ends
+  the stream as it always did.
+
+`machineServer.test.ts` runs the servers end to end with real processes, and
+`running.test.ts` the rules.
 
 ### The host never moves a thread's access mode
 
@@ -1272,9 +1403,11 @@ version that keeps what is built on it working.
   `config.ts` `layerEmbedded`; its paths are t3's `deriveServerPaths`).
 - `HostPowerMonitor` from t3's own `make()`, with no desktop app reporting the
   host's power state (t3's `layer` reads a desktop telemetry channel).
-- `PortScanner.layerTest`, t3's `Layer.mock`: `trackAgent` and
+- `PortScanner.layerTest`, t3's `Layer.mock`, where the composition scans no
+  ports (`CompositionOptions.ports` `none`, the session host's): `trackAgent` and
   `watchAgentCommandStops` do nothing; `scan` and `subscribe` are not
-  implemented and die if called (only t3's preview RPC calls them).
+  implemented and die if called (nothing there calls them). The machine host's
+  is the real scanner ("What the agent has running", below).
 - `ProviderEventLoggers.NoOpProviderEventLoggers`, t3's no-op value.
 
 Not composed: t3's HTTP server and routes, keybindings, legacy thread import, the settings watcher
@@ -1681,13 +1814,16 @@ and nobody approves.
   did.
 - **The host's queued messages are its own.** A report or a follow-up waits in the orchestrator's
   queue behind a running turn (`queue_after_active`), and the evaluator marks a report delivered
-  as it queues it. So a client's `queued-run.cancel` or `queued-run.start` is refused, with
+  as it queues it. So a client's `queued-run.cancel`, `queued-run.start` or
+  `queued-message.promote-to-steer` is refused, with
   `QueuedRunRefused`, when its run carries a message under the prefix, a subagent's report or a
   provider's notification (`decideQueuedRun`, checked in `ThreadHandle.dispatch` against a fresh
   snapshot): removed, the orchestrator would never read it; started, it would run out of its
   order. Letting the whole queue go (`queue.resume`) is not checked: it only releases a stop's
   hold, which the host's queued messages want too. `@consola/conversation-ui`'s composer offers
-  no Remove on such a message (its `composerFacts`' `own`).
+  no Remove or Send now on such a message (its `composerFacts`' `own`). A person's own queued
+  message removed, or sent into the turn, leaves a newer run cancelled before it started, which
+  says nothing of the run's result (`lastRunStatus`).
 - **What a browser reads**: the dispatched agents' threads, read-only (`subscribeThread`;
   `readableThread`). Commands still reach only the session's thread.
 
@@ -2283,7 +2419,15 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   a chunked one past the cap). `runtime/threadRuntime.test.ts` holds the side chats' rules (a
   start listed and served, a message to it alone, a used one kept; every other fork refused; an
   unused one deleted and nothing else; none in a session a program added threads to) and
-  `core/commandPolicy.test.ts` the decisions. That a no's turn hands the SDK `settingSources:
+  `core/commandPolicy.test.ts` the decisions. A session's subagents' threads, of the paced
+  `subagent` replay: one seen working then done and read on its own session's socket, refused on
+  another's, never opened as a session, and read again after a restart.
+  `runtime/subagentThreads.test.ts` holds their rules over Claude's and Codex's recordings (each
+  depth read, each command refused, a deleted one and one below it gone, a Codex subagent's
+  approval asked and answered on the session's thread) and over made-up records (another session's,
+  a fork's, a loop, one too deep), and `adapters/rpcServer.test.ts` the socket (one followed as it
+  works, its items and an image it opened read, a relative path's not, uploads and app requests
+  refused). That a no's turn hands the SDK `settingSources:
   ["user"]` is harness-claude's test (`ClaudeAdapterV2.test.ts`, with title generation's in
   `ClaudeTextGeneration.test.ts`): the replay stands in for the adapter here.
   `machine/machineBundle.test.ts` builds the

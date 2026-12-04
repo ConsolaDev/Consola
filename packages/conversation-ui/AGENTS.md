@@ -43,6 +43,12 @@ import '@consola/conversation-ui/styles.css';
       sandboxLinks={sandboxLinks}  // optional: Consola's sandbox link card ("Sandbox links")
       skills={menus.catalog.skills}  // optional: a person's `$skill` drawn as a chip
       hostMessages={presentHostMessage}  // optional: how the host's own messages read ("What it draws")
+      itemSource={itemSource}  // optional: reads an opened row's output, change and images ("The work log")
+      onOpenFileChange={showChange}  // optional: shows an edited file in the app's own view
+      workspaceRoot={folder}  // optional: the session's folder, which paths are shortened against
+      onOpenSubagent={openSubagent}  // optional: opens a subagent's own thread ("Subagents")
+      providers={providers}  // optional: the host's providers, which name a subagent's model
+      toolCallVisibility="showAll"  // optional: which steps are drawn
       signIn={signIn}                    // optional: the app's sign-in for a signed-out agent ("A failed run")
       onTryAgain={tryAgain}              // optional: sends a failed run's message again ("A failed run")
     />
@@ -96,6 +102,11 @@ the app keeps that text apart and adds it once the host has answered: the
 host's confirmation empties the box only of the very text it sent, so text
 added meanwhile would leave the sent message in the box, to be sent twice.
 
+A half-filled answer to an agent's questions is the card's own too, unless the app passes
+`questionDrafts` and `onQuestionDraftsChange` (`composer/questionDrafts.ts`). The app then keeps it
+by the request that asked, for the last `QUESTION_DRAFTS_KEPT` requests. The composer drops one once
+a thread that is caught up says its request waits for no answer.
+
 The composer takes no `imageOrigins`: a question's text is drawn with the
 image policy of the `ConversationViewContext` around it, which by default
 loads no image. An app that allows images in questions too wraps the
@@ -141,16 +152,15 @@ app passes `hideUsageLimitNotice` because the composer's usage-limit strip is
 showing — the latest run's usage-limit rows (`deriveUsageLimitNoticeRows` /
 `withoutUsageLimitNoticeRows`: the limit error, Claude's pause notices and the
 provider's own limit message), which return to history once another run starts.
-Checkpoints are drawn, and `groupTimelineRows` collapses two or more adjacent
-MCP sign-in notices from the same run into one expandable row (`McpSignInGroupView`),
-so multiple unauthenticated servers do not flood the thread.
+Checkpoints are drawn. What the list draws of the rows is decided next, by
+`timeline/entries.ts` ("The work log" below).
 
 `items/TurnItemView.tsx`'s `ITEM_VIEWS` has a view for each of the wire's 26
 kinds, typed so a kind the wire gains fails the typecheck until it has one.
 The views are grouped by what they are: `messages.tsx` (messages, thinking, a
 proposed plan, a to-do list, a notification), `tools.tsx` (commands, file
-changes, searches, a tool, a subagent, a checkpoint), `requests.tsx`
-(approvals, questions, secrets, links, reports: what was asked and how it
+changes, searches, a tool, a subagent, a checkpoint: each a line of the work
+log, standing alone), `requests.tsx` (approvals, questions, secrets, links, reports: what was asked and how it
 ended; answering is the composer's) and `notices.tsx` (a stop, a notice, an
 error, a compaction, a handoff, a fork, a thread started). Each uses
 `conversation-client`'s presentation helpers where one exists (a command's
@@ -195,6 +205,281 @@ label, a question's answer).
   host (`attachments.read`); cloud-web does not yet.
 - `testing/items.ts` holds one fixture of each kind (`ITEM_FIXTURES`, held to
   every kind by `satisfies`), which the tests and the dev page draw.
+
+## The work log
+
+An agent's steps (commands, edits, searches, tools, thoughts) are drawn as t3's
+chat draws them: one line each, opened on a press. t3's wording is
+`conversation-client`'s (`work-log/…`); the rules and the views are Consola's.
+
+- **Entries** (`timeline/entries.ts`, `timelineEntries`, pure). The list draws
+  entries, made from the rows in two steps: `nodes.ts` says what each row is (a
+  message, a step, a subagent, a card), `conversation-client`'s
+  `work-log/turnFolds` says what a finished turn hides. An entry is one of:
+  - `item`: a message or a card, drawn by `TurnItemView`. `endsTurn` marks the
+    last answer of a turn that is over.
+  - `work`: the steps between two things said. Its finished steps are summed up
+    in a heading ("Ran 3 commands"), and what the agent is on has a row each.
+    Subagents started together are a `work` entry of their own, which
+    `subagents/` draws ("Subagents" below).
+  - `working` ("Working for 4m 12s"), `thinking`, `turn_fold` ("Worked for
+    12m 40s") and `attempt_fold` ("Superseded attempt").
+  - `mcp_sign_in_group`: two or more sign-in notices of one run, side by side.
+- **Keys never change while a turn streams.** Steps keep the key of the first
+  one whatever they are drawn as, and "Working for" and
+  "Worked for" share a key, so nothing is drawn again from scratch.
+- **Messages stay apart.** Every user message is an `item` entry under its row's
+  key, never grouped or folded, and no other kind of entry has an `item`. The
+  position markers rely on it (`entries.test.ts`).
+- **What never joins a group**: a question or approval that waits, an answered
+  question, an error, a notice, a sign-in, a notification, a to-do list, an MCP
+  app, a sandbox link card. Steps of another run or attempt do not join either.
+  Once a run failed (but not on a usage limit, even while the composer's strip
+  says it in the rows' place), its steps are drawn one by one.
+- **What folds.** A turn that is over folds to its time and its last answer. A
+  turn stays open while it runs or streams, when it failed, when it is the
+  latest and was stopped, and when a record was cut off in it. A fold never
+  hides what asks or warns, a running subagent, the latest compaction, a card
+  that can still be answered, or the checkpoint's "4 files changed". A steer
+  splits a turn: what came after it folds to "Continued for …". A checkpoint of
+  no files is not drawn, and a stop's request goes once the turn stopped.
+- **Live** is `status` being set and not `failed`. A stored record has no
+  status, so nothing in it is under way.
+- **A step and its approval are one line** (`timeline/nodes.ts`,
+  `joinedRequests`). A request joins the step it is about when both name the
+  same item of the harness's own (`nativeItemRef`: same driver and `nativeId`,
+  both `strong`) in the same thread and a known run, never by their words.
+  Claude's and Codex's do; an ACP agent's are `weak`, so its approvals keep a
+  row of their own, as does one about a step with a card of its own. Once
+  answered, a joined approval is no row (so a setting that hides its step hides
+  it too), and the step carries it (`WorkStep.request`): allowed says "You
+  approved this" in the opened step alone; refused makes the step `declined`,
+  however its harness ended it, with "You declined this" and no output or exit
+  code. Only a recorded decision this build knows counts (`answerOf`). Asked
+  more than once, the last answer does. A group's summary leaves declined steps
+  out and counts them apart ("· 1 declined").
+- **A request that waits keeps its card**, never grouped or folded. A joined one
+  that stands between steps is drawn after them, so they stay one entry and no
+  key changes as it is asked and answered.
+- **What the agent is doing** (`LiveStep.doing`, `log/present.ts`'s `stepDoing`
+  for one row):
+  - `running`: a ring in the icon's place, the label at full strength with the
+    shimmer, and how long it has run at the right, always in sight, from two
+    seconds on (`log/Elapsed.tsx`, which draws itself alone). A step that waited
+    counts from the answer. With reduced motion the ring is whole, still and
+    around a dot. A screen reader hears "Running:" before the label, never the
+    time.
+  - `waiting`: the harness records a command that waits for approval as
+    `running`, so this is read from its request. A raised hand and "Waiting for
+    your approval" (or "answer") in amber, with no motion and no time.
+  - `thinking`: nothing runs or waits. "Thinking", with the ring and since when,
+    and "· after Read src/clock.ts" where no row says the step before it.
+  A command opened with no output says "Running for 1m 43s. No output yet."; with
+  output it ends in "Running…". None of it shows in a stored record or an earlier
+  turn. A thought has no mark: "Thinking" is a line of its own under it.
+- **What the person presses opens where it is** (`log/drawn.ts`, pure: which
+  lines a group draws, from what it drew before). It keeps its place, its left
+  edge, its words and its element, and nothing else changes shape:
+  - A group is one list of lines with one left edge, closed or open, live or
+    over. A heading sums up its finished steps when there are two or more; its
+    words are the same open, and only its arrow turns.
+  - Closed, it draws the heading, the rows the person has open, the latest
+    thought while the agent is there, and each step that runs or waits. With
+    fewer than two finished steps it is its rows alone. Open, it draws the
+    heading and every row in order, so a press only inserts or takes away the
+    finished ones.
+  - "Thinking" stands where the next step will. A step that ends joins the
+    heading above as the next one starts, so from the second step on the line of
+    what runs stands still.
+  - Past four that run, the latest four are drawn under "+2 more running", which
+    opens the others under itself. One that waits is never among them.
+  - **While a row is open, no line above it comes, goes or folds**, whatever ends
+    or starts, until the person closes it. So a heading that is needed then
+    stands under it, summing up what comes after. A row stays when its step ends,
+    its group settles and its turn ends. Closed, it folds into the heading once
+    its step is over, and the keyboard goes there. A row the keyboard is on does
+    not fold.
+  - The finished rows under an open heading stand in a box that scrolls (below).
+    What runs, waits or is thought stands outside it, as do rows that were open
+    there before. A row never goes from one to the other while it is open or
+    under the keyboard (`DrawnGroup.out`), and the box stays, closed, with the
+    rows opened in it, so each stays the same element.
+  What was drawn is kept in `LogState.drawn`, so a row that scrolled out and back
+  is drawn on from there.
+- **What was not done does not say that it was**: an edit or a search that runs,
+  waits or was declined is "Edit <path>" and "Search …", in the past only once
+  it is done (`work-log/entry`).
+- **Labels** (`work-log/entry`, `workEntryLabel`): a command's own description
+  when its title is one (`isCommandDescription`), else the command without its
+  leading `cd … &&` and with short paths; a thought's first sentence; "Edited
+  <path>" with its + and −; "Read <path>"; t3's words for the rest. The label is
+  whole in the page and cut by CSS alone, so a screen reader hears all of it.
+- **An opened row** (`log/StepBody.tsx`) reads through `itemSource`
+  (`log/reads.ts`) and only while it is open. A command follows
+  `commandOutput`, or reads its item once it ended when the app has none. An
+  answer for a row that closed is dropped. What was read is kept in memory for
+  the same item, so opening it again shows it at once, and an output that came
+  to its end is not asked for again. What could not be read says why with "Try
+  again", under the output that came before it failed. With no `itemSource` the
+  row says `NOT_KEPT_WORDS`, and nothing says so while it is closed.
+- **Output** keeps its terminal colours as styled spans, each `light-dark()` of
+  t3's two palettes, so it follows the page with no setting. It follows its end
+  while the person is there. A command and JSON go through
+  `code/CodeTokens.tsx`.
+- **Every word stands out 4.5 to 1**, in light and dark. A program's own colour
+  that does not is moved towards black or white, and dimmed text is dimmed by
+  its colour, never by opacity (`log/readable.ts`). `testing/contrast.ts`
+  measures it from the colours the page computed.
+- **A change** is drawn up to 4,000 lines, 200,000 characters and 2,000 a line
+  (`cutDiff`), and says under it what is left out.
+- **A box that scrolls fades** where it cuts something off (`log/cutEdges.ts`),
+  but not under forced colours. The timeline keeps room for its scrollbar on
+  both sides, so its column stays in line with the composer's.
+- **Images** a step opened, or returned where its result is in the projection,
+  stay under their entry: bytes from `itemSource.image` (PNG, JPEG, GIF or WebP
+  only), drawn from `blob:` URLs the view makes and releases, opened in the
+  lightbox. Each is read once while a row draws it (`log/imageStore.ts`), and the
+  24 drawn last are kept after. A place is held while one loads; one that could
+  not be read offers "Try again" there, and what is no image is left out. A
+  tool's returned images that the projection left out show once its row
+  is opened.
+- **What is open** is kept per thread in the page's memory (`log/logState.ts`,
+  the last 30 threads), so it survives scrolling and a pane drawn again. Every
+  row is one element of one list (`log/WorkEntry.tsx`), whatever its group
+  becomes, so an opened row keeps its elements, its scroll and the keyboard.
+- **Opening stays put.** Opening or closing something stops the list following
+  the end (`hold`), so what was pressed does not move; it follows again once the
+  end is in sight. One exception: what opens below the view is brought into
+  sight as far as it fits with its own line still in sight
+  (`timeline/reveal.ts`), after the person's press alone, and for 1.5 s as its
+  words come, unless they scroll. It makes room for what the press opened (of a
+  heading, its `data-folds` rows), never for a row that comes later.
+- **A turn that ends stays open around what the person opened in it** while it
+  ran (`keptOpen`), until they fold it by its line. A row opened in a turn that
+  was over keeps nothing open, and nothing outlasts the page.
+- **An open heading's box** (`log/GroupRows.tsx`) scrolls past `min(18rem,
+  50dvh)`, plus what its opened rows show, plus up to two rows rather than scroll
+  for them, and fades where it cuts something off. It opens at its end while the
+  agent is there, and follows new rows only while at its end. Up to 40 rows are
+  all drawn; past that, the rows near what it shows, with the opened ones and the
+  one the keyboard is on, each with its place in the list. Where a thought or a
+  running step stands between finished rows, there is a box on each side.
+- **A group says how many of its steps failed** after its summary, in red.
+- **`toolCallVisibility`** is t3's: `showAll`, `hideSuccessful`, `hideAll`, and
+  `zen`, which shows the answers alone. A hidden step is not announced.
+- **Where it differs from t3**, on purpose: descriptions as labels, the
+  checkpoint's line, notices and sign-ins kept in zen, a step that never ended
+  still listed in its group, a group's failed steps counted on its line, a turn
+  that ends with something open in it (t3 folds it all the same), an approval
+  joined to its step (t3 draws both), waiting told apart from running, a row with
+  its marks and its time for each step that runs (t3's closed group has one line
+  for all, which names the last step between two, as if it still ran), what is
+  pressed opening in place (t3's line turns into the group's heading), and what
+  runs standing outside the group's box, always in sight.
+
+## Code, messages and copying
+
+How text is drawn, as t3's chat draws it, in Consola's look.
+
+- **Code is coloured** by `code/CodeTokens.tsx`, `<CodeTokens code language />`: the code as text,
+  for the caller's own `<pre>` or `<code>`. It is plain at once and coloured once its language has
+  loaded; a language with no grammar, one that fails to load, and the end of a very long text
+  stay plain. Only colour changes, so nothing moves.
+  - **How.** `@shikijs/primitive`'s tokenizer over Shiki's JavaScript regex engine, with no `eval`
+    and no WebAssembly, so each app's page policy stays as it is. It answers tokens, which become
+    React elements, never an HTML string. The highlighter (`highlighter.ts`) and each language
+    (`grammars.ts`) are chunks of their own, loaded on demand; only the names of the languages
+    (`languages.ts`) and the small machine that drives them (`tokens.ts`) are in an app's first
+    bundle. A new language is a line in each of the first two files and a sample in
+    `tokens.test.ts`.
+  - **Colours are CSS.** A token has a kind (`kinds.ts`) and the class `cui-code-<kind>`, whose
+    colour is one of Radix Themes' scales, so light and dark follow the page's theme with nothing
+    drawn again.
+  - **A block that grows** (an answer streaming in) is carried on from its last whole line, and
+    the lines drawn before stay the same objects. What was coloured is kept (300 blocks), so a row
+    drawn again has its colours at once.
+- **Hostile code cannot hold the page.** A JavaScript regex cannot be stopped half way, so each
+  step is kept small. The clock is read after every line, and a block gives the page its turn
+  after 6 ms. A line over 400 characters, or one that repeats a character over 100 times, is never
+  read. A line over 250 ms (1 s for a language's first 20 lines, when its regexes are made), or
+  5 s spent on one block in all, ends the block's colours; the time spent is kept with the block
+  as it grows and is drawn again, and so is "gave up". After three such blocks the language stays
+  plain. Fuzzing every grammar found two kinds of regex that take exponential time, in CSS and
+  SCSS and in Go; `safeRegex` replaces them as a grammar loads. The slowest line it found after
+  that takes about 100 ms. `tokens.test.ts` checks that no grammar keeps one, and reads hostile
+  lines in every language: run it when Shiki's version moves.
+- **A code block in Markdown** (`code/CodeBlock.tsx`) is a frame with its language, or the file its
+  fence names, a wrap switch (on at first, as t3's) and a copy button. The fence's first line is
+  read from the item's text at the block's place (`markdown/fence.ts`), so the allowlist lets
+  nothing more through for it. A `<pre>` that holds more than one `<code>` is drawn as it is.
+- **A hostile message cannot hold the page, or take the pane down.** A message over the budget is
+  drawn as plain text, under a line that says so (`PlainText`), and copied as that text.
+  - **The budget** (`markdown/limits.ts`, `MAX_…`). `withinLimits` reads the source once before it
+    is parsed: 4,000 marks in all (a line of words is 0.25, emphasis, a bullet or a backtick 1, a
+    bracket 0.5, a code block or a table 20), quotes and lists 40 deep on a line, 1,200 pipes and
+    rows of tables, and three sums of squares (emphasis and brackets by paragraph, backticks by
+    the paragraph's letters, long words). `limitTree` walks the parsed tree before its HTML is
+    parsed: 100 deep, 800 tags, and a cost of 8,000 (nodes, tags and table cells, each with the
+    formatting tags before it).
+  - **Nothing can fool it.** Every line counts, code or not, whatever ends it (`\r` too), and
+    nothing is ever taken off a count, so a fence or a closing tag the parser reads another way
+    changes nothing. An answer with several hundred lines of code passes; far more is plain.
+  - **What it costs at most.** Of some 2,800 fuzzed texts of up to 100,000 characters
+    (`testing/markdownShapes.ts`, and random mixes of them), the slowest one took about 200 ms of
+    CPU to parse, where 100,000 characters of plain prose take up to 175 ms. Before the limits one
+    took 45 s. This is settled: widen it only for a text seen to be slow.
+  - **A view that throws** leaves its item's plain text (`items/DrawBoundary.tsx`, in
+    `TurnItemView` and in `Markdown`), and is tried again once the item changes.
+- **What a copy holds.**
+  - A code block's copy is the block's own text, exactly what is drawn, with no character left
+    out. When it holds characters that do not show (harness-core's `shared/hiddenCharacters`, the
+    one rule labels use too: control characters, zero-width ones, variation selectors, fillers,
+    tags, marks that turn the text, half characters), the frame says
+    "Holds hidden characters", and copying stays the person's choice. An emoji's own joiners, and
+    a joiner between letters of a script written with them (Persian, Hindi), are ordinary.
+  - A table's copy is its drawn rows and cells as a Markdown table (`markdown/tableText.ts`), from
+    the cleaned tree, never the source.
+  - A message's copy, whoever wrote it, and a plan's, is `messageCopyText` (`markdown/copyText.ts`)
+    and nothing else. It is the Markdown as it was written, byte for byte, when the tree the view
+    draws from holds plain Markdown alone: an allowlist of node types (prose, lists, quotes, code,
+    tables, links). A fence says one word at most, its language; a block of code that cannot be
+    confirmed to be that, or to be indented, is not plain. A link has words that show, a full web
+    address and no title, or is an email whose words are its address. A table's rows have no more
+    cells than it has columns. Anything else (raw HTML of any kind, a definition, a footnote, an
+    image, a fence's title, a byte order mark) can hold text nobody sees, so the copy is the text
+    the view draws. A file the person linked reads as its name first, and the text that makes is
+    the one checked and copied. A text with
+    characters that do not show is copied as the text that is drawn, without them; so is a
+    table.
+  - **Decided:** a full `http(s)` link's path and query are copied though they are not drawn. That
+    is what copying a link is, its host is drawn beside it, and dropping addresses would make
+    copying an answer useless.
+- **The clipboard** is reached by `copy/useCopy.ts` alone, which only writes to it and never throws
+  (the boundary test). `CopyAction` (`copy/IconAction.tsx`) is the button: its name stays the same,
+  its icon and tooltip say "Copied" for 1.2 s, and a polite live region says it to a screen reader.
+  `IconAction` is the small icon button, in the composer's style.
+- **Messages** (`items/messages.tsx`, `items/messageParts.tsx`). A person's message is a bubble,
+  folded with "Show more" once it is 352 px tall; the keyboard going to what the fold hides opens
+  it. A line with its time and a copy button comes on hover or with the keyboard in the message
+  (always on a touch screen), and takes no room, so nothing moves: a person's stands in the free
+  space beside the bubble, an answer's in the 16px between rows (the row above a step gets those
+  16px, 7 more than another would). It covers no text and no other row's button. A time says the
+  clock today, the day too otherwise, and the whole date as its tooltip (`items/times.ts`).
+- **Which answer has its line** is the list's to say: `TimelineEntryView` sets
+  `ShowMessageMetaContext` to the entry's `endsTurn`, so only a turn's last answer has one. Drawn
+  alone, every finished answer has one; `AssistantMessageView`'s `showMeta` wins over both. An
+  answer that was stopped or failed says so either way, and one still being written has no line.
+- **Plans, to-do lists and dividers.** A plan is a card with its first heading as its title
+  (`items/plan.ts`), folded when long, with a copy button. What happens to the conversation (a
+  compaction with its tokens, a handoff, a fork, a thread started, a stop) is a line across it
+  (`items/Divider.tsx`). A notification and a to-do list are lines of the work log (`LogLine`): the
+  first opens to its detail, the second has its steps under it, each with how long it took.
+- **One of each, for rows and messages alike.** Icons are `log/icons.tsx`'s (`LogIcon`, whose
+  colour is its place's), but for the composer's and the attachments' own. A time is `useSaidAt`
+  (`items/times.ts`): the same words, with the same tooltip, at the end of a line and under a
+  message. What folds shows its words, then one arrow that turns (`Disclosure`, `LogLine`, a
+  turn's line, Markdown's `<details>`). A block of code, what an opened row shows and a program's
+  text in a card share their frame and their type (the stylesheet's "One family").
 
 ## A failed run
 
@@ -245,7 +530,8 @@ An agent's text, a tool's output and a file's content can carry anything.
   stays only as a task list's disabled checkbox.
 - **Program text** (a command and its output, a diff, a tool's input and
   output, search results) is drawn as text in a `<pre>`, which React escapes,
-  cut at `MAX_TEXT_CHARS` with the rest counted.
+  cut at `MAX_TEXT_CHARS` with the rest counted. Code is coloured as text too
+  ("Code, messages and copying").
 - **The tree becomes React elements**, never an HTML string: no
   `dangerouslySetInnerHTML`, `innerHTML` or `srcdoc` anywhere (the boundary
   test refuses them).
@@ -359,29 +645,31 @@ run that carries it (`QueuedMessage`).
   `@` without its `searchPaths` ("The menus", below).
 - **Commands are data.** The composer names each one as `conversation-client`'s
   `ComposerCommand` (`send-message`, `interrupt`, `answer-approval`,
-  `answer-questions`, `resume-queue`, `remove-queued-message`), imported as a
+  `answer-questions`, `resume-queue`, `send-queued-now`, `remove-queued-message`), imported as a
   type only, since `operations` reaches the
   socket client; the app's runner (`ComposerCommandRunner`) runs it and settles
   once the host took it. Nothing else of the client's is run here: the
   composer reads `state/composer-dispatch` (a message queues while a turn
-  runs), `state/pending-user-input` (a question's answers from what was chosen
+  runs), `state/thread-queue` (what may join that turn), `state/pending-user-input` (a question's answers from what was chosen
   or typed) and `errors` (`errorDisplayMessage`), none of which reaches the
   socket.
 - **A refusal shows the host's words** (`refusalText`: the error's marked text,
   else its `message`), under the message box or the request it answers; the
   host refuses any command it does not offer, and a conversation that has
   ended refuses every one with its own sentence. A refusal to run the queue
-  shows under the queue's heading, and one to remove a message under that
-  message.
+  shows under the queue's heading, and one to remove or send a message under
+  that message.
 - **The composer names every id** (`composer/ids.ts`, a UUID from the page's
   `getRandomValues`, so none can take the host's own `consola-host:` prefix). A
   message the host did not confirm (refused, or not answered within the
   client's 60 seconds) stays in the box with the reason, and sending it again
   unchanged sends the very command again, ids included, so a message the host
-  did take runs once; an edit makes it a new message. The draft holds that
+  did take runs once; an edit makes it a new message. A ⌘Enter into a turn that takes no more messages is
+  the exception (`steerRefused`, by the host's `TURN_TAKES_NO_MESSAGE`): the orchestrator keeps a refusal by the command's id, so
+  sending it again makes a new message. The draft holds that
   command (`composer/draft.ts`), so the same holds across a remount when the
   app keeps the draft. The same answer to a request pressed again keeps its
-  id; another answer gets a new one. A stop, Run now and Remove are each a new
+  id; another answer gets a new one. A stop, Run now, Send now and Remove are each a new
   command each time: once the host took one, what it acted on goes.
 - **Sending.** Enter sends (the text trimmed, never empty), Shift+Enter breaks
   the line, and Enter while an input method composes is the method's, as the
@@ -396,6 +684,21 @@ run that carries it (`QueuedMessage`).
   characters) is refused before it is sent, saying it is too long (`tooLong`),
   rather than reaching the host as a frame too large for its socket. The text
   is a `<textarea>`'s, sent as typed and never drawn as HTML.
+- **Send now.** While a turn runs that can take it, each of the person's queued
+  messages has Send now (`send-queued-now`), which sends it into that turn; the
+  row says `SENDING_NOW_NOTE` from the press until it goes. It is offered from the
+  turn's start: a run reads as running some seconds before its CLI starts the
+  turn, and the orchestrator keeps a message sent then until it does. ⌘Enter or Ctrl+Enter in the
+  box sends what is typed the same way (`dispatchMode: 'steer'`), and with
+  Shift, or in an empty box, sends the first queued message. `facts.ts` reads
+  what is offered (`sendNow`, `canSteer`, from `state/thread-queue`): nothing
+  while the turn waits on the person (a live approval or question: a message
+  never answers one by accident, and the host refuses or queues it too), once a stop was asked, for a fresh session's
+  message, or for one the host sent. A slash command joins no turn: its button
+  is Run next, and typed, it queues. While a menu is open, ⌘Enter picks from it and
+  sends nothing. Over a `/compact`, Send now skips the
+  compaction, as t3's does. Either modifier counts on every machine, since the
+  view may not read `navigator`.
 - **The queue.** Each queued message the person sent has Remove
   (`remove-queued-message`, by the run that carries it: `queued-run.cancel`),
   while a turn runs and once a stop held it, described by its own text for a
@@ -418,7 +721,10 @@ run that carries it (`QueuedMessage`).
   four (`DEFAULT_APPROVAL_OPTIONS`), whose `cancel` reads "Decline and stop",
   since it also stops the turn (Claude's adapter answers it with
   `interrupt: true`). Questions are a form (a radio or a checkbox per option,
-  the person's own words where the question takes them). A request the
+  the person's own words where the question takes them, as the last row). An
+  option is its whole row; a label's closing "(Recommended)" is drawn as a
+  badge, and what is sent stays the option's own value. The questions scroll
+  past half the window's height, so the card's button stays in view. A request the
   provider no longer waits on (an asynchronous question, such as Codex's, or
   any request still pending when the host restarted, which recovery turns into
   one) is answered the same way, and the orchestrator sends the answer on as
@@ -496,14 +802,13 @@ run that carries it (`QueuedMessage`).
   a new message.
 - **Not offered:** attachments in an answer to a question (the wire carries
   them, `attachmentsByQuestionId`, and the host checks them, but no card
-  offers them), editing a queued message or making it a steer (the host
-  offers neither `queued-run.edit` nor `queued-message.promote-to-steer`:
-  Remove it and write it again), `@`
+  offers them), editing a queued message (the host does not offer
+  `queued-run.edit`: Remove it and write it again), `@`
   mentions of threads, machines or models (a session's host serves its one
   thread, so a thread mention names nothing it knows, and the model is the
   app's to pick, with `ModelPicker` in `controls`, and to hand in as
-  `modelSelection`; `@` lists the session folder's files), t3's `#` pull
-  requests, and steering a running turn.
+  `modelSelection`; `@` lists the session folder's files), and t3's `#` pull
+  requests.
 
 ## The usage limit
 
@@ -661,6 +966,92 @@ hands it a reason). Tests: `sideChats/sideChats.browser.test.tsx` (the rows and
 their reason, the send path before a waiting question, a failed start's draft
 given back, a draft kept where side chats say why not, a bare `/side`; the
 view's tabs, numbering and keys).
+
+## Subagents
+
+A subagent's work is a thread of its own on the host. `subagents/` draws it as t3's chat does, in
+Consola's look (Linear, "Agent UI · Spec: Subagents in the conversation, as t3 draws them").
+
+```tsx
+<SubagentStage depth={path.length} viewKey={shown ?? conversationId}>
+  {shown === null ? (
+    <>
+      <ConversationTimeline
+        onOpenSubagent={openSubagent}     // (threadId) => the app follows and shows it
+        providers={providers}             // optional: the model's name in the hover card
+        returnToSubagent={cameBackFrom}   // set as the person goes back, see below
+        onReturned={() => setCameBackFrom(undefined)}
+        …
+      />
+      <ConversationComposer … />
+    </>
+  ) : (
+    <SubagentView
+      threadId={shown}
+      title={title}                       // its name, as its row has it
+      parentTitle={parentTitle}
+      task={record.prompt}                // optional: for a thread with no message of it
+      timeline={timelineProps}            // its thread's, as the conversation's; null: not yet
+      agent={subagentTimingOf(projection)} // how it stands; null: not started
+      driver={driver} providerName={name} modelLabel={model} effortLabel={effort}
+      onOpenParent={goBack}
+      onAnswer={waits ? goToTheConversation : undefined} // optional: see below
+      takeFocus={thePersonOpenedIt}
+    />
+  )}
+</SubagentStage>
+```
+
+- **The ring is the status** (`SubagentAvatar`). Faint: queued, idle. A quarter arc that travels:
+  working (still: waiting). Green with a check: done. Red with a cross: failed. Grey: stopped. One
+  seen to finish closes its arc once (`RING_CLOSING_MS`): the same element changes state, so a row
+  drawn already done, and one that scrolls away and back, plays nothing. The status is always said
+  in words too (`subagentStatusWord`). In a record that was cut off, or with no host, what was under
+  way is "Not finished" and nothing moves.
+- **A row** (`SubagentRow`) is two lines: the title, and what it does now, or its answer, or its
+  status word (`subagentLine`). It reads the thread's own record of the subagent
+  (`projection.subagents`) before its item, which is older. New words take the old ones' place
+  without moving anything (`NowLine`), at most every 450 ms, and a path keeps its file's name in
+  sight. Every time ticks on one clock (`clock.ts`). A card opens on hover (Radix `HoverCard`).
+- **Several started together** are one row, closed at first, which opens to a row each in one box
+  (its own list, never the work log's). One that another in the group started is indented under it:
+  Claude lists a subagent's own subagents on the session's thread (`parentNodeId`).
+- **A row opens** its thread when the app opens threads (`onOpenSubagent`) and the subagent has one
+  (`childThreadId`). Otherwise it opens its task and answer in place, as a step does: cloud-web, a
+  stored record and an older host keep that.
+- **`SubagentView`** takes the place of the conversation and its composer: a line at the top that
+  goes back, the task as one folded line, the thread's own timeline, and a bar where the composer
+  would be, with nothing to write in. It opens no connection. Nested subagents open from it.
+- **The conversation may wait on the person meanwhile**, for an approval or an answer that nothing
+  here can give. An app that sets `onAnswer` then draws a strip over the bar that says so, in a
+  status region too, and goes there (`SubagentBar`). It takes no keyboard.
+- **A subagent its harness runs has no runs.** `withSubagentTurns` (`runless.ts`) gives each of its
+  turns one, so the entries read it like any thread: "Working for", "Thinking", and a fold with the
+  answer left standing once its root turn ends. Nothing but the timeline reads those runs. Claude
+  says a subagent is done a moment before its answer is in its thread: until it comes, for at most
+  `ANSWER_LANDS_MS`, the thread stays drawn as at work (`useDrawnThread`).
+- **Going back.** The parent's timeline is unmounted while a subagent shows: hidden with
+  `display: none` the virtualizer would measure every row at 0, and a desktop pane unmounts on a tab
+  switch anyway. As it goes it keeps its place (`places.ts`: how far it was scrolled, how tall its
+  rows were), and a timeline mounted with `returnToSubagent` opens there instead of at its end. The
+  subagent's row (or its closed group's) is lit for a moment, scrolled into sight if it is not, and
+  takes the keyboard; with no row left (its turn folded meanwhile), the list takes it. Then
+  `onReturned` is called, once, and the app clears the prop: a timeline mounted again with it would
+  come back again. The list follows its end again only two frames later, once the rows around it are
+  measured: what came meanwhile is still guessed at until then, and the end would look in sight.
+- **Focus.** `takeFocus` puts the keyboard on the way back, once, as the view mounts. An app sets it
+  only when the person opened the subagent, and not on the way back up from a nested one. A view the
+  app shows again (a tab switched back to) takes it to its list instead: the timeline's `autoFocus`.
+- **One press is one step.** A key held down goes on repeating where the keyboard went, so the row,
+  the group, the way back, Open parent and the strip's button ignore a repeated Enter or Space
+  (`heldKeys.ts`), and the composer sends and picks nothing on a repeated Enter. The second press of
+  a double-click lands on what took the first one's place (Send, where Open parent was), so the
+  stage drops it there (`SubagentStage`).
+- **Everything in it is untrusted**: titles, progress, answers and model names are text with no
+  character that does not show (`cleanLabel`), isolated from the text around them
+  (`unicode-bidi`), and only the task and the thread are Markdown.
+- **For an app's own list**: `SubagentAvatar` carries the root class, so it may be drawn anywhere,
+  and `SubagentElapsed`, `subagentStatusWord` and `isSubagentActive` go with it.
 
 ## The model picker
 
@@ -1075,11 +1466,45 @@ follows the page's theme. Status chips are Radix `Badge`s.
   which follows the page's `color-scheme`: Radix Themes sets that on the root
   from its root theme's appearance, so the rule names no element outside the
   view (a theme nested in another appearance would get the page's tint).
-- Five `@keyframes` (`cui-pulse`, a streaming answer's dot and a running turn's
+- The work log's lines (`.cui-log-*`, the last block of the stylesheet) are
+  26px, a 16px icon 8px before the words, `--gray-11` on the page, the whole
+  line a button with `--gray-a2` under the pointer. What a line opens starts
+  under its words, 24px in. The time and nothing else appears on hover or with
+  the keyboard on the line. A failed step's icon and `exit 1` are `--red-11`.
+  The label keeps its room and what follows it is cut first. The current
+  step's words shimmer, or are plain `--gray-12` with
+  `prefers-reduced-motion`.
+- A subagent's row (`.cui-agent-*`, the last block) stands its 24px avatar on the
+  log's icon column, its words where a log line's start (24px in) and its arrow
+  on their column; its own background reaches 12px out on either side, or as far
+  as a scrollbar leaves of the rows' gutter (`--cui-agent-out`), and the
+  box of a group as far, so the avatars, times and arrows of a group and its
+  rows are one column each. The ring is 1.5px, `--accent-9` while it works,
+  over a `--gray-a5` track. Where a badge or the next avatar meets one, a mask
+  takes a bite out of it, so it reads on any background. Nothing in it moves
+  with `prefers-reduced-motion`, and it uses the system's colours where they
+  are forced.
+- Seventeen `@keyframes` (`cui-pulse`, a streaming answer's dot and a running turn's
   bar, `cui-landed`, the message the position rail went to, `cui-fade-in`,
-  the lightbox opening, and `cui-limit-in` and `cui-gauge-settle`, the
-  usage-limit strip coming in) are page-global, as every keyframe is; they are
-  prefixed so no page's own collides.
+  the lightbox opening, `cui-limit-in` and `cui-gauge-settle`, the
+  usage-limit strip coming in, `cui-log-shimmer`, the current step's words,
+  `cui-log-ring`, the ring of what runs, `cui-keyhole-breath`, a sign-in the
+  browser has, `cui-queued-in` and `cui-queued-rise`, a queued message coming in
+  and on its way, and the subagents' `cui-agent-turn`, `-badge`, `-check`,
+  `-now-in`, `-now-out`, `-lit` and `-enter`) and one registered property
+  (`--cui-agent-bite`) are page-global, as they all are; they are prefixed so no
+  page's own collides.
+- The queue (`.cui-composer-queue`) is a tab on the card too, with the card's
+  own lift and outline, inset and tucked as the strip is; over a strip it stands
+  by itself. Its rows are 32px, a hairline between them: the message's place
+  ("Next", then 2, 3, hidden from a screen reader, which the list tells), its
+  text (`--gray-12`, two lines at most), Send now as a soft pill, in the accent
+  on the first row alone, and Remove as a 24px cross. A held queue alone has a
+  heading. A row rises in as it queues
+  (`cui-queued-in`), Send now's arrow lifts under the pointer or the keyboard,
+  and a message on its way keeps an arrow rising (`cui-queued-rise`), none of it
+  with `prefers-reduced-motion`. The tooltips write the shortcuts with the keys
+  the app names (`keys`), or both where it names none.
 - Attachments, in the composer's card and in a message, are 64px tall
   (`--cui-attachment-size`), in pixels, never rems: a thumbnail cover-fitted
   in its square, `--radius-4` (8px at the apps' radius) with a `--gray-a5`
@@ -1165,18 +1590,33 @@ beyond each edge), so a long conversation scrolls without drawing every row.
 - **The position rail** (`timeline/PositionRail.tsx`, its marks from the pure
   `timeline/positions.ts`) behaves as t3's timeline minimap: it stands in the
   left margin once there are two messages, a bar per message of the person's
-  (neighbours share one where the rail is too short), found by the row that
-  draws the message, never by an item's index. Pointing previews the message
+  (neighbours share one where the rail is too short). `positionMarks(rows,
+  entries)` finds a message by the entry that draws it (its row's key), never
+  by an item's index; a turn's size and answer come from the rows, so they are
+  the same whatever is folded or hidden. Pointing previews the message
   and its turn's last answer, as plain text; a press goes there, leaving
   `JUMP_OFFSET_PX` above it and never taking the keyboard; Previous and Next
   turn stand above and below. With the keyboard the arrows, Home and End
   preview, Enter or Space goes, Escape dismisses. With under 48px of margin
-  it shows only under the pointer or with the keyboard; without a fine
-  pointer, never. The look is Consola's: a bar is longer the more its turn
-  holds (a log scale), bars swell near the pointer, the bars of
-  the turns in view are lit, a running turn's bar pulses in the accent,
-  and the message gone to is ringed for a moment. Going there leaves the end
-  as the person's own scroll does.
+  it shows only under the pointer or with the keyboard, in the rows' gutter;
+  without a fine pointer, never. It keeps clear of what a row draws past its
+  column (a line's hover, an answer's copy button). The look is Consola's: a
+  bar is longer the more its turn holds (a log scale), bars swell near the
+  pointer, the bars of the turns in view are lit, and the message gone to is
+  ringed for a moment. A running turn's bar pulses in the accent: the latest
+  message's while the list says "Working for", so between two steps too, and
+  any turn's with a step or a subagent under way; none in a stored record.
+- **Where a jump leaves the view is kept.** It leaves the end as the person's
+  own scroll does, and short of the end by less than `FOLLOW_SLACK_PX` it does
+  not follow it either (`jumpedTo`). A press on the rail ends what brings an
+  opened row into sight (`reveal.ts` listens on the frame that holds both).
+  What the view shows stays put when entries above it come or go, as a turn
+  that ends folds its steps (`timeline/stay.ts`), unless the view follows the
+  end. For that one update the virtualizer's own correction for rows measured
+  as they are drawn is off, and the place is kept from the entries as measured:
+  a view that stood still for 150 ms has its new rows measured as they are
+  drawn, and the virtualizer would write its correction over the old position,
+  which a list that got shorter cuts off.
 - The virtualizer's functions change with every measure, so the React
   Compiler would skip the component (`react/incompatible-library`, disabled
   there with that reason).
@@ -1195,14 +1635,15 @@ beyond each edge), so a long conversation scrolls without drawing every row.
   `@consola/harness-core`'s contract side (root, `client`, `modelShortName`,
   `shared/…`), each harness's `client` and `settings`, and the view libraries
   (`VIEW_LIBRARIES`: React, Radix Themes, the Markdown pipeline, the
-  virtualizer, `hast`'s types). So no `orchestration`, host, runner,
+  virtualizer, Shiki's tokenizer, engine and grammars, `hast`'s types). So no `orchestration`, host, runner,
   `harness-*` server or test code, no `node:` builtin, no SDK, no `effect`
   module (the composer needs none: it runs no effect, the app's runner does);
 - it names no global that reaches the network, storage or another page
   (`MACHINE_GLOBALS`: `fetch`, `WebSocket`, `Image`, `FontFace`, `navigator`,
   `window`, `document`, `location`, `history`, `parent`, `top`, `opener`,
   storage, `postMessage`…; a local named like one reads as it, so
-  name it otherwise), never sets HTML from a string (`HTML_SINKS`), and gives
+  name it otherwise), but for the clipboard, which `copy/useCopy.ts` alone
+  writes to and nothing reads; it never sets HTML from a string (`HTML_SINKS`), and gives
   every element with a `target` `rel="noopener noreferrer"`;
 - what each entry point reaches holds no test code (`*.test.*`, `testing/`);
 - `package.json` is AGPL and depends on the wire, the client, harness-core and
@@ -1232,7 +1673,7 @@ bundling, builds.
 pnpm --filter @consola/conversation-ui test        # unit (Node) and browser (Chromium)
 pnpm --filter @consola/conversation-ui typecheck   # effect-tsgo, the browser's program and Node's
 pnpm --filter @consola/conversation-ui exec playwright install chromium   # once
-pnpm --filter @consola/conversation-ui dev         # the dev page, http://localhost:5177
+pnpm --filter @consola/conversation-ui dev         # the dev page, http://localhost:5177 (the work log's: /log.html, subagents': /subagents.html)
 ```
 
 - **Unit** (`*.test.ts`, Node): the boundary, the bundle guard, the image
@@ -1241,7 +1682,14 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   previews), a link's host, the usage limit's words (`composer/usageLimit.test.ts`:
   how long until a reset, when it is in the page's words, the line once a
   choice is on, what a screen reader is told, when the countdown reads again),
-  the rows and the composer's facts (a running turn,
+  the rows, the list's entries (`timeline/entries.test.ts`: what joins a group
+  and what never does, the live line, keys that stay put, folds, steers,
+  superseded attempts, what each visibility draws, images, and the shape the
+  position markers read), an edit's lines (`log/diff.test.ts`), subagents
+  (`subagents/subagents.test.ts`: statuses and their words, times, a group's
+  counts and order, a row's line, a model's name, and a thread with no runs read
+  as turns), the composer's
+  facts (a running turn,
   the queue by its runs and in their order, without what is not the person's,
   requests once each, dropped once answered, and how a request the
   provider cannot take live is answered, a recovered question included), and
@@ -1318,6 +1766,38 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   a link still read or waited for and none made; a failed call, the tool
   without `sandboxLinks`, another tool and a port no link takes are plain
   rows; and the timeline carries `sandboxLinks` to the row.
+  The work log (`log/WorkLog.browser.test.tsx`): folds and groups opened with
+  Enter and Space and named for a screen reader, labels whole in the page and
+  cut on the line, the time on hover and focus, a group's box and its following,
+  rows open after scrolling and a remount, a group of 2,000 rows drawn near its
+  box alone, a row opened below the view brought into sight and no other, a turn
+  that ends around an open row; Try again, faded edges, words that stand out;
+  nothing read while closed, every state of an opened row, output in its colours
+  and as text in both appearances, an edit's change and Open in Changes, a tool,
+  a thought, a subagent, an answered question; the shimmer, a timer that draws
+  nothing else again, no element replaced while a turn streams; images from the
+  view's own `blob:` URLs, released; announcements, and a 360px pane.
+  Subagents (`subagents/Subagents.browser.test.tsx`): a row's words, columns and
+  ticking time; every status in words; the line changing in place and at a pace;
+  the ring travelling only at work, closing once as it is seen to finish and
+  never on a mount, and nothing moving with less motion (the config's
+  `reduceMotion` command); opening a thread or in place; the hover card; a group,
+  its counts, its columns and its box; coming back to the same scroll position
+  with the row lit and the keyboard on it, also in a timeline never drawn, a
+  closed group and a thread where the row is gone; a subagent's view loading, at
+  work, done, refused, nested and at 360px, its task its own or handed in, its
+  answer waited for; hostile titles and words as text.
+  The position rail over the work log (`timeline/PositionRail.browser.test.tsx`):
+  a jump lands on its message with the turns above folded, open and never
+  measured, or hidden by the person's setting; it stays there through new
+  steps, short of the end too, and as a turn ends and folds above it once the
+  view has stood still (a list that ends short of where it stood, and one that
+  runs past it); an opened
+  row and a jump do not fight; the running bar between steps, after a steer and
+  in a stored record; and the rail clear of the rows from 360 to 1400px.
+  A failed turn in the work log (`timeline/FailedTurn.browser.test.tsx`): its
+  steps one by one and its failure a row with its moves, whatever the setting;
+  an older one, with one quiet line; and the strip in place of its rows.
   The composer, over a runner that records each command
   (`testing/composer.ts`): Enter sends the text as typed, Shift+Enter breaks
   the line, an input method's Enter and empty text send nothing, nor does a
@@ -1481,8 +1961,12 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   an MCP app (`@consola/host`'s `testing/mcpAppReplay.ts`: t3's
   `claude_mcp_tool_presentation` fixture, the stand-in server `replayApp.ts`'
   `REPLAY_APP`, in Node's program only, written to the file `CONSOLA_TEST_MCP_APP` names, its state
-  folder the setup's, `CONSOLA_TEST_STATE_DIR`), and is sent its fixture's
-  message; the tests' server of app documents serves what it saved there.
+  folder the setup's, `CONSOLA_TEST_STATE_DIR`), whose fixture's message
+  `McpAppReplay.browser.test.tsx` has sent as it starts (the config's
+  `sendAppMessage` command, `testing/appMessage.ts`), never the setup: the host
+  lets Claude's session go two minutes after its turn ends, and the app's call
+  needs it, so a message sent with the setup fails a suite that runs long; the
+  tests' server of app documents serves what it saved there.
   The typecheck and the setup read the host's test modules, and through them
   `@consola/runner-protocol`'s build, which Turborepo builds first.
 - The browser project prebundles every dependency the page loads in one pass

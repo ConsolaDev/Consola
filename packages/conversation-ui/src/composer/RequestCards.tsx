@@ -17,7 +17,6 @@ import type {
   ProviderApprovalOption,
   ThreadId,
 } from '@consola/conversation';
-import type { PendingUserInputDraftAnswer } from '@consola/conversation-client/state/pending-user-input';
 import {
   buildPendingUserInputAnswers,
   isPendingUserInputOptionSelected,
@@ -34,6 +33,8 @@ import { Markdown } from '../markdown/Markdown.tsx';
 import { MESSAGE_APPROVAL_DECISIONS } from './facts.ts';
 import type { PendingRequest } from './facts.ts';
 import { newCommandId } from './ids.ts';
+import { NO_QUESTION_DRAFTS, withQuestionDraft } from './questionDrafts.ts';
+import type { QuestionDraft, QuestionDrafts, QuestionDraftsUpdate } from './questionDrafts.ts';
 import type { ComposerCommandRunner } from './runner.ts';
 import { useCommand } from './runner.ts';
 import { unavailable } from './unavailable.ts';
@@ -184,24 +185,60 @@ export function ApprovalCard({ request, threadId, runCommand }: CardProps<'appro
   );
 }
 
-type Drafts = Readonly<Record<string, PendingUserInputDraftAnswer>>;
+/** A question's suggested answer starts as its answer, which the person can change. */
+const suggested = (questions: CardProps<'questions'>['request']['item']['questions']) =>
+  Object.fromEntries(
+    questions.flatMap((question) =>
+      question.initialAnswer === undefined
+        ? []
+        : [[question.id, { customAnswer: question.initialAnswer }]],
+    ),
+  );
 
-export function QuestionsCard({ request, threadId, runCommand }: CardProps<'questions'>) {
+/** What an agent ends the label of the option it would choose with. */
+const RECOMMENDED = /\s*\(recommended\)\s*$/i;
+
+/** An option's label, with a closing "(Recommended)" drawn as a badge. What is sent is unchanged. */
+function ChoiceLabel({ label }: { readonly label: string }) {
+  const name = label.replace(RECOMMENDED, '');
+  if (name === label || name === '') return label;
+  return (
+    <>
+      {name} <span className="cui-composer-choice-badge">Recommended</span>
+    </>
+  );
+}
+
+export interface QuestionsCardProps extends CardProps<'questions'> {
+  /** The answers so far, when the app holds them; left out, the card holds its own. */
+  readonly drafts?: QuestionDrafts | undefined;
+  readonly onDraftsChange?: ((update: QuestionDraftsUpdate) => void) | undefined;
+}
+
+export function QuestionsCard({
+  request,
+  threadId,
+  runCommand,
+  drafts: held,
+  onDraftsChange,
+}: QuestionsCardProps) {
   const { item, answerable } = request;
   const { busy, error, send } = useCommand(runCommand);
   const attemptId = useAttemptId();
   const titleId = useId();
   const fieldId = useId();
-  // A question's suggested answer starts as its answer, which the person can change.
-  const [drafts, setDrafts] = useState<Drafts>(() =>
-    Object.fromEntries(
-      item.questions.flatMap((question) =>
-        question.initialAnswer === undefined
-          ? []
-          : [[question.id, { customAnswer: question.initialAnswer }]],
-      ),
-    ),
-  );
+  const [own, setOwn] = useState(NO_QUESTION_DRAFTS);
+  const drafts: QuestionDraft = (held ?? own)[item.requestId] ?? suggested(item.questions);
+  const setDrafts = (update: (current: QuestionDraft) => QuestionDraft) => {
+    const change: QuestionDraftsUpdate = (current) =>
+      withQuestionDraft(
+        current,
+        item.requestId,
+        update(current[item.requestId] ?? suggested(item.questions)),
+      );
+    if (held === undefined) setOwn(change);
+    else onDraftsChange?.(change);
+  };
   const closed = answerable.by === 'nobody';
   const answers = buildPendingUserInputAnswers(item.questions, drafts);
   const submit = (event: FormEvent) => {
@@ -224,66 +261,88 @@ export function QuestionsCard({ request, threadId, runCommand }: CardProps<'ques
       data-request-kind="questions"
       onSubmit={submit}
     >
-      <div className="cui-item-label" id={titleId}>
-        {item.title ?? 'A question for you'}
+      {/* Each question says what it is about, so only a title of the agent's own is drawn. */}
+      <div className={item.title ? 'cui-item-label' : 'cui-visually-hidden'} id={titleId}>
+        {item.title || 'A question for you'}
       </div>
-      {item.questions.map((question, questionIndex) => {
-        const draft = drafts[question.id];
-        const name = `${fieldId}-${questionIndex}`;
-        const choose = (value: string) =>
-          setDrafts((current) => ({
-            ...current,
-            [question.id]: togglePendingUserInputOptionSelection(
-              question,
-              current[question.id],
-              value,
-            ),
-          }));
-        return (
-          <fieldset className="cui-composer-question" disabled={closed} key={question.id}>
-            <legend className="cui-item-label">{question.header}</legend>
-            <Markdown text={question.question} />
-            {question.options.map((option) => {
-              const value = option.value ?? option.label;
-              return (
-                <label className="cui-composer-choice" key={value}>
-                  <input
-                    checked={isPendingUserInputOptionSelected(question, draft, value)}
-                    name={name}
-                    onChange={() => choose(value)}
-                    type={question.multiSelect ? 'checkbox' : 'radio'}
-                  />
-                  <span>
-                    {option.label} <span className="cui-muted">{option.description}</span>
-                  </span>
-                </label>
-              );
-            })}
-            {question.allowCustomAnswer === false ? null : (
-              <label className="cui-composer-custom">
-                <span className="cui-muted">
-                  {question.options.length === 0 ? 'Your answer' : 'Or your own answer'}
-                </span>
-                <input
-                  onChange={(event) => {
-                    const text = event.currentTarget.value;
-                    setDrafts((current) => ({
-                      ...current,
-                      [question.id]: setPendingUserInputCustomAnswer(
-                        question,
-                        current[question.id],
-                        text,
-                      ),
-                    }));
-                  }}
-                  type="text"
-                  value={draft?.customAnswer ?? ''}
-                />
-              </label>
-            )}
-          </fieldset>
-        );
-      })}
+      <div className="cui-composer-questions">
+        {item.questions.map((question, questionIndex) => {
+          const draft = drafts[question.id];
+          const name = `${fieldId}-${questionIndex}`;
+          const choose = (value: string) =>
+            setDrafts((current) => ({
+              ...current,
+              [question.id]: togglePendingUserInputOptionSelection(
+                question,
+                current[question.id],
+                value,
+              ),
+            }));
+          return (
+            <fieldset className="cui-composer-question" disabled={closed} key={question.id}>
+              <legend className="cui-composer-question-header">{question.header}</legend>
+              <div className="cui-composer-question-text">
+                <Markdown text={question.question} />
+              </div>
+              <div className="cui-composer-choices">
+                {question.options.map((option) => {
+                  const value = option.value ?? option.label;
+                  return (
+                    <label className="cui-composer-choice" key={value}>
+                      <input
+                        checked={isPendingUserInputOptionSelected(question, draft, value)}
+                        className="cui-composer-mark"
+                        name={name}
+                        onChange={() => choose(value)}
+                        type={question.multiSelect ? 'checkbox' : 'radio'}
+                      />
+                      <span className="cui-composer-choice-text">
+                        <span className="cui-composer-choice-label">
+                          <ChoiceLabel label={option.label} />
+                        </span>{' '}
+                        <span className="cui-muted">{option.description}</span>
+                      </span>
+                    </label>
+                  );
+                })}
+                {question.allowCustomAnswer === false ? null : (
+                  <label className="cui-composer-custom">
+                    {question.options.length === 0 ? null : (
+                      <span
+                        aria-hidden="true"
+                        className="cui-composer-mark"
+                        data-checked={draft?.customAnswer?.trim() ? '' : undefined}
+                        data-type={question.multiSelect ? 'checkbox' : 'radio'}
+                      />
+                    )}
+                    <input
+                      aria-label={
+                        question.options.length === 0 ? 'Your answer' : 'Or your own answer'
+                      }
+                      onChange={(event) => {
+                        const text = event.currentTarget.value;
+                        setDrafts((current) => ({
+                          ...current,
+                          [question.id]: setPendingUserInputCustomAnswer(
+                            question,
+                            current[question.id],
+                            text,
+                          ),
+                        }));
+                      }}
+                      placeholder={
+                        question.options.length === 0 ? 'Your answer' : 'Or your own answer'
+                      }
+                      type="text"
+                      value={draft?.customAnswer ?? ''}
+                    />
+                  </label>
+                )}
+              </div>
+            </fieldset>
+          );
+        })}
+      </div>
       {answerable.by === 'nobody' ? (
         <div className="cui-muted">It can no longer be answered: {answerable.reason}</div>
       ) : (
@@ -293,9 +352,9 @@ export function QuestionsCard({ request, threadId, runCommand }: CardProps<'ques
               The agent stopped waiting for this answer: it goes to the agent as your next message.
             </div>
           ) : null}
-          <div className="cui-composer-request-actions">
+          <div className="cui-composer-request-actions" data-align="end">
             <Button {...unavailable(answers === null || busy)} size="1" type="submit">
-              Send the answer
+              {busy ? 'Sending…' : 'Send the answer'}
             </Button>
           </div>
         </>

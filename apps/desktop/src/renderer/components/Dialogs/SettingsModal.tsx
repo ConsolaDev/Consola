@@ -66,6 +66,7 @@ import { SnoozeOptions } from '../Settings/SnoozeOptions';
 import { SessionRowsOption } from '../Settings/SessionRowsOption';
 import { RememberLayoutOption } from '../Settings/RememberLayoutOption';
 import { AskBeforeClosingTerminalOption } from '../Settings/AskBeforeClosingTerminalOption';
+import { ToolStepsOption } from '../Settings/ToolStepsOption';
 import './styles.css';
 // The workspace panels' own rules (ws-*) live with the panels.
 import '../WorkspaceSettings/styles.css';
@@ -340,6 +341,7 @@ function AppearanceSection({
         </div>
       </div>
 
+      <ToolStepsOption />
       <RememberLayoutOption />
     </div>
   );

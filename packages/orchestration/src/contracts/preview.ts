@@ -5,6 +5,7 @@ import {
   PositiveInt,
   ThreadId,
   TrimmedNonEmptyString,
+  TurnItemId,
 } from '@consola/conversation';
 
 export const PREVIEW_URL_MAX_LENGTH = 2048;
@@ -322,7 +323,24 @@ export const DiscoveredLocalServer = Schema.Struct({
     }),
   ),
   /** Started by the thread's agent. Older servers omit it. */
-  agent: Schema.optionalKey(Schema.NullOr(Schema.Struct({ threadId: ThreadId }))),
+  agent: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        threadId: ThreadId,
+        /** The agent's command that runs it, where its harness can tell. */
+        command: Schema.optionalKey(
+          Schema.Struct({
+            threadId: ThreadId,
+            itemId: TurnItemId,
+            taskId: TrimmedNonEmptyString,
+            background: Schema.Boolean,
+          }),
+        ),
+        /** It can be signaled with nothing else of the agent's: it has a process group apart. */
+        stoppable: Schema.optionalKey(Schema.Boolean),
+      }),
+    ),
+  ),
 });
 export type DiscoveredLocalServer = typeof DiscoveredLocalServer.Type;
 
@@ -335,7 +353,14 @@ export type PreviewStopLocalServerInput = typeof PreviewStopLocalServerInput.Typ
 export class PreviewStopLocalServerError extends Schema.TaggedError<PreviewStopLocalServerError>()(
   'PreviewStopLocalServerError',
   {
-    reason: Schema.Literals(['not-found', 'shared-group', 'unsupported', 'signal-failed']),
+    reason: Schema.Literals([
+      'not-found',
+      'shared-group',
+      'unsupported',
+      'signal-failed',
+      'unchecked',
+      'agent-command',
+    ]),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
@@ -345,11 +370,15 @@ export class PreviewStopLocalServerError extends Schema.TaggedError<PreviewStopL
       case 'not-found':
         return 'This server is no longer running.';
       case 'shared-group':
-        return "This server shares a process group with T3 Code, an agent, or a terminal shell, so it can't be stopped on its own.";
+        return "This server shares a process group with Consola, an agent, or a terminal shell, so it can't be stopped on its own.";
       case 'unsupported':
         return "Stopping servers is not supported on this environment's platform.";
       case 'signal-failed':
         return "The server's processes could not be signaled.";
+      case 'agent-command':
+        return 'One of the agent’s commands runs this server. Stop the command to stop it.';
+      case 'unchecked':
+        return 'Consola could not check what is running. Try again.';
     }
   }
 }

@@ -48,6 +48,12 @@ export interface UnconfirmedMessage {
   readonly command: StartThreadTurnInput;
   /** What refused it, or null while it is on its way (or once the person typed since). */
   readonly reason: string | null;
+  /**
+   * The host did not send it into the running turn, which takes no more messages. It keeps that
+   * answer by the command's id, so sending the text again makes a new message. Any other failure
+   * may have been taken, and keeps its ids.
+   */
+  readonly steerRefused?: boolean | undefined;
   /** True from its send until the host took or refused it: the box is read-only meanwhile. */
   readonly onItsWay?: boolean;
 }
@@ -160,10 +166,13 @@ export const confirmed =
 
 /** `sending` was not confirmed, for `reason`: it stays, to be sent again as it was. */
 export const refused =
-  (sending: UnconfirmedMessage, reason: string): DraftUpdate =>
+  (sending: UnconfirmedMessage, reason: string, steerRefused = false): DraftUpdate =>
   (current) =>
     isFor(current, sending) && current.unconfirmed !== null
-      ? { ...current, unconfirmed: { ...current.unconfirmed, reason, onItsWay: false } }
+      ? {
+          ...current,
+          unconfirmed: { ...current.unconfirmed, reason, steerRefused, onItsWay: false },
+        }
       : current;
 
 /**

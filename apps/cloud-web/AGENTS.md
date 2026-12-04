@@ -1000,6 +1000,19 @@ every status.
   the composer's commands run through it (`composerCommand` with
   `conversation.command`), so `ui` holds no socket and no runtime. The runtime
   provides the page's `crypto` (`SecureRandom`, a command's id).
+- **An opened step is read over the chat's connection** while the session
+  runs (`SessionChatView.itemSource`, `conversation-client`'s
+  `makeItemSource`): a command's output, an edit's change, an image, by the
+  row's thread and item, so a side chat's rows read through it too. A command's
+  output is followed as it runs only once the host's config says it streams one.
+  Once the page reads the session ended, and for one that had ended before,
+  there is no source (`null`), so an opened row says its output was not kept.
+  Paths are shortened against the sandbox's folder
+  (`SessionChatView.workspaceRoot`, the config's `cwd`; null until it comes, and
+  for a session read from its record alone). No row offers to open a file, since
+  the app has no view of a checkout, and every step is drawn: the app keeps no
+  display settings of a person's. A step's images are `blob:` URLs, which the
+  page's content security policy allows already.
 - **MCP apps** (42.45, CON-213). The chat hands the timeline an app host
   (`appHostOf`, `SessionChat.tsx`): each app's document is drawn only from an
   address the API gives as its frame opens, asked anew each time

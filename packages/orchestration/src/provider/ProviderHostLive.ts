@@ -71,6 +71,7 @@ export const layer = Layer.effect(
         onSome: (discovery) => ({
           trackAgent: discovery.trackAgent,
           watchAgentCommandStops: discovery.watchAgentCommandStops,
+          traceAgentCommands: discovery.traceAgentCommands,
         }),
       }),
       resolveAttachmentPath: (attachment) =>

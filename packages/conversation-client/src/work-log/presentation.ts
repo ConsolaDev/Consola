@@ -15,6 +15,7 @@ import type {
   ConsolaMcpToolDefinition,
   ConsolaMcpToolSummaryAction,
 } from '@consola/harness-core/shared/consolaMcpToolPresentation';
+import { cleanLabel } from '@consola/harness-core/shared/hiddenCharacters';
 import { isWorkspaceImagePreviewPath } from '@consola/harness-core/shared/mediaPreview';
 import { formatTokens } from '../shared/usageFormat.ts';
 import { linksAsText } from '../shared/markdownLinks.ts';
@@ -277,7 +278,12 @@ export function genericCommandStatusLabel(
   );
 }
 
-const GENERIC_COMMAND_TITLES = new Set(['Ran command', 'Run command', 'Command']);
+/** Titles that say only that a command ran. */
+export const GENERIC_COMMAND_TITLES: ReadonlySet<string> = new Set([
+  'Ran command',
+  'Run command',
+  'Command',
+]);
 
 export function commandlessCommandLabel(
   entry: Pick<
@@ -879,7 +885,12 @@ export function toolGroupSummaryKind(
   return fallbackKinds.size === 1 ? fallbackKinds.values().next().value! : 'mixed';
 }
 
+/** A thought's first sentence, or its heading, on one line with nothing hidden in it. */
 export function liveThoughtLine(markdown: string): string {
+  return cleanLabel(thoughtLine(markdown));
+}
+
+function thoughtLine(markdown: string): string {
   const heading = /^\s*\*\*([^*\r\n]+)\*\*[ \t]*\r?(?:\n|$)/.exec(markdown)?.[1];
   const text = linksAsText(heading ?? markdown)
     .replaceAll(/^[ \t]*(?:#{1,6}|[-*+]|\d+\.)[ \t]+/gm, '')

@@ -699,6 +699,19 @@ view (`packages/agent-ui`) and the `client-runtime` it ran on were removed in
 42.55 (CON-223), once `cloud-web` and the desktop drew conversations with
 `conversation-ui`.
 
+A thread's wire leaves out what a tool printed, changed or returned, so a row
+reads it only once the person opens it. Both programs serve three reads, for
+the session's own thread and its side chats alone: an item whole
+(`orchestration.getTurnItem`), a command's output as it runs
+(`orchestration.subscribeCommandOutput`, offered as the capability
+`commandOutputStreaming`), and one image of an item (`turnItems.readImage`,
+Consola's own). A client names an item, never a path: the host takes an image's
+path from the item's own record, and answers only PNG, JPEG, GIF and WebP, read
+from the bytes, up to 10 MiB (`packages/host/AGENTS.md`, "An item's images").
+`@consola/conversation-client/state/item-source` is the client's side of all
+three. A command's title is the agent's own description of it, where its CLI
+gives one; an approval always shows the command itself.
+
 `packages/runner` (`@consola/runner`, AGPL, the `consola-runner` bin) is a
 workspace's runner: it dials the cloud app's runner socket and starts each
 session in a sandbox through `@consola/sandbox` (on E2B, from the
@@ -828,16 +841,22 @@ too, or the site breaks: its Vercel build does not typecheck, so CI's
 the site from the files `.vercelignore` uploads alone, so a workspace package
 the renderer starts to bundle (or a file such a package's build reads) is
 uploaded there too; CI's Website job builds the site from that upload
-(`tools/vercel-upload.mjs`), so it fails until it is.
+(`tools/vercel-upload.mjs`), so it fails until it is. Vercel deletes the files
+`.vercelignore` leaves out but keeps their folders, and pnpm 12 refuses a
+frozen install while a workspace folder has no `package.json`, so Vercel's
+install first removes those folders (`tools/vercel-prune.mjs`). CI's copy of
+the upload keeps the folders as Vercel does, and runs vercel.json's own
+commands.
 
 The demo has no machine host, so its conversation sessions draw recorded
 threads. Its Vite config (`demoConversations`) resolves every import of the
 renderer's `services/sessionConversation.ts` to a stand-in
 (`apps/website/demo/conversation/`) that hands the renderer's own pane a
 projection held in the page's memory: no port, no socket, no client
-connection. A message is answered with a line saying no agent runs there, and
-an approval's answer finishes its turn. No demo thread carries an MCP app, so
-the stand-in serves no app document and runs no app command. The stand-in is
+connection. Its rows hold no output and no change, as a host's do, and an
+opened row reads them from that record (`itemSourceOf`). A message is answered
+with a line saying no agent runs there, and an approval's answer finishes its
+turn. No demo thread carries an MCP app, so the stand-in serves no app document and runs no app command. The stand-in is
 typed by the live module, so a change to what that module exports breaks the
 website's typecheck or build, and a bundle that holds the pane with no import
 replaced fails. The build also fails on any page that holds an agent SDK, a
@@ -987,7 +1006,10 @@ socket is running any binary as the person, so:
 - **A port reaches one session.** Each port is one end of a
   `MessageChannelMain` whose other end main joins to the host's socket for
   that session alone (`GET /ws?session=<id>`, `relay.ts`), frame for frame,
-  unchanged. Main's cap is the memory guard: a frame over
+  unchanged. Over it the host serves the session's own thread, its side chats,
+  and its subagents' threads, the last read-only: each is asked of the host's
+  record every time, and no command, upload or app request reaches a subagent's
+  (`packages/host/AGENTS.md`, "The handle"). Main's cap is the memory guard: a frame over
   `SOCKET_FRAME_MAX_BYTES` either way closes the relay (the renderer copies a
   message before it can measure it). Either end closing closes the other; the
   session runs on until its record goes (`prune`, which also closes a
@@ -1063,7 +1085,8 @@ socket is running any binary as the person, so:
   `MessagePortConnection` over `conversationBridge.openPort`, a target that
   is the session's thread on the host, its `claudeSessionId`, and `local`).
   Images load from no origin (`CONVERSATION_IMAGE_ORIGINS`, and the page's
-  `img-src`, which adds only `blob:` for the pictures the person attached);
+  `img-src`, which adds only `blob:` for the pictures the person attached, a
+  step's images read from the host, and the images the window reads);
   attachments are on (the host stores uploads), and a sent message's images are
   drawn from the bytes the window reads back over the same port
   (`attachments.read`, kept by `services/attachmentImages.ts`); an MCP
@@ -1080,6 +1103,28 @@ socket is running any binary as the person, so:
   before it is known to be in one of those folders or on the way to one, so no
   path reaches a server through a network mount. The view draws it from a
   `blob:` URL (`loadLocalImage`), so `img-src` is unchanged.
+- **An agent's steps are a work log** (`conversation-ui`'s "The work log"),
+  which the pane and the Side chats tab fill the same way:
+  - What an opened row shows is read over the conversation's own port
+    (`SessionConversationView.itemSource`, `conversation-client`'s
+    `makeItemSource`), by the row's thread and item, so a side chat's rows read
+    through it too. A command's output is followed as it runs only once the
+    host's config says it streams one (`commandOutputStreaming`). Letting the
+    conversation go ends every read and follow, and refuses the next
+    (`CLOSED_WORDS`). `machineConversation.test.ts` runs it on the real host.
+  - Paths are shortened against the session's checkout (`useSessionFolder`,
+    from the tab facts, so `checkoutPathForSession`), never the scope's path.
+  - An edit's row offers Open in Changes while that tab applies to the session
+    (`openFileInChanges`). The path is the agent's text, so it is only compared:
+    it must be inside the checkout, and git, asked at the press, must list it as
+    changed. Then the Changes tab opens on that file, whose header is held at the
+    top of the list while the diffs load, until the person moves the list
+    (`GitReviewDiffList`, for every asker). For any other path a toast says why
+    and nothing opens. It takes no keyboard; a press in a side chat the
+    Changes tab then covers hands the keyboard to that tab.
+  - Settings › Appearance › Tool steps in conversations
+    (`settingsStore.toolCallVisibility`, Show all by default) says which steps
+    are listed, in every open conversation at once.
 - **An MCP app's document is main's to serve (42.43, CON-211).** It is
   untrusted HTML, which the machine host saved for the session's thread
   (`userdata/attachments` in its state folder, shared by every session), and
@@ -1175,6 +1220,24 @@ socket is running any binary as the person, so:
   runs it in the real app on the real host over a replay: `/side` offered,
   the side chat started with its message in the Side chats tab, the
   conversation unchanged and the keyboard still in its composer.
+- **Subagents.** A subagent's row opens its own thread in the conversation's
+  place (`OpenSubagent.tsx`, conversation-ui's `SubagentView`), on a host whose
+  config says `subagentThreads`; on any other, rows open in place. The thread
+  is followed over the conversation's own port, and nothing is ever written to
+  it. Which ones are open is the held conversation's
+  (`services/conversationSubagents.ts`), so a tab switch keeps them open, and
+  letting the conversation go ends every follow. It follows what is open and
+  the last `SUBAGENTS_KEPT_FOLLOWED` left. The header and the info panel read
+  it through the registry (`useHeldSubagents`), which never opens a
+  conversation. The composer is away meanwhile: its draft and a half-filled
+  answer to a question are held (`composerDrafts.ts`), and text pasted for it
+  brings the conversation back. Going back puts the keyboard on the subagent's
+  row; a pane shown again with a subagent open puts it on that one's list. One
+  press is one step: a held key's repeats and a double-click's second press do
+  nothing to what took the first one's place. While the conversation waits for an approval or an
+  answer, a strip in the subagent's view says so and goes there. A side chat's
+  subagents open in place. `subagents.spec.ts` runs it in the real app on the
+  real host over a replay; the website's demo holds recorded ones.
 - **A conversation outlives its pane**, as a terminal does ("Terminals
   Outlive Their Views"): the window holds each session's client
   (`services/conversationRegistry.ts`), so a tab switch leaves it connected,
@@ -1283,8 +1346,11 @@ socket is running any binary as the person, so:
   while the turn runs and finished after it, the session named from its
   thread, its row's menu with no Switch harness or Regenerate title, and a
   settle that shelves the conversation rather than delete it as empty;
-  then a refusal that Try again, or the pane shown again, asks again, and a
+  then a finished turn that folds to its answer and unfolds, its command's row
+  opened to its output (the `command_output_streaming` fixture); a refusal that Try again, or the pane shown again, asks again, and a
   host that cannot start, after which new sessions are terminals.
+  `open-in-changes.spec.ts` opens an edit's file in Changes there, over a
+  replay whose Claude makes the edits it names (`CONSOLA_TEST_TOOL_CALLS`).
   `mcp-app.spec.ts` runs the same host over its MCP app replay
   (`CONSOLA_E2E_REPLAY`, `CONSOLA_TEST_MCP_APP`), whose app's document is a
   probe: drawn from main's scheme at an opaque origin, it reads no cookie,
@@ -1686,8 +1752,13 @@ Between the conversation and the side panel sits the info panel
 runs, its branch and its pull request, said at a glance. Like the side
 panel it is view state, kept in the renderer.
 
-- **It is a glance.** Three sections in a fixed order (`INFO_SECTION_IDS`),
-  where a later section joins. A row with more behind it opens a tab
+- **It is a glance.** Five sections in a fixed order (`INFO_SECTION_IDS`),
+  where a later section joins: Environment, Branch, Pull request, Lineage,
+  Running. Lineage, the conversation's subagents (t3's word for who started
+  whom), is there only while the session's conversation has any: a row each,
+  which opens it in the conversation's place, or, inside one, its parent first,
+  which goes back. It reads what the window holds (`useHeldSubagents`), and asks
+  the host nothing. A row with more behind it opens a tab
   (`openKind`, or `reveal` for a place inside the tab's view, such as the
   pane's merge card, which the view acts on once per `revealRequest.seq`);
   the Folder row copies its path, and its card, on hover or focus, explains
@@ -1729,6 +1800,29 @@ panel it is view state, kept in the renderer.
   renders neither its rows nor its heading's actions (`InfoSection`), so
   whatever they read never starts. Showing, hiding or resizing the panel
   only resizes the conversation, which stays `ContentView`'s first child.
+- **Running is what the agent has running**, for a conversation on the machine
+  host alone, and only while there is something. Its commands come with the
+  thread the window follows anyway (`runningCommandsOf`,
+  `@consola/conversation/runningCommands`, the one rule, which the host checks a
+  stop by too): the ones a turn waits on and the ones left running, monitors
+  among them, never subagents. Its servers are the host's to find: a held
+  conversation follows them (`conversationRunning.ts`) while the section is open
+  and the window on screen. Folded, it looks once as it appears and then every
+  30 s, so a section with only servers can still be opened. A server one of the
+  listed commands runs is drawn under that command, with no Stop of its own:
+  the command's Stop ends both, and the agent is told. Any other server has a row
+  of its own (`runningGroups`). The heading counts commands and those rows. A
+  command's row opens in place on the whole command and what it prints (a
+  subagent's on the command alone, since the host serves no thread of its); a
+  server's opens it in the Browser tab, or with ⌘ in the person's own browser.
+  Stop shows on hover and keyboard focus: a command's only once the agent no
+  longer waits on it, where its harness can stop one alone
+  (`supportsBackgroundStop`: Claude and Codex), and a server's where the host
+  says it can end alone (`canStop`). A refusal is said in the row. A command
+  keeps one row from waited on to left running. A row that leaves with the
+  keyboard on it hands that to the conversation.
+  Attention reads none of this: a dev server left running still reads as
+  finished. `running.spec.ts` runs it in the real app.
 - **One budget per pull request.** `workItemDetailsStore` is the only way to
   an item's details. The Inbox's pane, the Pull request tab and the info
   panel share its entries (`detailsKey`: workspace, account, item). It reads

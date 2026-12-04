@@ -175,16 +175,17 @@ jobs:
       # No pull request waits on Vercel's deploy, and one that touches only the
       # desktop or a package its renderer bundles gets no preview, so this is
       # the build that catches a broken site before it merges: Vercel's, from
-      # the files `.vercelignore` uploads alone, installed and built with
-      # vercel.json's commands (on the workspace's own pnpm, the same version).
-      # Then no closed-source agent SDK in what it wrote
-      # (tools/closed-source-sdks.mjs, which the upload carries).
+      # the files `.vercelignore` uploads alone, in a checkout that keeps the
+      # folders of the files it leaves out, empty, as Vercel's does. It runs
+      # vercel.json's own installCommand and buildCommand, read from the
+      # upload, so the two cannot drift. Then no closed-source agent SDK in
+      # what it wrote (tools/closed-source-sdks.mjs, which the upload carries).
       - name: Build as Vercel does
         run: |
           node tools/vercel-upload.mjs "$RUNNER_TEMP/vercel"
           cd "$RUNNER_TEMP/vercel"
-          pnpm install --frozen-lockfile --ignore-scripts
-          pnpm --filter @consola/website build
+          bash -ec "$(node -p "require('./vercel.json').installCommand")"
+          bash -ec "$(node -p "require('./vercel.json').buildCommand")"
           pnpm --filter @consola/website run check:browser-bundle
       - name: Install Chromium
         run: pnpm --filter @consola/website exec playwright install --with-deps chromium

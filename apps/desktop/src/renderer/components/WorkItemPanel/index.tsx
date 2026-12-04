@@ -92,10 +92,11 @@ export function WorkItemPanel({
     // Hand the keyboard back to the conversation, so Enter sends what was
     // pasted: its terminal, never a session shell, which is a
     // `.terminal-panel` too; or a conversation's message box.
-    panelRef.current
-      ?.closest('.workspace-view')
-      ?.querySelector<HTMLElement>(CONVERSATION_INPUT)
-      ?.focus();
+    const view = panelRef.current?.closest('.workspace-view');
+    const focus = () => view?.querySelector<HTMLElement>(CONVERSATION_INPUT)?.focus();
+    focus();
+    // A subagent that was open gave way to the conversation, whose message box is drawn next.
+    if (session.onMachineHost) requestAnimationFrame(focus);
   };
 
   return (

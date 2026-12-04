@@ -1,3 +1,4 @@
+import { cleanLabel } from './hiddenCharacters.ts';
 import type { ToolLifecycleItemType } from '../providerRuntime.ts';
 import { withoutLastWord } from './textScan.ts';
 
@@ -90,6 +91,38 @@ export function dynamicToolTitle(
     case 'skill':
       return `Skill: ${title.name}`;
   }
+}
+
+/** The longest command description a title carries, in characters (code points). */
+export const COMMAND_DESCRIPTION_MAX_LENGTH = 200;
+
+/** More than any description says, so an endless one costs little to read. */
+const COMMAND_DESCRIPTION_SCAN_LENGTH = 4096;
+
+/**
+ * What an agent says a command is for: the `description` of the tool call that ran it (Claude's
+ * `Bash` and `Monitor`, OpenCode's `bash`), as a title on one line. Whitespace becomes single
+ * spaces; characters that do not show are dropped (`cleanLabel`); and a longer one ends in `…`.
+ * Undefined for a call with none.
+ *
+ * The agent wrote it, so it is a label and never a fact: an approval shows the command itself.
+ */
+export function commandDescription(input: unknown): string | undefined {
+  const description = asRecord(input)?.description;
+  if (typeof description !== 'string') return undefined;
+  const line = cleanLabel(description.slice(0, COMMAND_DESCRIPTION_SCAN_LENGTH));
+  if (line === '') return undefined;
+  const characters = Array.from(line);
+  if (
+    characters.length <= COMMAND_DESCRIPTION_MAX_LENGTH &&
+    description.length <= COMMAND_DESCRIPTION_SCAN_LENGTH
+  ) {
+    return line;
+  }
+  return `${characters
+    .slice(0, COMMAND_DESCRIPTION_MAX_LENGTH - 1)
+    .join('')
+    .trimEnd()}…`;
 }
 
 function recordHasKeys(

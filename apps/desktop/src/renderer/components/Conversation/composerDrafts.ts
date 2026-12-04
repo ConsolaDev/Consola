@@ -1,6 +1,17 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { EMPTY_DRAFT, isEmptyDraft, messageOnItsWay, typed } from '@consola/conversation-ui';
-import type { ComposerDraft, DraftUpdate } from '@consola/conversation-ui';
+import {
+  EMPTY_DRAFT,
+  isEmptyDraft,
+  messageOnItsWay,
+  NO_QUESTION_DRAFTS,
+  typed,
+} from '@consola/conversation-ui';
+import type {
+  ComposerDraft,
+  DraftUpdate,
+  QuestionDrafts,
+  QuestionDraftsUpdate,
+} from '@consola/conversation-ui';
 import { onSessionsExisting } from '../../services/conversationRegistry';
 
 /*
@@ -10,7 +21,9 @@ import { onSessionsExisting } from '../../services/conversationRegistry';
  * while the pane is away still updates its session's draft (`DraftUpdate` is handed the draft
  * held then). A draft outlives its conversation too: a workspace switch lets the conversation go
  * but keeps the draft, as a terminal keeps its text, and a draft goes only with its session
- * (`onSessionsExisting`). In memory only, never written anywhere.
+ * (`onSessionsExisting`). A half-filled answer to an agent's question is held the same way, for
+ * each of a session's threads, until the composer drops it: its request was answered, or is gone.
+ * In memory only, never written anywhere.
  */
 
 const drafts = new Map<string, ComposerDraft>();
@@ -73,6 +86,44 @@ export function pasteIntoComposerDraft(sessionId: string, text: string): void {
   updateComposerDraft(sessionId, (current) => withPasted(current, text));
 }
 
+/** Half-filled answers, by session and then by the thread whose composer holds them. */
+const questionDrafts = new Map<string, Map<string, QuestionDrafts>>();
+
+/** What is half filled in one of a session's threads: the same object until it changes. */
+export function questionDraftsOf(sessionId: string, threadId: string): QuestionDrafts {
+  return questionDrafts.get(sessionId)?.get(threadId) ?? NO_QUESTION_DRAFTS;
+}
+
+/** Applies an update to what is half filled in a thread; a thread with nothing left is let go. */
+export function updateQuestionDrafts(
+  sessionId: string,
+  threadId: string,
+  update: QuestionDraftsUpdate,
+): void {
+  const before = questionDraftsOf(sessionId, threadId);
+  const next = update(before);
+  if (next === before) return;
+  const threads = questionDrafts.get(sessionId) ?? new Map<string, QuestionDrafts>();
+  if (Object.keys(next).length === 0) threads.delete(threadId);
+  else threads.set(threadId, next);
+  if (threads.size === 0) questionDrafts.delete(sessionId);
+  else questionDrafts.set(sessionId, threads);
+  changed();
+}
+
+/** A thread's half-filled answers and the way to change them, for its composer. */
+export function useQuestionDrafts(
+  sessionId: string,
+  threadId: string,
+): [QuestionDrafts, (update: QuestionDraftsUpdate) => void] {
+  const held = useSyncExternalStore(subscribe, () => questionDraftsOf(sessionId, threadId));
+  const change = useCallback(
+    (update: QuestionDraftsUpdate) => updateQuestionDrafts(sessionId, threadId, update),
+    [sessionId, threadId],
+  );
+  return [held, change];
+}
+
 /** The session's draft and the way to change it, for the composer's `draft` and `onDraftChange`. */
 export function useComposerDraft(
   sessionId: string,
@@ -90,6 +141,12 @@ onSessionsExisting((sessionIds) => {
   for (const sessionId of [...drafts.keys()]) {
     if (!sessionIds.has(sessionId)) {
       drafts.delete(sessionId);
+      dropped = true;
+    }
+  }
+  for (const sessionId of [...questionDrafts.keys()]) {
+    if (!sessionIds.has(sessionId)) {
+      questionDrafts.delete(sessionId);
       dropped = true;
     }
   }

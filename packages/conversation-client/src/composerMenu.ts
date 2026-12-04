@@ -40,6 +40,7 @@ export {
   isClearComposerCommand,
   isCurrencyAmountQuery,
   isPathWord,
+  isSlashCommand,
   parseSideChatCommand,
   replaceTextRange,
   serializeComposerFileLink,

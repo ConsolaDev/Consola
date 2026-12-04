@@ -26,6 +26,8 @@ import type { SessionSideChat } from '@consola/conversation-client/state/side-ch
 import { followThread } from '@consola/conversation-client/state/thread';
 import type { ConversationThreadState } from '@consola/conversation-client/state/thread';
 import type { ComposerPathEntry } from '@consola/conversation-client/composer-menu';
+import { makeItemSource } from '@consola/conversation-client/state/item-source';
+import type { ItemSource, ItemSourceApp } from '@consola/conversation-client/state/item-source';
 import {
   EMPTY_COMPOSER_CATALOG,
   makeSessionComposerCatalog,
@@ -95,6 +97,10 @@ import { UNAVAILABLE, workspaceCalls } from './workspaceCalls';
  * page held its chat is read from its record alone (`openStoredSessionChat`), with no host, no
  * pass and no connection.
  *
+ * What a row shows once it is opened (a command's output, an edit's change, an image) is read
+ * over the same connection while the session runs (`itemSource`). The record keeps none of it, so
+ * an ended session has no source and its opened rows say the output was not kept.
+ *
  * What it hands the page is the client's own state (`ConversationState`), since
  * `@consola/conversation-ui` draws exactly that, beside the connection and where the record
  * stands, in domain words.
@@ -129,6 +135,14 @@ export type SessionChatView = {
    * object until something in it changes, which a reply streaming does not.
    */
   readonly facts: ThreadFacts | null;
+  /**
+   * Reads what an opened row shows, of the session's thread and its side chats, while the session
+   * runs; null once it ended. It follows a command's output as it runs once the host's config
+   * says it streams one.
+   */
+  readonly itemSource: ItemSource | null;
+  /** The sandbox's folder the session works in, as its host's config says; null until then. */
+  readonly workspaceRoot: string | null;
   /**
    * What the composer's `/` and `$` menus list for the session's folder (CON-262): its commands
    * and skills, kept fresh by `conversation-client`'s composer catalog on the thread's provider.
@@ -228,6 +242,9 @@ export type SessionChatOptions = {
   /** Where the API's calls go: a test's `fetch` and address. */
   api?: ApiOptions;
 };
+
+/** What refuses anything asked of a chat the page closed. */
+const CLOSED_WORDS = 'The chat was closed.';
 
 const CONNECTING: ChatConnection = { kind: 'connecting' };
 const CONNECTED: ChatConnection = { kind: 'connected' };
@@ -414,7 +431,7 @@ function chatHolder(first: SessionChatView) {
     close() {
       closed = true;
       listeners.clear();
-      refused(new Error('The chat was closed.'));
+      refused(new Error(CLOSED_WORDS));
     },
   };
 }
@@ -459,7 +476,7 @@ function runThrough<R>(
   runtime: ManagedRuntime.ManagedRuntime<R | SecureRandom.SecureRandom, never>,
   command: ComposerCommand,
 ): Promise<{ readonly sequence: number }> {
-  if (holder.isClosed()) return Promise.reject(new Error('The chat was closed.'));
+  if (holder.isClosed()) return Promise.reject(new Error(CLOSED_WORDS));
   return holder.conversation.then((open) =>
     runtime.runPromise(open.command(composerCommand(command))),
   );
@@ -474,7 +491,7 @@ function runAppThrough<R, C extends McpAppCommand>(
   runtime: ManagedRuntime.ManagedRuntime<R | SecureRandom.SecureRandom, never>,
   command: C,
 ): Promise<McpAppCommandAnswers[C['type']]> {
-  if (holder.isClosed()) return Promise.reject(new Error('The chat was closed.'));
+  if (holder.isClosed()) return Promise.reject(new Error(CLOSED_WORDS));
   return holder.conversation.then((open) =>
     runtime.runPromise(open.command(mcpAppCommand(command))),
   );
@@ -528,6 +545,8 @@ export function openSessionChat(
     threadModel: null,
     runtimeMode: null,
     facts: null,
+    itemSource: null,
+    workspaceRoot: null,
     composerCatalog: EMPTY_COMPOSER_CATALOG,
     freshContext: false,
     sideChatsOffered: null,
@@ -535,6 +554,16 @@ export function openSessionChat(
     selectedSideChat: null,
   });
   const { show } = holder;
+  const itemSourceApp: ItemSourceApp = {
+    conversation: holder.conversation,
+    run: (effect, options) =>
+      holder.isClosed()
+        ? Promise.reject(new Error(CLOSED_WORDS))
+        : runtime.runPromise(effect, options),
+  };
+  const itemSource = makeItemSource(itemSourceApp, { commandOutput: false });
+  const streamingItemSource = makeItemSource(itemSourceApp, { commandOutput: true });
+  show({ itemSource });
   let providers: HostProviders = [];
   let catalog: ComposerCatalogKeeper | null = null;
   const sideChatStarter = makeSideChatStarter();
@@ -589,6 +618,11 @@ export function openSessionChat(
               if (freshContext !== holder.view().freshContext) show({ freshContext });
               const sideChatsOffered = capabilities?.sideChats === true;
               if (sideChatsOffered !== holder.view().sideChatsOffered) show({ sideChatsOffered });
+              const source =
+                capabilities?.commandOutputStreaming === true ? streamingItemSource : itemSource;
+              if (!ended && source !== holder.view().itemSource) show({ itemSource: source });
+              const workspaceRoot = event.config.cwd;
+              if (workspaceRoot !== holder.view().workspaceRoot) show({ workspaceRoot });
             }
             const next = providersIn(event);
             if (next === undefined) return;
@@ -712,8 +746,8 @@ export function openSessionChat(
       if (holder.isClosed() || ended) return;
       ended = true;
       // The host is gone: its side chats can be neither started nor followed. The ended
-      // session's record keeps its own thread alone.
-      show({ connection: NO_CONNECTION, sideChatsOffered: false });
+      // session's record keeps its own thread alone, and no output: no row is read any more.
+      show({ connection: NO_CONNECTION, sideChatsOffered: false, itemSource: null });
       onceOpen(holder, runtime, (live) => live.ended);
     },
     readRecordNow: () => onceOpen(holder, runtime, (live) => live.readRecordNow),
@@ -753,6 +787,9 @@ export function openStoredSessionChat(
     threadModel: null,
     runtimeMode: null,
     facts: null,
+    // The record keeps no output, and no host says the sandbox's folder.
+    itemSource: null,
+    workspaceRoot: null,
     composerCatalog: EMPTY_COMPOSER_CATALOG,
     freshContext: false,
     sideChatsOffered: false,
