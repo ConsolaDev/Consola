@@ -1171,13 +1171,16 @@ socket is running any binary as the person, so:
   message may ask for one (`defer_start`): its run waits `preparing` while
   the host makes it on a temporary `consola/<8 hex>` branch, renamed from the
   first message, in a folder `<repo>-<8 hex>` directly under the managed
-  folder, every git command with the repository's hooks off, then the run
-  starts there. The host binds the thread to the folder (its `worktreePath`
+  folder, every git command with the repository's hooks off and no submodule
+  checked out (an agent that needs them runs `git submodule update --init`
+  itself, and main then keeps that tree, as any with a nested repository),
+  then the run starts there. The host binds the thread to the folder (its `worktreePath`
   and `branch`), and main follows that into `agentCwd` ("Git State Belongs
   to the Checkout"); `ConversationService.sessionFolder` stays `cwd`, so the
   host's project and the folder answer stay keyed on the session's folder.
-  The agent's tools `consola_worktree_handoff` (moves the conversation into a
-  new worktree, the next turn there), `consola_worktree_status` and
+  The agent's tools `consola_worktree_handoff` (makes a new worktree and
+  answers, then moves the conversation there once the turn that called it
+  has recorded the call, the next turn in the worktree), `consola_worktree_status` and
   `consola_worktree_list` are the machine host's alone, for a session's own
   thread, never a side chat's. Claude's own `EnterWorktree` and
   `ExitWorktree` are off in every conversation; a `git worktree add` through
@@ -1185,7 +1188,14 @@ socket is running any binary as the person, so:
   from. A Claude thread in a worktree loads its project settings, hooks,
   `.mcp.json` and skills from the project root (the SDK's
   `projectConfigRoot`), never from the worktree's branch, and its title and
-  branch name are generated from the root. The host never restores a worktree
+  branch name are generated from the root; seen with Claude Code 2.1.336,
+  and a CLI that does not know the option refuses it, so the turn fails
+  rather than loading the branch's settings. A Codex thread in a linked
+  worktree starts and resumes with the worktree, its main repository and the
+  project root held untrusted in its own thread config, so no `.codex` layer
+  loads from the branch; the branch's skills still load, as an untrusted
+  folder's do (`packages/harness-codex/AGENTS.md`, "A thread in a
+  worktree"). The host never restores a worktree
   that went missing: main's rebuild before an open is the only way back.
   Main reads the host's worktrees (`GET /machine/worktrees`, main's alone:
   every thread's worktree in the record and the folders being prepared)
@@ -2562,7 +2572,11 @@ then `wokeAt`/`wakeCause` once it ends), not a field on `Session`: a click must
 not fsync the workspace list. `deriveAttention` reads `snoozed` from them and
 the clock, beating every status except an open run that holds the session.
 The renderer never computes it; snooze views ride the attention push
-(`AttentionChange.snoozes`), so windows cannot disagree.
+(`AttentionChange.snoozes`), so windows cannot disagree. The push also
+carries the ledger record of each session whose attention changed
+(`AttentionChange.records`, null for one removed), so a row's Working time
+counts from the turn's start (`lastActiveAt`) for a session made after the
+window read main's snapshot too.
 
 `Snoozer` (`main/attention/Snoozer.ts`) is the only writer of those fields. It
 snoozes a conductor's whole tree (only a root is offered), and runs one timer
