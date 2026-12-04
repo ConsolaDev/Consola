@@ -23,6 +23,7 @@ import {
 import { AttachmentReadRpcGroup } from '@consola/conversation/attachmentRead';
 import { AttachmentUploadRpcGroup } from '@consola/conversation/attachmentUpload';
 import { SideChatsRpcGroup } from '@consola/conversation/sideChats';
+import { TurnItemImageRpcGroup } from '@consola/conversation/turnItemImage';
 import { ProviderSetupError, ServerProvider } from '@consola/harness-core';
 import * as Schema from 'effect/Schema';
 import * as Rpc from 'effect/rpc/Rpc';
@@ -40,10 +41,13 @@ export const HOST_WS_METHODS = {
  * conversation reads them. `freshContext`: a message sent with `freshContext: true` starts a new
  * provider session in the same thread (the composer's `/clear`). `sideChats`: the host forks the
  * session's thread into side chats and serves them (`/side` and `/btw`, CON-262).
+ * `commandOutputStreaming`: the host streams a command's output (`subscribeCommandOutput`). An
+ * older host says none of them.
  */
 export const HostEnvironmentCapabilities = Schema.Struct({
   freshContext: Schema.optionalKey(Schema.Boolean),
   sideChats: Schema.optionalKey(Schema.Boolean),
+  commandOutputStreaming: Schema.optionalKey(Schema.Boolean),
 });
 export type HostEnvironmentCapabilities = typeof HostEnvironmentCapabilities.Type;
 
@@ -184,8 +188,9 @@ export const WsProjectsSearchEntriesRpc = Rpc.make(HOST_WS_METHODS.projectsSearc
 /**
  * Every method the client calls: the thread's, the session's two, the composer's two, an
  * attachment's upload (`@consola/conversation/attachmentUpload`), an attached image's read
- * (`@consola/conversation/attachmentRead`) and the session's side chats
- * (`@consola/conversation/sideChats`), the last three Consola's own: a host without one refuses it.
+ * (`@consola/conversation/attachmentRead`), an item's images
+ * (`@consola/conversation/turnItemImage`) and the session's side chats
+ * (`@consola/conversation/sideChats`), the last four Consola's own: a host without one refuses it.
  */
 export const ConversationRpcGroup = WsThreadRpcGroup.add(
   WsServerProbeRpc,
@@ -195,6 +200,7 @@ export const ConversationRpcGroup = WsThreadRpcGroup.add(
 )
   .merge(AttachmentUploadRpcGroup)
   .merge(AttachmentReadRpcGroup)
+  .merge(TurnItemImageRpcGroup)
   .merge(SideChatsRpcGroup);
 
 /** t3's `AuthWebSocketTicketUse`: the socket's ticket is asked for the RPC socket. */

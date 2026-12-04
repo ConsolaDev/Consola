@@ -2,6 +2,7 @@ import { Component, lazy, Suspense, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import type { Session } from '../../../shared/workspace';
 import { keepConversationsOf, keepSessionsOf } from '../../services/conversationRegistry';
+import type { TabFacts } from '../../sidePanel/tabKinds';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import type { Workspace } from '../../../shared/workspace';
 import './styles.css';
@@ -21,30 +22,22 @@ const SideChatsPane = lazy(() => import('./SideChatsPane'));
 export const PANE_NOT_LOADED_WORDS =
   'The conversation could not be loaded. Restart Consola to try again.';
 
-export function SessionConversationPane({
-  session,
-}: {
-  session: Pick<Session, 'id' | 'claudeSessionId' | 'harnessId'>;
-}) {
+export function SessionConversationPane({ facts }: { facts: TabFacts }) {
   return (
     <PaneBoundary>
       <Suspense fallback={<div className="conversation-pane-loading" />}>
-        <ConversationPane session={session} />
+        <ConversationPane facts={facts} />
       </Suspense>
     </PaneBoundary>
   );
 }
 
 /** The session's side chats, for the side panel's Side chats tab. */
-export function SessionSideChatsPane({
-  session,
-}: {
-  session: Pick<Session, 'id' | 'claudeSessionId'>;
-}) {
+export function SessionSideChatsPane({ facts }: { facts: TabFacts }) {
   return (
     <PaneBoundary>
       <Suspense fallback={<div className="conversation-pane-loading" />}>
-        <SideChatsPane session={session} />
+        <SideChatsPane facts={facts} />
       </Suspense>
     </PaneBoundary>
   );

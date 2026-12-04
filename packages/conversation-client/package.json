@@ -66,9 +66,17 @@
       "types": "./src/shared/composerInlineTokens.ts",
       "import": "./src/shared/composerInlineTokens.ts"
     },
+    "./shared/duration": {
+      "types": "./src/shared/orchestrationTimingCopy.ts",
+      "import": "./src/shared/orchestrationTimingCopy.ts"
+    },
     "./shared/inline-skills": {
       "types": "./src/shared/inlineSkills.ts",
       "import": "./src/shared/inlineSkills.ts"
+    },
+    "./shared/terminal-output": {
+      "types": "./src/shared/terminalOutput.ts",
+      "import": "./src/shared/terminalOutput.ts"
     },
     "./state/command-output": {
       "types": "./src/state/commandOutput.ts",
@@ -89,6 +97,10 @@
     "./state/conversation": {
       "types": "./src/state/conversation.ts",
       "import": "./src/state/conversation.ts"
+    },
+    "./state/item-source": {
+      "types": "./src/state/itemSource.ts",
+      "import": "./src/state/itemSource.ts"
     },
     "./state/mcp-apps": {
       "types": "./src/state/mcpApps.ts",
@@ -138,6 +150,18 @@
       "types": "./src/work-log/commandLabel.ts",
       "import": "./src/work-log/commandLabel.ts"
     },
+    "./work-log/command-summary": {
+      "types": "./src/work-log/commandSummary.ts",
+      "import": "./src/work-log/commandSummary.ts"
+    },
+    "./work-log/entry": {
+      "types": "./src/work-log/entry.ts",
+      "import": "./src/work-log/entry.ts"
+    },
+    "./work-log/icons": {
+      "types": "./src/work-log/icons.ts",
+      "import": "./src/work-log/icons.ts"
+    },
     "./work-log/item-detail": {
       "types": "./src/work-log/itemDetail.ts",
       "import": "./src/work-log/itemDetail.ts"
@@ -153,6 +177,14 @@
     "./work-log/tool-presentation": {
       "types": "./src/work-log/toolPresentation.ts",
       "import": "./src/work-log/toolPresentation.ts"
+    },
+    "./work-log/turn": {
+      "types": "./src/work-log/turn.ts",
+      "import": "./src/work-log/turn.ts"
+    },
+    "./work-log/turn-folds": {
+      "types": "./src/work-log/turnFolds.ts",
+      "import": "./src/work-log/turnFolds.ts"
     },
     "./work-log/user-input": {
       "types": "./src/work-log/userInput.ts",

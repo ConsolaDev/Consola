@@ -5,6 +5,7 @@ import { createContext, useContext } from 'react';
 import type { ConversationAppHost } from './apps/appHost.ts';
 import type { CurrentFailure } from './items/failure.ts';
 import type { HostMessagePresenter } from './items/hostMessages.ts';
+import type { ConversationItemSource, OpenFileChange } from './items/itemSource.ts';
 import type { ConversationSignIn } from './items/signIn.ts';
 import type { ConversationSandboxLinks } from './links/sandboxLinks.ts';
 import { NO_IMAGES } from './markdown/imagePolicy.ts';
@@ -61,6 +62,15 @@ export interface ConversationViewSettings {
    * with it is told it opens the thread (`HostMessage.first`).
    */
   readonly firstMessageId?: string | undefined;
+  /**
+   * Reads what the projection leaves out of an item, for a row the person opens
+   * (`items/itemSource.ts`). Without it, an opened row says its output was not kept.
+   */
+  readonly itemSource?: ConversationItemSource | undefined;
+  /** Shows a file an edit changed in the app's own view. Without it, no row offers to. */
+  readonly onOpenFileChange?: ((change: OpenFileChange) => void) | undefined;
+  /** The folder the session works in, which paths are shortened against. */
+  readonly workspaceRoot?: string | undefined;
   /**
    * The failure that ended the thread's latest run, which the timeline reads from the projection
    * (`currentFailure`): the one failed row that offers a way on. Every other is history.

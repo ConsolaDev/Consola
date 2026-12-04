@@ -34,31 +34,61 @@ const MIN_BAR_SPACING = 9;
 const FULL_TURN = 40;
 const PREVIEW_CHARACTERS = 240;
 
-/** One row of the list as it is drawn: an item of its own, or (with none) several items in one. */
+/**
+ * One entry of the list as it is drawn (`TimelineEntry`): an item of its own under its row's key,
+ * or (with no `item`) several in one.
+ */
 export interface DrawnEntry {
   readonly key: string;
+  readonly kind: string;
   readonly item?: TimelineRow['item'] | undefined;
+  /** Set on the steps an agent is on. */
+  readonly live?: object | null | undefined;
 }
 
+/**
+ * The marks of what the list draws. `rows` is everything that was said and done, so a turn's size
+ * and its answer do not depend on what is folded or hidden; `entries` says where each message is
+ * drawn, and which turn runs: the last while the list says how long it works, and any with a step
+ * or a subagent under way.
+ */
 export function positionMarks(
   rows: readonly TimelineRow[],
   entries: readonly DrawnEntry[],
 ): readonly PositionMark[] {
   const entryOf = new Map<string, number>();
+  const running = new Set<string>();
+  let turn: string | undefined;
+  let working = false;
   for (const [index, entry] of entries.entries()) {
-    if (entry.item?.type === 'user_message') entryOf.set(entry.key, index);
+    if (entry.item?.type === 'user_message') {
+      turn = entry.key;
+      entryOf.set(turn, index);
+    } else if (entry.kind === 'working') {
+      working = true;
+    } else if (turn !== undefined && (entry.live ?? null) !== null) {
+      running.add(turn);
+    }
   }
+  // A turn under way is the last one: its latest message is where the agent is.
+  if (working && turn !== undefined) running.add(turn);
   const marks: Array<{ -readonly [K in keyof PositionMark]: PositionMark[K] }> = [];
   for (const { key, item } of rows) {
     const entryIndex = entryOf.get(key);
     if (item.type === 'user_message' && entryIndex !== undefined) {
-      marks.push({ key, entryIndex, message: item, answer: undefined, size: 0, running: false });
+      marks.push({
+        key,
+        entryIndex,
+        message: item,
+        answer: undefined,
+        size: 0,
+        running: running.has(key),
+      });
       continue;
     }
     const mark = marks.at(-1);
     if (mark === undefined) continue;
     mark.size += 1;
-    if (item.status === 'running') mark.running = true;
     if (item.type === 'assistant_message' && item.text.trim() !== '') mark.answer = item;
   }
   return marks;
@@ -95,7 +125,7 @@ export function positionBars(
   }));
 }
 
-/** A row of the list as the virtualizer laid it out. */
+/** An entry of the list as the virtualizer laid it out. */
 interface LaidRow {
   readonly index: number;
   readonly start: number;

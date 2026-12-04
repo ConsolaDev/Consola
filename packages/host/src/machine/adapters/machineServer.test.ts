@@ -21,6 +21,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   ProviderInstanceId,
   ThreadId,
+  TurnItemId,
 } from '@consola/conversation';
 import { WS_METHODS } from '@consola/orchestration/serverWire.ts';
 import { readMachineRefusal } from '@consola/runner-protocol';
@@ -32,6 +33,7 @@ import type {
 import { ATTACHMENT_READ_WS_METHODS } from '@consola/conversation/attachmentRead';
 import { ATTACHMENT_UPLOAD_WS_METHODS } from '@consola/conversation/attachmentUpload';
 import { SIDE_CHATS_WS_METHODS } from '@consola/conversation/sideChats';
+import { TURN_ITEM_IMAGE_WS_METHODS } from '@consola/conversation/turnItemImage';
 import { mcpAppDocumentResponse } from '@consola/conversation/mcpApp';
 import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
 import { resolveAttachmentPathById } from '@consola/orchestration/attachmentStore.ts';
@@ -48,6 +50,7 @@ import { isolateMachine, readCalls, writeFakeClis } from '../../testing/machine.
 import { loadReplay, replayTitleOn, sendMessage, statuses } from '../../testing/replay.ts';
 import {
   connectMachineSession,
+  connectMachineItemImages,
   connectMachineSideChats,
   connectMachineReads,
   connectMachineUploads,
@@ -1021,9 +1024,51 @@ describe('the machine host', () => {
             threadId: sideChatId,
             onlyIfUnused: true,
           }).pipe(Effect.flip);
-          return { read, write, remove };
+          // Nor does it follow a command's output there, or in the other session's own thread.
+          const outputs = yield* Effect.forEach(
+            [sideChatId, ThreadId.make('session-sprocket-asks')],
+            (threadId) =>
+              client.client[ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]({
+                threadId,
+                itemId: TurnItemId.make('item:sprocket:1'),
+              }).pipe(
+                Stream.runDrain,
+                Effect.flip,
+                Effect.map((error) => error.message),
+              ),
+          );
+          return { read, write, remove, outputs };
         }),
       );
+      expect(foreign.outputs).toEqual([
+        `This host serves one thread, not ${sideChatId}.`,
+        'This host serves one thread, not session-sprocket-asks.',
+      ]);
+      // Nor is an image of either thread's items found from there.
+      const images = await Effect.runPromise(
+        Effect.scoped(
+          connectMachineItemImages(socketPath, 'session-sprocket-elsewhere').pipe(
+            Effect.flatMap((client) =>
+              Effect.forEach([sideChatId, ThreadId.make('session-sprocket-asks')], (threadId) =>
+                client[TURN_ITEM_IMAGE_WS_METHODS.read]({
+                  threadId,
+                  itemId: TurnItemId.make('item:sprocket:1'),
+                  image: { kind: 'viewed' },
+                  offset: 0,
+                }).pipe(
+                  Effect.flip,
+                  Effect.map((error) => error.message),
+                ),
+              ),
+            ),
+            Effect.timeout(Duration.seconds(60)),
+          ),
+        ),
+      );
+      expect(images).toEqual([
+        'The conversation has no such image.',
+        'The conversation has no such image.',
+      ]);
       expect(String(foreign.read)).toContain(sideChatId);
       for (const refusal of [foreign.write, foreign.remove]) {
         expect(refusal.message).toBe(

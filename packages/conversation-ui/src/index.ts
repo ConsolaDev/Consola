@@ -4,9 +4,22 @@ export {
   FOLLOW_SLACK_PX,
 } from './timeline/ConversationTimeline.tsx';
 export {
-  groupTimelineRows,
-  type McpSignInNoticeItem,
+  type FoldEntry,
+  type ItemEntry,
+  type LiveStep,
+  type SignInGroupEntry,
+  type StepImage,
+  THINKING,
+  type ThinkingEntry,
+  type TimelineEntriesInput,
+  timelineEntries,
   type TimelineEntry,
+  type WorkEntry,
+  type WorkingEntry,
+} from './timeline/entries.ts';
+export type { WorkStep } from './timeline/nodes.ts';
+export {
+  type McpSignInNoticeItem,
   type TimelineRow,
   type TimelineRowsOptions,
   timelineRows,
@@ -27,6 +40,18 @@ export {
 export { type CurrentFailure, currentFailure } from './items/failure.ts';
 export { resendCommand } from './items/resend.ts';
 export type { ConversationSignIn, ConversationSignInState } from './items/signIn.ts';
+export { ShowMessageMetaContext } from './items/messageParts.tsx';
+export { CodeBlock, type CodeBlockProps } from './code/CodeBlock.tsx';
+export { CodeTokens, type CodeTokensProps } from './code/CodeTokens.tsx';
+export { type CodeLanguage, codeLanguage, languageOfPath } from './code/languages.ts';
+export type {
+  CommandOutputUpdate,
+  ConversationItemSource,
+  OpenFileChange,
+  TurnItemImage,
+  TurnItemRef,
+} from './items/itemSource.ts';
+export { NOT_KEPT_WORDS } from './log/CommandOutput.tsx';
 export { Markdown, type MarkdownProps } from './markdown/Markdown.tsx';
 export {
   allowedSrcset,

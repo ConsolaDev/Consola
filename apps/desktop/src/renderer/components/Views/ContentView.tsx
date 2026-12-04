@@ -182,7 +182,7 @@ export function ContentView({ workspaceId, sessionId }: ContentViewProps) {
               the terminal's place, by the same rule. */}
           <Panel id="agent" minSize={conversationMinSize}>
             {onMachineHost ? (
-              <SessionConversationPane session={session} />
+              <SessionConversationPane facts={facts} />
             ) : (
               <TerminalPanel
                 instanceId={instanceId}

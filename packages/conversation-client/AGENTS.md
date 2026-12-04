@@ -126,6 +126,26 @@ There is no root export; import the narrowest subpath, as in t3.
   found them in its shell, which a session's host no longer serves. A side
   chat's thread is followed as the session's is, `followThread(threadId)`
   over the same connection.
+- `./state/item-source`: what a row reads once the person opens it, and not
+  before. `readTurnItem` reads the item whole. `followCommandOutput` follows a
+  command's output as it runs and ends with its final output; on a new
+  connection the host sends what it holds again. `readTurnItemImage` reads one
+  image of an item, or undefined when there is none to show. A host too old for
+  a method is said in words, or is no image. `makeItemSource` puts the three
+  together as promises over the app's conversation and runtime. Its shape is
+  `@consola/conversation-ui`'s `ConversationItemSource`, which the app hands to
+  the view:
+
+  ```ts
+  makeItemSource(
+    { conversation, run: (effect, options) => runtime.runPromise(effect, options) },
+    { commandOutput: capabilities?.commandOutputStreaming === true },
+  );
+  ```
+
+  A follow stops when the view calls what it was answered, when the app closes
+  its runtime, and when the session ends (it then says so, in the
+  conversation's words).
 - `./work-log/*`, `./state/turn-item-presentation`,
   `./state/pending-user-input`, `./state/thread-execution` (a turn's
   execution rows, its status and its limits), `./state/subagent-display`,
@@ -134,7 +154,12 @@ There is no root export; import the narrowest subpath, as in t3.
   cards and context chips, and who it is drawn as from: an MCP app's message,
   `context.app`, as its app's, never the person's), `./state/models` (the thread structure and run
   summary types), `./consolaToolSummary`: the presentation helpers a view draws a
-  timeline with.
+  timeline with. Of the work log's: `./work-log/entry` (an item as a log entry
+  and what its row says; `isCommandDescription`, the one rule for whether a
+  command's title is the agent's description of it), `./work-log/command-summary`
+  (a command without its leading `cd`, and short paths), `./work-log/turn` (the
+  turn under way and how long a run took), `./shared/terminal-output` (a
+  terminal's text as coloured spans) and `./shared/duration`.
 - `./state/composer-dispatch` (what a composer's text asks for: a message,
   `/clear`, a side chat, usage limits, Codex feedback) and
   `./composer-model-mentions` (`@` model mentions, ranked as t3's model
@@ -316,11 +341,13 @@ connects again. It speaks `ConversationRpcGroup`:
 `@consola/conversation`'s `WsThreadRpcGroup`, two of t3's session methods
 (`subscribeServerConfig`, `server.probe`) and the two the composer's menus read
 (`server.refreshProviders` for the session folder's snapshot,
-`projects.searchEntries` for its files: CON-262), with Consola's own upload and
-the session's side chats (`sideChats.subscribe`, CON-262) merged beside them, declared in `rpc/hostWire.ts` with
+`projects.searchEntries` for its files: CON-262), with Consola's own upload, its
+reads of an attached image (`attachments.read`) and of an item's image
+(`turnItems.readImage`), and the session's side chats (`sideChats.subscribe`,
+CON-262) merged beside them, declared in `rpc/hostWire.ts` with
 t3's tags, payloads and errors and read as far as a conversation reads them
-(the host's environment and the capabilities a view reads of it, `freshContext`
-and `sideChats`, its folder, its providers, its clock: Effect's structs ignore
+(the host's environment and the capabilities a view reads of it, `freshContext`,
+`sideChats` and `commandOutputStreaming`, its folder, its providers, its clock: Effect's structs ignore
 the rest of t3's `ServerConfig`).
 
 `followThread(threadId)` subscribes to `orchestration.subscribeThread` with
@@ -495,12 +522,18 @@ fork drops or what a browser bundle may not hold:
   `state/threads.ts`' `followThread`), `state/conversation.ts` (a live
   session, then its record; Consola's own, 42.27),
   `work-log/changeRequestLabel.ts` (a pull request tool's label, keyed
-  without t3's source-control registry),
+  without t3's source-control registry), `work-log/entry.ts` (t3's web app's
+  `projectedWorkEntry` and row labels, with Consola's label for a command, a
+  thought and an edit), `work-log/commandSummary.ts` and `work-log/turn.ts`
+  (Consola's),
   `mcpApps/documentLink.ts` (42.42: t3's web app's `mcpAppDocumentLink.ts`,
   the page's origin handed in so it names no global),
   `i18n.ts`, `operations/sideChat.ts` and `state/sideChats.ts` (CON-262,
   Consola's: t3's `useSideChat` without its atoms, and the host's list of a
-  session's side chats), and the tests: `conversation.test.ts` (the client against a
+  session's side chats), `state/itemSource.ts` (what an opened row reads), and
+  the tests: `itemSource.test.ts` (a command followed on a replay host while it
+  runs, then read whole), `state/itemSource.test.ts` (each read, and each way a
+  follow stops), `conversation.test.ts` (the client against a
   host's replay session, below), `sideChat.test.ts` (a side chat started on a
   replay host with its message and listed, one start at a time, a failed start's
   empty side chat removed, a fork of another thread refused), `conversationPort.test.ts` (the same over a

@@ -326,6 +326,10 @@
       "types": "./src/shared/grepOutput.ts",
       "import": "./src/shared/grepOutput.ts"
     },
+    "./shared/hiddenCharacters": {
+      "types": "./src/shared/hiddenCharacters.ts",
+      "import": "./src/shared/hiddenCharacters.ts"
+    },
     "./shared/hostClassification": {
       "types": "./src/shared/hostClassification.ts",
       "import": "./src/shared/hostClassification.ts"

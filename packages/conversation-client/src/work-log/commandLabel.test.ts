@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { commandDisplayText, commandProgramName } from './commandLabel.ts';
+import {
+  commandDisplayText,
+  commandHighlightLanguage,
+  commandProgramName,
+} from './commandLabel.ts';
 import { expectQuick, LONG } from '../testing/quick.ts';
 
 describe('commandProgramName', () => {
@@ -293,5 +297,29 @@ describe('a shell option that takes the script', () => {
 
   it('is read in time in proportion to a long option', () => {
     expectQuick(() => commandProgramName(`bash -c${'c'.repeat(LONG)}! "git status"`));
+  });
+});
+
+describe('a very long command', () => {
+  it.each(['<', '>', '<<', '> ', '\\', 'a\\', '$(', '"', "'", '&>'])(
+    'is read in time in proportion to it: runs of %j',
+    (unit) => {
+      for (const before of ['', 'a', 'error: ', 'C:']) {
+        // Under the length that is read as a shell would, and over it.
+        for (const length of [19_000, LONG]) {
+          const command = before + unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
+          expectQuick(() => {
+            commandDisplayText(command);
+            commandHighlightLanguage(command);
+          });
+        }
+      }
+    },
+  );
+
+  it('is shown as it is', () => {
+    const command = `bash -lc "${'a '.repeat(20_000)}"`;
+    expect(commandDisplayText(command)).toBe(command);
+    expect(commandDisplayText('bash -lc "ls >> out.txt 2>&1"')).toBe('ls >> out.txt 2>&1');
   });
 });

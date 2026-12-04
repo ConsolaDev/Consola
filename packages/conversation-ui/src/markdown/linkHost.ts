@@ -11,3 +11,7 @@ export function linkHostHint(label: string, href: string): string | null {
   const shown = webAddress(label);
   return shown !== null && shown.host === target.host ? null : target.host;
 }
+
+/** Whether a link's address is one the view draws as a link: written out in full, or an email. */
+export const isLiveAddress = (href: string): boolean =>
+  webAddress(href) !== null || /^mailto:/iu.test(href.trim());

@@ -94,7 +94,8 @@ names on the wire stay t3's (`t3McpApp` beside an app's tool result, the
   exports the same names as before.
 - **Consola's own:** `conversationRecord.ts` and its test (42.4), which t3
   has no counterpart of; `attachmentUpload.ts` and its test (CON-232, "An
-  attachment's upload", below); `sideChats.ts` (CON-262: `sideChats.subscribe`,
+  attachment's upload", below); `turnItemImage.ts` and its test ("An item's image", below);
+  `sideChats.ts` (CON-262: `sideChats.subscribe`,
   the session's side chats as its host lists them, which t3's client read from
   its shell; `SideChatsRpcGroup`, merged beside the thread's as the upload's
   is); and the frame cap in `socketFrameParts.ts`
@@ -138,6 +139,8 @@ package never imports it. What the orchestration used of the rest of
   merged beside the thread's as the upload's is), an entry point of its own for
   the same reason. A chunk at a time, from an offset, only of an image a message
   of the thread shows.
+- `@consola/conversation/turnItemImage`: an image of one of a thread's items,
+  an entry point of its own for the same reason.
 - `@consola/conversation/sideChats`: a session's side chats (CON-262), an entry
   point of its own for the same reason.
 - `@consola/conversation/sandboxLink`: Consola's sandbox link tool as the
@@ -301,6 +304,19 @@ port the desktop relays, so Consola's upload is its own
   `not-an-image`, `not-this-thread`, `conflict`, `busy`, `failed`). What the
   host checks besides is the host's (`packages/host/AGENTS.md`,
   "Attachments").
+
+## An item's image
+
+The wire leaves out what a tool opened or returned as an image. A client that
+draws one asks for it with `turnItems.readImage` (`src/turnItemImage.ts`,
+Consola's own, `TurnItemImageRpcGroup`, merged beside the thread's methods as
+the upload's is). It names the thread, the item and which image: the file the
+tool opened (`viewed`), or one of its result's images by its place (`output`).
+It never names a path. Each answer carries at most
+`TURN_ITEM_IMAGE_CHUNK_MAX_BYTES` (1 MiB), the image's type as its bytes say it
+is, and its whole size. A refusal is `TurnItemImageError`: `not-found` for every
+reason there is no image to show, `failed` for the host's own failure. What the
+host checks is the host's (`packages/host/AGENTS.md`, "An item's images").
 
 ## The rule
 

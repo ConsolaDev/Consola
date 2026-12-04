@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ConversationFolderQuestion } from '../../shared/machineConversation';
 import type { OpenedConversation } from './conversationBridge';
 import {
+  CLOSED_WORDS,
   FOLDER_QUESTION_WORDS,
   accessOf,
   conversationKey,
@@ -168,6 +169,29 @@ describe("an MCP app's document, as the window asks main for it (42.43, CON-211)
         input: { appItemId: 'x', name: 'y' },
       } as never),
     ).rejects.toThrow(/closed/);
+  });
+});
+
+describe('what an opened row reads (the real host: `machineConversation.test.ts`)', () => {
+  it('waits for the conversation to open, and fails once it is let go', async () => {
+    const conversation = openSessionConversation(
+      { id: 'session-1', claudeSessionId: 'thread-1' },
+      {
+        openPort: async () => ({ status: 'unavailable', reason: 'Not yet.' }),
+        answerFolder: vi.fn(),
+        appDocumentAddress: vi.fn(),
+      },
+    );
+    const { itemSource } = conversation.view();
+    const ref = { threadId: 'thread-1', itemId: 'item-1' } as never;
+    // Before the host's config has come, a row reads its command once it ended.
+    expect(itemSource.commandOutput).toBeUndefined();
+    const waiting = itemSource.item(ref);
+    const image = itemSource.image(ref, { kind: 'viewed' });
+    conversation.close();
+    await expect(waiting).rejects.toHaveProperty('message', CLOSED_WORDS);
+    await expect(image).rejects.toHaveProperty('message', CLOSED_WORDS);
+    await expect(itemSource.item(ref)).rejects.toHaveProperty('message', CLOSED_WORDS);
   });
 });
 
