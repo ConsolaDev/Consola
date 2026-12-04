@@ -222,6 +222,9 @@ function viewOf(thread: DemoThread): Live.SessionConversationView {
     sideChatsOffered: false,
     sideChats: [],
     selectedSideChat: null,
+    // No host makes worktrees here: the pane draws no checkout strip (main's stand-in offers only
+    // the current checkout) and no setup card.
+    worktreeSetup: null,
   };
 }
 
@@ -276,6 +279,8 @@ function openDemoConversation(session: SessionRef): Live.SessionConversation {
     startSideChat: async () => ({ started: false, reason: NOT_IN_THE_DEMO }),
     selectSideChat: () => {},
     sideChat: () => NO_SIDE_CHAT,
+    // No first message asks for a worktree here, so no setup card offers a move.
+    worktreeSetupAction: () => Promise.reject(new Error(NOT_IN_THE_DEMO)),
     retry: () => {},
     followAgain: () => {},
     close() {
