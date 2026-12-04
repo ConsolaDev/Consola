@@ -83,8 +83,13 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   opens with the SDK's `projectConfigRoot` set to it, so its project settings,
   hooks, `.mcp.json` and `.claude` trees come from the root the person trusts,
   never from the worktree's branch; `CLAUDE.md` still loads from `cwd`. The
-  adapter's own reads of settings (model routes, env overrides, the subagent
-  cache TTL) still read `cwd`'s. A replay sees neither from a host's instance:
+  adapter's own reads follow it (`claudeSettingsFolder`: `projectRoot`, else
+  `cwd`): the project's settings it reads (mode availability, model routes,
+  env overrides such as tool search, the subagent cache TTL, the auto-compact
+  window, a custom endpoint's host), the skills a `$` mention is dispatched to,
+  and a launch argument's file named relative to the project (`--settings`,
+  `--append-system-prompt-file`), so nothing of the worktree's branch is read
+  as settings. A replay sees neither from a host's instance:
   the kit's adapter runs on `DEFAULT_CLAUDE_SETTINGS`, and its `query.open`
   comparison (`stableClaudeQueryOptions`) leaves `projectConfigRoot` out.
 - `./client` (`src/client.ts`): what a view reads of Claude, browser-safe (no

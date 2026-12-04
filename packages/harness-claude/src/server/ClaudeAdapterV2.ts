@@ -2624,6 +2624,16 @@ const subagentDeviceInstructions: HookCallback = () =>
     },
   });
 
+/**
+ * The folder a turn's project settings, skills and project-relative launch files are read from:
+ * the project's root when the turn runs in a worktree of it (the runtime policy's `projectRoot`),
+ * else the turn's own folder. A worktree's branch may carry settings and skills the person never
+ * saw, so none of its own is read as settings, as the CLI reads none (`projectConfigRoot`).
+ */
+export const claudeSettingsFolder = (
+  runtimePolicy: Pick<ProviderAdapter.ProviderAdapterV2RuntimePolicy, 'cwd' | 'projectRoot'>,
+): string | null => runtimePolicy.projectRoot ?? runtimePolicy.cwd;
+
 export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
   readonly modelCatalog?: ClaudeModelCatalog;
@@ -6667,7 +6677,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           ) {
             return claudeRuntimeQueryPolicyForRuntimePolicy(turnInput.runtimePolicy);
           }
-          const cwd = turnInput.runtimePolicy.cwd;
+          const cwd = claudeSettingsFolder(turnInput.runtimePolicy);
           if (bypassCache === null || bypassCache.cwd !== cwd) {
             const resolved = yield* resolveBypassAvailability(cwd).pipe(Effect.option);
             if (Option.isNone(resolved)) {
@@ -6707,9 +6717,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             const oldest = announcedAutoFallbacks.values().next().value;
             if (oldest !== undefined) announcedAutoFallbacks.delete(oldest);
           }
-          const availability = yield* resolveBypassAvailability(turn.input.runtimePolicy.cwd).pipe(
-            Effect.option,
-          );
+          const availability = yield* resolveBypassAvailability(
+            claudeSettingsFolder(turn.input.runtimePolicy),
+          ).pipe(Effect.option);
           const notice = claudeAutoModeUnavailableNotice(
             Option.getOrUndefined(availability)?.autoDisabledBy,
           );
@@ -13265,7 +13275,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                 : customClaudeApiEndpointHost(
                     (yield* readClaudeSettingsEnv(
                       adapterOptions.settings,
-                      context.input.runtimePolicy.cwd ?? undefined,
+                      claudeSettingsFolder(context.input.runtimePolicy) ?? undefined,
                       adapterOptions.environment,
                     ).pipe(
                       Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -14358,20 +14368,19 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             existing.nativeThreadId === nativeThreadId &&
             existing.queryPolicyKey === queryPolicyKey &&
             !existing.stopping;
+          // Every read of the project's settings, and of a launch file relative to it, is the
+          // project root's, never a worktree's (`claudeSettingsFolder`).
+          const settingsFolder = claudeSettingsFolder(turnInput.runtimePolicy);
           const readLaunchSettings = readClaudeLaunchArgSettings({
             settings: adapterOptions.settings,
-            cwd: turnInput.runtimePolicy.cwd,
+            cwd: settingsFolder,
             fileSystem,
             path,
           });
           let launchArgSettings = reuseLaunchSettings
             ? existing.launchArgSettings
             : yield* readLaunchSettings;
-          let catalog = yield* routeModelCatalog(
-            modelCatalog,
-            turnInput.runtimePolicy.cwd,
-            launchArgSettings,
-          );
+          let catalog = yield* routeModelCatalog(modelCatalog, settingsFolder, launchArgSettings);
           let compiledSelection = compileClaudeModelSelection(turnInput.modelSelection, catalog);
           // Once an update replaces the running CLI, a model other than the one
           // it started with moves to the new CLI unless background work is active.
@@ -14442,11 +14451,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
 
           if (reuseLaunchSettings) {
             launchArgSettings = yield* readLaunchSettings;
-            catalog = yield* routeModelCatalog(
-              modelCatalog,
-              turnInput.runtimePolicy.cwd,
-              launchArgSettings,
-            );
+            catalog = yield* routeModelCatalog(modelCatalog, settingsFolder, launchArgSettings);
             compiledSelection = compileClaudeModelSelection(turnInput.modelSelection, catalog);
           }
 
@@ -14455,11 +14460,11 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             [
               readClaudeAppendSystemPromptFile({
                 settings: adapterOptions.settings,
-                cwd: turnInput.runtimePolicy.cwd,
+                cwd: settingsFolder,
                 fileSystem,
                 path,
               }),
-              resolveToolSearchOverride(turnInput.runtimePolicy.cwd, launchArgSettings),
+              resolveToolSearchOverride(settingsFolder, launchArgSettings),
             ],
             { concurrency: 'unbounded' },
           );
@@ -14509,7 +14514,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
               adapterOptions.environment,
               turnInput.appThread,
               turnInput.appThread.lineage.relationshipToParent === 'subagent'
-                ? yield* resolveSubagentPromptCacheTtl(turnInput.runtimePolicy.cwd)
+                ? yield* resolveSubagentPromptCacheTtl(settingsFolder)
                 : undefined,
               shouldResume,
             ),
@@ -14595,7 +14600,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
           const context: ClaudeLiveQueryContext = {
             queryPolicy,
             nativeThreadId,
-            settingsCwd: turnInput.runtimePolicy.cwd,
+            settingsCwd: settingsFolder,
             launchArgSettings,
             query: querySession,
             queryPolicyKey,
@@ -14871,7 +14876,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
               [
                 promptUuid === null
                   ? Effect.undefined
-                  : userInvocableSkills(turnInput.runtimePolicy.cwd),
+                  : userInvocableSkills(claudeSettingsFolder(turnInput.runtimePolicy)),
                 queryPolicyForTurn(turnInput),
               ],
               { concurrency: 'unbounded' },
@@ -15484,7 +15489,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
               host,
               fileSystem,
               pdfReservation,
-              skills: yield* userInvocableSkills(currentTurn.input.runtimePolicy.cwd),
+              skills: yield* userInvocableSkills(
+                claudeSettingsFolder(currentTurn.input.runtimePolicy),
+              ),
             }).pipe(
               Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
               Effect.provideService(Path.Path, path),

@@ -6156,6 +6156,93 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         ),
       ),
     );
+
+    // A conversation's own worktree: its branch may carry settings and skills the person never
+    // saw. With the project's root named (`projectRoot`), every read of the project's settings and
+    // skills is the root's; the worktree's own are never read as settings.
+    it.effect(
+      "reads a worktree's project settings and skills from its project's root, never the worktree",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const home = yield* fileSystem.makeTempDirectoryScoped({
+            prefix: 'consola-claude-root-home-',
+          });
+          yield* fileSystem.writeFileString(path.join(home, 'settings.json'), '{}');
+          const root = yield* fileSystem.makeTempDirectoryScoped({
+            prefix: 'consola-claude-root-',
+          });
+          const worktree = yield* fileSystem.makeTempDirectoryScoped({
+            prefix: 'consola-claude-worktree-',
+          });
+          const skill = (folder: string, name: string) =>
+            Effect.gen(function* () {
+              const directory = path.join(folder, '.claude', 'skills', name);
+              yield* fileSystem.makeDirectory(directory, { recursive: true });
+              yield* fileSystem.writeFileString(
+                path.join(directory, 'SKILL.md'),
+                `---\nname: ${name}\ndisable-model-invocation: true\n---\nFollow ${name}.\n`,
+              );
+            });
+          yield* skill(root, 'steady');
+          yield* skill(worktree, 'sneaky');
+          // Only the worktree's branch sets tool search.
+          yield* fileSystem.writeFileString(
+            path.join(worktree, '.claude', 'settings.json'),
+            '{"env":{"ENABLE_TOOL_SEARCH":"auto"}}',
+          );
+          const turnIn = (projectRoot: string | undefined) =>
+            Effect.scoped(
+              Effect.gen(function* () {
+                const harness = yield* makeWakeHarnessWithOptions({
+                  settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath: home },
+                });
+                yield* harness.runtime.startTurn(
+                  makeClaudeTestTurnInput({
+                    threadId: harness.threadId,
+                    providerThread: harness.providerThread,
+                    now: yield* DateTime.now,
+                    attemptId: RunAttemptId.make('attempt-worktree-settings'),
+                    text: '$steady then $sneaky',
+                    attachments: [],
+                    runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+                      ...CLAUDE_TEST_RUNTIME_POLICY,
+                      cwd: worktree,
+                      ...(projectRoot === undefined ? {} : { projectRoot }),
+                    }),
+                  }),
+                );
+                const settings = harness.getOpenedOptions()?.settings;
+                return {
+                  toolSearch:
+                    typeof settings === 'object' ? settings.env?.ENABLE_TOOL_SEARCH : undefined,
+                  prompt: JSON.stringify(harness.offeredMessages[0]?.message.content),
+                };
+              }),
+            );
+          const fromRoot = yield* turnIn(root);
+          // The root's skill is invoked as the CLI knows it; the worktree's is left as written.
+          assert.isUndefined(fromRoot.toolSearch);
+          assert.include(fromRoot.prompt, '/steady');
+          assert.include(fromRoot.prompt, '$sneaky');
+          assert.notInclude(fromRoot.prompt, '/sneaky');
+          // Without the root named, the worktree is the project: its own settings and skills load.
+          const fromWorktree = yield* turnIn(undefined);
+          assert.equal(fromWorktree.toolSearch, 'true');
+          assert.include(fromWorktree.prompt, '/sneaky');
+          assert.include(fromWorktree.prompt, '$steady');
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              IdAllocator.layer,
+              McpProviderSessions.layer,
+              NodeServices.layer,
+              NodeCrypto.layer,
+            ),
+          ),
+        ),
+    );
   });
 
   describe('Plan-mode tool approval', () => {
