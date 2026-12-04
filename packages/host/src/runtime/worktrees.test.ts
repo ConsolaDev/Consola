@@ -890,10 +890,10 @@ describe('the handoff’s refusals and its rollback', () => {
             expect(readdirSync(worktreesDir)).toEqual([]);
 
             const before = new Set(branches(cwd));
-            const both = yield* Effect.all(
-              ['first', 'second'].map((branch) =>
+            const both = yield* Effect.forEach(
+              ['first', 'second'],
+              (branch) =>
                 tools.callTool(threadId, WORKTREE_HANDOFF_TOOL, { branch, startFromOrigin: false }),
-              ),
               { concurrency: 'unbounded' },
             );
             expect(both.filter((answer) => !answer.isError)).toHaveLength(1);
