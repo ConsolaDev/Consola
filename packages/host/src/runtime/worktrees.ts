@@ -161,8 +161,14 @@ const wordsOf = (cause: Cause.Cause<unknown>): string => {
 /** Eight random hex digits, a temporary branch's. */
 const hex8 = (): string => randomBytes(4).toString('hex');
 
-/** How a live preparation ends when it is interrupted, by whom asked. */
-type Ending = 'none' | 'cancel' | 'current-checkout' | 'stopped';
+/**
+ * How a live preparation ends when it is interrupted, by whom asked: the card's cancel, the card's
+ * current checkout, the person's Stop of the run (`stop`), or the run interrupted elsewhere.
+ */
+type Ending = 'none' | 'cancel' | 'current-checkout' | 'stop' | 'stopped';
+
+/** What a run whose preparation the person stopped fails with. */
+const STOPPED_WORDS = 'Stopped before the agent started: the worktree was not made.';
 
 type LivePreparation = {
   readonly runId: RunId;
@@ -771,6 +777,8 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
               );
             } else if (entry.ending === 'cancel') {
               yield* fail('The worktree was cancelled.');
+            } else if (entry.ending === 'stop') {
+              yield* fail(STOPPED_WORDS);
             } else if (!interrupted) {
               yield* fail(wordsOf(cause));
             }
@@ -854,6 +862,41 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
     if (!cancelled) entry.ending = before;
     return cancelled;
   });
+
+  const stop = Effect.fn('ConsolaWorktrees.stop')(
+    function* (input: Parameters<OpenWorktrees['stop']>[0]) {
+      const { threadId, runId } = input;
+      const { projection } = yield* orchestrator.getThreadSnapshot(threadId);
+      const run = projection.runs.find((candidate) => candidate.id === runId);
+      if (run?.status !== 'preparing' || run.workspacePreparation === undefined) {
+        return 'not-preparing' as const;
+      }
+      const entry = live.get(threadId);
+      if (entry?.runId === runId) {
+        // Its preparation takes back what it made, then fails the run (`STOPPED_WORDS`).
+        return (yield* stopPreparation(threadId, 'stop'))
+          ? ('stopped' as const)
+          : ('not-preparing' as const);
+      }
+      // No preparation under way (before the watcher found it): nothing was made yet.
+      yield* dispatch({
+        type: 'prepared-run.fail',
+        commandId: CommandId.make(
+          hostCommandId(threadId, `worktree:${runId}:${randomUUID().slice(0, 8)}:stop`),
+        ),
+        threadId,
+        runId,
+        failure: {
+          class: 'validation_error',
+          message: STOPPED_WORDS,
+          code: null,
+          retryable: false,
+        },
+      });
+      return 'stopped' as const;
+    },
+    Effect.orElseSucceed(() => 'not-preparing' as const),
+  );
 
   const act = (input: {
     readonly threadId: ThreadId;
@@ -1157,7 +1200,7 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
 
   const host: WorktreeHost = {
     worktreesDir,
-    open: { check, setup: (threadId) => tracker.stream(threadId), act },
+    open: { check, setup: (threadId) => tracker.stream(threadId), stop, act },
     watch,
     tools,
     paths,

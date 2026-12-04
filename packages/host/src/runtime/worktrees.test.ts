@@ -501,7 +501,7 @@ describe('a conversation’s own worktree', () => {
   );
 
   it(
-    'takes back the worktree when the person stops the run while it is made',
+    'takes back the worktree when the person stops the run while it is made, and leaves the card a way on',
     () =>
       Effect.gen(function* () {
         const gate = yield* Deferred.make<void>();
@@ -528,16 +528,30 @@ describe('a conversation’s own worktree', () => {
                   threadId: session.threadId,
                   runId,
                 });
+                // The preparation is stopped and its run failed in words: an interrupted run that
+                // never started would hold every later message for good, with nothing to retry.
                 const stopped = yield* waitForSnapshot(
                   handle,
                   (current) =>
-                    runStatus(current) === 'interrupted' && current.thread.worktreePath === null,
+                    runStatus(current) === 'failed' && current.thread.worktreePath === null,
                 );
-                expect(statuses(stopped)).toEqual(['interrupted']);
+                expect(statuses(stopped)).toEqual(['failed']);
                 yield* waitForSnapshot(handle, () => readdirSync(worktreesDir).length === 0);
                 expect(branches(cwd).filter((branch) => !before.has(branch))).toEqual([]);
+                // The person goes on in the current checkout from the card.
+                expect(
+                  yield* session.host.open.act({
+                    threadId: session.threadId,
+                    projectRoot: cwd,
+                    action: 'current-checkout',
+                  }),
+                ).toEqual({ applied: true });
+                const done = yield* waitForSnapshot(handle, (current) =>
+                  statuses(current).includes('completed'),
+                );
+                expect(done.thread.worktreePath).toBeNull();
               }),
-            { gate, cutShort: true },
+            { gate },
           ),
         );
       }).pipe(Effect.runPromise),

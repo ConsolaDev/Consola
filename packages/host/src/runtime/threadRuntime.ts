@@ -10,6 +10,7 @@ import type {
   OrchestrationV2ThreadProjection,
   OrchestrationV2TurnItem,
   ProviderInstanceId,
+  RunId,
   RuntimeMode,
   TurnItemId,
 } from '@consola/conversation';
@@ -277,6 +278,16 @@ export interface OpenWorktrees {
   }) => Effect.Effect<'run' | string>;
   /** The thread's setup now, then each change, or null while there is none. */
   readonly setup: (threadId: ThreadId) => Stream.Stream<WorktreeSetupSnapshot | null>;
+  /**
+   * A Stop (`run.interrupt`) of a run that waits on its worktree: the preparation is stopped and
+   * the run failed in words (`'stopped'`), so the setup card can retry it or go on in the
+   * session's folder, where an interrupted run that never started would hold every later message
+   * with nothing to retry; `'not-preparing'` leaves the Stop to the orchestration.
+   */
+  readonly stop: (input: {
+    readonly threadId: ThreadId;
+    readonly runId: RunId;
+  }) => Effect.Effect<'stopped' | 'not-preparing'>;
   /** A setup card's action for the thread, answered at once. */
   readonly act: (input: {
     readonly threadId: ThreadId;
@@ -1151,6 +1162,19 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
               }) === 'would-end-turn'
             ) {
               return yield* new RuntimeModeChangeRefused({ commandType: command.type });
+            }
+          }
+          // A Stop of the session's run that waits on its worktree stops the preparation instead,
+          // and fails the run in words (`OpenWorktrees.stop`).
+          if (
+            command.type === 'run.interrupt' &&
+            target === threadId &&
+            policy.worktrees !== undefined
+          ) {
+            const stopped = yield* policy.worktrees.stop({ threadId, runId: command.runId });
+            if (stopped === 'stopped') {
+              yield* refresh.pipe(Effect.mapError(failed('dispatch')), toStderr);
+              return { sequence: current.snapshotSequence };
             }
           }
           // The attachments it names are held from the moment they are resolved, and kept once
