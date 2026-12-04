@@ -6,7 +6,10 @@
 import { describe, expect, it } from 'vite-plus/test';
 
 import {
+  CHECKOUT_NOT_READY_WORDS,
+  CHECKOUT_READ_FAILED_WORDS,
   CHOOSE_A_BASE_WORDS,
+  checkoutPendingWords,
   checkoutProblem,
   choiceDetail,
   choiceWords,
@@ -248,6 +251,21 @@ describe('what the first message carries', () => {
         true,
       ),
     ).toBeNull();
+  });
+
+  it('refuses a first message while the app has not read where it may work', () => {
+    const reading = checkoutOf({ pending: { retry: null } });
+    expect(checkoutProblem(reading, true)).toBe(CHECKOUT_NOT_READY_WORDS);
+    const failed = checkoutOf({ pending: { retry: ignore } });
+    expect(checkoutProblem(failed, true)).toBe(CHECKOUT_READ_FAILED_WORDS);
+    // Only the first message waits.
+    expect(checkoutProblem(reading, false)).toBeNull();
+    expect(firstMessageWorkspace(reading, true)).toBeUndefined();
+  });
+
+  it('says while it reads, and that the read failed', () => {
+    expect(checkoutPendingWords({ retry: null })).toBe(CHECKOUT_NOT_READY_WORDS);
+    expect(checkoutPendingWords({ retry: ignore })).toBe(CHECKOUT_READ_FAILED_WORDS);
   });
 
   it('tells the same place from another', () => {

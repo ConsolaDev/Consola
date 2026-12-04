@@ -620,6 +620,16 @@ passes none, and draws none.
   the current checkout. A first message the host did not confirm, sent again
   with another choice, is a new message (`sameWorkspace`); once the thread has
   a run, only its text and files count, as for any message.
+- **Not read yet** (`pending`, `ComposerCheckoutPending`): while the app has
+  not read where the conversation may work, the first message is never sent
+  to the current checkout by default. The strip says so
+  (`CHECKOUT_NOT_READY_WORDS`), and a first message is refused in the same
+  words (`checkoutProblem`) and stays in the box; once the read failed
+  (`retry` given) it says so (`CHECKOUT_READ_FAILED_WORDS`) with Try again.
+  The app hands in what it read, and the message is sent. The desktop holds
+  the message only where new conversations get a worktree; where the
+  workspace's default is the current checkout it hands none, and the message
+  goes as it always did.
 - **Read only** (`locked`: the app sets it once the thread has a run, and for
   a folder that is a worktree already): a worktree by its folder's name, else
   "Current checkout", and its branch, the full path as the title, said whole
@@ -1514,7 +1524,9 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   worktree its path; a worktree with no base refused in words before anything
   is sent; a refused first message sent with another choice a new message;
   read only, a worktree named by its folder and branch, said whole, and the
-  current checkout; both appearances.
+  current checkout; before the app has read where it may work, no first
+  message sent and the words said, then sent with the worktree once it has,
+  and Try again once the read failed; both appearances.
   The worktree setup card (`composer/WorktreeSetupCard.browser.test.tsx`):
   the stages with their states and details, the branch and the base, Cancel
   and Work in the current checkout, attached to the box's top after its

@@ -13,6 +13,11 @@ import { onSessionsExisting } from '../../services/conversationRegistry';
  * composer's draft is (`composerDrafts.ts`): the pane unmounts on every tab switch, so the choice
  * survives, and the strip is drawn at once from the options last read while main reads them
  * again. Both go only with their session (`onSessionsExisting`). In memory only, never written.
+ *
+ * Until main's options have come, a first message never goes to the current checkout by default
+ * where new conversations get a worktree: the composer is handed a checkout that is `pending`,
+ * which refuses the message in words, and offers Try again once the read failed. Where the
+ * default is the current checkout, the message goes as it always did.
  */
 
 /** What the person changed of the choice; anything left out follows main's options. */
@@ -22,13 +27,14 @@ export interface CheckoutPick {
   readonly startFromOrigin?: boolean;
 }
 
-/** A session's pick and the options main last read for it. */
+/** A session's pick, the options main last read for it, and whether the last read failed. */
 export interface HeldCheckout {
   readonly pick: CheckoutPick;
   readonly options: ConversationCheckoutOptions | null;
+  readonly readFailed: boolean;
 }
 
-const EMPTY: HeldCheckout = { pick: {}, options: null };
+const EMPTY: HeldCheckout = { pick: {}, options: null, readFailed: false };
 
 const held = new Map<string, HeldCheckout>();
 const listeners = new Set<() => void>();
@@ -60,8 +66,24 @@ export function keepCheckoutOptions(
   options: ConversationCheckoutOptions | null,
 ): void {
   const current = heldCheckoutOf(sessionId);
-  if (current.options === options) return;
-  held.set(sessionId, { ...current, options });
+  if (current.options === options && !current.readFailed) return;
+  held.set(sessionId, { ...current, options, readFailed: false });
+  changed();
+}
+
+/** A read of the session's options is under way: an earlier failure is no longer said. */
+export function checkoutReadStarted(sessionId: string): void {
+  const current = heldCheckoutOf(sessionId);
+  if (!current.readFailed) return;
+  held.set(sessionId, { ...current, readFailed: false });
+  changed();
+}
+
+/** The read of the session's options failed: what was read before, if anything, stays. */
+export function checkoutReadFailed(sessionId: string): void {
+  const current = heldCheckoutOf(sessionId);
+  if (current.readFailed) return;
+  held.set(sessionId, { ...current, readFailed: true });
   changed();
 }
 
@@ -89,15 +111,26 @@ export function useHeldCheckout(sessionId: string): [HeldCheckout, (update: Chec
  * - **The choice shown** is the person's, else the workspace's default, when offered; else the
  *   current checkout. The base is the person's, else main's default, else the first listed; the
  *   origin switch is on unless the person turned it off, and there only with a remote.
+ * - **Not read yet**: while main's options have not come for a thread with no run, and new
+ *   conversations get a worktree here (`workspaceDefault`), a checkout that is `pending` (with
+ *   `retry` once the read failed), so the first message waits rather than going to the current
+ *   checkout; where the default is the current checkout, none.
  */
 export function checkoutFor(input: {
   readonly options: ConversationCheckoutOptions | null;
   readonly pick: CheckoutPick;
   readonly projection: Pick<OrchestrationV2ThreadProjection, 'thread' | 'runs'> | null;
   readonly change: (update: CheckoutPick) => void;
+  /** The workspace's choice for new conversations (`Workspace.conversationCheckout`). */
+  readonly workspaceDefault: CheckoutDefault;
+  /** The last read of the options failed. */
+  readonly readFailed: boolean;
+  /** Reads the options again. */
+  readonly retry: () => void;
 }): ComposerCheckout | null {
   const { options, pick, projection, change } = input;
-  if (options === null || projection === null) return null;
+  if (projection === null) return null;
+  if (options === null) return pendingCheckout({ ...input, projection });
   const threadWorktree = projection.thread.worktreePath;
   if (threadWorktree === null && !options.offersWorktrees && !options.current.isWorktree) {
     return null;
@@ -145,6 +178,37 @@ export function checkoutFor(input: {
           startFromOrigin,
           previousPath: options.previous?.path ?? null,
         }),
+  };
+}
+
+/** Where new conversations of a workspace start, as `Workspace.conversationCheckout` says it. */
+export type CheckoutDefault = 'current' | 'new-worktree';
+
+/** The checkout while main's options are unread: see `checkoutFor`. */
+function pendingCheckout(input: {
+  readonly projection: Pick<OrchestrationV2ThreadProjection, 'thread' | 'runs'>;
+  readonly workspaceDefault: CheckoutDefault;
+  readonly readFailed: boolean;
+  readonly retry: () => void;
+}): ComposerCheckout | null {
+  const { projection } = input;
+  if (input.workspaceDefault !== 'new-worktree') return null;
+  if (projection.runs.length > 0 || projection.thread.worktreePath !== null) return null;
+  const ignore = () => undefined;
+  return {
+    locked: false,
+    where: { folder: '', branch: null, worktree: false },
+    choices: ['current'],
+    chosen: 'current',
+    previous: null,
+    bases: [],
+    base: null,
+    startFromOrigin: null,
+    choose: ignore,
+    chooseBase: ignore,
+    setStartFromOrigin: ignore,
+    start: null,
+    pending: { retry: input.readFailed ? input.retry : null },
   };
 }
 

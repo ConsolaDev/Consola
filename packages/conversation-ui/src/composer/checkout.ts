@@ -35,6 +35,15 @@ export interface ComposerCheckoutPrevious {
   readonly branch: string | null;
 }
 
+/**
+ * The app has not read where the conversation may work yet (its read is under way, or failed):
+ * the first message waits, said in words, rather than going to the current checkout by default.
+ */
+export interface ComposerCheckoutPending {
+  /** Reads again: given once the read failed; null while it is under way. */
+  readonly retry: (() => void) | null;
+}
+
 /** What the app hands the composer about where the conversation works (`checkout`). */
 export interface ComposerCheckout {
   /**
@@ -64,6 +73,12 @@ export interface ComposerCheckout {
    * checkout, or where the choice cannot be made yet (a new worktree with no base).
    */
   readonly start: ConversationWorkspaceStart | null;
+  /**
+   * Set while the app has not read where the conversation may work: the strip says so (with Try
+   * again once the read failed) and offers nothing, and the first message is refused in words
+   * until the app hands in what it read. Left out once read.
+   */
+  readonly pending?: ComposerCheckoutPending | null | undefined;
 }
 
 /** The strip's name for a screen reader, and its menu's. */
@@ -84,6 +99,13 @@ export const START_FROM_ORIGIN_DESCRIPTION =
 /** Said when a first message would need a choice the strip cannot make yet. */
 export const CHOOSE_A_BASE_WORDS = 'Choose a base branch for the new worktree first.';
 export const NO_PREVIOUS_WORKTREE_WORDS = 'There is no previous worktree to work in.';
+/** Said, on the strip and for a first message, while the app reads where it may work. */
+export const CHECKOUT_NOT_READY_WORDS =
+  'Still reading where this conversation may work. Send it again in a moment.';
+/** Said, on the strip and for a first message, once that read failed. */
+export const CHECKOUT_READ_FAILED_WORDS = 'Could not read where this conversation may work.';
+/** The strip's way to read again once the read failed. */
+export const READ_AGAIN_WORDS = 'Try again';
 
 /** How many branches the base picker lists at once; a search finds the rest. */
 export const BASES_SHOWN = 100;
@@ -114,6 +136,11 @@ export function choiceWords(
         ? PREVIOUS_WORKTREE
         : `${PREVIOUS_WORKTREE} (${previous.branch})`;
   }
+}
+
+/** What the strip and a refused first message say while the app has not read the checkout. */
+export function checkoutPendingWords(pending: ComposerCheckoutPending): string {
+  return pending.retry === null ? CHECKOUT_NOT_READY_WORDS : CHECKOUT_READ_FAILED_WORDS;
 }
 
 /** What the strip says beside a choice: the branch it works on, or the worktree's folder. */
@@ -230,22 +257,24 @@ export function firstMessageWorkspace(
   checkout: ComposerCheckout | null,
   firstMessage: boolean,
 ): ConversationWorkspaceStart | undefined {
-  if (checkout === null || checkout.locked || !firstMessage) return undefined;
+  if (checkout === null || checkout.locked || !firstMessage || checkout.pending != null) {
+    return undefined;
+  }
   return checkout.start ?? undefined;
 }
 
 /**
- * Why a first message cannot be sent with the strip's choice, or null: a choice that asks for a
- * worktree the app could not describe (`start` null), which would otherwise be sent as the
- * current checkout without a word.
+ * Why a first message cannot be sent with the strip's choice, or null: the app has not read where
+ * it may work yet (`pending`), or a choice asks for a worktree the app could not describe (`start`
+ * null). Either would otherwise be sent as the current checkout without a word.
  */
 export function checkoutProblem(
   checkout: ComposerCheckout | null,
   firstMessage: boolean,
 ): string | null {
-  if (checkout === null || checkout.locked || !firstMessage || checkout.start !== null) {
-    return null;
-  }
+  if (checkout === null || checkout.locked || !firstMessage) return null;
+  if (checkout.pending != null) return checkoutPendingWords(checkout.pending);
+  if (checkout.start !== null) return null;
   const chosen = shownChoice(checkout);
   if (chosen === 'new-worktree') return CHOOSE_A_BASE_WORDS;
   if (chosen === 'previous-worktree') return NO_PREVIOUS_WORKTREE_WORDS;

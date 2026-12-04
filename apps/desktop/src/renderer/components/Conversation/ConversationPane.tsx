@@ -30,7 +30,13 @@ import { useNewSessionPicksStore } from '../../stores/newSessionPicksStore';
 import { useSidePanelStore } from '../../stores/sidePanelStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { isMac } from '../../utils/platform';
-import { checkoutFor, keepCheckoutOptions, useHeldCheckout } from './checkoutChoice';
+import {
+  checkoutFor,
+  checkoutReadFailed,
+  checkoutReadStarted,
+  keepCheckoutOptions,
+  useHeldCheckout,
+} from './checkoutChoice';
 import { useComposerDraft } from './composerDrafts';
 import { FolderQuestion } from './FolderQuestion';
 import { rememberedSelection, useModelPick } from './modelPicks';
@@ -128,16 +134,19 @@ function ConversationView({
       store.workspaces.find((workspace) => workspace.sessions.some((each) => each.id === sessionId))
         ?.conversationCheckout,
   );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the workspace's choice is the cue to read again; main reads it, not the body.
-  useEffect(() => {
+  const readCheckout = useCallback(() => {
+    checkoutReadStarted(sessionId);
     conversationBridge.checkoutOptions(sessionId).then(
       (options) => keepCheckoutOptions(sessionId, options),
       (error: unknown) => {
-        // Nothing offered beyond what was read last: the strip says no more than it knows.
+        // What was read last stays; with nothing read, the strip offers Try again.
         console.error('Could not read where the conversation may work.', error);
+        checkoutReadFailed(sessionId);
       },
     );
-  }, [sessionId, workspaceCheckout]);
+  }, [sessionId]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the workspace's choice is the cue to read again; main reads it, not the body.
+  useEffect(() => readCheckout(), [readCheckout, workspaceCheckout]);
   // The harness stopped on its usage limit, as main learned it from the harness's CLI.
   const usageLimit = useComposerUsageLimit(sessionId);
   const appHost = useMemo(() => appHostOf(conversation), [conversation]);
@@ -226,9 +235,12 @@ function ConversationView({
             pick: heldCheckout.pick,
             projection,
             change: changeCheckout,
+            workspaceDefault: workspaceCheckout === 'new-worktree' ? 'new-worktree' : 'current',
+            readFailed: heldCheckout.readFailed,
+            retry: readCheckout,
           })
         : null,
-    [live, heldCheckout, projection, changeCheckout],
+    [live, heldCheckout, projection, changeCheckout, workspaceCheckout, readCheckout],
   );
   const setupFailure = useMemo(() => worktreeSetupFailure(projection), [projection]);
   const snapshot = view.worktreeSetup;

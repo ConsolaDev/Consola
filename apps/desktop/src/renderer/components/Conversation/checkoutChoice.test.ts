@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import type { ConversationCheckoutOptions } from '../../../shared/machineConversation';
 import { keepSessionsOf } from '../../services/conversationRegistry';
-import { checkoutFor, heldCheckoutOf, keepCheckoutOptions, pickCheckout } from './checkoutChoice';
+import {
+  checkoutFor,
+  checkoutReadFailed,
+  checkoutReadStarted,
+  heldCheckoutOf,
+  keepCheckoutOptions,
+  pickCheckout,
+} from './checkoutChoice';
 import type { CheckoutPick } from './checkoutChoice';
 
 type Projection = Pick<OrchestrationV2ThreadProjection, 'thread' | 'runs'>;
@@ -29,13 +36,24 @@ const projectionOf = (
     runs: Array.from({ length: more.runs ?? 0 }, () => ({})),
   }) as unknown as Projection;
 
+const readAgain = () => undefined;
+
 function checkout(
   options: ConversationCheckoutOptions | null,
   projection: Projection | null = projectionOf(),
   pick: CheckoutPick = {},
+  read: { workspaceDefault?: 'current' | 'new-worktree'; readFailed?: boolean } = {},
 ) {
   const changes: CheckoutPick[] = [];
-  const made = checkoutFor({ options, pick, projection, change: (update) => changes.push(update) });
+  const made = checkoutFor({
+    options,
+    pick,
+    projection,
+    change: (update) => changes.push(update),
+    workspaceDefault: read.workspaceDefault ?? 'current',
+    readFailed: read.readFailed ?? false,
+    retry: readAgain,
+  });
   return { made, changes };
 }
 
@@ -113,6 +131,57 @@ describe("an empty conversation's checkout", () => {
     expect(checkout(OPTIONS, null).made).toBeNull();
   });
 
+  it('holds the first message while the options are unread and new conversations get a worktree', () => {
+    const { made } = checkout(null, projectionOf(), {}, { workspaceDefault: 'new-worktree' });
+    expect(made?.locked).toBe(false);
+    expect(made?.pending).toEqual({ retry: null });
+    expect(made?.start).toBeNull();
+    // Nothing to choose until they come.
+    expect(made?.choices).toEqual(['current']);
+    // Not before the thread has come, nor for a thread that has a run.
+    expect(checkout(null, null, {}, { workspaceDefault: 'new-worktree' }).made).toBeNull();
+    expect(
+      checkout(null, projectionOf({ runs: 1 }), {}, { workspaceDefault: 'new-worktree' }).made,
+    ).toBeNull();
+  });
+
+  it('offers to read again once the read failed', () => {
+    const { made } = checkout(
+      null,
+      projectionOf(),
+      {},
+      { workspaceDefault: 'new-worktree', readFailed: true },
+    );
+    expect(made?.pending).toEqual({ retry: readAgain });
+  });
+
+  it('sends the first message as today while unread where the default is the current checkout', () => {
+    expect(checkout(null, projectionOf(), {}, { workspaceDefault: 'current' }).made).toBeNull();
+    expect(
+      checkout(null, projectionOf(), {}, { workspaceDefault: 'current', readFailed: true }).made,
+    ).toBeNull();
+  });
+
+  it('is pending no more once the options come, whatever an earlier read did', () => {
+    const { made } = checkout(
+      { ...OPTIONS, defaultChoice: 'new-worktree' },
+      projectionOf(),
+      {},
+      { workspaceDefault: 'new-worktree', readFailed: true },
+    );
+    expect(made?.pending).toBeUndefined();
+    expect(made?.start).toEqual({ type: 'worktree', baseRef: 'main', startFromOrigin: true });
+    // A folder that offers no worktrees: the first message goes as today.
+    expect(
+      checkout(
+        { ...OPTIONS, offersWorktrees: false, defaultChoice: 'new-worktree' },
+        projectionOf(),
+        {},
+        { workspaceDefault: 'new-worktree' },
+      ).made,
+    ).toBeNull();
+  });
+
   it('draws nothing where there is nothing to choose and nothing to say', () => {
     const none = {
       ...OPTIONS,
@@ -181,12 +250,24 @@ describe('the store', () => {
     expect(heldCheckoutOf('s-1')).toEqual({
       pick: { choice: 'new-worktree', base: 'release' },
       options: OPTIONS,
+      readFailed: false,
     });
 
     keepSessionsOf(new Set(['s-1']));
     expect(heldCheckoutOf('s-1').pick.choice).toBe('new-worktree');
-    expect(heldCheckoutOf('s-2')).toEqual({ pick: {}, options: null });
+    expect(heldCheckoutOf('s-2')).toEqual({ pick: {}, options: null, readFailed: false });
     keepSessionsOf(new Set());
-    expect(heldCheckoutOf('s-1')).toEqual({ pick: {}, options: null });
+    expect(heldCheckoutOf('s-1')).toEqual({ pick: {}, options: null, readFailed: false });
+  });
+
+  it('says a read failed until it is read again or read', () => {
+    checkoutReadFailed('s-3');
+    expect(heldCheckoutOf('s-3').readFailed).toBe(true);
+    checkoutReadStarted('s-3');
+    expect(heldCheckoutOf('s-3').readFailed).toBe(false);
+    checkoutReadFailed('s-3');
+    keepCheckoutOptions('s-3', OPTIONS);
+    expect(heldCheckoutOf('s-3')).toEqual({ pick: {}, options: OPTIONS, readFailed: false });
+    keepSessionsOf(new Set());
   });
 });

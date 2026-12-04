@@ -55,7 +55,8 @@
  *   box offers the empty conversation the current checkout, a new worktree from a base, or the
  *   previous worktree (`CheckoutStrip.tsx`); the first message carries the choice, and once the
  *   thread has a run the row only says where it works. A worktree the app could not describe (no
- *   base) is refused before it is sent, never sent as the current checkout.
+ *   base), or a first message sent before the app has read where it may work (`pending`), is
+ *   refused before it is sent, in words, never sent as the current checkout.
  * - **Not offered here:** `@` mentions of models or threads (a session's host serves its one
  *   thread, and a model picker is the app's), attachments in an answer to a question, steering a
  *   running turn, and editing a queued message or making it a steer (the host offers neither:

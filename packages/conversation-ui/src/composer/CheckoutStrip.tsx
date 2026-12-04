@@ -10,6 +10,8 @@
  *   it: a search box that keeps the keyboard and the branches the app lists, local then remote.
  *   Up and Down move, Enter picks, as the model picker's list does. Where there is a remote, a
  *   switch beside it says whether the base is fetched from origin first.
+ * - **Not read yet** (`pending`): the app still reads where the conversation may work, or its
+ *   read failed, which the strip says, with Try again then; the first message waits for it.
  * - **Read only** (`locked`, once the thread has a run, or for a folder that is a worktree
  *   already): where it works, a worktree by its folder's name, and its branch, said whole for a
  *   screen reader, with nothing to press.
@@ -26,6 +28,7 @@ import { CheckGlyph, ChevronUpGlyph, SearchGlyph } from '../modelPicker/marks.ts
 import {
   BASE_LABEL,
   CHECKOUT_LABEL,
+  checkoutPendingWords,
   choiceDetail,
   choiceWords,
   fromBaseWords,
@@ -35,16 +38,23 @@ import {
   NO_BASE_MATCHES,
   NO_BASE_WORDS,
   offeredChoices,
+  READ_AGAIN_WORDS,
   SEARCH_BASES_PLACEHOLDER,
   shownChoice,
   START_FROM_ORIGIN,
   START_FROM_ORIGIN_DESCRIPTION,
 } from './checkout.ts';
-import type { CheckoutChoice, ComposerCheckout, ComposerCheckoutWhere } from './checkout.ts';
+import type {
+  CheckoutChoice,
+  ComposerCheckout,
+  ComposerCheckoutPending,
+  ComposerCheckoutWhere,
+} from './checkout.ts';
 import { BranchIcon, FolderIcon, WorktreeIcon } from './icons.tsx';
 
 export function CheckoutStrip({ checkout }: { readonly checkout: ComposerCheckout }) {
   if (checkout.locked) return <LockedCheckout where={checkout.where} />;
+  if (checkout.pending != null) return <PendingCheckout pending={checkout.pending} />;
   const choices = offeredChoices(checkout);
   const chosen = shownChoice(checkout);
   return (
@@ -90,6 +100,23 @@ function BranchName({ branch }: { readonly branch: string }) {
       <BranchIcon />
       <span className="cui-checkout-text">{branch}</span>
     </span>
+  );
+}
+
+/** The app still reads where the conversation may work, or its read failed: Try again then. */
+function PendingCheckout({ pending }: { readonly pending: ComposerCheckoutPending }) {
+  return (
+    <section aria-label={CHECKOUT_LABEL} className="cui-checkout" data-pending="">
+      <span className="cui-checkout-said">
+        <FolderIcon />
+        <span className="cui-checkout-text">{checkoutPendingWords(pending)}</span>
+      </span>
+      {pending.retry === null ? null : (
+        <button className="cui-checkout-chip" onClick={pending.retry} type="button">
+          {READ_AGAIN_WORDS}
+        </button>
+      )}
+    </section>
   );
 }
 

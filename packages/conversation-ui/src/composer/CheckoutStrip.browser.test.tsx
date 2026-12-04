@@ -20,6 +20,8 @@ import { render } from '../testing/render.tsx';
 import type { Appearance } from '../testing/render.tsx';
 import {
   CHECKOUT_LABEL,
+  CHECKOUT_NOT_READY_WORDS,
+  CHECKOUT_READ_FAILED_WORDS,
   CHOOSE_A_BASE_WORDS,
   START_FROM_ORIGIN,
   workspaceStartFor,
@@ -391,6 +393,75 @@ describe('the first message', () => {
     expect(second.input.commandId).not.toBe(first.input.commandId);
     expect(second.input.message.messageId).not.toBe(first.input.message.messageId);
     expect(second.input.workspace).toBeUndefined();
+  });
+});
+
+describe('before the app has read where it may work', () => {
+  /** What an app hands in while its read is under way, or once it failed with a way to retry. */
+  const pendingCheckout = (retry: (() => void) | null): ComposerCheckout => ({
+    ...checkoutOf(freshTold(), { choices: ['current'] }),
+    pending: { retry },
+    start: null,
+  });
+
+  it('sends no first message until it has, then sends it with the worktree', async () => {
+    const runner = recordingRunner();
+    const { container, rerender } = await render(
+      composer({ runCommand: runner.run, checkout: pendingCheckout(null) }),
+    );
+    expect(stripIn(container)?.textContent).toContain(CHECKOUT_NOT_READY_WORDS);
+    expect(stripIn(container)?.querySelector('button')).toBeNull();
+    await userEvent.fill(boxIn(container), 'Fix the login form');
+    await userEvent.keyboard('{Enter}');
+    await expect
+      .poll(() => container.querySelector('.cui-composer-error')?.textContent)
+      .toBe(CHECKOUT_NOT_READY_WORDS);
+    expect(runner.commands).toEqual([]);
+    expect(boxIn(container).value).toBe('Fix the login form');
+
+    // The options came: the words go, and the message is sent with the place chosen.
+    await rerender(
+      composer({
+        runCommand: runner.run,
+        checkout: checkoutOf(freshTold(), { chosen: 'new-worktree' }),
+      }),
+    );
+    expect(container.querySelector('.cui-composer-error')).toBeNull();
+    await act(async () => {
+      boxIn(container).focus();
+    });
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(1);
+    expect(sentWorkspace(runner.commands[0])).toEqual({
+      type: 'worktree',
+      baseRef: 'main',
+      startFromOrigin: true,
+    });
+  });
+
+  it('offers to read again once the read failed, and still sends nothing', async () => {
+    const runner = recordingRunner();
+    let retried = 0;
+    const { container } = await render(
+      composer({
+        runCommand: runner.run,
+        checkout: pendingCheckout(() => {
+          retried += 1;
+        }),
+      }),
+    );
+    expect(stripIn(container)?.textContent).toContain(CHECKOUT_READ_FAILED_WORDS);
+    await userEvent.fill(boxIn(container), 'Fix it');
+    await userEvent.keyboard('{Enter}');
+    await expect
+      .poll(() => container.querySelector('.cui-composer-error')?.textContent)
+      .toBe(CHECKOUT_READ_FAILED_WORDS);
+    expect(runner.commands).toEqual([]);
+    const again = [...(stripIn(container)?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent === 'Try again',
+    );
+    await userEvent.click(again as HTMLButtonElement);
+    expect(retried).toBe(1);
   });
 });
 
