@@ -81,14 +81,19 @@ There is no root export; import the narrowest subpath, as in t3.
   `ConversationRecordAnswer`), its errors (`ConversationRecordReadError`,
   `ConversationEndedError`), `foldConversationRecord` and the switch's rule
   (`withSealedRecord`).
+- `./state/thread-queue`: what may join the turn under way (`deriveThreadQueueSteering`, t3's
+  `threadWorkflows.ts`): a message being written, and what Send now does for each queued one. One
+  rule is Consola's: nothing joins a turn that waits on the person, where t3's composer declined
+  the approval.
 - `./operations`: the thread's commands (`startThreadTurn`,
   `interruptThreadTurn`, approvals and user input, the queue, checkpoints),
   `resendAfterSocketLoss`, an attachment's upload (`uploadAttachment`,
   `uploadMessageAttachments`, "Attachments" below); and a composer's commands
   as data (`ComposerCommand`: a message, a stop, an approval's answer, a
   question's answers, letting the queue a stop held go, `resume-queue`
-  (`queue.resume`, or `queued-run.start` with a `runId`), removing a
-  queued message, `remove-queued-message` (`queued-run.cancel`), and changing
+  (`queue.resume`, or `queued-run.start` with a `runId`), sending a
+  queued message into the turn under way, `send-queued-now`
+  (`queued-message.promote-to-steer`), removing a queued message, `remove-queued-message` (`queued-run.cancel`), and changing
   the thread's access mode, `set-runtime-mode` (`thread.runtime-mode.set`,
   which only the desktop's machine host offers)), which
   `@consola/conversation-ui`'s composer names by type alone

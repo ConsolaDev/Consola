@@ -339,6 +339,7 @@ function ConversationView({
                   questionDrafts={questionDrafts}
                   onQuestionDraftsChange={changeQuestionDrafts}
                   autoFocus={!moved || takesKeyboard}
+                  keys={isMac ? 'mac' : 'other'}
                   menus={state.phase === 'live' ? composerMenus : undefined}
                   usageLimit={usageLimit}
                   controls={

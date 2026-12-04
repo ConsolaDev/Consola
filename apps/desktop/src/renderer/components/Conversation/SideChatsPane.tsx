@@ -9,6 +9,7 @@ import { conversationBridge } from '../../services/conversationBridge';
 import { sessionConversationFor } from '../../services/sessionConversation';
 import type { SideChatFollow } from '../../services/sessionConversation';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { isMac } from '../../utils/platform';
 import { useQuestionDrafts } from './composerDrafts';
 import { useSessionFolder } from './sessionFolder';
 
@@ -128,6 +129,7 @@ export default function SideChatsPane({ facts }: { facts: TabFacts }) {
                 questionDrafts,
                 onQuestionDraftsChange: changeQuestionDrafts,
                 allowAttachments: true,
+                keys: isMac ? 'mac' : 'other',
                 menus: phase === 'live' ? menus : undefined,
                 'aria-label': 'Message to the side chat',
               }

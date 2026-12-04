@@ -66,6 +66,9 @@ import {
   OFFERED_COMMANDS,
   RUNTIME_MODE_WAITS_FOR_TURN,
   SIDE_CHAT_COMMANDS,
+  TURN_TAKES_NO_MESSAGE,
+  TURN_WAITS_ON_PERSON,
+  waitsOnPerson,
 } from '../core/commandPolicy.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import { viewedImagePathOf } from '../core/turnItemImage.ts';
@@ -143,8 +146,9 @@ export type ThreadHandle = {
    * another thread (`ThreadNotServed`), a fork that is not a side chat of the session's thread
    * (`decideSideChatFork`) and a delete of anything but an unused side chat
    * (`decideSideChatDelete`, `SideChatRefused`), one that takes an id the host keeps for its own
-   * (`claimsHostId`), a removal or start of a queued run whose message is not a person's
-   * (`decideQueuedRun`, `QueuedRunRefused`), a change of the access mode that would end a turn
+   * (`claimsHostId`), a removal, start or send into a turn of a queued run whose message is
+   * not a person's (`decideQueuedRun`, `QueuedRunRefused`), one sent into a turn that is not the
+   * one under way (`NotTheTurnUnderWay`), a change of the access mode that would end a turn
    * under way (`decideRuntimeModeChange`, `RuntimeModeChangeRefused`), one that names a provider
    * instance other than the thread's own (`otherInstanceNamed`, `InstanceRefused`), and every
    * command once the session is closed (`SessionClosed`). Each check that reads a thread reads
@@ -161,6 +165,8 @@ export type ThreadHandle = {
     | ThreadNotServed
     | SideChatRefused
     | QueuedRunRefused
+    | NotTheTurnUnderWay
+    | TurnWaitsOnPerson
     | RuntimeModeChangeRefused
     | InstanceRefused
     | SessionClosed
@@ -533,15 +539,47 @@ export class SessionClosed extends Schema.TaggedError<SessionClosed>()('SessionC
   }
 }
 
+/** Whether a message could join the turn under way, rather than wait for it. */
+const mayJoinTurn = (
+  command: Extract<OrchestrationV2Command, { readonly type: 'message.dispatch' }>,
+): boolean =>
+  command.deliveryIntent !== undefined ||
+  command.dispatchMode.type === 'steer_active' ||
+  command.dispatchMode.type === 'restart_active';
+
 /**
- * A client's `queued-run.cancel` or `queued-run.start` names a queued run whose message is not a
+ * A client's `queued-run.cancel`, `queued-run.start` or `queued-message.promote-to-steer` names a
+ * queued run whose message is not a
  * person's (`decideQueuedRun`): the host's own, a subagent's report or a provider's notification.
  */
 export class QueuedRunRefused extends Schema.TaggedError<QueuedRunRefused>()('QueuedRunRefused', {
   commandType: Schema.String,
 }) {
   override get message(): string {
-    return 'That queued message is one the host delivers itself (an agent’s report, a follow-up or a notification), so it cannot be removed or run from here.';
+    return 'That queued message is one the host delivers itself (an agent’s report, a follow-up or a notification), so it cannot be removed, run or sent from here.';
+  }
+}
+
+/**
+ * A client's `queued-message.promote-to-steer` names a turn that is not the one under way. The
+ * orchestrator checks it for a plain message, but moves a command first whatever run it names.
+ */
+export class NotTheTurnUnderWay extends Schema.TaggedError<NotTheTurnUnderWay>()(
+  'NotTheTurnUnderWay',
+  { commandType: Schema.String },
+) {
+  override get message(): string {
+    return TURN_TAKES_NO_MESSAGE;
+  }
+}
+
+/** A client's `queued-message.promote-to-steer` names a turn that waits on the person. */
+export class TurnWaitsOnPerson extends Schema.TaggedError<TurnWaitsOnPerson>()(
+  'TurnWaitsOnPerson',
+  { commandType: Schema.String },
+) {
+  override get message(): string {
+    return TURN_WAITS_ON_PERSON;
   }
 }
 
@@ -1240,12 +1278,20 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
       return yield* dispatching.withPermits(1)(
         Effect.gen(function* () {
           if (isClosed) return yield* new SessionClosed({ sessionId });
-          if (command.type === 'queued-run.cancel' || command.type === 'queued-run.start') {
+          if (
+            command.type === 'queued-run.cancel' ||
+            command.type === 'queued-run.start' ||
+            command.type === 'queued-message.promote-to-steer'
+          ) {
+            const named =
+              command.type === 'queued-message.promote-to-steer'
+                ? command.queuedRunId
+                : command.runId;
             // Read now, not from `snapshot()`, which may not hold a run the client just saw queued.
             const { projection } = yield* orchestrator
               .getThreadSnapshot(target)
               .pipe(Effect.mapError(failed('dispatch')));
-            const run = projection.runs.find((candidate) => candidate.id === command.runId);
+            const run = projection.runs.find((candidate) => candidate.id === named);
             const message = projection.messages.find(
               (candidate) => candidate.id === run?.userMessageId,
             );
@@ -1259,6 +1305,20 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
               }) === 'not-the-persons'
             ) {
               return yield* new QueuedRunRefused({ commandType: command.type });
+            }
+            if (
+              command.type === 'queued-message.promote-to-steer' &&
+              run?.status === 'queued' &&
+              projection.runs.findLast(isActiveRun)?.id !== command.targetRunId
+            ) {
+              return yield* new NotTheTurnUnderWay({ commandType: command.type });
+            }
+            if (
+              command.type === 'queued-message.promote-to-steer' &&
+              run?.status === 'queued' &&
+              waitsOnPerson(projection.runtimeRequests)
+            ) {
+              return yield* new TurnWaitsOnPerson({ commandType: command.type });
             }
           }
           if (command.type === 'thread.runtime-mode.set') {
@@ -1280,9 +1340,20 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
               return yield* new RuntimeModeChangeRefused({ commandType: command.type });
             }
           }
+          // A message never joins a turn that waits on the person: it queues behind it instead.
+          let running = command;
+          if (command.type === 'message.dispatch' && mayJoinTurn(command)) {
+            const { projection } = yield* orchestrator
+              .getThreadSnapshot(target)
+              .pipe(Effect.mapError(failed('dispatch')));
+            if (projection.runs.some(isActiveRun) && waitsOnPerson(projection.runtimeRequests)) {
+              const { deliveryIntent: _, ...message } = command;
+              running = { ...message, dispatchMode: { type: 'queue_after_active' } };
+            }
+          }
           // The attachments it names are held from the moment they are resolved, and kept once
           // the orchestration has (or may have) taken the command (`dispatchWithStoredAttachments`).
-          const dispatched = yield* dispatchWithStoredAttachments(attachments, command, (stored) =>
+          const dispatched = yield* dispatchWithStoredAttachments(attachments, running, (stored) =>
             orchestrator.dispatch(stored).pipe(Effect.mapError(failed('dispatch')), toStderr),
           );
           if (!dispatched.ok) {
@@ -1291,7 +1362,14 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
               reason: dispatched.message,
             });
           }
-          yield* refresh.pipe(Effect.mapError(failed('dispatch')), toStderr);
+          // The command is stored: a snapshot that could not be read now says nothing of that, and a
+          // refusal would have the client send it again as another. The next event reads it again.
+          yield* refresh.pipe(
+            Effect.catchCause((cause) =>
+              Effect.logError('Session snapshot refresh failed.', cause),
+            ),
+            toStderr,
+          );
           return { sequence: dispatched.result.sequence };
         }),
       );
