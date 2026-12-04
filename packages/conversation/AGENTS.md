@@ -98,7 +98,10 @@ names on the wire stay t3's (`t3McpApp` beside an app's tool result, the
   `sideChats.ts` (CON-262: `sideChats.subscribe`,
   the session's side chats as its host lists them, which t3's client read from
   its shell; `SideChatsRpcGroup`, merged beside the thread's as the upload's
-  is); and the frame cap in `socketFrameParts.ts`
+  is); `running.ts` (what a session's agent has running beyond its thread:
+  its local servers, and the stop of one or of one command,
+  `RunningRpcGroup`) and `runningCommands.ts` with its test (which commands a
+  thread has running, read from the thread); and the frame cap in `socketFrameParts.ts`
   (42.26, CON-194), with its test: `SOCKET_FRAME_MAX_BYTES` (16 MiB, the session
   gateway's cap, which every cloud conversation's frames live under) and
   `socketFrameFits` and `socketFrameBytes`, a frame's UTF-8 size counted as
@@ -143,6 +146,15 @@ package never imports it. What the orchestration used of the rest of
   an entry point of its own for the same reason.
 - `@consola/conversation/sideChats`: a session's side chats (CON-262), an entry
   point of its own for the same reason.
+- `@consola/conversation/running`: the local servers a session's agent has open,
+  and the stop of one, or of one command it left running, an entry point of its
+  own for the same reason.
+- `@consola/conversation/runningCommands`: `runningCommandsOf`, the commands a
+  thread's agent has running, from the thread's background tasks and its running
+  command items, each listed once, under one key for its whole life. The host and
+  the views read this one rule. A
+  task marked `ended` (`PendingBackgroundTaskFields`: it is over, and listed
+  only until the agent is told) is not among them.
 - `@consola/conversation/sandboxLink`: Consola's sandbox link tool as the
   wire names it (42.49, CON-217, Consola's own, with no import):
   `CONSOLA_MCP_SERVER` (`t3-code`), `SANDBOX_LINK_TOOL`

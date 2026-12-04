@@ -191,6 +191,28 @@ the command. An approval always shows the command itself.
   A command that was stopped or refused has none. Readers trust it over the
   output's text (`commandIndicatesFailure`), so nothing else sets it.
 
+### Commands Claude leaves running
+
+- **Their output is read on demand** from Claude's output file
+  (`server/ClaudeTaskOutputTail.ts`). A command the turn waits on is followed as
+  it runs and ends with its call, as before. One left running, from the start or
+  moved there while it ran (`task_updated`, the roster, or its result's
+  `backgroundTaskId`), is read only while somebody follows it, from the last 256
+  KiB (`commandOutput`), until its task ends: its notification, gone from the
+  roster, or the process ending. `command_output.background` tells the
+  orchestration it goes on past its settled item (`CommandOutputHub.background`).
+- **A moved command is on the roster before its call settles**, so it never reads
+  as ended in between, as Claude's own roster lists it next: nothing is awaited.
+- **Which command a process is part of** (`traceAgentCommands`): the one whose
+  output file it, or what started it, prints to.
+- **One is stopped alone** (`stopCommand`, the SDK's `stopTask`), only when
+  Claude's own roster lists it as a background command or monitor. Its end wakes
+  nobody: the notification is neither buffered nor held. One that has just ended
+  needs no stop. A foreground command is refused, since nobody has checked that
+  Claude can end one alone.
+- **A command that ended** while Claude has still to be told of it stays on the
+  thread's roster, marked `ended`.
+
 ### The Claude Agent SDK
 
 `@anthropic-ai/claude-agent-sdk` is closed source: an ordinary npm dependency
