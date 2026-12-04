@@ -137,7 +137,7 @@ describe('a read-only strip', () => {
   });
 
   it('reads a folder’s name from either separator', () => {
-    expect(folderNameOf('C:\\code\\catalog-portal')).toBe('catalog-portal');
+    expect(folderNameOf(String.raw`C:\code\catalog-portal`)).toBe('catalog-portal');
     expect(folderNameOf('/')).toBe('/');
   });
 });

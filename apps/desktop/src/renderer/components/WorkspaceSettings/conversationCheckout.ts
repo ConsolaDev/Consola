@@ -12,11 +12,11 @@ import type { Workspace, WorkspaceUpdates } from '../../../shared/workspace';
 export type ConversationCheckoutChoice = 'current' | 'new-worktree';
 
 /** The choices, in the order the setting lists them, with their words. */
-export const CONVERSATION_CHECKOUT_CHOICES: readonly {
+export const CONVERSATION_CHECKOUT_CHOICES: ReadonlyArray<{
   readonly choice: ConversationCheckoutChoice;
   readonly label: string;
   readonly hint: string;
-}[] = [
+}> = [
   {
     choice: 'current',
     label: 'The current checkout',

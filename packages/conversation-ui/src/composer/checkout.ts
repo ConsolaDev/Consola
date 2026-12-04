@@ -96,7 +96,7 @@ export function moreBasesWords(more: number): string {
 /** The last part of a path, `/` or `\` between its parts. */
 export function folderNameOf(path: string): string {
   const parts = path.split(/[\\/]/).filter((part) => part.length > 0);
-  return parts[parts.length - 1] ?? path;
+  return parts.at(-1) ?? path;
 }
 
 /** A choice's name: the previous worktree's names its branch when it has one. */
