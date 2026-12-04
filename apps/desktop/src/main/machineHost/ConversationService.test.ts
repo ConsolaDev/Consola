@@ -795,6 +795,38 @@ describe('ConversationService', () => {
     await expect(setup.service.whenClosed('nobody')).resolves.toBeUndefined();
   });
 
+  it('still counts a conversation open across a host restart, until it is opened again, closed or gone', async () => {
+    const one = session({ id: 'one', claudeSessionId: 'host-one' });
+    const two = session({ id: 'two', claudeSessionId: 'host-two' });
+    const three = session({ id: 'three', claudeSessionId: 'host-three' });
+    const setup = setUp({ workspaces: [workspace([one, two, three])] });
+    for (const id of ['one', 'two', 'three']) await setup.service.openPort(setup.window(7), id, id);
+    setup.service.hostEnded();
+    // Nothing is open on the new host, yet each window holds its client and will open it again:
+    // the sweep must not take its worktree in between.
+    expect(setup.service.openSessions().size).toBe(0);
+    expect(['one', 'two', 'three'].map((id) => setup.service.isOpenOnHost(id))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    // Opened again: open as before. Closed (deleted): not. Its record gone, or replaced: not.
+    await setup.service.openPort(setup.window(7), 'one', 'again');
+    await setup.service.close('two');
+    await setup.service.prune(
+      new Map([
+        ['one', 'host-one'],
+        ['two', 'host-two'],
+        ['three', 'host-three-fresh'],
+      ]),
+    );
+    expect(['one', 'two', 'three'].map((id) => setup.service.isOpenOnHost(id))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+  });
+
   it('tells its listeners each time what it has open changes, for main’s followers (42.38)', async () => {
     const one = session({ id: 'one', claudeSessionId: 'host-one' });
     const setup = setUp({ workspaces: [workspace([one])] });

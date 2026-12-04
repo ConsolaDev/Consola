@@ -51,7 +51,10 @@ export interface FactSources {
   status(instanceId: string): TerminalStatus;
   /** Whether any window is showing the session, focused or not. */
   isShown(instanceId: string): boolean;
-  /** Whether the session is a conversation main has open on the machine host now. */
+  /**
+   * Whether the session is a conversation main has open on the machine host: now, or when the host
+   * last ended, until its window opens it again (`ConversationService.isOpenOnHost`).
+   */
   isOpenOnHost?(session: Session): boolean;
   /** Sessions an open or pending automation run holds. */
   heldSessionIds(): ReadonlySet<string>;

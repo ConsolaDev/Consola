@@ -38,7 +38,10 @@ export interface UserFacts {
   /** `working` or `needs-attention` read from its terminal; else `idle`. */
   status: 'working' | 'needs-attention' | 'idle';
   shown: boolean;
-  /** A conversation main has open on the machine host (main follows it until Consola quits). */
+  /**
+   * A conversation main has open on the machine host, across a restart of the host (main follows
+   * it until Consola quits).
+   */
   openOnHost?: boolean;
   held: boolean;
   lastActiveAt: number;
@@ -207,7 +210,8 @@ export function userBlockers(
   // in front of them, or used a minute ago, is not a reason to doubt it.
   if (user.shown && !deleting) add('shown', `${name} is open in a window`);
   // Only the sweep waits for it: a delete, or a tool someone asked for, closes the conversation
-  // first (`SessionRemover.stop`), so no CLI is left in the folder.
+  // first (`SessionRemover.stop`), so no CLI is left in the folder. Open counts across a restart
+  // of the host (its window opens it again), until Consola itself restarts.
   if (user.openOnHost === true && request.trigger === 'sweep') {
     add('open-on-host', 'its conversation is open; it can be removed after Consola restarts');
   }

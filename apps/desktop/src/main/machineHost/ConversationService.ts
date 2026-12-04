@@ -221,6 +221,12 @@ export class ConversationService {
   private readonly openedListeners = new Set<() => void>();
   /** Whether the log already said the host's worktree listing is past what main reads. */
   private saidListingTooLarge = false;
+  /**
+   * Each session whose conversation was open when the host ended, by its host id there, until it
+   * is opened again, closed, or its record goes or names another conversation: its window holds
+   * its client and opens it again, so the sweep leaves its worktree as it would an open one's.
+   */
+  private readonly openBeforeRestart = new Map<string, string>();
   /** Each session whose conversation main is closing on the host now, until it is closed. */
   private readonly closing = new Map<string, Promise<void>>();
 
@@ -304,6 +310,7 @@ export class ConversationService {
       return gaveUp(after);
     }
     this.pending.delete(sessionId);
+    this.openBeforeRestart.delete(sessionId);
     const known = this.opened.has(hostSessionId);
     this.opened.set(hostSessionId, { sessionId, folder, instanceId: opened.session.instanceId });
     if (!known) this.openedChanged();
@@ -370,6 +377,9 @@ export class ConversationService {
     for (const sessionId of [...this.pending.keys()]) {
       if (!live.has(sessionId)) this.pending.delete(sessionId);
     }
+    for (const [sessionId, hostSessionId] of [...this.openBeforeRestart]) {
+      if (live.get(sessionId) !== hostSessionId) this.openBeforeRestart.delete(sessionId);
+    }
     const gone = [...this.opened].filter(
       ([hostSessionId, opened]) => live.get(opened.sessionId) !== hostSessionId,
     );
@@ -398,6 +408,7 @@ export class ConversationService {
    */
   public close(sessionId: string): Promise<void> {
     this.pending.delete(sessionId);
+    this.openBeforeRestart.delete(sessionId);
     this.closeRelaysOf(sessionId);
     const open = [...this.opened].filter(([, opened]) => opened.sessionId === sessionId);
     if (open.length === 0) return this.whenClosed(sessionId);
@@ -435,15 +446,26 @@ export class ConversationService {
     return done;
   }
 
-  /** Whether main has the session's conversation open on the host now (by its own id). */
+  /**
+   * Whether main has the session's conversation open on the host (by its own id): open now, or
+   * open when the host last ended and not yet opened again, closed or gone.
+   */
   public isOpenOnHost(sessionId: string): boolean {
+    if (this.openBeforeRestart.has(sessionId)) return true;
     for (const opened of this.opened.values()) if (opened.sessionId === sessionId) return true;
     return false;
   }
 
-  /** The host ended: nothing main opened is open any more (its sockets closed with it). */
+  /**
+   * The host ended: nothing main opened is open any more (its sockets closed with it). Each one
+   * still counts as open for the sweep (`isOpenOnHost`) until it is opened again on the next host,
+   * closed, or its record goes: its window opens it again as soon as there is a host.
+   */
   public hostEnded(): void {
     if (this.opened.size === 0) return;
+    for (const [hostSessionId, opened] of this.opened) {
+      this.openBeforeRestart.set(opened.sessionId, hostSessionId);
+    }
     this.opened.clear();
     this.openedChanged();
   }
