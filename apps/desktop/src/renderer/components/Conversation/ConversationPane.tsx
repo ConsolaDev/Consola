@@ -27,7 +27,7 @@ import type {
 } from '../../services/sessionConversation';
 import { useModelFavouritesStore } from '../../stores/modelFavouritesStore';
 import { useNewSessionPicksStore } from '../../stores/newSessionPicksStore';
-import { useCheckout } from '../../stores/checkoutStore';
+import { useCheckout, useCheckoutStore } from '../../stores/checkoutStore';
 import { useSidePanelStore } from '../../stores/sidePanelStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { isMac } from '../../utils/platform';
@@ -231,6 +231,16 @@ function ConversationView({
   const projection = state?.stream.projection ?? null;
   const live = state?.phase === 'live';
   const signIn = useConversationSignIn(sessionId, projection, live);
+  // The thread's worktree as git reads it, read again as the thread's branch changes: the host
+  // renames a new worktree's branch from the first message once it is made, which no window's
+  // focus follows, so the info panel's Branch row and the sidebar's line would keep the temporary
+  // name.
+  const threadWorktree = projection?.thread.worktreePath ?? null;
+  const threadBranch = projection?.thread.branch ?? null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the thread's branch is the cue to read the folder again; git reads it, not the body.
+  useEffect(() => {
+    if (threadWorktree !== null) void useCheckoutStore.getState().load(threadWorktree);
+  }, [threadWorktree, threadBranch]);
   const tryAgain = useCallback(
     (runId: RunId) => sendAgain(conversation, runId, modelSelection),
     [conversation, modelSelection],
