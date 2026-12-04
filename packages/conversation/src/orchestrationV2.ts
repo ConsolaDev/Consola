@@ -362,6 +362,8 @@ export const OrchestrationV2ToolCapabilities = Schema.Struct({
   supportsDynamicToolCallbacks: Schema.Boolean,
   /** The agent can mark background work it resumes from, so the thread holds as waiting. */
   supportsBackgroundWait: Schema.optional(Schema.Boolean),
+  /** One command the agent left running can be stopped by itself, and nothing else with it. */
+  supportsBackgroundStop: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationV2ToolCapabilities = typeof OrchestrationV2ToolCapabilities.Type;
 
@@ -1219,6 +1221,8 @@ const PendingBackgroundTaskFields = {
    * subagent. Only the agent knows whether a command is a wait or a dev server it left running.
    */
   awaited: Schema.optional(Schema.Literal(true)),
+  /** It ended, and stays listed only until the agent is told. */
+  ended: Schema.optional(Schema.Literal(true)),
 };
 
 export const OrchestrationV2PendingBackgroundTask = kindUnionWithFallback(
@@ -4166,6 +4170,11 @@ export const ORCHESTRATION_V2_WS_METHODS = {
 export const OrchestrationV2SubscribeCommandOutputInput = Schema.Struct({
   threadId: ThreadId,
   itemId: TurnItemId,
+  /**
+   * Goes on past the end of a call that left its command running, until the command ends: what it
+   * prints alone, or after the call's own result. Absent, the result ends it.
+   */
+  background: Schema.optional(Schema.Literals(['alone', 'after-result'])),
 });
 export type OrchestrationV2SubscribeCommandOutputInput =
   typeof OrchestrationV2SubscribeCommandOutputInput.Type;
