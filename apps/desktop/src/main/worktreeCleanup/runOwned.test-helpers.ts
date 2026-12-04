@@ -60,7 +60,6 @@ export class RunOwnedRig {
         { id: 'scope', name: 'catalog-portal', path: this.source, isGitRepo: true, createdAt: 0 },
       ],
       groups: [],
-      labels: [],
       actions: [],
       sectionDefaults: {},
       sessions: [],

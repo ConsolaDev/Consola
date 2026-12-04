@@ -11,7 +11,6 @@ import {
 } from './fixtures';
 import { substitutePlaceholders } from '../../desktop/src/shared/workItemPrompt';
 import { DEFAULT_DIMENSIONS } from '../../desktop/src/shared/constants';
-import { createLabelRecord } from '../../desktop/src/shared/workspace';
 import { MACHINE_DRIVERS } from '../../desktop/src/shared/machineConversation';
 import type { Workspace, Session, NewSessionFields } from '../../desktop/src/shared/workspace';
 import type { WorkspaceView, TerminalCreateOptions } from '../../desktop/src/shared/types';
@@ -401,61 +400,6 @@ export function installMock() {
     },
     switchHarness: async () => {
       throw new Error('Switching harnesses runs in the desktop app.');
-    },
-    // The label calls keep `WorkspaceService`'s rules: an unknown label changes
-    // nothing, and an emoji, colour or list cleared away is absent, not empty.
-    createLabel: async (id, fields) => {
-      const label = createLabelRecord(fields);
-      workspace(id).labels.push(label);
-      publish();
-      return structuredClone(label);
-    },
-    updateLabel: async (id, labelId, fields) => {
-      const label = workspace(id).labels.find((l) => l.id === labelId);
-      if (label) {
-        Object.assign(label, fields);
-        if (label.emoji === undefined) delete label.emoji;
-        if (label.color === undefined) delete label.color;
-      }
-      publish();
-    },
-    deleteLabel: async (id, labelId) => {
-      const w = workspace(id);
-      const index = w.labels.findIndex((l) => l.id === labelId);
-      if (index < 0) return null;
-      const carriers = w.sessions.filter((s) => s.labelIds?.includes(labelId));
-      const [label] = w.labels.splice(index, 1);
-      for (const s of carriers) {
-        const rest = s.labelIds!.filter((l) => l !== labelId);
-        if (rest.length) s.labelIds = rest;
-        else delete s.labelIds;
-      }
-      publish();
-      return { label, index, sessionIds: carriers.map((s) => s.id) };
-    },
-    restoreLabel: async (id, removed) => {
-      const w = workspace(id);
-      if (!w.labels.some((l) => l.id === removed.label.id)) {
-        w.labels.splice(Math.min(removed.index, w.labels.length), 0, removed.label);
-      }
-      for (const s of w.sessions) {
-        if (removed.sessionIds.includes(s.id) && !s.labelIds?.includes(removed.label.id)) {
-          s.labelIds = [...(s.labelIds || []), removed.label.id];
-        }
-      }
-      publish();
-    },
-    assignLabel: async (id, sessionId, labelId) => {
-      const w = workspace(id);
-      if (!w.labels.some((l) => l.id === labelId)) throw new Error(`No label ${labelId}`);
-      const s = w.sessions.find((s) => s.id === sessionId);
-      if (s && !s.labelIds?.includes(labelId)) s.labelIds = [...(s.labelIds || []), labelId];
-      publish();
-    },
-    unassignLabel: async (id, sessionId, labelId) => {
-      const s = workspace(id).sessions.find((s) => s.id === sessionId);
-      if (s?.labelIds) s.labelIds = s.labelIds.filter((l) => l !== labelId);
-      publish();
     },
     createGroup: async (id, fields) => {
       const group = { id: crypto.randomUUID(), createdAt: Date.now(), ...fields };

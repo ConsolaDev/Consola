@@ -234,22 +234,6 @@ test.describe('Home scopes and groups', () => {
    * Attention, not group or scope, decides sections.
    */
   const topList = (target: Page) => target.locator('.sidebar-bucket--waiting');
-  /** The labels an actions-menu write left on a session, read back from main. */
-  const labelsOf = (target: Page, sessionId: string) =>
-    target.evaluate(
-      async (id) =>
-        (await window.workspaceAPI.getSnapshot()).workspaces[0].sessions.find(
-          (candidate) => candidate.id === id,
-        )!.labelIds,
-      sessionId,
-    );
-  /** Open a row's actions menu and its Labels submenu. */
-  const openLabelsMenu = async (target: Page, name: string) => {
-    const row = rowFor(target, name);
-    await row.click({ button: 'right' });
-    await target.getByRole('menuitem', { name: 'Labels', exact: true }).focus();
-    await target.keyboard.press('ArrowRight');
-  };
   /** A sidebar row, by the name it renders. */
   const rowFor = (target: Page, name: string) =>
     target.locator('.session-nav-item').filter({ hasText: name });
@@ -464,12 +448,13 @@ test.describe('Home scopes and groups', () => {
     ).toHaveAttribute('aria-current', 'true');
   });
 
-  test('a label filter and a scope narrow together, and one Clear filters resets both', async () => {
-    // "Fan out" was a group before the v8 migration; its members now carry it as a label.
+  test('a model filter and a scope narrow together, and one Clear filters resets both', async () => {
+    // Two of the seeded sessions, both in catalog-portal, were launched on Opus.
     await page.getByRole('button', { name: 'Filter sessions', exact: true }).click();
-    await page.getByRole('menuitem', { name: /Fan out/ }).click();
+    await page.getByRole('menuitem', { name: /claude-opus-4-6/ }).click();
     await page.keyboard.press('Escape');
-    await expect(topList(page).locator('.session-nav-item')).toHaveCount(1);
+    await expect(topList(page).locator('.session-nav-item')).toHaveCount(2);
+    await expect(topList(page)).toContainText('Controller boot');
     await expect(topList(page)).toContainText('Fan member');
     await chooseScope(page, 'shared-lib');
     await expect(page.locator('.session-nav-item')).toHaveCount(0);
@@ -754,89 +739,6 @@ test.describe('Home scopes and groups', () => {
     await page.evaluate(() => window.workspaceAPI.archiveGroup('ws-folding-e2e', 'group-fanout'));
     // Groups are not a place any more: the member stays among the others.
     await expect(rowFor(page, 'Fan member')).toHaveCount(1);
-    await expect(topList(page).locator('.session-nav-item')).toHaveCount(4);
-  });
-
-  test("the actions menu's New label… creates a label and gives it to the session in one step", async () => {
-    expect(await labelsOf(page, 's1')).toBeUndefined();
-    await openLabelsMenu(page, 'Controller boot');
-    await page.getByRole('menuitem', { name: 'New label…', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: 'New label' });
-    await expect(dialog).toBeVisible();
-    await dialog.getByLabel('Name').fill('PR reviews');
-    await dialog.getByRole('button', { name: 'Create' }).click();
-
-    await expect(dialog).toBeHidden();
-    const snapshot = await page.evaluate(async () => {
-      const workspace = (await window.workspaceAPI.getSnapshot()).workspaces[0];
-      return {
-        labels: workspace.labels.map((label) => ({ id: label.id, name: label.name })),
-        groups: workspace.groups.length,
-      };
-    });
-    expect(snapshot.labels.map((label) => label.name)).toEqual(['Fan out', 'PR reviews']);
-    await expect.poll(() => labelsOf(page, 's1')).toEqual([snapshot.labels[1].id]);
-    // A label, not a group: nothing is written that no screen could show.
-    expect(snapshot.groups).toBe(1);
-  });
-
-  test('deleting a label from the filter bar says so and can be undone, labels and all', async () => {
-    // The seeded group arrived as a label; give it to a session so the delete
-    // has something to take away besides the label itself.
-    await openLabelsMenu(page, 'Controller boot');
-    await page.getByRole('menuitem', { name: 'Fan out', exact: true }).click();
-    await expect.poll(() => labelsOf(page, 's1')).toEqual(['group-fanout']);
-    await page.keyboard.press('Escape');
-
-    await page.getByRole('button', { name: 'Filter sessions', exact: true }).click();
-    await page.getByRole('button', { name: 'Delete label Fan out', exact: true }).click();
-
-    // A × in a filtering menu that deletes user-authored organisation says
-    // what it did and offers the way back, rather than asking first.
-    const toast = page.getByRole('status').filter({ hasText: 'Deleted label Fan out' });
-    await expect(toast).toBeVisible();
-    // Gone from the session as well as from the list: deleting a label is one
-    // commit over every session carrying it.
-    await expect.poll(() => labelsOf(page, 's1')).toBeUndefined();
-
-    await toast.getByRole('button', { name: 'Undo', exact: true }).click();
-
-    await expect.poll(() => labelsOf(page, 's1')).toEqual(['group-fanout']);
-    await expect(toast).toHaveCount(0);
-    await page.getByRole('button', { name: 'Filter sessions', exact: true }).click();
-    await expect(
-      page.getByRole('button', { name: 'Delete label Fan out', exact: true }),
-    ).toBeVisible();
-  });
-
-  test('the actions menu ticks and unticks a label on a session', async () => {
-    expect(await labelsOf(page, 's1')).toBeUndefined();
-
-    await openLabelsMenu(page, 'Controller boot');
-    await page.getByRole('menuitem', { name: 'Fan out', exact: true }).click();
-    await expect.poll(() => labelsOf(page, 's1')).toEqual(['group-fanout']);
-    // A label is a tag, not a place: the row has not moved anywhere.
-    await expect(topList(page).locator('.session-nav-item')).toHaveCount(4);
-
-    // The same item unticks it. The menu stays open after a pick, but the
-    // submenu does not survive the row re-rendering, so reopen from scratch.
-    await page.keyboard.press('Escape');
-    await openLabelsMenu(page, 'Controller boot');
-    await page.getByRole('menuitem', { name: 'Fan out', exact: true }).click();
-    await expect.poll(() => labelsOf(page, 's1')).toEqual([]);
-  });
-
-  test('a label assignment survives a relaunch — it is a record, not a view preference', async () => {
-    test.setTimeout(60_000);
-    await openLabelsMenu(page, 'Bump deps');
-    await page.getByRole('menuitem', { name: 'Fan out', exact: true }).click();
-    await expect.poll(() => labelsOf(page, 's3')).toEqual(['group-fanout']);
-
-    await app.close();
-    ({ app, page } = await launchElectron({ userDataDir }));
-    await holdWorkspace(page);
-
-    expect(await labelsOf(page, 's3')).toEqual(['group-fanout']);
     await expect(topList(page).locator('.session-nav-item')).toHaveCount(4);
   });
 

@@ -8,7 +8,7 @@ import { HarnessIcon } from '../HarnessIcon';
 export const DENSITY_COPY: Record<SidebarDensity, { label: string; hint: string }> = {
   detailed: {
     label: 'Detailed',
-    hint: 'Two lines: model and state over the name, worktree and labels under it',
+    hint: 'Two lines: model and state over the name, worktree under it',
   },
   compact: {
     label: 'Compact',

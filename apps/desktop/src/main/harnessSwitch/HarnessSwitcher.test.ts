@@ -84,7 +84,6 @@ function setup(
     defaultHarnessId: 'personal',
     scopes: [{ id: 'scope-1', name: 'repo', path: os.tmpdir(), isGitRepo: true, createdAt: 0 }],
     groups: [],
-    labels: [],
     actions: [],
     sectionDefaults: {},
     sessions: [session(options.session)],

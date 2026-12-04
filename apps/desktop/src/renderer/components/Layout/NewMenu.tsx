@@ -8,13 +8,12 @@ import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { hasScopeChoice, newSessionScope, useHomeStore } from '../../stores/homeStore';
 import { createQuickSession, openNewSessionDialog } from '../../utils/sessionActions';
 import { scopeTrail } from '../../utils/scopeTrail';
-import { NewLabelDialog } from '../Dialogs/NewLabelDialog';
 import { FanOutDialog } from '../Dialogs/FanOutDialog';
 import { OrchestrationDialog } from '../Dialogs/OrchestrationDialog';
 
 /**
  * The ＋ New menu: everything that creates work, in one place, in increasing
- * order of machinery — a session, a label, a fan-out, and an orchestration.
+ * order of machinery — a session, a fan-out, and an orchestration.
  * This is the whole creation surface a casual user ever sees.
  *
  * ＋ starts a session straight into its terminal and names where: the picked
@@ -28,7 +27,7 @@ export function NewMenu() {
     state.workspaces.find((candidate) => candidate.id === activeWorkspaceId),
   );
   const filterId = useHomeStore((state) => state.scopeFilters[activeWorkspaceId ?? '']);
-  const [openDialog, setOpenDialog] = useState<'label' | 'fan-out' | 'orchestration' | null>(null);
+  const [openDialog, setOpenDialog] = useState<'fan-out' | 'orchestration' | null>(null);
 
   if (!activeWorkspaceId) return null;
   // The orchestration door generates a conductor directory inside a scope, so
@@ -119,9 +118,6 @@ export function NewMenu() {
                   {isMac ? '⇧⌘N' : 'Ctrl+Shift+N'}
                 </span>
               </DropdownMenu.Item>
-              <DropdownMenu.Item className="dropdown-item" onSelect={() => setOpenDialog('label')}>
-                <span>New label</span>
-              </DropdownMenu.Item>
               <DropdownMenu.Item
                 className="dropdown-item"
                 onSelect={() => setOpenDialog('fan-out')}
@@ -161,9 +157,6 @@ export function NewMenu() {
         </DropdownMenu.Root>
       </div>
 
-      {openDialog === 'label' && (
-        <NewLabelDialog workspaceId={activeWorkspaceId} onClose={() => setOpenDialog(null)} />
-      )}
       {openDialog === 'fan-out' && (
         <FanOutDialog workspaceId={activeWorkspaceId} onClose={() => setOpenDialog(null)} />
       )}

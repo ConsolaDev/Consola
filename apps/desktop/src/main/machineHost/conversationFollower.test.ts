@@ -261,7 +261,6 @@ async function openConversation(
       { id: 'scope-1', name: 'catalog-portal', path: replay.cwd, isGitRepo: true, createdAt: 1 },
     ],
     groups: [],
-    labels: [],
     actions: [],
     sectionDefaults: {},
     sessions: [

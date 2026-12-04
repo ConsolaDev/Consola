@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { DragEvent } from 'react';
 import {
-  droppedSessionId,
-  isSessionDrag,
+  droppedSnoozedSessionId,
+  isSnoozedSessionDrag,
   startSessionDrag,
-  SESSION_DRAG_TYPE,
+  SNOOZED_SESSION_DRAG_TYPE,
 } from './sessionDrag';
 
 /** A dataTransfer that records what a dragstart put on it. */
@@ -35,7 +35,7 @@ describe('startSessionDrag', () => {
 
     startSessionDrag(event, { id: 's1' });
 
-    expect(data.get(SESSION_DRAG_TYPE)).toBe('s1');
+    expect(data.get(SNOOZED_SESSION_DRAG_TYPE)).toBe('s1');
     expect(event.dataTransfer.effectAllowed).toBe('move');
   });
 
@@ -44,27 +44,29 @@ describe('startSessionDrag', () => {
 
     startSessionDrag(event, { id: 's1' });
 
-    expect([...data.keys()]).toEqual([SESSION_DRAG_TYPE]);
+    expect([...data.keys()]).toEqual([SNOOZED_SESSION_DRAG_TYPE]);
   });
 });
 
-describe('isSessionDrag', () => {
-  it('accepts our rows and refuses anything else, files included', () => {
-    expect(isSessionDrag(fakeDragOver([SESSION_DRAG_TYPE]))).toBe(true);
-    expect(isSessionDrag(fakeDragOver(['Files']))).toBe(false);
+describe('isSnoozedSessionDrag', () => {
+  it('accepts a snoozed row and refuses anything else, files included', () => {
+    expect(isSnoozedSessionDrag(fakeDragOver([SNOOZED_SESSION_DRAG_TYPE]))).toBe(true);
+    expect(isSnoozedSessionDrag(fakeDragOver(['Files']))).toBe(false);
   });
 });
 
-describe('droppedSessionId', () => {
+describe('droppedSnoozedSessionId', () => {
   it('reads the payload the drop carried', () => {
     const event = {
-      dataTransfer: { getData: (type: string) => (type === SESSION_DRAG_TYPE ? 's1' : '') },
+      dataTransfer: {
+        getData: (type: string) => (type === SNOOZED_SESSION_DRAG_TYPE ? 's1' : ''),
+      },
     } as unknown as DragEvent;
-    expect(droppedSessionId(event)).toBe('s1');
+    expect(droppedSnoozedSessionId(event)).toBe('s1');
   });
 
   it('is null when the drop carried nothing usable', () => {
     const event = { dataTransfer: { getData: () => '' } } as unknown as DragEvent;
-    expect(droppedSessionId(event)).toBeNull();
+    expect(droppedSnoozedSessionId(event)).toBeNull();
   });
 });

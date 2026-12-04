@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import { generateSessionInstanceId } from '../shared/workspace';
-import type { Group, Label, NewLabelFields, Session, Workspace } from '../shared/workspace';
+import type { Group, Session, Workspace } from '../shared/workspace';
 import type { SessionFanOutIntent, SessionFanOutResult } from '../shared/types';
 import type { LaunchSessionFields } from './SessionLauncher';
 
@@ -9,7 +9,6 @@ export interface FanOutDeps {
   workspaces: {
     getAll(): Workspace[];
     createGroup(workspaceId: string, fields: { name: string }): Group;
-    createLabel(workspaceId: string, fields: NewLabelFields): Label;
   };
   launcher: {
     launchSession(workspaceId: string, fields: LaunchSessionFields): Promise<Session>;
@@ -36,11 +35,9 @@ export async function fanOut(
     throw new Error(`Cannot fan out: no workspace ${intent.workspaceId}`);
   }
 
-  const group = deps.workspaces.createGroup(intent.workspaceId, { name: intent.groupName });
-  // Peers, not a tree: every session carries the label and none has a parent,
+  // Peers, not a tree: every session joins the group and none has a parent,
   // which is the shape the v7 -> v8 migration gives a group with no conductor.
-  // The label shares the group's id so that migration stays idempotent.
-  deps.workspaces.createLabel(intent.workspaceId, { id: group.id, name: intent.groupName });
+  const group = deps.workspaces.createGroup(intent.workspaceId, { name: intent.groupName });
 
   const created: Session[] = [];
   const failed: Array<{ path: string; error: string }> = [];
@@ -56,7 +53,6 @@ export async function fanOut(
           scopeId: intent.scopeId,
           cwd: targetPath,
           groupId: group.id,
-          labelIds: [group.id],
           kind: 'interactive',
           initialPrompt: intent.prompt,
         }),

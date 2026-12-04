@@ -1,4 +1,4 @@
-import type { Group, Label, Scope, SessionUpdates, WorkspaceUpdates } from '../../shared/workspace';
+import type { Group, Scope, SessionUpdates, WorkspaceUpdates } from '../../shared/workspace';
 import { isWorkspaceIconId, isWorkspaceImageIcon } from '../../shared/workspaceIcons';
 import { sanitizeTitleSettings } from '../../shared/sessionTitles';
 import { normalizeWorkspaceOverride } from '../../shared/worktreeCleanup';
@@ -93,33 +93,6 @@ export function allowedGroupUpdates(
   return allowed;
 }
 
-/** A label's name, emoji and colour; its id is fixed. Emoji and colour clear by presence. */
-export function allowedLabelUpdates(
-  updates: Partial<Pick<Label, 'name' | 'emoji' | 'color'>>,
-): Partial<Pick<Label, 'name' | 'emoji' | 'color'>> {
-  const allowed: Partial<Pick<Label, 'name' | 'emoji' | 'color'>> = {};
-  if (updates.name !== undefined) allowed.name = updates.name;
-  if ('emoji' in updates && (updates.emoji === undefined || typeof updates.emoji === 'string')) {
-    allowed.emoji = updates.emoji;
-  }
-  if ('color' in updates && (updates.color === undefined || typeof updates.color === 'string')) {
-    allowed.color = updates.color;
-  }
-  return allowed;
-}
-
-/**
- * A label rebuilt field by field, for the one call that takes a whole record
- * back: Undo of a delete. The memento made the round trip through a renderer,
- * so what returns is treated as a claim about a label, not as one.
- */
-export function allowedLabelRecord(label: Label): Label {
-  const rebuilt: Label = { id: label.id, name: label.name };
-  if (typeof label.emoji === 'string') rebuilt.emoji = label.emoji;
-  if (typeof label.color === 'string') rebuilt.color = label.color;
-  return rebuilt;
-}
-
 export function allowedHarnessUpdates(updates: HarnessUpdates): HarnessUpdates {
   const allowed: HarnessUpdates = {};
   if (updates.name !== undefined) allowed.name = updates.name;
@@ -148,8 +121,8 @@ export function allowedHarnessUpdates(updates: HarnessUpdates): HarnessUpdates {
  * list. The scope, working directory and kind are the session's identity in
  * the same way: where it belongs, where it runs, what drives it. `groupId` and, since v7, `workItem` are mutable —
  * regrouping and linking are acts of organisation and triage, not identity
- * changes — and both clear by presence. `labelIds` (v8) is mutable the same
- * way, and `autoSettle` and `autoRemoveWorktree` are preferences.
+ * changes — and both clear by presence. `autoSettle` and `autoRemoveWorktree`
+ * are preferences.
  * `removedWorktree` is off the list: only a cleanup and the rebuild write it.
  * `parentSessionId` is clear-only: a
  * renderer can detach a session from its conductor but never name one, so
@@ -178,19 +151,12 @@ export function allowedSessionUpdates(updates: SessionUpdates): SessionUpdates {
   // presence is what separates "clear this" from "leave it alone".
   if ('groupId' in updates) allowed.groupId = updates.groupId;
   if ('workItem' in updates) allowed.workItem = updates.workItem;
-  // Both clear by presence: an empty selection and "default" are values.
-  if ('labelIds' in updates) {
-    const ids = updates.labelIds;
-    if (ids !== undefined && !(Array.isArray(ids) && ids.every((id) => typeof id === 'string'))) {
-      throw new Error('Labels must be a list of label ids.');
-    }
-    allowed.labelIds = ids === undefined ? undefined : [...new Set(ids)];
-  }
   // Clear-only, by presence: an explicit `undefined` detaches, and a value
   // naming a session is dropped like any other field off the list.
   if ('parentSessionId' in updates && updates.parentSessionId === undefined) {
     allowed.parentSessionId = undefined;
   }
+  // Both clear by presence: absent is the default.
   if ('autoSettle' in updates) {
     if (updates.autoSettle !== undefined && updates.autoSettle !== 'never') {
       throw new Error('Choose a valid auto-settle value.');

@@ -119,9 +119,6 @@ export function WorkspaceMenu() {
                 >
                   Actions…
                 </DropdownMenu.Item>
-                <DropdownMenu.Item className="dropdown-item" onSelect={() => openSection('labels')}>
-                  Labels…
-                </DropdownMenu.Item>
               </DropdownMenu.SubContent>
             </DropdownMenu.Portal>
           </DropdownMenu.Sub>
