@@ -52,9 +52,12 @@ jobs:
           install-scripts: true
       - name: Build
         run: pnpm --filter consola build
+      # Two apps side by side on each shard. The runner has three cores, and
+      # Playwright's default, half of them, is one.
       - name: Test
         env:
           SHARD: ${{ matrix.shard }}
+          CONSOLA_E2E_WORKERS: 2
         run: pnpm --filter consola exec playwright test --shard="$SHARD/4"
       - name: Save the report
         if: failure()
