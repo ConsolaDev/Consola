@@ -128,6 +128,11 @@ t3's copy comes from here:
   never a path inside it. Since 42.54 (CON-222) it no longer carries the
   answers of t3's session read or its not-found error, which only the host's
   routes t3's client called used.
+- `contracts/worktreeSetup.ts`: a worktree's setup snapshot, its stages and
+  phases (`WorktreeSetupTracker`'s shapes) moved to
+  `@consola/conversation/worktrees`, where a conversation's client reads them;
+  this file re-exports them under the same names, beside t3's
+  `worktreeSetup.cancel` shapes, which stay here.
 - `config.ts` `layerEmbedded(baseDir)`: t3's `ServerConfig` for a program that
   runs the orchestration inside itself, with no HTTP server, browser or
   telemetry of t3's, over t3's paths under `baseDir`.

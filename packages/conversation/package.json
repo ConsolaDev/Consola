@@ -61,6 +61,10 @@
     "./socketFrameParts": {
       "types": "./src/socketFrameParts.ts",
       "import": "./src/socketFrameParts.ts"
+    },
+    "./worktrees": {
+      "types": "./src/worktrees.ts",
+      "import": "./src/worktrees.ts"
     }
   },
   "scripts": {
