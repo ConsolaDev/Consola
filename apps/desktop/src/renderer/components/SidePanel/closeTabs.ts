@@ -1,6 +1,6 @@
 import type { ShellCloseResult, ShellProcess } from '../../../shared/shell';
 import { shellBridge } from '../../services/shellBridge';
-import { groupsOf } from '../../sidePanel/layout';
+import { groupOfTab, groupsOf } from '../../sidePanel/layout';
 import type { GroupId, TabId } from '../../sidePanel/layout';
 import { tabKindOf, terminalIdOf, titleOfTab } from '../../sidePanel/tabKinds';
 import type { TabFacts } from '../../sidePanel/tabKinds';
@@ -66,8 +66,9 @@ export async function closeSidePanelTabs(request: CloseRequest): Promise<boolean
   if (tabs.length === 0) return false;
 
   const terminals = tabs.filter((tab) => terminalIdOf(tab) !== undefined);
+  const wholeGroup = request.tabs === 'group';
   if (terminals.length === 0) {
-    closeInLayout(sessionId, groupId, request.tabs);
+    closeInLayout(sessionId, groupId, tabs, wholeGroup);
     placeAfterClose(keyboard);
     return true;
   }
@@ -76,7 +77,7 @@ export async function closeSidePanelTabs(request: CloseRequest): Promise<boolean
   if (failed.size > 0) tellNotClosed(facts, failed);
   const kept = terminals.filter((tab) => !ended.has(tab));
   if (kept.length === 0) {
-    closeInLayout(sessionId, groupId, request.tabs);
+    closeInLayout(sessionId, groupId, tabs, wholeGroup);
     placeAfterClose(keyboard);
     return true;
   }
@@ -85,15 +86,36 @@ export async function closeSidePanelTabs(request: CloseRequest): Promise<boolean
   // showing it would start a new shell; every other tab Close group took
   // goes once the person has said yes to anything.
   const closing = agreed ? tabs.filter((tab) => !kept.includes(tab)) : [];
-  const store = useSidePanelStore.getState();
-  for (const tab of closing) store.closeTab(sessionId, groupId, tab);
+  closeInLayout(sessionId, groupId, closing, false);
   return false;
 }
 
-function closeInLayout(sessionId: string, groupId: GroupId, tabs: TabId | 'group'): void {
+/**
+ * Closes `tabs`, the ones the close took as it began, wherever each is now.
+ * Close group closes the group whole only while it still holds exactly
+ * those: a tab that joined it while a question was up is no part of the
+ * close, and stays, its shell with it.
+ */
+function closeInLayout(
+  sessionId: string,
+  groupId: GroupId,
+  tabs: readonly TabId[],
+  wholeGroup: boolean,
+): void {
   const store = useSidePanelStore.getState();
-  if (tabs === 'group') store.closeGroup(sessionId, groupId);
-  else store.closeTab(sessionId, groupId, tabs);
+  const group = groupsOf(layoutOf(store, sessionId)).find((each) => each.id === groupId);
+  if (wholeGroup && group && sameTabs(group.tabs, tabs)) {
+    store.closeGroup(sessionId, groupId);
+    return;
+  }
+  for (const tab of tabs) {
+    const now = groupOfTab(layoutOf(useSidePanelStore.getState(), sessionId), tab);
+    if (now) store.closeTab(sessionId, now.id, tab);
+  }
+}
+
+function sameTabs(a: readonly TabId[], b: readonly TabId[]): boolean {
+  return a.length === b.length && a.every((tab) => b.includes(tab));
 }
 
 /**

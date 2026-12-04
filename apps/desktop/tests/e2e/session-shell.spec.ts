@@ -463,6 +463,16 @@ test('Close group asks once for every busy terminal, and "Don’t ask again" sto
     const dialog = page.getByRole('dialog', { name: 'Close 2 terminals?' });
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText('Processes are running in Terminal and Terminal 3.');
+    // While it asks, the side panel's chords do nothing: no new terminal
+    // joins the group it closes, and the side panel stays.
+    await page.keyboard.press('Control+Shift+Backquote');
+    await page.keyboard.press('Control+Backquote');
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('.side-panel').getByRole('tab')).toHaveText([
+      'Terminal',
+      'Terminal 2',
+      'Terminal 3',
+    ]);
     await dialog.getByRole('button', { name: 'Show running processes' }).click();
     await expect(dialog.locator('.close-terminal-dialog-process-command')).toHaveText([
       'sleep 600',

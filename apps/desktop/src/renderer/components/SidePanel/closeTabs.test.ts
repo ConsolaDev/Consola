@@ -191,6 +191,37 @@ describe('closeSidePanelTabs', () => {
     expect(layoutOf(useSidePanelStore.getState(), sessionId).visible).toBe(false);
   });
 
+  it('Close group asked again, then cancelled, keeps only the terminal still running', async () => {
+    running['1'] = sleeping(901);
+    running['2'] = sleeping(902);
+    const closing = closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'group', keyboard });
+    await settle();
+    running['2'] = sleeping(902, 903);
+    question()!.answer({ close: true, dontAskAgain: false });
+    await settle();
+    expect(question()?.terminals).toEqual([
+      { tab: 'terminal:2', title: 'Terminal 2', processes: sleeping(902, 903) },
+    ]);
+    question()!.answer({ close: false, dontAskAgain: false });
+    expect(await closing).toBe(false);
+    expect(ended).toEqual(['1']);
+    // The person said yes once: the ended terminal and the other tabs go.
+    expect(tabsOf()).toEqual([['terminal:2']]);
+  });
+
+  it('Close group leaves a terminal made while its question was up, and its shell', async () => {
+    running['1'] = sleeping(901);
+    const closing = closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'group', keyboard });
+    await settle();
+    useSidePanelStore.getState().openNewTab(sessionId, 'terminal');
+    expect(tabsOf()[0]).toContain('terminal:3');
+    question()!.answer({ close: true, dontAskAgain: false });
+    expect(await closing).toBe(true);
+    expect(ended.sort()).toEqual(['1', '2']);
+    expect(shell.close).not.toHaveBeenCalledWith('shell-i1', '3', expect.anything());
+    expect(tabsOf()).toEqual([['terminal:3']]);
+  });
+
   it('"Don’t ask again" with Close turns the asking off, and then nothing asks', async () => {
     running['2'] = sleeping(902);
     const closing = closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'terminal:2', keyboard });

@@ -113,14 +113,14 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
       // under the Inbox or Automations.
       if (isBrowserShortcut(event)) {
         event.preventDefault();
-        if (!event.repeat) pressShortcutOnScreen('browser');
+        if (!event.repeat && !sidePanelHeld()) pressShortcutOnScreen('browser');
         return;
       }
 
       // Shows or hides the side panel beside the session on screen.
       if (isSidePanelShortcut(event)) {
         event.preventDefault();
-        if (!event.repeat) toggleSidePanelOnScreen();
+        if (!event.repeat && !sidePanelHeld()) toggleSidePanelOnScreen();
         return;
       }
 
@@ -142,13 +142,17 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
       // last used terminal, else a new one. Held, it acts once, rather than
       // showing and hiding the side panel on every repeat.
       if (isShellShortcut(event)) {
-        if (event.repeat || pressShortcutOnScreen('terminal')) event.preventDefault();
+        if (event.repeat || sidePanelHeld() || pressShortcutOnScreen('terminal')) {
+          event.preventDefault();
+        }
         return;
       }
 
       // Ctrl+Shift+` : a new terminal, beside the last used. Held, one.
       if (isNewShellShortcut(event)) {
-        if (event.repeat || openNewTabOnScreen('terminal')) event.preventDefault();
+        if (event.repeat || sidePanelHeld() || openNewTabOnScreen('terminal')) {
+          event.preventDefault();
+        }
         return;
       }
 
@@ -203,7 +207,7 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
       // With Shift held, `key` is the capital.
       if (isMod && event.shiftKey && event.key.toLowerCase() === 'e') {
         event.preventDefault();
-        if (!event.repeat) pressShortcutOnScreen('files');
+        if (!event.repeat && !sidePanelHeld()) pressShortcutOnScreen('files');
         return;
       }
     };
@@ -229,16 +233,16 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
           toggleSidebar();
           return;
         case 'terminal':
-          pressShortcutOnScreen('terminal');
+          if (!sidePanelHeld()) pressShortcutOnScreen('terminal');
           return;
         case 'new-terminal':
-          openNewTabOnScreen('terminal');
+          if (!sidePanelHeld()) openNewTabOnScreen('terminal');
           return;
         case 'browser':
-          pressShortcutOnScreen('browser');
+          if (!sidePanelHeld()) pressShortcutOnScreen('browser');
           return;
         case 'side-panel':
-          toggleSidePanelOnScreen();
+          if (!sidePanelHeld()) toggleSidePanelOnScreen();
           return;
         case 'info-panel':
           toggleInfoPanelOnScreen();
@@ -268,6 +272,16 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
     onTogglePalette,
     onOpenScopedPalette,
   ]);
+}
+
+/**
+ * Whether the side panel's chords (its toggle, Terminal, a new terminal,
+ * Files, Browser) do nothing, though their keys are still taken: while a
+ * terminal's close question is up, a tab they made, showed or hid could slip
+ * into the close it asks about, or out of it.
+ */
+function sidePanelHeld(): boolean {
+  return closeQuestionShown();
 }
 
 /**
