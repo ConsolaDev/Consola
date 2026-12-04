@@ -259,13 +259,13 @@ describe('counts what the person opens, and nothing else', () => {
   it('counts openKind, and asks for focus', () => {
     state().openKind(A, 'changes');
     expect(usesOf('changes')).toBe(1);
-    expect(state().focusRequest?.kind).toBe('changes');
+    expect(state().focusRequest?.tab).toBe('changes');
   });
 
   it('counts a shortcut that opens, not one that hides', () => {
     state().pressShortcut(A, 'changes');
     expect(usesOf('changes')).toBe(1);
-    expect(state().focusRequest?.kind).toBe('changes');
+    expect(state().focusRequest?.tab).toBe('changes');
     expect(layout().visible).toBe(true);
 
     state().pressShortcut(A, 'changes');
@@ -276,11 +276,11 @@ describe('counts what the person opens, and nothing else', () => {
   it('counts choosing a kind in the placeholder', () => {
     state().addPlaceholder(A, firstGroupId());
     expect(totalUses()).toBe(0);
-    expect(state().focusRequest?.kind).toBe(NEW_TAB);
+    expect(state().focusRequest?.tab).toBe(NEW_TAB);
 
     state().choosePlaceholder(A, firstGroupId(), 'changes');
     expect(usesOf('changes')).toBe(1);
-    expect(state().focusRequest?.kind).toBe('changes');
+    expect(state().focusRequest?.tab).toBe('changes');
   });
 
   it('counts bringing a kind to the front, but not the tab already there or the placeholder', () => {
@@ -313,7 +313,7 @@ describe('counts what the person opens, and nothing else', () => {
 
     state().openKind(A, 'changes');
     expect(usesOf('changes')).toBe(2);
-    expect(state().focusRequest?.kind).toBe('changes');
+    expect(state().focusRequest?.tab).toBe('changes');
   });
 
   it('counts openKind on a kind in a hidden panel, once, and asks for focus', () => {
@@ -324,7 +324,7 @@ describe('counts what the person opens, and nothing else', () => {
     state().openKind(A, 'changes');
     expect(layout().visible).toBe(true);
     expect(usesOf('changes')).toBe(2);
-    expect(state().focusRequest?.kind).toBe('changes');
+    expect(state().focusRequest?.tab).toBe('changes');
   });
 
   it('counts openKind on a kind in a group Maximize hides, once, and asks for focus', () => {
@@ -337,7 +337,7 @@ describe('counts what the person opens, and nothing else', () => {
     state().openKind(A, 'changes');
     expect(layout().maximized).toBeNull();
     expect(usesOf('changes')).toBe(2);
-    expect(state().focusRequest?.kind).toBe('changes');
+    expect(state().focusRequest?.tab).toBe('changes');
   });
 
   it('counts nothing for bringToFront while the panel is hidden, though the tab is fronted', () => {
@@ -434,7 +434,7 @@ describe('reveal', () => {
   it('counts a use and asks for focus exactly as openKind would', () => {
     state().reveal(A, 'pull-request', 'merge');
     expect(usesOf('pull-request')).toBe(1);
-    expect(state().focusRequest?.kind).toBe('pull-request');
+    expect(state().focusRequest?.tab).toBe('pull-request');
     state().takeFocusRequest(A, 'pull-request');
 
     // Already in front on screen: nothing mounts, so nothing counts or asks.
@@ -447,7 +447,7 @@ describe('reveal', () => {
     state().takeFocusRequest(A, 'changes');
     state().reveal(A, 'pull-request', 'merge');
     expect(usesOf('pull-request')).toBe(2);
-    expect(state().focusRequest?.kind).toBe('pull-request');
+    expect(state().focusRequest?.tab).toBe('pull-request');
   });
 
   it('is never written', () => {
@@ -476,7 +476,7 @@ describe('the "+" list asks for focus only when the person opens it', () => {
     const counted = totalUses();
 
     state().addPlaceholder(A, firstGroupId());
-    expect(state().focusRequest).toEqual({ sessionId: A, kind: NEW_TAB, at: NOW });
+    expect(state().focusRequest).toEqual({ sessionId: A, tab: NEW_TAB, at: NOW });
     expect(totalUses()).toBe(counted);
   });
 
@@ -488,7 +488,7 @@ describe('the "+" list asks for focus only when the person opens it', () => {
     state().takeFocusRequest(A, 'changes');
 
     state().addPlaceholder(A, firstGroupId());
-    expect(state().focusRequest?.kind).toBe(NEW_TAB);
+    expect(state().focusRequest?.tab).toBe(NEW_TAB);
   });
 
   it('does not ask when "+" finds the list already in front, which mounts nothing', () => {
@@ -502,14 +502,14 @@ describe('the "+" list asks for focus only when the person opens it', () => {
   it('asks when showing an empty panel adds the placeholder', () => {
     state().setVisible(A, true);
     expect(groupsOf(layout())[0].active).toBe(NEW_TAB);
-    expect(state().focusRequest).toEqual({ sessionId: A, kind: NEW_TAB, at: NOW });
+    expect(state().focusRequest).toEqual({ sessionId: A, tab: NEW_TAB, at: NOW });
     expect(totalUses()).toBe(0);
   });
 
   it('asks when toggling shows an empty panel, as the header button and its chord do', () => {
     state().toggleVisible(A);
     expect(layout().visible).toBe(true);
-    expect(state().focusRequest?.kind).toBe(NEW_TAB);
+    expect(state().focusRequest?.tab).toBe(NEW_TAB);
   });
 
   it('asks when showing a hidden panel whose front tab is the placeholder', () => {
@@ -521,7 +521,7 @@ describe('the "+" list asks for focus only when the person opens it', () => {
 
     state().toggleVisible(A);
     expect(isInFront(layout(), NEW_TAB)).toBe(true);
-    expect(state().focusRequest).toEqual({ sessionId: A, kind: NEW_TAB, at: NOW });
+    expect(state().focusRequest).toEqual({ sessionId: A, tab: NEW_TAB, at: NOW });
     expect(totalUses()).toBe(counted);
   });
 
@@ -545,7 +545,7 @@ describe('the "+" list asks for focus only when the person opens it', () => {
     const counted = totalUses();
 
     state().bringToFront(A, firstGroupId(), NEW_TAB);
-    expect(state().focusRequest).toEqual({ sessionId: A, kind: NEW_TAB, at: NOW });
+    expect(state().focusRequest).toEqual({ sessionId: A, tab: NEW_TAB, at: NOW });
     expect(totalUses()).toBe(counted);
   });
 
@@ -586,19 +586,19 @@ describe('takeFocusRequest', () => {
   });
 
   it('is false for another kind, which leaves the request in place', () => {
-    useSidePanelStore.setState({ focusRequest: { sessionId: A, kind: 'changes', at: NOW } });
+    useSidePanelStore.setState({ focusRequest: { sessionId: A, tab: 'changes', at: NOW } });
     const other = 'browser' as TabKindId; // stands in for a second kind, whatever the registry holds
     expect(state().takeFocusRequest(A, other)).toBe(false);
-    expect(state().focusRequest).toEqual({ sessionId: A, kind: 'changes', at: NOW });
+    expect(state().focusRequest).toEqual({ sessionId: A, tab: 'changes', at: NOW });
     expect(state().takeFocusRequest(A, 'changes')).toBe(true);
   });
 
   it('is false for another session, which leaves the request in place', () => {
     state().openKind(A, 'terminal');
     // B's shell, in front there, mounts as the person switches to it.
-    expect(state().takeFocusRequest(B, 'terminal')).toBe(false);
-    expect(state().focusRequest).toEqual({ sessionId: A, kind: 'terminal', at: NOW });
-    expect(state().takeFocusRequest(A, 'terminal')).toBe(true);
+    expect(state().takeFocusRequest(B, 'terminal:1')).toBe(false);
+    expect(state().focusRequest).toEqual({ sessionId: A, tab: 'terminal:1', at: NOW });
+    expect(state().takeFocusRequest(A, 'terminal:1')).toBe(true);
   });
 
   it('never lets one session’s "+" list take the keyboard for another’s', () => {
@@ -617,11 +617,11 @@ describe('takeFocusRequest', () => {
   it('never lets a kind’s request and the placeholder’s answer for each other', () => {
     state().openKind(A, 'changes');
     expect(state().takeFocusRequest(A, NEW_TAB)).toBe(false);
-    expect(state().focusRequest?.kind).toBe('changes');
+    expect(state().focusRequest?.tab).toBe('changes');
 
     state().addPlaceholder(A, firstGroupId());
     expect(state().takeFocusRequest(A, 'changes')).toBe(false);
-    expect(state().focusRequest?.kind).toBe(NEW_TAB);
+    expect(state().focusRequest?.tab).toBe(NEW_TAB);
     expect(state().takeFocusRequest(A, NEW_TAB)).toBe(true);
   });
 
@@ -806,7 +806,7 @@ describe('another window’s writes', () => {
       }),
     );
     hearOf(SIDE_PANEL_STORAGE_KEY);
-    writeFromAnotherWindow(A, showing('terminal'));
+    writeFromAnotherWindow(A, showing('terminal:1'));
     expect(state().uses).toEqual({});
     expect(state().infoVisible).toBe(true);
     expect(state().focusRequest).toBeNull();
@@ -854,7 +854,7 @@ describe('a window writes only the layouts of the workspace it shows', () => {
 
   it('turning remembering on writes no layout of a session another window shows', () => {
     // C's layout, followed from the window that shows C while remembering.
-    writeFromAnotherWindow(C, showing('terminal'));
+    writeFromAnotherWindow(C, showing('terminal:1'));
     state().openKind(A, 'changes');
     state().setRememberLayout(false);
 
@@ -1036,5 +1036,70 @@ describe('a launch', () => {
     vi.resetModules();
     const fresh = await import('./sidePanelStore');
     expectDefaults(fresh.useSidePanelStore.getState());
+  });
+});
+
+describe('a session’s terminals, each a tab of its own', () => {
+  it('openKind makes the first, then fronts the last used rather than making another', () => {
+    state().openKind(A, 'terminal');
+    expect(layout().root).toMatchObject({ tabs: ['terminal:1'], active: 'terminal:1' });
+    expect(state().focusRequest?.tab).toBe('terminal:1');
+    state().openKind(A, 'files');
+    state().openKind(A, 'terminal');
+    expect(layout().root).toMatchObject({ tabs: ['terminal:1', 'files'], active: 'terminal:1' });
+  });
+
+  it('openNewTab makes another beside the last used, counts Terminal, and asks for its focus', () => {
+    state().openKind(A, 'terminal');
+    state().openKind(A, 'files');
+    state().openNewTab(A, 'terminal');
+    expect(layout().root).toMatchObject({
+      tabs: ['terminal:1', 'terminal:2', 'files'],
+      active: 'terminal:2',
+    });
+    expect(usesOf('terminal')).toBe(2);
+    expect(state().focusRequest?.tab).toBe('terminal:2');
+    expect(state().takeFocusRequest(A, 'terminal:1')).toBe(false);
+    expect(state().takeFocusRequest(A, 'terminal:2')).toBe(true);
+  });
+
+  it('the "+" list always makes a new one, in the placeholder’s place', () => {
+    state().openKind(A, 'terminal');
+    state().addPlaceholder(A, firstGroupId());
+    state().choosePlaceholder(A, firstGroupId(), 'terminal');
+    expect(layout().root).toMatchObject({
+      tabs: ['terminal:1', 'terminal:2'],
+      active: 'terminal:2',
+    });
+    expect(state().focusRequest?.tab).toBe('terminal:2');
+  });
+
+  it('bringing one in front counts Terminal and asks for that tab', () => {
+    state().openKind(A, 'terminal');
+    state().openNewTab(A, 'terminal');
+    state().bringToFront(A, firstGroupId(), 'terminal:1');
+    expect(usesOf('terminal')).toBe(3);
+    expect(state().focusRequest?.tab).toBe('terminal:1');
+  });
+
+  it('noteUsed makes a terminal the one its chord fronts, and counts nothing', () => {
+    state().openKind(A, 'terminal');
+    state().openNewTab(A, 'terminal');
+    state().splitWithTab(A, firstGroupId(), 'terminal:2', 'right');
+    const uses = state().uses;
+    state().noteUsed(A, 'terminal:1');
+    expect(state().uses).toBe(uses);
+    expect(layout().lastTabOf).toEqual({ terminal: 'terminal:1' });
+    state().setVisible(A, false);
+    state().pressShortcut(A, 'terminal');
+    expect(layout().visible).toBe(true);
+    expect(state().focusRequest?.tab).toBe('terminal:1');
+  });
+
+  it('the header shortcut hides the panel while any terminal is in front', () => {
+    state().openKind(A, 'terminal');
+    state().openNewTab(A, 'terminal');
+    state().pressShortcut(A, 'terminal');
+    expect(layout().visible).toBe(false);
   });
 });

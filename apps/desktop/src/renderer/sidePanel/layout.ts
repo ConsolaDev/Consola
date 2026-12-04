@@ -14,13 +14,23 @@
  *
  * Every function is pure, and returns its input by reference when the action
  * does not apply, so a caller can tell that nothing happened with `===`.
+ *
+ * A kind holds one tab or many (`TabKind.tabs`). A one-tab kind's tab is
+ * named by the kind; a numbered kind's tabs are `<kind>:<n>` (`tabIds.ts`),
+ * and a new one takes the lowest number its layout does not use. Opening a
+ * numbered kind fronts the tab of it last used (`lastTabOf`), else makes one;
+ * `openNewTab` always makes one, beside the last used. Everything a kind
+ * remembers (`lastGroupOf`, `lastTabOf`) is keyed by kind, never by tab.
  */
+import { isNumberedKind } from './tabKinds';
+import { kindOfTab, numberedTab, tabNumber } from './tabIds';
 
 /** The "+" list's tab, which becomes a kind once one is chosen. At most one per group. */
 export const NEW_TAB = 'new-tab';
 export const MAX_GROUPS = 2;
 
-export type TabId = string; // a kind id, or NEW_TAB
+/** A one-tab kind's id, a numbered kind's `<kind>:<n>`, or NEW_TAB. */
+export type TabId = string;
 export type GroupId = string;
 export type Edge = 'top' | 'bottom' | 'left' | 'right';
 export type SplitOrientation = 'stacked' | 'side-by-side';
@@ -37,23 +47,30 @@ export interface SplitNode {
 }
 export type LayoutNode = TabGroupNode | SplitNode;
 export interface SidePanelLayout {
-  version: 1;
+  version: 2;
   visible: boolean;
   root: LayoutNode;
   /** The group filling the panel while the other is hidden. */
   maximized: GroupId | null;
-  /** The group each kind was in when it was last closed. */
+  /** The group each kind's tab was in when one of them was last closed, by kind. */
   lastGroupOf: Record<string, GroupId>;
+  /**
+   * For each numbered kind, the tab of it the person last brought in front
+   * or used (`noteUsed`), by kind: what opening the kind fronts, and what a
+   * new tab of it opens beside. Forgotten when that tab closes.
+   */
+  lastTabOf: Record<string, TabId>;
 }
 export type GroupPosition = 'only' | 'top' | 'bottom' | 'left' | 'right';
 
 export function defaultLayout(): SidePanelLayout {
   return {
-    version: 1,
+    version: 2,
     visible: false,
     root: emptyGroup('g1'),
     maximized: null,
     lastGroupOf: {},
+    lastTabOf: {},
   };
 }
 
@@ -80,9 +97,63 @@ export function groupOfTab(layout: SidePanelLayout, tab: TabId): TabGroupNode | 
   return groupsOf(layout).find((group) => group.tabs.includes(tab));
 }
 
-/** Whether `kind` is the front tab of a group on screen, the only place its view is mounted. */
-export function isInFront(layout: SidePanelLayout, kind: string): boolean {
-  return visibleGroups(layout).some((group) => group.active === kind);
+/** Whether `tab` is the front tab of a group on screen, the only place its view is mounted. */
+export function isInFront(layout: SidePanelLayout, tab: TabId): boolean {
+  return visibleGroups(layout).some((group) => group.active === tab);
+}
+
+/** Whether any tab of `kind` is the front tab of a group on screen. */
+export function isKindInFront(layout: SidePanelLayout, kind: string): boolean {
+  return visibleGroups(layout).some(
+    (group) => group.active !== null && group.active !== NEW_TAB && kindOfTab(group.active) === kind,
+  );
+}
+
+/** Every tab of `kind` the layout holds, in document order. */
+export function tabsOfKind(layout: SidePanelLayout, kind: string): TabId[] {
+  return groupsOf(layout).flatMap((group) =>
+    group.tabs.filter((tab) => tab !== NEW_TAB && kindOfTab(tab) === kind),
+  );
+}
+
+/** The id a new tab of a numbered kind takes: the lowest number the layout does not use. */
+export function nextNumberedTab(layout: SidePanelLayout, kind: string): TabId {
+  const used = new Set(tabsOfKind(layout, kind).map(tabNumber));
+  let n = 1;
+  while (used.has(n)) n += 1;
+  return numberedTab(kind, n);
+}
+
+/**
+ * The tab of a numbered kind the person last used: the one `lastTabOf`
+ * remembers, else the front tab of the first group showing one in front,
+ * else the last in document order. Undefined while the kind has no tab.
+ */
+export function lastUsedTab(layout: SidePanelLayout, kind: string): TabId | undefined {
+  const tabs = tabsOfKind(layout, kind);
+  if (tabs.length === 0) return undefined;
+  const remembered = layout.lastTabOf[kind];
+  if (remembered !== undefined && tabs.includes(remembered)) return remembered;
+  const front = groupsOf(layout).find((group) => group.active !== null && tabs.includes(group.active));
+  return front?.active ?? tabs[tabs.length - 1];
+}
+
+/**
+ * The tab `openKind` shows: a one-tab kind's own, or a numbered kind's last
+ * used, else the new one it would make.
+ */
+export function tabToOpen(layout: SidePanelLayout, kind: string): TabId {
+  if (!isNumberedKind(kind)) return kind;
+  return lastUsedTab(layout, kind) ?? nextNumberedTab(layout, kind);
+}
+
+/**
+ * The tab a new tab of `kind` is: a numbered kind's next, or a one-tab
+ * kind's own, which may be open already. What `openNewTab` and
+ * `choosePlaceholder` show.
+ */
+export function newTabOf(layout: SidePanelLayout, kind: string): TabId {
+  return isNumberedKind(kind) ? nextNumberedTab(layout, kind) : kind;
 }
 
 /** Where a group sits in its split, which names its tab list. */
@@ -126,20 +197,30 @@ export function tabMenuItems(layout: SidePanelLayout, groupId: GroupId, tab: Tab
 }
 
 /**
- * Shows `kind`: fronts it where it is when it is open, and otherwise adds it
- * to the group it was last closed in, else the first group, taking the place
- * of a placeholder in front there. Shows the panel.
+ * Shows `kind` (`tabToOpen`): fronts its tab where it is when it is open, and
+ * otherwise adds one to the group a tab of it was last closed in, else the
+ * first group, taking the place of a placeholder in front there. A numbered
+ * kind fronts the tab of it last used, and makes one only when it has none.
+ * Shows the panel.
  */
 export function openKind(layout: SidePanelLayout, kind: string): SidePanelLayout {
-  const open = groupOfTab(layout, kind);
-  if (open) return show(bringToFront(layout, open.id, kind));
-  const groups = groupsOf(layout);
-  const target = groups.find((group) => group.id === layout.lastGroupOf[kind]) ?? groups[0];
-  const tabs =
-    target.active === NEW_TAB
-      ? target.tabs.map((tab) => (tab === NEW_TAB ? kind : tab))
-      : [...target.tabs, kind];
-  return show(reveal(withGroup(layout, { ...target, tabs, active: kind }), target.id));
+  return openTab(layout, tabToOpen(layout, kind));
+}
+
+/**
+ * Makes a new tab of a numbered kind and fronts it: right after the tab of
+ * it last used, in that tab's group, or, with none open, where `openKind`
+ * would put it. Shows the panel. A one-tab kind is opened as `openKind`
+ * opens it, since it has no second tab to make.
+ */
+export function openNewTab(layout: SidePanelLayout, kind: string): SidePanelLayout {
+  if (!isNumberedKind(kind)) return openKind(layout, kind);
+  return openTab(layout, nextNumberedTab(layout, kind), lastUsedTab(layout, kind));
+}
+
+/** Notes that the person used `tab`, a numbered kind's, so opening its kind fronts it. */
+export function noteUsed(layout: SidePanelLayout, tab: TabId): SidePanelLayout {
+  return groupOfTab(layout, tab) ? fronted(layout, tab) : layout;
 }
 
 export function bringToFront(
@@ -150,7 +231,7 @@ export function bringToFront(
   const group = findGroup(layout, groupId);
   if (!group?.tabs.includes(tab)) return layout;
   if (group.active === tab && !hiddenByMaximize(layout, groupId)) return layout;
-  return reveal(withGroup(layout, { ...group, active: tab }), groupId);
+  return fronted(reveal(withGroup(layout, { ...group, active: tab }), groupId), tab);
 }
 
 /**
@@ -164,8 +245,8 @@ export function closeTab(layout: SidePanelLayout, groupId: GroupId, tab: TabId):
   const left = withoutTab(group, tab);
   if (left.tabs.length === 0) return withoutGroup(layout, groupId, [tab]);
   const lastGroupOf =
-    tab === NEW_TAB ? layout.lastGroupOf : { ...layout.lastGroupOf, [tab]: groupId };
-  return { ...withGroup(layout, left), lastGroupOf };
+    tab === NEW_TAB ? layout.lastGroupOf : { ...layout.lastGroupOf, [kindOfTab(tab)]: groupId };
+  return { ...withGroup(layout, left), lastGroupOf, lastTabOf: forgetTabs(layout.lastTabOf, [tab]) };
 }
 
 /** Closes every tab in the group. */
@@ -176,7 +257,7 @@ export function closeGroup(layout: SidePanelLayout, groupId: GroupId): SidePanel
 }
 
 /**
- * Moves an open kind to `index` in a group, counted after the tab has left
+ * Moves an open tab to `index` in a group, counted after the tab has left
  * its place, and fronts it there. A group it leaves empty goes. The
  * placeholder does not move: it is only ever where the person opened it.
  */
@@ -194,13 +275,13 @@ export function moveTab(
     const tabs = insertAt(withoutTab(from, tab).tabs, index, tab);
     const unchanged = from.active === tab && tabs.every((t, i) => t === from.tabs[i]);
     if (unchanged && !hiddenByMaximize(layout, to.id)) return layout;
-    return reveal(withGroup(layout, { ...from, tabs, active: tab }), to.id);
+    return fronted(reveal(withGroup(layout, { ...from, tabs, active: tab }), to.id), tab);
   }
   const arrived = withGroup(layout, { ...to, tabs: insertAt(to.tabs, index, tab), active: tab });
   const left = withoutTab(from, tab);
   const departed =
     left.tabs.length === 0 ? withoutGroup(arrived, from.id, []) : withGroup(arrived, left);
-  return reveal(departed, to.id);
+  return fronted(reveal(departed, to.id), tab);
 }
 
 /** Takes `tab` out of its group into a new group on the side of `edge`. */
@@ -220,7 +301,7 @@ export function splitWithTab(
     orientation: edge === 'top' || edge === 'bottom' ? 'stacked' : 'side-by-side',
     children: edge === 'top' || edge === 'left' ? [added, kept] : [kept, added],
   };
-  return { ...layout, root: replaceGroup(layout.root, groupId, split) };
+  return fronted({ ...layout, root: replaceGroup(layout.root, groupId, split) }, tab);
 }
 
 /** Lets a group fill the panel, hiding the other without closing it; again, restores the split. */
@@ -242,8 +323,9 @@ export function addPlaceholder(layout: SidePanelLayout, groupId: GroupId): SideP
 }
 
 /**
- * Turns the group's placeholder into `kind`, in place. A kind that is open
- * already is fronted where it is instead, and the placeholder closes.
+ * Turns the group's placeholder into a tab of `kind`, in place. A numbered
+ * kind always makes a new tab there. A one-tab kind that is open already is
+ * fronted where it is instead, and the placeholder closes.
  */
 export function choosePlaceholder(
   layout: SidePanelLayout,
@@ -252,9 +334,10 @@ export function choosePlaceholder(
 ): SidePanelLayout {
   const group = findGroup(layout, groupId);
   if (!group?.tabs.includes(NEW_TAB)) return layout;
-  if (groupOfTab(layout, kind)) return closeTab(openKind(layout, kind), groupId, NEW_TAB);
-  const tabs = group.tabs.map((tab) => (tab === NEW_TAB ? kind : tab));
-  return show(reveal(withGroup(layout, { ...group, tabs, active: kind }), groupId));
+  const chosen = newTabOf(layout, kind);
+  if (groupOfTab(layout, chosen)) return closeTab(openKind(layout, kind), groupId, NEW_TAB);
+  const tabs = group.tabs.map((tab) => (tab === NEW_TAB ? chosen : tab));
+  return fronted(show(reveal(withGroup(layout, { ...group, tabs, active: chosen }), groupId)), chosen);
 }
 
 /** Shows or hides the panel, keeping its tabs. Showing a panel with no tabs opens the placeholder. */
@@ -266,9 +349,12 @@ export function setVisible(layout: SidePanelLayout, visible: boolean): SidePanel
   return layout.visible === visible ? layout : { ...layout, visible };
 }
 
-/** A kind's shortcut hides the panel while that kind is in front on screen, and opens it otherwise. */
+/**
+ * A kind's shortcut hides the panel while a tab of that kind is in front on
+ * screen, and opens the kind otherwise (`openKind`).
+ */
 export function pressShortcut(layout: SidePanelLayout, kind: string): SidePanelLayout {
-  return isInFront(layout, kind) ? setVisible(layout, false) : openKind(layout, kind);
+  return isKindInFront(layout, kind) ? setVisible(layout, false) : openKind(layout, kind);
 }
 
 /** The lowest group id not taken: what a new group is called, here and in a repaired layout. */
@@ -288,6 +374,49 @@ function findGroup(layout: SidePanelLayout, groupId: GroupId): TabGroupNode | un
 
 function show(layout: SidePanelLayout): SidePanelLayout {
   return layout.visible ? layout : { ...layout, visible: true };
+}
+
+/**
+ * Shows `tab`: fronts it where it is when it is open; otherwise adds it
+ * right after `beside`, when that is open, or else to the group a tab of its
+ * kind was last closed in, else the first group, taking the place of a
+ * placeholder in front there. Shows the panel.
+ */
+function openTab(layout: SidePanelLayout, tab: TabId, beside?: TabId): SidePanelLayout {
+  const open = groupOfTab(layout, tab);
+  if (open) return show(bringToFront(layout, open.id, tab));
+  const besideGroup = beside === undefined ? undefined : groupOfTab(layout, beside);
+  if (besideGroup && beside !== undefined) {
+    const tabs = insertAt(besideGroup.tabs, besideGroup.tabs.indexOf(beside) + 1, tab);
+    return added(layout, { ...besideGroup, tabs, active: tab }, tab);
+  }
+  const groups = groupsOf(layout);
+  const target =
+    groups.find((group) => group.id === layout.lastGroupOf[kindOfTab(tab)]) ?? groups[0];
+  const tabs =
+    target.active === NEW_TAB
+      ? target.tabs.map((each) => (each === NEW_TAB ? tab : each))
+      : [...target.tabs, tab];
+  return added(layout, { ...target, tabs, active: tab }, tab);
+}
+
+/** The layout with `group` changed to hold `tab` in front, shown. */
+function added(layout: SidePanelLayout, group: TabGroupNode, tab: TabId): SidePanelLayout {
+  return fronted(show(reveal(withGroup(layout, group), group.id)), tab);
+}
+
+/** Remembers `tab` as its kind's last used, when it is a numbered kind's. */
+function fronted(layout: SidePanelLayout, tab: TabId): SidePanelLayout {
+  if (tabNumber(tab) === undefined) return layout;
+  const kind = kindOfTab(tab);
+  if (layout.lastTabOf[kind] === tab) return layout;
+  return { ...layout, lastTabOf: { ...layout.lastTabOf, [kind]: tab } };
+}
+
+/** `lastTabOf` without the entries naming any of `tabs`. */
+function forgetTabs(lastTabOf: Record<string, TabId>, tabs: readonly TabId[]): Record<string, TabId> {
+  if (!Object.values(lastTabOf).some((tab) => tabs.includes(tab))) return lastTabOf;
+  return Object.fromEntries(Object.entries(lastTabOf).filter(([, tab]) => !tabs.includes(tab)));
 }
 
 function hiddenByMaximize(layout: SidePanelLayout, groupId: GroupId): boolean {
@@ -326,27 +455,37 @@ function replaceGroup(node: LayoutNode, groupId: GroupId, replacement: LayoutNod
 
 /**
  * Removes a group, and everything `lastGroupOf` remembers of it, so a later
- * group reusing the id inherits nothing. The kinds `closed` with it forget
- * where they were closed before, too: the group they were last closed in is
- * gone, so they open in the first group, not in one they left long ago. A
- * split left with one child becomes that child. The last group stays,
- * emptied, under its own id, and the panel hides.
+ * group reusing the id inherits nothing. The kinds of the tabs `closed` with
+ * it forget where they were closed before, too: the group they were last
+ * closed in is gone, so they open in the first group, not in one they left
+ * long ago. A tab `closed` is no longer its kind's last used. A split left
+ * with one child becomes that child. The last group stays, emptied, under
+ * its own id, and the panel hides.
  */
 function withoutGroup(
   layout: SidePanelLayout,
   groupId: GroupId,
   closed: readonly TabId[],
 ): SidePanelLayout {
+  const closedKinds = new Set(closed.map(kindOfTab));
   const lastGroupOf = Object.fromEntries(
     Object.entries(layout.lastGroupOf).filter(
-      ([kind, id]) => id !== groupId && !closed.includes(kind),
+      ([kind, id]) => id !== groupId && !closedKinds.has(kind),
     ),
   );
+  const lastTabOf = forgetTabs(layout.lastTabOf, closed);
   const root = removeGroup(layout.root, groupId);
   if (root === null) {
-    return { ...layout, visible: false, root: emptyGroup(groupId), maximized: null, lastGroupOf };
+    return {
+      ...layout,
+      visible: false,
+      root: emptyGroup(groupId),
+      maximized: null,
+      lastGroupOf,
+      lastTabOf,
+    };
   }
-  const next = { ...layout, root, lastGroupOf };
+  const next = { ...layout, root, lastGroupOf, lastTabOf };
   const groups = groupsOf(next);
   const keepsMaximized = groups.length > 1 && groups.some((group) => group.id === layout.maximized);
   return keepsMaximized ? next : { ...next, maximized: null };

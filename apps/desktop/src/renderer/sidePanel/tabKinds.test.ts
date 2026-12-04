@@ -6,15 +6,21 @@ import { createSessionRecord, createWorkspaceRecord } from '../../shared/workspa
 import type { Session, Workspace } from '../../shared/workspace';
 import type { RemovedWorktree } from '../../shared/worktreeCleanup';
 import {
+  barLabelOfTab,
   bodyFor,
+  isNumberedKind,
   isTabKindId,
   newTabOptions,
+  NUMBERED_KIND_IDS,
   shortcutActs,
   TAB_KIND_IDS,
   TAB_KINDS,
   tabFactsFor,
   tabKind,
+  tabKindOf,
+  titleOfTab,
 } from './tabKinds';
+import { kindOfTab, numberedTab, tabNumber } from './tabIds';
 import type { TabKind, TabKindId } from './tabKinds';
 import { BROWSER_SHORTCUT_LABEL, isMac } from '../utils/platform';
 
@@ -422,5 +428,48 @@ describe('newTabOptions', () => {
 
   it('lists the registry when given no kinds', () => {
     expect(newTabOptions(inGit).map((option) => option.kind)).toEqual([...TAB_KINDS]);
+  });
+});
+
+describe('how many tabs a kind holds', () => {
+  it('Terminal is numbered; Changes, Files, Browser, Pull request and Side chats hold one', () => {
+    expect(NUMBERED_KIND_IDS).toEqual(['terminal']);
+    expect(isNumberedKind('terminal')).toBe(true);
+    for (const id of ['changes', 'files', 'browser', 'pull-request', 'side-chats']) {
+      expect(isNumberedKind(id), id).toBe(false);
+    }
+    expect(isNumberedKind('nope')).toBe(false);
+  });
+
+  it('tabKindOf reads only the ids a kind’s tabs have', () => {
+    expect(tabKindOf('files')?.id).toBe('files');
+    expect(tabKindOf('terminal:3')?.id).toBe('terminal');
+    expect(tabKindOf('terminal')).toBeUndefined();
+    expect(tabKindOf('files:1')).toBeUndefined();
+    expect(tabKindOf('terminal:0')).toBeUndefined();
+    expect(tabKindOf('new-tab')).toBeUndefined();
+    expect(tabKindOf('nope:1')).toBeUndefined();
+  });
+
+  it('numbers a numbered kind’s tabs after the first, in the title and the bar', () => {
+    expect(titleOfTab(terminalKind, 'terminal:1', inGit)).toBe('Terminal');
+    expect(titleOfTab(terminalKind, 'terminal:2', inGit)).toBe('Terminal 2');
+    expect(barLabelOfTab(terminalKind, 'terminal:12', inGit)).toBe('Terminal 12');
+    expect(titleOfTab(filesKind, 'files', inGit)).toBe('Files');
+  });
+});
+
+describe('tab ids', () => {
+  it('a numbered tab’s id says its kind and its number', () => {
+    expect(numberedTab('terminal', 2)).toBe('terminal:2');
+    expect(kindOfTab('terminal:2')).toBe('terminal');
+    expect(kindOfTab('files')).toBe('files');
+    expect(tabNumber('terminal:2')).toBe(2);
+  });
+
+  it('only the canonical number counts', () => {
+    for (const id of ['terminal', 'terminal:', 'terminal:0', 'terminal:02', 'terminal:2.0', 'terminal:-2', 'terminal:x', 'terminal:99999999999999999999']) {
+      expect(tabNumber(id), id).toBeUndefined();
+    }
   });
 });

@@ -24,7 +24,7 @@
 import type { SidePanelLayout } from './layout';
 import { groupsOf } from './layout';
 import { repairLayout } from './repairLayout';
-import { TAB_KIND_IDS } from './tabKinds';
+import { NUMBERED_KIND_IDS, TAB_KIND_IDS } from './tabKinds';
 import type { UsageLog } from './usage';
 
 /** The window's own preferences: the uses, the remember setting and the info panel. */
@@ -120,7 +120,7 @@ function storedSessions(): string[] {
 
 /** `raw` repaired, or undefined when nothing of it is left but the default. */
 function repaired(raw: unknown): SidePanelLayout | undefined {
-  const layout = repairLayout(raw, TAB_KIND_IDS);
+  const layout = repairLayout(raw, TAB_KIND_IDS, NUMBERED_KIND_IDS);
   const empty = !layout.visible && groupsOf(layout).every((group) => group.tabs.length === 0);
   return empty ? undefined : layout;
 }

@@ -13,7 +13,7 @@ import {
   writePreferences,
 } from '../sidePanel/sidePanelStorage';
 import type { StoredPreferences } from '../sidePanel/sidePanelStorage';
-import { isTabKindId, TAB_KIND_IDS } from '../sidePanel/tabKinds';
+import { TAB_KIND_IDS, tabKindOf } from '../sidePanel/tabKinds';
 import type { TabKindId } from '../sidePanel/tabKinds';
 import { rankShortcutKinds, recordUse, sanitizeUsage } from '../sidePanel/usage';
 import type { UsageLog } from '../sidePanel/usage';
@@ -42,13 +42,14 @@ import type { UsageLog } from '../sidePanel/usage';
  *
  * Three things are decided here so that nothing happens without the person:
  *
- * - **Only the person bringing a kind to the front counts, and only it asks
- *   for focus.** `openKind`, `pressShortcut`, `bringToFront` and
- *   `choosePlaceholder` share one rule: a use is recorded and `focusRequest`
- *   set only when the kind was not in front in the session's panel before
- *   the action and is after it (`isInFront`). A kind already in front mounts
- *   nothing new, so a request then would sit unconsumed until some later
- *   mount took it. What the person asked for can land in a session that is
+ * - **Only the person bringing a tab to the front counts, and only it asks
+ *   for focus.** `openKind`, `openNewTab`, `pressShortcut`, `bringToFront`
+ *   and `choosePlaceholder` share one rule: a use of the tab's kind is
+ *   recorded and `focusRequest` set for the tab only when it was not in
+ *   front in the session's panel before the action and is after it
+ *   (`isInFront`). Uses count by kind, so a session's second terminal counts
+ *   as Terminal. A tab already in front mounts nothing new, so a request
+ *   then would sit unconsumed until some later mount took it. What the person asked for can land in a session that is
  *   no longer on screen (a side chat the host started after they moved on):
  *   it counts and asks the same, and the request names its session, so only
  *   a view of that session can take it, within `FOCUS_REQUEST_TTL_MS`. A
@@ -105,13 +106,13 @@ import type { UsageLog } from '../sidePanel/usage';
 /** How long a focus request waits for its view to mount and take it. */
 export const FOCUS_REQUEST_TTL_MS = 5000;
 
-/** What a focus request names: a kind, or the placeholder, whose "+" list takes the keyboard. */
-export type FocusTarget = TabKindId | typeof Layout.NEW_TAB;
+/** What a focus request names: a tab (`terminal:2`), or the placeholder, whose "+" list takes the keyboard. */
+export type FocusTarget = TabId;
 
-/** The kind, or the "+" list, the person just asked for in a session, which its view may focus once. */
+/** The tab, or the "+" list, the person just asked for in a session, which its view may focus once. */
 export interface FocusRequest {
   sessionId: string;
-  kind: FocusTarget;
+  tab: FocusTarget;
   at: number;
 }
 
@@ -146,7 +147,10 @@ export interface SidePanelState {
   focusRequest: FocusRequest | null;
   /** Not stored: the last place asked for inside a kind's view. */
   revealRequest: RevealRequest | null;
+  /** Fronts the kind's tab, a numbered kind's last used, else makes one (`Layout.openKind`). */
   openKind(sessionId: string, kind: TabKindId): void;
+  /** Makes a new tab of a numbered kind beside its last used (`Layout.openNewTab`). */
+  openNewTab(sessionId: string, kind: TabKindId): void;
   /** openKind(sessionId, kind), then, with a target, a new request the kind's view acts on once. */
   reveal(sessionId: string, kind: TabKindId, target?: string): void;
   pressShortcut(sessionId: string, kind: TabKindId): void;
@@ -160,6 +164,8 @@ export interface SidePanelState {
   choosePlaceholder(sessionId: string, groupId: GroupId, kind: TabKindId): void;
   setVisible(sessionId: string, visible: boolean): void;
   toggleVisible(sessionId: string): void;
+  /** The person used `tab` (its view took the keyboard), so opening its kind fronts it. */
+  noteUsed(sessionId: string, tab: TabId): void;
   /** The person's own show or hide. The toggles go through `toggleInfoPanel`, which knows what is on screen. */
   setInfoVisible(visible: boolean): void;
   /**
@@ -167,8 +173,8 @@ export interface SidePanelState {
    * the layouts of the sessions this window shows.
    */
   setRememberLayout(remember: boolean): void;
-  /** True once, and clears it, when `kind` was requested for this session within the TTL. */
-  takeFocusRequest(sessionId: string, kind: FocusTarget): boolean;
+  /** True once, and clears it, when `tab` was requested for this session within the TTL. */
+  takeFocusRequest(sessionId: string, tab: FocusTarget): boolean;
   /** Drops a session's layout, from memory and storage: for a session that no longer exists. */
   forgetSession(sessionId: string): void;
   /** Drops the layout of every session not in `sessionIds`, from memory and storage. */
@@ -263,10 +269,11 @@ export const useSidePanelStore = create<SidePanelState>()((set, get) => {
     saveLayout(sessionId, next);
   };
   /**
-   * The person asked for `target`, a kind or the "+" list, in a session. Only
+   * The person asked for `target`, a tab or the "+" list, in a session. Only
    * when that brings it on screen in front there is its view asked to take
-   * focus, and a kind's use counted (the placeholder is not a kind, so it
-   * counts nothing); otherwise this is any other change to the arrangement.
+   * focus, and a use of its kind counted (the placeholder is not a kind, so
+   * it counts nothing); otherwise this is any other change to the
+   * arrangement.
    */
   const open = (sessionId: string, next: SidePanelLayout, target: FocusTarget) => {
     if (Layout.isInFront(layoutOf(get(), sessionId), target) || !Layout.isInFront(next, target)) {
@@ -274,14 +281,14 @@ export const useSidePanelStore = create<SidePanelState>()((set, get) => {
       return;
     }
     const now = Date.now();
-    const counted = target !== Layout.NEW_TAB;
+    const kind = tabKindOf(target)?.id;
     set((state) => ({
       layouts: withLayout(sessionId, next),
-      uses: counted ? recordUse(state.uses, target, now) : state.uses,
-      focusRequest: { sessionId, kind: target, at: now },
+      uses: kind ? recordUse(state.uses, kind, now) : state.uses,
+      focusRequest: { sessionId, tab: target, at: now },
     }));
     saveLayout(sessionId, next);
-    if (counted) savePreferences();
+    if (kind) savePreferences();
   };
   /**
    * Showing the panel asks on behalf of the "+" list alone: a kind that
@@ -297,7 +304,14 @@ export const useSidePanelStore = create<SidePanelState>()((set, get) => {
     focusRequest: null,
     revealRequest: null,
 
-    openKind: (sessionId, kind) => open(sessionId, Layout.openKind(layout(sessionId), kind), kind),
+    openKind: (sessionId, kind) => {
+      const current = layout(sessionId);
+      open(sessionId, Layout.openKind(current, kind), Layout.tabToOpen(current, kind));
+    },
+    openNewTab: (sessionId, kind) => {
+      const current = layout(sessionId);
+      open(sessionId, Layout.openNewTab(current, kind), Layout.newTabOf(current, kind));
+    },
     reveal: (sessionId, kind, target) => {
       get().openKind(sessionId, kind);
       if (target === undefined) return;
@@ -305,11 +319,13 @@ export const useSidePanelStore = create<SidePanelState>()((set, get) => {
         revealRequest: { kind, sessionId, target, seq: (state.revealRequest?.seq ?? 0) + 1 },
       }));
     },
-    pressShortcut: (sessionId, kind) =>
-      open(sessionId, Layout.pressShortcut(layout(sessionId), kind), kind),
+    pressShortcut: (sessionId, kind) => {
+      const current = layout(sessionId);
+      open(sessionId, Layout.pressShortcut(current, kind), Layout.tabToOpen(current, kind));
+    },
     bringToFront: (sessionId, groupId, tab) => {
       const next = Layout.bringToFront(layout(sessionId), groupId, tab);
-      if (tab === Layout.NEW_TAB || isTabKindId(tab)) open(sessionId, next, tab);
+      if (tab === Layout.NEW_TAB || tabKindOf(tab)) open(sessionId, next, tab);
       else arrange(sessionId, next);
     },
     closeTab: (sessionId, groupId, tab) =>
@@ -324,10 +340,13 @@ export const useSidePanelStore = create<SidePanelState>()((set, get) => {
       arrange(sessionId, Layout.toggleMaximize(layout(sessionId), groupId)),
     addPlaceholder: (sessionId, groupId) =>
       open(sessionId, Layout.addPlaceholder(layout(sessionId), groupId), Layout.NEW_TAB),
-    choosePlaceholder: (sessionId, groupId, kind) =>
-      open(sessionId, Layout.choosePlaceholder(layout(sessionId), groupId, kind), kind),
+    choosePlaceholder: (sessionId, groupId, kind) => {
+      const current = layout(sessionId);
+      open(sessionId, Layout.choosePlaceholder(current, groupId, kind), Layout.newTabOf(current, kind));
+    },
     setVisible: show,
     toggleVisible: (sessionId) => show(sessionId, !layout(sessionId).visible),
+    noteUsed: (sessionId, tab) => arrange(sessionId, Layout.noteUsed(layout(sessionId), tab)),
     setInfoVisible: (infoVisible) => {
       if (infoVisible === get().infoVisible) return;
       set({ infoVisible });
@@ -342,9 +361,9 @@ export const useSidePanelStore = create<SidePanelState>()((set, get) => {
       if (rememberLayout) writeOwnLayouts(get().layouts);
       else removeLayouts(() => true);
     },
-    takeFocusRequest: (sessionId, kind) => {
+    takeFocusRequest: (sessionId, tab) => {
       const request = get().focusRequest;
-      if (request?.sessionId !== sessionId || request.kind !== kind) return false;
+      if (request?.sessionId !== sessionId || request.tab !== tab) return false;
       set({ focusRequest: null });
       return Date.now() - request.at < FOCUS_REQUEST_TTL_MS;
     },
