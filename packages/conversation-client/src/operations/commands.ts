@@ -51,6 +51,7 @@ import type {
   AttachmentUploadProgress,
   StoredChatAttachment,
 } from '@consola/conversation/attachmentUpload';
+import type { ConversationWorkspaceStart } from '@consola/conversation/worktrees';
 import { derivePendingBackgroundWork } from '../shared/orchestrationV2PendingBackgroundWork.ts';
 import * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Cause from 'effect/Cause';
@@ -107,6 +108,13 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly dispatchMode?: 'auto' | 'queue' | 'steer' | 'restart' | 'start';
   /** Start a new provider session; needs the server's `freshContext` capability. */
   readonly freshContext?: boolean;
+  /**
+   * A worktree for the thread, asked for by its first message (`@consola/conversation/worktrees`;
+   * needs the host's `worktrees` capability): the message is sent as a deferred start, whatever
+   * `dispatchMode` says, and its run waits `preparing` until the host has made the worktree and
+   * bound the thread to it. The host refuses it for a thread that has a message or a run already.
+   */
+  readonly workspace?: ConversationWorkspaceStart;
   /** Defaults to true. Callers with their own retry queue opt out so a dead socket fails fast. */
   readonly resendAfterSocketLoss?: boolean;
 }
@@ -479,6 +487,34 @@ export const startThreadTurn = Effect.fn('EnvironmentCommands.startThreadTurn')(
   const resend = input.resendAfterSocketLoss ?? true;
 
   const requestedMode = input.dispatchMode ?? 'auto';
+  if (input.workspace !== undefined) {
+    // No delivery intent: on a thread with no active run, an intent starts the message at once,
+    // and the worktree would never be made.
+    return yield* dispatchMessage(
+      {
+        type: 'message.dispatch',
+        commandId,
+        createdBy: 'user',
+        creationSource: input.creationSource ?? 'web',
+        threadId: input.threadId,
+        messageId: input.message.messageId,
+        text: input.message.text,
+        ...(context ? { context } : {}),
+        ...(input.message.idleCompaction === undefined
+          ? {}
+          : { idleCompaction: input.message.idleCompaction }),
+        attachments,
+        ...(input.titleSeed === undefined ? {} : { titleSeed: input.titleSeed }),
+        ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
+        ...(input.sourceProposedPlan === undefined
+          ? {}
+          : { sourcePlanRef: input.sourceProposedPlan }),
+        ...(input.freshContext ? { freshContext: true } : {}),
+        dispatchMode: { type: 'defer_start', workspaceStrategy: input.workspace },
+      },
+      resend,
+    );
+  }
   if (requestedMode === 'start') {
     return yield* dispatchMessage(
       {
