@@ -86,7 +86,10 @@ export async function closeSidePanelTabs(request: CloseRequest): Promise<boolean
   // showing it would start a new shell; every other tab Close group took
   // goes once the person has said yes to anything.
   const closing = agreed ? tabs.filter((tab) => !kept.includes(tab)) : [];
-  closeInLayout(sessionId, groupId, closing, false);
+  if (closing.length > 0) {
+    closeInLayout(sessionId, groupId, closing, false);
+    placeAfterClose(keyboard);
+  }
   return false;
 }
 

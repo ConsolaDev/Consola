@@ -303,9 +303,19 @@ describe('closeSidePanelTabs', () => {
       if (terminalId === '1') throw new Error('This window does not show that session.');
       return close(instanceId, terminalId, expected);
     });
-    expect(await closeSidePanelTabs({ facts, groupId: 'g1', tabs: 'group', keyboard })).toBe(false);
+    const handOn = vi.fn(() => true);
+    expect(
+      await closeSidePanelTabs({
+        facts,
+        groupId: 'g1',
+        tabs: 'group',
+        keyboard: { handOn, before: null },
+      }),
+    ).toBe(false);
     expect(ended).toEqual(['2']);
     expect(tabsOf()).toEqual([['terminal:1']]);
+    // Tabs closed, so the keyboard is handed on, never left on the body.
+    expect(handOn).toHaveBeenCalledTimes(1);
     expect(useToastStore.getState().toasts.map((toast) => toast.message)).toEqual([
       'Couldn’t close Terminal, so its shell is still running: This window does not show that session.',
     ]);
