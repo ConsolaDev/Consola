@@ -1,0 +1,67 @@
+# Runs the desktop's Playwright E2E suite (apps/desktop/tests/e2e).
+#
+# The suite takes a macOS runner per shard for many minutes, so it runs less
+# often than ci.yml's checks: on every push to main, by hand, and on a pull
+# request only while it carries the `e2e` label. Adding the label starts a
+# run, and every push after it starts another; an unlabelled pull request's
+# push starts no runner. Adding any other label starts and cancels nothing.
+#
+# Not one of the checks ci.yml's `CI` job waits on: main has known failures.
+# Once it passes on main, it can join the checks a merge needs.
+name: Desktop E2E
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run per pull request (or ref): a newer run cancels the one it replaces.
+# A label other than `e2e` gets a group of its own, its run's, so it cancels
+# nothing, and its job is skipped.
+concurrency:
+  group: desktop-e2e-${{ github.event.pull_request.number || github.ref }}-${{ github.event.action == 'labeled' && github.event.label.name != 'e2e' && github.run_id || 'e2e' }}
+  cancel-in-progress: true
+
+jobs:
+  desktop-e2e:
+    name: Desktop E2E (${{ matrix.shard }}/2)
+    # A push or a manual run always runs. A pull request runs when the `e2e`
+    # label is the one just added, or, for any other event, when it carries it.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'e2e') ||
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'e2e'))
+    # The platform Consola ships on, and the one the release workflow tests.
+    runs-on: macos-15
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          install-scripts: true
+      - name: Build
+        run: pnpm --filter consola build
+      - name: Test
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: pnpm --filter consola exec playwright test --shard="$SHARD/2"
+      - name: Save the report
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-e2e-report-${{ matrix.shard }}
+          retention-days: 7
+          path: |
+            apps/desktop/playwright-report
+            apps/desktop/test-results
