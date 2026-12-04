@@ -40,11 +40,16 @@ describe("main's worktree cleanup", () => {
     );
   });
 
-  it('finds orphans only on the machine host’s answer, and judges them by the global rule', () => {
+  it('judges what no session names on the machine host’s answer, and tries again what a delete wanted gone', () => {
     expect(cleanupDeps()).toMatch(
       /\n {4}hostWorktrees: async \(\) => \(await conversations\?\.service\.hostWorktrees\(\)\) \?\? null,\n/,
     );
-    expect(cleanupDeps()).toMatch(/\n {6}global: \(\) => preferences\.get\(\)\.worktreeCleanup,\n/);
+    expect(cleanupDeps()).toMatch(/\n {4}removalsWanted,\n/);
+    expect(cleanupDeps()).toMatch(
+      /\n {4}onRemovalWanted: \(\) => worktreeSweeper\?\.kick\(REMOVAL_RETRY_MS\),\n/,
+    );
+    // Kept on disk across launches.
+    expect(ipc).toMatch(/'worktree-removals-wanted\.json'/);
   });
 
   it('leaves an open conversation’s worktree to the sweep until a restart, and closes it on a delete', () => {

@@ -258,6 +258,12 @@ export interface CleanupEntry {
   /** Remove: why it qualifies. Keep: why it stays. */
   reason: string;
   trigger?: CleanupTrigger;
+  /**
+   * A worktree no session names: `wanted` when a delete asked for it to go and a passing guard
+   * kept it (the sweep tries it again), `orphan` for any other, which goes only when the person
+   * confirms it in Clean up now. Absent for a session's worktree or a run's own checkout.
+   */
+  leftover?: 'wanted' | 'orphan';
 }
 
 export interface CleanupPreview {
@@ -314,6 +320,12 @@ export function describeTrigger(trigger: CleanupTrigger): string {
  */
 export interface CleanupPreviewRequest {
   workspaceId?: string;
+  /**
+   * The person's own preview: list the worktrees no session names too, those a delete wanted gone
+   * and the orphans Clean up now would remove once confirmed. Never with `global` or `override`,
+   * whose preview says only what the rules would do.
+   */
+  leftovers?: boolean;
   /** Global rules to judge by instead of the stored ones. */
   global?: WorktreeCleanupRules;
   /** A workspace override to judge by instead of its stored one; null is Inherit. */

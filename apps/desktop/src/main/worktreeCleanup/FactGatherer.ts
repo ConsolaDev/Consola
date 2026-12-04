@@ -17,12 +17,6 @@ import type { TreeUser } from './TreeIndex';
 export interface RuleSources {
   /** The workspace's effective rules; null when cleanup is off there. */
   rulesFor(workspace: Workspace): WorktreeCleanupRules | null;
-  /**
-   * The global rules (`Preferences.worktreeCleanup`): an orphan, a worktree no session names, is
-   * in no workspace, so the global "you delete the session" decides it with the workspaces that
-   * hold its repository. Absent: orphans are never removed.
-   */
-  global?(): WorktreeCleanupRules;
   /** When the session went onto the Settled shelf, if it reads settled now. */
   settledAt(session: Session): number | null;
   /** For a session an automation started: when its run ended, null while it is open. */

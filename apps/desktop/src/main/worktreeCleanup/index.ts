@@ -1,3 +1,4 @@
+import * as fs from 'node:fs';
 import type { Session, Workspace } from '../../shared/workspace';
 import { anySweepRuleOn, describeTrigger } from '../../shared/worktreeCleanup';
 import type {
@@ -18,16 +19,21 @@ import { FactGatherer } from './FactGatherer';
 import type { FactSources, GatherOptions, ResolvedPullRequest } from './FactGatherer';
 import type { PathLock } from './PathLock';
 import {
+  canonicalPath,
   findOrphans,
   folderChangedAt,
   HOST_SILENT,
   hostClaim,
+  namedTrees,
+  ORPHAN_MIN_AGE_MS,
   ORPHAN_REASON,
   workspacesOfRepository,
 } from './orphans';
 import { judge, userBlockers } from './policy';
 import type { JudgeRequest, TreeFacts } from './policy';
 import type { ProcessSnapshot } from './ProcessCwdIndex';
+import { passes } from './RemovalsWanted';
+import type { RemovalsWanted } from './RemovalsWanted';
 import { judgeLookup, PullRequestResolver, toFact } from './PullRequestResolver';
 import { indexTrees, treesOfSession, withRunOwnedTrees } from './TreeIndex';
 import type { TreeUser } from './TreeIndex';
@@ -56,6 +62,13 @@ export interface WorktreeCleanupDeps extends Omit<FactSources, 'lock' | 'worktre
    * the folder is checked after the conversation's CLI was told to go.
    */
   conversationClosed?(sessionId: string): Promise<void>;
+  /**
+   * The worktrees a delete wanted gone that a passing guard kept (`RemovalsWanted`): the sweep
+   * tries each again. Absent, a kept worktree stays until the person removes it.
+   */
+  removalsWanted?: Pick<RemovalsWanted, 'list' | 'add' | 'drop' | 'has' | 'size'>;
+  /** A delete just wanted a worktree gone that a passing guard kept: sweep again soon. */
+  onRemovalWanted?(): void;
   stop(session: Pick<Session, 'id' | 'instanceId'>): void;
   recordRemoved(entries: Array<{ sessionId: string; removed: RemovedWorktree }>): void;
   clearRemoved(worktreePath: string): void;
@@ -81,8 +94,12 @@ export interface SweepOptions {
   workspaceId?: string;
   /** Judge by these rules instead of the stored ones (what turning one on would do). */
   rulesFor?(workspace: Workspace): WorktreeCleanupRules | null;
-  /** The global rules to judge orphans by instead of the stored ones. */
-  globalRules?: WorktreeCleanupRules;
+  /**
+   * A preview the person asked for: list the worktrees no session names too (`leftover`), those
+   * a delete wanted gone and the orphans Clean up now would remove once confirmed. Never in a
+   * preview of rules being turned on, which only says what the rules would do.
+   */
+  leftovers?: boolean;
   /** Ask the provider again even when its answer is still fresh. */
   refreshPullRequests?: boolean;
 }
@@ -100,7 +117,7 @@ interface Evaluated {
   pullRequests: Map<string, ResolvedPullRequest>;
   env?: NodeJS.ProcessEnv;
   /** A worktree no session names (`orphans.ts`), judged as a deleted session's. */
-  orphan?: true;
+  leftover?: 'wanted' | 'orphan';
 }
 
 /** How long a delete waits for the host to close a deleted conversation. */
@@ -125,9 +142,6 @@ function within(work: Promise<unknown>, ms: number): Promise<void> {
     );
   });
 }
-
-/** Why an orphan stays while the rule that would remove it is off. */
-const ORPHAN_RULE_OFF = 'no session uses it any more; the "you delete the session" rule is off';
 
 /**
  * Removing Consola's worktrees when their work is done.
@@ -244,8 +258,8 @@ export class WorktreeCleanupService {
   public scan(options: SweepOptions = {}): Promise<CleanupPreview> {
     return this.exclusive(async () => {
       const evaluations = await this.evaluateAll(options, false);
-      const entries = evaluations.map(({ tree, users, verdict, orphan }) =>
-        entryFor(tree, users, verdict, orphan),
+      const entries = evaluations.map(({ tree, users, verdict, leftover }) =>
+        entryFor(tree, users, verdict, leftover),
       );
       entries.sort((a, b) => Number(b.decision === 'remove') - Number(a.decision === 'remove'));
       const removable = entries.filter((entry) => entry.decision === 'remove').length;
@@ -264,35 +278,49 @@ export class WorktreeCleanupService {
 
   /**
    * Apply the rules once: the sweep, and "Clean up now". Only worktrees
-   * every session on which lives under a rule that is on are even looked at.
+   * every session on which lives under a rule that is on are even looked at,
+   * and those a delete wanted gone (`RemovalsWanted`), tried again. An orphan
+   * never goes here on its own.
    */
   public sweep(options: SweepOptions = {}): Promise<CleanupReport> {
     return this.exclusive(async () => {
       const evaluations = await this.evaluateAll(options, true);
       const report: CleanupReport = { removed: [], kept: [], failed: [], summary: '' };
-      for (const { tree, users, verdict, pullRequests, env, orphan } of evaluations) {
+      const ledger = this.deps.removalsWanted;
+      for (const { tree, users, verdict, pullRequests, env, leftover } of evaluations) {
         if (verdict.decision === 'keep') {
-          report.kept.push(entryFor(tree, users, verdict, orphan));
+          report.kept.push(entryFor(tree, users, verdict, leftover));
+          // Kept by work in it now, not by something passing: the person's to decide.
+          if (leftover === 'wanted' && !passes(verdict.blockers[0])) ledger?.drop(tree);
           continue;
         }
         const execution = await this.executor.remove(tree, {
           request: {
-            trigger: orphan ? 'session-deleted' : 'sweep',
+            trigger: leftover ? 'session-deleted' : 'sweep',
             targets: new Set(),
             now: this.deps.now(),
           },
           pullRequests,
           env,
           ...(options.rulesFor ? { rulesFor: options.rulesFor } : {}),
-          // An orphan is asked of the host again, under its lock, right before it goes.
-          claim: orphan ? (candidate) => this.stillAnOrphan(candidate) : this.claimFor(false),
+          // A leftover is asked of the host again, under its lock, right before it goes.
+          claim: leftover
+            ? (candidate) =>
+                this.leftoverClaim(candidate, leftover === 'orphan' ? ORPHAN_MIN_AGE_MS : 0)
+            : this.claimFor(false),
         });
         if (execution.kind === 'removed') {
-          report.removed.push(entryFor(tree, users, execution.verdict, orphan));
+          report.removed.push(entryFor(tree, users, execution.verdict, leftover));
+          if (leftover === 'wanted') ledger?.drop(tree);
         } else if (execution.kind === 'kept') {
-          report.kept.push(entryFor(tree, users, execution.verdict, orphan));
+          report.kept.push(entryFor(tree, users, execution.verdict, leftover));
+          if (leftover === 'wanted' && !passes(execution.verdict.blockers[0])) ledger?.drop(tree);
         } else {
-          report.failed.push({ ...entryFor(tree, users, verdict, orphan), error: execution.error });
+          report.failed.push({
+            ...entryFor(tree, users, verdict, leftover),
+            error: execution.error,
+          });
+          if (leftover === 'wanted') ledger?.drop(tree);
         }
       }
       const parts = [`Removed ${plural(report.removed.length, 'worktree')}`];
@@ -424,7 +452,14 @@ export class WorktreeCleanupService {
     };
     const own = userBlockers(this.gatherer.userFactsFor(workspace, session, { request }), request);
     removeRecord();
+    // A tree the delete wanted gone that only something passing kept: the sweep tries it again.
+    const want = (tree: string, blocker: Blocker | undefined) => {
+      if (!this.deps.removalsWanted || !passes(blocker)) return;
+      this.deps.removalsWanted.add(tree, session.name, this.deps.now());
+      this.deps.onRemovalWanted?.();
+    };
     if (own.blockers.length > 0) {
+      for (const tree of trees) want(tree, own.blockers[0]);
       return {
         worktree: 'kept',
         branch: 'none',
@@ -456,6 +491,9 @@ export class WorktreeCleanupService {
             }),
           );
         }
+        executions.forEach((execution, index) => {
+          if (execution.kind === 'kept') want(trees[index], execution.verdict.blockers[0]);
+        });
         outcome = outcomeOfAll(name, executions);
       } catch (error) {
         outcome = {
@@ -470,21 +508,14 @@ export class WorktreeCleanupService {
   }
 
   /**
-   * Whether any rule is on that removes worktrees on its own: a workspace's sweep rule, or the
-   * global "you delete the session", which removes orphans (worktrees no session names).
+   * Whether the sweep has anything to do on its own: a workspace's rule that removes worktrees by
+   * itself, or a worktree a delete wanted gone and a passing guard kept. "You delete the session"
+   * alone removes nothing until a session is deleted.
    */
   public anySweepRuleOn(rulesFor: (workspace: Workspace) => WorktreeCleanupRules | null): boolean {
     return (
-      this.orphanRuleOn() ||
+      (this.deps.removalsWanted?.size ?? 0) > 0 ||
       this.deps.getWorkspaces().some((workspace) => anySweepRuleOn(rulesFor(workspace)))
-    );
-  }
-
-  /** Whether orphans can be removed at all: the host can be asked, and the global rule is on. */
-  private orphanRuleOn(global?: WorktreeCleanupRules): boolean {
-    return (
-      this.deps.hostWorktrees !== undefined &&
-      (global ?? this.deps.rules?.global?.())?.sessionDeleted === true
     );
   }
 
@@ -600,66 +631,113 @@ export class WorktreeCleanupService {
       });
       results.push({ tree, users, verdict, pullRequests, env });
     }
-    const orphans = await this.evaluateOrphans(indexed, options, sweepOnly, rulesFor, snapshotOnce);
-    return [...results, ...orphans];
+    // What a delete wanted gone, tried again by every sweep and shown in the person's preview;
+    // the orphans only in that preview. A preview of rules being turned on shows neither.
+    const wanted =
+      sweepOnly || options.leftovers === true
+        ? await this.evaluateWanted(indexed, options, snapshotOnce)
+        : [];
+    const orphans =
+      options.leftovers === true ? await this.evaluateOrphans(indexed, options, snapshotOnce) : [];
+    return [...results, ...wanted, ...orphans];
   }
 
   /**
-   * Every orphan in scope (`orphans.ts`), judged as a deleted session's tree with no session on
-   * it, so every tree blocker still keeps it. The rule that removes one is the global "you delete
-   * the session", unless a workspace holding its repository turns it off; while it is off, an
-   * orphan stays, and a preview says why. `sweepOnly` leaves out every orphan no rule could touch.
+   * Each worktree a delete wanted gone (`RemovalsWanted`) in scope, judged as a deleted session's
+   * tree with no session on it, so every tree blocker still keeps it, and held by the host's
+   * answer as an orphan is, though no age is asked. One gone, no longer Consola's, or named by a
+   * session again is forgotten here.
+   */
+  private async evaluateWanted(
+    indexed: ReadonlyMap<string, TreeUser[]>,
+    options: SweepOptions,
+    snapshot: () => Promise<ProcessSnapshot>,
+  ): Promise<Evaluated[]> {
+    const ledger = this.deps.removalsWanted;
+    if (!ledger || ledger.size === 0) return [];
+    const workspaces = this.deps.getWorkspaces();
+    const named = namedTrees(workspaces, (dir) => this.treeOf(dir));
+    const results: Evaluated[] = [];
+    for (const { path: tree } of ledger.list()) {
+      if (!fs.existsSync(tree) || !this.deps.worktrees.isManagedPath(tree)) {
+        ledger.drop(tree);
+        continue;
+      }
+      if (indexed.has(tree) || named.has(tree)) {
+        ledger.drop(tree);
+        continue;
+      }
+      if (!(await this.inScope(tree, options))) continue;
+      results.push({
+        tree,
+        users: [],
+        verdict: await this.leftoverVerdict(tree, 0, snapshot),
+        pullRequests: new Map(),
+        leftover: 'wanted',
+      });
+    }
+    return results;
+  }
+
+  /**
+   * Every orphan in scope (`orphans.ts`): a managed worktree no session names and no delete
+   * wanted gone, judged as a deleted session's tree with no session on it, so every tree blocker
+   * still keeps it. Only the person removes one, from Clean up now.
    */
   private async evaluateOrphans(
     indexed: ReadonlyMap<string, TreeUser[]>,
     options: SweepOptions,
-    sweepOnly: boolean,
-    rulesFor: (workspace: Workspace) => WorktreeCleanupRules | null,
     snapshot: () => Promise<ProcessSnapshot>,
   ): Promise<Evaluated[]> {
     if (!this.deps.hostWorktrees) return [];
-    const global = options.globalRules ?? this.deps.rules?.global?.() ?? null;
-    if (sweepOnly && !this.orphanRuleOn(global ?? undefined)) return [];
-    const workspaces = this.deps.getWorkspaces();
+    const ledger = this.deps.removalsWanted;
     const orphans = await this.orphansAmong(
-      this.deps.worktrees.managedFolders().filter((folder) => !indexed.has(folder)),
+      this.deps.worktrees
+        .managedFolders()
+        .filter((folder) => !indexed.has(folder) && ledger?.has(folder) !== true),
     );
     const results: Evaluated[] = [];
     for (const tree of orphans) {
-      const mainRepo = await this.deps.worktrees.mainRepoOf(tree);
-      const holders = mainRepo ? workspacesOfRepository(workspaces, mainRepo) : [];
-      if (
-        options.workspaceId &&
-        !holders.some((workspace) => workspace.id === options.workspaceId)
-      ) {
-        continue;
-      }
-      const ruleOn =
-        mainRepo !== null &&
-        global?.sessionDeleted === true &&
-        holders.every((workspace) => rulesFor(workspace)?.sessionDeleted === true);
-      if (sweepOnly && !ruleOn) continue;
-      const request: JudgeRequest = {
-        trigger: 'session-deleted',
-        targets: new Set(),
-        now: this.deps.now(),
-      };
-      const { verdict: judged } = await this.evaluateTree(tree, {
-        request,
-        processSnapshot: await snapshot(),
+      if (!(await this.inScope(tree, options))) continue;
+      results.push({
+        tree,
+        users: [],
+        verdict: await this.leftoverVerdict(tree, ORPHAN_MIN_AGE_MS, snapshot),
+        pullRequests: new Map(),
+        leftover: 'orphan',
       });
-      const verdict: TreeVerdict =
-        judged.decision === 'remove' && !ruleOn
-          ? {
-              decision: 'keep',
-              tree,
-              sessionIds: [],
-              blockers: [{ kind: 'not-due', detail: ORPHAN_RULE_OFF }],
-            }
-          : judged;
-      results.push({ tree, users: [], verdict, pullRequests: new Map(), orphan: true });
     }
     return results;
+  }
+
+  /** Whether a leftover is in a sweep's scope: any, or one whose repository the workspace holds. */
+  private async inScope(tree: string, options: SweepOptions): Promise<boolean> {
+    if (!options.workspaceId) return true;
+    const mainRepo = await this.deps.worktrees.mainRepoOf(tree);
+    if (!mainRepo) return false;
+    return workspacesOfRepository(this.deps.getWorkspaces(), mainRepo).some(
+      (workspace) => workspace.id === options.workspaceId,
+    );
+  }
+
+  /** A leftover judged as a deleted session's tree, then held by the host's answer. */
+  private async leftoverVerdict(
+    tree: string,
+    minAgeMs: number,
+    snapshot: () => Promise<ProcessSnapshot>,
+  ): Promise<TreeVerdict> {
+    const request: JudgeRequest = {
+      trigger: 'session-deleted',
+      targets: new Set(),
+      now: this.deps.now(),
+    };
+    const { verdict } = await this.evaluateTree(tree, {
+      request,
+      processSnapshot: await snapshot(),
+    });
+    if (verdict.decision === 'keep') return verdict;
+    const claimed = await this.leftoverClaim(tree, minAgeMs);
+    return claimed ? { decision: 'keep', tree, sessionIds: [], blockers: [claimed] } : verdict;
   }
 
   /** The folders among `folders` that are orphans on the host's answer now; none without one. */
@@ -676,24 +754,29 @@ export class WorktreeCleanupService {
   }
 
   /**
-   * Why an orphan a sweep is about to remove is one no longer, asked of the host again right
-   * before: it shares no lock with main, and may have bound or claimed it since it was judged. A
-   * host that does not answer keeps it; null while every orphan's guard still holds.
+   * Why a leftover (a worktree no session names) should stay now, asked of the host again: right
+   * before it goes, since the host shares no lock with main and may have bound or claimed it since
+   * it was judged. A host that does not answer keeps it, as does a session naming it again, a
+   * live thread working in it or the host preparing it (`hostClaim`), or, for an orphan, a folder
+   * changed within `minAgeMs`. Null while every guard lets it go.
    */
-  private async stillAnOrphan(tree: string): Promise<Blocker | null> {
+  private async leftoverClaim(tree: string, minAgeMs: number): Promise<Blocker | null> {
     const host = (await this.deps.hostWorktrees?.()) ?? null;
     if (host === null) return { kind: 'unknown', detail: HOST_SILENT };
-    const still = findOrphans({
-      folders: [tree],
-      workspaces: this.deps.getWorkspaces(),
-      treeOf: (dir) => this.treeOf(dir),
-      host,
-      changedAt: folderChangedAt,
-      now: this.deps.now(),
-    });
-    return still.length > 0
-      ? null
-      : { kind: 'shared', detail: 'a session or the machine host uses it again' };
+    const workspaces = this.deps.getWorkspaces();
+    const treeOf = (dir: string) => this.treeOf(dir);
+    if (namedTrees(workspaces, treeOf).has(canonicalPath(tree))) {
+      return { kind: 'shared', detail: 'a session uses it again' };
+    }
+    const claimed = hostClaim(tree, host, workspaces, new Set(), treeOf);
+    if (claimed) return claimed;
+    if (minAgeMs > 0) {
+      const changed = folderChangedAt(tree);
+      if (changed === null || this.deps.now() - changed < minAgeMs) {
+        return { kind: 'recent', detail: 'it changed within the hour' };
+      }
+    }
+    return null;
   }
 
   /**
@@ -805,7 +888,7 @@ function entryFor(
   tree: string,
   users: TreeUser[],
   verdict: TreeVerdict,
-  orphan?: boolean,
+  leftover?: 'wanted' | 'orphan',
 ): CleanupEntry {
   const sessions = users.map(({ session, workspace }) => ({
     id: session.id,
@@ -817,8 +900,9 @@ function entryFor(
       tree,
       sessions,
       decision: 'remove',
-      reason: orphan ? ORPHAN_REASON : describeTrigger(verdict.trigger),
+      reason: leftover === 'orphan' ? ORPHAN_REASON : describeTrigger(verdict.trigger),
       trigger: verdict.trigger,
+      ...(leftover ? { leftover } : {}),
     };
   }
   const headline = verdict.blockers[0];
@@ -827,6 +911,7 @@ function entryFor(
     sessions,
     decision: 'keep',
     reason: headline.detail.charAt(0).toUpperCase() + headline.detail.slice(1),
+    ...(leftover ? { leftover } : {}),
   };
 }
 

@@ -6,8 +6,9 @@ import type { MachineWorktrees } from '../machineHost/machineHostClient';
 
 /**
  * The managed worktrees no session names any more (a session deleted while its worktree was kept,
- * or before main looked at `agentCwd`): orphans, which the "you delete the session" rule removes
- * as it would a deleted session's, every guard of the tree still applying.
+ * or before main looked at `agentCwd`): leftovers. One a delete wanted gone (`RemovalsWanted`) is
+ * tried again by the sweep; any other, an orphan, goes only when the person confirms it in Clean
+ * up now. Either is judged as a deleted session's tree, every guard of the tree still applying.
  *
  * Main and the machine host share no lock, so a folder is an orphan only on the host's whole
  * answer (`GET /machine/worktrees`): none while the host has not answered. Each guard keeps it:
@@ -20,7 +21,7 @@ import type { MachineWorktrees } from '../machineHost/machineHostClient';
  * 4. it was made or changed within the hour (`ORPHAN_MIN_AGE_MS`), by its folder's time.
  */
 
-/** How old a folder must be before it can be an orphan. */
+/** How old a folder must be before it can be an orphan (a wanted removal needs no age). */
 export const ORPHAN_MIN_AGE_MS = 60 * 60_000;
 
 /** How an orphan is listed: the reason it may go, as the preview and the sweep's report say it. */
@@ -58,23 +59,39 @@ export interface OrphanFacts {
   host: MachineWorktrees | null;
   changedAt(dir: string): number | null;
   now: number;
+  /** How old a folder must be (`ORPHAN_MIN_AGE_MS` when absent; none asked at 0). */
+  minAgeMs?: number;
+}
+
+/**
+ * The worktrees sessions name, as the disk names them: the one each one's own folder or its
+ * agent's or thread's lies in, and each removal recorded over a folder.
+ */
+export function namedTrees(
+  workspaces: readonly Workspace[],
+  treeOf: (dir: string) => string | null,
+): Set<string> {
+  const named = new Set<string>();
+  for (const workspace of workspaces) {
+    for (const session of workspace.sessions) {
+      for (const dir of [session.cwd, session.agentCwd]) {
+        const tree = dir ? treeOf(dir) : null;
+        if (tree) named.add(canonicalPath(tree));
+      }
+      if (session.removedWorktree) named.add(canonicalPath(session.removedWorktree.path));
+    }
+  }
+  return named;
 }
 
 /** The folders of `facts.folders` that are orphans now. */
 export function findOrphans(facts: OrphanFacts): string[] {
   const { host } = facts;
   if (host === null) return [];
-  const named = new Set<string>();
+  const named = namedTrees(facts.workspaces, facts.treeOf);
   const liveThreads = new Set<string>();
   for (const workspace of facts.workspaces) {
-    for (const session of workspace.sessions) {
-      liveThreads.add(session.claudeSessionId);
-      for (const dir of [session.cwd, session.agentCwd]) {
-        const tree = dir ? facts.treeOf(dir) : null;
-        if (tree) named.add(canonicalPath(tree));
-      }
-      if (session.removedWorktree) named.add(canonicalPath(session.removedWorktree.path));
-    }
+    for (const session of workspace.sessions) liveThreads.add(session.claudeSessionId);
   }
   const threadHeld = new Set<string>();
   for (const entry of host.worktrees) {
@@ -88,8 +105,10 @@ export function findOrphans(facts: OrphanFacts): string[] {
   return facts.folders.filter((folder) => {
     const key = canonicalPath(folder);
     if (named.has(key) || threadHeld.has(key) || preparing.has(key)) return false;
+    const minAgeMs = facts.minAgeMs ?? ORPHAN_MIN_AGE_MS;
+    if (minAgeMs <= 0) return true;
     const changed = facts.changedAt(folder);
-    return changed !== null && facts.now - changed >= ORPHAN_MIN_AGE_MS;
+    return changed !== null && facts.now - changed >= minAgeMs;
   });
 }
 

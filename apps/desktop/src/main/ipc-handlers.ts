@@ -94,7 +94,10 @@ import { WorktreeRebuilder } from './worktreeCleanup/WorktreeRebuilder';
 import { treeHeldByRun } from './worktreeCleanup/FactGatherer';
 import { sessionsNaming } from './worktreeCleanup/TreeIndex';
 import { CleanupHistory } from './worktreeCleanup/CleanupHistory';
+import { RemovalsWanted } from './worktreeCleanup/RemovalsWanted';
+import type { RemovalsWantedStateFile } from './worktreeCleanup/RemovalsWanted';
 import {
+  REMOVAL_RETRY_MS,
   RUN_ENDED_DEBOUNCE_MS,
   WorktreeCleanupSweeper,
 } from './worktreeCleanup/WorktreeCleanupSweeper';
@@ -1040,6 +1043,12 @@ export function setupIpcHandlers(): boolean {
     new JsonStateFile(path.join(app.getPath('userData'), 'worktree-cleanup-log.json')),
   );
   cleanupHistory.load();
+  const removalsWanted = new RemovalsWanted(
+    new JsonStateFile<RemovalsWantedStateFile>(
+      path.join(app.getPath('userData'), 'worktree-removals-wanted.json'),
+    ),
+  );
+  removalsWanted.load();
   cleanupHistory.onChange(() => {
     for (const window of consolaWindows()) {
       if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.WORKTREE_CLEANUP_CHANGED);
@@ -2064,8 +2073,6 @@ export function setupIpcHandlers(): boolean {
     recordRunCheckoutRemoved: (runId, removed) => automations.recordCheckoutRemoved(runId, removed),
     rules: {
       rulesFor: cleanupRulesFor,
-      // An orphan (a worktree no session names) is in no workspace: the global rule decides it.
-      global: () => preferences.get().worktreeCleanup,
       // The shelf's own clock: when it went there, if it reads settled now.
       settledAt: (session) =>
         attention.get(session.id) === 'settled'
@@ -2126,9 +2133,13 @@ export function setupIpcHandlers(): boolean {
               : ''
         }`,
       }),
-    // What the machine host's threads hold, so an orphan is never one a thread works in or the
-    // host is preparing; with no host, or no answer, there are no orphans.
+    // What the machine host's threads hold, so a worktree no session names is never removed
+    // while a thread works in it or the host is preparing it; with no answer, none is.
     hostWorktrees: async () => (await conversations?.service.hostWorktrees()) ?? null,
+    // A delete that wanted its worktree gone, kept only by something passing: tried again soon,
+    // and by every sweep after.
+    removalsWanted,
+    onRemovalWanted: () => worktreeSweeper?.kick(REMOVAL_RETRY_MS),
     // A deleted conversation's CLI runs under the host: excused while judging, waited for after.
     hostPid: () => conversations?.host.pid,
     conversationClosed: (sessionId) =>
@@ -2188,8 +2199,9 @@ export function setupIpcHandlers(): boolean {
     return worktreeCleanup.scan({
       ...(typeof asked.workspaceId === 'string' ? { workspaceId: asked.workspaceId } : {}),
       ...(rulesFor ? { rulesFor } : {}),
-      // Orphans are judged by the global rules, the proposed ones when the person is choosing.
-      ...(asked.global ? { globalRules: normalizeRules(asked.global) } : {}),
+      // The person's own preview lists what no session names too; one of rules being turned on
+      // says only what the rules would do.
+      ...(asked.leftovers === true && !rulesFor ? { leftovers: true } : {}),
     });
   });
   ipcMain.handle(IPC_CHANNELS.WORKTREE_CLEANUP_RUN, (_event, workspaceId: unknown) =>
