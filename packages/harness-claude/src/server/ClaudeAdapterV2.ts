@@ -2657,6 +2657,7 @@ export function makeClaudeQueryOptions(input: {
   readonly onUserDialog?: ClaudeQueryOptions['onUserDialog'];
   readonly onElicitation?: ClaudeQueryOptions['onElicitation'];
   readonly onStop?: HookCallback;
+  readonly onPostToolBatch?: HookCallback;
   readonly supportedDialogKinds?: ClaudeQueryOptions['supportedDialogKinds'];
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
@@ -2836,13 +2837,16 @@ export function makeClaudeQueryOptions(input: {
         ...launchAppendSystemPrompt,
       ].join('\n\n'),
     },
-    ...(deviceInstructions || input.onStop !== undefined
+    ...(deviceInstructions || input.onStop !== undefined || input.onPostToolBatch !== undefined
       ? {
           hooks: {
             ...(deviceInstructions
               ? { SubagentStart: [{ hooks: [subagentDeviceInstructions] }] }
               : {}),
             ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
+            ...(input.onPostToolBatch === undefined
+              ? {}
+              : { PostToolBatch: [{ hooks: [input.onPostToolBatch] }] }),
           },
         }
       : {}),
@@ -5783,6 +5787,8 @@ interface ActiveClaudeTurnContext {
       readonly messageId: MessageId;
       readonly text: string;
       readonly liveQuery: ClaudeLiveQueryContext;
+      // The steer changes the effort, so Claude pauses after its running tools to take it.
+      readonly changesEffort: boolean;
       readonly pdfReservation: Effect.Success<ReturnType<typeof reserveClaudePdfBudget>>;
       readonly appContextOffered: ReadonlyMap<string, string> | undefined;
       readonly appContextBefore: ReadonlyMap<string, string> | undefined;
@@ -13327,8 +13333,9 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             ) {
               context.heldResult = message;
               // Claude ended its native turn on this reply; the run continues only for the steer.
+              // A pause for the steer (`onPostToolBatch`) came after tools, so no reply ended it.
               const answer = context.assistant.lastReply;
-              if (answer !== null) {
+              if (answer !== null && message.terminal_reason !== 'hook_stopped') {
                 yield* publishAssistantArtifacts({
                   context,
                   ...answer,
@@ -14277,6 +14284,27 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                 return pendingWake !== undefined && (yield* pendingWake) ? { continue: false } : {};
               }),
             );
+          // Claude Code keeps a prompt's effort until it ends, unless its entrypoint is the SDK's own. A
+          // steer that changes the effort therefore ends the prompt here, where no tool is running,
+          // and Claude starts the steer as the next prompt of the same turn (`heldResult`).
+          const onPostToolBatch: HookCallback = (hook) =>
+            runPromise(
+              Effect.gen(function* () {
+                // A subagent's tools: ending it would lose its work.
+                if (hook.agent_id !== undefined) return {};
+                const live = yield* Ref.get(queryContext);
+                const steers = [...((yield* Ref.get(activeTurn))?.pendingSteers.values() ?? [])];
+                return live?.nativeThreadId === nativeThreadId &&
+                  steers.some((steer) => steer.changesEffort && steer.liveQuery === live)
+                  ? {
+                      continue: false,
+                      // Claude reads this.
+                      stopReason:
+                        "Paused only to take the user's next message. Carry on with the work after it.",
+                    }
+                  : {};
+              }),
+            );
           const mcpOverrides = claudeMcpQueryOverrides({
             mcpSession,
             readOnlySandbox:
@@ -14506,6 +14534,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             onUserDialog,
             onElicitation,
             onStop,
+            onPostToolBatch,
             supportedDialogKinds: ['resume_return'],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
@@ -15443,6 +15472,11 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
                 existing.openedPermissionMode === currentTurn.queryPolicy.permissionMode)
                 ? steerSelection
                 : undefined;
+            // Read before the change is applied, which replaces `existing.selection`.
+            const changesEffort =
+              liveSteerSelection !== undefined &&
+              (existing.selection.effort !== liveSteerSelection.effort ||
+                existing.selection.settings.ultracode !== liveSteerSelection.settings.ultracode);
             const steerMessage = yield* makeClaudeUserMessageWithAttachments({
               text: applyClaudePromptEffortPrefix(
                 turnInput.message.text,
@@ -15510,6 +15544,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
               messageId,
               text: turnInput.message.text,
               liveQuery: existing,
+              changesEffort,
               pdfReservation,
               appContextOffered,
               appContextBefore,
