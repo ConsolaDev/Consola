@@ -3519,7 +3519,7 @@
   height: 16px;
 }
 
-.consola-conversation :is(.cui-log-content, .cui-log-thought, .cui-msg-divider) .cui-log-icon {
+.consola-conversation :is(.cui-log-content, .cui-msg-divider) .cui-log-icon {
   color: var(--gray-10);
 }
 
@@ -3700,13 +3700,9 @@
   color: var(--cui-log-amber);
 }
 
-.consola-conversation :is(.cui-log-waiting, .cui-log-beside) {
+.consola-conversation .cui-log-waiting {
   flex: none;
   white-space: pre;
-}
-
-.consola-conversation .cui-log-beside {
-  color: var(--gray-11);
 }
 
 /* The step an agent is on: a shade passes over its words. */
@@ -3740,27 +3736,6 @@
   to {
     background-position: -50% 0;
   }
-}
-
-/* The thought a step came from, on the line above it: at most two lines. */
-.consola-conversation .cui-log-thought {
-  display: flex;
-  gap: var(--space-2);
-  min-width: 0;
-  padding: 3px 0;
-}
-
-.consola-conversation .cui-log-thought .cui-log-icon {
-  margin-top: 2px;
-}
-
-.consola-conversation .cui-log-thought-words {
-  display: -webkit-box;
-  min-width: 0;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
 }
 
 /* A turn's own line, over a rule: how long it works, or worked. */
@@ -3810,13 +3785,11 @@
   border-bottom: 0;
 }
 
-/* An opened group: its rows under its words, in a box that scrolls. */
-.consola-conversation .cui-log-group {
-  margin-left: 24px;
-}
-
-.consola-conversation .cui-log-group[data-lone] {
-  margin-left: 0;
+/* A group's lines, one under the other with one left edge. */
+.consola-conversation .cui-log-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .consola-conversation .cui-log-steps {
@@ -3826,6 +3799,12 @@
   overflow-y: auto;
   overscroll-behavior: auto;
   list-style: none;
+}
+
+/* Closed, the box shows the rows that were opened in it, whole. */
+.consola-conversation .cui-log-steps[data-closed] {
+  max-height: none;
+  overflow: visible;
 }
 
 /* A long group places the rows it draws, and is as tall as all of them. */
@@ -3847,7 +3826,7 @@
 /* Where a box that scrolls cuts something off, its edge fades. */
 @media not (forced-colors: active) {
   .consola-conversation
-    :is(.cui-log-steps, .cui-log-output, .cui-log-code, .cui-log-diff):is(
+    :is(.cui-log-steps:not([data-closed]), .cui-log-output, .cui-log-code, .cui-log-diff):is(
       [data-cut-above],
       [data-cut-below]
     ) {
@@ -3875,14 +3854,6 @@
   .consola-conversation .cui-log-panel > [data-cut-above] {
     --cui-cut-line: 1px;
   }
-}
-
-/* A step that stands alone has no box: what it shows is under its line. */
-.consola-conversation .cui-log-steps[data-lone] {
-  max-height: none;
-  overflow: visible;
-  margin: 0;
-  padding: 0;
 }
 
 /* What an opened row shows, under its words. */

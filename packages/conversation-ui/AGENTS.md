@@ -218,15 +218,15 @@ chat draws them: one line each, opened on a press. t3's wording is
   `work-log/turnFolds` says what a finished turn hides. An entry is one of:
   - `item`: a message or a card, drawn by `TurnItemView`. `endsTurn` marks the
     last answer of a turn that is over.
-  - `work`: the steps between two things said. One step is a row, several are a
-    summary line ("Ran 3 commands"), and the ones the agent is on now are the
-    live line. Subagents started together are a `work` entry of their own, which
+  - `work`: the steps between two things said. Its finished steps are summed up
+    in a heading ("Ran 3 commands"), and what the agent is on has a row each.
+    Subagents started together are a `work` entry of their own, which
     `subagents/` draws ("Subagents" below).
   - `working` ("Working for 4m 12s"), `thinking`, `turn_fold` ("Worked for
     12m 40s") and `attempt_fold` ("Superseded attempt").
   - `mcp_sign_in_group`: two or more sign-in notices of one run, side by side.
 - **Keys never change while a turn streams.** Steps keep the key of the first
-  one whether they are a row, a group or the live line, and "Working for" and
+  one whatever they are drawn as, and "Working for" and
   "Worked for" share a key, so nothing is drawn again from scratch.
 - **Messages stay apart.** Every user message is an `item` entry under its row's
   key, never grouped or folded, and no other kind of entry has an `item`. The
@@ -273,12 +273,39 @@ chat draws them: one line each, opened on a press. t3's wording is
     `running`, so this is read from its request. A raised hand and "Waiting for
     your approval" (or "answer") in amber, with no motion and no time.
   - `thinking`: nothing runs or waits. "Thinking", with the ring and since when,
-    and "· after Read src/clock.ts" for the step before it.
-  A closed line names the latest step that runs, with "+2 more running" and
-  "· 1 waiting for you". An opened group's line is still and repeats no step:
-  "3 steps · 1 running" (a thought is no step, as in t3's counts). A command
-  opened with no output says "Running for 1m 43s. No output yet."; with output
-  it ends in "Running…". None of it shows in a stored record or an earlier turn.
+    and "· after Read src/clock.ts" where no row says the step before it.
+  A command opened with no output says "Running for 1m 43s. No output yet."; with
+  output it ends in "Running…". None of it shows in a stored record or an earlier
+  turn. A thought has no mark: "Thinking" is a line of its own under it.
+- **What the person presses opens where it is** (`log/drawn.ts`, pure: which
+  lines a group draws, from what it drew before). It keeps its place, its left
+  edge, its words and its element, and nothing else changes shape:
+  - A group is one list of lines with one left edge, closed or open, live or
+    over. A heading sums up its finished steps when there are two or more; its
+    words are the same open, and only its arrow turns.
+  - Closed, it draws the heading, the rows the person has open, the latest
+    thought while the agent is there, and each step that runs or waits. With
+    fewer than two finished steps it is its rows alone. Open, it draws the
+    heading and every row in order, so a press only inserts or takes away the
+    finished ones.
+  - "Thinking" stands where the next step will. A step that ends joins the
+    heading above as the next one starts, so from the second step on the line of
+    what runs stands still.
+  - Past four that run, the latest four are drawn under "+2 more running", which
+    opens the others under itself. One that waits is never among them.
+  - **While a row is open, no line above it comes, goes or folds**, whatever ends
+    or starts, until the person closes it. So a heading that is needed then
+    stands under it, summing up what comes after. A row stays when its step ends,
+    its group settles and its turn ends. Closed, it folds into the heading once
+    its step is over, and the keyboard goes there. A row the keyboard is on does
+    not fold.
+  - The finished rows under an open heading stand in a box that scrolls (below).
+    What runs, waits or is thought stands outside it, as do rows that were open
+    there before. A row never goes from one to the other while it is open or
+    under the keyboard (`DrawnGroup.out`), and the box stays, closed, with the
+    rows opened in it, so each stays the same element.
+  What was drawn is kept in `LogState.drawn`, so a row that scrolled out and back
+  is drawn on from there.
 - **What was not done does not say that it was**: an edit or a search that runs,
   waits or was declined is "Edit <path>" and "Search …", in the past only once
   it is done (`work-log/entry`).
@@ -317,24 +344,26 @@ chat draws them: one line each, opened on a press. t3's wording is
   tool's returned images that the projection left out show once its row
   is opened.
 - **What is open** is kept per thread in the page's memory (`log/logState.ts`,
-  the last 30 threads), so it survives scrolling and a pane drawn again. A step
-  opened alone stays open when another joins it: a lone step, a live group and a
-  finished one are the same line and the same rows (`log/WorkEntry.tsx`), so an
-  opened row keeps its elements and the line keeps the keyboard.
+  the last 30 threads), so it survives scrolling and a pane drawn again. Every
+  row is one element of one list (`log/WorkEntry.tsx`), whatever its group
+  becomes, so an opened row keeps its elements, its scroll and the keyboard.
 - **Opening stays put.** Opening or closing something stops the list following
   the end (`hold`), so what was pressed does not move; it follows again once the
   end is in sight. One exception: what opens below the view is brought into
   sight as far as it fits with its own line still in sight
   (`timeline/reveal.ts`), after the person's press alone, and for 1.5 s as its
-  words come, unless they scroll.
+  words come, unless they scroll. It makes room for what the press opened (of a
+  heading, its `data-folds` rows), never for a row that comes later.
 - **A turn that ends stays open around what the person opened in it** while it
   ran (`keptOpen`), until they fold it by its line. A row opened in a turn that
   was over keeps nothing open, and nothing outlasts the page.
-- **A group's box** scrolls past `min(18rem, 50dvh)`, plus what its opened rows
-  show, plus up to two rows rather than scroll for them. It follows new rows
-  while at its end, and opens at its end while the agent is there. Past 40 rows
-  it draws the rows near what it shows, with the opened ones and the one the
-  keyboard is on, each with its place and their number (`log/GroupRows.tsx`).
+- **An open heading's box** (`log/GroupRows.tsx`) scrolls past `min(18rem,
+  50dvh)`, plus what its opened rows show, plus up to two rows rather than scroll
+  for them, and fades where it cuts something off. It opens at its end while the
+  agent is there, and follows new rows only while at its end. Up to 40 rows are
+  all drawn; past that, the rows near what it shows, with the opened ones and the
+  one the keyboard is on, each with its place in the list. Where a thought or a
+  running step stands between finished rows, there is a box on each side.
 - **A group says how many of its steps failed** after its summary, in red.
 - **`toolCallVisibility`** is t3's: `showAll`, `hideSuccessful`, `hideAll`, and
   `zen`, which shows the answers alone. A hidden step is not announced.
@@ -342,11 +371,11 @@ chat draws them: one line each, opened on a press. t3's wording is
   checkpoint's line, notices and sign-ins kept in zen, a step that never ended
   still listed in its group, a group's failed steps counted on its line, a turn
   that ends with something open in it (t3 folds it all the same), an approval
-  joined to its step (t3 draws both), waiting told apart from running, the marks
-  and the time on a running step's own row (t3 shimmers the group's line alone),
-  an opened live group's line that counts its steps (t3 repeats the running
-  one), and "Thinking · after …" between two steps (t3 keeps the last step's
-  name, as if it still ran).
+  joined to its step (t3 draws both), waiting told apart from running, a row with
+  its marks and its time for each step that runs (t3's closed group has one line
+  for all, which names the last step between two, as if it still ran), what is
+  pressed opening in place (t3's line turns into the group's heading), and what
+  runs standing outside the group's box, always in sight.
 
 ## Code, messages and copying
 
@@ -1439,11 +1468,12 @@ follows the page's theme. Status chips are Radix `Badge`s.
 - Fifteen `@keyframes` (`cui-pulse`, a streaming answer's dot and a running turn's
   bar, `cui-landed`, the message the position rail went to, `cui-fade-in`,
   the lightbox opening, `cui-limit-in` and `cui-gauge-settle`, the
-  usage-limit strip coming in, `cui-log-shimmer`, the current step,
-  `cui-log-ring`, its icon's ring, `cui-keyhole-breath`, a sign-in the browser has, and the
-  subagents' `cui-agent-turn`, `-badge`, `-check`, `-now-in`, `-now-out`,
-  `-lit` and `-enter`) and one registered property (`--cui-agent-bite`) are
-  page-global, as they all are; they are prefixed so no page's own collides.
+  usage-limit strip coming in, `cui-log-shimmer`, the current step's words,
+  `cui-log-ring`, the ring of what runs, `cui-keyhole-breath`, a sign-in the
+  browser has, and the subagents' `cui-agent-turn`, `-badge`, `-check`,
+  `-now-in`, `-now-out`, `-lit` and `-enter`) and one registered property
+  (`--cui-agent-bite`) are page-global, as they all are; they are prefixed so no
+  page's own collides.
 - Attachments, in the composer's card and in a message, are 64px tall
   (`--cui-attachment-size`), in pixels, never rems: a thumbnail cover-fitted
   in its square, `--radius-4` (8px at the apps' radius) with a `--gray-a5`
@@ -1551,7 +1581,11 @@ beyond each edge), so a long conversation scrolls without drawing every row.
   opened row into sight (`reveal.ts` listens on the frame that holds both).
   What the view shows stays put when entries above it come or go, as a turn
   that ends folds its steps (`timeline/stay.ts`), unless the view follows the
-  end.
+  end. For that one update the virtualizer's own correction for rows measured
+  as they are drawn is off, and the place is kept from the entries as measured:
+  a view that stood still for 150 ms has its new rows measured as they are
+  drawn, and the virtualizer would write its correction over the old position,
+  which a list that got shorter cuts off.
 - The virtualizer's functions change with every measure, so the React
   Compiler would skip the component (`react/incompatible-library`, disabled
   there with that reason).
@@ -1725,7 +1759,9 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   The position rail over the work log (`timeline/PositionRail.browser.test.tsx`):
   a jump lands on its message with the turns above folded, open and never
   measured, or hidden by the person's setting; it stays there through new
-  steps, short of the end too, and as a turn ends and folds above it; an opened
+  steps, short of the end too, and as a turn ends and folds above it once the
+  view has stood still (a list that ends short of where it stood, and one that
+  runs past it); an opened
   row and a jump do not fight; the running bar between steps, after a steer and
   in a stored record; and the rail clear of the rows from 360 to 1400px.
   A failed turn in the work log (`timeline/FailedTurn.browser.test.tsx`): its
@@ -1894,8 +1930,12 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   an MCP app (`@consola/host`'s `testing/mcpAppReplay.ts`: t3's
   `claude_mcp_tool_presentation` fixture, the stand-in server `replayApp.ts`'
   `REPLAY_APP`, in Node's program only, written to the file `CONSOLA_TEST_MCP_APP` names, its state
-  folder the setup's, `CONSOLA_TEST_STATE_DIR`), and is sent its fixture's
-  message; the tests' server of app documents serves what it saved there.
+  folder the setup's, `CONSOLA_TEST_STATE_DIR`), whose fixture's message
+  `McpAppReplay.browser.test.tsx` has sent as it starts (the config's
+  `sendAppMessage` command, `testing/appMessage.ts`), never the setup: the host
+  lets Claude's session go two minutes after its turn ends, and the app's call
+  needs it, so a message sent with the setup fails a suite that runs long; the
+  tests' server of app documents serves what it saved there.
   The typecheck and the setup read the host's test modules, and through them
   `@consola/runner-protocol`'s build, which Turborepo builds first.
 - The browser project prebundles every dependency the page loads in one pass

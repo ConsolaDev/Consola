@@ -738,6 +738,9 @@ describe('a subagent’s own view', () => {
   );
 
   it('says whose it is, its task and how it stands, with nothing to write in', async () => {
+    // On a whole second, so the time said does not hang on when in its second the test runs.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Math.floor(Date.now() / 1000) * 1000 + 500);
     const { container } = await render(view());
     await frames();
     expect(one(container, '.cui-agent-of-button').textContent).toBe(

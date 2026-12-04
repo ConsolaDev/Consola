@@ -201,8 +201,8 @@ export const ConversationRpcGroup = WsThreadRpcGroup.add(
   WsProjectsSearchEntriesRpc,
 )
   .merge(AttachmentUploadRpcGroup)
-  .merge(TurnItemImageRpcGroup)
   .merge(AttachmentReadRpcGroup)
+  .merge(TurnItemImageRpcGroup)
   .merge(SideChatsRpcGroup);
 
 /** t3's `AuthWebSocketTicketUse`: the socket's ticket is asked for the RPC socket. */

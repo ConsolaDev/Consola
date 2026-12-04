@@ -16,7 +16,7 @@ const tick = () => {
   for (const read of readers) read();
 };
 
-function subscribe(read: () => void): () => void {
+export function subscribeSeconds(read: () => void): () => void {
   // One that joins in the middle of a second reads the time now, so the others do too.
   tick();
   readers.add(read);
@@ -29,11 +29,12 @@ function subscribe(read: () => void): () => void {
   };
 }
 
-const second = (): number => Math.floor(Date.now() / 1000);
+/** The second that has begun, as every time on the page reads it. */
+export const second = (): number => Math.floor(Date.now() / 1000);
 
 /** The milliseconds since `from`, counted by the second. */
 function useElapsed(from: number): number {
-  return Math.max(0, useSyncExternalStore(subscribe, second) * 1000 - from);
+  return Math.max(0, useSyncExternalStore(subscribeSeconds, second) * 1000 - from);
 }
 
 /** How long a turn has worked. */

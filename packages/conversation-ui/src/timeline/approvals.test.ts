@@ -10,13 +10,7 @@ import type {
 } from '@consola/conversation';
 import { describe, expect, it } from 'vite-plus/test';
 
-import {
-  groupSummary,
-  openedGroupLine,
-  stepDoing,
-  stepLabel,
-  stepOutcome,
-} from '../log/present.ts';
+import { groupSummary, stepDoing, stepLabel, stepOutcome } from '../log/present.ts';
 import { MCP_APP_TOOL } from '../testing/items.ts';
 import {
   answer,
@@ -369,7 +363,7 @@ describe('what the agent is doing now', () => {
     const server = command('server', 'pnpm dev', { status: 'running' });
     const thinks = thought('now', 'The server runs.', { status: 'running' });
     const entries = entriesOf(threadOf([asked, server, thinks], running));
-    expect(entries.map(said)).toEqual(['ask', 'Working', 'running[server:running now:running]']);
+    expect(entries.map(said)).toEqual(['ask', 'Working', 'running[server:running now]']);
     expect(workOf(entries).live?.step?.item.id).toBe('server');
   });
 
@@ -400,7 +394,7 @@ describe('what the agent is doing now', () => {
     expect(between(broke)[0]).toBe('thinking[a]');
     // A thought that still comes is what it does, since it began.
     expect(between(ls, thought('t', 'So.', { at: 6, until: 8, status: 'running' }))).toEqual([
-      'thinking[a t:running]',
+      'thinking[a t]',
       at(6).epochMilliseconds,
     ]);
   });
@@ -551,47 +545,5 @@ describe('as it is asked and answered', () => {
       'steer',
       'end',
     ]);
-  });
-});
-
-describe('the line of an opened group the agent is in', () => {
-  const lineOf = (
-    items: readonly OrchestrationV2TurnItem[],
-    requests: readonly OrchestrationV2RuntimeRequest[] = [],
-  ) => {
-    const { steps, live } = workOf(
-      entriesOf(withRequests(threadOf([asked, ...items], running), ...requests)),
-    );
-    if (live === null) throw new Error('The agent is not there.');
-    return openedGroupLine(steps, live);
-  };
-  const ran = (id: string) => command(id, 'ls');
-  const runs = (id: string) => command(id, 'ls', { status: 'running' });
-
-  it('says how many steps it holds, and how many run, with no step’s name', () => {
-    expect(lineOf([ran('a'), ran('b'), runs('c')])).toBe('3 steps · 1 running');
-    expect(lineOf([runs('a'), runs('b')])).toBe('2 steps · 2 running');
-    // A thought is no step, as t3 counts; nor is a request with a line of its own.
-    expect(lineOf([why, runs('a')])).toBe('1 step · running');
-    expect(lineOf([why, approval('may', 'completed'), runs('a')])).toBe('1 step · running');
-  });
-
-  it('says that one waits for the person', () => {
-    const waits = [requestOf('may-find')];
-    expect(lineOf([why, find(), mayFind('waiting')], waits)).toBe('1 step · waiting for you');
-    expect(lineOf([ran('a'), find(), mayFind('waiting')], waits)).toBe('2 steps · waiting for you');
-    expect(lineOf([runs('a'), find(), mayFind('waiting')], waits)).toBe(
-      '2 steps · 1 running · waiting for you',
-    );
-    expect(
-      lineOf([find(), mayFind('waiting'), grep, mayGrep], [...waits, requestOf('may-grep')]),
-    ).toBe('2 steps · 2 waiting for you');
-  });
-
-  it('says that the agent thinks, between two steps', () => {
-    expect(lineOf([ran('a'), ran('b')])).toBe('2 steps · thinking');
-    expect(lineOf([ran('a'), thought('t', 'So.', { status: 'running' })])).toBe(
-      '1 step · thinking',
-    );
   });
 });

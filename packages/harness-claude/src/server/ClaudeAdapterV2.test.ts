@@ -9275,6 +9275,123 @@ describe('ClaudeAdapterV2 background wake turns', () => {
     ),
   );
 
+  // Claude Code keeps a prompt's effort until the prompt ends.
+  it.effect.each([
+    { steered: 'xhigh', pauses: true },
+    { steered: 'low', pauses: false },
+  ])('pauses after the running tools for a steer at $steered effort: $pauses', (testCase) =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarness;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const at = (effort: string) =>
+        ({
+          instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+          model: 'claude-opus-5-5',
+          options: [{ id: 'effort', value: effort }],
+        }) satisfies ModelSelection;
+      const input = makeClaudeTestTurnInput({
+        threadId: harness.threadId,
+        providerThread: harness.providerThread,
+        now: yield* DateTime.now,
+        attemptId: RunAttemptId.make('attempt-steer-effort-change'),
+        text: 'Run the slow build.',
+        attachments: [],
+        modelSelection: at('low'),
+      });
+      yield* harness.runtime.startTurn(input);
+      const toolsEnd = (agentId?: string) =>
+        Effect.promise(() =>
+          Promise.all(
+            (harness.getOpenedOptions()?.hooks?.PostToolBatch ?? []).flatMap((matcher) =>
+              matcher.hooks.map((hook) =>
+                hook(
+                  {
+                    hook_event_name: 'PostToolBatch',
+                    tool_calls: [],
+                    session_id: WAKE_NATIVE_SESSION,
+                    transcript_path: '/transcript.jsonl',
+                    cwd: '/workspace',
+                    ...(agentId === undefined ? {} : { agent_id: agentId }),
+                  },
+                  undefined,
+                  { signal: new AbortController().signal },
+                ),
+              ),
+            ),
+          ),
+        );
+      assert.deepEqual(yield* toolsEnd(), [{}]);
+
+      yield* harness.runtime.steerTurn({
+        threadId: harness.threadId,
+        runId: input.runId,
+        providerThread: harness.providerThread,
+        providerTurnId: idAllocator.derive.providerTurn({
+          driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+          nativeTurnId: `turn:${input.attemptId}`,
+        }),
+        modelSelection: at(testCase.steered),
+        message: {
+          createdBy: 'user',
+          creationSource: 'web',
+          messageId: MessageId.make('steer-effort-change'),
+          text: 'Think harder.',
+          attachments: [],
+        },
+      });
+      // A subagent's tools never pause it.
+      assert.deepEqual(yield* toolsEnd('agent-1'), [{}]);
+      const [paused] = yield* toolsEnd();
+      assert.equal(paused !== undefined && 'continue' in paused, testCase.pauses);
+      if (!testCase.pauses) return;
+      assert.propertyVal(paused, 'continue', false);
+
+      // The pause's result leaves the turn open: Claude still holds the steer, and starts it next.
+      const promptUuid = harness.promptUuid(0);
+      const steerUuid = harness.promptUuid(1);
+      const result = (index: number, text: string, echoed: string, reason: string) =>
+        harness.offerAndWait(
+          claudeSdkFrame({
+            ...makeResultFrame({
+              uuid: `00000000-0000-4000-8000-00000000e00${index}`,
+              result: text,
+            }),
+            terminal_reason: reason,
+            user_message_uuid: echoed,
+          }),
+        );
+      yield* result(1, '', promptUuid, 'hook_stopped');
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: 'command_lifecycle',
+          command_uuid: steerUuid,
+          state: 'started',
+          uuid: '00000000-0000-4000-8000-00000000e002',
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      yield* harness.until(() =>
+        harness.events.some(
+          (event) => event.type === 'steer.updated' && event.status === 'completed',
+        ),
+      );
+      assert.equal(yield* Queue.size(harness.terminalReceipts), 0);
+      // Nothing is left to pause for.
+      assert.deepEqual(yield* toolsEnd(), [{}]);
+      yield* result(3, 'Done.', steerUuid, 'completed');
+      assert.equal((yield* Queue.take(harness.terminalReceipts)).status, 'completed');
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect('fails a model-changing steer when the turn ends during the selection change', () =>
     Effect.gen(function* () {
       let duringFlags: Effect.Effect<void> = Effect.void;

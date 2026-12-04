@@ -110,8 +110,13 @@ function DevPage() {
   );
   const [visibility, setVisibility] = useState<ToolCallVisibility>('showAll');
   const [kept, setKept] = useState(shown.get('kept') !== 'no');
-  const { make, live } = STATES[name];
-  const projection: OrchestrationV2ThreadProjection = useMemo(() => make(), [make]);
+  const state: (typeof STATES)[StateName] & {
+    readonly next?: ReadonlyArray<() => OrchestrationV2ThreadProjection>;
+  } = STATES[name];
+  const { make, live, next = [] } = state;
+  const [stage, setStage] = useState(0);
+  const makeNow = stage === 0 ? make : (next[stage - 1] ?? make);
+  const projection: OrchestrationV2ThreadProjection = useMemo(() => makeNow(), [makeNow]);
   const bare = shown.get('bare') !== null;
   return (
     <Theme appearance={appearance} hasBackground style={{ height: '100%' }}>
@@ -128,7 +133,10 @@ function DevPage() {
               <button
                 aria-pressed={each === name}
                 key={each}
-                onClick={() => setName(each)}
+                onClick={() => {
+                  setName(each);
+                  setStage(0);
+                }}
                 type="button"
               >
                 {each}
@@ -148,6 +156,16 @@ function DevPage() {
               output kept
             </button>
           </div>
+        )}
+        {next.length === 0 ? null : (
+          <button
+            data-next=""
+            onClick={() => setStage((stage + 1) % (next.length + 1))}
+            style={bare ? { position: 'fixed', right: 0, bottom: 0, zIndex: 1 } : { margin: 8 }}
+            type="button"
+          >
+            What comes next ({stage} of {next.length})
+          </button>
         )}
         <div style={{ flex: 1, minHeight: 0 }}>
           <ConversationTimeline

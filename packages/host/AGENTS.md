@@ -757,8 +757,8 @@ port does not close an idle chat.
   listing or write. Whether a tool that writes may run is the person's,
   asked by the frame (`@consola/conversation-ui`, "MCP apps"); the host checks
   what an app may reach. Consola's own, beside t3's group, are
-  `attachments.upload` ("Attachments", below) and `turnItems.readImage` ("An
-  item's images", below). Each of t3's follows its
+  `attachments.upload` and `attachments.read` ("Attachments", below) and
+  `turnItems.readImage` ("An item's images", below). Each of t3's follows its
   `ws.ts` handler; what the host leaves out is named at the handler
   (keybindings, themes, usage-limit sources, host pressure, bounded history
   windows, on-demand machine catalogs). Only the session's own thread is

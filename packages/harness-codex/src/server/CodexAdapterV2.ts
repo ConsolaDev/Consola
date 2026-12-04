@@ -337,6 +337,9 @@ const decodeCodexBackgroundTerminalsListResponse = Schema.decodeUnknownEffect(
 const CODEX_INITIALIZE_TIMEOUT = '30 seconds';
 const CodexThreadSampleResponse = Schema.Struct({ text: Schema.NullOr(Schema.String) });
 const decodeCodexThreadSampleResponse = Schema.decodeUnknownEffect(CodexThreadSampleResponse);
+const decodeCodexTurnSettingsUpdateResponse = Schema.decodeUnknownEffect(
+  Schema.Struct({ status: Schema.Literal('applied') }),
+);
 export const CODEX_PROMPT_SUGGESTION_PROMPT =
   'Predict the next message the user will send in this conversation. Reply with only that message, written as the user would type it, in under 20 words. Do not use tools. If there is no clear next step, reply with nothing.';
 const CODEX_CLIENT_CAPABILITIES = {
@@ -838,6 +841,9 @@ const decodeTurnApprovalPolicy = Schema.decodeUnknownEffect(
 const decodeTurnSandboxPolicy = Schema.decodeUnknownEffect(
   Schema.Union([CodexSchema.V2TurnStartParams__SandboxPolicy, Schema.Null]),
 );
+const selectedCodexEffort = (modelSelection: ModelSelection) =>
+  getModelSelectionStringOptionValue(modelSelection, 'reasoningEffort') ??
+  codexDefaultReasoningEffortOverride(modelSelection.model);
 const decodeTurnReasoningEffort = Schema.decodeUnknownEffect(
   Schema.Union([CodexSchema.V2TurnStartParams__ReasoningEffort, Schema.Null]),
 );
@@ -966,9 +972,7 @@ export const buildCodexTurnStartParams = Effect.fn('CodexAdapterV2.buildCodexTur
             ],
           }
         : baseSandboxPolicy;
-    const selectedEffort =
-      getModelSelectionStringOptionValue(input.modelSelection, 'reasoningEffort') ??
-      codexDefaultReasoningEffortOverride(input.modelSelection.model);
+    const selectedEffort = selectedCodexEffort(input.modelSelection);
     const effort =
       selectedEffort === undefined ? undefined : yield* decodeTurnReasoningEffort(selectedEffort);
     // ChatGPT subscription sharing rejects service tiers.
@@ -1474,7 +1478,8 @@ interface ActiveCodexTurnContext {
     readonly failure: OrchestrationV2ProviderFailure;
   };
   readonly nativeStartReady?: Deferred.Deferred<void>;
-  readonly input: ProviderAdapter.ProviderAdapterV2TurnInput;
+  // A steer that changes the effort replaces it, so the turns that follow in this run keep it.
+  input: ProviderAdapter.ProviderAdapterV2TurnInput;
   readonly projectionAppThread: OrchestrationV2AppThread;
   readonly projectionThreadId: ThreadId;
   readonly projectionRunId: ProviderAdapter.ProviderAdapterV2TurnInput['runId'] | null;
@@ -1700,6 +1705,8 @@ export const CODEX_THREAD_CONFIG = {
   // Tool calls stop waiting on the detailed reasoning summary. Codex applies it only to its
   // built-in OpenAI provider and sends each summary section whole, not as token deltas.
   'features.concurrent_reasoning_summaries': true,
+  // Codex refuses `turn/settings/update` without it. Codex before 0.152 knows neither.
+  'features.step_model_switching': true,
 } as const;
 
 // request_secret can wait an hour; keep Codex's MCP timeout above that.
@@ -8573,6 +8580,51 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
           }
         });
 
+        // Codex reads the effort before each model request, so the running tools finish untouched
+        // and the turn goes on at the new one. `thread/settings/update` alone would only reach the
+        // next turn. A turn that cannot take it keeps its effort, and the steer is sent all the same.
+        const applySteeredEffort = Effect.fn('CodexAdapterV2.applySteeredEffort')(function* (
+          threadId: string,
+          turn: ActiveCodexTurnContext,
+          modelSelection: ModelSelection | undefined,
+        ) {
+          const current = turn.input.modelSelection;
+          const effort = modelSelection && selectedCodexEffort(modelSelection);
+          if (
+            turn.subagent !== null ||
+            effort === undefined ||
+            modelSelection?.model !== current.model ||
+            effort === selectedCodexEffort(current)
+          ) {
+            return;
+          }
+          yield* Effect.gen(function* () {
+            const response = yield* client.raw.request('turn/settings/update', {
+              threadId,
+              turnId: turn.nativeTurnId,
+              effort,
+            });
+            yield* decodeCodexTurnSettingsUpdateResponse(response);
+            turn.input = {
+              ...turn.input,
+              modelSelection: {
+                ...current,
+                options: [
+                  ...(current.options ?? []).filter((option) => option.id !== 'reasoningEffort'),
+                  { id: 'reasoningEffort', value: effort },
+                ],
+              },
+            };
+            // For the turns Codex starts on its own, such as a goal's.
+            yield* client.raw.request('thread/settings/update', { threadId, effort });
+          }).pipe(
+            Effect.timeout('10 seconds'),
+            Effect.catch((cause) =>
+              Effect.logWarning('orchestration-v2.codex-steer-effort-update-failed', { cause }),
+            ),
+          );
+        });
+
         const runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
           instanceId: adapterOptions.instanceId,
           driver: CODEX_PROVIDER,
@@ -8885,6 +8937,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
               }
 
               yield* applyServiceTier(threadId, turnInput.modelSelection);
+              yield* applySteeredEffort(threadId, activeTurn, turnInput.modelSelection);
               const codexInput = yield* toCodexInput(turnInput);
               // turn/steer takes no additionalContext, so notes the thread has not been sent go
               // as quoted user input, the way restoreAdditionalContext resends them.
