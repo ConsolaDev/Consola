@@ -121,7 +121,10 @@ import { FetchHttpClient, HttpClient } from 'effect/http';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 
 import { AGENT_THREAD_ENV, ProviderHost } from '@consola/harness-core/server/ProviderHost';
-import type { AgentCommandStopWatcher } from '@consola/harness-core/server/ProviderHost';
+import type {
+  AgentCommandStopWatcher,
+  AgentCommandTracer,
+} from '@consola/harness-core/server/ProviderHost';
 import { getCodexServiceTierOptionValue } from './codexModelOptions.ts';
 import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
 import { buildCodexAdditionalContext } from './CodexDeveloperInstructions.ts';
@@ -389,6 +392,7 @@ export const CodexProviderCapabilitiesV2 = {
     emitsToolOutput: true,
     supportsMcpTools: true,
     supportsDynamicToolCallbacks: true,
+    supportsBackgroundStop: true,
   },
   approvals: {
     supportsCommandApproval: true,
@@ -2118,6 +2122,7 @@ export const createCodexAdapterV2 = Effect.fn('CodexAdapterV2.createCodexAdapter
     idAllocator,
     host,
     continuationRequests,
+    ...(host.traceAgentCommands === undefined ? {} : { traceCommands: host.traceAgentCommands }),
     ...(host.watchAgentCommandStops === undefined
       ? {}
       : { watchCommandStops: host.watchAgentCommandStops }),
@@ -2149,6 +2154,7 @@ export interface CodexAdapterV2Options {
     ) => Effect.Effect<void>;
   };
   /** Omitting this reports a command the user stopped as one that finished by itself. */
+  readonly traceCommands?: (tracer: AgentCommandTracer) => Effect.Effect<void, never, Scope.Scope>;
   readonly watchCommandStops?: (
     watcher: AgentCommandStopWatcher,
   ) => Effect.Effect<void, never, Scope.Scope>;
@@ -2534,6 +2540,31 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
                 updated.delete(itemId);
                 return updated;
               }),
+          });
+        }
+        if (adapterOptions.traceCommands !== undefined) {
+          yield* adapterOptions.traceCommands({
+            variable: CODEX_COMMAND_ITEM_ENV,
+            commandOf: Effect.fnUntraced(function* ({ variable }) {
+              if (variable === undefined) return undefined;
+              const settled = yield* Ref.get(settledTurns);
+              const active = yield* Ref.get(activeTurns);
+              for (const [nativeTurnId, items] of yield* Ref.get(runningCommandItemsByTurn)) {
+                if (!items.has(variable)) continue;
+                const context = settled.get(nativeTurnId) ?? active.get(nativeTurnId);
+                if (context === undefined) return undefined;
+                return {
+                  threadId: context.projectionThreadId,
+                  itemId: idAllocator.derive.turnItemFromProviderItem({
+                    driver: CODEX_PROVIDER,
+                    nativeItemId: variable,
+                  }),
+                  taskId: variable,
+                  background: settled.has(nativeTurnId),
+                };
+              }
+              return undefined;
+            }),
           });
         }
         // Commands settled as cancelled, by turn, while their item/completed may still arrive.
@@ -3187,8 +3218,10 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
           }
         });
 
+        /** Ends a command's terminal, or finds it `gone`: then Codex reports no end for the command. */
         const terminateBackgroundTerminal = Effect.fn('CodexAdapterV2.terminateBackgroundTerminal')(
           function* (nativeThreadId: string, processId: string) {
+            const gone = Effect.succeed('gone' as const);
             const response = yield* client.raw
               .request('thread/backgroundTerminals/terminate', {
                 threadId: nativeThreadId,
@@ -3196,17 +3229,16 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
               })
               .pipe(
                 Effect.catchTags({
-                  CodexAppServerProcessExitedError: () => Effect.succeed({ terminated: true }),
-                  CodexAppServerInputStreamEndedError: () => Effect.succeed({ terminated: true }),
+                  CodexAppServerProcessExitedError: () => gone,
+                  CodexAppServerInputStreamEndedError: () => gone,
                   // Unloading kills terminals, so "thread not found" means nothing remains to stop.
                   CodexAppServerRequestError: (error) =>
-                    isCodexThreadNotFoundError(error)
-                      ? Effect.succeed({ terminated: true })
-                      : Effect.fail(error),
+                    isCodexThreadNotFoundError(error) ? gone : Effect.fail(error),
                 }),
               );
+            if (response === 'gone') return response;
             const result = yield* decodeCodexBackgroundTerminalTerminateResponse(response);
-            if (result.terminated) return;
+            if (result.terminated) return 'terminated';
             let cursor: string | null = null;
             while (true) {
               const response: unknown = yield* client.raw.request(
@@ -3223,12 +3255,36 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
                   `Codex background terminal ${processId} remained active after termination.`,
                 );
               }
-              if (page.nextCursor === null) return;
+              if (page.nextCursor === null) return 'gone';
               cursor = page.nextCursor;
             }
           },
           Effect.timeout('10 seconds'),
         );
+
+        /** Ends commands Codex reports no end for. Its late report, if one comes, still routes. */
+        const endUnreportedCommandItems = Effect.fnUntraced(function* (
+          context: ActiveCodexTurnContext,
+          nativeTurnId: string,
+          itemIds: ReadonlySet<string>,
+          status: 'interrupted' | 'cancelled',
+        ) {
+          yield* terminalizeRunningCommandItems(
+            context,
+            nativeTurnId,
+            status,
+            yield* DateTime.now,
+            itemIds,
+          );
+          // Keep the settled context: a late item/completed still routes its result and wake.
+          for (const itemId of itemIds) yield* clearRunningCommandItem(nativeTurnId, itemId);
+          yield* Ref.update(unknownOutcomeCommandItemsByTurn, (current) =>
+            new Map(current).set(
+              nativeTurnId,
+              new Set([...(current.get(nativeTurnId) ?? []), ...itemIds]),
+            ),
+          );
+        });
 
         /**
          * Codex can end a turn without item/completed for a command whose shell already
@@ -3278,21 +3334,7 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
                   }
                 }
                 if (exited.size === 0) return;
-                yield* terminalizeRunningCommandItems(
-                  context,
-                  nativeTurnId,
-                  'cancelled',
-                  yield* DateTime.now,
-                  exited,
-                );
-                // Keep the settled context: a late item/completed still routes its result and wake.
-                for (const itemId of exited) yield* clearRunningCommandItem(nativeTurnId, itemId);
-                yield* Ref.update(unknownOutcomeCommandItemsByTurn, (current) =>
-                  new Map(current).set(
-                    nativeTurnId,
-                    new Set([...(current.get(nativeTurnId) ?? []), ...exited]),
-                  ),
-                );
+                yield* endUnreportedCommandItems(context, nativeTurnId, exited, 'cancelled');
               }),
             );
           },
@@ -9453,6 +9495,61 @@ export const makeCodexAdapterV2 = Effect.fn('makeCodexAdapterV2')(function* (
                       }),
                 ),
               ),
+          ),
+          stopCommand: Effect.fn('CodexAdapterV2.stopCommand')(
+            function* ({ providerThread, taskId }) {
+              const settled = yield* Ref.get(settledTurns);
+              for (const [nativeTurnId, items] of yield* Ref.get(runningCommandItemsByTurn)) {
+                const context = settled.get(nativeTurnId);
+                const item = items.get(taskId);
+                if (item === undefined) continue;
+                // Only a command whose turn is over: Codex can't end one a turn waits on without it.
+                if (context?.providerThread.id !== providerThread.id) {
+                  return yield* toProtocolError('Codex has no such command in the background.');
+                }
+                if (item.processId === undefined) {
+                  return yield* toProtocolError('Codex gave no terminal for this command.');
+                }
+                const nativeThreadId = yield* getNativeThreadId(context.providerThread);
+                yield* Ref.update(userStoppedCommandItemIds, (current) =>
+                  new Set(current).add(taskId),
+                );
+                const ended = yield* terminateBackgroundTerminal(
+                  nativeThreadId,
+                  item.processId,
+                ).pipe(
+                  Effect.onError(() =>
+                    Ref.update(userStoppedCommandItemIds, (current) => {
+                      const updated = new Set(current);
+                      updated.delete(taskId);
+                      return updated;
+                    }),
+                  ),
+                );
+                if (ended === 'gone') {
+                  yield* turnTerminalizationPermit.withPermits(1)(
+                    Effect.gen(function* () {
+                      const running = yield* Ref.get(runningCommandItemsByTurn);
+                      // Its report may have come meanwhile.
+                      if (running.get(nativeTurnId)?.has(taskId) !== true) return;
+                      yield* endUnreportedCommandItems(
+                        context,
+                        nativeTurnId,
+                        new Set([taskId]),
+                        'interrupted',
+                      );
+                    }),
+                  );
+                }
+                return;
+              }
+              // It is not running any more, so it needs no stop.
+            },
+            Effect.mapError((cause) =>
+              cause._tag === 'ProviderAdapterProtocolError'
+                ? cause
+                : toProtocolError('Codex did not stop the command.', cause),
+            ),
           ),
           respondToRuntimeRequest: Effect.fn('CodexAdapterV2.respondToRuntimeRequest')(
             function* (requestInput) {
