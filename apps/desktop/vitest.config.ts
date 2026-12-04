@@ -76,6 +76,13 @@ export default defineConfig({
             // A desktop window's size, not Vitest's default phone.
             viewport: { width: 1280, height: 800 },
             screenshotFailures: false,
+            // Playwright's own keyboard, which Vitest's `userEvent` releases
+            // a key before pressing it again: a key pressed while held is a
+            // repeat (`event.repeat`), as a key held down is (`testing/keys.ts`).
+            commands: {
+              keyDown: async ({ page }, key: string) => page.keyboard.down(key),
+              keyUp: async ({ page }, key: string) => page.keyboard.up(key),
+            },
           },
         },
       },
