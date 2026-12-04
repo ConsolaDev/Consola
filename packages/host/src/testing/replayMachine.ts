@@ -21,7 +21,8 @@
  * server that names a `ui://` document is drawn as an app; the MCP app fixture
  * (`MCP_APP_REPLAY_FIXTURE`) with no file replays `replayScrapeApp()`. With
  * `CONSOLA_TEST_TOOL_CALLS=<file>`, Claude makes the tool calls that file holds before it answers
- * (`toolCallReplay.ts`).
+ * (`toolCallReplay.ts`). With `CONSOLA_TEST_CLAUDE_TMPDIR=<dir>`, that is Claude's temporary
+ * folder, where the test writes what Claude's commands print.
  */
 import { appendFileSync } from 'node:fs';
 import type { RuntimeMode } from '@consola/conversation';
@@ -80,6 +81,7 @@ const mcpApp =
 const toolCallFile = process.env.CONSOLA_TEST_TOOL_CALLS;
 const toolCalls =
   toolCallFile !== undefined && toolCallFile !== '' ? readReplayToolCalls(toolCallFile) : [];
+const claudeTemp = process.env.CONSOLA_TEST_CLAUDE_TMPDIR;
 const paceMs = Number(process.env.CONSOLA_TEST_REPLAY_PACE_MS ?? '0');
 
 runMachineProcess(
@@ -114,6 +116,7 @@ runMachineProcess(
                       : mcpApp === undefined
                         ? undefined
                         : replayMcpAnswers(mcpApp),
+                    claudeTemp === '' ? undefined : claudeTemp,
                   ),
                 ]),
                 mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode },

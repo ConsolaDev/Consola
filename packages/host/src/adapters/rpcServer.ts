@@ -48,6 +48,11 @@ import {
   AttachmentUploadRpcGroup,
 } from '@consola/conversation/attachmentUpload';
 import { dedupeSnapshotBodies } from '@consola/conversation/orchestrationV2DedupedBodies';
+import {
+  RUNNING_WS_METHODS,
+  RunningRpcGroup,
+  RunningStopError,
+} from '@consola/conversation/running';
 import { SIDE_CHATS_WS_METHODS, SideChatsRpcGroup } from '@consola/conversation/sideChats';
 import {
   SOCKET_FRAME_PARTS_QUERY_PARAM,
@@ -160,6 +165,11 @@ import { prepareSocketPath, sealSocket } from './socketPath.ts';
  *   session's side chats, then the list again each time it changes (conversation-client
  *   `state/sideChats.ts`), which a client finds them by: t3's client read them from its shell,
  *   which the host no longer serves (CON-222). A session that offers none lists none.
+ * - `running.subscribeServers`, `running.stopServer`, `running.stopCommand`: Consola's own
+ *   (`@consola/conversation/running`): the local servers the session's agent has open, then the
+ *   list again each time it changes, and the stop of one of them, or of one command the agent left
+ *   running (`ThreadHandle.running`; conversation-client `state/running.ts`). Only the machine
+ *   host lists or stops any. Nothing of another session is listed, or stopped.
  *
  * t3's client called one more, which the host served until no client called it (42.55, CON-223,
  * removed it) and refuses like any other since (CON-222): `orchestration.subscribeShell` (the
@@ -182,6 +192,9 @@ export const SERVED_METHODS = [
   WS_METHODS.serverRefreshProviders,
   WS_METHODS.projectsSearchEntries,
   SIDE_CHATS_WS_METHODS.subscribe,
+  RUNNING_WS_METHODS.subscribeServers,
+  RUNNING_WS_METHODS.stopServer,
+  RUNNING_WS_METHODS.stopCommand,
 ] as const;
 
 /** `NotOfferedByHost`'s name, which is what a client sees of it (below). */
@@ -348,7 +361,8 @@ const HOST_SECRET_FIELDS = providerSecretFieldsOf(HOST_SETTINGS_FORMS);
 const HostRpcGroup = WsRpcGroup.merge(AttachmentUploadRpcGroup)
   .merge(AttachmentReadRpcGroup)
   .merge(TurnItemImageRpcGroup)
-  .merge(SideChatsRpcGroup);
+  .merge(SideChatsRpcGroup)
+  .merge(RunningRpcGroup);
 
 type WsRpc = RpcGroup.Rpcs<typeof HostRpcGroup>;
 type ServedMethod = (typeof SERVED_METHODS)[number];
@@ -500,6 +514,12 @@ const SEARCH_FAILURES = {
 
 /** What `projects.searchEntries` says of a folder that is not the session's. */
 export const SEARCHES_ONLY_ITS_FOLDER = 'This host searches only its session’s folder.';
+
+/** What a stop says on a host that does not list what its agent has running. */
+const notStoppedHere = new RunningStopError({
+  reason: 'unsupported',
+  message: 'This host stops nothing its agent has running.',
+});
 
 /** What `server.refreshProviders` says of a folder that is not the session's. */
 export const SCANS_ONLY_ITS_FOLDER = 'This host scans only its session’s folder.';
@@ -864,11 +884,15 @@ const layerHandlers = (
                 ),
           ),
         // t3's `ws.ts` handler, for the session's own thread and its side chats alone.
-        [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: ({ threadId: asked, itemId }) => {
-          if (asked === threadId) return runtime.commandOutput(itemId);
+        [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: ({
+          threadId: asked,
+          itemId,
+          background,
+        }) => {
+          if (asked === threadId) return runtime.commandOutput(itemId, background);
           return runtime.sideChats === null
             ? Stream.fail(commandOutputRefused(asked))
-            : runtime.sideChats.commandOutput(asked, itemId);
+            : runtime.sideChats.commandOutput(asked, itemId, background);
         },
         [MCP_APPS_WS_METHODS.mcpAppsCallTool]: (input) =>
           ownApp(input, () => runtime.mcpApps.callTool(input)),
@@ -994,6 +1018,15 @@ const layerHandlers = (
           runtime.sideChats === null
             ? Stream.make({ sideChats: [] })
             : Stream.map(runtime.sideChats.changes, (sideChats) => ({ sideChats })),
+        // Consola's own: the servers the session's agent has open; none where the host lists none.
+        [RUNNING_WS_METHODS.subscribeServers]: () =>
+          runtime.running === null
+            ? Stream.make({ servers: [] })
+            : Stream.map(runtime.running.servers, (servers) => ({ servers })),
+        [RUNNING_WS_METHODS.stopServer]: (input) =>
+          runtime.running?.stopServer(input) ?? Effect.fail(notStoppedHere),
+        [RUNNING_WS_METHODS.stopCommand]: (input) =>
+          runtime.running?.stopCommand(input) ?? Effect.fail(notStoppedHere),
         // t3's `ws.ts` handler: the server's time, for the client's clock.
         [WS_METHODS.serverProbe]: () =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),
