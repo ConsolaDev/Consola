@@ -107,7 +107,11 @@ export function isSidebarShortcut(chord: KeyChord): boolean {
   return (chord.meta || chord.ctrl) && chord.key === '\\';
 }
 
-/** Ctrl+` shows or hides the session's terminal, on every platform. */
+/**
+ * Ctrl+` brings the session's last used terminal forward, making one if it
+ * has none, or hides the side panel while a terminal is in front, on every
+ * platform.
+ */
 export function isShellShortcut(chord: KeyChord): boolean {
   return (
     chord.ctrl &&
@@ -116,6 +120,15 @@ export function isShellShortcut(chord: KeyChord): boolean {
     !chord.shift &&
     (chord.code === 'Backquote' || chord.key === '`')
   );
+}
+
+/**
+ * Ctrl+Shift+` makes a new terminal in the session's side panel, on every
+ * platform. Matched on the physical key, since Shift turns `key` into `~` on
+ * a US layout and into something else on others.
+ */
+export function isNewShellShortcut(chord: KeyChord): boolean {
+  return chord.ctrl && !chord.meta && !chord.alt && chord.shift && chord.code === 'Backquote';
 }
 
 /**
@@ -247,6 +260,7 @@ export type ForwardedShortcut =
   | { kind: 'workspace'; index: number }
   | { kind: 'sidebar' }
   | { kind: 'terminal' }
+  | { kind: 'new-terminal' }
   | { kind: 'browser' }
   | { kind: 'side-panel' }
   | { kind: 'info-panel' }
@@ -272,6 +286,7 @@ export function forwardedShortcutFor(
   if (scope) return { kind: 'scoped-palette', scope };
   if (isSidebarShortcut(chord)) return { kind: 'sidebar' };
   if (isShellShortcut(chord)) return { kind: 'terminal' };
+  if (isNewShellShortcut(chord)) return { kind: 'new-terminal' };
   if (isBrowserShortcut(chord, platform)) return { kind: 'browser' };
   if (isSidePanelShortcut(chord, platform)) return { kind: 'side-panel' };
   if (isInfoPanelShortcut(chord, platform)) return { kind: 'info-panel' };

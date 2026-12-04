@@ -6,11 +6,13 @@ import { draggedTabOf, splitEdge } from '../../sidePanel/dropTarget';
 import type { DropZone } from '../../sidePanel/dropTarget';
 import { NEW_TAB } from '../../sidePanel/layout';
 import type { Edge, GroupId, GroupPosition, TabGroupNode, TabId } from '../../sidePanel/layout';
-import { bodyFor, tabKind } from '../../sidePanel/tabKinds';
+import { bodyFor, tabKindOf } from '../../sidePanel/tabKinds';
 import type { TabFacts } from '../../sidePanel/tabKinds';
 import { layoutOf, useSidePanelStore } from '../../stores/sidePanelStore';
+import { closeSidePanelTabs } from './closeTabs';
 import { dragPointer } from './dragPointer';
 import { keyboardToConversation } from './keyboardAfterClose';
+import { notePressedGroup } from './pressedGroup';
 import { NewTabList } from './NewTabList';
 import { TabBar } from './TabBar';
 import { TAB_VIEWS } from './tabViews';
@@ -29,7 +31,9 @@ interface TabGroupProps {
  * screen is rendered at all, so a tab in front here is a tab in front on
  * screen. Activation is manual: arrow keys move the focus along the bar, and
  * Enter, Space or a click brings a tab to the front. Every change made here
- * is made to that session's layout and no other.
+ * is made to that session's layout and no other. A press anywhere in the
+ * group makes it the one ⌘W closes the front tab of while the keyboard is in
+ * no group (`pressedGroup`).
  */
 export function TabGroup({ group, position, facts, canMaximize, isMaximized }: TabGroupProps) {
   const bringToFront = useSidePanelStore((state) => state.bringToFront);
@@ -37,8 +41,10 @@ export function TabGroup({ group, position, facts, canMaximize, isMaximized }: T
   return (
     <Tabs.Root
       className="side-panel-group"
+      data-group-id={group.id}
       value={group.active ?? ''}
       onValueChange={(tab) => bringToFront(facts.session.id, group.id, tab)}
+      onPointerDownCapture={() => notePressedGroup(facts.session.id, group.id)}
       activationMode="manual"
     >
       <TabBar
@@ -105,10 +111,11 @@ function ContentDropZone({ sessionId, groupId }: { sessionId: string; groupId: G
 
 /**
  * What one tab renders, as `bodyFor` decides. A view behind another tab stays
- * mounted but hidden, and is keyed by the session, so it follows the session
- * on screen rather than carrying one session's state into the next. A tab id
- * the registry does not list renders nothing. The placeholder is not a kind:
- * it shows the "+" list while it is in front, and nothing behind.
+ * mounted but hidden, and is keyed by the tab and the session, so it follows
+ * the session on screen rather than carrying one session's state into the
+ * next, and each terminal of a session is its own view. A tab id the
+ * registry cannot show renders nothing. The placeholder is not a kind: it
+ * shows the "+" list while it is in front, and nothing behind.
  */
 function TabSlot({
   groupId,
@@ -121,16 +128,26 @@ function TabSlot({
   inFront: boolean;
   facts: TabFacts;
 }) {
-  const closeTab = useSidePanelStore((state) => state.closeTab);
   const content = useRef<HTMLDivElement>(null);
+  // Read when the view closes its tab, so `close` stays one function while
+  // the session's facts change under it.
+  const factsRef = useRef(facts);
+  factsRef.current = facts;
   // What a view calls to close its own tab: Changes' Escape, or a view's own
   // close button. The keyboard was in the view, which goes with the tab, so
   // it goes to the conversation once the close has rendered.
   const close = useCallback(() => {
     const fromInside = !!content.current?.contains(document.activeElement);
-    closeTab(facts.session.id, groupId, tab);
-    if (fromInside) requestAnimationFrame(() => keyboardToConversation());
-  }, [closeTab, facts.session.id, groupId, tab]);
+    void closeSidePanelTabs({
+      facts: factsRef.current,
+      groupId,
+      tabs: tab,
+      keyboard: {
+        handOn: fromInside ? keyboardToConversation : null,
+        before: document.activeElement,
+      },
+    });
+  }, [groupId, tab]);
 
   if (tab === NEW_TAB) {
     if (!inFront) return null;
@@ -142,7 +159,7 @@ function TabSlot({
     );
   }
 
-  const kind = tabKind(tab);
+  const kind = tabKindOf(tab);
   if (!kind) return null;
 
   const body = bodyFor(kind, facts, inFront);
@@ -151,7 +168,11 @@ function TabSlot({
   if (body === 'unavailable') {
     const availability = kind.availability(facts);
     return (
-      <Tabs.Content value={tab} className="side-panel-tab-content side-panel-unavailable">
+      <Tabs.Content
+        value={tab}
+        data-tab-kind={kind.id}
+        className="side-panel-tab-content side-panel-unavailable"
+      >
         {!availability.available && availability.reason}
       </Tabs.Content>
     );
@@ -165,15 +186,16 @@ function TabSlot({
   // clicked.
   return (
     <Tabs.Content
-      key={`${kind.id}:${facts.session.id}`}
+      key={`${tab}:${facts.session.id}`}
       ref={content}
       value={tab}
+      data-tab-kind={kind.id}
       forceMount
       hidden={!inFront}
       tabIndex={undefined}
       className="side-panel-tab-content"
     >
-      <View facts={facts} close={close} />
+      <View facts={facts} tab={tab} close={close} />
     </Tabs.Content>
   );
 }

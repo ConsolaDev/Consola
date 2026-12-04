@@ -10,9 +10,11 @@ import type { DraggedTab, DropZone } from '../../sidePanel/dropTarget';
 import { NEW_TAB } from '../../sidePanel/layout';
 import type { GroupPosition, TabGroupNode, TabId } from '../../sidePanel/layout';
 import { markDots } from '../../sidePanel/marks';
-import { tabKind } from '../../sidePanel/tabKinds';
+import { kindOfTab } from '../../sidePanel/tabIds';
+import { barLabelOfTab, tabKindOf, titleOfTab } from '../../sidePanel/tabKinds';
 import type { TabFacts } from '../../sidePanel/tabKinds';
 import { useSidePanelStore } from '../../stores/sidePanelStore';
+import { closeSidePanelTabs } from './closeTabs';
 import { dragPointer } from './dragPointer';
 import {
   keyboardAfterClose,
@@ -50,7 +52,6 @@ interface TabBarProps {
 export function TabBar({ group, position, facts, canMaximize, isMaximized }: TabBarProps) {
   const sessionId = facts.session.id;
   const toggleMaximize = useSidePanelStore((state) => state.toggleMaximize);
-  const closeGroup = useSidePanelStore((state) => state.closeGroup);
   const addPlaceholder = useSidePanelStore((state) => state.addPlaceholder);
   const barRef = useRef<HTMLDivElement | null>(null);
   const zone: DropZone = {
@@ -75,14 +76,19 @@ export function TabBar({ group, position, facts, canMaximize, isMaximized }: Tab
   );
 
   // The group goes with its tabs, and the keyboard with it should it be in
-  // the group: it is handed on, as a closed tab hands it.
+  // the group: it is handed on, as a closed tab hands it. Its terminals end
+  // their shells, asking once for every busy one (`closeSidePanelTabs`).
   const closeThisGroup = (event: MouseEvent<HTMLButtonElement>) => {
     const groupElement = event.currentTarget.closest('.side-panel-group');
     const handOn = groupElement?.contains(document.activeElement)
       ? keyboardAfterClose(event.currentTarget)
       : null;
-    closeGroup(sessionId, group.id);
-    if (handOn) requestAnimationFrame(() => handOn());
+    void closeSidePanelTabs({
+      facts,
+      groupId: group.id,
+      tabs: 'group',
+      keyboard: { handOn, before: document.activeElement },
+    });
   };
 
   // A fresh list takes the keyboard itself. One already in front does not
@@ -194,13 +200,13 @@ function DropCaret({ groupId }: { groupId: string }) {
 export function DraggedTabPreview({ facts }: { facts: TabFacts }) {
   const { active } = useDndContext();
   const dragged = draggedTabOf(active);
-  const kind = dragged !== undefined ? tabKind(dragged) : undefined;
-  if (!kind) return null;
+  const kind = dragged !== undefined ? tabKindOf(dragged) : undefined;
+  if (!kind || dragged === undefined) return null;
   const Icon = kind.icon;
   return (
     <div className="side-panel-tab-drag-preview" aria-hidden="true">
       <Icon size={14} aria-hidden="true" />
-      <span className="side-panel-tab-label">{kind.tabTitle?.(facts) ?? kind.title(facts)}</span>
+      <span className="side-panel-tab-label">{barLabelOfTab(kind, dragged, facts)}</span>
     </div>
   );
 }
@@ -208,8 +214,9 @@ export function DraggedTabPreview({ facts }: { facts: TabFacts }) {
 /**
  * One tab: its trigger, and a close button beside it rather than inside, so
  * the trigger stays a plain tab for the keyboard, all inside the tab's menu.
- * A tab id the registry does not list has nothing to show; the placeholder
- * still gets its name, so it can be closed. A kind's mark is drawn on its tab
+ * A tab id the registry cannot show has nothing to show; the placeholder
+ * still gets its name, so it can be closed. Every tab, a terminal's included,
+ * closes through `closeSidePanelTabs`. A kind's mark is drawn on its tab
  * while the tab is behind another: in front, its view is showing what the
  * mark is about. Every tab but the placeholder can be dragged by the pointer;
  * the menu is the keyboard's way to move one.
@@ -225,8 +232,7 @@ function TabBarTab({
   inFront: boolean;
   facts: TabFacts;
 }) {
-  const closeTab = useSidePanelStore((state) => state.closeTab);
-  const mark = useTabMark(tab, facts);
+  const mark = useTabMark(kindOfTab(tab), facts);
   const { setNodeRef, listeners, isDragging } = useDraggable({
     id: `tab:${groupId}:${tab}`,
     data: { groupId, tab } satisfies DraggedTab,
@@ -242,14 +248,15 @@ function TabBarTab({
   useEffect(() => {
     if (inFront) scrollIntoBar(triggerRef.current?.closest('.side-panel-tab'));
   }, [inFront]);
-  const kind = tabKind(tab);
+  const kind = tabKindOf(tab);
   if (!kind && tab !== NEW_TAB) return null;
 
-  const title = kind ? kind.title(facts) : 'New tab';
+  const title = kind ? titleOfTab(kind, tab, facts) : 'New tab';
   const marked = mark !== null && !inFront;
-  const label = kind?.tabTitle?.(facts) ?? title;
+  const label = kind ? barLabelOfTab(kind, tab, facts) : title;
   const Icon = kind?.icon;
-  const close = () => closeTab(facts.session.id, groupId, tab);
+  const close = (handOn: (() => unknown) | null, before: Element | null) =>
+    void closeSidePanelTabs({ facts, groupId, tabs: tab, keyboard: { handOn, before } });
 
   // The ✕ never takes the keyboard. When it was in the tab, on it or in what
   // it shows, it is handed on as from a close by Delete; in the page the tab
@@ -261,21 +268,19 @@ function TabBarTab({
       : keyboardInTabPage(event.currentTarget)
         ? keyboardToConversation
         : null;
-    close();
-    if (handOn) requestAnimationFrame(() => handOn());
+    close(handOn, document.activeElement);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== 'Delete' && event.key !== 'Backspace') return;
     event.preventDefault();
-    const handOn = keyboardAfterClose(event.currentTarget);
-    close();
-    // The closed trigger took the keyboard with it: hand it on once the close has rendered.
-    requestAnimationFrame(() => handOn());
+    // The closed trigger takes the keyboard with it: it is handed on once
+    // the close has rendered.
+    close(keyboardAfterClose(event.currentTarget), event.currentTarget);
   };
 
   return (
-    <TabMenu sessionId={facts.session.id} groupId={groupId} tab={tab}>
+    <TabMenu facts={facts} groupId={groupId} tab={tab}>
       <div
         ref={setNodeRef}
         {...listeners}

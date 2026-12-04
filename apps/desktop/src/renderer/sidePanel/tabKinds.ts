@@ -246,6 +246,16 @@ export function tabKindOf(tab: string): TabKind | undefined {
   return tab === kind.id ? kind : undefined;
 }
 
+/**
+ * The id main keeps a Terminal tab's shell by, the tab's number
+ * (`terminal:2` is `'2'`), or undefined for any other tab.
+ */
+export function terminalIdOf(tab: string): string | undefined {
+  if (kindOfTab(tab) !== 'terminal') return undefined;
+  const n = tabNumber(tab);
+  return n === undefined ? undefined : String(n);
+}
+
 /** A tab's title: its kind's, and after the first of a numbered kind, its number. */
 export function titleOfTab(kind: TabKind, tab: string, facts: TabFacts): string {
   return numbered(kind.title(facts), tab);

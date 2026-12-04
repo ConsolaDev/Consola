@@ -30,6 +30,29 @@ describe('sidebar model visibility', () => {
   });
 });
 
+describe('asking before closing a terminal', () => {
+  it('asks by default', () => {
+    expect(useSettingsStore.getInitialState().askBeforeClosingTerminal).toBe(true);
+  });
+
+  it('is written by its setter, and stored', () => {
+    useSettingsStore.getState().setAskBeforeClosingTerminal(false);
+    expect(useSettingsStore.getState().askBeforeClosingTerminal).toBe(false);
+    expect(JSON.parse(localStorage.getItem('consola-settings') ?? '{}').state).toMatchObject({
+      askBeforeClosingTerminal: false,
+    });
+    useSettingsStore.getState().setAskBeforeClosingTerminal(true);
+  });
+
+  it('reads anything but a stored boolean as asking', () => {
+    const merge = useSettingsStore.persist.getOptions().merge!;
+    const current = useSettingsStore.getInitialState();
+    expect(merge({ askBeforeClosingTerminal: false }, current).askBeforeClosingTerminal).toBe(false);
+    expect(merge({ askBeforeClosingTerminal: 'no' }, current).askBeforeClosingTerminal).toBe(true);
+    expect(merge(undefined, current).askBeforeClosingTerminal).toBe(true);
+  });
+});
+
 describe('sidebar density', () => {
   it('starts on the detailed two-line row', () => {
     expect(useSettingsStore.getInitialState().sidebarDensity).toBe('detailed');

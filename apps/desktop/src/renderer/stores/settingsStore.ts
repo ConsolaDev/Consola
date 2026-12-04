@@ -110,6 +110,13 @@ interface SettingsState {
    */
   openInFavourite: string | null;
   setOpenInFavourite: (id: string) => void;
+  /**
+   * Whether closing a terminal's tab asks first while something besides its
+   * shell runs in it (Settings › Sessions, and the question's own "Don't ask
+   * again"). On until the person turns it off.
+   */
+  askBeforeClosingTerminal: boolean;
+  setAskBeforeClosingTerminal: (ask: boolean) => void;
   setTheme: (theme: ThemeMode) => void;
   /** Step to the next theme: light -> dark -> system -> light. */
   cycleTheme: () => void;
@@ -193,6 +200,8 @@ export const useSettingsStore = create<SettingsState>()(
         })),
       openInFavourite: null,
       setOpenInFavourite: (openInFavourite) => set({ openInFavourite }),
+      askBeforeClosingTerminal: true,
+      setAskBeforeClosingTerminal: (askBeforeClosingTerminal) => set({ askBeforeClosingTerminal }),
       setTheme: (theme) => set({ theme }),
       // Lives in the store so the keyboard shortcut and the command palette
       // can never disagree about what "next theme" means.
@@ -235,6 +244,7 @@ export const useSettingsStore = create<SettingsState>()(
         sidebarShelfOpen: state.sidebarShelfOpen,
         infoSectionOpen: state.infoSectionOpen,
         openInFavourite: state.openInFavourite,
+        askBeforeClosingTerminal: state.askBeforeClosingTerminal,
       }),
       // A persisted size from an older build (or a hand-edited value) still has
       // to land inside the bounds the terminal can actually lay out, and a
@@ -265,6 +275,10 @@ export const useSettingsStore = create<SettingsState>()(
             typeof saved?.openInFavourite === 'string' && saved.openInFavourite
               ? saved.openInFavourite
               : null,
+          askBeforeClosingTerminal:
+            typeof saved?.askBeforeClosingTerminal === 'boolean'
+              ? saved.askBeforeClosingTerminal
+              : true,
         };
       },
     },

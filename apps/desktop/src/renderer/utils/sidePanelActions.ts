@@ -8,7 +8,7 @@ import {
   keyboardInSidePanel,
   keyboardToConversation,
 } from '../components/SidePanel/keyboardAfterClose';
-import { isInFront } from '../sidePanel/layout';
+import { isKindInFront } from '../sidePanel/layout';
 import { shortcutActs, tabFactsFor, tabKind } from '../sidePanel/tabKinds';
 import type { TabFacts, TabKindId } from '../sidePanel/tabKinds';
 import { foundPullRequestNow } from '../stores/branchPullRequestStore';
@@ -47,8 +47,9 @@ function appliesTo(kind: TabKindId, facts: TabFacts): boolean {
 }
 
 /**
- * What the kind's header button does, for its chord: opens its tab, or hides
- * the side panel while that tab is in front on screen. It acts when the
+ * What the kind's header button does, for its chord: opens its tab (a
+ * numbered kind's last used, else a new one), or hides the side panel while
+ * a tab of the kind is in front on screen. It acts when the
  * button would (`shortcutActs`): a kind in front is always pressed, even one
  * that does not apply to the session, because pressing it only hides the
  * panel. Does nothing, and answers false, with no session on screen, or for
@@ -61,10 +62,25 @@ export function pressShortcutOnScreen(kind: TabKindId): boolean {
   if (!facts || !entry) return false;
   const sessionId = facts.session.id;
   const sidePanel = useSidePanelStore.getState();
-  if (!shortcutActs(entry, facts, isInFront(layoutOf(sidePanel, sessionId), kind))) return false;
+  if (!shortcutActs(entry, facts, isKindInFront(layoutOf(sidePanel, sessionId), kind))) {
+    return false;
+  }
   const handOn = keyboardIfSidePanelHides(sessionId);
   sidePanel.pressShortcut(sessionId, kind);
   handOn();
+  return true;
+}
+
+/**
+ * Makes a new tab of a numbered kind in the side panel of the session on
+ * screen, beside the one of it last used (Ctrl+Shift+` for Terminal), and
+ * gives it the keyboard as it attaches. Does nothing, and answers false,
+ * with no session on screen or for a kind that does not apply to it.
+ */
+export function openNewTabOnScreen(kind: TabKindId): boolean {
+  const facts = currentTabFacts();
+  if (!facts || !appliesTo(kind, facts)) return false;
+  useSidePanelStore.getState().openNewTab(facts.session.id, kind);
   return true;
 }
 
@@ -121,15 +137,15 @@ function keyboardIfSidePanelHides(sessionId: string): () => void {
 }
 
 /**
- * Whether the kind's view is on screen: a session is showing, the kind is in
- * front in a group on screen, and it applies to that session. A kind in front
- * that does not apply shows only why, with its view unmounted.
+ * Whether the kind's view is on screen: a session is showing, a tab of the
+ * kind is in front in a group on screen, and it applies to that session. A
+ * kind in front that does not apply shows only why, with its view unmounted.
  */
 export function kindOnScreen(kind: TabKindId): boolean {
   const facts = currentTabFacts();
   return (
     facts !== null &&
-    isInFront(layoutOf(useSidePanelStore.getState(), facts.session.id), kind) &&
+    isKindInFront(layoutOf(useSidePanelStore.getState(), facts.session.id), kind) &&
     appliesTo(kind, facts)
   );
 }

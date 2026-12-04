@@ -1,5 +1,5 @@
 import * as Tooltip from '@radix-ui/react-tooltip';
-import { isInFront } from '../../sidePanel/layout';
+import { isKindInFront } from '../../sidePanel/layout';
 import { markDots } from '../../sidePanel/marks';
 import { shortcutActs, tabKind } from '../../sidePanel/tabKinds';
 import type { TabFacts, TabKindId } from '../../sidePanel/tabKinds';
@@ -8,8 +8,9 @@ import { useTabMark } from '../SidePanel/tabMarks';
 
 /**
  * A header button for one tab kind, for the session on screen: it opens the
- * kind's tab in that session's side panel, and hides the side panel while
- * that tab is in front on screen. While the kind does not
+ * kind's tab in that session's side panel (a numbered kind's last used, else
+ * a new one), and hides the side panel while a tab of the kind is in front
+ * on screen. While the kind does not
  * apply to the session its tooltip says why, and while that also means a
  * press would do nothing (`shortcutActs`) it is dimmed and deaf to clicks. A
  * kind in front never is, as its chord is not: pressing it only hides the
@@ -21,7 +22,7 @@ import { useTabMark } from '../SidePanel/tabMarks';
  */
 export function ShortcutButton({ kind, facts }: { kind: TabKindId; facts: TabFacts }) {
   const sessionId = facts.session.id;
-  const inFront = useSidePanelStore((state) => isInFront(layoutOf(state, sessionId), kind));
+  const inFront = useSidePanelStore((state) => isKindInFront(layoutOf(state, sessionId), kind));
   const pressShortcut = useSidePanelStore((state) => state.pressShortcut);
   const mark = useTabMark(kind, facts);
   const entry = tabKind(kind);

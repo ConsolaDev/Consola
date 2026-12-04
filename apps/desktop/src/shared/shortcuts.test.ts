@@ -7,6 +7,7 @@ import {
   INFO_PANEL_SHORTCUT_LABELS,
   isCommandPaletteShortcut,
   isInfoPanelShortcut,
+  isNewShellShortcut,
   isOpenInShortcut,
   isShellShortcut,
   isSidebarShortcut,
@@ -89,6 +90,15 @@ describe('sidebar and terminal chords', () => {
     expect(isShellShortcut(ctrl('¸', { code: 'Backquote' }))).toBe(true);
     expect(isShellShortcut(ctrl('`', { shift: true }))).toBe(false);
     expect(isShellShortcut(cmd('`'))).toBe(false);
+  });
+
+  it('makes a new terminal on Ctrl+Shift+backtick, by the physical key alone', () => {
+    expect(isNewShellShortcut(ctrl('~', { shift: true, code: 'Backquote' }))).toBe(true);
+    expect(isNewShellShortcut(ctrl('ª', { shift: true, code: 'Backquote' }))).toBe(true);
+    expect(isNewShellShortcut(ctrl('~', { code: 'Backquote' }))).toBe(false);
+    expect(isNewShellShortcut(ctrl('~', { shift: true, alt: true, code: 'Backquote' }))).toBe(false);
+    expect(isNewShellShortcut(cmd('~', { shift: true, code: 'Backquote' }))).toBe(false);
+    expect(isShellShortcut(ctrl('~', { shift: true, code: 'Backquote' }))).toBe(false);
   });
 });
 
@@ -290,6 +300,9 @@ describe('forwardedShortcutFor', () => {
     });
     expect(forwardedShortcutFor(cmd('\\'), 'mac')).toEqual({ kind: 'sidebar' });
     expect(forwardedShortcutFor(ctrl('`'), 'other')).toEqual({ kind: 'terminal' });
+    expect(forwardedShortcutFor(ctrl('~', { shift: true, code: 'Backquote' }), 'mac')).toEqual({
+      kind: 'new-terminal',
+    });
     expect(forwardedShortcutFor(ctrl('L', { shift: true }), 'other')).toEqual({ kind: 'browser' });
     expect(forwardedShortcutFor(cmd('∫', { alt: true, code: 'KeyB' }), 'mac')).toEqual({
       kind: 'side-panel',

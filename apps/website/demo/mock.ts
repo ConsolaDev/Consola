@@ -763,14 +763,18 @@ export function installMock() {
       cwd: cwdFor(instanceId),
     }),
     restart: async (options) => shellAPI.attach(options),
-    input: (instanceId, data) => {
+    input: (instanceId, terminalId, data) => {
       shellEvents.emit({
         instanceId,
+        terminalId,
         data: data === '\r' ? '\r\nThis sample shell does not execute commands.\r\n$ ' : data,
         sequence: ++sequence,
       });
     },
     resize: () => {},
+    // A sample shell runs nothing, so a terminal's tab always closes without asking.
+    processes: async () => [],
+    close: async () => ({ closed: true }),
     onData: shellEvents.subscribe,
     onExit: noSubscription,
   };

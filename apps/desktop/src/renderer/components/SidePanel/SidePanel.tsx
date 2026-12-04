@@ -15,7 +15,7 @@ import { draggedTabOf, splitEdge } from '../../sidePanel/dropTarget';
 import type { DropZone } from '../../sidePanel/dropTarget';
 import { groupPosition, groupsOf, visibleGroups } from '../../sidePanel/layout';
 import type { TabId } from '../../sidePanel/layout';
-import { tabKind } from '../../sidePanel/tabKinds';
+import { tabKindOf, titleOfTab } from '../../sidePanel/tabKinds';
 import type { TabFacts } from '../../sidePanel/tabKinds';
 import { layoutOf, useSidePanelStore } from '../../stores/sidePanelStore';
 import { dragPointer, pointerWithinNoted } from './dragPointer';
@@ -159,12 +159,12 @@ function SessionGroups({
     giveKeyboardBack(tab);
   };
 
-  // Said by the tab's title, rather than dnd-kit's ids: "Files tab", or just
-  // "tab" for a drag whose tab was closed on the way.
+  // Said by the tab's title, rather than dnd-kit's ids: "Files tab",
+  // "Terminal 2 tab", or just "tab" for a drag whose tab was closed on the way.
   const tabNamed = (active: Active) => {
     const tab = draggedTabOf(active);
-    const title = tab !== undefined ? tabKind(tab)?.title(facts) : undefined;
-    return title ? `${title} tab` : 'tab';
+    const kind = tab !== undefined ? tabKindOf(tab) : undefined;
+    return kind && tab !== undefined ? `${titleOfTab(kind, tab, facts)} tab` : 'tab';
   };
   const announcements: Announcements = {
     onDragStart: ({ active }) => `Picked up the ${tabNamed(active)}.`,
