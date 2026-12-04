@@ -1,4 +1,4 @@
-/** The most rows the Subagents section draws before "Show all". */
+/** The most rows the Lineage section draws before "Show all". */
 export const SUBAGENT_ROWS = 6;
 /** How many that do not run any more it draws beside those that do, when there are more. */
 const LATEST_ROWS = 3;

@@ -31,7 +31,7 @@ const firstPress =
 type Row = SessionSubagents['list'][number];
 
 /**
- * The info panel's Subagents section: a row for each subagent of what the pane shows, which opens
+ * The info panel's Lineage section: a row for each subagent of what the pane shows, which opens
  * it, and, inside a subagent, its parent first, which goes back. Loaded with the conversation's
  * view, whose avatar and clock it draws (`Conversation/index.tsx`).
  */

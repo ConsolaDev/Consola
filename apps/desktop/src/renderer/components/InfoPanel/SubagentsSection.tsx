@@ -5,7 +5,8 @@ import { SessionSubagentRows } from '../Conversation';
 import { InfoSection } from './InfoSection';
 
 /**
- * The subagents of a session's conversation, only while it has any. It reads what the window holds
+ * The subagents of a session's conversation, under the heading Lineage (t3's word: who started
+ * whom), only while it has any. It reads what the window holds
  * of the conversation, and never opens one; its rows are loaded, and drawn, while it is open.
  */
 export function SubagentsSection({ session }: { session: Session }) {
@@ -14,7 +15,7 @@ export function SubagentsSection({ session }: { session: Session }) {
     return null;
   }
   return (
-    <InfoSection id="subagents" title="Subagents" note={runningNote(subagents.running)}>
+    <InfoSection id="subagents" title="Lineage" note={runningNote(subagents.running)}>
       <SessionSubagentRows
         // A list shown whole is the one the person opened.
         key={subagents.path.at(-1)?.threadId ?? session.id}

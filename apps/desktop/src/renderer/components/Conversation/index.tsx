@@ -18,7 +18,7 @@ import './styles.css';
 const ConversationPane = lazy(() => import('./ConversationPane'));
 /** The session's side chats (CON-262), in the side panel: loaded as the pane is, when shown. */
 const SideChatsPane = lazy(() => import('./SideChatsPane'));
-/** The rows of the info panel's Subagents section, which draw the view's avatars. */
+/** The rows of the info panel's Lineage section, which draw the view's avatars. */
 const SubagentRows = lazy(() => import('./SubagentRows'));
 
 /** What the pane says when its code could not load. */
@@ -46,7 +46,7 @@ export function SessionSideChatsPane({ facts }: { facts: TabFacts }) {
   );
 }
 
-/** The rows of the info panel's Subagents section. */
+/** The rows of the info panel's Lineage section. */
 export function SessionSubagentRows(props: { session: Session; subagents: SessionSubagents }) {
   return (
     <PaneBoundary>

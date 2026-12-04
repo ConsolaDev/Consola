@@ -115,7 +115,7 @@ test('a subagent opens in the conversation’s place, and the way back finds it 
     await expect(section(page)).toBeVisible();
     await expect(section(page).locator('.info-row')).toHaveCount(2);
     await expect(
-      section(page).getByRole('button', { name: /^Subagents · \d running$/ }),
+      section(page).getByRole('button', { name: /^Lineage · \d running$/ }),
     ).toBeVisible();
     // The keyboard is still the person's, in the composer.
     await expect(composerOf(page)).toBeFocused();
