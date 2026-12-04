@@ -111,8 +111,9 @@ export function useHeldCheckout(sessionId: string): [HeldCheckout, (update: Chec
  * - **The current branch** is the folder's as the window reads it now (`liveBranch`), which the
  *   default base follows where it was the folder's branch, so neither goes stale.
  * - **The choice shown** is the person's, else the workspace's default, when offered; else the
- *   current checkout. The base is the person's, else main's default, else the first listed; the
- *   origin switch is on unless the person turned it off, and there only with a remote.
+ *   current checkout. The base is the person's while main still lists it, else main's default,
+ *   else the first listed; the origin switch is on unless the person turned it off, and there
+ *   only with a remote.
  * - **Not read yet**: while main's options have not come for a thread with no run, and new
  *   conversations get a worktree here (`workspaceDefault`), a checkout that is `pending` (with
  *   `retry` once the read failed), so the first message waits rather than going to the current
@@ -152,7 +153,11 @@ export function checkoutFor(input: {
     threadWorktree !== null ||
     options.current.isWorktree ||
     !options.offersWorktrees;
-  const base = pick.base ?? defaultBaseOf(options, currentBranch) ?? options.bases[0] ?? null;
+  // A base the person picked counts only while main still lists it: a branch deleted since is
+  // dropped rather than sent, for the host to fail on.
+  const heldBase =
+    pick.base !== undefined && options.bases.includes(pick.base) ? pick.base : undefined;
+  const base = heldBase ?? defaultBaseOf(options, currentBranch) ?? options.bases[0] ?? null;
   const choices: CheckoutChoice[] = ['current'];
   if (options.offersWorktrees && base !== null) choices.push('new-worktree');
   if (options.offersWorktrees && options.previous !== null) choices.push('previous-worktree');

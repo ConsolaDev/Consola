@@ -102,6 +102,26 @@ describe("an empty conversation's checkout", () => {
     });
   });
 
+  it('drops a base the person picked once the refreshed list no longer has it', () => {
+    const gone = checkout({ ...OPTIONS, bases: ['main', 'origin/main'] }, projectionOf(), {
+      choice: 'new-worktree',
+      base: 'release',
+    }).made;
+    expect(gone?.base).toBe('main');
+    expect(gone?.start).toEqual({ type: 'worktree', baseRef: 'main', startFromOrigin: true });
+    // Still listed: kept.
+    expect(
+      checkout(OPTIONS, projectionOf(), { choice: 'new-worktree', base: 'release' }).made?.base,
+    ).toBe('release');
+    // No branch left at all: no new worktree to offer.
+    const none = checkout({ ...OPTIONS, bases: [], defaultBase: null }, projectionOf(), {
+      choice: 'new-worktree',
+      base: 'release',
+    }).made;
+    expect(none?.base).toBeNull();
+    expect(none?.choices).not.toContain('new-worktree');
+  });
+
   it('hands each change to the store', () => {
     const { made, changes } = checkout(OPTIONS);
     made?.choose('new-worktree');
