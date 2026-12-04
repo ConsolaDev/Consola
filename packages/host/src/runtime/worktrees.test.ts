@@ -663,6 +663,71 @@ describe('a conversation’s own worktree', () => {
       ),
     REPLAY_TIMEOUT_MS,
   );
+
+  it(
+    'starts from the local base when it has no counterpart on origin',
+    () =>
+      withWorktreeSession('simple', (session) =>
+        Effect.gen(function* () {
+          const { handle, cwd } = session;
+          const origin = mkdtempSync(join(tmpdir(), 'consola-origin-'));
+          git(origin, 'init', '-q', '--bare');
+          git(cwd, 'remote', 'add', 'origin', origin);
+          // A branch made here and never pushed.
+          git(cwd, 'branch', '-q', 'local-only');
+          git(
+            cwd,
+            '-c',
+            'user.name=Sprocket',
+            '-c',
+            'user.email=s@example.com',
+            'commit',
+            '-q',
+            '--allow-empty',
+            '-m',
+            'here only',
+          );
+          git(cwd, 'branch', '-q', '-f', 'local-only', 'HEAD');
+          const localOnly = git(cwd, 'rev-parse', 'local-only');
+          yield* handle.dispatch(
+            session.firstMessage({
+              type: 'worktree',
+              baseRef: 'local-only',
+              startFromOrigin: true,
+            }),
+          );
+          const done = yield* waitForSnapshot(handle, (current) =>
+            statuses(current).includes('completed'),
+          );
+          expect(git(done.thread.worktreePath ?? '', 'rev-parse', 'HEAD')).toBe(localOnly);
+          rmSync(origin, { recursive: true, force: true });
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'starts from the local base when origin cannot be reached',
+    () =>
+      withWorktreeSession('simple', (session) =>
+        Effect.gen(function* () {
+          const { handle, cwd } = session;
+          const base = git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD');
+          git(cwd, 'remote', 'add', 'origin', join(tmpdir(), 'consola-no-such-origin', 'repo.git'));
+          git(cwd, 'config', `branch.${base}.remote`, 'origin');
+          git(cwd, 'config', `branch.${base}.merge`, `refs/heads/${base}`);
+          const head = git(cwd, 'rev-parse', 'HEAD');
+          yield* handle.dispatch(
+            session.firstMessage({ type: 'worktree', baseRef: base, startFromOrigin: true }),
+          );
+          const done = yield* waitForSnapshot(handle, (current) =>
+            statuses(current).includes('completed'),
+          );
+          expect(git(done.thread.worktreePath ?? '', 'rev-parse', 'HEAD')).toBe(head);
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
 });
 
 describe('a message while a worktree start is decided', () => {

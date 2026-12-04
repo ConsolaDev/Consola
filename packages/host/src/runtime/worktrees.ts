@@ -459,23 +459,54 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
     projectRoot: string,
     baseRef: string,
     startFromOrigin: boolean,
-    onFetch?: (status: 'running' | 'skipped' | 'done') => Effect.Effect<void>,
+    onFetch?: (
+      status: 'running' | 'skipped' | 'done' | 'warning',
+      detail?: string,
+    ) => Effect.Effect<void>,
   ) {
+    const local = { startRef: baseRef, baseRefName: baseRef };
     const remote = startFromOrigin
       ? yield* noHooks(git.resolveWorktreeBaseRemote({ cwd: projectRoot, refName: baseRef }))
       : null;
     if (remote === null) {
       if (onFetch !== undefined) yield* onFetch('skipped');
-      return { startRef: baseRef, baseRefName: baseRef };
+      return local;
     }
     if (onFetch !== undefined) yield* onFetch('running');
     const fetched = yield* noHooks(
       git.fetchWorktreeBaseCommit({ cwd: projectRoot, refName: baseRef, remote }),
-    );
+    ).pipe(Effect.result);
+    if (fetched._tag === 'Failure') {
+      // The remote could not be reached: its branch as last fetched, else the local base, rather
+      // than no worktree at all.
+      const tracking = `refs/remotes/${remote.remoteName}/${remote.branchName}`;
+      const known =
+        (yield* gitLine(projectRoot, [
+          'rev-parse',
+          '--verify',
+          '--quiet',
+          `${tracking}^{commit}`,
+        ])) !== null;
+      yield* Effect.logWarning(
+        `The base ${baseRef} could not be fetched; the worktree starts from ${known ? tracking : baseRef}.`,
+        fetched.failure,
+      );
+      if (onFetch !== undefined) {
+        yield* onFetch(
+          'warning',
+          `Could not reach ${remote.remoteName}; started from ${known ? 'its last fetched copy' : 'the local branch'}.`,
+        );
+      }
+      return known ? { startRef: tracking, baseRefName: tracking } : local;
+    }
     if (onFetch !== undefined) yield* onFetch('done');
-    return fetched === null
-      ? { startRef: baseRef, baseRefName: baseRef }
-      : { startRef: fetched.commitSha, baseRefName: `refs/remotes/${fetched.remoteRefName}` };
+    // A base with no counterpart on the remote starts from the local one.
+    return fetched.success === null
+      ? local
+      : {
+          startRef: fetched.success.commitSha,
+          baseRefName: `refs/remotes/${fetched.success.remoteRefName}`,
+        };
   });
 
   /** Removes a worktree this host made, and its branch; nothing it did not make. */
@@ -648,7 +679,7 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
                 projectRoot,
                 strategy.baseRef,
                 strategy.startFromOrigin,
-                (status) => tracker.stageStatus(threadId, 'fetch', status),
+                (status, detail) => tracker.stageStatus(threadId, 'fetch', status, detail),
               );
               // Claimed before git makes it, so main never takes it for an orphan.
               const folder = yield* claimFolder(projectRoot, temporary);
