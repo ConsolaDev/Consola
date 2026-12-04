@@ -95,17 +95,20 @@ const namesMachine = (options: Pick<SessionServerOptions, 'host' | 'dev'>): bool
 
 /**
  * The session host as a t3 environment (`hostEnvironment`), for where it is bound, saying whether
- * its session offers side chats (an agent run's does not: `ThreadHandle.sideChats`).
+ * its session offers side chats and its subagents' threads (an agent run's does neither:
+ * `ThreadHandle.sideChats`, `ThreadHandle.subagents`).
  */
 export const sessionHostEnvironment = (
   options: Pick<SessionServerOptions, 'sessionId' | 'host' | 'dev'> & {
     readonly sideChats: boolean;
+    readonly subagentThreads: boolean;
   },
 ) =>
   hostEnvironment({
     sessionId: options.sessionId,
     namesMachine: namesMachine(options),
     sideChats: options.sideChats,
+    subagentThreads: options.subagentThreads,
   });
 
 /** The one session the session host serves: every socket, and t3's calls before the socket. */
@@ -116,6 +119,7 @@ export const sessionHostServed = (
   environment: sessionHostEnvironment({
     ...options,
     sideChats: options.runtime.sideChats !== null,
+    subagentThreads: options.runtime.subagents !== null,
   }),
   runtime: options.runtime,
 });

@@ -57,6 +57,7 @@ import * as ThreadRuntime from '../runtime/threadRuntime.ts';
 import { isolateMachine } from '../testing/machine.ts';
 import {
   loadReplay,
+  pacedTranscript,
   REPLAY_TIMEOUT_MS,
   replayClaudeDriver,
   sendMessage,
@@ -75,6 +76,7 @@ import {
 } from '../testing/conversationRecord.ts';
 import {
   askHostTicket,
+  connectAttachmentUploads,
   connectHost,
   connectHostClient,
   connectItemImages,
@@ -83,6 +85,7 @@ import {
 } from '../testing/hostClient.ts';
 import type { HostClient } from '../testing/hostClient.ts';
 import { SOCKET_FRAME_PARTS_QUERY_PARAM } from '@consola/conversation/socketFrameParts';
+import { ATTACHMENT_UPLOAD_WS_METHODS } from '@consola/conversation/attachmentUpload';
 import {
   TURN_ITEM_IMAGE_CHUNK_MAX_BYTES,
   TURN_ITEM_IMAGE_WS_METHODS,
@@ -651,16 +654,22 @@ describe('the session host, served over the core (listenSessionHost)', () => {
         sessionId: 'session-sprocket-env',
         host,
         sideChats: true,
+        subagentThreads: true,
       });
       expect(environment.platform).toEqual({ os: 'unknown', arch: 'other' });
       expect(environment.serverVersion).toBe(GENERIC_SERVER_VERSION);
       expect(environment.serverVersion).not.toBe(HOST_VERSION);
-      // What a client needs is still there, side chats among it.
+      // What a client needs is still there, side chats and subagents' threads among it.
       expect(environment).toMatchObject({
         environmentId: 'session-sprocket-env',
         label: 'Consola host',
         orchestrationProtocolVersion: 2,
-        capabilities: { freshContext: true, commandOutputStreaming: true, sideChats: true },
+        capabilities: {
+          freshContext: true,
+          commandOutputStreaming: true,
+          sideChats: true,
+          subagentThreads: true,
+        },
       });
     },
   );
@@ -674,6 +683,7 @@ describe('the session host, served over the core (listenSessionHost)', () => {
       sessionId: 'session-sprocket-env',
       ...bind,
       sideChats: false,
+      subagentThreads: false,
     });
     expect(environment.serverVersion).toBe(HOST_VERSION);
     expect(environment.platform.os).toBe(
@@ -1562,6 +1572,210 @@ describe('the session host, served over the core (listenSessionHost)', () => {
           { recording: readingImages },
         );
       },
+      REPLAY_TIMEOUT_MS,
+    );
+  });
+
+  describe("a subagent's thread", () => {
+    const picture = Uint8Array.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0]);
+    let folder = '';
+    beforeAll(() => {
+      folder = mkdtempSync(join(tmpdir(), 'sprocket-subagent-images-'));
+      writeFileSync(join(folder, 'whole.gif'), picture);
+    });
+    afterAll(() => {
+      rmSync(folder, { recursive: true, force: true });
+    });
+
+    /**
+     * The fixture's two subagents' reads as reads of an image: one by its whole path, one by a path
+     * in a folder, which the host does not guess. A moment passes between frames.
+     */
+    const readingImages = (transcript: ReplayTranscript): ReplayTranscript =>
+      pacedTranscript(
+        {
+          ...transcript,
+          entries: transcript.entries.map((entry) => {
+            if (entry.type !== 'emit_inbound') return entry;
+            const frame = entry.frame as {
+              readonly message?: {
+                readonly content?: ReadonlyArray<{
+                  readonly name?: string;
+                  readonly input?: { readonly file_path?: string };
+                }>;
+              };
+            };
+            const block = frame.message?.content?.[0];
+            if (block?.name !== 'Read') return entry;
+            const path = block.input?.file_path?.endsWith('package.json') === true;
+            const read = {
+              ...block,
+              input: { file_path: path ? join(folder, 'whole.gif') : 'in-a-folder.gif' },
+            };
+            return {
+              ...entry,
+              frame: { ...frame, message: { ...frame.message, content: [read] } },
+            };
+          }),
+        },
+        20,
+      );
+
+    it(
+      'is followed as it works and its items read, and takes no command, upload or app request',
+      () =>
+        withServedReplay(
+          'subagent',
+          ({ spec, handle, prompt, port, signPass, connect }) =>
+            Effect.gen(function* () {
+              const { client, initialConfig } = yield* connect();
+              expect(initialConfig.environment.capabilities.subagentThreads).toBe(true);
+              const own = ThreadId.make(spec.sessionId);
+              yield* handle.dispatch(prompt);
+              const working = yield* waitForSnapshot(
+                handle,
+                (current) => current.subagents.length === 2,
+              );
+              const threadOf = (title: string) =>
+                working.subagents.find((subagent) => subagent.title === title)?.childThreadId;
+              const child = threadOf('Read package.json');
+              const sibling = threadOf('Read tsconfig.json');
+              if (child == null || sibling == null) {
+                return yield* Effect.die(new Error('no subagents'));
+              }
+
+              // Followed as it works: a snapshot, then what it does, up to its answer.
+              const items = yield* client[ORCHESTRATION_V2_WS_METHODS.subscribeThread]({
+                threadId: child,
+              }).pipe(
+                Stream.takeUntil(
+                  (item) =>
+                    isEvent(item) &&
+                    item.event.type === 'turn-item.updated' &&
+                    item.event.payload.type === 'assistant_message',
+                ),
+                Stream.runCollect,
+                Effect.timeout(Duration.seconds(30)),
+              );
+              const [snapshot] = items;
+              expect(snapshot?.kind === 'snapshot' && snapshot.projection.thread.id).toBe(child);
+              expect(items.length).toBeGreaterThan(2);
+              yield* waitForSnapshot(handle, (current) => statuses(current).includes('completed'));
+              const folded = foldThreadStream(items);
+              const tool = folded?.turnItems.find((item) => item.type === 'dynamic_tool');
+              if (tool === undefined) return yield* Effect.die(new Error('no tool'));
+
+              // Its items, read whole.
+              const whole = yield* client[ORCHESTRATION_V2_WS_METHODS.getTurnItem]({
+                threadId: child,
+                itemId: tool.id,
+              });
+              expect(JSON.stringify(whole.item)).toContain('claude-read-only-fixture');
+              const output = (threadId: ThreadId, itemId: TurnItemId) =>
+                client[ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]({
+                  threadId,
+                  itemId,
+                }).pipe(
+                  Stream.runDrain,
+                  Effect.flip,
+                  Effect.map((error) => error.message),
+                );
+              expect(yield* output(child, tool.id)).toBe('No such command.');
+
+              // An image it opened, by the whole path its own record holds and by no other.
+              const images = yield* connectItemImages(
+                hostSocketUrl(port, yield* issueHostTicket(port, yield* signPass())),
+              );
+              const image = (threadId: ThreadId, itemId: TurnItemId) =>
+                images[TURN_ITEM_IMAGE_WS_METHODS.read]({
+                  threadId,
+                  itemId,
+                  image: { kind: 'viewed' },
+                  offset: 0,
+                });
+              expect(yield* image(child, tool.id)).toEqual({
+                data: picture,
+                mimeType: 'image/gif',
+                sizeBytes: picture.length,
+              });
+              writeFileSync(join(spec.cwd, 'in-a-folder.gif'), picture);
+              const siblingItems = yield* client[ORCHESTRATION_V2_WS_METHODS.subscribeThread]({
+                threadId: sibling,
+              }).pipe(Stream.take(1), Stream.runCollect);
+              const siblingTool = foldThreadStream(siblingItems)?.turnItems.find(
+                (item) => item.type === 'dynamic_tool',
+              );
+              if (siblingTool?.type !== 'dynamic_tool') {
+                return yield* Effect.die(new Error('no tool'));
+              }
+              expect(siblingTool.viewedImagePath).toBe('in-a-folder.gif');
+              const noImage = 'The conversation has no such image.';
+              expect((yield* image(sibling, siblingTool.id).pipe(Effect.flip)).message).toBe(
+                noImage,
+              );
+              // Nor one of its items under another thread's id.
+              expect((yield* image(own, tool.id).pipe(Effect.flip)).message).toBe(noImage);
+
+              // Any other thread is refused, by every one of these.
+              const forged = ThreadId.make('thread:subagent:0000000000000000');
+              const refusedAs = `This host serves one thread, not ${forged}.`;
+              const followed = yield* client[ORCHESTRATION_V2_WS_METHODS.subscribeThread]({
+                threadId: forged,
+              }).pipe(Stream.runDrain, Effect.flip);
+              const read = yield* client[ORCHESTRATION_V2_WS_METHODS.getTurnItem]({
+                threadId: forged,
+                itemId: tool.id,
+              }).pipe(Effect.flip);
+              expect([followed.message, read.message, yield* output(forged, tool.id)]).toEqual([
+                refusedAs,
+                refusedAs,
+                refusedAs,
+              ]);
+              expect((yield* image(forged, tool.id).pipe(Effect.flip)).message).toBe(noImage);
+
+              // It is only read: no message, upload or MCP app's request reaches it.
+              const sent = yield* client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+                type: 'message.dispatch',
+                commandId: CommandId.make(`command:${spec.sessionId}:to-child`),
+                createdBy: 'user',
+                creationSource: 'web',
+                threadId: child,
+                messageId: MessageId.make(`message:${spec.sessionId}:to-child`),
+                text: 'Read the other file too.',
+                attachments: [],
+                dispatchMode: { type: 'start_immediately' },
+              }).pipe(Effect.flip);
+              expect(sent.message).toBe(
+                `This host runs its session’s thread and its side chats, not ${child}.`,
+              );
+              const uploads = yield* connectAttachmentUploads(
+                hostSocketUrl(port, yield* issueHostTicket(port, yield* signPass())),
+              );
+              const upload = yield* uploads[ATTACHMENT_UPLOAD_WS_METHODS.upload]({
+                threadId: child,
+                uploadId: '6f1c2b9e-0d4a-4c8e-9b7f-3a2d1e0c9b8a',
+                type: 'image',
+                name: 'catalog-portal.gif',
+                mimeType: 'image/gif',
+                sizeBytes: picture.length,
+                offset: 0,
+                data: picture,
+              }).pipe(Effect.flip);
+              expect(upload).toMatchObject({
+                _tag: 'AttachmentUploadError',
+                reason: 'not-this-thread',
+              });
+              const app = yield* client[MCP_APPS_WS_METHODS.mcpAppsToolInfo]({
+                threadId: child,
+                itemId: tool.id,
+                name: 'refresh_weather',
+              }).pipe(Effect.flip);
+              expect(app).toMatchObject({ _tag: 'McpAppRequestError', reason: 'not-an-app' });
+            }),
+          undefined,
+          undefined,
+          { recording: readingImages },
+        ),
       REPLAY_TIMEOUT_MS,
     );
   });

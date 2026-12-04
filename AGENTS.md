@@ -995,7 +995,10 @@ socket is running any binary as the person, so:
 - **A port reaches one session.** Each port is one end of a
   `MessageChannelMain` whose other end main joins to the host's socket for
   that session alone (`GET /ws?session=<id>`, `relay.ts`), frame for frame,
-  unchanged. Main's cap is the memory guard: a frame over
+  unchanged. Over it the host serves the session's own thread, its side chats,
+  and its subagents' threads, the last read-only: each is asked of the host's
+  record every time, and no command, upload or app request reaches a subagent's
+  (`packages/host/AGENTS.md`, "The handle"). Main's cap is the memory guard: a frame over
   `SOCKET_FRAME_MAX_BYTES` either way closes the relay (the renderer copies a
   message before it can measure it). Either end closing closes the other; the
   session runs on until its record goes (`prune`, which also closes a
@@ -1071,8 +1074,8 @@ socket is running any binary as the person, so:
   `MessagePortConnection` over `conversationBridge.openPort`, a target that
   is the session's thread on the host, its `claudeSessionId`, and `local`).
   Images load from no origin (`CONVERSATION_IMAGE_ORIGINS`, and the page's
-  `img-src`, which adds only `blob:` for the pictures the person attached and
-  the images the window reads);
+  `img-src`, which adds only `blob:` for the pictures the person attached, a
+  step's images read from the host, and the images the window reads);
   attachments are on (the host stores uploads), and a sent message's images are
   drawn from the bytes the window reads back over the same port
   (`attachments.read`, kept by `services/attachmentImages.ts`); an MCP
@@ -1206,6 +1209,24 @@ socket is running any binary as the person, so:
   runs it in the real app on the real host over a replay: `/side` offered,
   the side chat started with its message in the Side chats tab, the
   conversation unchanged and the keyboard still in its composer.
+- **Subagents.** A subagent's row opens its own thread in the conversation's
+  place (`OpenSubagent.tsx`, conversation-ui's `SubagentView`), on a host whose
+  config says `subagentThreads`; on any other, rows open in place. The thread
+  is followed over the conversation's own port, and nothing is ever written to
+  it. Which ones are open is the held conversation's
+  (`services/conversationSubagents.ts`), so a tab switch keeps them open, and
+  letting the conversation go ends every follow. It follows what is open and
+  the last `SUBAGENTS_KEPT_FOLLOWED` left. The header and the info panel read
+  it through the registry (`useHeldSubagents`), which never opens a
+  conversation. The composer is away meanwhile: its draft and a half-filled
+  answer to a question are held (`composerDrafts.ts`), and text pasted for it
+  brings the conversation back. Going back puts the keyboard on the subagent's
+  row; a pane shown again with a subagent open puts it on that one's list. One
+  press is one step: a held key's repeats and a double-click's second press do
+  nothing to what took the first one's place. While the conversation waits for an approval or an
+  answer, a strip in the subagent's view says so and goes there. A side chat's
+  subagents open in place. `subagents.spec.ts` runs it in the real app on the
+  real host over a replay; the website's demo holds recorded ones.
 - **A conversation outlives its pane**, as a terminal does ("Terminals
   Outlive Their Views"): the window holds each session's client
   (`services/conversationRegistry.ts`), so a tab switch leaves it connected,
@@ -1600,9 +1621,13 @@ Between the conversation and the side panel sits the info panel
 runs, its branch and its pull request, said at a glance. Like the side
 panel it is view state, kept in the renderer.
 
-- **It is a glance.** Four sections in a fixed order (`INFO_SECTION_IDS`),
-  where a later section joins: Environment, Branch, Pull request, Running. A row
-  with more behind it opens a tab
+- **It is a glance.** Five sections in a fixed order (`INFO_SECTION_IDS`),
+  where a later section joins: Environment, Branch, Pull request, Lineage,
+  Running. Lineage, the conversation's subagents (t3's word for who started
+  whom), is there only while the session's conversation has any: a row each,
+  which opens it in the conversation's place, or, inside one, its parent first,
+  which goes back. It reads what the window holds (`useHeldSubagents`), and asks
+  the host nothing. A row with more behind it opens a tab
   (`openKind`, or `reveal` for a place inside the tab's view, such as the
   pane's merge card, which the view acts on once per `revealRequest.seq`);
   the Folder row copies its path, and its card, on hover or focus, explains

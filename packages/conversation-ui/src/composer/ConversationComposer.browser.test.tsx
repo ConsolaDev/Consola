@@ -25,7 +25,7 @@ import {
 import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import type { ComposerCommand } from '@consola/conversation-client/operations';
 import { useState } from 'react';
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import { page, userEvent } from 'vite-plus/test/browser';
 
 import {
@@ -52,6 +52,7 @@ import {
 import type { ConversationComposerProps } from './ConversationComposer.tsx';
 import { EMPTY_DRAFT } from './draft.ts';
 import type { ComposerDraft } from './draft.ts';
+import type { QuestionDrafts } from './questionDrafts.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -121,6 +122,33 @@ function HeldDraft({
   ) : null;
 }
 
+/** An app that holds the half-filled answers and unmounts the view, as the desktop does. */
+function HeldAnswers({
+  shown,
+  waiting,
+  seen,
+}: {
+  readonly shown: boolean;
+  /** The thread waits for the answer. */
+  readonly waiting: boolean;
+  readonly seen: (drafts: QuestionDrafts) => void;
+}) {
+  const [drafts, setDrafts] = useState<QuestionDrafts>({});
+  seen(drafts);
+  return shown ? (
+    <ConversationComposer
+      onQuestionDraftsChange={setDrafts}
+      projection={threadWith(waiting ? [QUESTIONS] : [], {
+        requests: waiting ? [runtimeRequestOf(QUESTIONS.requestId)] : [],
+      })}
+      questionDrafts={drafts}
+      runCommand={recordingRunner().run}
+      status="live"
+      threadId={FIXTURE_THREAD}
+    />
+  ) : null;
+}
+
 const sent = (command: ComposerCommand | undefined) => {
   if (command?.type !== 'send-message') throw new Error(`Not a message: ${command?.type}`);
   return command.input;
@@ -150,6 +178,33 @@ describe('sending a message', () => {
     await expect.poll(() => box.value).toBe('');
     // Nothing of the text was drawn as HTML.
     expect(container.querySelector('.cui-composer img, .cui-composer b')).toBeNull();
+  });
+
+  it('sends nothing on an Enter held down since before it had the keyboard', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(composer({ runCommand: runner.run }));
+    const box = boxIn(container);
+    await userEvent.fill(box, 'Fix the flaky test');
+    const press = (init: KeyboardEventInit) => {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+      box.dispatchEvent(event);
+      return event;
+    };
+    const held = press({ key: 'Enter', repeat: true });
+    await frames();
+    expect(runner.commands).toEqual([]);
+    // It breaks no line either; a held Shift+Enter still breaks them.
+    expect(held.defaultPrevented).toBe(true);
+    expect(press({ key: 'Enter', shiftKey: true, repeat: true }).defaultPrevented).toBe(false);
+    for (const modifier of ['metaKey', 'ctrlKey', 'altKey']) {
+      press({ key: 'Enter', repeat: true, [modifier]: true });
+    }
+    await frames();
+    expect(runner.commands).toEqual([]);
+    expect(press({ key: 'Enter', isComposing: true, repeat: true }).defaultPrevented).toBe(false);
+    box.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(1);
   });
 
   it("leaves an input method's Enter to the method, and sends nothing empty", async () => {
@@ -1118,6 +1173,47 @@ describe('what a turn waits on', () => {
       [QUESTIONS.requestId, { scope: 'Only the search helper' }],
     ]);
     expect(answers[1]?.commandId).not.toBe(answers[0]?.commandId);
+  });
+
+  it('keeps a half-filled answer where the app holds it, until its request is gone', async () => {
+    const seen = vi.fn<(drafts: QuestionDrafts) => void>();
+    const app = (shown: boolean, waiting: boolean) => (
+      <HeldAnswers seen={seen} shown={shown} waiting={waiting} />
+    );
+    const { container, rerender } = await render(app(true, true));
+    const radios = () => [...container.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    const words = () => container.querySelector('input[type="text"]') as HTMLInputElement;
+    await userEvent.click(radios()[1] as HTMLInputElement);
+    expect(radios().map((radio) => radio.checked)).toEqual([false, true]);
+    await rerender(app(false, true));
+    await rerender(app(true, true));
+    expect(radios().map((radio) => radio.checked)).toEqual([false, true]);
+
+    await userEvent.fill(words(), 'Only the search');
+    await rerender(app(false, true));
+    await rerender(app(true, true));
+    expect(words().value).toBe('Only the search');
+    expect(Object.keys(seen.mock.lastCall?.[0] ?? {})).toEqual([QUESTIONS.requestId]);
+
+    // Answered, or gone: nothing is kept of it.
+    await rerender(app(true, false));
+    expect(seen).toHaveBeenLastCalledWith({});
+  });
+
+  it('forgets a half-filled answer only once the thread says its request is gone', async () => {
+    const onQuestionDraftsChange = vi.fn();
+    const props = {
+      runCommand: recordingRunner().run,
+      questionDrafts: { 'request-1': {} },
+      onQuestionDraftsChange,
+    };
+    const { rerender } = await render(composer({ ...props, projection: null, status: 'loading' }));
+    await rerender(composer({ ...props, projection: threadWith([]), status: 'synchronizing' }));
+    await rerender(composer({ ...props, projection: threadWith([]), status: 'reconnecting' }));
+    await rerender(composer({ ...props, projection: threadWith([]), status: 'failed' }));
+    expect(onQuestionDraftsChange).not.toHaveBeenCalled();
+    await rerender(composer({ ...props, projection: threadWith([]), status: 'live' }));
+    expect(onQuestionDraftsChange).toHaveBeenCalledOnce();
   });
 
   it('draws a recommended option as a badge, and sends its label whole', async () => {

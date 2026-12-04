@@ -9,6 +9,8 @@
  * A row the visitor opens reads the demo's record, as one in the app reads its host: a thread's
  * rows hold no output and no change, and `itemSourceOf` answers the item whole.
  *
+ * A subagent's row opens its thread, recorded with the turn that started it (`recordedSubagent`).
+ *
  * The composer works against it: a message is drawn and answered with `DEMO_ANSWER`, an
  * approval's answer finishes its turn, and Stop stops a turn. What a visitor does stays until the
  * page reloads, as a conversation the window lets go of comes back from its host.
@@ -21,12 +23,21 @@ import type { ChatAttachment } from '@consola/conversation';
 import * as DateTime from 'effect/DateTime';
 import type * as Live from '../../../desktop/src/renderer/services/sessionConversation';
 import {
+  conversationKey,
   heldConversation,
   holdConversation,
 } from '../../../desktop/src/renderer/services/conversationRegistry';
 import type { HeldConversation } from '../../../desktop/src/renderer/services/conversationRegistry';
+import { makeConversationSubagents } from '../../../desktop/src/renderer/services/conversationSubagents';
+import type { FollowedThread } from '../../../desktop/src/renderer/services/conversationSubagents';
+import {
+  DEMO_ANSWER,
+  PUSH_APPROVAL,
+  recordedSubagent,
+  recordedThread,
+  ThreadWriter,
+} from './threads';
 import { makeConversationRunning } from '../../../desktop/src/renderer/services/conversationRunning';
-import { DEMO_ANSWER, PUSH_APPROVAL, recordedThread, ThreadWriter } from './threads';
 import type { TurnWriter } from './threads';
 
 export type {
@@ -209,8 +220,9 @@ function stateOf(thread: DemoThread): ConversationState {
 function itemSourceOf(thread: DemoThread): Live.SessionConversationView['itemSource'] {
   return {
     item: async ({ threadId, itemId }) => {
-      if (threadId !== thread.projection.thread.id) return null;
-      return thread.projection.turnItems.find((item) => item.id === itemId) ?? null;
+      const read =
+        threadId === thread.projection.thread.id ? thread.projection : recordedSubagent(threadId);
+      return read?.turnItems.find((item) => item.id === itemId) ?? null;
     },
     image: async () => undefined,
   };
@@ -250,6 +262,19 @@ const NO_SIDE_CHAT: ReturnType<Live.SessionConversation['sideChat']> = {
   subscribe: () => () => {},
 };
 
+/** A recorded subagent's thread, as one followed on a host would be; it never changes. */
+function followRecorded(threadId: Projection['thread']['id']): FollowedThread {
+  const projection = recordedSubagent(threadId) ?? null;
+  const state: NonNullable<ReturnType<FollowedThread['view']>> = {
+    threadId,
+    status: projection === null ? 'failed' : 'live',
+    stream: { projection, sequence: 1, partial: null, historyCursor: null },
+    synchronizations: 1,
+    error: projection === null ? NOT_IN_THE_DEMO : null,
+  };
+  return { view: () => state, subscribe: () => () => {}, stop: () => {} };
+}
+
 /** The demo's composer catalog: nothing listed, nothing coming. */
 const NO_COMPOSER_CATALOG: Live.SessionConversationView['composerCatalog'] = {
   slashCommands: [],
@@ -263,6 +288,11 @@ function openDemoConversation(session: SessionRef): Live.SessionConversation {
   const itemSource = itemSourceOf(thread);
   let view = viewOf(thread, itemSource);
   const listeners = new Set<() => void>();
+  const subagents = makeConversationSubagents({
+    projection: () => thread.projection,
+    follow: followRecorded,
+  });
+  subagents.changed(true);
   // No machine to read servers from, and nothing in the demo to stop.
   const running = makeConversationRunning({
     projection: () => thread.projection,
@@ -275,6 +305,7 @@ function openDemoConversation(session: SessionRef): Live.SessionConversation {
   const changed = () => {
     view = viewOf(thread, itemSource);
     for (const listener of listeners) listener();
+    subagents.changed();
     running.changed();
   };
   thread.listeners.add(changed);
@@ -306,12 +337,14 @@ function openDemoConversation(session: SessionRef): Live.SessionConversation {
     startSideChat: async () => ({ started: false, reason: NOT_IN_THE_DEMO }),
     selectSideChat: () => {},
     sideChat: () => NO_SIDE_CHAT,
+    subagents,
     running,
     retry: () => {},
     followAgain: () => {},
     close() {
       thread.listeners.delete(changed);
       listeners.clear();
+      subagents.close();
       running.close();
     },
   };
@@ -321,8 +354,7 @@ function isDemoConversation(held: HeldConversation): held is Live.SessionConvers
   return 'runCommand' in held && 'view' in held;
 }
 
-export const conversationKey: typeof Live.conversationKey = (session) =>
-  `${session.id}:${session.claudeSessionId}`;
+export { conversationKey };
 
 /** The window's conversation for a session: the one it holds, or one opened now and held. */
 export const sessionConversationFor: typeof Live.sessionConversationFor = (session) => {

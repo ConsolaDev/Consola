@@ -1,10 +1,19 @@
 import type { ChatAttachment, RunId, RuntimeMode } from '@consola/conversation';
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   ConversationComposer,
   ConversationDropArea,
   ConversationTimeline,
   ModelPicker,
+  SubagentStage,
 } from '@consola/conversation-ui';
 import type {
   ComposerMenusSource,
@@ -28,14 +37,19 @@ import { useNewSessionPicksStore } from '../../stores/newSessionPicksStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { useSidePanelStore } from '../../stores/sidePanelStore';
 import { isMac } from '../../utils/platform';
-import { useComposerDraft } from './composerDrafts';
+import { swallowHeldKeyRepeats } from '../SidePanel/keyboardAfterClose';
+import { useComposerDraft, useQuestionDrafts } from './composerDrafts';
 import { FolderQuestion } from './FolderQuestion';
 import { rememberedSelection, useModelPick } from './modelPicks';
 import { sendAgain } from './sendAgain';
+import { OpenSubagentView } from './OpenSubagent';
 import { useSessionFolder } from './sessionFolder';
 import type { SessionFolder } from './sessionFolder';
 import { useConversationSignIn } from './signIn';
 import { useComposerUsageLimit } from './usageLimit';
+
+/** What the stage calls the conversation itself, beside its subagents' threads. */
+const THE_CONVERSATION = 'conversation';
 
 /** What the pane says above the conversation when the host refused its thread. */
 export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
@@ -79,6 +93,14 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * (`startSideChat`), in the thread's access mode and on the next message's model, and bring the
  * side panel's Side chats tab forward on it; the keyboard stays in this composer.
  *
+ * A subagent's row opens its own thread in the conversation's place (`OpenSubagentView`), where the
+ * host serves one. Which are open belongs to the held conversation (`conversationSubagents.ts`), so
+ * the pane shown again finds them open. The conversation's timeline and composer are away
+ * meanwhile: the draft and a half-filled answer are held apart, and the model picked stays here.
+ * Going back opens the timeline where it was left, with the keyboard on the subagent's row. A key
+ * held down as either takes the keyboard repeats nothing there. The pane shown again with a
+ * subagent open takes the keyboard too, to that subagent's list.
+ *
  * The timeline's rows are read over the conversation once they are opened (`view.itemSource`),
  * shorten their paths against the session's own checkout, and open an edited file in the side
  * panel's Changes tab (`useSessionFolder`). Which steps are drawn is the person's setting
@@ -100,6 +122,7 @@ export default function ConversationPane({ facts }: { facts: TabFacts }) {
     <ConversationView
       key={key}
       sessionId={id}
+      sessionName={facts.session.name}
       harnessId={harnessId}
       conversation={conversation}
       folder={folder}
@@ -109,17 +132,49 @@ export default function ConversationPane({ facts }: { facts: TabFacts }) {
 
 function ConversationView({
   sessionId,
+  sessionName,
   harnessId,
   conversation,
   folder,
 }: {
   sessionId: string;
+  sessionName: string;
   harnessId: string;
   conversation: SessionConversation;
   folder: SessionFolder;
 }) {
   const view = useSyncExternalStore(conversation.subscribe, conversation.view);
+  const subagents = useSyncExternalStore(
+    conversation.subagents.subscribe,
+    conversation.subagents.view,
+  );
+  const depth = subagents.path.length;
+  const shown = subagents.path.at(-1);
+  const viewKey = shown?.threadId ?? THE_CONVERSATION;
+  // What is shown as the pane mounts takes the keyboard: its composer, or a subagent's list. What
+  // the person goes to from there has it by its own rule (the way back, the row come back to).
+  const [firstShown] = useState(viewKey);
+  const [moved, setMoved] = useState(false);
+  if (viewKey !== firstShown && !moved) setMoved(true);
+  // The key whose press moved the keyboard may still be down: its repeats press nothing there.
+  const viewBefore = useRef(viewKey);
+  useLayoutEffect(() => {
+    if (viewBefore.current === viewKey) return;
+    viewBefore.current = viewKey;
+    swallowHeldKeyRepeats();
+  }, [viewKey]);
+  // What asked for the keyboard has it once it is drawn.
+  const { takesKeyboard } = subagents;
+  useEffect(() => {
+    if (takesKeyboard) conversation.subagents.shown();
+  }, [conversation, takesKeyboard]);
+  const { provider } = view;
+  const providers = useMemo(() => (provider === null ? [] : [provider]), [provider]);
   const [draft, changeDraft] = useComposerDraft(sessionId);
+  const [questionDrafts, changeQuestionDrafts] = useQuestionDrafts(
+    sessionId,
+    view.conversation?.threadId ?? THE_CONVERSATION,
+  );
   // The harness stopped on its usage limit, as main learned it from the harness's CLI.
   const usageLimit = useComposerUsageLimit(sessionId);
   const toolCallVisibility = useSettingsStore((state) => state.toolCallVisibility);
@@ -226,6 +281,19 @@ function ConversationView({
     );
   }
 
+  // What the conversation's timeline and a subagent's share.
+  const timeline = {
+    imageOrigins: CONVERSATION_IMAGE_ORIGINS,
+    loadLocalImage,
+    skills: view.composerCatalog.skills,
+    itemSource: view.itemSource,
+    toolCallVisibility,
+    providers,
+    onOpenSubagent: subagents.offered ? conversation.subagents.open : undefined,
+    returnToSubagent: subagents.returnTo ?? undefined,
+    onReturned: conversation.subagents.returned,
+    ...folder,
+  };
   // The pane is the conversation's drop area: files dropped anywhere on it join the composer's
   // draft, and none is left for the window to load. An image's lightbox draws on the dialogs'
   // layer (`--cui-overlay-layer` in `tokens.css`), above a shown page of the in-app browser.
@@ -240,55 +308,67 @@ function ConversationView({
           </button>
         </div>
       )}
-      <div className="conversation-pane-timeline">
-        <ConversationTimeline
-          projection={projection}
-          status={state === null ? 'loading' : (state.thread ?? undefined)}
-          error={state?.error ?? null}
-          imageOrigins={CONVERSATION_IMAGE_ORIGINS}
-          loadLocalImage={loadLocalImage}
-          loadAttachmentImage={loadAttachmentImage}
-          appHost={appHost}
-          skills={view.composerCatalog.skills}
-          hideUsageLimitNotice={live && usageLimit !== null}
-          signIn={signIn}
-          onTryAgain={live ? tryAgain : undefined}
-          itemSource={view.itemSource}
-          toolCallVisibility={toolCallVisibility}
-          {...folder}
-        />
-      </div>
-      {state && (
-        <div className="conversation-pane-composer">
-          <ConversationComposer
-            threadId={state.threadId}
-            projection={projection}
-            phase={state.phase}
-            status={state.thread}
-            runCommand={conversation.runCommand}
-            modelSelection={modelSelection}
-            draft={draft}
-            onDraftChange={changeDraft}
-            allowAttachments
-            autoFocus
-            keys={isMac ? 'mac' : 'other'}
-            menus={state.phase === 'live' ? composerMenus : undefined}
-            usageLimit={usageLimit}
-            controls={
-              state.phase === 'live' ? (
-                <ModelControls
-                  view={view}
-                  selection={modelSelection ?? view.threadModel}
-                  onPick={setPicked}
-                  onRuntimeModeChange={(mode) =>
-                    changeRuntimeMode(conversation, state.threadId, mode)
+      <SubagentStage depth={depth} viewKey={viewKey}>
+        {shown === undefined ? (
+          <>
+            <div className="conversation-pane-timeline">
+              <ConversationTimeline
+                projection={projection}
+                status={state === null ? 'loading' : (state.thread ?? undefined)}
+                error={state?.error ?? null}
+                loadAttachmentImage={loadAttachmentImage}
+                appHost={appHost}
+                hideUsageLimitNotice={live && usageLimit !== null}
+                signIn={signIn}
+                onTryAgain={live ? tryAgain : undefined}
+                {...timeline}
+              />
+            </div>
+            {state && (
+              <div className="conversation-pane-composer">
+                <ConversationComposer
+                  threadId={state.threadId}
+                  projection={projection}
+                  phase={state.phase}
+                  status={state.thread}
+                  runCommand={conversation.runCommand}
+                  modelSelection={modelSelection}
+                  draft={draft}
+                  onDraftChange={changeDraft}
+                  allowAttachments
+                  questionDrafts={questionDrafts}
+                  onQuestionDraftsChange={changeQuestionDrafts}
+                  autoFocus={!moved || takesKeyboard}
+                  keys={isMac ? 'mac' : 'other'}
+                  menus={state.phase === 'live' ? composerMenus : undefined}
+                  usageLimit={usageLimit}
+                  controls={
+                    state.phase === 'live' ? (
+                      <ModelControls
+                        view={view}
+                        selection={modelSelection ?? view.threadModel}
+                        onPick={setPicked}
+                        onRuntimeModeChange={(mode) =>
+                          changeRuntimeMode(conversation, state.threadId, mode)
+                        }
+                      />
+                    ) : undefined
                   }
                 />
-              ) : undefined
-            }
+              </div>
+            )}
+          </>
+        ) : (
+          <OpenSubagentView
+            conversation={conversation}
+            view={view}
+            subagents={subagents}
+            shown={shown}
+            sessionName={sessionName}
+            timeline={{ ...timeline, autoFocus: !moved }}
           />
-        </div>
-      )}
+        )}
+      </SubagentStage>
     </ConversationDropArea>
   );
 }

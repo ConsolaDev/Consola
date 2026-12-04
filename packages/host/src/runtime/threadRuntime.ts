@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - A session's project is named after its folder, and its saved MCP app documents are read from where the orchestration saved them.
 import { constants, open } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { basename, isAbsolute } from 'node:path';
 import {
   CommandId,
   OrchestrationV2CommandOutputError,
@@ -15,6 +15,7 @@ import type {
   OrchestrationV2StoredEvent,
   OrchestrationV2SubscribeCommandOutputInput,
   OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
   OrchestrationV2TurnItem,
   ProviderInstanceId,
   RuntimeMode,
@@ -70,6 +71,7 @@ import {
   waitsOnPerson,
 } from '../core/commandPolicy.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
+import { viewedImagePathOf } from '../core/turnItemImage.ts';
 import { isThreadAttachmentId, readStoredImage } from './attachmentReads.ts';
 import { dispatchWithStoredAttachments, makeAttachmentUploads } from './attachmentUploads.ts';
 import type { AttachmentUploads } from './attachmentUploads.ts';
@@ -284,6 +286,27 @@ export type ThreadHandle = {
    * does not list them (`OpenPolicy.running`), or that a program added threads to.
    */
   readonly running: Running | null;
+  /**
+   * The threads of the session's subagents, which its clients may read and never write: null for
+   * a session that offers none (one a program added threads to, as for side chats).
+   */
+  readonly subagents: SubagentThreads | null;
+};
+
+/** What a client reads of one thread's items on demand, as the handle answers it for its own. */
+export type ThreadItems = Pick<ThreadHandle, 'turnItem' | 'commandOutput' | 'turnItemImage'>;
+
+/**
+ * Threads beside the session's own that its clients may read. Whether a thread is one of them is
+ * asked of the record on every call.
+ */
+export type ReadableThreads = {
+  /** Whether `threadId` is one of them now. */
+  has(threadId: ThreadId): Effect.Effect<boolean, ThreadRuntimeError>;
+  /** One of them, as a client reads it (its snapshot read now), or undefined for any other id. */
+  readable(threadId: ThreadId): Effect.Effect<ReadableThread | undefined, ThreadRuntimeError>;
+  /** The reads of one of them's items, or undefined for any other id. */
+  items(threadId: ThreadId): Effect.Effect<ThreadItems | undefined, ThreadRuntimeError>;
 };
 
 /**
@@ -293,62 +316,26 @@ export type ThreadHandle = {
  * record finds them again, and nothing else, another session's thread or side chat included, ever
  * reads as one.
  */
-export type SideChats = {
+export type SideChats = ReadableThreads & {
   /** Them now, oldest first. */
   readonly list: Effect.Effect<readonly SessionSideChat[], ThreadRuntimeError>;
   /** Them now, then again each time a side chat is started, deleted or renamed. */
   readonly changes: Stream.Stream<readonly SessionSideChat[]>;
-  /** Whether `threadId` is one of them now. */
-  has(threadId: ThreadId): Effect.Effect<boolean, ThreadRuntimeError>;
-  /** One of them, as a client reads it (its snapshot read now), or undefined for any other id. */
-  readable(threadId: ThreadId): Effect.Effect<ReadableThread | undefined, ThreadRuntimeError>;
-  /**
-   * One of a side chat's items read whole (`ThreadHandle.turnItem`'s, for the side chat), or null
-   * for an item it has not, or a thread that is not one of them.
-   */
-  turnItem(
-    threadId: ThreadId,
-    itemId: TurnItemId,
-  ): Effect.Effect<OrchestrationV2TurnItem | null, ThreadRuntimeError>;
-  /**
-   * One of a side chat's commands' output (`ThreadHandle.commandOutput`'s, for the side chat).
-   * Fails for a thread that is not one of them.
-   */
-  commandOutput(
-    threadId: ThreadId,
-    itemId: TurnItemId,
-    background?: OrchestrationV2SubscribeCommandOutputInput['background'],
-  ): Stream.Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
-  /**
-   * One image of a side chat's item (`ThreadHandle.turnItemImage`'s, for the side chat), or null
-   * for an item it has not, or a thread that is not one of them.
-   */
-  turnItemImage(
-    threadId: ThreadId,
-    itemId: TurnItemId,
-    image: TurnItemImage,
-    offset: number,
-  ): Effect.Effect<TurnItemImageChunk | null, ThreadRuntimeError>;
 };
 
-/** What a client reads of one thread's items, whichever thread it is (`makeItemReads`). */
-type ItemReads = {
-  item(
-    threadId: ThreadId,
-    itemId: TurnItemId,
-  ): Effect.Effect<OrchestrationV2TurnItem | null, ThreadRuntimeError>;
-  commandOutput(
-    threadId: ThreadId,
-    itemId: TurnItemId,
-    background?: OrchestrationV2SubscribeCommandOutputInput['background'],
-  ): Stream.Stream<OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError>;
-  image(
-    threadId: ThreadId,
-    itemId: TurnItemId,
-    image: TurnItemImage,
-    offset: number,
-  ): Effect.Effect<TurnItemImageChunk | null, ThreadRuntimeError>;
-};
+/**
+ * The session's subagents' threads (`ThreadHandle.subagents`): threads the record says are a
+ * subagent's (`lineage.relationshipToParent`), whose parents lead, through subagents alone, to the
+ * session's own thread or one of its side chats. None on the way may be deleted. A subagent's own
+ * subagents are among them, at any depth up to `MAX_SUBAGENT_DEPTH`; another session's are not.
+ *
+ * They are read and never written: no command, upload or MCP app's request reaches one, so nothing
+ * asked on one can be answered there. What a subagent asks while the turn that started it runs is
+ * mostly asked on the thread that holds that turn, where it can be. Two cases are not: Claude denies
+ * a background subagent that asks after that turn ended, and a Codex subagent's question is put on
+ * the subagent's own thread.
+ */
+export type SubagentThreads = ReadableThreads;
 
 /**
  * A thread the session's own thread started (an agent run's dispatched agent, say), read through
@@ -412,7 +399,7 @@ export type OpenedSession<A extends ChildThreads | null> = {
 /** `open`'s addition: nothing, so the session has no children. */
 export const NOTHING_ADDED: SessionAddition<null> = { open: () => Effect.succeed(null) };
 
-/** What a client may read of a thread: the session's own, or one of its children. */
+/** What a client may read of a thread: the session's own, or another it may read. */
 export type ReadableThread = Pick<ThreadHandle, 'snapshot' | 'snapshotSequence' | 'events'>;
 
 /**
@@ -487,6 +474,7 @@ export class ThreadRuntimeError extends Schema.TaggedError<ThreadRuntimeError>()
       'read an attachment',
       'read an image',
       'read its side chats',
+      'read its subagents',
       'stop',
     ]),
     cause: Schema.Defect(),
@@ -517,8 +505,8 @@ export class NotOfferedError extends Schema.TaggedError<NotOfferedError>()('NotO
 
 /**
  * A client's command names a thread that is neither the session's nor one of its side chats
- * (`ThreadHandle.sideChats`): another session's, an agent run's dispatched agent's (which a
- * client reads alone), or none.
+ * (`ThreadHandle.sideChats`): another session's, a subagent's or an agent run's dispatched agent's
+ * (which a client only reads), or none.
  */
 export class ThreadNotServed extends Schema.TaggedError<ThreadNotServed>()('ThreadNotServed', {
   commandType: Schema.String,
@@ -784,6 +772,84 @@ const SIDE_CHAT_LIST_EVENTS: ReadonlySet<string> = new Set([
   'thread.metadata-updated',
 ]);
 
+/** The record's own word that a thread is a side chat of `sessionThreadId`. */
+const isSideChatOf = (shell: OrchestrationV2ThreadShell, sessionThreadId: ThreadId): boolean =>
+  shell.lineage.sideChat === true && shell.lineage.parentThreadId === sessionThreadId;
+
+/** The orchestrator's reads of one thread, which is all a thread a client may read needs. */
+type ThreadReader = Pick<
+  Orchestrator.OrchestratorV2['Service'],
+  'getThreadShell' | 'getThreadSnapshot' | 'streamStoredEventsFrom'
+>;
+
+/**
+ * The threads `shellOf` answers a shell for, as a client reads them: `shellOf` reads the record,
+ * and answers null for a thread that is not one of them.
+ */
+const makeReadableThreads = (
+  orchestrator: ThreadReader,
+  shellOf: (
+    threadId: ThreadId,
+  ) => Effect.Effect<OrchestrationV2ThreadShell | null, ThreadRuntimeError>,
+  itemsOf: (threadId: ThreadId) => ThreadItems,
+  reading: (cause: unknown) => ThreadRuntimeError,
+  failedEvents: (cause: unknown) => ThreadRuntimeError,
+): ReadableThreads => ({
+  has: (id) => Effect.map(shellOf(id), (shell) => shell !== null),
+  readable: Effect.fn('ReadableThreads.readable')(function* (id) {
+    const shell = yield* shellOf(id);
+    if (shell === null) return undefined;
+    // Read together: the live events after this sequence continue this snapshot.
+    const read = yield* orchestrator.getThreadSnapshot(shell.id).pipe(Effect.mapError(reading));
+    const readable: ReadableThread = {
+      snapshot: () => read.projection,
+      snapshotSequence: () => read.snapshotSequence,
+      events: (afterSequence) =>
+        orchestrator
+          .streamStoredEventsFrom({
+            threadId: shell.id,
+            ...(afterSequence === undefined ? {} : { afterSequence }),
+          })
+          .pipe(Stream.mapError(failedEvents)),
+    };
+    return readable;
+  }),
+  items: (id) =>
+    Effect.map(shellOf(id), (shell) => (shell === null ? undefined : itemsOf(shell.id))),
+});
+
+/** How many subagents deep a thread may be below the session's own and still be read. */
+export const MAX_SUBAGENT_DEPTH = 32;
+
+/** The session's subagents' threads (`SubagentThreads`), each asked of the record. */
+export const makeSubagentThreads = (
+  orchestrator: ThreadReader,
+  itemsOf: (threadId: ThreadId) => ThreadItems,
+  threadId: ThreadId,
+  failed: (operation: ThreadRuntimeError['operation']) => (cause: unknown) => ThreadRuntimeError,
+): SubagentThreads => {
+  const reading = failed('read its subagents');
+  // Null for a deleted thread, so one below it is not read either.
+  const shellOf = (id: ThreadId) => orchestrator.getThreadShell(id).pipe(Effect.mapError(reading));
+  const subagentOf = Effect.fn('SubagentThreads.subagentOf')(function* (id: ThreadId) {
+    const asked = yield* shellOf(id);
+    const seen = new Set<ThreadId>();
+    let current = asked;
+    // A chain that comes back to itself, or is too long, leads nowhere.
+    while (current !== null && !seen.has(current.id) && seen.size < MAX_SUBAGENT_DEPTH) {
+      seen.add(current.id);
+      const { relationshipToParent, parentThreadId } = current.lineage;
+      if (relationshipToParent !== 'subagent' || parentThreadId === null) return null;
+      if (parentThreadId === threadId) return asked;
+      const parent: OrchestrationV2ThreadShell | null = yield* shellOf(parentThreadId);
+      if (parent !== null && isSideChatOf(parent, threadId)) return asked;
+      current = parent;
+    }
+    return null;
+  });
+  return makeReadableThreads(orchestrator, subagentOf, itemsOf, reading, failed('events'));
+};
+
 /**
  * The session's side chats (`SideChats`), followed in the caller's scope: listed from the record
  * as the session opens, then listed again whenever a thread is created, or one of them is
@@ -792,7 +858,7 @@ const SIDE_CHAT_LIST_EVENTS: ReadonlySet<string> = new Set([
  */
 const followSideChats = Effect.fn('ThreadRuntime.followSideChats')(function* (
   orchestrator: Orchestrator.OrchestratorV2['Service'],
-  reads: ItemReads,
+  itemsOf: (threadId: ThreadId) => ThreadItems,
   threadId: ThreadId,
   failed: (operation: ThreadRuntimeError['operation']) => (cause: unknown) => ThreadRuntimeError,
 ) {
@@ -801,13 +867,7 @@ const followSideChats = Effect.fn('ThreadRuntime.followSideChats')(function* (
   // not deleted it (`getThreadShell` answers null for a deleted thread).
   const sideChatOf = (id: ThreadId) =>
     orchestrator.getThreadShell(id).pipe(
-      Effect.map((shell) =>
-        shell !== null &&
-        shell.lineage.sideChat === true &&
-        shell.lineage.parentThreadId === threadId
-          ? shell
-          : null,
-      ),
+      Effect.map((shell) => (shell !== null && isSideChatOf(shell, threadId) ? shell : null)),
       Effect.mapError(reading),
     );
   // t3 keeps a thread's forks among its context transfers (the orchestrator's own
@@ -869,97 +929,70 @@ const followSideChats = Effect.fn('ThreadRuntime.followSideChats')(function* (
   );
 
   const sideChats: SideChats = {
+    ...makeReadableThreads(orchestrator, sideChatOf, itemsOf, reading, failed('events')),
     list: listSideChats,
     changes: SubscriptionRef.changes(listed),
-    has: (id) => Effect.map(sideChatOf(id), (shell) => shell !== null),
-    readable: Effect.fn('SideChats.readable')(function* (id) {
-      const shell = yield* sideChatOf(id);
-      if (shell === null) return undefined;
-      // Read together: the live events after this sequence continue this snapshot.
-      const read = yield* orchestrator.getThreadSnapshot(shell.id).pipe(Effect.mapError(reading));
-      const readable: ReadableThread = {
-        snapshot: () => read.projection,
-        snapshotSequence: () => read.snapshotSequence,
-        events: (afterSequence) =>
-          orchestrator
-            .streamStoredEventsFrom({
-              threadId: shell.id,
-              ...(afterSequence === undefined ? {} : { afterSequence }),
-            })
-            .pipe(Stream.mapError(failed('events'))),
-      };
-      return readable;
-    }),
-    turnItem: Effect.fn('SideChats.turnItem')(function* (id, itemId) {
-      return (yield* sideChatOf(id)) === null ? null : yield* reads.item(id, itemId);
-    }),
-    commandOutput: (id, itemId, background) =>
-      Stream.unwrap(
-        sideChatOf(id).pipe(
-          Effect.orElseSucceed(() => null),
-          Effect.map((shell) =>
-            shell === null
-              ? Stream.fail(commandOutputRefused(id))
-              : reads.commandOutput(id, itemId, background),
-          ),
-        ),
-      ),
-    turnItemImage: Effect.fn('SideChats.turnItemImage')(function* (id, itemId, image, offset) {
-      return (yield* sideChatOf(id)) === null
-        ? null
-        : yield* reads.image(id, itemId, image, offset);
-    }),
   };
   return sideChats;
 });
 
 const byId = (chat: SessionSideChat): string => chat.threadId;
 
+/** Whether the item names the image its tool opened by its whole path, not by one in a folder. */
+const opensByWholePath = (item: OrchestrationV2TurnItem): boolean => {
+  const path = viewedImagePathOf(item);
+  return path !== null && isAbsolute(path);
+};
+
 /**
- * Reads of a thread's items for a client, over the session's folder (`cwd`). Whether the client may
- * read the thread is the caller's to ask first.
+ * The reads of a thread's items for a client. Whether the client may read the thread is the
+ * caller's to ask first. A path an item names within a folder is read in `cwd`, the folder the
+ * thread works in; with none (a subagent's thread, which may work in a worktree of its own), only
+ * a whole path is.
  */
 const makeItemReads = (
   orchestrator: Orchestrator.OrchestratorV2['Service'],
   commandOutput: CommandOutputHub.CommandOutputHub['Service'],
-  cwd: string,
   failed: (operation: ThreadRuntimeError['operation']) => (cause: unknown) => ThreadRuntimeError,
   images: OutputImages = new OutputImages(),
-): ItemReads => ({
-  item: (threadId, itemId) =>
-    orchestrator.getTurnItem({ threadId, itemId }).pipe(
-      Effect.map((item) => (item === null ? null : projectTurnItemForDetail(item))),
-      Effect.mapError(failed('read an item')),
-    ),
-  commandOutput: (threadId, itemId, background) =>
-    commandOutput.subscribe({
-      threadId,
-      itemId,
-      ...(background === undefined ? {} : { background }),
-    }),
-  // Read whole, not projected for detail, which leaves an image's data out.
-  image: (threadId, itemId, image, offset) =>
-    Effect.suspend(() => {
-      const output = image.kind === 'output' ? image : null;
-      const key = `${threadId}/${itemId}/${output?.index ?? ''}`;
-      const kept = output === null ? null : images.kept(key, offset);
-      if (kept !== null) return Effect.succeed(images.chunk(key, kept, offset));
-      return orchestrator.getTurnItem({ threadId, itemId }).pipe(
-        Effect.mapError(failed('read an image')),
-        Effect.flatMap((item) => {
-          if (item === null) return Effect.succeed(null);
-          if (output === null) {
-            return Effect.tryPromise({
-              try: () => readViewedImage(item, offset, cwd),
-              catch: failed('read an image'),
-            });
-          }
-          const whole = outputImageOf(item, output.index);
-          return Effect.succeed(whole === null ? null : images.chunk(key, whole, offset));
-        }),
-      );
-    }),
-});
+) => {
+  return (threadId: ThreadId, cwd: string | null): ThreadItems => ({
+    turnItem: (itemId) =>
+      orchestrator.getTurnItem({ threadId, itemId }).pipe(
+        Effect.map((item) => (item === null ? null : projectTurnItemForDetail(item))),
+        Effect.mapError(failed('read an item')),
+      ),
+    commandOutput: (itemId, background) =>
+      commandOutput.subscribe({
+        threadId,
+        itemId,
+        ...(background === undefined ? {} : { background }),
+      }),
+    // Read whole, not projected for detail, which leaves an image's data out.
+    turnItemImage: (itemId, image, offset) =>
+      Effect.suspend(() => {
+        const output = image.kind === 'output' ? image : null;
+        const key = `${threadId}/${itemId}/${output?.index ?? ''}`;
+        const kept = output === null ? null : images.kept(key, offset);
+        if (kept !== null) return Effect.succeed(images.chunk(key, kept, offset));
+        return orchestrator.getTurnItem({ threadId, itemId }).pipe(
+          Effect.mapError(failed('read an image')),
+          Effect.flatMap((item) => {
+            if (item === null) return Effect.succeed(null);
+            if (output === null) {
+              if (cwd === null && !opensByWholePath(item)) return Effect.succeed(null);
+              return Effect.tryPromise({
+                try: () => readViewedImage(item, offset, cwd ?? '/'),
+                catch: failed('read an image'),
+              });
+            }
+            const whole = outputImageOf(item, output.index);
+            return Effect.succeed(whole === null ? null : images.chunk(key, whole, offset));
+          }),
+        );
+      }),
+  });
+};
 
 /** What a client asking for another thread's command is told. */
 export const commandOutputRefused = (threadId: ThreadId): OrchestrationV2CommandOutputError =>
@@ -1120,16 +1153,21 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
     .pipe(Effect.mapError(failed('open')), toStderr);
   const children: ChildThreads | null = added;
 
-  // The session's side chats (CON-262), for a session nothing was added to: an agent run's threads
-  // are the host's, and its children read-only.
-  const reads = makeItemReads(
+  // The session's side chats (CON-262) and its subagents' threads, for a session nothing was added
+  // to: an agent run's threads are the host's, and its children read-only.
+  const itemsOf = makeItemReads(
     orchestrator,
     Context.get(context, CommandOutputHub.CommandOutputHub),
-    spec.cwd,
     failed,
   );
   const sideChats =
-    added === null ? yield* followSideChats(orchestrator, reads, threadId, failed) : null;
+    added === null
+      ? yield* followSideChats(orchestrator, (id) => itemsOf(id, spec.cwd), threadId, failed)
+      : null;
+  const subagents =
+    added === null
+      ? makeSubagentThreads(orchestrator, (id) => itemsOf(id, null), threadId, failed)
+      : null;
   // A server or a command is the session's when the agent of its own thread, or of one of its side
   // chats, runs it.
   const ownsThread = (id: ThreadId) =>
@@ -1350,9 +1388,7 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
           })
         : Effect.succeed(null),
     mcpApps: Context.get(context, McpAppRequests.McpAppRequests),
-    turnItem: (itemId) => reads.item(threadId, itemId),
-    commandOutput: (itemId, background) => reads.commandOutput(threadId, itemId, background),
-    turnItemImage: (itemId, image, offset) => reads.image(threadId, itemId, image, offset),
+    ...itemsOf(threadId, spec.cwd),
     appDocument: (attachmentId) => {
       const path = resolveAttachmentPathById({
         attachmentsDir: config.attachmentsDir,
@@ -1380,6 +1416,7 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
     stop,
     children,
     sideChats,
+    subagents,
     running,
   };
   const opened: OpenedSession<A> = { handle, added };

@@ -16,6 +16,7 @@ import { LogLine } from '../log/LogLine.tsx';
 import { attachmentPreviewAllowed } from '../markdown/imagePolicy.ts';
 import { messageCopyText } from '../markdown/copyText.ts';
 import { Markdown } from '../markdown/Markdown.tsx';
+import { SubagentTask } from '../subagents/SubagentTask.tsx';
 import { hostPresentation } from './hostMessages.ts';
 import { Folded, MessageMeta, ShowMessageMetaContext } from './messageParts.tsx';
 import { Disclosure, formatBytes, ItemRow, StatusBadge, Tag } from './parts.tsx';
@@ -75,7 +76,7 @@ const NO_SKILLS: readonly InlineSkill[] = [];
 
 export function UserMessageView({ item }: { readonly item: ItemOf<'user_message'> }) {
   // The person's skills and file links as chips, as the composer drew them (CON-262).
-  const { skills = NO_SKILLS, hostMessages, firstMessageId } = useConversationView();
+  const { skills = NO_SKILLS, hostMessages, firstMessageId, taskTitle } = useConversationView();
   const chips = useMemo(() => ({ skills }), [skills]);
   // An MCP app's message (`context.app`) is the app's words, which the person let through, and a
   // message the host dispatched itself (`hostMessages.ts`) is Consola's: neither is ever drawn as
@@ -86,6 +87,9 @@ export function UserMessageView({ item }: { readonly item: ItemOf<'user_message'
     app !== undefined ? `Sent by the ${app.server} app` : (host?.sender ?? SENDERS[item.createdBy]);
   const text = <Markdown chips={chips} text={item.text} />;
   const sentAt = item.startedAt ?? item.updatedAt;
+  if (taskTitle !== undefined && item.messageId === firstMessageId) {
+    return <SubagentTask item={item} title={taskTitle} />;
+  }
   return (
     <ItemRow kind={item.type} status={item.status}>
       <div className="cui-msg cui-msg-person">

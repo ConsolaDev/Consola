@@ -62,6 +62,8 @@ export interface ConversationViewSettings {
    * with it is told it opens the thread (`HostMessage.first`).
    */
   readonly firstMessageId?: string | undefined;
+  /** The thread's first message is a subagent's task, of this name: one line until it is opened. */
+  readonly taskTitle?: string | undefined;
   /**
    * Reads what the projection leaves out of an item, for a row the person opens
    * (`items/itemSource.ts`). Without it, an opened row says its output was not kept.

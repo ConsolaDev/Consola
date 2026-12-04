@@ -125,6 +125,11 @@ There is no root export; import the narrowest subpath, as in t3.
   `@consola/conversation/sideChats`), followed on every session: t3's client
   found them in its shell, which a session's host no longer serves. A side
   chat's thread is followed as the session's is, `followThread(threadId)`
+  over the same connection. So is a subagent's (its `childThreadId`), on a host
+  that says `subagentThreads`, which lets it be read and refuses every command
+  to it. It has no runs: `./state/thread-execution`'s
+  `deriveProviderSubagentStatus` says how it stands. Claude says one ended a
+  moment before its answer reaches its thread.
   over the same connection.
 - `./state/running`: what the session's agent has running. `runningServers`
   follows its local servers (the host reads the machine only meanwhile),
@@ -153,7 +158,9 @@ There is no root export; import the narrowest subpath, as in t3.
 - `./work-log/*`, `./state/turn-item-presentation`,
   `./state/pending-user-input`, `./state/thread-execution` (a turn's
   execution rows, its status and its limits), `./state/subagent-display`,
-  `./state/subagent-runtime`, `./state/command-output` (a command's output
+  `./state/subagent-runtime`, `./state/thread-subagents` (a thread's
+  subagents as a list draws them: one per thread, the newest turn's first),
+  `./state/command-output` (a command's output
   folded as a terminal shows it), `./user-message` (a sent message's file
   cards and context chips, and who it is drawn as from: an MCP app's message,
   `context.app`, as its app's, never the person's), `./state/models` (the thread structure and run
@@ -352,7 +359,7 @@ CON-262) and what its agent has running (`running.*`) merged beside them,
 declared in `rpc/hostWire.ts` with
 t3's tags, payloads and errors and read as far as a conversation reads them
 (the host's environment and the capabilities a view reads of it, `freshContext`,
-`sideChats` and `commandOutputStreaming`, its folder, its providers, its clock: Effect's structs ignore
+`commandOutputStreaming`, `sideChats` and `subagentThreads`, its folder, its providers, its clock: Effect's structs ignore
 the rest of t3's `ServerConfig`).
 
 `followThread(threadId)` subscribes to `orchestration.subscribeThread` with
@@ -535,13 +542,17 @@ fork drops or what a browser bundle may not hold:
   the page's origin handed in so it names no global),
   `i18n.ts`, `operations/sideChat.ts` and `state/sideChats.ts` (CON-262,
   Consola's: t3's `useSideChat` without its atoms, and the host's list of a
-  session's side chats), `state/itemSource.ts` (what an opened row reads), and
+  session's side chats), `state/itemSource.ts` (what an opened row reads),
+  `state/threadSubagents.ts` (a thread's subagents, Consola's, over t3's
+  `selectLatestSubagentsByChildThread`), and
   the tests: `itemSource.test.ts` (a command followed on a replay host while it
   runs, then read whole), `state/itemSource.test.ts` (each read, and each way a
   follow stops), `conversation.test.ts` (the client against a
   host's replay session, below), `sideChat.test.ts` (a side chat started on a
   replay host with its message and listed, one start at a time, a failed start's
-  empty side chat removed, a fork of another thread refused), `conversationPort.test.ts` (the same over a
+  empty side chat removed, a fork of another thread refused), `subagentThread.test.ts` (a
+  subagent's thread followed on a replay host from its task to its answer, read and never
+  written), `conversationPort.test.ts` (the same over a
   relayed port, with `testing/portRelay.ts`), `state/conversation.test.ts` (a
   stored record's every state, on the test clock), `state/thread.test.ts`
   (`followThread`'s `retain`), `gateway.test.ts` (through

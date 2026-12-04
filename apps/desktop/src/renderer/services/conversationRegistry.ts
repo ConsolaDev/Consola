@@ -1,4 +1,5 @@
 import type { Session } from '../../shared/workspace';
+import type { HeldSubagents } from './conversationSubagents';
 import type { HeldRunning } from './conversationRunning';
 
 /**
@@ -6,8 +7,9 @@ import type { HeldRunning } from './conversationRunning';
  * `sessionConversation.ts`, with no client in it, so the window's housekeeping
  * (`useConversationHousekeeping`) can let them go without loading the
  * conversation's client into the main bundle (or the website's demo). What is
- * drawn beside the pane reads what a held conversation's agent has running
- * here (`useHeldRunning`), and never opens one.
+ * drawn beside the pane reads a held conversation's subagents and what its
+ * agent has running here (`useHeldSubagents`, `useHeldRunning`), and never
+ * opens one.
  *
  * A conversation outlives its view, as a terminal does ("Terminals Outlive
  * Their Views"): the pane unmounts on every tab switch, the conversation runs
@@ -28,6 +30,8 @@ export const MAX_HELD_CONVERSATIONS = 8;
 /** What the registry holds of one: enough to close it and to choose which goes first. */
 export interface HeldConversation {
   readonly sessionId: string;
+  /** Its subagents, for the header and the info panel. */
+  readonly subagents?: HeldSubagents;
   /** What its agent has running, for the info panel. */
   readonly running?: HeldRunning;
   close(): void;

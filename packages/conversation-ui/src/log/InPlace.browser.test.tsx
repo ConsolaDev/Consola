@@ -20,7 +20,6 @@ import {
   requestOf,
   run,
   RUN_1,
-  subagent,
   thought,
   threadOf,
   withRequests,
@@ -376,24 +375,8 @@ describe('several that run', () => {
     expect(said(container)).toEqual(closed);
   });
 
-  it('are subagents too', async () => {
-    const agents = [
-      subagent('one', 'Find timers', { status: 'running', progress: 'Read 12 files' }),
-      subagent('two', 'Find sleeps'),
-      subagent('three', 'Find waits'),
-    ];
-    const { container } = await draw(live(...agents));
-    expect(said(container).slice(0, 2)).toEqual(['2 subagents', 'Find timers']);
-    const pressed = await pressInPlace(container, 'Find timers');
-    expect(bodyOf(pressed)?.textContent).toContain('Its task');
-    await pressInPlace(container, '2 subagents');
-    expect(said(container).slice(0, 4)).toEqual([
-      '2 subagents',
-      'Find timers',
-      'Find sleeps',
-      'Find waits',
-    ]);
-  });
+  // Subagents started together draw rows of their own, opened in place where the app opens
+  // no thread (`subagents/Subagents.browser.test.tsx`).
 });
 
 describe('the box of an open heading', () => {

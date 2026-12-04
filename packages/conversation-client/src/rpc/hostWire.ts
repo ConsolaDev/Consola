@@ -42,12 +42,14 @@ export const HOST_WS_METHODS = {
  * conversation reads them. `freshContext`: a message sent with `freshContext: true` starts a new
  * provider session in the same thread (the composer's `/clear`). `sideChats`: the host forks the
  * session's thread into side chats and serves them (`/side` and `/btw`, CON-262).
- * `commandOutputStreaming`: the host streams a command's output (`subscribeCommandOutput`). An
- * older host says none of them.
+ * `subagentThreads`: the host lets the threads of the session's subagents be followed and read, not
+ * written. `commandOutputStreaming`: the host streams a command's output
+ * (`subscribeCommandOutput`). An older host says none of them.
  */
 export const HostEnvironmentCapabilities = Schema.Struct({
   freshContext: Schema.optionalKey(Schema.Boolean),
   sideChats: Schema.optionalKey(Schema.Boolean),
+  subagentThreads: Schema.optionalKey(Schema.Boolean),
   commandOutputStreaming: Schema.optionalKey(Schema.Boolean),
 });
 export type HostEnvironmentCapabilities = typeof HostEnvironmentCapabilities.Type;

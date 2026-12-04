@@ -46,6 +46,8 @@ import '@consola/conversation-ui/styles.css';
       itemSource={itemSource}  // optional: reads an opened row's output, change and images ("The work log")
       onOpenFileChange={showChange}  // optional: shows an edited file in the app's own view
       workspaceRoot={folder}  // optional: the session's folder, which paths are shortened against
+      onOpenSubagent={openSubagent}  // optional: opens a subagent's own thread ("Subagents")
+      providers={providers}  // optional: the host's providers, which name a subagent's model
       toolCallVisibility="showAll"  // optional: which steps are drawn
       signIn={signIn}                    // optional: the app's sign-in for a signed-out agent ("A failed run")
       onTryAgain={tryAgain}              // optional: sends a failed run's message again ("A failed run")
@@ -99,6 +101,11 @@ its way (`messageOnItsWay`: from the send until the host took or refused it),
 the app keeps that text apart and adds it once the host has answered: the
 host's confirmation empties the box only of the very text it sent, so text
 added meanwhile would leave the sent message in the box, to be sent twice.
+
+A half-filled answer to an agent's questions is the card's own too, unless the app passes
+`questionDrafts` and `onQuestionDraftsChange` (`composer/questionDrafts.ts`). The app then keeps it
+by the request that asked, for the last `QUESTION_DRAFTS_KEPT` requests. The composer drops one once
+a thread that is caught up says its request waits for no answer.
 
 The composer takes no `imageOrigins`: a question's text is drawn with the
 image policy of the `ConversationViewContext` around it, which by default
@@ -213,7 +220,8 @@ chat draws them: one line each, opened on a press. t3's wording is
     last answer of a turn that is over.
   - `work`: the steps between two things said. Its finished steps are summed up
     in a heading ("Ran 3 commands"), and what the agent is on has a row each.
-    Subagents started together are a `work` entry of their own.
+    Subagents started together are a `work` entry of their own, which
+    `subagents/` draws ("Subagents" below).
   - `working` ("Working for 4m 12s"), `thinking`, `turn_fold` ("Worked for
     12m 40s") and `attempt_fold` ("Superseded attempt").
   - `mcp_sign_in_group`: two or more sign-in notices of one run, side by side.
@@ -959,6 +967,92 @@ their reason, the send path before a waiting question, a failed start's draft
 given back, a draft kept where side chats say why not, a bare `/side`; the
 view's tabs, numbering and keys).
 
+## Subagents
+
+A subagent's work is a thread of its own on the host. `subagents/` draws it as t3's chat does, in
+Consola's look (Linear, "Agent UI · Spec: Subagents in the conversation, as t3 draws them").
+
+```tsx
+<SubagentStage depth={path.length} viewKey={shown ?? conversationId}>
+  {shown === null ? (
+    <>
+      <ConversationTimeline
+        onOpenSubagent={openSubagent}     // (threadId) => the app follows and shows it
+        providers={providers}             // optional: the model's name in the hover card
+        returnToSubagent={cameBackFrom}   // set as the person goes back, see below
+        onReturned={() => setCameBackFrom(undefined)}
+        …
+      />
+      <ConversationComposer … />
+    </>
+  ) : (
+    <SubagentView
+      threadId={shown}
+      title={title}                       // its name, as its row has it
+      parentTitle={parentTitle}
+      task={record.prompt}                // optional: for a thread with no message of it
+      timeline={timelineProps}            // its thread's, as the conversation's; null: not yet
+      agent={subagentTimingOf(projection)} // how it stands; null: not started
+      driver={driver} providerName={name} modelLabel={model} effortLabel={effort}
+      onOpenParent={goBack}
+      onAnswer={waits ? goToTheConversation : undefined} // optional: see below
+      takeFocus={thePersonOpenedIt}
+    />
+  )}
+</SubagentStage>
+```
+
+- **The ring is the status** (`SubagentAvatar`). Faint: queued, idle. A quarter arc that travels:
+  working (still: waiting). Green with a check: done. Red with a cross: failed. Grey: stopped. One
+  seen to finish closes its arc once (`RING_CLOSING_MS`): the same element changes state, so a row
+  drawn already done, and one that scrolls away and back, plays nothing. The status is always said
+  in words too (`subagentStatusWord`). In a record that was cut off, or with no host, what was under
+  way is "Not finished" and nothing moves.
+- **A row** (`SubagentRow`) is two lines: the title, and what it does now, or its answer, or its
+  status word (`subagentLine`). It reads the thread's own record of the subagent
+  (`projection.subagents`) before its item, which is older. New words take the old ones' place
+  without moving anything (`NowLine`), at most every 450 ms, and a path keeps its file's name in
+  sight. Every time ticks on one clock (`clock.ts`). A card opens on hover (Radix `HoverCard`).
+- **Several started together** are one row, closed at first, which opens to a row each in one box
+  (its own list, never the work log's). One that another in the group started is indented under it:
+  Claude lists a subagent's own subagents on the session's thread (`parentNodeId`).
+- **A row opens** its thread when the app opens threads (`onOpenSubagent`) and the subagent has one
+  (`childThreadId`). Otherwise it opens its task and answer in place, as a step does: cloud-web, a
+  stored record and an older host keep that.
+- **`SubagentView`** takes the place of the conversation and its composer: a line at the top that
+  goes back, the task as one folded line, the thread's own timeline, and a bar where the composer
+  would be, with nothing to write in. It opens no connection. Nested subagents open from it.
+- **The conversation may wait on the person meanwhile**, for an approval or an answer that nothing
+  here can give. An app that sets `onAnswer` then draws a strip over the bar that says so, in a
+  status region too, and goes there (`SubagentBar`). It takes no keyboard.
+- **A subagent its harness runs has no runs.** `withSubagentTurns` (`runless.ts`) gives each of its
+  turns one, so the entries read it like any thread: "Working for", "Thinking", and a fold with the
+  answer left standing once its root turn ends. Nothing but the timeline reads those runs. Claude
+  says a subagent is done a moment before its answer is in its thread: until it comes, for at most
+  `ANSWER_LANDS_MS`, the thread stays drawn as at work (`useDrawnThread`).
+- **Going back.** The parent's timeline is unmounted while a subagent shows: hidden with
+  `display: none` the virtualizer would measure every row at 0, and a desktop pane unmounts on a tab
+  switch anyway. As it goes it keeps its place (`places.ts`: how far it was scrolled, how tall its
+  rows were), and a timeline mounted with `returnToSubagent` opens there instead of at its end. The
+  subagent's row (or its closed group's) is lit for a moment, scrolled into sight if it is not, and
+  takes the keyboard; with no row left (its turn folded meanwhile), the list takes it. Then
+  `onReturned` is called, once, and the app clears the prop: a timeline mounted again with it would
+  come back again. The list follows its end again only two frames later, once the rows around it are
+  measured: what came meanwhile is still guessed at until then, and the end would look in sight.
+- **Focus.** `takeFocus` puts the keyboard on the way back, once, as the view mounts. An app sets it
+  only when the person opened the subagent, and not on the way back up from a nested one. A view the
+  app shows again (a tab switched back to) takes it to its list instead: the timeline's `autoFocus`.
+- **One press is one step.** A key held down goes on repeating where the keyboard went, so the row,
+  the group, the way back, Open parent and the strip's button ignore a repeated Enter or Space
+  (`heldKeys.ts`), and the composer sends and picks nothing on a repeated Enter. The second press of
+  a double-click lands on what took the first one's place (Send, where Open parent was), so the
+  stage drops it there (`SubagentStage`).
+- **Everything in it is untrusted**: titles, progress, answers and model names are text with no
+  character that does not show (`cleanLabel`), isolated from the text around them
+  (`unicode-bidi`), and only the task and the thread are Markdown.
+- **For an app's own list**: `SubagentAvatar` carries the root class, so it may be drawn anywhere,
+  and `SubagentElapsed`, `subagentStatusWord` and `isSubagentActive` go with it.
+
 ## The model picker
 
 `modelPicker/ModelPicker.tsx`, which an app puts in the composer's bottom row
@@ -1380,15 +1474,26 @@ follows the page's theme. Status chips are Radix `Badge`s.
   The label keeps its room and what follows it is cut first. The current
   step's words shimmer, or are plain `--gray-12` with
   `prefers-reduced-motion`.
-- Ten `@keyframes` (`cui-pulse`, a streaming answer's dot and a running turn's
+- A subagent's row (`.cui-agent-*`, the last block) stands its 24px avatar on the
+  log's icon column, its words where a log line's start (24px in) and its arrow
+  on their column; its own background reaches 12px out on either side, or as far
+  as a scrollbar leaves of the rows' gutter (`--cui-agent-out`), and the
+  box of a group as far, so the avatars, times and arrows of a group and its
+  rows are one column each. The ring is 1.5px, `--accent-9` while it works,
+  over a `--gray-a5` track. Where a badge or the next avatar meets one, a mask
+  takes a bite out of it, so it reads on any background. Nothing in it moves
+  with `prefers-reduced-motion`, and it uses the system's colours where they
+  are forced.
+- Seventeen `@keyframes` (`cui-pulse`, a streaming answer's dot and a running turn's
   bar, `cui-landed`, the message the position rail went to, `cui-fade-in`,
   the lightbox opening, `cui-limit-in` and `cui-gauge-settle`, the
   usage-limit strip coming in, `cui-log-shimmer`, the current step's words,
-  `cui-log-ring`, the ring of what runs,
-  `cui-keyhole-breath`, a sign-in the browser has, and `cui-queued-in` and
-  `cui-queued-rise`, a queued message coming in and on its way) are
-  page-global, as every keyframe is; they are
-  prefixed so no page's own collides.
+  `cui-log-ring`, the ring of what runs, `cui-keyhole-breath`, a sign-in the
+  browser has, `cui-queued-in` and `cui-queued-rise`, a queued message coming in
+  and on its way, and the subagents' `cui-agent-turn`, `-badge`, `-check`,
+  `-now-in`, `-now-out`, `-lit` and `-enter`) and one registered property
+  (`--cui-agent-bite`) are page-global, as they all are; they are prefixed so no
+  page's own collides.
 - The queue (`.cui-composer-queue`) is a tab on the card too, with the card's
   own lift and outline, inset and tucked as the strip is; over a strip it stands
   by itself. Its rows are 32px, a hairline between them: the message's place
@@ -1568,7 +1673,7 @@ bundling, builds.
 pnpm --filter @consola/conversation-ui test        # unit (Node) and browser (Chromium)
 pnpm --filter @consola/conversation-ui typecheck   # effect-tsgo, the browser's program and Node's
 pnpm --filter @consola/conversation-ui exec playwright install chromium   # once
-pnpm --filter @consola/conversation-ui dev         # the dev page, http://localhost:5177 (the work log's: /log.html)
+pnpm --filter @consola/conversation-ui dev         # the dev page, http://localhost:5177 (the work log's: /log.html, subagents': /subagents.html)
 ```
 
 - **Unit** (`*.test.ts`, Node): the boundary, the bundle guard, the image
@@ -1580,7 +1685,10 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   the rows, the list's entries (`timeline/entries.test.ts`: what joins a group
   and what never does, the live line, keys that stay put, folds, steers,
   superseded attempts, what each visibility draws, images, and the shape the
-  position markers read), an edit's lines (`log/diff.test.ts`), the composer's
+  position markers read), an edit's lines (`log/diff.test.ts`), subagents
+  (`subagents/subagents.test.ts`: statuses and their words, times, a group's
+  counts and order, a row's line, a model's name, and a thread with no runs read
+  as turns), the composer's
   facts (a running turn,
   the queue by its runs and in their order, without what is not the person's,
   requests once each, dropped once answered, and how a request the
@@ -1669,6 +1777,16 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   a thought, a subagent, an answered question; the shimmer, a timer that draws
   nothing else again, no element replaced while a turn streams; images from the
   view's own `blob:` URLs, released; announcements, and a 360px pane.
+  Subagents (`subagents/Subagents.browser.test.tsx`): a row's words, columns and
+  ticking time; every status in words; the line changing in place and at a pace;
+  the ring travelling only at work, closing once as it is seen to finish and
+  never on a mount, and nothing moving with less motion (the config's
+  `reduceMotion` command); opening a thread or in place; the hover card; a group,
+  its counts, its columns and its box; coming back to the same scroll position
+  with the row lit and the keyboard on it, also in a timeline never drawn, a
+  closed group and a thread where the row is gone; a subagent's view loading, at
+  work, done, refused, nested and at 360px, its task its own or handed in, its
+  answer waited for; hostile titles and words as text.
   The position rail over the work log (`timeline/PositionRail.browser.test.tsx`):
   a jump lands on its message with the turns above folded, open and never
   measured, or hidden by the person's setting; it stays there through new

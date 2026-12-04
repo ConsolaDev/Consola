@@ -109,7 +109,7 @@ import { withOutputWindow } from '@consola/orchestration/terminal/OutputProtocol
 import type * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegistry.ts';
 import type { WorkspaceEntriesError } from '@consola/orchestration/workspace/WorkspaceEntries.ts';
 import { commandOutputRefused, readableThread } from '../runtime/threadRuntime.ts';
-import type { ReadableThread, ThreadHandle } from '../runtime/threadRuntime.ts';
+import type { ReadableThread, ThreadHandle, ThreadItems } from '../runtime/threadRuntime.ts';
 import { serveHostHttp } from './hostHttp.ts';
 import type { HostHttp } from './hostHttp.ts';
 import { prepareSocketPath, sealSocket } from './socketPath.ts';
@@ -124,7 +124,8 @@ import { prepareSocketPath, sealSocket } from './socketPath.ts';
  *   `operations/commands.ts`), and the same for each of the session's side chats (CON-262,
  *   `ThreadHandle.sideChats`: a thread t3 forked from the session's as a side chat, read from the
  *   record), with `thread.fork` to start one from the session's thread alone and `thread.delete`
- *   to remove an unused one (conversation-client `operations/sideChat.ts`). An agent run's
+ *   to remove an unused one (conversation-client `operations/sideChat.ts`). The threads of the
+ *   session's subagents (`ThreadHandle.subagents`, read from the record too) and an agent run's
  *   dispatched agents' threads are read, never written.
  * - `subscribeServerConfig`: the client's session (`rpc/session.ts`) subscribes as it connects
  *   and is ready only once its first snapshot arrives; it carries the host's provider list.
@@ -134,18 +135,19 @@ import { prepareSocketPath, sealSocket } from './socketPath.ts';
  *   (conversation-client `state/mcpApps.ts`, which `@consola/conversation-ui`'s frame runs
  *   through the app that holds the connection), for an app drawn in the session's own thread,
  *   answered by the orchestration's `McpAppRequests` (`ThreadHandle.mcpApps`).
- * - `orchestration.getTurnItem`: one of the session's thread's items read whole on demand
- *   (`ThreadHandle.turnItem`): what the thread's projection leaves out, for a row the person opens
- *   (conversation-client `state/itemSource.ts`) and for an MCP app's frame, which hands the app
- *   the result its tool returned (`state/mcpApps.ts`).
+ * - `orchestration.getTurnItem`: one item, of the session's thread, its side chats or its
+ *   subagents' threads, read whole on demand (`ThreadHandle.turnItem`): what the thread's
+ *   projection leaves out, for a row the person opens (conversation-client
+ *   `state/itemSource.ts`) and for an MCP app's frame, which hands the app the result its tool
+ *   returned (`state/mcpApps.ts`).
  * - `orchestration.subscribeCommandOutput`: one command's output while a client shows its row open
  *   (`ThreadHandle.commandOutput`, conversation-client `state/itemSource.ts`): the bounded tail,
  *   what it prints as it runs, then its final output. The host refused it from CON-222 until the
  *   work log drew it.
  * - `turnItems.readImage`: Consola's own (`@consola/conversation/turnItemImage`): one image of one
- *   of the items of the session's thread or its side chats, a chunk at a time, which a view draws
- *   under the item's row (`ThreadHandle.turnItemImage`, conversation-client `state/itemSource.ts`).
- *   The client names an item, never a path.
+ *   of the items of the same threads, a chunk at a time, which a view draws under the item's row
+ *   (`ThreadHandle.turnItemImage`, conversation-client `state/itemSource.ts`). The client names an
+ *   item, never a path.
  * - `attachments.upload`: Consola's own, beside t3's (`@consola/conversation/attachmentUpload`,
  *   CON-232): an attachment's chunks, which conversation-client sends before the message that
  *   names it (`operations/commands.ts`), stored for the thread (`ThreadHandle.attachments`).
@@ -357,7 +359,7 @@ export const HOST_VERSION = '0.0.0';
 /** The registered harnesses' secret settings fields, which a client is shown redacted. */
 const HOST_SECRET_FIELDS = providerSecretFieldsOf(HOST_SETTINGS_FORMS);
 
-/** t3's `WsRpcGroup`, with Consola's uploads and reads and the session's side chats beside it. */
+/** t3's `WsRpcGroup`, with Consola's own methods beside it. */
 const HostRpcGroup = WsRpcGroup.merge(AttachmentUploadRpcGroup)
   .merge(AttachmentReadRpcGroup)
   .merge(TurnItemImageRpcGroup)
@@ -426,7 +428,8 @@ export const GENERIC_SERVER_VERSION = 'unknown';
  * protocol-2 server sends, `freshContext` (a message sent with `freshContext: true` starts a
  * new provider session in the same thread, which the composer's `/clear` arms: CON-262),
  * `commandOutputStreaming` (`orchestration.subscribeCommandOutput`) and, where the session offers
- * them, `sideChats` (`/side` and `/btw`: `ThreadHandle.sideChats`): what it does not serve, a
+ * them, `sideChats` (`/side` and `/btw`: `ThreadHandle.sideChats`) and `subagentThreads` (its
+ * subagents' threads may be followed and read: `ThreadHandle.subagents`): what it does not serve, a
  * client does not offer.
  *
  * Anyone who reaches the port reads it, before any credential (`/.well-known/consola/environment`), so
@@ -441,6 +444,8 @@ export const hostEnvironment = (options: {
   readonly namesMachine: boolean;
   /** Whether the session offers side chats (`ThreadHandle.sideChats`): `/side` and `/btw`. */
   readonly sideChats: boolean;
+  /** Whether the session's subagents' threads may be read (`ThreadHandle.subagents`). */
+  readonly subagentThreads: boolean;
 }): ExecutionEnvironmentDescriptor => {
   const named = options.namesMachine;
   return {
@@ -455,6 +460,7 @@ export const hostEnvironment = (options: {
       freshContext: true,
       commandOutputStreaming: true,
       ...(options.sideChats ? { sideChats: true } : {}),
+      ...(options.subagentThreads ? { subagentThreads: true } : {}),
     },
   };
 };
@@ -668,19 +674,42 @@ const layerHandlers = (
           ...(cause === undefined ? {} : { cause }),
         });
 
+      // The threads a client may read beside the session's own: its side chats and its subagents'.
+      const readableThreads = [runtime.sideChats, runtime.subagents].filter(
+        (threads) => threads !== null,
+      );
+
       // The thread a client may read by id: the session's, an agent run's dispatched agent's
-      // (read-only), or one of the session's side chats, read from the record now.
+      // (read-only), one of the session's side chats, or a subagent's (read-only), each of the last
+      // two read from the record now.
       const servedThread = Effect.fn('host.servedThread')(function* (id: ThreadId) {
         const own = readableThread(runtime, sessionId, id);
         if (own !== undefined) return own;
-        if (runtime.sideChats === null) return undefined;
-        return yield* runtime.sideChats
-          .readable(id)
-          .pipe(Effect.orElseSucceed((): ReadableThread | undefined => undefined));
+        for (const threads of readableThreads) {
+          const readable = yield* threads
+            .readable(id)
+            .pipe(Effect.orElseSucceed((): ReadableThread | undefined => undefined));
+          if (readable !== undefined) return readable;
+        }
+        return undefined;
       });
 
-      // The thread an MCP app's request or an item's read may reach: the session's own, or one of
-      // its side chats (whose MCP apps a side chat's provider sessions ran).
+      // The reads of a thread's items a client may make: the session's own thread's, or those of
+      // one of the same threads, but not of an agent run's dispatched agent's.
+      const itemsOf = Effect.fn('host.itemsOf')(function* (id: ThreadId) {
+        if (id === threadId) return runtime;
+        for (const threads of readableThreads) {
+          const items = yield* threads
+            .items(id)
+            .pipe(Effect.orElseSucceed((): ThreadItems | undefined => undefined));
+          if (items !== undefined) return items;
+        }
+        return undefined;
+      });
+
+      // The thread an MCP app's request or an upload may reach: the session's own, or one of its
+      // side chats (whose MCP apps a side chat's provider sessions ran). Never a subagent's, which
+      // is only read.
       const ownOrSideChat = (id: ThreadId) =>
         id === threadId
           ? Effect.succeed(true)
@@ -688,10 +717,9 @@ const layerHandlers = (
             ? Effect.succeed(false)
             : runtime.sideChats.has(id).pipe(Effect.orElseSucceed(() => false));
 
-      // t3's `ws.ts` `subscribeOrchestrationV2Thread`, over the session's handle (or, for an agent
-      // run, a dispatched agent's thread, read-only, or one of the session's side chats): a
-      // snapshot and the live events after its sequence, or a replay of what followed a client's
-      // cursor.
+      // t3's `ws.ts` `subscribeOrchestrationV2Thread`, over the session's handle (or another thread
+      // it may read: `servedThread`): a snapshot and the live events after its sequence, or a
+      // replay of what followed a client's cursor.
       const subscribeThread = (input: OrchestrationV2SubscribeThreadInput) =>
         Stream.unwrap(
           Effect.gen(function* () {
@@ -847,9 +875,9 @@ const layerHandlers = (
 
       // An MCP app's requests, for an app drawn in the session's own thread: the orchestration
       // finds the app by its row, refuses a row that drew none, and reaches only the app's own
-      // server, through the provider session that ran its tool. An agent run's dispatched agents'
-      // threads are read-only, so their apps are not served; nor is a model context kept for
-      // another thread than the session's.
+      // server, through the provider session that ran its tool. Subagents' threads and an agent
+      // run's dispatched agents' are read-only, so their apps are not served; nor is a model
+      // context kept for another thread than the session's.
       const ownApp = <A>(
         input: { readonly threadId: ThreadId; readonly conversationThreadId?: ThreadId },
         request: () => Effect.Effect<A, McpAppRequestError>,
@@ -865,37 +893,37 @@ const layerHandlers = (
         );
 
       const served = ServedRpcGroup.of({
-        // t3's `ws.ts` handler, for the session's own thread and its side chats alone.
+        // t3's `ws.ts` handler, for the session's own thread, its side chats and its subagents'
+        // threads alone (`itemsOf`).
         [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input) =>
-          Effect.flatMap(ownOrSideChat(input.threadId), (served) =>
-            !served
+          Effect.flatMap(itemsOf(input.threadId), (items) =>
+            items === undefined
               ? Effect.fail(
                   new OrchestrationV2GetThreadProjectionError({
                     threadId: input.threadId,
                     message: `This host serves one thread, not ${input.threadId}.`,
                   }),
                 )
-              : (input.threadId === threadId || runtime.sideChats === null
-                  ? runtime.turnItem(input.itemId)
-                  : runtime.sideChats.turnItem(input.threadId, input.itemId)
-                ).pipe(
+              : items.turnItem(input.itemId).pipe(
                   Effect.map((item) => ({ item })),
                   Effect.mapError((cause) =>
                     projectionError(`Failed to read item ${input.itemId}`, cause),
                   ),
                 ),
           ),
-        // t3's `ws.ts` handler, for the session's own thread and its side chats alone.
+        // t3's `ws.ts` handler, for the same threads alone.
         [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: ({
           threadId: asked,
           itemId,
           background,
-        }) => {
-          if (asked === threadId) return runtime.commandOutput(itemId, background);
-          return runtime.sideChats === null
-            ? Stream.fail(commandOutputRefused(asked))
-            : runtime.sideChats.commandOutput(asked, itemId, background);
-        },
+        }) =>
+          Stream.unwrap(
+            Effect.map(itemsOf(asked), (items) =>
+              items === undefined
+                ? Stream.fail(commandOutputRefused(asked))
+                : items.commandOutput(itemId, background),
+            ),
+          ),
         [MCP_APPS_WS_METHODS.mcpAppsCallTool]: (input) =>
           ownApp(input, () => runtime.mcpApps.callTool(input)),
         [MCP_APPS_WS_METHODS.mcpAppsToolInfo]: (input) =>
@@ -987,16 +1015,12 @@ const layerHandlers = (
               }))
             );
           }),
-        // An image of an item of the session's own thread or its side chats. Every reason there is
-        // none to show reads the same, so the answer says nothing of another thread or of a file.
-        [TURN_ITEM_IMAGE_WS_METHODS.read]: ({ threadId: asked, itemId, image, offset }) => {
-          const read =
-            asked === threadId
-              ? runtime.turnItemImage(itemId, image, offset)
-              : runtime.sideChats === null
-                ? Effect.succeed(null)
-                : runtime.sideChats.turnItemImage(asked, itemId, image, offset);
-          return read.pipe(
+        // An image of an item of the same threads. Every reason there is none to show reads the
+        // same, so the answer says nothing of another thread or of a file.
+        [TURN_ITEM_IMAGE_WS_METHODS.read]: ({ threadId: asked, itemId, image, offset }) =>
+          Effect.flatMap(itemsOf(asked), (items) =>
+            items === undefined ? Effect.succeed(null) : items.turnItemImage(itemId, image, offset),
+          ).pipe(
             Effect.mapError(
               () =>
                 new TurnItemImageError({
@@ -1012,8 +1036,7 @@ const layerHandlers = (
                   message: 'The conversation has no such image.',
                 }),
             ),
-          );
-        },
+          ),
         // Consola's own: the session's side chats, then the list each time it changes; none for a
         // session that offers none.
         [SIDE_CHATS_WS_METHODS.subscribe]: () =>

@@ -15,8 +15,9 @@
  *   off a Mac) in the box, sends it into the turn under way instead; ⌘⇧Enter, or ⌘Enter in an
  *   empty box, sends the first queued one. Where it cannot join (`facts.canSteer`, such as a turn
  *   that waits on the person, or a slash command), ⌘Enter queues like Enter.
- * - **Keys.** Enter sends, Shift+Enter breaks the line, and Enter while an input method composes
- *   a character is the method's, as the desktop's prompt composer reads them. The box's
+ * - **Keys.** Enter sends (a press of its own, never one held down since before the box had the
+ *   keyboard), Shift+Enter breaks the line, and Enter while an input method composes a character is
+ *   the method's, as the desktop's prompt composer reads them. The box's
  *   description says so (`KEYS_HINT`), for a screen reader; nothing draws it.
  * - **The keyboard.** It never takes the keyboard as it mounts unless the app says the person asked
  *   (`autoFocus`). When something the keyboard is on goes away (Stop once the turn ends, Queue once
@@ -115,6 +116,8 @@ import { UsageLimitBanner } from './UsageLimitBanner.tsx';
 import { usageLimitAnnouncement } from './usageLimit.ts';
 import type { ComposerUsageLimit } from './usageLimit.ts';
 import { ApprovalCard, QuestionsCard } from './RequestCards.tsx';
+import { keptQuestionDrafts } from './questionDrafts.ts';
+import type { QuestionDrafts, QuestionDraftsUpdate } from './questionDrafts.ts';
 import type { ComposerCommandRunner } from './runner.ts';
 import { useCommand } from './runner.ts';
 import { unavailable } from './unavailable.ts';
@@ -163,6 +166,13 @@ export interface ConversationComposerProps {
    * that settles after the view unmounted calls it too. With `draft`, the app applies it.
    */
   readonly onDraftChange?: ((update: DraftUpdate) => void) | undefined;
+  /**
+   * The half-filled answers to what the agent asked, when the app holds them, so they outlive the
+   * view; left out, each card holds its own. Each change is an updater, as the draft's are. A
+   * request's is dropped once the thread says it waits for no answer.
+   */
+  readonly questionDrafts?: QuestionDrafts | undefined;
+  readonly onQuestionDraftsChange?: ((update: QuestionDraftsUpdate) => void) | undefined;
   /** Takes the keyboard as it mounts. Only when the person asked for it (a new conversation). */
   readonly autoFocus?: boolean | undefined;
   /** Whose keys the tooltips write the shortcuts with; both, where the app does not say. */
@@ -255,15 +265,23 @@ function RequestCard({
   request,
   threadId,
   runCommand,
+  questionDrafts,
+  onQuestionDraftsChange,
 }: {
   readonly request: PendingRequest;
   readonly threadId: ThreadId;
   readonly runCommand: ComposerCommandRunner;
-}) {
+} & Pick<ConversationComposerProps, 'questionDrafts' | 'onQuestionDraftsChange'>) {
   return request.kind === 'approval' ? (
     <ApprovalCard request={request} runCommand={runCommand} threadId={threadId} />
   ) : (
-    <QuestionsCard request={request} runCommand={runCommand} threadId={threadId} />
+    <QuestionsCard
+      drafts={questionDrafts}
+      onDraftsChange={onQuestionDraftsChange}
+      request={request}
+      runCommand={runCommand}
+      threadId={threadId}
+    />
   );
 }
 
@@ -479,6 +497,8 @@ export function ConversationComposer({
   modelSelection,
   draft: heldDraft,
   onDraftChange,
+  questionDrafts,
+  onQuestionDraftsChange,
   autoFocus = false,
   keys,
   allowAttachments = false,
@@ -498,6 +518,14 @@ export function ConversationComposer({
     },
     [holdsOwnDraft, onDraftChange],
   );
+  // An answered request's draft goes, and one that is gone; only a thread that is caught up says so.
+  const caughtUp = projection !== null && phase === 'live' && (status ?? 'live') === 'live';
+  useEffect(() => {
+    if (!caughtUp || questionDrafts === undefined || onQuestionDraftsChange === undefined) return;
+    const waiting = new Set<string>(facts.requests.map((request) => request.item.requestId));
+    if (keptQuestionDrafts(questionDrafts, waiting) === questionDrafts) return;
+    onQuestionDraftsChange((current) => keptQuestionDrafts(current, waiting));
+  }, [caughtUp, facts.requests, questionDrafts, onQuestionDraftsChange]);
   // Said once a send is refused for its length, until the person types again.
   const [lengthRefused, setLengthRefused] = useState(false);
   // What refused the last files attached, until the person attaches or removes one again.
@@ -756,6 +784,12 @@ export function ConversationComposer({
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     // The input method's Enter picks a character; it sends nothing.
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    // An Enter held down sends once, and picks once. One held since before the box had the
+    // keyboard, by the press that brought it here, neither sends nor picks.
+    if (event.key === 'Enter' && !event.shiftKey && event.repeat) {
+      event.preventDefault();
+      return;
+    }
     // An open menu's keys are the menu's: move, pick, or dismiss it.
     if (menus.onKeyDown(event)) {
       event.preventDefault();
@@ -803,7 +837,13 @@ export function ConversationComposer({
           key={request.item.requestId}
           onRemovedWithFocus={focusBox}
         >
-          <RequestCard request={request} runCommand={runCommand} threadId={threadId} />
+          <RequestCard
+            onQuestionDraftsChange={onQuestionDraftsChange}
+            questionDrafts={questionDrafts}
+            request={request}
+            runCommand={runCommand}
+            threadId={threadId}
+          />
         </Removable>
       ))}
       {freshBanner ? (

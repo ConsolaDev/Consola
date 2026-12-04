@@ -224,6 +224,7 @@
   min-height: 36px;
   padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--color-border);
+  container: session-header / inline-size;
 }
 
 /* The name gives way first; the chip beside it is short and says more. It
@@ -245,7 +246,8 @@
 
 /* Scope and name shrink alike, so the longer one gives up more width. */
 .workspace-view-title > .workspace-view-scope,
-.workspace-view-title > .workspace-view-session {
+.workspace-view-title > .workspace-view-session,
+.workspace-view-title > .workspace-view-subagent {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -270,6 +272,56 @@
   color: var(--color-accent);
   font-weight: var(--font-weight-medium);
   -webkit-app-region: no-drag;
+}
+
+/* The open subagent, the last of the trail: what is shown. Its name is its
+   agent's, so it is kept apart from the direction of what surrounds it. */
+.workspace-view-subagent {
+  color: var(--color-accent);
+  font-weight: var(--font-weight-medium);
+  unicode-bidi: isolate;
+  -webkit-app-region: no-drag;
+}
+
+/* What the open subagent came from: a way back, quieter than what is shown.
+   The room around its words is taken back, so the trail does not move as a
+   subagent opens. */
+.workspace-view-title > .workspace-view-crumb {
+  height: 22px;
+  margin: 0 -4px;
+  padding: 0 4px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-weight: var(--font-weight-medium);
+  line-height: 22px;
+  cursor: pointer;
+}
+.workspace-view-title > .workspace-view-crumb:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+.workspace-view-title > .workspace-view-crumb:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+/* While a subagent is open the trail is longer, so what it came from gives up
+   its width first, and a narrow pane leaves the scope out: the session's name
+   and the subagent's say where the person is. */
+.workspace-view-title:has(.workspace-view-subagent) > .workspace-view-scope {
+  flex-shrink: 4;
+}
+.workspace-view-title:has(.workspace-view-subagent) > .workspace-view-crumb {
+  flex-shrink: 2;
+}
+@container session-header (max-width: 780px) {
+  .workspace-view-title:has(.workspace-view-subagent)
+    > :is(.workspace-view-scope, .workspace-view-scope + .workspace-view-separator) {
+    display: none;
+  }
 }
 
 /* The header's rename field, in the title's own type and as wide as its text,

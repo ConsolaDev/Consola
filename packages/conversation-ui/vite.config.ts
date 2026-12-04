@@ -44,6 +44,9 @@ const startImageServer = (): Promise<number> => {
   return imageServer;
 };
 
+type MediaPage = {
+  emulateMedia(media: { reducedMotion: 'reduce' | 'no-preference' }): Promise<void>;
+};
 type RequestPage = { on(event: 'request', listener: (request: { url(): string }) => void): void };
 
 /**
@@ -67,6 +70,9 @@ const browser = () => ({
       watchedPages.add(page);
       page.on('request', (request) => pageRequests.push(request.url()));
     },
+    /** Whether the page's person prefers less motion. */
+    reduceMotion: ({ page }: { page: MediaPage }, reduce: boolean) =>
+      page.emulateMedia({ reducedMotion: reduce ? 'reduce' : 'no-preference' }),
     /** Every address `watchRequests` recorded. */
     pageRequests: () => [...pageRequests],
     /**

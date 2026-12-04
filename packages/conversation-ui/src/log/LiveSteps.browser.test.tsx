@@ -29,7 +29,6 @@ import {
   requestOf,
   run,
   RUN_1,
-  subagent,
   thought,
   threadOf,
   tool,
@@ -318,7 +317,8 @@ describe('a step that runs', () => {
     ).toHaveLength(1);
   });
 
-  it('marks every kind the same way: an edit, a tool, a subagent', async () => {
+  // A subagent has a row and a ring of its own (`subagents/`).
+  it('marks every kind the same way: an edit, a tool', async () => {
     clock(30);
     const each: ReadonlyArray<[OrchestrationV2TurnItem, string]> = [
       [
@@ -326,24 +326,12 @@ describe('a step that runs', () => {
         'Edit src/clock.js',
       ],
       [tool('t', 'sprocket.lookup_ticket', {}, { status: 'running', at: 10 }), 'lookup_ticket'],
-      [subagent('s', 'Find timers', { status: 'running', at: 10 }), 'Find timers'],
     ];
     const { container, redraw } = await draw(turn([]));
     for (const [item, words] of each) {
       await redraw(turn([item]));
       expect(marks(line(container, words)), words).toMatchObject({ spins: true, time: '20s' });
     }
-    // Several subagents: each that runs has its own.
-    await redraw(
-      turn([
-        subagent('one', 'Find timers', { status: 'running', at: 10 }),
-        subagent('two', 'Find sleeps', { status: 'running', at: 20 }),
-        subagent('three', 'Find waits', { at: 10, until: 15 }),
-      ]),
-    );
-    expect(marks(line(container, 'Find timers')).time).toBe('20s');
-    expect(marks(line(container, 'Find sleeps')).time).toBe('10s');
-    expect(marks(line(container, 'Find waits'))).toEqual(PLAIN);
   });
 });
 

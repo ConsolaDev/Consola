@@ -11,7 +11,12 @@
  * It holds no connection. The app follows the thread with `conversation-client` (live, or folded
  * from a stored record) and hands the projection in, with the thread's status.
  */
-import type { ChatAttachment, OrchestrationV2ThreadProjection, RunId } from '@consola/conversation';
+import type {
+  ChatAttachment,
+  OrchestrationV2ThreadProjection,
+  RunId,
+  ThreadId,
+} from '@consola/conversation';
 import type { ConversationThreadStatus } from '@consola/conversation-client/state/thread';
 import type { ToolCallVisibility } from '@consola/conversation-client/work-log/presentation';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -24,7 +29,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import type { UIEvent } from 'react';
+import type { ReactNode, UIEvent } from 'react';
 
 import { ConversationViewContext } from '../context.ts';
 import type { ConversationViewSettings } from '../context.ts';
@@ -35,9 +40,13 @@ import { currentFailure as currentFailureOf } from '../items/failure.ts';
 import type { HostMessagePresenter } from '../items/hostMessages.ts';
 import type { ConversationItemSource, OpenFileChange } from '../items/itemSource.ts';
 import type { ConversationSignIn } from '../items/signIn.ts';
-import { LogContext } from '../log/context.ts';
 import { logStateOf } from '../log/logState.ts';
 import { makeImagePolicy } from '../markdown/imagePolicy.ts';
+import type { ModelPickerProvider } from '../modelPicker/models.ts';
+import { afterFrames } from '../subagents/frames.ts';
+import { RowContexts } from '../subagents/RowContexts.tsx';
+import { useDrawnThread } from '../subagents/useDrawnThread.ts';
+import { useReturnPlace, useSubagentsOf } from '../subagents/useSubagentsOf.ts';
 import { announcementFor } from './announce.ts';
 import { ACTIVE_RUN, entryItems, makeTimelineEntries } from './entries.ts';
 import type { TimelineEntry } from './entries.ts';
@@ -58,6 +67,8 @@ const ESTIMATED_ROW_PX = 88;
 const ESTIMATED_LINE_PX = 34;
 /** Rows drawn beyond each edge of the view. */
 const OVERSCAN_ROWS = 6;
+/** How tall `lead` is, above the rows. */
+const LEAD_PX = 44;
 /** The room a jump to a message leaves above it. */
 const JUMP_OFFSET_PX = 24;
 
@@ -130,6 +141,28 @@ export interface ConversationTimelineProps {
   readonly workspaceRoot?: string | undefined;
   /** Which steps are drawn (t3's setting): every one by default. */
   readonly toolCallVisibility?: ToolCallVisibility | undefined;
+  /**
+   * Opens a subagent's own thread (`SubagentView`). Without it, a subagent's row opens its task and
+   * answer in place.
+   */
+  readonly onOpenSubagent?: ((threadId: ThreadId) => void) | undefined;
+  /** The host's providers, which name a subagent's model in its hover card. */
+  readonly providers?: readonly ModelPickerProvider[] | undefined;
+  /**
+   * The subagent the person comes back from: the timeline opens where it was left, and that
+   * subagent's row is lit for a moment and takes the keyboard. `onReturned` is called once it has
+   * (or once it has no row any more), and the app then leaves this out.
+   */
+  readonly returnToSubagent?: ThreadId | undefined;
+  readonly onReturned?: (() => void) | undefined;
+  /** One line at the top, inside the scroll: whose subagent this is (`SubagentView`). */
+  readonly lead?: ReactNode;
+  /** The thread's first message is a task of this name, folded to one line (`SubagentView`). */
+  readonly taskTitle?: string | undefined;
+  /** The task itself, for a thread that holds no message of it (`SubagentView`). */
+  readonly task?: string | undefined;
+  /** Its list takes the keyboard as it mounts, once: it scrolls by its keys. */
+  readonly autoFocus?: boolean | undefined;
   readonly 'aria-label'?: string | undefined;
 }
 
@@ -200,12 +233,22 @@ export function ConversationTimeline({
   onOpenFileChange,
   workspaceRoot,
   toolCallVisibility,
+  onOpenSubagent,
+  providers,
+  returnToSubagent,
+  onReturned,
+  lead,
+  taskTitle,
+  task,
+  autoFocus = false,
   'aria-label': ariaLabel = 'Conversation',
 }: ConversationTimelineProps) {
-  const rows = useMemo(
+  const ownRows = useMemo(
     () => timelineRows(projection, { hideUsageLimitNotice }),
     [projection, hideUsageLimitNotice],
   );
+  const drawnThread = useDrawnThread(projection, ownRows, task);
+  const { rows } = drawnThread;
   const logState = useMemo(
     () => logStateOf(projection?.thread.id ?? NO_THREAD),
     [projection?.thread.id],
@@ -220,10 +263,10 @@ export function ConversationTimeline({
   const [readEntries] = useState(makeTimelineEntries);
   const entries = useMemo(
     () =>
-      projection === null
+      drawnThread.projection === null
         ? []
         : readEntries({
-            projection,
+            projection: drawnThread.projection,
             rows,
             live,
             visibility: toolCallVisibility,
@@ -234,7 +277,7 @@ export function ConversationTimeline({
           }),
     [
       readEntries,
-      projection,
+      drawnThread.projection,
       rows,
       live,
       toolCallVisibility,
@@ -248,7 +291,7 @@ export function ConversationTimeline({
   useEffect(() => {
     const running = new Set(
       live
-        ? (projection?.runs ?? []).flatMap(({ id, status: run }) =>
+        ? (drawnThread.projection?.runs ?? []).flatMap(({ id, status: run }) =>
             ACTIVE_RUN.has(run) ? [String(id)] : [],
           )
         : [],
@@ -257,7 +300,7 @@ export function ConversationTimeline({
       const runId = rows.findLast(({ key }) => key === row)?.item.runId;
       return runId === null ? running.size > 0 : running.has(String(runId));
     });
-  }, [logState, projection, rows, live]);
+  }, [logState, drawnThread.projection, rows, live]);
   const marks = useMemo(() => positionMarks(rows, entries), [rows, entries]);
   const firstMessageId = useMemo(() => firstMessageIdOf(rows), [rows]);
   const currentFailure = useMemo(() => currentFailureOf(projection), [projection]);
@@ -281,6 +324,7 @@ export function ConversationTimeline({
       currentFailure,
       signIn,
       onTryAgain,
+      taskTitle,
       itemSource,
       onOpenFileChange,
       workspaceRoot,
@@ -298,15 +342,29 @@ export function ConversationTimeline({
       currentFailure,
       signIn,
       onTryAgain,
+      taskTitle,
       itemSource,
       onOpenFileChange,
       workspaceRoot,
     ],
   );
+  const { context: subagents, opensAt } = useSubagentsOf({
+    projection,
+    live,
+    onOpenSubagent,
+    providers,
+    returnToSubagent,
+    onReturned,
+  });
 
   const scroller = useRef<HTMLElement>(null);
   /** Whether the view keeps the end in sight as the conversation grows. */
-  const following = useRef(true);
+  const following = useRef(!opensAt.returns);
+  /**
+   * The person comes back to a row, and the rows drawn for it are not all measured yet. The end may
+   * look in sight until they are, which would take the list there, away from the row.
+   */
+  const settling = useRef(opensAt.returns);
   /** Where the view last was (`scrollTop`): as a scroll event found it, or as the end left it. */
   const lastTop = useRef(0);
   /** Where the rail last left the view: short of the end there, the view does not follow it. */
@@ -317,6 +375,8 @@ export function ConversationTimeline({
   /** The entries whose rows the view was last kept put over. */
   const laidOut = useRef<readonly TimelineEntry[]>([]);
 
+  const scrollMargin = lead === undefined ? 0 : LEAD_PX;
+
   // oxlint-disable-next-line react/incompatible-library -- the virtualizer's own functions change with every measure, which the React Compiler cannot memoize, so this component stays uncompiled
   const virtualizer = useVirtualizer({
     count: entries.length,
@@ -325,6 +385,9 @@ export function ConversationTimeline({
     overscan: OVERSCAN_ROWS,
     scrollPaddingStart: JUMP_OFFSET_PX,
     getItemKey: (index) => entries[index]?.key ?? index,
+    scrollMargin,
+    initialOffset: opensAt.top,
+    initialMeasurementsCache: opensAt.sizes,
   });
   // A row wholly above the view that grows keeps the person's place, scrolling up too, which the
   // virtualizer leaves out by itself: a picture an answer embeds is as tall as it is only once
@@ -354,6 +417,7 @@ export function ConversationTimeline({
     const element = event.currentTarget;
     const movedUp = element.scrollTop < lastTop.current;
     lastTop.current = element.scrollTop;
+    if (settling.current) return;
     if (atEnd(element, jumpedTo.current)) {
       following.current = true;
       setAwayFromEnd(false);
@@ -380,6 +444,21 @@ export function ConversationTimeline({
     following.current = false;
   }, []);
   const log = useMemo(() => ({ state: logState, hold }), [logState, hold]);
+  useReturnPlace({
+    threadId: projection?.thread.id,
+    entries,
+    context: subagents,
+    virtualizer,
+    scroller,
+    hold,
+  });
+
+  // Read as it mounts only: a later change takes nothing.
+  const focusOnMount = useRef(autoFocus);
+  useEffect(() => {
+    if (focusOnMount.current) scroller.current?.focus({ preventScroll: true });
+    focusOnMount.current = false;
+  }, []);
 
   // What opens below the view comes into sight, after the person's own press.
   useEffect(() => {
@@ -480,10 +559,25 @@ export function ConversationTimeline({
       return;
     }
     lastTop.current = element.scrollTop;
+    if (settling.current) return;
     const there = atEnd(element, jumpedTo.current);
     following.current = there;
     setAwayFromEnd(!there);
   }, [totalSize, entries]);
+
+  // Two frames after the row has been found, every row around it has been measured.
+  const settled = projection !== null && subagents.returning === null;
+  useEffect(() => {
+    if (!settled || !settling.current) return;
+    return afterFrames(2, () => {
+      const element = scroller.current;
+      settling.current = false;
+      if (element === null) return;
+      const there = atEnd(element, jumpedTo.current);
+      following.current = there;
+      setAwayFromEnd(!there);
+    });
+  }, [settled]);
 
   const line =
     status === 'failed'
@@ -493,16 +587,20 @@ export function ConversationTimeline({
         : STATUS_LINES[status];
   const empty = entries.length === 0 && projection !== null && status !== 'loading';
   const loading = projection === null && status === 'loading';
+  const statusLine =
+    line === undefined ? null : (
+      <div className="cui-timeline-status" data-status={status} role="status">
+        {line}
+      </div>
+    );
+  // Under the line at the top while there is nothing else, so that line stays where it is.
+  const statusUnderLead = lead !== undefined && projection === null;
 
   return (
     <ConversationViewContext.Provider value={settings}>
-      <LogContext.Provider value={log}>
+      <RowContexts log={log} subagents={subagents}>
         <div className="consola-conversation cui-timeline-frame">
-          {line === undefined ? null : (
-            <div className="cui-timeline-status" data-status={status} role="status">
-              {line}
-            </div>
-          )}
+          {statusUnderLead ? null : statusLine}
           {/* Not a live region: the list redraws rows as it scrolls. New items are announced below. */}
           <section
             aria-label={ariaLabel}
@@ -511,6 +609,12 @@ export function ConversationTimeline({
             ref={scroller}
             tabIndex={-1}
           >
+            {lead === undefined ? null : (
+              <div className="cui-timeline-lead" style={{ height: LEAD_PX }}>
+                {lead}
+              </div>
+            )}
+            {statusUnderLead ? statusLine : null}
             {loading ? <MessagesPlaceholder /> : null}
             {empty ? <div className="cui-timeline-empty">Nothing has been said yet.</div> : null}
             <ul className="cui-timeline-rows" style={{ height: totalSize }}>
@@ -530,7 +634,7 @@ export function ConversationTimeline({
                       if (event.animationName === 'cui-landed') setLanded(null);
                     }}
                     ref={virtualizer.measureElement}
-                    style={{ transform: `translateY(${virtualRow.start}px)` }}
+                    style={{ transform: `translateY(${virtualRow.start - scrollMargin}px)` }}
                   >
                     <TimelineEntryView entry={entry} />
                   </li>
@@ -540,7 +644,7 @@ export function ConversationTimeline({
           </section>
           {marks.length < 2 ? null : (
             <PositionRail
-              atEnd={viewBottom >= totalSize - 1}
+              atEnd={viewBottom >= scrollMargin + totalSize - 1}
               current={inView.current}
               from={inView.from}
               marks={marks}
@@ -558,7 +662,7 @@ export function ConversationTimeline({
             </button>
           ) : null}
         </div>
-      </LogContext.Provider>
+      </RowContexts>
     </ConversationViewContext.Provider>
   );
 }

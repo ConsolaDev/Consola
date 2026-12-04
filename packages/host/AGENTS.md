@@ -116,7 +116,9 @@ No ring of either program reaches the other's, and no core ring reaches either.
 - `src/testing/` is what tests share: `machine.ts` (a machine of a test's own,
   with fake CLIs), `setup.ts` (Vitest's setup file, which isolates the whole
   test process; "Tests" below), `replay.ts` (sessions whose Claude driver
-  replays one of t3's recorded fixtures), `hostClient.ts` (a raw RPC client
+  replays one of t3's recorded fixtures; `loadCodexReplay` and
+  `replayCodexDriver` do the same for Codex, on
+  `@consola/harness-codex/testing`'s replay adapter), `hostClient.ts` (a raw RPC client
   of the host's wire, `WsRpcGroup`, with none of `@consola/conversation-client`'s
   checks, connected as t3's client connected: a ticket for the pass, then the
   socket; the host's own tests and `@consola/conversation-ui`'s use it, and a
@@ -136,7 +138,8 @@ No ring of either program reaches the other's, and no core ring reaches either.
   the desktop's `mcp-app.spec.ts` use it; and with
   `CONSOLA_TEST_TOOL_CALLS=<file>` its Claude makes the tool calls that file
   holds before it answers, `toolCallReplay.ts`, as the desktop's
-  `open-in-changes.spec.ts` asks),
+  `open-in-changes.spec.ts` asks; the fixture `subagent`, paced, is a turn
+  whose two Claude subagents are seen working, then done),
   `cellPass.ts` (a pass signed as the cell's `passSigner` signs one) and
   `conversationRecord.ts` (a session's stored events kept as an ended session's
   record in JSON, read back and folded as a client folds the live stream, with
@@ -451,6 +454,7 @@ type ThreadHandle = {
   stop: Effect<number, ThreadRuntimeError>; // closes it early, ends its run, answers its last sequence
   children: ChildThreads | null; // threads a program's addition started (an agent run's agents)
   sideChats: SideChats | null; // the session's side chats (CON-262), null for an agent run's session
+  subagents: SubagentThreads | null; // its subagents' threads, read-only, null for an agent run's session
 };
 
 type ThreadServerView = {
@@ -597,6 +601,27 @@ type ThreadServerView = {
   lets a closed session's side chats' provider sessions go with its own; the
   session host's record holds the session's own thread alone, so an ended
   cloud session's record carries no side chat.
+- `subagents` are the threads of the session's subagents: each subagent an
+  agent starts (Claude's Agent tool, Codex's collaboration tools) has a thread
+  of its own in the record, with no runs (its work is a root turn with none). A
+  thread is one when the record says so as it is asked
+  (`makeSubagentThreads`): its lineage is a subagent's
+  (`relationshipToParent`), and its parents lead, through subagents alone, to
+  the session's own thread or one of its side chats. A deleted thread on the
+  way, a chain that comes back to itself and one over `MAX_SUBAGENT_DEPTH`
+  lead nowhere, so neither another session's subagent, a fork nor an id a
+  client made up reads as one. A client reads one as it reads a side chat
+  (`readable`, `items`: `ReadableThreads`, which both are), and writes nothing
+  to it: every command naming one is `ThreadNotServed`, and no upload or MCP
+  app's request reaches one. A subagent's approvals are asked on the thread that
+  holds the turn it was started in, where they can be answered, and so are
+  Claude's questions (`subagentThreads.test.ts` answers a Codex subagent's
+  approval). Two cases are not: Claude denies a background subagent that asks
+  after that turn ended, and a Codex subagent's question is put on the
+  subagent's own thread, which nothing can answer. Claude keeps a subagent's own subagents on the thread
+  whose turn they run in, beside the one that started them, and Codex keeps
+  each on the thread of the one that started it. `null` for a session a program
+  added threads to (an agent run's).
 
 ## The WebSocket server
 
@@ -746,9 +771,10 @@ port does not close an idle chat.
   (keybindings, themes, usage-limit sources, host pressure, bounded history
   windows, on-demand machine catalogs). Only the session's own thread is
   served (and, read-only, an agent run's dispatched agents' threads, "Agent
-  runs", and, read and written, the session's side chats,
-  `ThreadHandle.sideChats`): another thread id is t3's typed not-found error,
-  and a command naming one is refused (`ThreadNotServed`). A
+  runs", and the session's subagents', `ThreadHandle.subagents`, and, read and
+  written, the session's side chats, `ThreadHandle.sideChats`): another thread
+  id is t3's typed not-found error, and a command naming one is refused
+  (`ThreadNotServed`). A
   command t3's orchestrator refuses is answered as `ws.ts` answers it: t3's
   `userFacingDispatchErrorMessage` of the refusal in `message` and `detail`,
   except where t3's words for the queue's commands name what Consola does not
@@ -772,9 +798,10 @@ port does not close an idle chat.
   same thread, which the composer's `/clear` arms, CON-262; `message.dispatch`
   carries it to the orchestration as it is), `commandOutputStreaming` (it
   serves `orchestration.subscribeCommandOutput`) and, where the session offers
-  them, `sideChats` (`/side` and `/btw`, `ThreadHandle.sideChats`; an agent
-  run's session does not): what the host does not serve, a client does not
-  offer. Its auth descriptor is its access's (the session
+  them, `sideChats` (`/side` and `/btw`, `ThreadHandle.sideChats`) and
+  `subagentThreads` (its subagents' threads may be followed and their items
+  read, `ThreadHandle.subagents`; an agent run's session offers neither): what
+  the host does not serve, a client does not offer. Its auth descriptor is its access's (the session
   host's says a bearer pass lets a client in).
 - **Before the socket** (`src/adapters/hostHttp.ts`). A client connects to a
   backend on another origin as t3's web app connected to a desktop's secondary
@@ -973,10 +1000,13 @@ client asks for one with `turnItems.readImage`
 image, never a path. It gets the bytes a chunk at a time
 (`TURN_ITEM_IMAGE_CHUNK_MAX_BYTES`, 1 MiB). Both programs serve it.
 
-- **Which threads:** the session's own and its side chats. Not an agent run's
-  dispatched agents' threads, as for `orchestration.getTurnItem`.
+- **Which threads:** the session's own, its side chats and its subagents'. Not
+  an agent run's dispatched agents' threads, as for
+  `orchestration.getTurnItem`.
 - **Which file:** the path in the item's own stored record (`viewedImagePath`),
-  read against the session's folder when it is relative. Only a tool call that
+  read against the session's folder when it is relative. In a subagent's thread
+  a relative path is not read: the subagent may work in a worktree of its own,
+  and the same path in the session's folder is another file. Only a tool call that
   completed counts: one the person refused, or that failed, opened nothing
   (`core/turnItemImage.ts`).
 - **What is read** (`runtime/turnItemImages.ts`): links are resolved, then the
@@ -2389,7 +2419,15 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   a chunked one past the cap). `runtime/threadRuntime.test.ts` holds the side chats' rules (a
   start listed and served, a message to it alone, a used one kept; every other fork refused; an
   unused one deleted and nothing else; none in a session a program added threads to) and
-  `core/commandPolicy.test.ts` the decisions. That a no's turn hands the SDK `settingSources:
+  `core/commandPolicy.test.ts` the decisions. A session's subagents' threads, of the paced
+  `subagent` replay: one seen working then done and read on its own session's socket, refused on
+  another's, never opened as a session, and read again after a restart.
+  `runtime/subagentThreads.test.ts` holds their rules over Claude's and Codex's recordings (each
+  depth read, each command refused, a deleted one and one below it gone, a Codex subagent's
+  approval asked and answered on the session's thread) and over made-up records (another session's,
+  a fork's, a loop, one too deep), and `adapters/rpcServer.test.ts` the socket (one followed as it
+  works, its items and an image it opened read, a relative path's not, uploads and app requests
+  refused). That a no's turn hands the SDK `settingSources:
   ["user"]` is harness-claude's test (`ClaudeAdapterV2.test.ts`, with title generation's in
   `ClaudeTextGeneration.test.ts`): the replay stands in for the adapter here.
   `machine/machineBundle.test.ts` builds the

@@ -81,6 +81,7 @@ const served = (session: MachineSession): ServedSession => ({
     sessionId: session.sessionId,
     namesMachine: true,
     sideChats: session.handle.sideChats !== null,
+    subagentThreads: session.handle.subagents !== null,
   }),
   runtime: session.handle,
 });

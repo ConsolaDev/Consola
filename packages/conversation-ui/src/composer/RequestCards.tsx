@@ -17,7 +17,6 @@ import type {
   ProviderApprovalOption,
   ThreadId,
 } from '@consola/conversation';
-import type { PendingUserInputDraftAnswer } from '@consola/conversation-client/state/pending-user-input';
 import {
   buildPendingUserInputAnswers,
   isPendingUserInputOptionSelected,
@@ -34,6 +33,8 @@ import { Markdown } from '../markdown/Markdown.tsx';
 import { MESSAGE_APPROVAL_DECISIONS } from './facts.ts';
 import type { PendingRequest } from './facts.ts';
 import { newCommandId } from './ids.ts';
+import { NO_QUESTION_DRAFTS, withQuestionDraft } from './questionDrafts.ts';
+import type { QuestionDraft, QuestionDrafts, QuestionDraftsUpdate } from './questionDrafts.ts';
 import type { ComposerCommandRunner } from './runner.ts';
 import { useCommand } from './runner.ts';
 import { unavailable } from './unavailable.ts';
@@ -184,6 +185,16 @@ export function ApprovalCard({ request, threadId, runCommand }: CardProps<'appro
   );
 }
 
+/** A question's suggested answer starts as its answer, which the person can change. */
+const suggested = (questions: CardProps<'questions'>['request']['item']['questions']) =>
+  Object.fromEntries(
+    questions.flatMap((question) =>
+      question.initialAnswer === undefined
+        ? []
+        : [[question.id, { customAnswer: question.initialAnswer }]],
+    ),
+  );
+
 /** What an agent ends the label of the option it would choose with. */
 const RECOMMENDED = /\s*\(recommended\)\s*$/i;
 
@@ -198,24 +209,36 @@ function ChoiceLabel({ label }: { readonly label: string }) {
   );
 }
 
-type Drafts = Readonly<Record<string, PendingUserInputDraftAnswer>>;
+export interface QuestionsCardProps extends CardProps<'questions'> {
+  /** The answers so far, when the app holds them; left out, the card holds its own. */
+  readonly drafts?: QuestionDrafts | undefined;
+  readonly onDraftsChange?: ((update: QuestionDraftsUpdate) => void) | undefined;
+}
 
-export function QuestionsCard({ request, threadId, runCommand }: CardProps<'questions'>) {
+export function QuestionsCard({
+  request,
+  threadId,
+  runCommand,
+  drafts: held,
+  onDraftsChange,
+}: QuestionsCardProps) {
   const { item, answerable } = request;
   const { busy, error, send } = useCommand(runCommand);
   const attemptId = useAttemptId();
   const titleId = useId();
   const fieldId = useId();
-  // A question's suggested answer starts as its answer, which the person can change.
-  const [drafts, setDrafts] = useState<Drafts>(() =>
-    Object.fromEntries(
-      item.questions.flatMap((question) =>
-        question.initialAnswer === undefined
-          ? []
-          : [[question.id, { customAnswer: question.initialAnswer }]],
-      ),
-    ),
-  );
+  const [own, setOwn] = useState(NO_QUESTION_DRAFTS);
+  const drafts: QuestionDraft = (held ?? own)[item.requestId] ?? suggested(item.questions);
+  const setDrafts = (update: (current: QuestionDraft) => QuestionDraft) => {
+    const change: QuestionDraftsUpdate = (current) =>
+      withQuestionDraft(
+        current,
+        item.requestId,
+        update(current[item.requestId] ?? suggested(item.questions)),
+      );
+    if (held === undefined) setOwn(change);
+    else onDraftsChange?.(change);
+  };
   const closed = answerable.by === 'nobody';
   const answers = buildPendingUserInputAnswers(item.questions, drafts);
   const submit = (event: FormEvent) => {

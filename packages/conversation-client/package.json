@@ -138,6 +138,10 @@
       "types": "./src/state/threadExecution.ts",
       "import": "./src/state/threadExecution.ts"
     },
+    "./state/thread-subagents": {
+      "types": "./src/state/threadSubagents.ts",
+      "import": "./src/state/threadSubagents.ts"
+    },
     "./state/thread-stream": {
       "types": "./src/state/threadStream.ts",
       "import": "./src/state/threadStream.ts"

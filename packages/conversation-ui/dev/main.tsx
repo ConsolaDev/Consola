@@ -174,7 +174,6 @@ const shown = new URLSearchParams(globalThis.location.search);
 /** Every kind, or a conversation of text alone (`?items=text`). */
 const items = shown.get('items') === 'text' ? TEXT_ITEMS : FIXTURES;
 const queued = queuedMessage('run-sprocket-2', 2, 'Then open a pull request for it');
-const shown = new URLSearchParams(globalThis.location.search);
 /** Everything of the fixtures': a turn running, a message queued, an approval and questions. */
 const asking = {
   ...projectionOf(items),

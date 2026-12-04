@@ -42,7 +42,7 @@ import {
   DynamicToolView,
   FileChangeView,
   FileSearchView,
-  SubagentView,
+  SubagentItemView,
   WebSearchView,
 } from './tools.tsx';
 
@@ -75,7 +75,7 @@ export const ITEM_VIEWS: ItemViews = {
   secret_request: SecretRequestView,
   link_request: LinkRequestView,
   feedback_request: FeedbackRequestView,
-  subagent: SubagentView,
+  subagent: SubagentItemView,
   dynamic_tool: DynamicToolView,
 };
 
