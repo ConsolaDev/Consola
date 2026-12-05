@@ -34,9 +34,11 @@ export type HostRecordCopyOutcome = (typeof HOST_RECORD_COPY_OUTCOMES)[number];
 
 /**
  * A host's last word on its copy of the record (its `record-done` line, beside `type`): what it
- * says of it (`copy`) and how many `record-event` and `record-app-document` lines it printed, so
- * a runner that took fewer (a line too long to read, one the reader refused) or more (lines the
- * agent printed) never seals the record whole (`cutOffForHostCopy`).
+ * says of it (`copy`) and how many `record-event` and `record-app-document` lines the record
+ * holds, so a runner that took fewer (a line too long to read, one the reader refused) or more
+ * (lines the agent printed) never seals the record whole (`cutOffForHostCopy`). They are the
+ * record's totals: after a print from a point (`RecordCopyPoint`, a runner that took the session
+ * over), the point's counts plus the lines that runner received.
  */
 export type HostRecordDone = {
   readonly copy: HostRecordCopyOutcome;
@@ -67,7 +69,7 @@ export type HostRecordDone = {
  *   the same bytes or they would not fit (the cell then leaves the document out, and names it);
  *   then
  *   `record-done` once (`HostRecordDone`), saying whether the copy is whole and how many event
- *   and document lines it printed, when the session stops or when the copy stops early, with
+ *   and document lines the record holds, when the session stops or when the copy stops early, with
  *   nothing of the record after it. So a record's events are always the first of its thread's:
  *   once the host leaves one out, it prints no more. A record line is at most
  *   `CONVERSATION_RECORD_LINE_MAX_BYTES` of UTF-8. The host never writes the record's end: the

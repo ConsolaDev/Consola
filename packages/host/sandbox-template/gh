@@ -1,0 +1,23 @@
+#!/bin/sh
+# gh: a wrapper over GitHub's CLI, which the template installs at
+# /usr/local/lib/gh/gh. An agent run's token is a file the runner replaces before
+# the token runs out (CONSOLA_GH_TOKEN_FILE), because a running process cannot
+# see its environment change. When GH_TOKEN is unset or empty and that file is
+# readable, this exports GH_TOKEN from its first line, trimmed, for this call
+# alone, and runs the real gh with the same arguments; otherwise it runs it
+# unchanged. The token is never an argument. It runs the real gh by its
+# absolute path, which is never this file's.
+if [ -z "${GH_TOKEN-}" ] && [ -n "${CONSOLA_GH_TOKEN_FILE-}" ] && [ -r "$CONSOLA_GH_TOKEN_FILE" ]; then
+  token=
+  { IFS= read -r token; } < "$CONSOLA_GH_TOKEN_FILE" 2>/dev/null || :
+  token="${token#"${token%%[![:space:]]*}"}"
+  token="${token%"${token##*[![:space:]]}"}"
+  if [ -n "$token" ]; then
+    GH_TOKEN="$token"
+    export GH_TOKEN
+  fi
+  # A caller that exported `token` made this one exported too: unset, the real
+  # gh never gets the token under that name.
+  unset token
+fi
+exec /usr/local/lib/gh/gh "$@"

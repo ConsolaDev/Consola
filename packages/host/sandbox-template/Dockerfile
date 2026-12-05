@@ -45,10 +45,13 @@ RUN curl -fsSLo /tmp/node.tar.xz https://nodejs.org/dist/v26.13.1/node-v26.13.1-
  && test "$(node --version)" = v26.13.1
 
 # GitHub's CLI 2.105.0, its release build, checked against its published SHA-256.
+# The real binary goes to /usr/local/lib/gh/, and the wrapper below takes /usr/local/bin/gh:
+# it reads the token of an agent run from a file the runner replaces (gh reads
+# GH_TOKEN from the environment, which a running process cannot see change).
 RUN curl -fsSLo /tmp/gh.tar.gz https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_linux_amd64.tar.gz \
  && echo "79e7ab5db738c48777b696e374f8b428f0647debfb424f44d2f426370407fe2f  /tmp/gh.tar.gz" | sha256sum -c - \
  && tar -xzf /tmp/gh.tar.gz -C /tmp \
- && install -m 0755 /tmp/gh_2.105.0_linux_amd64/bin/gh /usr/local/bin/gh \
+ && install -D -m 0755 /tmp/gh_2.105.0_linux_amd64/bin/gh /usr/local/lib/gh/gh \
  && rm -rf /tmp/gh.tar.gz /tmp/gh_2.105.0_linux_amd64
 
 # The Claude Code CLI and the Codex CLI, from npm. Claude Code is newer than the
@@ -79,6 +82,8 @@ RUN mkdir -p /opt/consola \
 COPY consola-host.mjs claude-history-worker.mjs /opt/consola/
 COPY --chmod=0755 consola-session-start /usr/local/bin/consola-session-start
 COPY --chmod=0755 consola-session-finish /usr/local/bin/consola-session-finish
+COPY --chmod=0755 consola-session-follow /usr/local/bin/consola-session-follow
+COPY --chmod=0755 gh /usr/local/bin/gh
 
 # The session's folder: its repository is cloned into /workspace/repo.
 RUN mkdir -p /workspace && chown user:user /workspace

@@ -10,6 +10,7 @@ import {
   copyDone,
   fellBehind,
   RECORD_LIMITS,
+  skipped,
   startedCopy,
 } from './recordCopy.ts';
 
@@ -121,5 +122,18 @@ describe('the record copy', () => {
     expect(admitEvent(fellBehind(copy), { sequence: 3, lineBytes: 10 }).print).toBe(false);
     const tooLarge = { ...copy, stopped: 'too-large' as const };
     expect(fellBehind(tooLarge).stopped).toBe('too-large');
+  });
+
+  it('prints the head from the empty point, and skips it, with the first events and documents, from a point that holds a batch', () => {
+    expect(skipped({ held: 0, bytes: 0, events: 0, appDocuments: 0 })).toEqual({
+      head: false,
+      events: 0,
+      appDocuments: 0,
+    });
+    expect(skipped({ held: 3, bytes: 900, events: 5, appDocuments: 1 })).toEqual({
+      head: true,
+      events: 5,
+      appDocuments: 1,
+    });
   });
 });

@@ -6,7 +6,7 @@
  *   pnpm --filter @consola/host template:build
  *
  * It stages the template's folder in `dist/sandbox-template/` (a Dockerfile's folder is the
- * context its COPY reads): its Dockerfile and start script, the session host's bundle that
+ * context its COPY reads): its Dockerfile, its scripts (start, finish, follow) and the `gh` wrapper, the session host's bundle that
  * `scripts/bundle.ts` writes (`dist/session/`'s two files, built from the session host's own
  * entry), and t3's patch to `@ff-labs/fff-node` from the repository's `patches/`, which the
  * Dockerfile applies as pnpm does. Then it builds it there with `@consola/sandbox/e2b`'s builder,
@@ -57,7 +57,13 @@ if (apiKey === '') {
 
 rmSync(STAGE, { recursive: true, force: true });
 mkdirSync(STAGE, { recursive: true });
-for (const file of ['Dockerfile', 'consola-session-start', 'consola-session-finish']) {
+for (const file of [
+  'Dockerfile',
+  'consola-session-start',
+  'consola-session-finish',
+  'consola-session-follow',
+  'gh',
+]) {
   copyFileSync(join(TEMPLATE, file), join(STAGE, file));
 }
 copyFileSync(BUNDLE, join(STAGE, 'consola-host.mjs'));

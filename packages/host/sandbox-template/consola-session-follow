@@ -1,0 +1,12 @@
+#!/bin/sh
+# consola-session-follow: what a runner that takes a session over runs in its
+# consola-session sandbox (packages/runner/AGENTS.md). It is the host in its
+# follow mode (packages/host/AGENTS.md, "Following the session again"): it
+# copies the lines the session's host prints, from the point named by
+# CONSOLA_FOLLOW_FROM, to its stdout, through the socket the host listens on
+# (--follow-socket, which consola-session-start gives it), exits 0 when the
+# socket closes, and 1 when nothing listens.
+#
+# CONSOLA_WORKSPACE moves /workspace, for this script's tests
+# (src/session/bundle.test.ts); the runner never sets it. Stdout is the runner's.
+exec node /opt/consola/consola-host.mjs follow --socket "${CONSOLA_WORKSPACE:-/workspace}/.consola/host.sock"
