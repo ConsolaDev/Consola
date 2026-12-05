@@ -15,22 +15,16 @@ const ada = { id: 'p-ada', name: 'Ada', email: 'ada@acme.test', image: null, rol
 
 const run: RunSummary = {
   id: 'run-1',
-  kind: 'request',
   title: 'Fix the flaky login test',
   status: 'running',
   phase: 'active',
-  waitingOn: null,
   factory: { id: 'f-1', name: 'Reviews', version: 2 },
   teamId: 't-1',
-  automation: null,
-  parentId: null,
   trigger: 'manual',
   triggerDetail: 'web',
   startedBy: 'p-ada',
   item: null,
   runner: 'cloud',
-  progress: null,
-  children: { total: 0, active: 0, needsYou: 0, failed: 0 },
   summary: null,
   error: null,
   costUsd: 0.42,
@@ -47,25 +41,15 @@ const list: RunList = {
   facets: {
     factories: [{ id: 'f-1', name: 'Reviews', teamId: 't-1', latestVersion: 2 }],
     teams: [{ id: 't-1', name: 'Core' }],
-    automations: [],
   },
 };
 
 const detail: RunDetail = {
   run,
-  parent: null,
-  steps: [],
-  request: {
-    text: 'Fix the flaky login test',
-    budget: null,
-    spent: { usd: 0, runs: 0 },
-    question: null,
-  },
-  children: [],
+  agent: 'orchestrator',
+  request: { text: 'Fix the flaky login test' },
   conversation: { sessionId: 'run-1' },
-  source: null,
   agents: [],
-  approval: null,
 };
 
 type Answer = { status: number; body?: unknown };
@@ -202,6 +186,14 @@ describe('loadRun', () => {
     const { agents: _agents, ...older } = detail;
     const { service } = harness({ 'GET /api/runs/run-1': { status: 200, body: older } });
     expect(await service.loadRun(ACME, 'run-1')).toEqual({ kind: 'found', detail });
+  });
+
+  it('is unavailable for a body that is not a run, the steps engine’s shape among them', async () => {
+    const { agent: _agent, conversation: _conversation, ...steps } = detail;
+    for (const body of [{ run }, { ...steps, steps: [], conversation: null }]) {
+      const { service } = harness({ 'GET /api/runs/run-1': { status: 200, body } });
+      expect(await service.loadRun(ACME, 'run-1')).toEqual({ kind: 'unavailable' });
+    }
   });
 
   it('is not found for a run the person does not see', async () => {

@@ -40,9 +40,3 @@ export function noRunsWords(workspaceName: string): string {
 /** Runs there are, but none the filters let through. */
 export const NO_MATCH_TITLE = 'No runs match these filters';
 export const NO_MATCH_WORDS = 'Try fewer filters, or clear them to see every run.';
-
-/**
- * Where the conversation would be, for a run that has none: a run of an older shape the API still
- * lists, such as a request no session holds.
- */
-export const NO_CONVERSATION_WORDS = 'This run has no conversation to show.';

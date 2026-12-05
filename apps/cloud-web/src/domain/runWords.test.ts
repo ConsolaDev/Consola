@@ -25,22 +25,16 @@ import {
 function aRun(overrides: Partial<RunSummary> = {}): RunSummary {
   return {
     id: 'run-1',
-    kind: 'request',
     title: 'Review the pull request',
     status: 'running',
     phase: 'active',
-    waitingOn: null,
     factory: { id: 'f-1', name: 'Reviews', version: 2 },
     teamId: 't-1',
-    automation: null,
-    parentId: null,
     trigger: 'manual',
     triggerDetail: null,
     startedBy: 'p-ada',
     item: null,
     runner: 'cloud',
-    progress: null,
-    children: null,
     summary: null,
     error: null,
     costUsd: null,
@@ -69,28 +63,23 @@ describe('PHASE_LABELS', () => {
 });
 
 describe('statusWords', () => {
-  it('says a status', () => {
-    expect(statusWords(aRun({ status: 'needs-approval', phase: 'needs-you' }))).toBe(
-      'Needs approval',
-    );
-    expect(statusWords(aRun({ status: 'expired', phase: 'failed' }))).toBe('Expired');
+  it('says each status', () => {
+    expect(
+      (['queued', 'running', 'completed', 'failed', 'cancelled'] as const).map((status) =>
+        statusWords(aRun({ status })),
+      ),
+    ).toEqual(['Queued', 'Running', 'Completed', 'Failed', 'Cancelled']);
   });
 
-  it('says a run that waits on a person waits for an answer', () => {
-    expect(statusWords(aRun({ status: 'waiting', waitingOn: 'person', phase: 'needs-you' }))).toBe(
+  it('says a run that waits, waits on a person: for an answer', () => {
+    expect(statusWords(aRun({ status: 'waiting', phase: 'needs-you' }))).toBe(
       'Waiting for an answer',
     );
   });
 
-  it('says only the status of a run that waits on anything else', () => {
-    expect(statusWords(aRun({ status: 'waiting', waitingOn: 'run', phase: 'active' }))).toBe(
-      'Waiting',
-    );
-    expect(statusWords(aRun({ status: 'running', phase: 'needs-you' }))).toBe('Running');
-  });
-
-  it('still says a status a newer API sends', () => {
+  it('still says a status a newer API sends, the steps engine’s as well', () => {
     expect(statusWords(aRun({ status: 'paused-for-lunch' as RunStatus }))).toBe('Paused for lunch');
+    expect(statusWords(aRun({ status: 'needs-approval' as RunStatus }))).toBe('Needs approval');
   });
 });
 
@@ -100,21 +89,15 @@ describe('lookOf', () => {
   it('draws each status', () => {
     expect(look({ status: 'queued', phase: 'active' })).toBe('queued');
     expect(look({ status: 'running', phase: 'active' })).toBe('running');
-    expect(look({ status: 'waiting', waitingOn: 'run', phase: 'active' })).toBe('running');
-    expect(look({ status: 'needs-approval', phase: 'needs-you' })).toBe('needs-you');
-    expect(look({ status: 'waiting', waitingOn: 'person', phase: 'needs-you' })).toBe('question');
+    expect(look({ status: 'waiting', phase: 'needs-you' })).toBe('question');
     expect(look({ status: 'completed', phase: 'completed' })).toBe('completed');
-    expect(look({ status: 'expired', phase: 'failed' })).toBe('failed');
-    expect(look({ status: 'rejected', phase: 'stopped' })).toBe('stopped');
-  });
-
-  it('draws a run the API says waits on someone as waiting on someone', () => {
-    expect(look({ status: 'running', phase: 'needs-you' })).toBe('needs-you');
-    expect(look({ status: 'waiting', waitingOn: 'run', phase: 'needs-you' })).toBe('needs-you');
+    expect(look({ status: 'failed', phase: 'failed' })).toBe('failed');
+    expect(look({ status: 'cancelled', phase: 'stopped' })).toBe('stopped');
   });
 
   it('draws a status a newer API sends by its phase', () => {
     expect(look({ status: 'thinking' as RunStatus, phase: 'active' })).toBe('running');
+    expect(look({ status: 'asking' as RunStatus, phase: 'needs-you' })).toBe('needs-you');
     expect(look({ status: 'thinking' as RunStatus, phase: 'odd' as RunSummary['phase'] })).toBe(
       'stopped',
     );
@@ -122,11 +105,10 @@ describe('lookOf', () => {
 });
 
 describe('triggerWords', () => {
-  it('names an event and a person, and says any other way started the run automatically', () => {
+  it('names an event and a person, and any other way as the API sent it', () => {
     expect(triggerWords('event')).toBe('Event');
     expect(triggerWords('manual')).toBe('By a person');
-    expect(triggerWords('cron')).toBe('Started automatically');
-    expect(triggerWords('poll')).toBe('Started automatically');
+    expect(triggerWords('on_a_whim')).toBe('On a whim');
   });
 });
 
@@ -165,13 +147,13 @@ const slackItem = {
 describe('an item’s kind', () => {
   it('is the API’s kind, Slack’s included', () => {
     expect(itemKindOf({ kind: 'pr' })).toBe('pr');
-    expect(itemKindOf({ kind: 'issue' })).toBe('issue');
     expect(itemKindOf({ kind: 'slack' })).toBe('slack');
   });
 
-  it('is other for none, and for a kind a newer API sends', () => {
+  it('is other for none, and for a kind the API does not send (the steps engine’s issue)', () => {
     expect(itemKindOf({ kind: null })).toBe('other');
     expect(itemKindOf({ kind: 'ticket' })).toBe('other');
+    expect(itemKindOf({ kind: 'issue' })).toBe('other');
   });
 
   it('is said in a sentence, and on its link', () => {
@@ -233,15 +215,14 @@ describe('Slack as a run’s source', () => {
 
 describe('a request from the web app', () => {
   it('is a request whose trigger detail is `web`', () => {
-    expect(isWebRequest({ kind: 'request', triggerDetail: 'web' })).toBe(true);
+    expect(isWebRequest({ triggerDetail: 'web' })).toBe(true);
     expect(WEB_SOURCE_WORDS).toBe('Started in Consola');
   });
 
-  it('is none for any other detail, or an automation run', () => {
+  it('is none for any other detail', () => {
     for (const triggerDetail of [null, 'slack_mention', 'Web', 'web_hook', 'pull_request']) {
-      expect(isWebRequest({ kind: 'request', triggerDetail }), String(triggerDetail)).toBe(false);
+      expect(isWebRequest({ triggerDetail }), String(triggerDetail)).toBe(false);
     }
-    expect(isWebRequest({ kind: 'automation', triggerDetail: 'web' })).toBe(false);
   });
 
   it('is never Slack', () => {

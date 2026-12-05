@@ -424,14 +424,6 @@
   line-height: var(--line-height-normal);
 }
 
-/* Where the conversation would be, for a run that has none: one quiet line. */
-.run-no-conversation {
-  margin: 0 0 0 30px;
-  color: var(--text-2);
-  font-size: var(--font-size-md);
-  line-height: var(--line-height-normal);
-}
-
 /* How a run ended, in its own sentence. */
 .run-outcome {
   margin: 0;
@@ -489,7 +481,6 @@
   }
 
   .run-message-text,
-  .run-no-conversation,
   .run-conversation > .run-outcome {
     margin-left: 0;
   }

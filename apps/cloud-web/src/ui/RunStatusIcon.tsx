@@ -79,7 +79,7 @@ export function RunStatusIcon({
   size = 16,
   ended = false,
 }: {
-  run: Pick<RunSummary, 'status' | 'phase' | 'waitingOn'>;
+  run: Pick<RunSummary, 'status' | 'phase'>;
   size?: number;
   ended?: boolean;
 }) {
