@@ -1176,7 +1176,14 @@ nothing calls the use case yet.
   contents read and pull requests write, for at most 10 repositories;
   `factory-pull`, contents read, and `factory-save`, contents write, each for
   exactly one. A request names a purpose, never permissions. Pulling a
-  factory gets a read-only token: only saving writes.
+  factory gets a read-only token: only saving writes. `session` (a cloud
+  session's work, one repository) gets contents and pull requests write, and
+  workflows write where the installation accepted it: its `optional` list is
+  asked for only where the request's `granted` (the installation's permissions
+  as GitHub lists them, read with `grants`) holds it at that level, else it is
+  left out and `scopeFor` names it in `withheld`. The mint record keeps what
+  GitHub granted, so a token without workflows is "as asked". Nothing calls it
+  yet (Cloud · Design: Shared runner pools).
 - **What is checked, in order, before anything is minted:** the purpose's
   rules: at least one repository, never a whole installation, no more than it
   allows, none twice (`invalid`, every problem named); the installation is one

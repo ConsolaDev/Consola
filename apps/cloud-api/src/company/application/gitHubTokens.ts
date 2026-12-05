@@ -16,6 +16,11 @@ export type GitHubTokenRequest = {
   purpose: GitHubTokenPurpose;
   /** The repositories the token is narrowed to, by their ids on GitHub, which a rename keeps. */
   repositoryIds: readonly number[];
+  /**
+   * What the installation grants, as GitHub lists it. A permission a purpose asks for only where
+   * it was granted (`session`'s `workflows`) is left out unless it is here.
+   */
+  granted?: Readonly<Record<string, string>>;
 };
 
 /**
@@ -77,7 +82,7 @@ export async function mintGitHubToken(
   },
   request: GitHubTokenRequest,
 ): Promise<TokenRequestOutcome> {
-  const asked = scopeFor(request);
+  const asked = scopeFor(request, request.granted);
   if (!asked.ok) return { kind: 'invalid', problems: asked.problems };
   const { scope } = asked;
 
