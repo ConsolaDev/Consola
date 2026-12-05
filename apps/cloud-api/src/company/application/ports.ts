@@ -560,7 +560,9 @@ export type ConversationRecordStore = {
   listUnsealed(runner: RunnerIdentity): Promise<HeldCopy[]>;
   /**
    * The copies the app holds unsealed of sessions with no runner lease, in every workspace: those
-   * no pool's runner will seal, for the pool's sweep.
+   * no pool's runner will seal, for the pool's sweep. A session a runner's socket serves never has
+   * a lease, so its records are listed too: the sweep runs only in pool mode, where no socket
+   * serves a session and nothing else will seal them, so sealing them there is right.
    */
   listUnleasedUnsealed(): Promise<HeldCopy[]>;
   /**
@@ -660,6 +662,13 @@ export type RunnerLeaseStore = {
   offerTakeover(sessionId: string, number: number): Promise<boolean>; // number + 1, unheld, takeover
   remove(sessionId: string, number: number): Promise<boolean>;
   ofPool(pool: string): Promise<RunnerLease[]>;
+  /**
+   * Every `starting` or `running` session with no lease, in every workspace and pool, oldest
+   * first: in pool mode, a start not put in line yet (or never), or a session whose lease went
+   * without its end being written, for the pool's sweep. A session a runner's socket serves has no
+   * lease either, so the sweep runs only in pool mode.
+   */
+  unleasedLive(): Promise<CloudSession[]>;
   liveSlots(workspaceId: string, pool: string): Promise<number>; // takesSlot, counted in SQL
   waiting(
     sessionIds: readonly string[],

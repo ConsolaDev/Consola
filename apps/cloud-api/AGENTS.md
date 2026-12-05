@@ -248,8 +248,8 @@ Each part is built in rings, and imports point inward only.
   `receiveRecordMessage`, `sealUnclaimedRecords`, `sealUnfinished` and
   `getSessionRecord`, in `sessionRecords.ts`; the shared pool's `queueStart`,
   `lookForWork`, `claimLease`, `renewHeldLease`, `applyLeasedUpdate`,
-  `receiveLeasedRecord`, `releaseLease`, `askToStop` and `poolStartFacts`, in
-  `runnerPool.ts`; its sandbox links' `keepSandboxLink`,
+  `receiveLeasedRecord`, `releaseLease`, `askToStop`, `poolStartFacts` and
+  `sweepPool`, in `runnerPool.ts`; a session's sandbox links' `keepSandboxLink`,
   `listSandboxLinks`, `setSandboxLinkScope`, `sandboxLinkAddress` and
   `gatewaySandboxLink`, in `sandboxLinks.ts`; an agent run's
   `sendFollowUp`, in `followUps.ts`; a runner's `runnerConnected`, in
@@ -291,15 +291,8 @@ Each part is built in rings, and imports point inward only.
     `gitHubStores.ts` (`createGitHubStores`) and `slackStores.ts`
     (`createSlackStores`) build, and `openWorkspace` (`teams.ts`). The
     shared pool's `runner_lease` and `pool_runner` are in `tables.ts`, and
-    their store is `runnerLeases.ts` (`createRunnerLeaseStore`): a runner is
-    offered work by one statement per kind of work that picks its lease `for
-    update skip locked`, so two copies of the app never offer one lease at
-    once, and a start's offer counts the workspace's starts offered within
-    `OFFER_HOLD_SECONDS` as taking a slot. A claim is a compare-and-set on the
-    lease's number, and a start's claim re-checks the workspace's cap under
-    the workspace's lock in the pool (`pg_advisory_xact_lock`), answering
-    `taken` when no slot is free, so the cap is strict; a takeover's claim,
-    and a claim made again, hold their slot already;
+    their store is `runnerLeases.ts` (`createRunnerLeaseStore`), whose
+    compare-and-sets are below ("The runner pool");
   - `http/` is company's contract (`contract.ts`, GitHub's routes in
     `gitHubContract.ts`, Slack's in `slackContract.ts`), the routes (`app.ts`:
     `COMPANY_ROUTES` and `registerCompanyRoutes`; `gitHub.ts`: `GITHUB_ROUTES`
@@ -1614,7 +1607,8 @@ runner through the `RunnerChannel` port.
   row names, in the workspace that runner serves (`belongsToRunner`: runners
   name themselves, so an id alone could be another workspace's runner's); in
   the shared pool, from the runner holding the session's lease at the number
-  its call names (`applyLeasedUpdate`). They are compare-and-set on the row's
+  its call names (`applyLeasedUpdate`, below, "The runner pool"). They are
+  compare-and-set on the row's
   status, so a late update never overwrites an end. One that loses to another
   change reads the row again, up to three looks (a status moves at most
   twice), so a title or a host address is never lost to a status that moved
@@ -1713,8 +1707,8 @@ in `company/domain/agentRun.ts`, the use cases in
   `start_waited_too_long`: the start waited in line past the longest wait and
   no runner took it. `no_model_key`: the workspace had no key for the
   session's harness. `github_unavailable`: GitHub did not answer when the start
-  needed it. The lease's rules are `domain/runnerLease.ts` (`sweepStep`,
-  `startRefusal`, `takesSlot`, `waitingOf`), pure and in whole seconds.
+  needed it. The pool's sweep also ends a starting session no lease holds
+  `runner_unreachable` (below, "The runner pool").
 - **Follow-ups** (`sendFollowUp(ports, { workspaceId, sessionId }, { key,
   text, author: { personId, label } })`, `application/followUps.ts`). The app
   hands a running agent run's orchestrator a person's message: a reply in the
@@ -2298,6 +2292,99 @@ calls this side of the socket the cell.
   the runner named, for its workspace; otherwise each rejects, and the use
   cases already answer that.
 
+## The runner pool
+
+The shared pool ("Cloud · Design: Shared runner pools",
+https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38)
+is how Consola's own runners serve every workspace, in place of a runner per
+workspace on its socket. A runner asks for work by long poll. A session's start
+waits in line as its lease, and the runner that claims the lease holds it,
+renewing it, while it runs the session. A lease that runs out is offered to
+another runner, which takes over the session's sandbox. Nothing composes it
+yet: PR F adds its routes, its timer and pool mode, and the runner's socket
+(above) serves as before until PR I. The rules are `domain/runnerLease.ts`
+(`sweepStep`, `startRefusal`, `takesSlot`, `waitingOf`), pure and in whole
+seconds; the use cases `application/runnerPool.ts`; the store
+`adapters/persistence/runnerLeases.ts`.
+
+- **The tables.** `runner_lease`, one row per session in line or running,
+  keyed by its session (a foreign key to `cloud_session`, cascading), with its
+  `workspace_id`: its pool and harness, its `number`, its holder (`runner_id`
+  with `expires_at`, both or neither) and last renewal (`renewed_at`), whether
+  it is a takeover (`takeover`), its place in line (`queued_at`) and last offer
+  (`offered_at`), a person's stop (`stop_asked`, and when its holder was told,
+  `stop_told_at`), the sandbox it runs in, its git pin, and the agent run it
+  starts as JSON text. `pool_runner`, a runner of a pool as its long poll last
+  said: its harnesses as JSON text, its free slots, whether it takes sessions
+  over and when it last asked. It is the one exception to the first rule
+  (`WORKSPACE_FREE_TABLES`, above, "Every company table carries its workspace
+  id"): the shared pool serves every workspace, so its runners belong to none.
+  And on `conversation_record`, `events_held` and `documents_held`, which with
+  `held` and `bytes` say where a record's copy stands, for a runner that takes
+  the session over (below, "An ended session's record").
+- **Every change is a compare-and-set on the lease's number**, which moves on
+  with every claim and every offer for takeover, so a change made at a number
+  the lease left changes nothing:
+  - an offer is one statement per kind of work (a stop the holder was not
+    told, then a takeover for a runner that takes them, then the oldest start
+    it can run), which picks its lease `for update skip locked`, so two copies
+    of the app never offer one lease at once. An offered lease is not offered
+    again for `OFFER_HOLD_SECONDS`, and a start's offer counts as one of its
+    workspace's slots meanwhile;
+  - a claim moves the offered number on by one. The same runner's claim made
+    again (its answer lost on the wire) is answered the same lease (Review
+    Focus 1). A start's claim re-checks the workspace's cap under the
+    workspace's lock in the pool (`pg_advisory_xact_lock`) and is `taken` when
+    no slot is free, so the cap is strict; a takeover's claim, and a claim made
+    again, hold their slot already;
+  - a renewal, a release and `heldBy` act only at the holder's runner and
+    number, `setSandbox` and `pinGit` only at a held number, and
+    `offerTakeover` and `remove` at the number alone. A person's stop
+    (`askStop`) removes a start nobody holds, and marks a held or offered
+    lease, so its holder hears `stop`.
+- **A holder's writes.** A record's batch or seal under a lease locks the
+  lease's row at its number in its own transaction, and keeps nothing when no
+  runner holds it there (`lease-lost`), so a runner cut off by a takeover never
+  lands one, even one that races the claim. An update is checked with `heldBy`
+  before it applies (`applyLeasedUpdate`), not in its transaction, so a late
+  one racing a takeover can still land, an end included. That is accepted: a
+  status is a compare-and-set, and the new runner says it again.
+- **The sweep** (`sweepPool`), which PR F runs on a timer, in pool mode alone:
+  a session a runner's socket serves has no lease, so the sweep would end it
+  and seal its record. Each item is on its own: one that fails is reported by
+  its ids and its code, never what a record holds, and left to the next sweep.
+  - **Nothing before `sweepFrom`** (Review Focus 3). After the app was away
+    longer than a lease, every lease has run out. The runners get one lease
+    term to renew, and until then a sweep takes over, ends, seals and forgets
+    nothing.
+  - **Each lease, by `sweepStep`.** A held lease that ran out is offered for
+    takeover (`offerTakeover` at the number read, the polls woken once). With
+    no sandbox, or `TAKEOVER_WITHIN_SECONDS` (10 minutes) after its last
+    renewal, it ends its session `failed`, `runner_lost` instead, and so does a
+    takeover nobody claims in that time. A start that waited `startWaitSeconds`
+    ends `start_waited_too_long`. A lease whose session ended goes, with its
+    record sealed, once no runner holds it ahead of its expiry. Ending or
+    letting go removes the lease first, by compare-and-set on
+    the number read, and only when that lands ends the session and seals its
+    record `unfinished` by Consola. So two sweeps at once act once, and a read
+    that another sweep or a claim acted on since changes nothing.
+  - **Live sessions with no lease** (`unleasedLive`): a `running` one ends
+    `runner_lost` at once (its lease went without its end), a `starting` one
+    `runner_unreachable` once it was made `startWaitSeconds` ago.
+  - **Records with no lease** (`listUnleasedUnsealed`) of a session that ended
+    are sealed `unfinished` by Consola, with the session's end. This replaces
+    `sealUnclaimedRecords` in the pool.
+  - **Runners** that did not ask for work within an hour are forgotten
+    (`RUNNER_FORGOTTEN_AFTER_SECONDS`).
+  - **Accepted:** a holder that renews in the instant between the sweep's read
+    and its compare-and-set can still lose the lease, since both compare the
+    number alone and a renewal does not move it. Its next call is
+    `lease_lost`, and it lets go.
+- **Tests.** `domain/runnerLease.test.ts` holds the rules,
+  `runnerLeases.test.ts` the store's compare-and-sets, and
+  `application/runnerPool.test.ts` the use cases and the sweep, on the real
+  store.
+
 ## An ended session's record
 
 A cloud session's conversation lives in its sandbox's memory, and the sandbox
@@ -2347,13 +2434,9 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
   does; any other is answered `record.refused`, and no copy is touched. A
   session's status does not matter: its record is sealed after it ends.
 - **Under a lease.** A pool's runner writes under its lease's number
-  (`RecordWriter.lease`). Each write, a batch, a seal or a refusal's seal,
-  first locks the session's `runner_lease` row at that number, held by a
-  runner, `for update` in its own transaction, and keeps nothing when there is
-  none (`lease-lost`): a claim or an offer for takeover moves the number on,
-  so a runner cut off by a takeover never lands a batch or a seal, even one
-  that races the new runner's claim. The socket's writer holds no lease
-  (`null`), and reads none.
+  (`RecordWriter.lease`), and each write keeps nothing when no runner holds
+  the lease there (`lease-lost`; above, "The runner pool"). The socket's
+  writer holds no lease (`null`), and reads none.
 - **Each message** (`receiveRecordMessage`) is judged by
   `judgeConversationRecordMessage` against the copy the app holds
   (`EMPTY_CONVERSATION_RECORD_COPY` before the first batch), handed the batch
@@ -2409,7 +2492,9 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
   the app's own end. One it cannot seal now is logged and left for the next
   `hello`, so one record never keeps a runner from being judged. Never at a
   session's end, which would seal a record its runner is still copying and
-  refuse the runner's own seal.
+  refuse the runner's own seal. In the shared pool no runner says `hello`, and
+  the pool's sweep seals them instead, once their lease is gone (above, "The
+  runner pool").
 - **The route** (`GET /api/cloud-sessions/{sessionId}/record`,
   `getCloudSessionRecord`, `getSessionRecord`), behind `requireCaller`, for a
   session the caller sees (`isSeenBy`: their own, or an agent run of the

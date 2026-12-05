@@ -667,6 +667,41 @@ describe('the lease changes a holder and the sweep make', () => {
   });
 });
 
+describe('the live sessions with no lease', () => {
+  it('are every starting or running session with no lease row, in any workspace and pool', async () => {
+    await sessions.insert(session('sprocket-starting', 'sprocket', 'starting', 'claude'));
+    await sessions.insert(session('sprocket-running', 'sprocket', 'running', 'claude'));
+    await sessions.insert(session('acme-running', 'acme', 'running', 'codex'));
+    await sessions.insert(session('sprocket-stopped', 'sprocket', 'stopped', 'claude'));
+    await sessions.insert(session('sprocket-failed', 'sprocket', 'failed', 'claude'));
+    await queued('sprocket-waiting');
+    await held('sprocket-held', 'runner-a', { status: 'running' });
+    await offeredForTakeover('sprocket-orphan', { status: 'running' });
+    await held('sprocket-gpu', 'runner-a', { pool: 'gpu', status: 'running' });
+
+    const live = await leases.unleasedLive();
+    expect(live.map((each) => each.id).sort()).toEqual([
+      'acme-running',
+      'sprocket-running',
+      'sprocket-starting',
+    ]);
+    expect(live.find((each) => each.id === 'acme-running')).toEqual(
+      session('acme-running', 'acme', 'running', 'codex'),
+    );
+  });
+
+  it('are none once a lease is released and its session ended', async () => {
+    await held('session-1', 'runner-a', { status: 'running' });
+    expect(await leases.unleasedLive()).toEqual([]);
+    expect(await leases.release('session-1', 'runner-a', 1)).toBe(true);
+    expect((await leases.unleasedLive()).map((each) => each.id)).toEqual(['session-1']);
+    expect(await sessions.update('session-1', 'running', { status: 'failed', endedAt: T })).toBe(
+      true,
+    );
+    expect(await leases.unleasedLive()).toEqual([]);
+  });
+});
+
 describe("a workspace's live slots", () => {
   it('count its held and takeover leases of live sessions in the pool, and nothing else', async () => {
     await held('sprocket-starting');

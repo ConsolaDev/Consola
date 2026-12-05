@@ -11,9 +11,10 @@ import type {
   WorkQuery,
 } from '@consola/runner-protocol';
 import { CELL_FAILURE_CODES, isEnded, transition } from '../domain/cloudSession.js';
-import type { CloudSession } from '../domain/cloudSession.js';
-import { SHARED_POOL } from '../domain/runnerLease.js';
-import type { RunnerLease, StartFacts } from '../domain/runnerLease.js';
+import type { CellFailureCode, CloudSession } from '../domain/cloudSession.js';
+import { SHARED_POOL, sweepStep } from '../domain/runnerLease.js';
+import type { PoolSettings, RunnerLease, StartFacts, SweepStep } from '../domain/runnerLease.js';
+import type { HeldCopy } from '../domain/sessionRecord.js';
 import { applyRunnerUpdate, UPDATE_ATTEMPTS } from './cloudSessions.js';
 import type { ModelKeyReader, PoolPorts, SessionRepositories } from './ports.js';
 import { keepSandboxLink } from './sandboxLinks.js';
@@ -22,8 +23,9 @@ import { receiveRecordMessage, sealUnfinished } from './sessionRecords.js';
 /*
  * The shared pool's use cases: a start put in line, a runner's long poll for work, and the calls
  * a runner makes about a session while it holds the session's lease (claim, renew, update, record,
- * release), with a person's stop and the facts a start is checked against. Every call that changes
- * a session checks the lease first, by its number, so a runner cut off by a takeover changes
+ * release), with a person's stop, the facts a start is checked against, and the sweep that offers
+ * a lease whose runner went away for takeover, or ends its session. Every call that changes a
+ * session checks the lease first, by its number, so a runner cut off by a takeover changes
  * nothing. Times are whole seconds since the epoch. The design is "Cloud · Design: Shared runner
  * pools", https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38.
  */
@@ -160,10 +162,10 @@ export async function renewHeldLease(
  * the lease at that number.
  *
  * Known and accepted: the lease is checked (`heldBy`) before the update applies, not in its
- * transaction, so an update that races a takeover by milliseconds can still land. A session's
- * status is a compare-and-set and an ended row takes no update, so such an update moves nothing
- * the new runner would not say again. A record's writes, which matter for the record, are checked
- * inside their own transaction (`ConversationRecordStore`, "under a lease").
+ * transaction, so an update that races a takeover by milliseconds can still land, an end
+ * included. A session's status is a compare-and-set and an ended row takes no update, so it moves
+ * the row at most as its old runner last saw it. A record's writes, which matter for the record,
+ * are checked inside their own transaction (`ConversationRecordStore`, "under a lease").
  */
 export async function applyLeasedUpdate(
   ports: PoolPorts,
@@ -225,10 +227,9 @@ export async function releaseLease(
 }
 
 /**
- * Ends a live session `failed`, `runner_lost`, at `now`, a compare-and-set on its status as every
- * update is, read again when it moved, up to `UPDATE_ATTEMPTS` looks. Answers the session as it now
- * is (ended by this or by another change), or null when it could not be read or ended, which is
- * logged by its id.
+ * Ends a live session `failed`, `runner_lost`, at `now` (`endFailed`). Answers the session as it
+ * now is (ended by this or by another change), or null when it could not be read or ended, which
+ * is logged by its id.
  */
 async function endAsLost(
   ports: PoolPorts,
@@ -236,22 +237,8 @@ async function endAsLost(
   now: number,
 ): Promise<CloudSession | null> {
   try {
-    let session = await ports.sessions.find(sessionId);
-    for (let look = 0; look < UPDATE_ATTEMPTS && session !== null; look += 1) {
-      if (isEnded(session.status)) return session;
-      const failed = transition(session, 'failed', now);
-      const changes = {
-        status: failed.status,
-        endedAt: failed.endedAt,
-        error: null,
-        errorCode: CELL_FAILURE_CODES.runnerLost,
-      };
-      if (await ports.sessions.update(session.id, session.status, changes)) {
-        return { ...session, ...changes };
-      }
-      session = await ports.sessions.find(sessionId);
-    }
-    if (session === null || isEnded(session.status)) return session;
+    const ending = await endFailed(ports, sessionId, CELL_FAILURE_CODES.runnerLost, now);
+    return ending === null ? null : ending.session;
   } catch {
     // Logged below, by its id alone.
   }
@@ -259,6 +246,42 @@ async function endAsLost(
     `The pool could not end session ${sessionId} once its runner let go of its lease: it is left to the sweep.`,
   );
   return null;
+}
+
+/** A session `endFailed` left ended, and whether it was this that ended it. */
+type Ending = { session: CloudSession; endedHere: boolean };
+
+/**
+ * Ends a live session `failed` with the app's `code`, at `now`: a compare-and-set on its status as
+ * every update is, read again when it moved, up to `UPDATE_ATTEMPTS` looks (a status moves at most
+ * twice). Answers the session as it now is, ended, with `endedHere` when this ended it rather than
+ * another change, or null when the app holds no such session. Throws when the store fails, or
+ * when the session is still live after the last look.
+ */
+async function endFailed(
+  ports: PoolPorts,
+  sessionId: string,
+  code: CellFailureCode,
+  now: number,
+): Promise<Ending | null> {
+  let session = await ports.sessions.find(sessionId);
+  for (let look = 0; look < UPDATE_ATTEMPTS && session !== null; look += 1) {
+    if (isEnded(session.status)) return { session, endedHere: false };
+    const failed = transition(session, 'failed', now);
+    const changes = {
+      status: failed.status,
+      endedAt: failed.endedAt,
+      error: null,
+      errorCode: code,
+    };
+    if (await ports.sessions.update(session.id, session.status, changes)) {
+      return { session: { ...session, ...changes }, endedHere: true };
+    }
+    session = await ports.sessions.find(sessionId);
+  }
+  if (session === null) return null;
+  if (isEnded(session.status)) return { session, endedHere: false };
+  throw new Error(`Session ${sessionId} is still live after ${UPDATE_ATTEMPTS} looks.`);
 }
 
 /**
@@ -273,15 +296,30 @@ async function sealLeftUnsealed(
   sessionEndedAt: number | null,
 ): Promise<void> {
   try {
-    const held = await ports.records.copyOf(sessionId);
-    if (held === null || held.copy.sealed) return;
-    if ((await sealUnfinished(ports, held, sessionEndedAt)) !== null) return;
+    if ((await sealHeldUnsealed(ports, sessionId, sessionEndedAt)) !== 'moved') return;
   } catch {
     // Logged below, by its id alone.
   }
   ports.report(
     `The pool could not seal session ${sessionId}'s record once its runner let go of its lease: it is left to the sweep.`,
   );
+}
+
+/**
+ * Seals, `unfinished`, by Consola and under no lease (`sealUnfinished`, through `sealCopy` like
+ * every seal), the record the app holds unsealed of a session no lease holds, with
+ * `sessionEndedAt` (or now) as its end: `sealed`; `needs-none` when the app holds none, or holds
+ * it sealed; `moved` when the copy moved meanwhile, and nothing changed. Throws when the store
+ * fails.
+ */
+async function sealHeldUnsealed(
+  ports: PoolPorts,
+  sessionId: string,
+  sessionEndedAt: number | null,
+): Promise<'sealed' | 'needs-none' | 'moved'> {
+  const held = await ports.records.copyOf(sessionId);
+  if (held === null || held.copy.sealed) return 'needs-none';
+  return (await sealUnfinished(ports, held, sessionEndedAt)) === null ? 'moved' : 'sealed';
 }
 
 /**
@@ -317,4 +355,190 @@ export async function poolStartFacts(
     harnessesWithKeys,
     repositories: covered.kind === 'ok' ? covered.repositories : 'unavailable',
   };
+}
+
+/** What one sweep did: the takeover offers that landed, the sessions it ended, the records it sealed. */
+export type SweepCounts = { offered: number; ended: number; sealed: number };
+
+/** How long the pool remembers a runner after it last asked for work. */
+export const RUNNER_FORGOTTEN_AFTER_SECONDS = 3600;
+
+type Act = Exclude<SweepStep, { kind: 'none' }>;
+
+/** The code a report names for what the sweep did with a lease. */
+const codeOf = (act: Act): string => (act.kind === 'end' ? act.code : act.kind);
+
+/**
+ * The shared pool's sweep at `now`, which PR F runs on a timer, in pool mode alone: a runner's
+ * socket serves sessions with no lease, which this would end and seal. In this order, each item on
+ * its own: one that fails is reported by its ids and its code, never what a record holds, and left
+ * to the next sweep, and this one goes on to the next item.
+ *
+ * 1. Every lease of the shared pool, with its session (read in one `findMany`), by `sweepStep`.
+ *    `offer-takeover` is `offerTakeover` at the number read, counted only when it lands, and the
+ *    polls this copy holds are woken once when any did. `end` (`runner_lost`,
+ *    `start_waited_too_long`) and `release-ended` remove the lease first, by compare-and-set on
+ *    the number read; only when that lands does `end` end the session `failed` with its code, and
+ *    either seal the record `unfinished` by Consola. So two sweeps that read one lease act on it
+ *    once, and a read that another sweep or a claim acted on since changes nothing. What fails
+ *    after the lease went is found again by the next sweep: a live session with no lease, an
+ *    unsealed record with no lease.
+ * 2. Every live session with no lease (`unleasedLive`): `running` ends `failed`, `runner_lost`, at
+ *    once, since a running session always had a lease (its runner let go of it, or the sweep
+ *    removed it, but its end was not written); `starting` ends `failed`, `runner_unreachable`, once
+ *    it was made `startWaitSeconds` ago (its start never put in line, or its lease gone without
+ *    its end).
+ * 3. Every unsealed record with no lease (`listUnleasedUnsealed`) of a session that ended, sealed
+ *    `unfinished` by Consola with the session's end. A live session's is sealed with its end, once
+ *    step 2 has ended it.
+ * 4. The runners that did not ask for work within `RUNNER_FORGOTTEN_AFTER_SECONDS` are forgotten.
+ *
+ * Before `settings.sweepFrom` it changes nothing at all and answers zeros (Review Focus 3): after
+ * the app was away longer than a lease, every lease has run out, and its runners get one lease
+ * term to renew before anything is taken over, ended, sealed or forgotten.
+ *
+ * Accepted: a holder that renews in the instant between the sweep's read and its compare-and-set
+ * can still lose the lease, to a takeover offer or a removal, since both compare the number alone
+ * and a renewal does not move it. Its next call is `lease_lost`, and it lets go.
+ */
+export async function sweepPool(ports: PoolPorts, now: number): Promise<SweepCounts> {
+  const counts: SweepCounts = { offered: 0, ended: 0, sealed: 0 };
+  if (now < ports.settings.sweepFrom) return counts;
+  await sweepLeases(ports, now, counts);
+  if (counts.offered > 0) ports.wake();
+  await endUnleasedLive(ports, now, counts);
+  await sealUnleasedRecords(ports, now, counts);
+  try {
+    await ports.leases.forgetRunners(now - RUNNER_FORGOTTEN_AFTER_SECONDS);
+  } catch {
+    ports.report("The pool's sweep could not forget the runners not seen for an hour.");
+  }
+  return counts;
+}
+
+const byId = (sessions: readonly CloudSession[]): ReadonlyMap<string, CloudSession> =>
+  new Map(sessions.map((session) => [session.id, session]));
+
+/** Step 1 of `sweepPool`: what `sweepStep` says of each lease of the shared pool. */
+async function sweepLeases(ports: PoolPorts, now: number, counts: SweepCounts): Promise<void> {
+  let leases: RunnerLease[];
+  let sessions: ReadonlyMap<string, CloudSession>;
+  try {
+    leases = await ports.leases.ofPool(SHARED_POOL);
+    sessions = byId(await ports.sessions.findMany(leases.map((lease) => lease.sessionId)));
+  } catch {
+    ports.report("The pool's sweep could not read the shared pool's leases: it tries again.");
+    return;
+  }
+  for (const lease of leases) {
+    // A lease goes with its session (its key cascades): one whose session is gone went with it.
+    const session = sessions.get(lease.sessionId);
+    if (session === undefined) continue;
+    const step = sweepStep(lease, session, now, ports.settings);
+    if (step.kind === 'none') continue;
+    try {
+      await act(ports, lease, session, step, now, counts);
+    } catch {
+      ports.report(
+        `The pool's sweep failed on session ${lease.sessionId}'s lease at ${lease.number} (${codeOf(step)}): the next sweep picks it up.`,
+      );
+    }
+  }
+}
+
+/** Does what `sweepStep` said of `lease`, as read, and counts what landed. */
+async function act(
+  ports: PoolPorts,
+  lease: RunnerLease,
+  session: CloudSession,
+  step: Act,
+  now: number,
+  counts: SweepCounts,
+): Promise<void> {
+  if (step.kind === 'offer-takeover') {
+    if (await ports.leases.offerTakeover(lease.sessionId, lease.number)) counts.offered += 1;
+    return;
+  }
+  // The lease goes first, at the number read: a lease another sweep removed, or that moved on (a
+  // takeover's claim), is left alone, and so is its session.
+  if (!(await ports.leases.remove(lease.sessionId, lease.number))) return;
+  let endedAt = session.endedAt;
+  if (step.kind === 'end') {
+    const ending = await endFailed(ports, lease.sessionId, step.code, now);
+    if (ending === null) return;
+    if (ending.endedHere) counts.ended += 1;
+    endedAt = ending.session.endedAt;
+  }
+  if ((await sealHeldUnsealed(ports, lease.sessionId, endedAt ?? now)) === 'sealed') {
+    counts.sealed += 1;
+  }
+}
+
+/** The code a live session with no lease ends with at `now`, or null while it may still be queued. */
+function unleasedEnd(
+  session: CloudSession,
+  now: number,
+  settings: PoolSettings,
+): CellFailureCode | null {
+  if (session.status === 'running') return CELL_FAILURE_CODES.runnerLost;
+  if (session.createdAt + settings.startWaitSeconds <= now) {
+    return CELL_FAILURE_CODES.runnerUnreachable;
+  }
+  return null;
+}
+
+/** Step 2 of `sweepPool`: every live session with no lease, ended by `unleasedEnd`. */
+async function endUnleasedLive(ports: PoolPorts, now: number, counts: SweepCounts): Promise<void> {
+  let live: CloudSession[];
+  try {
+    live = await ports.leases.unleasedLive();
+  } catch {
+    ports.report(
+      "The pool's sweep could not read the live sessions with no lease: it tries again.",
+    );
+    return;
+  }
+  for (const session of live) {
+    const code = unleasedEnd(session, now, ports.settings);
+    if (code === null) continue;
+    try {
+      const ending = await endFailed(ports, session.id, code, now);
+      if (ending?.endedHere) counts.ended += 1;
+    } catch {
+      ports.report(
+        `The pool's sweep could not end session ${session.id}, which no lease holds (${code}): the next sweep tries again.`,
+      );
+    }
+  }
+}
+
+/** Step 3 of `sweepPool`: every unsealed record with no lease, of a session that ended. */
+async function sealUnleasedRecords(
+  ports: PoolPorts,
+  now: number,
+  counts: SweepCounts,
+): Promise<void> {
+  let unsealed: HeldCopy[];
+  let sessions: ReadonlyMap<string, CloudSession>;
+  try {
+    unsealed = await ports.records.listUnleasedUnsealed();
+    sessions = byId(await ports.sessions.findMany(unsealed.map((held) => held.sessionId)));
+  } catch {
+    ports.report(
+      "The pool's sweep could not read the unsealed records with no lease: it tries again.",
+    );
+    return;
+  }
+  for (const held of unsealed) {
+    // A record goes with its session; a live one's waits for step 2 to end it, and its end.
+    const session = sessions.get(held.sessionId);
+    if (session === undefined || !isEnded(session.status)) continue;
+    try {
+      if ((await sealUnfinished(ports, held, session.endedAt ?? now)) !== null) counts.sealed += 1;
+    } catch {
+      ports.report(
+        `The pool's sweep could not seal session ${held.sessionId}'s record, which no lease holds (unfinished): the next sweep tries again.`,
+      );
+    }
+  }
 }

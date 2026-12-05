@@ -11,6 +11,7 @@ import type {
   RecordSeal,
   SandboxLinkReport,
   SessionUpdate,
+  UpdateCall,
   WorkQuery,
 } from '@consola/runner-protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -43,7 +44,9 @@ import {
   receiveLeasedRecord,
   releaseLease,
   renewHeldLease,
+  sweepPool,
 } from './runnerPool.js';
+import { receiveRecordMessage } from './sessionRecords.js';
 
 let db: Database;
 let close: () => Promise<void>;
@@ -759,5 +762,425 @@ describe('poolStartFacts', () => {
     expect(
       await poolStartFacts({ ...ports, modelKeys, repositories: unavailable }, 'acme'),
     ).toMatchObject({ repositories: 'unavailable' });
+  });
+});
+
+describe('sweepPool', () => {
+  const NOTHING = { offered: 0, ended: 0, sealed: 0 };
+
+  /** `id` held by runner-a at 1, running, its record's first batch kept, in a sandbox when one is named. */
+  async function runningHeld(id: string, sandboxId: string | null): Promise<void> {
+    await held(id);
+    const call: UpdateCall = {
+      runnerId: 'runner-a',
+      lease: 1,
+      update: update({ sessionId: id, status: 'running' }),
+    };
+    if (sandboxId !== null) call.sandboxId = sandboxId;
+    expect(await applyLeasedUpdate(ports, id, call)).toBe('applied');
+    expect(
+      await receiveLeasedRecord(ports, id, {
+        runnerId: 'runner-a',
+        lease: 1,
+        batch: batch(id, 0),
+      }),
+    ).toMatchObject({ type: 'record.ack', sequence: 0 });
+  }
+
+  /** A session no lease holds, with its record's first batch kept as a runner's socket keeps one. */
+  async function unleasedWithRecord(id: string, over: Partial<CloudSession> = {}): Promise<void> {
+    await sessions.insert(session(id, over));
+    const writer = { holds: (held: CloudSession) => held.id === id, lease: null };
+    expect(await receiveRecordMessage(ports, writer, batch(id, 0))).toMatchObject({
+      type: 'record.ack',
+      sequence: 0,
+    });
+  }
+
+  /** The record the sweep seals: what the app held, `unfinished`, by Consola, at the session's end. */
+  const sealedUnfinished = (endedAt: number) => ({
+    state: 'sealed',
+    sealedBy: 'consola',
+    refusal: null,
+    record: {
+      events: [{ n: 0 }],
+      cutOff: 'unfinished',
+      endedAt: new Date(endedAt * 1000).toISOString(),
+    },
+  });
+
+  it('offers a held lease that ran out for takeover, keeping its sandbox, and wakes the polls once', async () => {
+    await runningHeld('s-1', 'sbx-sprocket-1');
+    await runningHeld('s-2', 'sbx-sprocket-2');
+    expect(wakes).toBe(2);
+
+    now = NOW + 89;
+    expect(await sweepPool(ports, now)).toEqual(NOTHING);
+    now = NOW + 90;
+    expect(await sweepPool(ports, now)).toEqual({ offered: 2, ended: 0, sealed: 0 });
+    expect(wakes).toBe(3);
+    expect(await leases.ofPool(SHARED_POOL)).toMatchObject([
+      {
+        sessionId: 's-1',
+        number: 2,
+        runnerId: null,
+        takeover: true,
+        renewedAt: NOW,
+        sandboxId: 'sbx-sprocket-1',
+      },
+      {
+        sessionId: 's-2',
+        number: 2,
+        runnerId: null,
+        takeover: true,
+        renewedAt: NOW,
+        sandboxId: 'sbx-sprocket-2',
+      },
+    ]);
+    // The session and its record are left for the runner that takes it over.
+    expect(await sessions.find('s-1')).toMatchObject({ status: 'running', errorCode: null });
+    expect(await answeredRecord(records, 'acme', 's-1')).toEqual({ state: 'copying' });
+
+    // Offered once: a sweep that offers nothing wakes nothing.
+    expect(await sweepPool(ports, now)).toEqual(NOTHING);
+    expect(wakes).toBe(3);
+  });
+
+  it('ends a held lease that ran out with no sandbox runner_lost, seals its record, and removes it', async () => {
+    await runningHeld('s-1', null);
+    now = NOW + 90;
+    expect(await sweepPool(ports, now)).toEqual({ offered: 0, ended: 1, sealed: 1 });
+    expect(await sessions.find('s-1')).toMatchObject({
+      status: 'failed',
+      error: null,
+      errorCode: 'runner_lost',
+      endedAt: NOW + 90,
+    });
+    expect(await answeredRecord(records, 'acme', 's-1')).toMatchObject(sealedUnfinished(NOW + 90));
+    expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
+    expect(wakes).toBe(1);
+    expect(lines).toEqual([]);
+  });
+
+  it('ends a takeover nobody claims within 10 minutes of its last renewal runner_lost, and seals its record', async () => {
+    await runningHeld('s-1', 'sbx-sprocket-1');
+    now = NOW + 60;
+    expect(await renewHeldLease(ports, 's-1', { runnerId: 'runner-a', lease: 1 })).toMatchObject({
+      kind: 'renewed',
+    });
+    now = NOW + 150;
+    expect(await sweepPool(ports, now)).toEqual({ offered: 1, ended: 0, sealed: 0 });
+
+    now = NOW + 60 + 599;
+    expect(await sweepPool(ports, now)).toEqual(NOTHING);
+    expect(await leases.ofPool(SHARED_POOL)).toMatchObject([{ number: 2, takeover: true }]);
+
+    now = NOW + 60 + 600;
+    expect(await sweepPool(ports, now)).toEqual({ offered: 0, ended: 1, sealed: 1 });
+    expect(await sessions.find('s-1')).toMatchObject({
+      status: 'failed',
+      error: null,
+      errorCode: 'runner_lost',
+      endedAt: NOW + 660,
+    });
+    expect(await answeredRecord(records, 'acme', 's-1')).toMatchObject(sealedUnfinished(NOW + 660));
+    expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
+  });
+
+  it('ends a start that waited in line past the longest wait start_waited_too_long, and removes its lease', async () => {
+    await queued('s-1');
+    now = NOW + 599;
+    expect(await sweepPool(ports, now)).toEqual(NOTHING);
+    now = NOW + 600;
+    expect(await sweepPool(ports, now)).toEqual({ offered: 0, ended: 1, sealed: 0 });
+    expect(await sessions.find('s-1')).toMatchObject({
+      status: 'failed',
+      error: null,
+      errorCode: 'start_waited_too_long',
+      endedAt: NOW + 600,
+    });
+    expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
+    expect(await records.copyOf('s-1')).toBeNull();
+  });
+
+  it('seals and removes the lease of a session that ended, and leaves its end as it is', async () => {
+    // s-1: offered for takeover, then the person stopped it.
+    await runningHeld('s-1', 'sbx-sprocket-1');
+    // s-2: its runner said it stopped, then went away without sealing or letting go.
+    await runningHeld('s-2', 'sbx-sprocket-2');
+    expect(await leases.offerTakeover('s-1', 1)).toBe(true);
+    now = NOW + 30;
+    expect(await sessions.update('s-1', 'running', { status: 'stopped', endedAt: now })).toBe(true);
+    await askToStop(ports, session('s-1'));
+    expect(
+      await applyLeasedUpdate(ports, 's-2', {
+        runnerId: 'runner-a',
+        lease: 1,
+        update: update({ sessionId: 's-2', status: 'stopped' }),
+      }),
+    ).toBe('applied');
+
+    // The unheld takeover goes at once; the held lease once it runs out.
+    expect(await sweepPool(ports, now)).toEqual({ offered: 0, ended: 0, sealed: 1 });
+    expect(await leases.ofPool(SHARED_POOL)).toMatchObject([{ sessionId: 's-2', number: 1 }]);
+    now = NOW + 90;
+    expect(await sweepPool(ports, now)).toEqual({ offered: 0, ended: 0, sealed: 1 });
+    expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
+
+    for (const id of ['s-1', 's-2']) {
+      expect(await sessions.find(id)).toMatchObject({
+        status: 'stopped',
+        errorCode: null,
+        endedAt: NOW + 30,
+      });
+      expect(await answeredRecord(records, 'acme', id)).toMatchObject(sealedUnfinished(NOW + 30));
+    }
+  });
+
+  it('ends a live session with no lease: running at once runner_lost, starting once it waited runner_unreachable', async () => {
+    await sessions.insert(session('s-running', { status: 'running' }));
+    await sessions.insert(session('s-young', { createdAt: NOW - 599 }));
+    await sessions.insert(session('s-old', { createdAt: NOW - 600 }));
+    await sessions.insert(session('s-stopped', { status: 'stopped', endedAt: NOW - 60 }));
+
+    expect(await sweepPool(ports, now)).toEqual({ offered: 0, ended: 2, sealed: 0 });
+    expect(await sessions.find('s-running')).toMatchObject({
+      status: 'failed',
+      error: null,
+      errorCode: 'runner_lost',
+      endedAt: NOW,
+    });
+    expect(await sessions.find('s-old')).toMatchObject({
+      status: 'failed',
+      error: null,
+      errorCode: 'runner_unreachable',
+      endedAt: NOW,
+    });
+    expect(await sessions.find('s-young')).toEqual(session('s-young', { createdAt: NOW - 599 }));
+    expect(await sessions.find('s-stopped')).toEqual(
+      session('s-stopped', { status: 'stopped', endedAt: NOW - 60 }),
+    );
+
+    // Once it has waited, the young one ends too.
+    now = NOW + 1;
+    expect(await sweepPool(ports, now)).toEqual({ offered: 0, ended: 1, sealed: 0 });
+    expect(await sessions.find('s-young')).toMatchObject({ errorCode: 'runner_unreachable' });
+  });
+
+  it('seals every unsealed record with no lease unfinished, by Consola, at its session’s end', async () => {
+    await unleasedWithRecord('s-1', { status: 'stopped', endedAt: NOW - 30 });
+    // Live with no lease: ended first, then sealed with that end, in the same sweep.
+    await unleasedWithRecord('s-2', { status: 'running' });
+
+    expect(await sweepPool(ports, now)).toEqual({ offered: 0, ended: 1, sealed: 2 });
+    expect(await answeredRecord(records, 'acme', 's-1')).toMatchObject(sealedUnfinished(NOW - 30));
+    expect(await sessions.find('s-1')).toMatchObject({ status: 'stopped', endedAt: NOW - 30 });
+    expect(await answeredRecord(records, 'acme', 's-2')).toMatchObject(sealedUnfinished(NOW));
+    expect(await sessions.find('s-2')).toMatchObject({
+      status: 'failed',
+      errorCode: 'runner_lost',
+    });
+
+    // Sealed once.
+    now = NOW + 1;
+    expect(await sweepPool(ports, now)).toEqual(NOTHING);
+  });
+
+  it('goes on past an item that fails, says so by ids alone, and finishes it at the next sweep', async () => {
+    await runningHeld('s-1', null);
+    await runningHeld('s-2', null);
+    const failing: PoolPorts = {
+      ...ports,
+      sessions: {
+        ...sessions,
+        update: (sessionId, expected, changes) =>
+          sessionId === 's-1'
+            ? Promise.reject(new Error('the database went away: password=hunter2'))
+            : sessions.update(sessionId, expected, changes),
+      },
+    };
+    now = NOW + 90;
+    expect(await sweepPool(failing, now)).toEqual({ offered: 0, ended: 1, sealed: 1 });
+    expect(await sessions.find('s-2')).toMatchObject({
+      status: 'failed',
+      errorCode: 'runner_lost',
+    });
+    expect(await answeredRecord(records, 'acme', 's-2')).toMatchObject(sealedUnfinished(NOW + 90));
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      expect(line).toContain('s-1');
+      expect(line).not.toContain('s-2');
+      expect(line).not.toContain('database went away');
+      expect(line).not.toContain('hunter2');
+    }
+
+    // Its lease went first, so the next sweep finds it live with no lease, ends it, and seals it.
+    expect(await sessions.find('s-1')).toMatchObject({ status: 'running' });
+    expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
+    now = NOW + 91;
+    expect(await sweepPool(ports, now)).toEqual({ offered: 0, ended: 1, sealed: 1 });
+    expect(await sessions.find('s-1')).toMatchObject({
+      status: 'failed',
+      errorCode: 'runner_lost',
+      endedAt: NOW + 91,
+    });
+    expect(await answeredRecord(records, 'acme', 's-1')).toMatchObject(sealedUnfinished(NOW + 91));
+  });
+
+  it('forgets the runners that did not ask for work within an hour', async () => {
+    const ago = { 'runner-a': 59 * 60, 'runner-b': 61 * 60 };
+    for (const [runnerId, seconds] of Object.entries(ago)) {
+      await leases.noteRunner({
+        runnerId,
+        pool: SHARED_POOL,
+        harnesses: ['claude'],
+        slots: 1,
+        takeovers: true,
+        at: NOW - seconds,
+      });
+    }
+    expect(await sweepPool(ports, now)).toEqual(NOTHING);
+    expect((await leases.onlineRunners(SHARED_POOL, 0)).map((runner) => runner.runnerId)).toEqual([
+      'runner-a',
+    ]);
+  });
+
+  it('takes over or ends nothing in its first lease term after the app was away, and then only what was not renewed (Review Focus 3)', async () => {
+    const ids = ['s-1', 's-2', 's-3', 's-4'];
+    // s-3's runner last renewed long ago; s-1's and s-2's not long before the app went away.
+    now = NOW - 700;
+    await runningHeld('s-3', 'sbx-sprocket-3');
+    now = NOW - 100;
+    await runningHeld('s-1', 'sbx-sprocket-1');
+    await runningHeld('s-2', 'sbx-sprocket-2');
+    // A live session with no lease, its record unsealed, and a runner not seen for two hours.
+    await unleasedWithRecord('s-4', { status: 'running' });
+    await leases.noteRunner({
+      runnerId: 'runner-old',
+      pool: SHARED_POOL,
+      harnesses: ['claude'],
+      slots: 1,
+      takeovers: true,
+      at: NOW - 7200,
+    });
+
+    // The app comes back at NOW, with every lease run out: s-3 past its takeover window too.
+    const back: PoolPorts = { ...ports, settings: { ...SETTINGS, sweepFrom: NOW + 90 } };
+    const state = async () => ({
+      leases: await leases.ofPool(SHARED_POOL),
+      sessions: (await sessions.findMany(ids)).sort((a, b) => a.id.localeCompare(b.id)),
+      records: await Promise.all(ids.map((id) => answeredRecord(records, 'acme', id))),
+      runners: await leases.onlineRunners(SHARED_POOL, 0),
+    });
+    const before = await state();
+    expect(before.leases.every((lease) => lease.expiresAt !== null && lease.expiresAt <= NOW)).toBe(
+      true,
+    );
+    now = NOW;
+    expect(await sweepPool(back, now)).toEqual(NOTHING);
+    expect(await state()).toEqual(before);
+    expect(wakes).toBe(3);
+
+    // s-1's runner renews in that term, and keeps its lease.
+    now = NOW + 30;
+    expect(await renewHeldLease(back, 's-1', { runnerId: 'runner-a', lease: 1 })).toMatchObject({
+      kind: 'renewed',
+      lease: { number: 1, expiresAt: NOW + 120 },
+    });
+    now = NOW + 89;
+    expect(await sweepPool(back, now)).toEqual(NOTHING);
+    const renewed = await state();
+    expect({
+      ...renewed,
+      leases: renewed.leases.filter((lease) => lease.sessionId !== 's-1'),
+    }).toEqual({ ...before, leases: before.leases.filter((lease) => lease.sessionId !== 's-1') });
+    expect(wakes).toBe(3);
+
+    now = NOW + 90;
+    expect(await sweepPool(back, now)).toEqual({ offered: 1, ended: 2, sealed: 2 });
+    expect(wakes).toBe(4);
+    expect(await leases.ofPool(SHARED_POOL)).toMatchObject([
+      { sessionId: 's-1', number: 1, runnerId: 'runner-a', expiresAt: NOW + 120 },
+      { sessionId: 's-2', number: 2, runnerId: null, takeover: true },
+    ]);
+    expect(await sessions.find('s-1')).toMatchObject({ status: 'running' });
+    expect(await sessions.find('s-2')).toMatchObject({ status: 'running' });
+    for (const id of ['s-3', 's-4']) {
+      expect(await sessions.find(id)).toMatchObject({
+        status: 'failed',
+        errorCode: 'runner_lost',
+        endedAt: NOW + 90,
+      });
+      expect(await answeredRecord(records, 'acme', id)).toMatchObject(sealedUnfinished(NOW + 90));
+    }
+    expect((await leases.onlineRunners(SHARED_POOL, 0)).map((runner) => runner.runnerId)).toEqual([
+      'runner-a',
+    ]);
+  });
+
+  it('offers a lease once, and ends a session once, when two sweeps run at once', async () => {
+    await runningHeld('s-1', 'sbx-sprocket-1');
+    await runningHeld('s-2', null);
+    now = NOW + 90;
+    const swept = await Promise.all([sweepPool(ports, now), sweepPool(ports, now)]);
+    expect({
+      offered: swept[0].offered + swept[1].offered,
+      ended: swept[0].ended + swept[1].ended,
+      sealed: swept[0].sealed + swept[1].sealed,
+    }).toEqual({ offered: 1, ended: 1, sealed: 1 });
+    expect(wakes).toBe(3);
+    expect(await leases.ofPool(SHARED_POOL)).toMatchObject([
+      { sessionId: 's-1', number: 2, runnerId: null, takeover: true },
+    ]);
+    expect(await sessions.find('s-2')).toMatchObject({
+      status: 'failed',
+      errorCode: 'runner_lost',
+    });
+    expect(lines).toEqual([]);
+  });
+
+  it('changes nothing a second time from a read another sweep acted on since', async () => {
+    await runningHeld('s-1', 'sbx-sprocket-1');
+    now = NOW + 90;
+    const read = await leases.ofPool(SHARED_POOL);
+    const late: PoolPorts = {
+      ...ports,
+      leases: { ...leases, ofPool: () => Promise.resolve(read) },
+    };
+    expect(await sweepPool(ports, now)).toEqual({ offered: 1, ended: 0, sealed: 0 });
+    expect(await lookForWork(ports, asked('runner-b'))).toMatchObject({
+      sessionId: 's-1',
+      lease: 2,
+      takeover: true,
+    });
+    expect(await claimLease(ports, 's-1', { runnerId: 'runner-b', lease: 2 })).toMatchObject({
+      kind: 'claimed',
+    });
+
+    // The read says to offer s-1 for takeover: its number moved on, so nothing is offered.
+    expect(await sweepPool(late, now)).toEqual(NOTHING);
+    expect(wakes).toBe(2);
+
+    // Later the read says to end it, its takeover window over: runner-b holds it, and keeps it.
+    now = NOW + 600;
+    expect(await renewHeldLease(ports, 's-1', { runnerId: 'runner-b', lease: 3 })).toMatchObject({
+      kind: 'renewed',
+    });
+    expect(await sweepPool(late, now)).toEqual(NOTHING);
+    expect(await leases.ofPool(SHARED_POOL)).toMatchObject([
+      { sessionId: 's-1', number: 3, runnerId: 'runner-b', expiresAt: NOW + 690 },
+    ]);
+    expect(await sessions.find('s-1')).toMatchObject({ status: 'running', errorCode: null });
+    expect(await answeredRecord(records, 'acme', 's-1')).toEqual({ state: 'copying' });
+  });
+
+  it('changes nothing before the copy’s first lease term is over, whatever it finds (R10)', async () => {
+    await queued('s-1');
+    await sessions.insert(session('s-2', { status: 'running' }));
+    const early: PoolPorts = { ...ports, settings: { ...SETTINGS, sweepFrom: NOW + 3600 } };
+    now = NOW + 3599;
+    expect(await sweepPool(early, now)).toEqual(NOTHING);
+    expect(await leases.ofPool(SHARED_POOL)).toMatchObject([{ sessionId: 's-1', number: 0 }]);
+    expect(await sessions.find('s-2')).toMatchObject({ status: 'running' });
   });
 });

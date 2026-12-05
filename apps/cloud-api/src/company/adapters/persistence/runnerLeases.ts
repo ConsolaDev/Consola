@@ -12,6 +12,7 @@ import {
   isNull,
   lt,
   lte,
+  notExists,
   or,
   sql,
 } from 'drizzle-orm';
@@ -22,6 +23,7 @@ import type { ClaimResult, RunnerLeaseStore } from '../../application/ports.js';
 import { LIVE_STATUSES } from '../../domain/cloudSession.js';
 import { waitingOf } from '../../domain/runnerLease.js';
 import type { RunnerLease, Waiting } from '../../domain/runnerLease.js';
+import { toSession } from './cloudSessions.js';
 import { copyPointOn } from './conversationRecords.js';
 import type { Database, Transaction } from './database.js';
 import { cloudSessions, poolRunners, runnerLeases } from './tables.js';
@@ -445,6 +447,19 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
         .where(eq(runnerLeases.pool, pool))
         .orderBy(asc(runnerLeases.queuedAt), asc(runnerLeases.sessionId));
       return rows.map(toLease);
+    },
+
+    async unleasedLive() {
+      const leaseOf = db
+        .select({ sessionId: runnerLeases.sessionId })
+        .from(runnerLeases)
+        .where(eq(runnerLeases.sessionId, cloudSessions.id));
+      const rows = await db
+        .select()
+        .from(cloudSessions)
+        .where(and(inArray(cloudSessions.status, [...LIVE_STATUSES]), notExists(leaseOf)))
+        .orderBy(asc(cloudSessions.createdAt), asc(cloudSessions.id));
+      return rows.map(toSession);
     },
 
     liveSlots,
