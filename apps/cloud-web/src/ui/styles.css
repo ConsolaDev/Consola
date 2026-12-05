@@ -1455,15 +1455,8 @@ mark.match {
   min-width: 0;
 }
 
-/* An item on the way (a run's request) gives way before the page on screen does, and never takes
-   more than its share; a page on the way (Runs) keeps its width, and the page on screen a few
-   letters whatever happens. */
-.crumbs-item[data-role="item"] {
-  flex: 0 4 auto;
-  min-width: 5ch;
-  max-width: 36ch;
-}
-
+/* A page on the way (Runs) keeps its width, and the page on screen a few letters whatever
+   happens. */
 .crumbs-item[data-kind="here"] {
   flex: 0 1 auto;
   min-width: 6ch;
@@ -1690,10 +1683,8 @@ a.crumb:focus-visible,
     padding-block: 24px 36px;
   }
 
-  /* The workspace is its icon alone, and a run's request steps out (its run's page links it), so
-     the page on screen keeps its room. */
-  .crumb-workspace > .crumb-label,
-  .crumbs-item[data-role="item"] {
+  /* The workspace is its icon alone, so the page on screen keeps its room. */
+  .crumb-workspace > .crumb-label {
     display: none;
   }
 }

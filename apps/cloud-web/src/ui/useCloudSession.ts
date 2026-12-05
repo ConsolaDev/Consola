@@ -63,7 +63,8 @@ export type ChatConnect = {
  * workspace) shows instead, and the chat goes with it.
  *
  * What its chat says of how the run ran (`tellFacts`) is kept here (`facts`), so the page still says
- * it while another tab is in front and the chat is away.
+ * it while the chat is away, and what only a live host says stays once the record takes the chat's
+ * place (`mergeChatFacts`).
  */
 export function useCloudSession(workspace: MyWorkspace, sessionId: string) {
   const [view, setView] = useState<SessionView>({ kind: 'loading' });

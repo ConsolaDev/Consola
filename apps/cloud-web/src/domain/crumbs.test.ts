@@ -82,35 +82,15 @@ describe('the bar', () => {
     );
   });
 
-  it('puts a run under its own factory, its request between, however it was opened', () => {
-    const run = {
-      factory: software,
-      title: 'Review #482',
-      parent: { id: 'r-0', title: 'Why is checkout slow?' },
-    };
+  it('puts a run under its own factory, however it was opened', () => {
+    const run = { factory: software, title: 'Review #482' };
     const list = crumbs('#/runs/r-1', 'runs', { run });
-    expect(said(list)).toBe(
-      'Consola / Software Factory / Runs / Why is checkout slow? / [Review #482]',
-    );
-    expect(list[2]).toEqual({
-      kind: 'link',
-      label: 'Runs',
-      href: '#/runs?factory=f-1',
-      role: 'page',
-    });
-    expect(list[3]).toEqual({
-      kind: 'link',
-      label: 'Why is checkout slow?',
-      href: '#/runs/r-0',
-      role: 'item',
-    });
-    expect(said(crumbs('#/runs/r-1', 'runs', { run: { ...run, parent: null } }))).toBe(
-      'Consola / Software Factory / Runs / [Review #482]',
-    );
+    expect(said(list)).toBe('Consola / Software Factory / Runs / [Review #482]');
+    expect(list[2]).toEqual({ kind: 'link', label: 'Runs', href: '#/runs?factory=f-1' });
   });
 
   it("names a run's factory from its record, even one the list does not hold", () => {
-    const run = { factory: { id: 'f-9', name: 'Elsewhere' }, title: 'A run', parent: null };
+    const run = { factory: { id: 'f-9', name: 'Elsewhere' }, title: 'A run' };
     expect(said(crumbs('#/runs/r-1', 'runs', { run, factories: 'unread' }))).toBe(
       'Consola / Elsewhere / Runs / [A run]',
     );
@@ -119,7 +99,7 @@ describe('the bar', () => {
   it('shows what it knows of a run still being read, and says when there is none', () => {
     const loading = crumbs('#/runs/r-1', 'runs');
     expect(said(loading)).toBe('Consola / … / Runs / […]');
-    expect(loading[2]).toEqual({ kind: 'link', label: 'Runs', href: '#/runs', role: 'page' });
+    expect(loading[2]).toEqual({ kind: 'link', label: 'Runs', href: '#/runs' });
     expect(said(crumbs('#/runs/r-1', 'runs', { run: 'missing' }))).toBe(
       `Consola / Runs / [${RUN_NOT_FOUND}]`,
     );

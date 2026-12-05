@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { checkFactory, factoryCheckOf } from './factoryCheck';
+import { checkFactory } from './factoryCheck';
 import { draftOf, withRemoved } from './factoryDraft';
 import {
   bodyLine,
   checkNaming,
   FACTORY_YML_SKELETON,
+  folderFor,
+  holdsAgent,
   kindOfPath,
   NAME_RULE,
   NEW_KINDS,
@@ -15,28 +17,63 @@ import {
   skeletonFor,
   skillOf,
 } from './factoryKinds';
-import type { NameFacts } from './factoryKinds';
+import type { NameFacts, NewKind } from './factoryKinds';
 
 const file = (path: string, content: string) => ({ path, content });
 
+/** A new file of `kind`, as the page makes it in a factory that holds an agent, or none. */
+const made = (kind: NewKind, name: string, firstAgent = false) =>
+  file(pathFor(kind, name), skeletonFor(kind, name, { firstAgent }));
+
 describe('the skeletons', () => {
+  const lead = made('agent', 'lead', true);
   const each = [
     file('factory.yml', FACTORY_YML_SKELETON),
-    file(pathFor('automation', 'nightly'), skeletonFor('automation', 'nightly')),
-    file(pathFor('agent', 'reviewer'), skeletonFor('agent', 'reviewer')),
-    file(pathFor('skill', 'triage'), skeletonFor('skill', 'triage')),
+    lead,
+    made('agent', 'reviewer'),
+    made('skill', 'triage'),
   ];
 
-  it('each pass the checker alone', () => {
+  it('each pass the checker alone, an automation beside the orchestrator it goes to', () => {
     for (const one of each) expect(checkFactory([one]), one.path).toEqual([]);
+    expect(checkFactory([lead, made('automation', 'nightly')])).toEqual([]);
   });
 
   it('pass it all together, with an empty file inside the skill', () => {
-    expect(checkFactory([...each, file('skills/triage/refs/queries.md', '')])).toEqual([]);
+    expect(
+      checkFactory([
+        ...each,
+        made('automation', 'nightly'),
+        file('skills/triage/refs/queries.md', ''),
+      ]),
+    ).toEqual([]);
   });
 
-  it('start an automation only when someone starts it', () => {
-    expect(skeletonFor('automation', 'nightly')).toMatch(/^on: manual$/m);
+  it('make a factory’s first agent its orchestrator, and the others agents it dispatches', () => {
+    expect(skeletonFor('agent', 'lead', { firstAgent: true })).toMatch(
+      /^agentType: ORCHESTRATOR$/m,
+    );
+    expect(skeletonFor('agent', 'reviewer')).toMatch(/^agentType: CUSTOM$/m);
+    // Two orchestrators are a problem, so a second agent never is one.
+    expect(checkFactory([lead, made('agent', 'reviewer')])).toEqual([]);
+  });
+
+  it('say an automation needs an orchestrator, in a factory with none', () => {
+    expect(checkFactory([made('automation', 'nightly')])).toEqual([
+      expect.objectContaining({
+        file: 'automations/nightly/automation.md',
+        message: expect.stringContaining('the factory has no orchestrator'),
+      }),
+    ]);
+  });
+
+  it('start an automation that starts nothing until the person turns it on', () => {
+    expect(skeletonFor('automation', 'nightly')).toMatch(/^enabled: false$/m);
+  });
+
+  it('read factory.yml as the repositories the factory works in, none yet', () => {
+    expect(FACTORY_YML_SKELETON).toMatch(/^repos: \[\]$/m);
+    expect(FACTORY_YML_SKELETON).not.toMatch(/automations:/);
   });
 
   it('name a skill by its folder, and leave a file inside a skill empty', () => {
@@ -46,29 +83,53 @@ describe('the skeletons', () => {
 });
 
 describe('the name rule', () => {
-  const names = ['ok', 'Bad', 'a_b', '-a', 'a b', 'a.b', '9x', 'x-', 'é', '', 'a'.repeat(64)];
+  const names = ['ok', 'Bad', '-a', 'a b', 'a.b', '9x', 'x-', 'é', '', 'a'.repeat(63)];
 
   it('is the checker’s, for every kind a name makes', () => {
-    for (const name of [...names, 'a'.repeat(65)]) {
+    for (const name of [...names, 'a'.repeat(64)]) {
       for (const kind of NEW_KINDS) {
-        const accepted =
-          checkFactory([file(pathFor(kind, name), skeletonFor(kind, name))]).length === 0;
+        // An automation goes to the orchestrator, so it is checked beside one.
+        const lead = kind === 'automation' ? [made('agent', 'lead', true)] : [];
+        const accepted = checkFactory([...lead, made(kind, name)]).length === 0;
         expect(accepted, `${kind} ${JSON.stringify(name)}`).toBe(NAME_RULE.test(name));
       }
     }
   });
+
+  it('is narrower than an agent’s or automation’s: no `_`, which a skill may not have', () => {
+    expect(NAME_RULE.test('a_b')).toBe(false);
+    expect(checkFactory([made('agent', 'a_b', true)])).toEqual([]);
+    expect(checkFactory([made('skill', 'a_b')])).not.toEqual([]);
+  });
 });
 
 describe('a path’s kind', () => {
-  it('is what the format reads it as', () => {
+  it('is what an agent team reads it as', () => {
     expect(kindOfPath('factory.yml')).toBe('factory');
-    expect(kindOfPath('automations/nightly.yaml')).toBe('automation');
-    expect(kindOfPath('agents/reviewer.md')).toBe('agent');
+    expect(kindOfPath('agents/reviewer/agent.md')).toBe('agent');
+    expect(kindOfPath('automations/nightly/automation.md')).toBe('automation');
     expect(kindOfPath('skills/triage/SKILL.md')).toBe('skill');
     expect(kindOfPath('skills/triage/refs/queries.md')).toBe('skill-file');
-    expect(kindOfPath('evals/smoke.yaml')).toBeNull();
     expect(skillOf('skills/triage/refs/queries.md')).toBe('triage');
-    expect(skillOf('agents/reviewer.md')).toBeNull();
+    expect(skillOf('agents/reviewer/agent.md')).toBeNull();
+  });
+
+  it('is none for a file the team does not read, a steps file among them', () => {
+    for (const path of [
+      'agents/reviewer.md',
+      'automations/nightly.yaml',
+      'agents/reviewer/notes.md',
+      'environments/ci.yaml',
+      'evals/smoke.yaml',
+    ]) {
+      expect(kindOfPath(path), path).toBeNull();
+    }
+  });
+
+  it('tells whether a factory holds an agent yet', () => {
+    expect(holdsAgent([])).toBe(false);
+    expect(holdsAgent(['factory.yml', 'agents/reviewer.md', 'skills/x/SKILL.md'])).toBe(false);
+    expect(holdsAgent(['agents/reviewer/agent.md'])).toBe(true);
   });
 });
 
@@ -79,26 +140,30 @@ describe('naming a file', () => {
         version: 1,
         files: [
           file('factory.yml', 'version: 1\n'),
-          file('agents/reviewer.md', 'x'),
-          file('agents/old.md', 'x'),
-          file('automations/nightly.yaml', 'x'),
+          file('agents/reviewer/agent.md', 'x'),
+          file('agents/old/agent.md', 'x'),
+          file('agents/stray/notes.md', 'x'),
+          file('automations/nightly/automation.md', 'x'),
           file('skills/triage/SKILL.md', 'x'),
           file('skills/triage/refs/queries.md', 'x'),
         ],
       }),
-      'agents/old.md',
+      'agents/old/agent.md',
     ),
-    ['weekly'],
   );
 
   it('puts the fixed parts of the path around the field', () => {
     expect(namingParts({ type: 'new', kind: 'agent' })).toEqual({
       before: 'agents/',
-      after: '.md',
+      after: '/agent.md',
     });
     expect(namingParts({ type: 'new', kind: 'automation' })).toEqual({
       before: 'automations/',
-      after: '.yaml',
+      after: '/automation.md',
+    });
+    expect(namingParts({ type: 'rename', path: 'agents/reviewer/agent.md' })).toEqual({
+      before: 'agents/',
+      after: '/agent.md',
     });
     expect(namingParts({ type: 'new', kind: 'skill' })).toEqual({ before: 'skills/', after: '/' });
     expect(namingParts({ type: 'new-in-skill', skill: 'triage' })).toEqual({
@@ -117,7 +182,10 @@ describe('naming a file', () => {
 
   it('starts empty for a new file, and with the current name for a rename', () => {
     expect(namingStart({ type: 'new', kind: 'agent' })).toBe('');
-    expect(namingStart({ type: 'rename', path: 'agents/reviewer.md' })).toBe('reviewer');
+    expect(namingStart({ type: 'rename', path: 'agents/reviewer/agent.md' })).toBe('reviewer');
+    expect(namingStart({ type: 'rename', path: 'automations/nightly/automation.md' })).toBe(
+      'nightly',
+    );
     expect(namingStart({ type: 'rename', path: 'skills/triage/refs/queries.md' })).toBe(
       'refs/queries.md',
     );
@@ -127,7 +195,11 @@ describe('naming a file', () => {
   it('makes the path from a good name', () => {
     expect(checkNaming({ type: 'new', kind: 'agent' }, 'sprocket', facts)).toEqual({
       ok: true,
-      path: 'agents/sprocket.md',
+      path: 'agents/sprocket/agent.md',
+    });
+    expect(checkNaming({ type: 'new', kind: 'automation' }, 'weekly', facts)).toEqual({
+      ok: true,
+      path: 'automations/weekly/automation.md',
     });
     expect(checkNaming({ type: 'new', kind: 'skill' }, 'sorting', facts)).toEqual({
       ok: true,
@@ -140,6 +212,7 @@ describe('naming a file', () => {
       ok: true,
       path: 'skills/sorting/',
     });
+    expect(folderFor('agent', 'sprocket')).toBe('agents/sprocket/');
   });
 
   it('says why a name cannot be made', () => {
@@ -153,33 +226,44 @@ describe('naming a file', () => {
     expect(checkNaming(agent, 'reviewer', facts)).toEqual({
       ok: false,
       problem: 'taken',
-      path: 'agents/reviewer.md',
+      path: 'agents/reviewer/agent.md',
     });
     expect(checkNaming(agent, 'old', facts)).toEqual({
       ok: false,
       problem: 'removed',
-      path: 'agents/old.md',
+      path: 'agents/old/agent.md',
     });
-    expect(checkNaming({ type: 'new', kind: 'automation' }, 'weekly', facts)).toEqual({
+    // A folder that holds another file is taken too, by the folder.
+    expect(checkNaming(agent, 'stray', facts)).toEqual({
       ok: false,
-      problem: 'defined',
-      path: 'automations/weekly.yaml',
+      problem: 'taken',
+      path: 'agents/stray/',
+    });
+    expect(checkNaming({ type: 'new', kind: 'automation' }, 'nightly', facts)).toEqual({
+      ok: false,
+      problem: 'taken',
+      path: 'automations/nightly/automation.md',
     });
     expect(checkNaming({ type: 'new', kind: 'skill' }, 'triage', facts).ok).toBe(false);
   });
 
   it('accepts a file’s own name on a rename, and its saved one', () => {
-    expect(checkNaming({ type: 'rename', path: 'agents/reviewer.md' }, 'reviewer', facts)).toEqual({
+    const rename = { type: 'rename', path: 'agents/reviewer/agent.md' } as const;
+    expect(checkNaming(rename, 'reviewer', facts)).toEqual({
       ok: true,
-      path: 'agents/reviewer.md',
+      path: 'agents/reviewer/agent.md',
+    });
+    expect(checkNaming(rename, 'checker', facts)).toEqual({
+      ok: true,
+      path: 'agents/checker/agent.md',
     });
     expect(checkNaming({ type: 'rename-skill', skill: 'triage' }, 'triage', facts)).toEqual({
       ok: true,
       path: 'skills/triage/',
     });
-    expect(checkNaming({ type: 'rename', path: 'agents/checker.md' }, 'reviewer', facts).ok).toBe(
-      false,
-    );
+    expect(
+      checkNaming({ type: 'rename', path: 'agents/checker/agent.md' }, 'reviewer', facts).ok,
+    ).toBe(false);
   });
 
   it('checks a path inside a skill as a factory path', () => {
@@ -212,24 +296,10 @@ describe('naming a file', () => {
 describe('the caret in a new file', () => {
   it('lands on the first line of its body', () => {
     expect(bodyLine(FACTORY_YML_SKELETON)).toBe(3);
-    expect(bodyLine(skeletonFor('automation', 'nightly'))).toBe(2);
-    expect(bodyLine(skeletonFor('agent', 'reviewer'))).toBe(5);
+    expect(bodyLine(skeletonFor('automation', 'nightly'))).toBe(9);
+    expect(bodyLine(skeletonFor('agent', 'reviewer'))).toBe(6);
+    expect(bodyLine(skeletonFor('agent', 'lead', { firstAgent: true }))).toBe(6);
     expect(bodyLine(skeletonFor('skill', 'triage'))).toBe(6);
     expect(bodyLine('')).toBe(1);
-  });
-});
-
-describe('factoryCheckOf', () => {
-  it('names the automations factory.yml defines', () => {
-    const yml =
-      'version: 1\nautomations:\n  - name: weekly\n    on: manual\n    applies_to: [pr]\n    steps:\n      - run: echo hi\n';
-    expect(factoryCheckOf([file('factory.yml', yml)])).toEqual({
-      problems: [],
-      definedAutomations: ['weekly'],
-    });
-    expect(
-      factoryCheckOf([file(pathFor('automation', 'nightly'), skeletonFor('automation', 'nightly'))])
-        .definedAutomations,
-    ).toEqual([]);
   });
 });

@@ -2,32 +2,48 @@ import { pathsOf, removedPaths } from './factoryDraft';
 import type { FactoryDraft } from './factoryDraft';
 
 /**
- * The kinds of file a stored factory holds, as the Definition page makes them: `factory.yml`, an
- * automation, an agent, a skill and a file inside a skill. The person picks a kind and types a
- * name, never a path, so the page never makes a path the format refuses (a stray); and every new
- * file starts from a skeleton that passes the checker, so a new file never turns Save off. The
- * automation's skeleton runs only when someone starts it (`on: manual`).
+ * The kinds of file a factory holds, an agent team's, as the Definition page makes them:
+ * `factory.yml`, an agent (`agents/<name>/agent.md`), an automation
+ * (`automations/<name>/automation.md`), a skill (`skills/<name>/SKILL.md`) and a file inside a
+ * skill. The person picks a kind and types a name, never a path, so the page never makes a path the
+ * team does not read; and every new file starts from a skeleton factory-spec reads with no issue
+ * of its own. A factory's first agent is made its orchestrator, which its automations hand their
+ * events to; the automation's skeleton starts nothing until the person turns it on
+ * (`enabled: false`).
  *
- * The name rule is a copy of factory-spec's (`AUTOMATION_NAME_PATTERN`), so the page's bundle does
+ * The name rule is the narrowest of factory-spec's (an agent's or automation's folder,
+ * `TEAM_NAME_PATTERN`, and a skill's, `AUTOMATION_NAME_PATTERN`), copied so the page's bundle does
  * not load factory-spec before the checker is wanted; `factoryKinds.test.ts` pins the copy against
  * the checker for every kind a name makes.
  */
 
-/** An automation's, agent's or skill's name: the file's (or the skill folder's) own. */
-export const NAME_RULE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** An agent's, automation's or skill's name: its folder's. */
+export const NAME_RULE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 /** The kinds a person names, in the order the New menu offers them. */
-export type NewKind = 'automation' | 'agent' | 'skill';
-export const NEW_KINDS: readonly NewKind[] = ['automation', 'agent', 'skill'];
+export type NewKind = 'agent' | 'automation' | 'skill';
+export const NEW_KINDS: readonly NewKind[] = ['agent', 'automation', 'skill'];
 
-/** What a path is to the format; null for a file of a folder read later (`evals/`). */
+/** What a path is to an agent team; null for one it does not read (a steps file among them). */
 export type FileKind = 'factory' | NewKind | 'skill-file';
 
 /** The longest a file's path may be, in characters: the API's limit. */
 export const PATH_MAX = 256;
 
-const AUTOMATION_PATH = /^automations\/([^/]+)\.yaml$/;
-const AGENT_PATH = /^agents\/([^/]+)\.md$/;
+/** Each kind's tree, and the file its folder holds. */
+const KIND_TREES: Record<NewKind, string> = {
+  agent: 'agents',
+  automation: 'automations',
+  skill: 'skills',
+};
+const KIND_FILES: Record<NewKind, string> = {
+  agent: 'agent.md',
+  automation: 'automation.md',
+  skill: 'SKILL.md',
+};
+
+const AGENT_PATH = /^agents\/([^/]+)\/agent\.md$/;
+const AUTOMATION_PATH = /^automations\/([^/]+)\/automation\.md$/;
 const SKILL_PATH = /^skills\/([^/]+)\/(.+)$/;
 
 export function kindOfPath(path: string): FileKind | null {
@@ -44,35 +60,54 @@ export function skillOf(path: string): string | null {
   return SKILL_PATH.exec(path)?.[1] ?? null;
 }
 
-/** Where a new file of `kind` named `name` goes. A skill is made as its `SKILL.md`. */
-export function pathFor(kind: NewKind, name: string): string {
-  switch (kind) {
-    case 'automation':
-      return `automations/${name}.yaml`;
-    case 'agent':
-      return `agents/${name}.md`;
-    case 'skill':
-      return `skills/${name}/SKILL.md`;
-  }
+/** The folder a new file of `kind` named `name` sits in, with its slash: each kind is a folder. */
+export function folderFor(kind: NewKind, name: string): string {
+  return `${KIND_TREES[kind]}/${name}/`;
 }
 
-export const FACTORY_YML_SKELETON = `# This factory's own settings. An automation can live here, under
-# \`automations:\`, or in a file of its own in automations/.
+/** Where a new file of `kind` named `name` goes: its folder's own file. */
+export function pathFor(kind: NewKind, name: string): string {
+  return `${folderFor(kind, name)}${KIND_FILES[kind]}`;
+}
+
+/** Whether the files hold an agent: a factory's first one is made its orchestrator. */
+export function holdsAgent(paths: Iterable<string>): boolean {
+  for (const path of paths) if (AGENT_PATH.test(path)) return true;
+  return false;
+}
+
+export const FACTORY_YML_SKELETON = `# The repositories this factory works in, as owner/name. A session works in
+# the first; with none listed, its agents start in an empty folder.
 version: 1
+repos: []
 `;
 
-const AUTOMATION_SKELETON = `# Runs when someone starts it on a pull request.
-on: manual
-applies_to: [pr]
-steps:
-  - run: echo "Replace this step with what the automation does."
+// A body is a paragraph on one line, as the editor's rendered view reads it best.
+const AUTOMATION_SKELETON = `---
+# Starts nothing until you set enabled: true.
+enabled: false
+triggers:
+  - provider: github
+    event: pull_request_opened
+---
+
+A pull request was opened. Read it, and say in your final message what it changes and what a reviewer should look at first.
+`;
+
+const ORCHESTRATOR_SKELETON = `---
+description: Leads this factory, and dispatches its other agents.
+agentType: ORCHESTRATOR
+---
+
+You lead this factory. Read each request, decide what it needs, dispatch the agent best placed for each part, and say in your final message what was done.
 `;
 
 const AGENT_SKELETON = `---
 description: What this agent does, in one line.
+agentType: CUSTOM
 ---
 
-Say what the agent does, step by step.
+Say what this agent does, step by step, and what it reports back when it is done.
 `;
 
 const skillSkeleton = (name: string) => `---
@@ -83,15 +118,23 @@ description: When to use this skill, in one line.
 How to do it, step by step.
 `;
 
-/** A new file's text: its kind's skeleton, with a skill's name filled in; a skill's file is empty. */
-export function skeletonFor(kind: NewKind | 'factory' | 'skill-file', name: string): string {
+/**
+ * A new file's text: its kind's skeleton, with a skill's name filled in; a skill's file is empty.
+ * An agent is the factory's orchestrator when it is its first (`firstAgent`), else one it
+ * dispatches.
+ */
+export function skeletonFor(
+  kind: NewKind | 'factory' | 'skill-file',
+  name: string,
+  { firstAgent = false }: { firstAgent?: boolean } = {},
+): string {
   switch (kind) {
     case 'factory':
       return FACTORY_YML_SKELETON;
     case 'automation':
       return AUTOMATION_SKELETON;
     case 'agent':
-      return AGENT_SKELETON;
+      return firstAgent ? ORCHESTRATOR_SKELETON : AGENT_SKELETON;
     case 'skill':
       return skillSkeleton(name);
     case 'skill-file':
@@ -126,7 +169,7 @@ export type NamingTarget =
   | { type: 'rename'; path: string }
   | { type: 'rename-skill'; skill: string };
 
-/** What sits either side of the field: `agents/` and `.md`. */
+/** What sits either side of the field: `agents/` and `/agent.md`. */
 export function namingParts(target: NamingTarget): { before: string; after: string } {
   switch (target.type) {
     case 'new':
@@ -144,9 +187,7 @@ export function namingParts(target: NamingTarget): { before: string; after: stri
 }
 
 function partsOf(kind: 'automation' | 'agent'): { before: string; after: string } {
-  return kind === 'automation'
-    ? { before: 'automations/', after: '.yaml' }
-    : { before: 'agents/', after: '.md' };
+  return { before: `${KIND_TREES[kind]}/`, after: `/${KIND_FILES[kind]}` };
 }
 
 /** What the field holds as it opens: nothing for a new file, the current name for a rename. */
@@ -170,16 +211,10 @@ export type NameFacts = {
   readonly live: ReadonlySet<string>;
   /** Every path waiting under "Removed on save". */
   readonly removed: ReadonlySet<string>;
-  /** The automations `factory.yml` defines, as the latest check read the files. */
-  readonly definedAutomations: readonly string[];
 };
 
-export function nameFactsOf(draft: FactoryDraft, definedAutomations: readonly string[]): NameFacts {
-  return {
-    live: new Set(pathsOf(draft)),
-    removed: new Set(removedPaths(draft)),
-    definedAutomations,
-  };
+export function nameFactsOf(draft: FactoryDraft): NameFacts {
+  return { live: new Set(pathsOf(draft)), removed: new Set(removedPaths(draft)) };
 }
 
 /** Why a name cannot be made. */
@@ -192,17 +227,16 @@ export type NameProblem =
   | 'path'
   /** A path inside a skill longer than a factory's paths may be. */
   | 'long'
-  /** A file the tree holds. */
+  /** A file the tree holds, or a folder (an agent's, automation's or skill's) with one in it. */
   | 'taken'
-  /** A file waiting under "Removed on save". */
-  | 'removed'
-  /** An automation `factory.yml` defines. */
-  | 'defined';
+  /** A file waiting under "Removed on save", or a folder with one in it. */
+  | 'removed';
 
 /**
  * A name typed in a naming field: the path it makes (a skill's folder, with its slash, for a
- * skill's new name), or why it cannot be made, with the path it clashes with. A rename to the
- * file's own name is fine, and does nothing.
+ * skill's new name), or why it cannot be made, with the path (or the folder, with its slash) it
+ * clashes with. A rename to the file's own name is fine, and does nothing. An agent's or
+ * automation's name is its folder's, so it is free only while nothing is in that folder.
  */
 export type NameCheck =
   | { ok: true; path: string }
@@ -238,11 +272,15 @@ export function checkNaming(target: NamingTarget, text: string, facts: NameFacts
   const path = before + text + after;
   if (path.length > PATH_MAX) return refused('long');
   if (path === own) return { ok: true, path };
+  if (kind === 'agent' || kind === 'automation') {
+    const folder = folderFor(kind, text);
+    const inside = (paths: ReadonlySet<string>) => [...paths].some((at) => at.startsWith(folder));
+    if (inside(facts.live)) return refused('taken', facts.live.has(path) ? path : folder);
+    if (inside(facts.removed)) return refused('removed', facts.removed.has(path) ? path : folder);
+    return { ok: true, path };
+  }
   if (facts.live.has(path)) return refused('taken', path);
   if (facts.removed.has(path)) return refused('removed', path);
-  if (kind === 'automation' && facts.definedAutomations.includes(text)) {
-    return refused('defined', path);
-  }
   return { ok: true, path };
 }
 

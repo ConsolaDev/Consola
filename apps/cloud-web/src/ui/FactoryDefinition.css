@@ -685,15 +685,24 @@
   border-color: var(--danger);
 }
 
+/* The fixed parts give way to the name when the row is narrow, what follows it first
+   (`/automation.md`), then what comes before it (`automations/`). */
 .file-tree-naming-fixed {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-3);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.file-tree-naming-after {
+  flex-shrink: 1000;
+}
+
 .file-tree-naming-field input {
-  flex: 1;
-  min-width: 2ch;
+  flex: 1 0 12ch;
+  min-width: 12ch;
   height: 24px;
   padding: 0;
   border: 0;
@@ -769,8 +778,8 @@
   font-size: var(--font-size-md);
 }
 
-/* A file inside a folder of its folder (`orchestrator/agent.md`): the inner folder quieter, and the
-   one that gives way when the row is narrow. */
+/* A file inside a folder of its folder (a skill's `refs/queries.md`): the inner folder quieter, and
+   the one that gives way when the row is narrow. */
 .file-tree-nested-name {
   display: flex;
   min-width: 0;
@@ -785,6 +794,22 @@
 
 .file-tree-base {
   flex: none;
+}
+
+/* An agent's or automation's own file (`orchestrator/agent.md`): its folder's name leads, in the
+   row's colour, and the file's name after it is quieter and gives way first. */
+.file-tree-lead {
+  flex-shrink: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-tree-own {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  text-overflow: ellipsis;
 }
 
 .file-tree-name mark {

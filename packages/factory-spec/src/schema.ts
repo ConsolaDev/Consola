@@ -572,9 +572,10 @@ function automationEntrySchema() {
 /**
  * `repos:`, a list of at most 50 repositories as `owner/name`, each once
  * (case aside, as GitHub reads them). A problem here is the file's, so it
- * loads nothing, as any problem with the envelope.
+ * loads nothing, as any problem with the envelope. An agent team's
+ * `factory.yml` is checked with it too (`checkAgentTeamFiles`).
  */
-function reposSchema() {
+export function reposSchema() {
   return z
     .unknown()
     .transform((value, ctx): string[] => {

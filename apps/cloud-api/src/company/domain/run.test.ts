@@ -1,61 +1,32 @@
-import { parseFactory } from '@consola/factory-spec';
 import { describe, expect, it } from 'vitest';
 import {
   checkRun,
-  childCountsOf,
   decodeCursor,
   encodeCursor,
   isPrivateRun,
   mayViewRun,
-  PHASES,
   phaseOf,
-  progressOf,
   RUN_STATUSES,
-  requestPhase,
-  NO_STEP_DETAIL,
-  OUTPUT_TAIL_MAX,
-  stepDefinitionOf,
-  stepRecordOf,
   TITLE_MAX,
-  tailOf,
   titleOf,
 } from './run.js';
-import type { RunWrite, StepRecord } from './run.js';
+import type { RunWrite } from './run.js';
 
 const T = '2026-11-20T10:00:00.000Z';
 
-const step = (id: string, status: StepRecord['status'], kind: StepRecord['kind'] = 'agent') =>
-  ({
-    id,
-    kind,
-    status,
-    attempt: 1,
-    agent: null,
-    model: null,
-    startedAt: null,
-    finishedAt: null,
-    costUsd: null,
-    error: null,
-    skipped: null,
-    ...NO_STEP_DETAIL,
-  }) satisfies StepRecord;
-
-const automationRun = (overrides: Partial<RunWrite> = {}): RunWrite => ({
+const run = (overrides: Partial<RunWrite> = {}): RunWrite => ({
   id: 'run-1',
   factoryId: 'factory-1',
   factoryVersion: 2,
-  parent: null,
-  automation: 'review-prs',
+  agent: 'orchestrator',
   status: 'running',
-  waitingOn: null,
   trigger: 'event',
-  triggerDetail: 'pull_request.opened',
+  triggerDetail: 'pull_request',
   startedBy: null,
   item: null,
   runner: 'cloud',
-  steps: [step('plan', 'completed'), step('review', 'running')],
-  request: null,
-  conversation: null,
+  request: { text: 'Ship the billing page.\nIt is late.' },
+  conversation: 'run-1',
   summary: null,
   error: null,
   costUsd: null,
@@ -66,87 +37,26 @@ const automationRun = (overrides: Partial<RunWrite> = {}): RunWrite => ({
   ...overrides,
 });
 
-const request = (overrides: Partial<RunWrite> = {}): RunWrite =>
-  automationRun({
-    id: 'request-1',
-    automation: null,
-    trigger: 'manual',
-    triggerDetail: null,
-    startedBy: 'person-1',
-    steps: [step('orchestrator', 'running', 'orchestrator')],
-    request: {
-      text: 'Ship the billing page.\nIt is late.',
-      budget: { usd: 20, runs: 8 },
-      spent: { usd: 1.5, runs: 1 },
-      question: null,
-    },
-    ...overrides,
-  });
-
-const problemsOf = (run: RunWrite) => {
-  const checked = checkRun(run);
+const problemsOf = (write: RunWrite) => {
+  const checked = checkRun(write);
   return checked.ok ? [] : checked.problems.map((problem) => problem.field);
 };
 
 describe('phaseOf', () => {
   it('files every status under one phase', () => {
-    expect(RUN_STATUSES.map((status) => [status, phaseOf(status, null)])).toEqual([
+    expect(RUN_STATUSES.map((status) => [status, phaseOf(status)])).toEqual([
       ['queued', 'active'],
       ['running', 'active'],
-      ['needs-approval', 'needs-you'],
+      ['waiting', 'needs-you'],
       ['completed', 'completed'],
       ['failed', 'failed'],
-      ['rejected', 'stopped'],
-      ['waiting', 'active'],
-      ['expired', 'failed'],
       ['cancelled', 'stopped'],
     ]);
-  });
-
-  it('files a run waiting on a person as needing them, and one waiting on a run as at work', () => {
-    expect(phaseOf('waiting', 'person')).toBe('needs-you');
-    expect(phaseOf('waiting', 'run')).toBe('active');
-  });
-});
-
-describe('requestPhase', () => {
-  it('lifts a request at work whose run needs someone', () => {
-    expect(requestPhase('active', ['completed', 'needs-you'])).toBe('needs-you');
-    expect(requestPhase('active', ['active', 'completed'])).toBe('active');
-  });
-
-  it('never lifts a request that has ended, or already needs someone', () => {
-    for (const own of PHASES.filter((phase) => phase !== 'active')) {
-      expect(requestPhase(own, ['needs-you'])).toBe(own);
-    }
-  });
-});
-
-describe('progressOf and childCountsOf', () => {
-  it('count the steps that ended, and name the first at work', () => {
-    const steps = [
-      step('a', 'completed'),
-      step('b', 'skipped'),
-      step('c', 'waiting'),
-      step('d', 'running'),
-      step('e', 'pending'),
-    ];
-    expect(progressOf(steps)).toEqual({ total: 5, done: 2, current: 'c' });
-    expect(progressOf([step('a', 'completed')])).toEqual({ total: 1, done: 1, current: null });
-  });
-
-  it("count a request's runs by phase", () => {
-    expect(childCountsOf(['active', 'needs-you', 'failed', 'failed', 'completed'])).toEqual({
-      total: 5,
-      active: 1,
-      needsYou: 1,
-      failed: 2,
-    });
   });
 });
 
 describe('titleOf', () => {
-  it("is an item's title first, for either kind", () => {
+  it("is an item's title first", () => {
     const item = {
       url: 'https://github.com/a/b/pull/1',
       title: 'Fix login',
@@ -154,30 +64,17 @@ describe('titleOf', () => {
       repo: 'a/b',
       number: 1,
     };
-    expect(titleOf({ ...request(), item })).toBe('Fix login');
-    expect(titleOf({ ...automationRun(), item })).toBe('Fix login');
+    expect(titleOf({ ...run(), item })).toBe('Fix login');
   });
 
-  it("is a request's first line that holds anything, else the automation's name", () => {
-    expect(titleOf(request())).toBe('Ship the billing page.');
-    const blankFirst = request({
-      request: {
-        ...(request().request as NonNullable<RunWrite['request']>),
-        text: '\n  \n\tHello\n',
-      },
-    });
-    expect(titleOf(blankFirst)).toBe('Hello');
-    expect(titleOf(automationRun())).toBe('review-prs');
+  it("is the request's first line that holds anything, else Request", () => {
+    expect(titleOf(run())).toBe('Ship the billing page.');
+    expect(titleOf(run({ request: { text: '\n  \n\tHello\n' } }))).toBe('Hello');
+    expect(titleOf(run({ request: { text: ' \n ' } }))).toBe('Request');
   });
 
   it(`is one line of at most ${TITLE_MAX} characters`, () => {
-    const long = request({
-      request: {
-        ...(request().request as NonNullable<RunWrite['request']>),
-        text: 'é'.repeat(300),
-      },
-    });
-    const title = titleOf(long);
+    const title = titleOf(run({ request: { text: 'é'.repeat(300) } }));
     expect([...title]).toHaveLength(TITLE_MAX);
     expect(title.endsWith('…')).toBe(true);
     const item = {
@@ -187,66 +84,43 @@ describe('titleOf', () => {
       repo: null,
       number: null,
     };
-    expect(titleOf({ ...automationRun(), item })).toBe('a b c');
+    expect(titleOf({ ...run(), item })).toBe('a b c');
   });
 });
 
 describe('checkRun', () => {
-  it('takes a good automation run and a good request, deriving kind, title and phase', () => {
-    expect(checkRun(automationRun())).toEqual({
+  it('takes a good run, deriving its title and phase', () => {
+    expect(checkRun(run())).toEqual({
       ok: true,
-      run: { ...automationRun(), kind: 'automation', title: 'review-prs', ownPhase: 'active' },
+      run: { ...run(), title: 'Ship the billing page.', phase: 'active' },
     });
-    const checked = checkRun(request({ status: 'waiting', waitingOn: 'person' }));
-    expect(checked.ok && checked.run.kind).toBe('request');
-    expect(checked.ok && checked.run.ownPhase).toBe('needs-you');
+    const checked = checkRun(run({ status: 'waiting' }));
+    expect(checked.ok && checked.run.phase).toBe('needs-you');
   });
 
-  it('takes a conversation on a request only, by a cloud session id', () => {
-    expect(problemsOf(request({ conversation: 'b1c2d3e4-0000-4000-8000-000000000001' }))).toEqual(
-      [],
-    );
-    expect(problemsOf(automationRun({ conversation: 'session-1' }))).toEqual(['conversation']);
-    expect(problemsOf(request({ conversation: 'not a session' }))).toEqual(['conversation']);
+  it('takes a conversation that names a cloud session', () => {
+    expect(problemsOf(run({ conversation: 'b1c2d3e4-0000-4000-8000-000000000001' }))).toEqual([]);
+    expect(problemsOf(run({ conversation: 'not a session' }))).toEqual(['conversation']);
+    expect(problemsOf(run({ conversation: '' }))).toEqual(['conversation']);
   });
 
-  it('says what a waiting run waits on exactly while it is waiting', () => {
-    expect(problemsOf(automationRun({ status: 'waiting' }))).toEqual(['waitingOn']);
-    expect(problemsOf(automationRun({ waitingOn: 'run' }))).toEqual(['waitingOn']);
+  it('names its first agent on one line', () => {
+    expect(problemsOf(run({ agent: 'lead' }))).toEqual([]);
+    expect(problemsOf(run({ agent: '' }))).toEqual(['agent']);
+    expect(problemsOf(run({ agent: 'lead\nreview' }))).toEqual(['agent']);
+    expect(problemsOf(run({ agent: 'a'.repeat(129) }))).toEqual(['agent']);
   });
 
-  it('refuses a status, trigger or step it does not know', () => {
-    expect(problemsOf(automationRun({ status: 'paused' as never }))).toContain('status');
-    expect(problemsOf(automationRun({ trigger: 'webhook' as never }))).toEqual(['trigger']);
-    expect(
-      problemsOf(automationRun({ steps: [{ ...step('a', 'running'), kind: 'x' as never }] })),
-    ).toEqual(['steps[0].kind']);
+  it('refuses a status or trigger it does not know, the steps engine’s among them', () => {
+    for (const status of ['paused', 'needs-approval', 'rejected', 'expired']) {
+      expect(problemsOf(run({ status: status as never }))).toEqual(['status']);
+    }
+    for (const trigger of ['webhook', 'cron', 'poll']) {
+      expect(problemsOf(run({ trigger: trigger as never }))).toEqual(['trigger']);
+    }
   });
 
-  it('keeps an automation exactly for an automation run, and an orchestrator for a request', () => {
-    expect(problemsOf(automationRun({ automation: null }))).toEqual(['automation']);
-    expect(problemsOf(request({ automation: 'review-prs' }))).toEqual(['automation']);
-    expect(problemsOf(automationRun({ automation: 'Not A Name' }))).toEqual(['automation']);
-    expect(problemsOf(request({ steps: [step('plan', 'running')] }))).toEqual(['steps']);
-    expect(
-      problemsOf(automationRun({ steps: [step('orchestrator', 'running', 'orchestrator')] })),
-    ).toEqual(['steps']);
-  });
-
-  it('takes a parent only on a run a request started: manual, by no person', () => {
-    const parent = { runId: 'request-1', move: 1 };
-    expect(problemsOf(automationRun({ parent, trigger: 'manual' }))).toEqual([]);
-    expect(problemsOf(automationRun({ parent }))).toEqual(['trigger']);
-    expect(problemsOf(automationRun({ parent, trigger: 'manual', startedBy: 'p' }))).toEqual([
-      'trigger',
-    ]);
-    expect(problemsOf(request({ parent }))).toContain('parent');
-    expect(
-      problemsOf(automationRun({ parent: { runId: 'run-1', move: 1 }, trigger: 'manual' })),
-    ).toEqual(['parent.runId']);
-  });
-
-  it('takes an item only at an https address', () => {
+  it('takes an item only at an https address, of a kind it knows', () => {
     const item = {
       url: 'http://github.com/a/b/pull/1',
       title: 'Fix',
@@ -254,40 +128,39 @@ describe('checkRun', () => {
       repo: 'a/b',
       number: 1,
     };
-    expect(problemsOf(automationRun({ item }))).toEqual(['item.url']);
-    expect(problemsOf(automationRun({ item: { ...item, url: 'javascript:alert(1)' } }))).toEqual([
+    expect(problemsOf(run({ item }))).toEqual(['item.url']);
+    expect(problemsOf(run({ item: { ...item, url: 'javascript:alert(1)' } }))).toEqual([
       'item.url',
     ]);
+    expect(problemsOf(run({ item: { ...item, url: 'https://github.com/a/b/pull/1' } }))).toEqual(
+      [],
+    );
+    expect(problemsOf(run({ item: { ...item, url: 'https://x.test', number: 0 } }))).toEqual([
+      'item.number',
+    ]);
     expect(
-      problemsOf(automationRun({ item: { ...item, url: 'https://github.com/a/b/pull/1' } })),
-    ).toEqual([]);
-    expect(
-      problemsOf(automationRun({ item: { ...item, url: 'https://x.test', number: 0 } })),
-    ).toEqual(['item.number']);
+      problemsOf(run({ item: { ...item, url: 'https://x.test', kind: 'issue' as never } })),
+    ).toEqual(['item.kind']);
   });
 
   it('refuses text a database cannot hold, wherever it is', () => {
-    expect(problemsOf(automationRun({ summary: 'a\u0000b' }))).toEqual(['summary']);
-    expect(
-      problemsOf(automationRun({ steps: [{ ...step('a', 'failed'), error: '\uD800' }] })),
-    ).toEqual(['steps[0].error']);
+    expect(problemsOf(run({ summary: 'a\u0000b' }))).toEqual(['summary']);
+    expect(problemsOf(run({ error: '\uD800' }))).toEqual(['error']);
+    expect(problemsOf(run({ request: { text: 'ok\u0000' } }))).toEqual(['request.text']);
   });
 
   it('refuses times it cannot store, ids it does not take, and costs below zero', () => {
-    expect(problemsOf(automationRun({ createdAt: 'yesterday' }))).toEqual(['createdAt']);
-    expect(problemsOf(automationRun({ updatedAt: '2026-11-20T10:00:00.123456Z' }))).toEqual([
-      'updatedAt',
-    ]);
-    expect(problemsOf(automationRun({ id: 'has space' }))).toEqual(['id']);
-    expect(problemsOf(automationRun({ costUsd: -1 }))).toEqual(['costUsd']);
-    expect(problemsOf(automationRun({ factoryVersion: 0 }))).toEqual(['factoryVersion']);
+    expect(problemsOf(run({ createdAt: 'yesterday' }))).toEqual(['createdAt']);
+    expect(problemsOf(run({ updatedAt: '2026-11-20T10:00:00.123456Z' }))).toEqual(['updatedAt']);
+    expect(problemsOf(run({ id: 'has space' }))).toEqual(['id']);
+    expect(problemsOf(run({ costUsd: -1 }))).toEqual(['costUsd']);
+    expect(problemsOf(run({ factoryVersion: 0 }))).toEqual(['factoryVersion']);
   });
 
   it("refuses a request's text over 64 KB", () => {
-    const facts = request().request as NonNullable<RunWrite['request']>;
-    expect(problemsOf(request({ request: { ...facts, text: 'a'.repeat(64 * 1024 + 1) } }))).toEqual(
-      ['request.text'],
-    );
+    expect(problemsOf(run({ request: { text: 'a'.repeat(64 * 1024 + 1) } }))).toEqual([
+      'request.text',
+    ]);
   });
 });
 
@@ -311,283 +184,14 @@ describe('the cursor', () => {
   });
 });
 
-describe("a step's details", () => {
-  const done = (overrides: Partial<StepRecord> = {}): StepRecord => ({
-    ...step('review', 'completed'),
-    attempt: 2,
-    outputs: { verdict: 'approve', findings: 3, blocking: false },
-    artifacts: [{ name: 'review', bytes: 2140 }],
-    turn: { turns: 7, maxTurns: 12, deniedTools: ['WebFetch'] },
-    previous: [
-      {
-        attempt: 1,
-        status: 'failed',
-        error: 'Out of turns.',
-        finishedAt: T,
-        costUsd: 0.4,
-        turns: 12,
-      },
-    ],
-    reminded: true,
-    ...overrides,
-  });
-  const withStep = (one: StepRecord) => automationRun({ steps: [one] });
-
-  it('are taken when they hold what a runner records', () => {
-    expect(problemsOf(withStep(done()))).toEqual([]);
-    const command = {
-      exitCode: 0,
-      signal: null,
-      stdoutBytes: 48_211,
-      stderrBytes: 0,
-      truncated: false,
-    };
-    const output = { stdout: 'x'.repeat(OUTPUT_TAIL_MAX), stderr: '', truncated: true };
-    expect(problemsOf(withStep({ ...step('build', 'completed', 'run'), command, output }))).toEqual(
-      [],
-    );
-  });
-
-  it('refuse an output tail over the cap, and byte counts or turns below zero', () => {
-    const output = { stdout: 'é'.repeat(OUTPUT_TAIL_MAX / 2 + 1), stderr: '', truncated: true };
-    expect(problemsOf(withStep({ ...step('build', 'running', 'run'), output }))).toEqual([
-      'steps[0].output.stdout',
-    ]);
-    const command = {
-      exitCode: 1,
-      signal: null,
-      stdoutBytes: -1,
-      stderrBytes: 0,
-      truncated: false,
-    };
-    expect(problemsOf(withStep({ ...step('build', 'failed', 'run'), command }))).toEqual([
-      'steps[0].command',
-    ]);
-    expect(
-      problemsOf(withStep(done({ turn: { turns: 1.5, maxTurns: null, deniedTools: [] } }))),
-    ).toEqual(['steps[0].turn']);
-    expect(problemsOf(withStep(done({ artifacts: [{ name: 'review', bytes: -2 }] })))).toEqual([
-      'steps[0].artifacts[0]',
-    ]);
-  });
-
-  it('refuse an output that is no value, and an earlier attempt that is not earlier', () => {
-    expect(problemsOf(withStep(done({ outputs: { score: Number.NaN } })))).toEqual([
-      'steps[0].outputs',
-    ]);
-    expect(problemsOf(withStep(done({ attempt: 1 })))).toEqual(['steps[0].previous[0].attempt']);
-    const previous = [{ ...done().previous[0], status: 'lost' } as never];
-    expect(problemsOf(withStep(done({ previous })))).toEqual(['steps[0].previous[0].status']);
-  });
-
-  it("refuse text a database cannot hold, in an output's name or its printed text", () => {
-    expect(problemsOf(withStep(done({ outputs: { 'a\u0000b': 1 } })))).toEqual([
-      'steps[0].outputs',
-    ]);
-    const output = { stdout: 'ok\u0000', stderr: '', truncated: false };
-    expect(problemsOf(withStep({ ...step('build', 'completed', 'run'), output }))).toEqual([
-      'steps[0].output.stdout',
-    ]);
-  });
-
-  it('read a step stored before they existed as having none', () => {
-    const { outputs, artifacts, turn, command, previous, reminded, output, ...stored } = done();
-    expect(stepRecordOf(stored)).toEqual({ ...stored, ...NO_STEP_DETAIL });
-    expect(stepRecordOf(done())).toEqual(done());
-  });
-});
-
-describe('tailOf', () => {
-  it('keeps text that fits whole', () => {
-    expect(tailOf('one\ntwo\n', 16)).toEqual({ text: 'one\ntwo\n', truncated: false });
-  });
-
-  it('keeps the last whole lines that fit, and says more came before', () => {
-    expect(tailOf('first line\nsecond\nthird\n', 10)).toEqual({ text: 'third\n', truncated: true });
-    // A cut that falls just after a line's end keeps the next line whole.
-    expect(tailOf('first line\nsecond\nthird\n', 13)).toEqual({
-      text: 'second\nthird\n',
-      truncated: true,
-    });
-    const tail = tailOf(`${'é'.repeat(20_000)}\nend`);
-    expect(tail).toEqual({ text: 'end', truncated: true });
-  });
-
-  it('keeps the last bytes of a line too long for the cap, never half a character', () => {
-    const { text, truncated } = tailOf('é'.repeat(10), 5);
-    expect(truncated).toBe(true);
-    expect(text).toBe('éé');
-  });
-});
-
-describe('stepDefinitionOf', () => {
-  const REVIEW = `on: { github: pull_request.opened }
-steps:
-  - id: review
-    agent: reviewer
-    prompt: Review pull request {{item.number}}.
-    outputs:
-      verdict: { enum: [approve, comment] }
-      findings: integer
-    artifacts: [review]
-    max_turns: 12
-  - id: comment
-    if: steps.review.verdict != 'approve'
-    run: gh pr comment "$PR" --body-file "$REVIEW"
-    env: { PR: "{{item.number}}", REVIEW: "{{steps.review.review.file}}" }
-    timeout: 2m
-`;
-  const [automation] = parseFactory({
-    factoryYml: 'version: 1\n',
-    automations: { 'review-prs': REVIEW },
-    agents: { reviewer: '---\ndescription: Reviews.\n---\nYou review.\n' },
-    skills: {},
-    stray: [],
-    laterFolders: [],
-    unread: [],
-    outside: [],
-  }).automations;
-  if (!automation) throw new Error('the automation did not parse');
-
-  it("says what an agent step was asked, as written, its outputs' types in words", () => {
-    expect(stepDefinitionOf(automation, 'review', 4)).toEqual({
-      kind: 'agent',
-      prompt: 'Review pull request {{item.number}}.',
-      action: null,
-      agent: 'reviewer',
-      run: null,
-      env: [],
-      if: null,
-      outputs: [
-        { name: 'verdict', type: 'one of: approve, comment' },
-        { name: 'findings', type: 'an integer' },
-      ],
-      artifacts: ['review'],
-      maxTurns: 12,
-      timeoutMs: null,
-      file: 'automations/review-prs.yaml',
-      version: 4,
-      range: null,
-    });
-    expect(stepDefinitionOf(automation, 'review', 4, { start: 2, end: 10 })?.range).toEqual({
-      start: 2,
-      end: 10,
-    });
-  });
-
-  it('says what a command step runs, with its environment as written', () => {
-    expect(stepDefinitionOf(automation, 'comment', 4)).toMatchObject({
-      kind: 'run',
-      prompt: null,
-      agent: null,
-      run: 'gh pr comment "$PR" --body-file "$REVIEW"',
-      env: [
-        { name: 'PR', value: '{{item.number}}' },
-        { name: 'REVIEW', value: '{{steps.review.review.file}}' },
-      ],
-      if: "steps.review.verdict != 'approve'",
-      outputs: [],
-      maxTurns: null,
-      timeoutMs: 120_000,
-    });
-  });
-
-  it('is null for a step the automation does not define', () => {
-    expect(stepDefinitionOf(automation, 'deploy', 4)).toBeNull();
-  });
-
-  it('describes no call, in a loop or not, as it describes no gate (the merge of slice 3 and 5a)', () => {
-    const SHIP = `on: { manual: {} }
-scope: storefront
-steps:
-  - id: fix
-    prompt: Fix the bug.
-  - id: post
-    uses: slack#chat_post_message
-    with: { channel: C0SUPPORT1, text: Fixed. }
-  - id: polish
-    repeat: { max: 2, until: "steps.tidy.done" }
-    steps:
-      - id: tidy
-        uses: consola#cleanup_stale_sessions
-        with: { pr_states: [merged] }
-        outputs: { done: boolean }
-`;
-    const [ship] = parseFactory({
-      factoryYml: 'version: 1\nmcpServers:\n  slack:\n    command: /opt/sprocket/bin/slack-mcp\n',
-      automations: { ship: SHIP },
-      agents: {},
-      skills: {},
-      stray: [],
-      laterFolders: [],
-      unread: [],
-      outside: [],
-    }).automations;
-    if (!ship) throw new Error('the automation did not parse');
-
-    expect(stepDefinitionOf(ship, 'fix', 4)).toMatchObject({
-      kind: 'agent',
-      prompt: 'Fix the bug.',
-    });
-    expect(stepDefinitionOf(ship, 'post', 4)).toBeNull();
-    expect(stepDefinitionOf(ship, 'tidy', 4)).toBeNull();
-  });
-
-  it('describes the steps inside a loop, and none for a gate or the loop itself', () => {
-    const SHIP = `on: { manual: {} }
-scope: storefront
-steps:
-  - id: fix
-    prompt: Fix the bug.
-  - id: polish
-    repeat: { max: 3, until: steps.check.clean }
-    steps:
-      - id: check
-        run: pnpm lint --format json
-        outputs: { clean: boolean }
-      - id: tidy
-        agent: reviewer
-        prompt: Tidy what the check found.
-  - id: decide
-    gate: { ask: Ship it? }
-`;
-    const [ship] = parseFactory({
-      factoryYml: 'version: 1\n',
-      automations: { ship: SHIP },
-      agents: { reviewer: '---\ndescription: Reviews.\n---\nYou review.\n' },
-      skills: {},
-      stray: [],
-      laterFolders: [],
-      unread: [],
-      outside: [],
-    }).automations;
-    if (!ship) throw new Error('the automation did not parse');
-
-    expect(stepDefinitionOf(ship, 'check', 4)).toMatchObject({
-      kind: 'run',
-      run: 'pnpm lint --format json',
-      outputs: [{ name: 'clean' }],
-    });
-    expect(stepDefinitionOf(ship, 'tidy', 4)).toMatchObject({
-      kind: 'agent',
-      agent: 'reviewer',
-      prompt: 'Tidy what the check found.',
-    });
-    // A loop runs nothing itself, and a gate is a person's decision: neither is an agent
-    // or a command step, the two a definition describes.
-    expect(stepDefinitionOf(ship, 'polish', 4)).toBeNull();
-    expect(stepDefinitionOf(ship, 'decide', 4)).toBeNull();
-  });
-});
-
 describe('a private run', () => {
   it('is a request a person made from the web app, which only its starter sees', () => {
-    const web = request({ triggerDetail: 'web', startedBy: 'person-dana' });
+    const web = run({ trigger: 'manual', triggerDetail: 'web', startedBy: 'person-dana' });
     expect(isPrivateRun(web)).toBe(true);
     expect(mayViewRun(web, 'person-dana')).toBe(true);
     expect(mayViewRun(web, 'person-fay')).toBe(false);
     for (const triggerDetail of [null, 'slack_mention', 'pull_request', 'webhook']) {
-      const other = request({ triggerDetail, startedBy: 'person-dana' });
+      const other = run({ triggerDetail, startedBy: 'person-dana' });
       expect(isPrivateRun(other)).toBe(false);
       expect(mayViewRun(other, 'person-fay')).toBe(true);
     }
@@ -595,15 +199,11 @@ describe('a private run', () => {
 });
 
 describe('a title of its own', () => {
-  it("names a request in place of its text's first line, on one line", () => {
-    const checked = checkRun(request({ title: '  Price the\ncatalog  ' }));
+  it("names a run in place of its request's first line, on one line", () => {
+    const checked = checkRun(run({ title: '  Price the\ncatalog  ' }));
     expect(checked).toMatchObject({ ok: true, run: { title: 'Price the catalog' } });
-    // An empty one says nothing: the text names it, as it would without one.
-    const blank = checkRun(request({ title: ' \n ' }));
-    expect(blank).toMatchObject({ ok: true, run: { title: titleOf(request()) } });
-  });
-
-  it('is a request’s alone', () => {
-    expect(problemsOf(automationRun({ title: 'Nightly' }))).toContain('title');
+    // An empty one says nothing: the request names it, as it would without one.
+    const blank = checkRun(run({ title: ' \n ' }));
+    expect(blank).toMatchObject({ ok: true, run: { title: titleOf(run()) } });
   });
 });

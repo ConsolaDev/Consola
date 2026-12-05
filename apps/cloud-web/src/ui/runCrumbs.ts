@@ -1,13 +1,13 @@
 import { useSyncExternalStore } from 'react';
 import type { RunCrumbFacts } from '../domain/crumbs';
-import type { RunDetail, RunSummary } from '../domain/runs';
+import type { RunSummary } from '../domain/runs';
 
 /*
- * What the breadcrumb bar and the panel know of each run: its factory, its title and the request
- * that started it (`RunCrumbFacts`). A run's page tells it once its record is read, and so do the
- * Runs list and a request's page for every run they show, so a run opened from either is named
- * in the bar, under its own factory, before its own record arrives, and the bar does not jump.
- * It lives in the page's memory only, per workspace, and a reload starts it empty.
+ * What the breadcrumb bar and the panel know of each run: its factory and its title
+ * (`RunCrumbFacts`). A run's page tells it once its record is read, and so does the Runs list for
+ * every run it shows, so a run opened from it is named in the bar, under its own factory, before
+ * its own record arrives, and the bar does not jump. It lives in the page's memory only, per
+ * workspace, and a reload starts it empty.
  */
 
 /** What is known of a run: what the bar says, `loading` until it is known, `missing` when it is not there. */
@@ -28,13 +28,7 @@ function subscribe(onChange: () => void): () => void {
 
 function same(a: RunCrumbFacts | 'missing' | undefined, b: RunCrumbFacts | 'missing'): boolean {
   if (a === undefined || a === 'missing' || b === 'missing') return a === b;
-  return (
-    a.title === b.title &&
-    a.factory.id === b.factory.id &&
-    a.factory.name === b.factory.name &&
-    a.parent?.id === b.parent?.id &&
-    a.parent?.title === b.parent?.title
-  );
+  return a.title === b.title && a.factory.id === b.factory.id && a.factory.name === b.factory.name;
 }
 
 /** Keeps what is known of each run, telling the bar only when something changed. */
@@ -55,27 +49,13 @@ function keep(workspaceId: string, entries: ReadonlyArray<[string, RunCrumbFacts
   for (const listener of listeners) listener();
 }
 
-function factsOf(
-  run: Pick<RunSummary, 'title' | 'factory'>,
-  parent: RunCrumbFacts['parent'],
-): RunCrumbFacts {
-  return { factory: { id: run.factory.id, name: run.factory.name }, title: run.title, parent };
+function factsOf(run: Pick<RunSummary, 'title' | 'factory'>): RunCrumbFacts {
+  return { factory: { id: run.factory.id, name: run.factory.name }, title: run.title };
 }
 
-/**
- * What a run's own record says: the run, the request that started it, and the automations it
- * started, which are named under it.
- */
-export function noteRunRead(workspaceId: string, detail: RunDetail): void {
-  const { run } = detail;
-  const parent = detail.parent ? { id: detail.parent.id, title: detail.parent.title } : null;
-  keep(workspaceId, [
-    [run.id, factsOf(run, parent)],
-    ...detail.children.map((child): [string, RunCrumbFacts] => [
-      child.id,
-      factsOf(child, { id: run.id, title: run.title }),
-    ]),
-  ]);
+/** What a run's own record says of it. */
+export function noteRunRead(workspaceId: string, run: RunSummary): void {
+  keep(workspaceId, [[run.id, factsOf(run)]]);
 }
 
 /** A run whose page could not show it: the bar says it is not found, as the page does. */
@@ -83,30 +63,12 @@ export function noteRunMissing(workspaceId: string, runId: string): void {
   keep(workspaceId, [[runId, 'missing']]);
 }
 
-/**
- * The runs a list shows, and the automations shown under its opened requests. A run the list
- * names a request for, but does not show that request, is left for its own page to tell.
- */
-export function noteRunsListed(
-  workspaceId: string,
-  runs: readonly RunSummary[],
-  childrenOf: Readonly<Record<string, readonly RunSummary[]>>,
-): void {
-  const byId = new Map(runs.map((run) => [run.id, run]));
-  const entries: Array<[string, RunCrumbFacts]> = [];
-  for (const run of runs) {
-    const parent = run.parentId === null ? null : byId.get(run.parentId);
-    if (parent === undefined) continue;
-    entries.push([run.id, factsOf(run, parent ? { id: parent.id, title: parent.title } : null)]);
-  }
-  for (const [requestId, children] of Object.entries(childrenOf)) {
-    const request = byId.get(requestId);
-    if (!request) continue;
-    for (const child of children) {
-      entries.push([child.id, factsOf(child, { id: request.id, title: request.title })]);
-    }
-  }
-  keep(workspaceId, entries);
+/** The runs a list shows. */
+export function noteRunsListed(workspaceId: string, runs: readonly RunSummary[]): void {
+  keep(
+    workspaceId,
+    runs.map((run): [string, RunCrumbFacts] => [run.id, factsOf(run)]),
+  );
 }
 
 /** What is known of the run `runId` in the workspace, kept in step; `loading` for no run named. */
