@@ -96,11 +96,13 @@ canary passes on the new version.
    as the environment holds it, else with nothing. The token is never in the
    URL (where it would reach the process list, `.git/config` and git's error
    text) or on a command line; it reaches git on the helper's stdout alone.
-   The token is no longer written nowhere: with a runner that can hand a
-   session over to another, it is one file, `/workspace/.consola/git-token`,
-   which the runner replaces (through a temporary file and `mv`) before its
-   hour runs out, since a running process cannot see its environment change.
-   The agent could read the environment before, and can read the file now. The repository keeps that helper (no other is asked), and
+   The file is for a runner that can hand a session over to another (the
+   shared runner pools); none gives it yet (PR G of the pools' first build
+   will). Such a runner writes the token to one file,
+   `/workspace/.consola/git-token`, and replaces it (through a temporary file
+   and `mv`) before its hour runs out, since a running process cannot see its
+   environment change. The agent can read that file, as it can read the
+   environment. The repository keeps that helper (no other is asked), and
    `user.name` `Consola session`, `user.email` `session@consola.invalid`.
 2. On a failed clone, prints one line on stdout, `{"type":"exit","reason":"clone-failed","message":"…"}`,
    git's words with the token (the file's and `$GIT_TOKEN`, each as it is and URL-encoded) taken out, and exits
@@ -114,7 +116,10 @@ canary passes on the new version.
    nothing, configures no repository and makes `/workspace/repo` empty, where
    the host works. A commit to check out needs a repository: with
    `CONSOLA_CHECKOUT_REF` and no repository, it says so on stderr and exits 1.
-3. Writes `$CONSOLA_PASS_PUBLIC_KEY` to `/workspace/.consola/pass-public-key.pem`.
+3. Makes `/workspace/.consola` `0700`, every time (the runner may have made
+   it already, at `0755`, for `agent-run.json`): the host refuses a socket
+   folder others may open (`--follow-socket`, step 6). Then writes
+   `$CONSOLA_PASS_PUBLIC_KEY` to `/workspace/.consola/pass-public-key.pem`.
 4. For a Codex session, signs Codex in: `codex login --with-api-key`, the key
    from `$OPENAI_API_KEY` on stdin. Codex reads no API key from its
    environment (its documentation: "Pipe the key to `codex login` through
@@ -137,6 +142,12 @@ canary passes on the new version.
 
 Stdout is the runner's: the script prints nothing else there. Its tests are
 `src/session/bundle.test.ts`.
+
+The token files (`CONSOLA_GIT_TOKEN_FILE`, `CONSOLA_GH_TOKEN_FILE`) need a
+template built from this folder: one built before reads neither (its helper
+answers from `$GIT_TOKEN` alone, and its `gh` is GitHub's own, which reads
+`GH_TOKEN` alone). So the person rebuilds the template ("Building it", below)
+before a runner gives the token files (PR G) or takes sessions over (PR H).
 
 ## The finish script
 
@@ -163,9 +174,10 @@ lines the host prints, from the point `CONSOLA_FOLLOW_FROM` names, to its
 stdout (the runner's), exits 0 when the socket closes and 1 when nothing
 listens. A template built before it has no such script (the runner's command
 exits 127) and cannot be taken over: its sessions are sealed instead, as
-before. Rebuild the template before takeover runs on E2B
-(`pnpm --filter @consola/host template:build`, below), which is the person's
-step; the id recorded below is the last build's, and stays as it is until then.
+before. Rebuild the template (`pnpm --filter @consola/host template:build`,
+below) before a runner gives the token files (PR G) or takes sessions over on
+E2B (PR H): that is the person's step. The id recorded below is the last
+build's, and stays as it is until then.
 
 ## The `gh` wrapper
 
@@ -177,6 +189,11 @@ file's first line, trimmed, for that call alone, then `exec`s
 `/usr/local/lib/gh/gh` with the same arguments; otherwise it runs it unchanged.
 The token is never an argument. Only an agent run's sandbox gets
 `CONSOLA_GH_TOKEN_FILE`.
+
+A runner gives `CONSOLA_GH_TOKEN_FILE` instead of `GH_TOKEN`, never both: the
+wrapper takes a `GH_TOKEN` that is set over the file, and that token goes stale
+after its hour. Giving `GIT_TOKEN` beside `CONSOLA_GIT_TOKEN_FILE` does no
+harm: the credential helper reads the file first.
 
 ## Building it
 

@@ -12,15 +12,15 @@
 # with no repository), CONSOLA_PASS_PUBLIC_KEY, CONSOLA_SESSION_IDLE_MINUTES,
 # GIT_TOKEN (for a repository that needs one; never without a repository) and
 # the harness's API key. A runner that can hand a session over to another
-# (shared runner pools) gives CONSOLA_GIT_TOKEN_FILE instead, the file
-# /workspace/.consola/git-token, which it replaces before the token runs out,
-# and, for an agent run, CONSOLA_GH_TOKEN_FILE for `gh` (the gh wrapper). An agent run's sandbox also has CONSOLA_AGENT_RUN (the
-# run's file, which the runner wrote, handed to the host as --agent-run),
-# GH_TOKEN (gh reads it as it is: nothing to set up; never without a
-# repository), and, for a run on a commit, CONSOLA_CHECKOUT_REF and
-# CONSOLA_CHECKOUT_SHA: that ref is fetched after the clone and the commit
-# checked out, detached. A commit needs a repository: with none, the script
-# stops.
+# (shared runner pools; none does yet) gives CONSOLA_GIT_TOKEN_FILE instead,
+# the file /workspace/.consola/git-token, which it replaces before the token
+# runs out, and, for an agent run, CONSOLA_GH_TOKEN_FILE for `gh` (the gh
+# wrapper). An agent run's sandbox also has CONSOLA_AGENT_RUN (the run's file,
+# which the runner wrote, handed to the host as --agent-run), GH_TOKEN (gh
+# reads it as it is: nothing to set up; never without a repository), and, for
+# a run on a commit, CONSOLA_CHECKOUT_REF and CONSOLA_CHECKOUT_SHA: that ref is
+# fetched after the clone and the commit checked out, detached. A commit needs
+# a repository: with none, the script stops.
 # CONSOLA_WORKSPACE moves /workspace, for this script's tests
 # (src/session/bundle.test.ts); the runner never sets it. As it becomes the
 # host it writes its pid to .consola/host.pid, for consola-session-finish.
@@ -135,9 +135,9 @@ fi
 
 # The key the host checks every pass with (a public key).
 mkdir -p "$workspace/.consola"
-# The host listens on a socket in this folder (--follow-socket) and refuses a folder
-# others may open, never changing it: the runner may have made it already
-# (agent-run.json), at 0755, so it is made private every time.
+# The host listens on a socket in this folder (--follow-socket) and refuses a
+# folder others may open, never changing it: the runner may have made it
+# already (agent-run.json), at 0755, so it is made private every time.
 chmod 0700 "$workspace/.consola"
 key=$(printf '%s' "$CONSOLA_PASS_PUBLIC_KEY")
 printf '%s\n' "$key" > "$key_file"

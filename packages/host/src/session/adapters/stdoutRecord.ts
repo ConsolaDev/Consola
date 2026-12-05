@@ -156,10 +156,10 @@ export type RecordPrinter = {
    * The copy's end: the thread is stopped (`ThreadHandle.stop`: no command reaches it from then
    * on, and what t3's shutdown stores is stored), everything it stored is printed (the stop and
    * this within `RECORD_CATCH_UP`), the copy stops, and `record-done` says whether it is whole and
-   * how many lines it printed. Once; again, it does nothing. The printer's scope does it as it
-   * closes, so a session that stops however it stops (a signal, a failure) prints it. Nothing of
-   * the record is printed after it. A copy that printed no head prints no `record-done`: there is
-   * no record.
+   * how many lines the record holds (its totals: from a point, those before it too). Once; again,
+   * it does nothing. The printer's scope does it as it closes, so a session that stops however it
+   * stops (a signal, a failure) prints it. Nothing of the record is printed after it. A copy with
+   * no head (the thread stored no event) prints no `record-done`: there is no record.
    *
    * It ends in bounded time whatever the reader does. Once the catch-up is over, a line still in
    * hand is let finish for `HOST_END_WRITE_WAIT`; past that the reader is let go (`letGo`: the
