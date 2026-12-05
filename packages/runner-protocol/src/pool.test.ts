@@ -1,29 +1,37 @@
-import type { WorkQuery } from './pool.js';
 import { describe, expect, it } from 'vitest';
 import { conversationRecordEnd, conversationRecordHead } from './conversationRecord.js';
+import { EMPTY_RECORD_COPY_POINT } from './conversationRecordCopy.js';
 import {
+  isModelKey,
+  isRunnerId,
+  isSandboxId,
   LEASE_SECONDS,
+  MODEL_KEY_MAX,
+  MODEL_KEY_MIN,
   OFFER_HOLD_SECONDS,
   readBatchCall,
+  readHostFollowRequest,
   readLeaseCall,
   readRecordAnswer,
+  readRenewal,
   readRunnerWork,
   readSealCall,
+  readSessionClaim,
   readUpdateCall,
   readWorkQuery,
   RUNNER_SLOTS_MAX,
   RUNNERS_ONLINE_WITHIN_SECONDS,
   TAKEOVER_WITHIN_SECONDS,
   WORK_POLL_SECONDS,
-  isRunnerId,
-  isSandboxId,
   workQueryParams,
 } from './pool.js';
+import type { WorkQuery } from './pool.js';
 
 /** What the other side really sends: the value after `JSON.stringify` and `JSON.parse`. */
 const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
 const SECRET = 'secret-ish-value';
+('secret-ish-value');
 
 describe('the pool timing', () => {
   it('holds the agreed values', () => {
@@ -98,6 +106,14 @@ describe('readWorkQuery', () => {
     expect(result.ok).toBe(false);
   });
 
+  it('refuses a parameter named __proto__, which is not dropped', () => {
+    const withProto = JSON.parse(
+      '{"__proto__":"x","runnerId":"runner-1","slots":"3","harnesses":"claude"}',
+    ) as Record<string, string>;
+    expect(Object.keys(withProto)).toContain('__proto__');
+    expect(readWorkQuery(withProto).ok).toBe(false);
+  });
+
   it('refuses a missing parameter, naming it', () => {
     const { slots: _, ...rest } = params;
     const result = readWorkQuery(rest);
@@ -139,6 +155,10 @@ describe('readRunnerWork', () => {
     ['a padded session id', { kind: 'stop', sessionId: ' s1', lease: 3 }],
     ['a long session id', { kind: 'stop', sessionId: 'a'.repeat(257), lease: 3 }],
     ['a negative lease', { kind: 'stop', sessionId: 's1', lease: -1 }],
+    [
+      'an extra field on a start',
+      { kind: 'start', sessionId: 's1', lease: 3, takeover: false, extra: 1 },
+    ],
   ])('refuses %s', (_name, value) => {
     expect(readRunnerWork(wire(value)).ok).toBe(false);
   });
@@ -233,6 +253,20 @@ describe('the lease calls', () => {
     expect(readSealCall(wire({ ...lease, seal, extra: 1 }), SESSION).ok).toBe(false);
   });
 
+  it('refuses a body that is no object', () => {
+    for (const body of [null, [], 'x', 1]) {
+      expect(readUpdateCall(body, SESSION).ok).toBe(false);
+      expect(readBatchCall(body, SESSION).ok).toBe(false);
+      expect(readSealCall(body, SESSION).ok).toBe(false);
+    }
+  });
+
+  it('refuses an extra field on a batch call and a bad lease on a seal call', () => {
+    expect(readBatchCall(wire({ ...lease, batch, extra: 1 }), SESSION).ok).toBe(false);
+    expect(readSealCall(wire({ ...lease, lease: -1, seal }), SESSION).ok).toBe(false);
+    expect(readSealCall(wire({ ...lease, lease: 1.5, seal }), SESSION).ok).toBe(false);
+  });
+
   it('never puts a value it was given in a reason', () => {
     const results = [
       readLeaseCall(wire({ runnerId: SECRET + ' ', lease: 1 })),
@@ -279,6 +313,240 @@ describe('readRecordAnswer', () => {
       reason: '`type` is not a record answer',
     });
     expect(readRecordAnswer(null, SESSION).ok).toBe(false);
+    expect(readRecordAnswer(wire({ type: 'record.other', sessionId: SESSION }), SESSION).ok).toBe(
+      false,
+    );
     expect(readRecordAnswer(wire({ ...ack, extra: 1 }), SESSION).ok).toBe(false);
+  });
+});
+
+describe('isModelKey', () => {
+  it('takes visible ASCII of the agreed length', () => {
+    expect([MODEL_KEY_MIN, MODEL_KEY_MAX]).toEqual([8, 512]);
+    expect(isModelKey('sk-test-0123456789')).toBe(true);
+    expect(isModelKey('a'.repeat(MODEL_KEY_MIN))).toBe(true);
+    expect(isModelKey('a'.repeat(MODEL_KEY_MAX))).toBe(true);
+    expect(isModelKey('a'.repeat(MODEL_KEY_MIN - 1))).toBe(false);
+    expect(isModelKey('a'.repeat(MODEL_KEY_MAX + 1))).toBe(false);
+    expect(isModelKey('sk-test 0123456789')).toBe(false);
+    expect(isModelKey('sk-test-0123456789\n')).toBe(false);
+    expect(isModelKey('sk-test-012345678é')).toBe(false);
+    expect(isModelKey(12345678)).toBe(false);
+  });
+});
+
+describe('the claim', () => {
+  const SESSION = 'session-sprocket-catalog-portal';
+  const KEY = 'sk-test-0123456789';
+  const TOKEN = 'ghs_test-token-0123';
+  const start = {
+    type: 'session.start',
+    sessionId: SESSION,
+    workspaceId: 'ws-1',
+    repository: 'sprocket/catalog-portal',
+    harness: 'claude',
+    passPublicKeyPem: 'key',
+  };
+  const { repository: _repository, ...startNoRepository } = start;
+  const claim = {
+    lease: 4,
+    leaseExpiresAt: 1_790_000_090,
+    start,
+    modelKey: KEY,
+    gitToken: { token: TOKEN, expiresAt: 1_790_003_600 },
+    takeover: null,
+  };
+  const claimNoRepository = { ...claim, start: startNoRepository, gitToken: null };
+
+  it('reads a claim with a token, one with no repository and one with a takeover', () => {
+    expect(readSessionClaim(wire(claim), SESSION)).toEqual({ ok: true, value: claim });
+    expect(readSessionClaim(wire(claimNoRepository), SESSION)).toEqual({
+      ok: true,
+      value: claimNoRepository,
+    });
+    const taken = {
+      ...claim,
+      takeover: {
+        sandboxId: 'sbx-1',
+        startedAt: 1_789_999_000,
+        copy: { held: 2, bytes: 100, events: 3, appDocuments: 0 },
+      },
+    };
+    expect(readSessionClaim(wire(taken), SESSION)).toEqual({ ok: true, value: taken });
+    const sealed = { ...claim, takeover: { sandboxId: 'sbx-1', startedAt: 1, copy: null } };
+    expect(readSessionClaim(wire(sealed), SESSION)).toEqual({ ok: true, value: sealed });
+  });
+
+  it.each([
+    ['a token without a repository', { ...claimNoRepository, gitToken: claim.gitToken }],
+    ['a repository without a token', { ...claim, gitToken: null }],
+    ['a start for another session', { ...claim, start: { ...start, sessionId: 'other' } }],
+    ['a start that is a stop', { ...claim, start: { type: 'session.stop', sessionId: SESSION } }],
+    ['a start with an unknown field', { ...claim, start: { ...start, extra: 1 } }],
+    ['a key of 7 characters', { ...claim, modelKey: 'sk-1234' }],
+    ['a key with a space', { ...claim, modelKey: 'sk-test 0123456789' }],
+    ['a key that is no string', { ...claim, modelKey: 12345678 }],
+    ['a fractional expiry', { ...claim, leaseExpiresAt: 1.5 }],
+    ['an expiry of 0', { ...claim, leaseExpiresAt: 0 }],
+    ['a negative lease', { ...claim, lease: -1 }],
+    ['a token with a space', { ...claim, gitToken: { token: 'ghs test', expiresAt: 5 } }],
+    ['an empty token', { ...claim, gitToken: { token: '', expiresAt: 5 } }],
+    ['a token of 256 characters', { ...claim, gitToken: { token: 'a'.repeat(256), expiresAt: 5 } }],
+    ['a token with an expiry of 0', { ...claim, gitToken: { token: TOKEN, expiresAt: 0 } }],
+    ['a token with an extra field', { ...claim, gitToken: { ...claim.gitToken, extra: 1 } }],
+    [
+      'a takeover with a bad sandbox id',
+      { ...claim, takeover: { sandboxId: '-x', startedAt: 1, copy: null } },
+    ],
+    [
+      'a takeover with startedAt 0',
+      { ...claim, takeover: { sandboxId: 'sbx-1', startedAt: 0, copy: null } },
+    ],
+    [
+      'a takeover with a bad point',
+      {
+        ...claim,
+        takeover: {
+          sandboxId: 'sbx-1',
+          startedAt: 1,
+          copy: { held: 0, bytes: 0, events: 1, appDocuments: 0 },
+        },
+      },
+    ],
+    [
+      'a takeover with an extra field',
+      { ...claim, takeover: { sandboxId: 'sbx-1', startedAt: 1, copy: null, extra: 1 } },
+    ],
+    ['an extra field', { ...claim, extra: 1 }],
+  ])('refuses %s', (_name, value) => {
+    expect(readSessionClaim(wire(value), SESSION).ok).toBe(false);
+  });
+
+  it('refuses a claim missing a field, the null ones included', () => {
+    for (const field of Object.keys(claim)) {
+      const { [field as keyof typeof claim]: _, ...rest } = claim;
+      expect(readSessionClaim(wire(rest), SESSION).ok).toBe(false);
+    }
+    expect(readSessionClaim(null, SESSION).ok).toBe(false);
+    expect(readSessionClaim([], SESSION).ok).toBe(false);
+  });
+
+  it('names the field, and carries the start reader and the point reader reasons', () => {
+    const other = readSessionClaim(
+      wire({ ...claim, start: { ...start, sessionId: 'other' } }),
+      SESSION,
+    );
+    expect(other).toEqual({
+      ok: false,
+      reason: '`start.sessionId` is not the session the claim is for',
+    });
+    const stop = readSessionClaim(
+      wire({ ...claim, start: { type: 'session.stop', sessionId: SESSION } }),
+      SESSION,
+    );
+    expect(stop).toEqual({ ok: false, reason: '`start` is not a session start' });
+    const bad = readSessionClaim(wire({ ...claim, start: { ...start, harness: 'x' } }), SESSION);
+    if (!bad.ok) expect(bad.reason).toMatch(/^`start` is not a session start: /);
+    expect(bad.ok).toBe(false);
+    const point = readSessionClaim(
+      wire({
+        ...claim,
+        takeover: {
+          sandboxId: 'sbx-1',
+          startedAt: 1,
+          copy: { held: 0, bytes: 5, events: 0, appDocuments: 0 },
+        },
+      }),
+      SESSION,
+    );
+    expect(point.ok).toBe(false);
+    if (!point.ok) expect(point.reason).toMatch(/^`takeover.copy`/);
+    const mismatch = readSessionClaim(wire({ ...claim, gitToken: null }), SESSION);
+    if (!mismatch.ok) expect(mismatch.reason).toContain('gitToken');
+    const mismatch2 = readSessionClaim(
+      wire({ ...claimNoRepository, gitToken: claim.gitToken }),
+      SESSION,
+    );
+    expect(mismatch2.ok).toBe(false);
+    if (!mismatch2.ok) expect(mismatch2.reason).toContain('gitToken');
+  });
+
+  it('never puts the model key or a token in a reason', () => {
+    const badKey = { ...claim, modelKey: `${KEY} with a space` };
+    const badToken = { ...claim, gitToken: { token: `${TOKEN} x`, expiresAt: 5 } };
+    const tokenWithoutRepository = { ...claimNoRepository, gitToken: claim.gitToken };
+    const keyAsSession = { ...claim, start: { ...start, sessionId: KEY } };
+    for (const value of [badKey, badToken, tokenWithoutRepository, keyAsSession]) {
+      const result = readSessionClaim(wire(value), SESSION);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.reason).not.toContain(KEY);
+        expect(result.reason).not.toContain(TOKEN);
+      }
+    }
+  });
+});
+
+describe('the renewal', () => {
+  const TOKEN = 'ghs_test-token-0123';
+  const renewal = { leaseExpiresAt: 1_790_000_090, stop: false };
+
+  it('reads a renewal with and without a new token', () => {
+    expect(readRenewal(wire(renewal))).toEqual({ ok: true, value: renewal });
+    const withToken = {
+      ...renewal,
+      stop: true,
+      gitToken: { token: TOKEN, expiresAt: 1_790_003_600 },
+    };
+    expect(readRenewal(wire(withToken))).toEqual({ ok: true, value: withToken });
+  });
+
+  it.each([
+    ['a null token', { ...renewal, gitToken: null }],
+    ['a bad token', { ...renewal, gitToken: { token: 'a b', expiresAt: 5 } }],
+    ['stop that is no boolean', { ...renewal, stop: 'no' }],
+    ['no stop', { leaseExpiresAt: 5 }],
+    ['a fractional expiry', { ...renewal, leaseExpiresAt: 1.5 }],
+    ['an expiry of 0', { ...renewal, leaseExpiresAt: 0 }],
+    ['an extra field', { ...renewal, extra: 1 }],
+  ])('refuses %s', (_name, value) => {
+    expect(readRenewal(wire(value)).ok).toBe(false);
+  });
+
+  it('refuses what is no object, and never quotes a token', () => {
+    expect(readRenewal(null).ok).toBe(false);
+    const result = readRenewal(
+      wire({ ...renewal, gitToken: { token: `${TOKEN} x`, expiresAt: 5 } }),
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).not.toContain(TOKEN);
+  });
+});
+
+describe('the host follow request', () => {
+  it('reads a request', () => {
+    const request = { type: 'follow', from: EMPTY_RECORD_COPY_POINT };
+    expect(readHostFollowRequest(wire(request))).toEqual({ ok: true, value: request });
+    const later = { type: 'follow', from: { held: 3, bytes: 10, events: 4, appDocuments: 1 } };
+    expect(readHostFollowRequest(wire(later))).toEqual({ ok: true, value: later });
+  });
+
+  it.each([
+    ['an extra field', { type: 'follow', from: EMPTY_RECORD_COPY_POINT, extra: 1 }],
+    ['another type', { type: 'unfollow', from: EMPTY_RECORD_COPY_POINT }],
+    ['no from', { type: 'follow' }],
+    ['a bad point', { type: 'follow', from: { held: 0, bytes: 0, events: 1, appDocuments: 0 } }],
+    ['a null point', { type: 'follow', from: null }],
+  ])('refuses %s', (_name, value) => {
+    expect(readHostFollowRequest(wire(value)).ok).toBe(false);
+  });
+
+  it('prefixes the point reader reason with from', () => {
+    const result = readHostFollowRequest(
+      wire({ type: 'follow', from: { held: 0, bytes: 0, events: 1, appDocuments: 0 } }),
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toMatch(/^`from`/);
+    expect(readHostFollowRequest(null).ok).toBe(false);
   });
 });

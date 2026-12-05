@@ -69,7 +69,9 @@ each other, written once so that no side keeps its own copy:
   cell judges each numbered message by ("Copying a record out", below).
 - what a pool's runner and the cloud app say over HTTPS (`src/pool.ts`; "The
   pool's calls", below): the runner's long poll for work, its lease, update,
-  batch and seal calls, and the answers. Each reader is strict, and a call
+  batch and seal calls, and the answers, among them the claim of a session's
+  start, the lease's renewal and the host's follow request, with where a
+  record's copy stands (`RecordCopyPoint`). Each reader is strict, and a call
   about a session speaks only of the session its path names.
 - what desktop main and the machine host say about a folder's own settings
   before a session opens in it (`src/folderQuestion.ts`: `FolderAnswer`,
@@ -606,6 +608,19 @@ never changes a chunk (a scrub would change the bytes): one that holds a
 secret, or that joined to the end of the one before it does, is left out, so
 the document never comes whole and is left out too.
 
+**Where a copy stands** is a `RecordCopyPoint` (`src/conversationRecordCopy.ts`):
+`held` (how many numbered messages the cell holds, so the next is numbered
+`held`), `bytes` (what those batches take), and `events` and `appDocuments`
+(how many record-event and record-app-document lines they carry). A record is
+always the thread's first events in order, so counts name the point without
+the cell opening an event: a host told to print again from a point skips that
+many events and documents. `pointAfter` moves a point by a batch the cell
+keeps (`held` + 1, the batch's bytes, its part's events and documents; chunks
+are not counted, as `record-done` counts none), and `readRecordCopyPoint`
+reads one strictly: whole numbers from 0, `bytes` within
+`CONVERSATION_RECORD_MAX_BYTES`, and `held: 0` means nothing else is held, so
+any other count above 0 is refused.
+
 **The order the sides deploy in.** The side that reads goes first: the cloud
 app (which reads batches and seals), then the runner (which reads the host's
 lines and the cell's answers, and whose batches the cloud app then reads
@@ -627,6 +642,21 @@ parameter, never what it held.
   `readBatchCall`, `readSealCall`). The runner reads what the cloud app answers:
   the work (`readRunnerWork`) and the answer to a batch or a seal
   (`readRecordAnswer`).
+- **The claim, the renewal and the host's follow request** are answers.
+  The runner reads the claim (`readSessionClaim`, given the session the route's
+  path names): the new `lease` and when it runs out (`leaseExpiresAt`), the
+  `start` whole (read as `readCellMessage` reads a `session.start`, and for
+  that session alone), the workspace's `modelKey` (`isModelKey`: 8 to 512
+  characters of visible ASCII), the `gitToken` (a `GitToken`) or `null`, null
+  exactly when the start names no repository, and for a takeover the sandbox
+  id, when the session started (`startedAt`) and where the copy stands
+  (`copy`, a `RecordCopyPoint`, null when the cell's record is sealed already,
+  so the new runner copies nothing). Times are whole seconds since the epoch,
+  above 0. The runner also reads the renewal (`readRenewal`): when the lease
+  now runs out, `stop`, and a fresh `gitToken` when one is due (absent when
+  not, never `null`). The host reads the follow request (`readHostFollowRequest`:
+  `type` `follow` and `from`, the point to print the record again from). **No
+  reason quotes the model key or a token**: a refusal names a field.
 - **The query** is `runnerId`, `slots` (a whole number from 0 to
   `RUNNER_SLOTS_MAX`, 1000), `harnesses` (known harnesses, comma-separated,
   each once, at least one) and `takeovers`, which is `1` or left out. A
@@ -654,7 +684,8 @@ parameter, never what it held.
   (10) is how long an offered start waits for that runner's claim before it is
   offered to another.
 - **The order the sides deploy in** is the one "Changing the protocol" gives:
-  the side that reads goes first, so the cloud app, then the runner.
+  the side that reads goes first, so the cloud app, then the runner. The host
+  reads the follow request, so the host goes before the runner that sends it.
 
 ## A folder's own settings
 

@@ -1,4 +1,6 @@
 import { CONVERSATION_RECORD_ID_MAX } from './conversationRecord.js';
+import { readRecordCopyPoint } from './conversationRecordCopy.js';
+import type { RecordCopyPoint } from './conversationRecordCopy.js';
 import { isHarness, readCellMessage, readRunnerMessage } from './messages.js';
 import type {
   Harness,
@@ -8,6 +10,7 @@ import type {
   RecordResend,
   RecordSeal,
   RunnerMessage,
+  SessionStart,
   SessionUpdate,
 } from './messages.js';
 import { fieldProblem, isRecord, isWholeNumber, read, refused } from './read.js';
@@ -73,7 +76,8 @@ const SLOTS = /^(0|[1-9][0-9]*)$/;
 export function readWorkQuery(
   params: Readonly<Record<string, string | undefined>>,
 ): ReadResult<WorkQuery> {
-  const present: Record<string, unknown> = {};
+  // No prototype, so a parameter named `__proto__` is kept as the own key it is and then refused.
+  const present: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined) present[key] = value;
   }
@@ -163,12 +167,11 @@ function readInner<T extends Exclude<RunnerMessage, { type: 'hello' }>>(
   const message = readRunnerMessage(value);
   if (!message.ok) return refused(`\`${field}\` is not ${what}: ${message.reason}`);
   if (message.value.type !== type) return refused(`\`${field}\` is not ${what}`);
-  // The type is the expected one, so it is not a hello and it names a session.
-  const found = message.value as T & { readonly sessionId: string };
+  const found = message.value;
   if (found.sessionId !== sessionId) {
     return refused(`\`${field}.sessionId\` is not the session the call is for`);
   }
-  return read<T>(found);
+  return read(found as T);
 }
 
 /** A runner's report of a session, with the sandbox it runs in when it has just started one. */
@@ -186,7 +189,8 @@ export function readUpdateCall(json: unknown, sessionId: string): ReadResult<Upd
   if (fields !== null) return refused(fields);
   const lease = readLeaseFields(json);
   if (!lease.ok) return lease;
-  if (withSandbox && !isSandboxId(json.sandboxId)) {
+  const { sandboxId } = json;
+  if (withSandbox && !isSandboxId(sandboxId)) {
     return refused("`sandboxId` is not a sandbox's id");
   }
   const update = readInner<SessionUpdate>(
@@ -199,7 +203,7 @@ export function readUpdateCall(json: unknown, sessionId: string): ReadResult<Upd
   if (!update.ok) return update;
   return read({
     ...lease.value,
-    ...(withSandbox ? { sandboxId: json.sandboxId as string } : {}),
+    ...(withSandbox && isSandboxId(sandboxId) ? { sandboxId } : {}),
     update: update.value,
   });
 }
@@ -259,4 +263,169 @@ export function readRecordAnswer(json: unknown, sessionId: string): ReadResult<R
     return refused('`sessionId` is not the session the call is for');
   }
   return read(answer);
+}
+
+/** The fewest characters of a workspace's model key. */
+export const MODEL_KEY_MIN = 8;
+/** The most characters of a workspace's model key. */
+export const MODEL_KEY_MAX = 512;
+
+/** A string of visible ASCII (`!` to `~`): no space and no control character. */
+const isVisibleAscii = (value: string): boolean => /^[\x21-\x7e]+$/.test(value);
+
+/** A workspace's model key: `MODEL_KEY_MIN` to `MODEL_KEY_MAX` characters of visible ASCII. */
+export function isModelKey(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length >= MODEL_KEY_MIN &&
+    value.length <= MODEL_KEY_MAX &&
+    isVisibleAscii(value)
+  );
+}
+
+const GIT_TOKEN_MAX = 255;
+
+/** A time in whole seconds since the epoch, above 0, as `SandboxLinkReport.endsBy` is. */
+const isEpochSeconds = (value: unknown): value is number => isWholeNumber(value) && value > 0;
+
+/** A short-lived git token for a session's repository, with when it runs out (whole seconds). */
+export type GitToken = { token: string; expiresAt: number };
+
+function readGitToken(value: unknown, field: string): ReadResult<GitToken> {
+  if (!isRecord(value)) return refused(`\`${field}\` is not an object`);
+  const fields = fieldProblem(value, ['token', 'expiresAt'], `\`${field}\``);
+  if (fields !== null) return refused(fields);
+  const { token, expiresAt } = value;
+  if (typeof token !== 'string' || token.length > GIT_TOKEN_MAX || !isVisibleAscii(token)) {
+    return refused(`\`${field}.token\` is not a git token`);
+  }
+  if (!isEpochSeconds(expiresAt)) {
+    return refused(`\`${field}.expiresAt\` is not a time in whole seconds`);
+  }
+  return read({ token, expiresAt });
+}
+
+/**
+ * The session a runner takes over from another that died: the sandbox it runs in, when the session
+ * started (whole seconds), and where the cell's copy of the record stands (`null` when the record
+ * is sealed already, so the new runner copies nothing).
+ */
+export type Takeover = { sandboxId: string; startedAt: number; copy: RecordCopyPoint | null };
+
+function readTakeover(value: unknown): ReadResult<Takeover> {
+  if (!isRecord(value)) return refused('`takeover` is not an object');
+  const fields = fieldProblem(value, ['sandboxId', 'startedAt', 'copy'], '`takeover`');
+  if (fields !== null) return refused(fields);
+  const { sandboxId, startedAt, copy } = value;
+  if (!isSandboxId(sandboxId)) return refused("`takeover.sandboxId` is not a sandbox's id");
+  if (!isEpochSeconds(startedAt)) {
+    return refused('`takeover.startedAt` is not a time in whole seconds');
+  }
+  if (copy === null) return read({ sandboxId, startedAt, copy });
+  const point = readRecordCopyPoint(copy);
+  if (!point.ok) return refused(`\`takeover.copy\`: ${point.reason}`);
+  return read({ sandboxId, startedAt, copy: point.value });
+}
+
+/** What the cell answers a runner's claim of a session's start: all it needs to run it. */
+export type SessionClaim = {
+  lease: number;
+  leaseExpiresAt: number;
+  start: SessionStart;
+  modelKey: string;
+  gitToken: GitToken | null;
+  takeover: Takeover | null;
+};
+
+/**
+ * Reads the answer to a claim for the session its path names (`sessionId`, trusted, compared and
+ * not validated). The git token is there exactly when the start names a repository. A reason never
+ * holds the model key or a token.
+ */
+export function readSessionClaim(json: unknown, sessionId: string): ReadResult<SessionClaim> {
+  if (!isRecord(json)) return refused('the claim is not an object');
+  const fields = fieldProblem(
+    json,
+    ['lease', 'leaseExpiresAt', 'start', 'modelKey', 'gitToken', 'takeover'],
+    'the claim',
+  );
+  if (fields !== null) return refused(fields);
+  const { lease, leaseExpiresAt, start, modelKey, gitToken, takeover } = json;
+  if (!isLease(lease)) return refused('`lease` is not a whole number from 0');
+  if (!isEpochSeconds(leaseExpiresAt)) {
+    return refused('`leaseExpiresAt` is not a time in whole seconds');
+  }
+  const message = readCellMessage(start);
+  if (!message.ok) return refused(`\`start\` is not a session start: ${message.reason}`);
+  const started = message.value;
+  if (started.type !== 'session.start') return refused('`start` is not a session start');
+  if (started.sessionId !== sessionId) {
+    return refused('`start.sessionId` is not the session the claim is for');
+  }
+  if (!isModelKey(modelKey)) return refused('`modelKey` is not a model key');
+  let token: GitToken | null = null;
+  if (gitToken !== null) {
+    const tokenRead = readGitToken(gitToken, 'gitToken');
+    if (!tokenRead.ok) return tokenRead;
+    token = tokenRead.value;
+  }
+  if ((started.repository === undefined) !== (token === null)) {
+    return refused(
+      token === null
+        ? '`gitToken` is null though `start` names a repository'
+        : '`gitToken` is set though `start` names no repository',
+    );
+  }
+  let taken: Takeover | null = null;
+  if (takeover !== null) {
+    const found = readTakeover(takeover);
+    if (!found.ok) return found;
+    taken = found.value;
+  }
+  return read({
+    lease,
+    leaseExpiresAt,
+    start: started,
+    modelKey,
+    gitToken: token,
+    takeover: taken,
+  });
+}
+
+/** What the cell answers a lease renewal: when the lease runs out now, and a fresh git token if due. */
+export type Renewal = { leaseExpiresAt: number; stop: boolean; gitToken?: GitToken };
+
+/** Reads the answer to a renewal. An absent `gitToken` means no new token; `null` is refused. */
+export function readRenewal(json: unknown): ReadResult<Renewal> {
+  if (!isRecord(json)) return refused('the renewal is not an object');
+  const withToken = Object.hasOwn(json, 'gitToken');
+  const fields = fieldProblem(
+    json,
+    ['leaseExpiresAt', 'stop', ...(withToken ? ['gitToken'] : [])],
+    'the renewal',
+  );
+  if (fields !== null) return refused(fields);
+  const { leaseExpiresAt, stop } = json;
+  if (!isEpochSeconds(leaseExpiresAt)) {
+    return refused('`leaseExpiresAt` is not a time in whole seconds');
+  }
+  if (typeof stop !== 'boolean') return refused('`stop` is not a boolean');
+  if (!withToken) return read({ leaseExpiresAt, stop });
+  const token = readGitToken(json.gitToken, 'gitToken');
+  if (!token.ok) return token;
+  return read({ leaseExpiresAt, stop, gitToken: token.value });
+}
+
+/** What the runner asks a session's host: print the record again from this point. */
+export type HostFollowRequest = { type: 'follow'; from: RecordCopyPoint };
+
+/** Reads the host's follow request. */
+export function readHostFollowRequest(json: unknown): ReadResult<HostFollowRequest> {
+  if (!isRecord(json)) return refused('the request is not an object');
+  const fields = fieldProblem(json, ['type', 'from'], 'the request');
+  if (fields !== null) return refused(fields);
+  if (json.type !== 'follow') return refused("`type` is not 'follow'");
+  const from = readRecordCopyPoint(json.from);
+  if (!from.ok) return refused(`\`from\`: ${from.reason}`);
+  return read({ type: 'follow', from: from.value });
 }

@@ -13,7 +13,10 @@ import {
   CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES,
   cutOffForHostCopy,
   EMPTY_CONVERSATION_RECORD_COPY,
+  EMPTY_RECORD_COPY_POINT,
   judgeConversationRecordMessage,
+  pointAfter,
+  readRecordCopyPoint,
   sealConversationRecordParts,
 } from './conversationRecordCopy.js';
 import type { ConversationRecordCopy } from './conversationRecordCopy.js';
@@ -528,5 +531,56 @@ describe('a record copied from a host to the cell', () => {
         droppedAppDocuments: [],
       },
     });
+  });
+});
+
+describe('where a copy stands', () => {
+  const first = batch(0, { head, events: [event(1), event(2)], appDocuments: [] });
+
+  it('starts empty, and moves by each batch the cell keeps', () => {
+    expect(EMPTY_RECORD_COPY_POINT).toEqual({ held: 0, bytes: 0, events: 0, appDocuments: 0 });
+    const one = pointAfter(EMPTY_RECORD_COPY_POINT, first);
+    expect(one).toEqual({
+      held: 1,
+      bytes: conversationRecordBatchBytes(first),
+      events: 2,
+      appDocuments: 0,
+    });
+    const two = pointAfter(one, batch(1, { events: [event(5)], appDocuments: [document(1)] }));
+    expect(two.held).toBe(2);
+    expect(two.events).toBe(3);
+    expect(two.appDocuments).toBe(1);
+    expect(two.bytes).toBeGreaterThan(one.bytes);
+    expect(one).toEqual(pointAfter(EMPTY_RECORD_COPY_POINT, first));
+  });
+
+  it('reads a point', () => {
+    const point = { held: 2, bytes: 100, events: 3, appDocuments: 1 };
+    expect(readRecordCopyPoint(wire(point))).toEqual({ ok: true, value: point });
+    expect(readRecordCopyPoint(wire(EMPTY_RECORD_COPY_POINT)).ok).toBe(true);
+    const atCap = { ...point, bytes: CONVERSATION_RECORD_MAX_BYTES };
+    expect(readRecordCopyPoint(wire(atCap)).ok).toBe(true);
+  });
+
+  it.each([
+    ['nothing held with an event', { held: 0, bytes: 0, events: 1, appDocuments: 0 }],
+    ['nothing held with bytes', { held: 0, bytes: 1, events: 0, appDocuments: 0 }],
+    ['nothing held with a document', { held: 0, bytes: 0, events: 0, appDocuments: 1 }],
+    [
+      'bytes past the cap',
+      { held: 1, bytes: CONVERSATION_RECORD_MAX_BYTES + 1, events: 0, appDocuments: 0 },
+    ],
+    ['a negative count', { held: 1, bytes: 0, events: -1, appDocuments: 0 }],
+    ['a fractional count', { held: 1.5, bytes: 0, events: 0, appDocuments: 0 }],
+    ['a string count', { held: 1, bytes: '0', events: 0, appDocuments: 0 }],
+    ['a missing field', { held: 1, bytes: 0, events: 0 }],
+    ['an extra field', { held: 1, bytes: 0, events: 0, appDocuments: 0, sealed: false }],
+  ])('refuses %s', (_name, value) => {
+    expect(readRecordCopyPoint(wire(value)).ok).toBe(false);
+  });
+
+  it('refuses what is no object', () => {
+    expect(readRecordCopyPoint(null).ok).toBe(false);
+    expect(readRecordCopyPoint([]).ok).toBe(false);
   });
 });
