@@ -50,8 +50,15 @@ async function listed(
   if (!github) return { found: [], complete: true };
   const found: Found[] = [];
   let complete = true;
-  for (const installation of await ports.installations.ofWorkspace(workspaceId)) {
-    const answer = await github.repositoriesOf(installation.id);
+  const installations = await ports.installations.ofWorkspace(workspaceId);
+  // Concurrently, but read back in the installations' order, so the first of a name stays first.
+  const answers = await Promise.all(
+    installations.map(async (installation) => ({
+      installation,
+      answer: await github.repositoriesOf(installation.id),
+    })),
+  );
+  for (const { installation, answer } of answers) {
     if (answer.kind === 'unavailable') complete = false;
     if (answer.kind !== 'listed') continue;
     for (const repository of answer.repositories) {
@@ -159,13 +166,22 @@ export async function mintSessionToken(
     case 'unavailable':
       return outcome;
     case 'invalid':
-      // One pinned repository id keeps the purpose's rules, so this cannot happen.
+      // One pinned repository id keeps the scope's rules, so this cannot happen.
       return { kind: 'refused', why: 'refused' };
   }
 }
 
 /** The use cases above, bound to the ports. */
-export function sessionGitTokens(ports: SessionGitPorts) {
+export type SessionGitTokens = {
+  covered(workspaceId: string): Promise<CoveredRepositories>;
+  pin(
+    workspaceId: string,
+    repository: Repository,
+  ): Promise<{ kind: 'ok'; pin: GitPin } | { kind: 'not-covered' } | { kind: 'unavailable' }>;
+  mint(workspaceId: string, pin: GitPin): Promise<SessionTokenOutcome>;
+};
+
+export function sessionGitTokens(ports: SessionGitPorts): SessionGitTokens {
   return {
     covered: (workspaceId: string) => coveredRepositories(ports, workspaceId),
     pin: (workspaceId: string, repository: Repository) =>

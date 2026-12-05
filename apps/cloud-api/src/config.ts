@@ -134,7 +134,7 @@ export type CloudConfig = {
   githubWebhookSecret: string | null;
   /**
    * `GITHUB_API_URL`: the origin GitHub's REST API is called at, for tests that run a stand-in
-   * GitHub. Null when unset: then `https://api.github.com`. Only the REST API moves, never
+   * GitHub, and only with `LOCAL_SANDBOXES=true`. Null when unset: then `https://api.github.com`. Only the REST API moves, never
    * `github.com` (sign-in, the install page, the code exchange).
    */
   githubApiUrl: string | null;
@@ -739,7 +739,7 @@ function readSandboxHosts(
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 /**
- * `GITHUB_API_URL` (an `https:` origin, or `http:` on loopback with `LOCAL_SANDBOXES=true`; null
+ * `GITHUB_API_URL` (only with `LOCAL_SANDBOXES=true`: an `https:` origin, or `http:` on loopback; null
  * when unset or empty), or what is wrong with it. The value is never quoted: it could hold
  * credentials.
  */
@@ -749,14 +749,20 @@ function readGitHubApiUrl(
   const raw = (env.GITHUB_API_URL ?? '').trim();
   if (raw === '') return { ok: true, url: null };
   const refuse = (why: string) => ({ ok: false as const, problem: `GITHUB_API_URL: ${why}` });
+  if ((env.LOCAL_SANDBOXES ?? '').trim() !== 'true') {
+    return refuse(
+      'is for tests that run a stand-in GitHub and needs LOCAL_SANDBOXES=true; unset it to call api.github.com',
+    );
+  }
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
     return refuse('is not an address');
   }
-  if (url.username !== '' || url.password !== '')
+  if (url.username !== '' || url.password !== '') {
     return refuse('must hold no username or password');
+  }
   if (url.pathname !== '/' || url.search !== '' || url.hash !== '') {
     return refuse('must be an origin alone, with no path, query or hash');
   }
@@ -764,9 +770,6 @@ function readGitHubApiUrl(
   if (url.protocol === 'http:') {
     if (!LOOPBACK_HOSTS.has(url.hostname)) {
       return refuse('must be https, or http on 127.0.0.1, localhost or [::1]');
-    }
-    if ((env.LOCAL_SANDBOXES ?? '').trim() !== 'true') {
-      return refuse('may be http only when LOCAL_SANDBOXES is true');
     }
     return { ok: true, url: url.origin };
   }

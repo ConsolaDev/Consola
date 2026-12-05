@@ -162,8 +162,9 @@ has one webhook address, so each environment needs its own.
   switched on, and each existing installation's owner must then accept the new
   permission on GitHub, which asks them. Until they do, session tokens are
   minted without it, and GitHub refuses a push under `.github/workflows/`
-  there. Keep the `installation` event subscribed: an owner accepting a
-  permission sends it, and it makes Consola read the installation again.
+  there. Keep the app's webhook Active: GitHub sends every app the
+  `installation` event (an owner accepting a permission sends it), and it
+  makes Consola read the installation again.
 - **Organization permissions:** Members read. It is how Consola tells an
   organisation's owners, who may connect its installation, from its members,
   who can reach it but may not. Without it, connecting an organisation fails

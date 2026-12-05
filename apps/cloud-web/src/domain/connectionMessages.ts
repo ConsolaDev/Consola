@@ -155,7 +155,7 @@ export const REPOSITORIES_UNAVAILABLE = 'GitHub didn’t list the repositories j
 
 /** What an installation says while its owner has not accepted Consola's Workflows permission. */
 export const WORKFLOWS_PENDING_WORDS =
-  'Agents can’t change workflow files in this account’s repositories yet. Accept Consola’s new permission on GitHub (Configure) to let them.';
+  'Agents can’t change workflow files in this account’s repositories yet. Accept Consola’s new permission on GitHub, under Choose repositories, to let them.';
 
 /**
  * What an installation's row says of agents changing its repositories' workflow files: only

@@ -2,7 +2,7 @@ import { generateKeyPairSync, verify } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfigError } from '../../../config.js';
 import type { GitHubAppConfig } from '../../../config.js';
 import { createGitHubApp, loadGitHubAppKey } from './gitHubApp.js';
@@ -39,6 +39,19 @@ function fakeGitHub(routes: Record<string, Route>) {
   };
   return { fetch, calls };
 }
+
+/** Answers that are GitHub's rate limit, and the bare 403 that is a suspended installation. */
+const RATE_LIMITS: Array<[string, () => Response]> = [
+  [
+    'a 403 with retry-after',
+    () => new Response('{}', { status: 403, headers: { 'retry-after': '30' } }),
+  ],
+  [
+    'a 403 with x-ratelimit-remaining 0',
+    () => new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '0' } }),
+  ],
+  ['a 429', () => new Response('{}', { status: 429, headers: { 'retry-after': '30' } })],
+];
 
 function appFor(github: ReturnType<typeof fakeGitHub>, now = () => NOW) {
   const logged: string[] = [];
@@ -588,6 +601,37 @@ describe("an installation's repositories", () => {
     }
   });
 
+  it.each(RATE_LIMITS)('is unavailable, never gone, on %s', async (_, limited) => {
+    const github = fakeGitHub({
+      'POST https://api.github.com/app/installations/41/access_tokens': limited,
+    });
+    const { app, logged } = appFor(github);
+    expect(await app.repositoriesOf(41)).toEqual({ kind: 'unavailable' });
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatch(/^GitHub refused a token for installation 41 \(HTTP 4\d\d\)\.$/);
+  });
+
+  it('does not keep a listing read before the installation was forgotten', async () => {
+    let asked = 0;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { github } = gitHubWith(async () => {
+      asked += 1;
+      if (asked === 1) await held;
+      return Response.json({ total_count: 0, repositories: [] });
+    });
+    const { app } = appFor(github);
+    const reading = app.repositoriesOf(41);
+    await vi.waitFor(() => expect(asked).toBe(1));
+    app.forgetInstallation(41);
+    release();
+    expect(await reading).toEqual({ kind: 'listed', repositories: [] });
+    await app.repositoriesOf(41);
+    expect(asked).toBe(2);
+  });
+
   it('is unavailable when GitHub refuses the app itself', async () => {
     const { github } = gitHubWith(() => Response.json({}), 401);
     const { app, logged } = appFor(github);
@@ -668,6 +712,37 @@ describe("an installation's permissions", () => {
     expect(await appFor(suspended).app.installationPermissions(42)).toEqual({ kind: 'gone' });
   });
 
+  it.each(RATE_LIMITS)('is unavailable, never gone, on %s', async (_, limited) => {
+    const github = fakeGitHub({ [ROUTE]: limited });
+    const { app, logged } = appFor(github);
+    expect(await app.installationPermissions(42)).toEqual({ kind: 'unavailable' });
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatch(/^GitHub refused reading installation 42 \(HTTP 4\d\d\)\.$/);
+  });
+
+  it('does not keep what it read before the installation was forgotten', async () => {
+    let asked = 0;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const github = fakeGitHub({
+      [ROUTE]: async () => {
+        asked += 1;
+        if (asked === 1) await held;
+        return Response.json({ permissions: granted });
+      },
+    });
+    const { app } = appFor(github);
+    const reading = app.installationPermissions(42);
+    await vi.waitFor(() => expect(asked).toBe(1));
+    app.forgetInstallation(42);
+    release();
+    expect(await reading).toEqual({ kind: 'ok', permissions: granted });
+    await app.installationPermissions(42);
+    expect(asked).toBe(2);
+  });
+
   it('takes a null suspended_at as not suspended', async () => {
     const github = fakeGitHub({
       [ROUTE]: () => Response.json({ permissions: granted, suspended_at: null }),
@@ -745,6 +820,22 @@ describe("where GitHub's API is", () => {
       expect(call.headers.get('accept')).toBe('application/vnd.github+json');
       expect(call.headers.get('x-github-api-version')).toBe('2022-11-28');
     }
+  });
+
+  it('logs one line naming the origin, and none for the default', () => {
+    const logged: string[] = [];
+    createGitHubApp({
+      config,
+      privateKey,
+      log: (line) => logged.push(line),
+      apiUrl: 'http://127.0.0.1:4010',
+    });
+    expect(logged).toEqual([
+      "GitHub's REST API is http://127.0.0.1:4010 (GITHUB_API_URL), not https://api.github.com.",
+    ]);
+    const quiet: string[] = [];
+    createGitHubApp({ config, privateKey, log: (line) => quiet.push(line) });
+    expect(quiet).toEqual([]);
   });
 
   it('leaves the web address alone', () => {
@@ -865,6 +956,16 @@ describe('minting a narrowed token', () => {
       const github = fakeGitHub({ [MINT]: () => Response.json({}, { status }) });
       expect(await appFor(github).app.mintToken(41, scope)).toEqual({ kind: 'gone' });
     }
+  });
+
+  it.each(RATE_LIMITS)('is unavailable, never gone, on %s', async (_, limited) => {
+    const github = fakeGitHub({ [MINT]: limited });
+    const { app, logged } = appFor(github);
+    expect(await app.mintToken(41, scope)).toEqual({ kind: 'unavailable' });
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatch(
+      /^GitHub refused a narrowed token for installation 41 \(HTTP 4\d\d\)\.$/,
+    );
   });
 
   it('is refused when GitHub will not narrow a token to that scope', async () => {

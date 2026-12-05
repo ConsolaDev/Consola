@@ -105,19 +105,26 @@ describe('loadConfig', () => {
       expect(loadConfig({ ...valid, GITHUB_API_URL: '' }).githubApiUrl).toBeNull();
     });
 
-    it('takes an https origin, and keeps only the origin', () => {
+    it('is refused without LOCAL_SANDBOXES=true, whatever its scheme', () => {
+      for (const GITHUB_API_URL of ['https://ghe.sprocket.example', 'http://127.0.0.1:4010']) {
+        const { problems } = failureOf({ ...valid, GITHUB_API_URL });
+        expect(problems).toHaveLength(1);
+        expect(problems[0]).toMatch(/^GITHUB_API_URL: .*tests/);
+        expect(problems[0]).not.toContain(GITHUB_API_URL);
+      }
+    });
+
+    it('takes an https origin with LOCAL_SANDBOXES=true, and keeps only the origin', () => {
+      const local = { ...valid, LOCAL_SANDBOXES: 'true' };
       expect(
-        loadConfig({ ...valid, GITHUB_API_URL: 'https://ghe.sprocket.example' }).githubApiUrl,
+        loadConfig({ ...local, GITHUB_API_URL: 'https://ghe.sprocket.example' }).githubApiUrl,
       ).toBe('https://ghe.sprocket.example');
       expect(
-        loadConfig({ ...valid, GITHUB_API_URL: 'https://ghe.sprocket.example:8443/' }).githubApiUrl,
+        loadConfig({ ...local, GITHUB_API_URL: 'https://ghe.sprocket.example:8443/' }).githubApiUrl,
       ).toBe('https://ghe.sprocket.example:8443');
     });
 
-    it('takes http on loopback only with LOCAL_SANDBOXES=true', () => {
-      const GITHUB_API_URL = 'http://127.0.0.1:4010';
-      expect(failureOf({ ...valid, GITHUB_API_URL }).problems).toHaveLength(1);
-      expect(failureOf({ ...valid, GITHUB_API_URL }).problems[0]).toMatch(/^GITHUB_API_URL: /);
+    it('takes http on loopback with LOCAL_SANDBOXES=true', () => {
       for (const url of ['http://127.0.0.1:4010', 'http://localhost:4010', 'http://[::1]:4010']) {
         expect(
           loadConfig({ ...valid, GITHUB_API_URL: url, LOCAL_SANDBOXES: 'true' }).githubApiUrl,

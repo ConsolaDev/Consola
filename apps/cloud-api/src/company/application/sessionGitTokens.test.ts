@@ -125,6 +125,21 @@ describe('covered', () => {
     });
   });
 
+  it('sorts without regard to case', async () => {
+    const { tokens } = setUp(
+      fakeGitHub({
+        listings: {
+          11: { kind: 'listed', repositories: [repository(1, 'B/x')] },
+          12: { kind: 'listed', repositories: [repository(2, 'a/y')] },
+        },
+      }),
+    );
+    expect(await tokens.covered('sprocket')).toEqual({
+      kind: 'ok',
+      repositories: ['a/y', 'B/x'],
+    });
+  });
+
   it('keeps the first of a name listed twice in another case, and leaves out an invalid one', async () => {
     const { tokens } = setUp(
       fakeGitHub({

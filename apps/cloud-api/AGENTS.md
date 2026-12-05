@@ -375,9 +375,10 @@ Each part is built in rings, and imports point inward only.
   read, so it stays a pure parser with no I/O, and imports only `shared/`,
   whose regions it checks `REGION` against. So it reads addresses (`API_HOST`,
   `TRUSTED_PROXIES`) with Zod, not `node:net`. `GITHUB_API_URL` is a seam for
-  tests that run a stand-in GitHub: an `https:` origin, or `http:` on loopback
-  with `LOCAL_SANDBOXES=true`, and nothing else (no path, query or credentials,
-  and a problem never quotes it). With it set every REST call goes there;
+  tests that run a stand-in GitHub, refused unless `LOCAL_SANDBOXES=true`; then
+  an `https:` origin, or `http:` on loopback, and nothing else (no path, query
+  or credentials, and a problem never quotes it). With it set every REST call
+  goes there, and the GitHub adapter logs one line naming the origin;
   `github.com` (sign-in, the install page) does not move.
 - `src/seed.ts` is the demo seed's entry (below, "Runs").
 
@@ -1147,8 +1148,8 @@ development a Cloudflare tunnel brings them to this machine (decided
   `{ result: 'pong' }` and recorded nowhere; the installation the payload names (`installationOfEvent`),
   which, for an event that says it changed (`changesInstallation`:
   `installation` or `installation_repositories`, any action), the GitHub App
-  forgets at once (`forgetInstallation`: its listed repositories and its
-  token), whether or not a workspace holds it and before anything is
+  forgets at once (`forgetInstallation`: its listed repositories, its
+  permissions and its token), whether or not a workspace holds it and before anything is
   recorded; and the workspace that holds it (`InstallationStore.holderOf`), where an
   event through none, or through one no workspace holds (installed on GitHub
   but never connected, or disconnected), is dropped and logged, 422
@@ -1201,8 +1202,8 @@ the token has them (`workflows`). Its order: this server has the app
 `github_installation` before GitHub is asked anything, so another workspace's
 id never reaches it (`installation-not-found`); GitHub's permissions for the
 installation (`installation-gone`, or `unavailable`); then `mintGitHubToken`,
-whose outcomes map one for one to `minted`, `refused` with its reason, or
-`unavailable`. `coveredRepositories` lists what the installations cover now:
+whose outcomes map to `minted`, `refused` with its reason (`invalid` is
+`refused` too), or `unavailable`. `coveredRepositories` lists what the installations cover now:
 a listing GitHub no longer has is skipped, and one that is unavailable makes
 the whole answer unavailable, since a partial list would refuse a start it
 should not. Nothing calls them yet (Cloud · Design: Shared runner pools,
@@ -2996,7 +2997,9 @@ is not part of the suite yet.
 - `drizzle/` holds the one migration chain, for both parts, written by
   `pnpm --filter @consola/cloud-api db:generate --name <what>` after a schema
   changes. `drizzle.config.ts` reads accounts' `auth-schema.ts` and company's
-  `tables.ts`, `gitHubTables.ts`, `slackTables.ts` and `connectionTables.ts`. The migrations apply
+  `tables.ts`, `gitHubTables.ts`, `slackTables.ts` and `connectionTables.ts`.
+  drizzle-kit writes its snapshot and journal unformatted, so after
+  `db:generate` run Biome over `drizzle/meta`. The migrations apply
   when the API starts,
   and `db:generate` should then report no schema changes, which
   `src/persistence/database.test.ts` checks (above, "Tests"). The chain started

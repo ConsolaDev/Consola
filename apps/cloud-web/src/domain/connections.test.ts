@@ -355,7 +355,7 @@ describe("an account's row on whether agents may change workflow files", () => {
 
   it('says what to do while the owner has not accepted the Workflows permission', () => {
     expect(WORKFLOWS_PENDING_WORDS).toBe(
-      'Agents can’t change workflow files in this account’s repositories yet. Accept Consola’s new permission on GitHub (Configure) to let them.',
+      'Agents can’t change workflow files in this account’s repositories yet. Accept Consola’s new permission on GitHub, under Choose repositories, to let them.',
     );
     expect(workflowsNote(account('pending'))).toBe(WORKFLOWS_PENDING_WORDS);
     expect(workflowsNote(account('pending', { kind: 'unavailable' }))).toBe(

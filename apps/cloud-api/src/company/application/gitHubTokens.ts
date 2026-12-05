@@ -60,7 +60,7 @@ export type TokenRequestOutcome =
 
 /**
  * Mints an installation token of Consola's GitHub App for the workspace's own work, narrowed to
- * the repositories it names and the permissions its purpose fixes, at the clock's time. The
+ * the repositories it names and the permissions its scope fixes, at the clock's time. The
  * request comes from code in this app, never from a request's body: the workspace is the one
  * whose work the token is for. Each check comes before anything is minted:
  *
@@ -119,7 +119,7 @@ export async function mintGitHubToken(
     );
     return { kind: 'not-as-asked' };
   }
-  // As asked, so exactly the purpose's permissions, and metadata read when GitHub names it.
+  // As asked, so exactly the scope's permissions, and metadata read when GitHub names it.
   const permissions: GrantedPermissions = { ...scope.permissions };
   if (minted.permissions.metadata === 'read') permissions.metadata = 'read';
 
