@@ -62,10 +62,17 @@ const OWN = (session: CloudSession) => belongsToRunner(session, RUNNER);
 /** Signs nothing: a pass here is its claims, as JSON, so a test can read what was signed. */
 const passSigner: PassSigner = { sign: async (claims) => `pass:${JSON.stringify(claims)}` };
 
-type Fake = { ports: CloudSessionPorts; channel: RunnerChannel; now: { value: number } };
+type Fake = {
+  ports: CloudSessionPorts;
+  channel: RunnerChannel;
+  now: { value: number };
+  /** Every line the use cases logged. */
+  lines: string[];
+};
 
 function setup(connected: Offer | null = offer, passes: PassSigner | null = passSigner): Fake {
   const now = { value: 1000 };
+  const lines: string[] = [];
   let next = 0;
   const channel: RunnerChannel = {
     connected: vi.fn(() => connected),
@@ -81,8 +88,9 @@ function setup(connected: Offer | null = offer, passes: PassSigner | null = pass
     hosts: { sendFollowUp: async () => 'failed' },
     sessionSecrets: null,
     gateway: null,
+    report: (line) => lines.push(line),
   };
-  return { ports, channel, now };
+  return { ports, channel, now, lines };
 }
 
 const request = { repository: 'sprocket/catalog-portal', harness: 'claude' } as const;
@@ -853,14 +861,18 @@ describe('through the session pool', () => {
       });
     });
 
-    it('ends the row failed, runner_unreachable, when the pool cannot take it', async () => {
-      const { ports, state, pool } = onPool();
+    it('ends the row failed, runner_unreachable, when the pool cannot take it, and says so by its id', async () => {
+      const { ports, state, pool, lines } = onPool();
       state.unreachable = true;
       expect(await startSession(ports, caller(), request)).toMatchObject({
         kind: 'ok',
         session: { status: 'failed', errorCode: 'runner_unreachable', waiting: null },
       });
       expect(pool.waiting).not.toHaveBeenCalled();
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('session-1');
+      // What the pool threw is never said: a store's error can quote what it was writing.
+      expect(lines[0]).not.toContain('nothing took the start');
     });
   });
 

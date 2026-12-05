@@ -141,6 +141,7 @@ function build(
     hosts: { sendFollowUp: async () => 'failed' },
     sessionSecrets: null,
     gateway: null,
+    report: () => {},
   };
   // The routes behind the real caller check: who is signed in, with which workspace active, is
   // whoever the test says, a member there, and every request names that workspace as shown.

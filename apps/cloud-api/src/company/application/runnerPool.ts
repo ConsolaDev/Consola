@@ -265,7 +265,7 @@ async function endAsLost(
 }
 
 /** A session `endFailed` left ended, and whether it was this that ended it. */
-type Ending = { session: CloudSession; endedHere: boolean };
+export type Ending = { session: CloudSession; endedHere: boolean };
 
 /**
  * Ends a live session `failed` with the app's `code`, at `now`: a compare-and-set on its status as
@@ -274,8 +274,8 @@ type Ending = { session: CloudSession; endedHere: boolean };
  * another change, or null when the app holds no such session. Throws when the store fails, or
  * when the session is still live after the last look.
  */
-async function endFailed(
-  ports: PoolPorts,
+export async function endFailed(
+  ports: Pick<PoolPorts, 'sessions'>,
   sessionId: string,
   code: CellFailureCode,
   now: number,

@@ -717,28 +717,59 @@ describe("an agent run's start, through the session pool", () => {
     });
   });
 
-  it('ends a start the pool cannot take failed, runner_unreachable', async () => {
+  it('ends a start the pool cannot take failed, runner_unreachable, and says so by its id', async () => {
     await holdAcme();
     await factoryWith(CODE_REVIEW_TEAM_FILES);
-    const { ports, state } = onPool();
+    const { ports, state, lines } = onPool();
     state.unreachable = true;
     await startAgentRunsFor(ports, eventOf());
     expect(await agentRunSessions()).toMatchObject([
       { status: 'failed', errorCode: 'runner_unreachable' },
     ]);
+    const said = lines.filter((line) => line.includes('run-1'));
+    expect(said).toHaveLength(1);
+    // What the pool threw is never said.
+    expect(said[0]).not.toContain('nothing took the start');
   });
 
-  it('records a run whose servers do not resolve as such, whatever the pool says', async () => {
+  it('records a run whose servers do not resolve as such, and never asks the pool', async () => {
     await holdAcme();
     await factoryWith(CODE_REVIEW_TEAM_FILES);
     serverProblems.set('review', [
       { server: 'linear', code: 'not_in_cloud_runs_yet', message: 'Not yet.' },
     ]);
-    const { ports, queued } = onPool(REFUSED_BY.runners_offline);
+    const { ports, queued, pool } = onPool(REFUSED_BY.runners_offline);
     await startAgentRunsFor(ports, eventOf());
     expect(await agentRunSessions()).toMatchObject([
-      { status: 'failed', errorCode: 'connections_unresolved', error: 'Not yet.' },
+      {
+        status: 'failed',
+        errorCode: 'connections_unresolved',
+        error: 'Not yet.',
+        repository: 'sprocket/catalog-portal',
+      },
+    ]);
+    expect(pool.startFacts).not.toHaveBeenCalled();
+    expect(queued).toEqual([]);
+  });
+
+  it('records a run whose start facts cannot be read failed, runner_unavailable, and queues nothing', async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    const { ports, queued, pool, lines } = onPool();
+    pool.startFacts.mockRejectedValueOnce(new Error('the database did not answer'));
+    expect(await startAgentRunsFor(ports, eventOf())).toHaveLength(1);
+    expect(await agentRunSessions()).toMatchObject([
+      {
+        status: 'failed',
+        errorCode: 'runner_unavailable',
+        error: null,
+        runnerId: null,
+        repository: 'sprocket/catalog-portal',
+        endedAt: 1000,
+      },
     ]);
     expect(queued).toEqual([]);
+    expect((await runOf('run-1')).run).toMatchObject({ status: 'failed' });
+    expect(lines.join('\n')).not.toContain('the database did not answer');
   });
 });

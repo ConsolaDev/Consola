@@ -1231,7 +1231,7 @@ export const CloudSession = z
     }),
     runnerId: z.string().nullable().openapi({
       description:
-        'The runner the start was handed to; null for an agent run no runner took, which ended as it was recorded.',
+        "The runner the start was handed to on the runner's socket; null in the shared pool, where the runner that claims the session's lease runs it and none is named here, and for an agent run that ended as it was recorded.",
     }),
     createdAt: z.number().int().openapi({ description: 'When it was started, in epoch seconds.' }),
     endedAt: z
@@ -1271,7 +1271,8 @@ export const CloudSessionOptions = z
 export const NewCloudSession = z
   .strictObject({
     repository: z.string().openapi({
-      description: 'One the runner offers, as `owner/name`; its name may not start with a dot.',
+      description:
+        "One the options list, as `owner/name`, in any case: the runner's offer on its socket, or one the workspace's GitHub installations cover in the shared pool. Its name may not start with a dot.",
     }),
     harness: Harness,
   })

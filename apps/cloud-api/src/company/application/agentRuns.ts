@@ -19,6 +19,7 @@ import type { CellFailureCode, CloudSession } from '../domain/cloudSession.js';
 import type { Factory } from '../domain/factory.js';
 import { isoOfSeconds } from '../domain/run.js';
 import { coveredSpelling, REFUSAL_CODES, startRefusal } from '../domain/runnerLease.js';
+import type { StartFacts } from '../domain/runnerLease.js';
 import type { GitHubEvent } from '../domain/webhooks.js';
 import { queueOnPool } from './cloudSessions.js';
 import type { AgentRunPorts, Clock, CloudSessionStore, RunStore } from './ports.js';
@@ -140,51 +141,63 @@ export async function connectionsProblem(
 /**
  * Starts one agent run: the row is recorded whatever happens, so a person sees that the event
  * arrived and why nothing ran. Its title is the app's (`agentRunTitle`), its origin the factory,
- * automation and pull request. It needs the pool's facts to take the event's repository and the
- * first agent's harness (`claude` when it names none; `startRefusal`), and a start the protocol
- * reads (`agentRunStart`); short of any of them, the row is recorded `failed` with the app's code
- * for it (`REFUSAL_CODES`: `runner_unavailable`, `github_unavailable`, `repository_not_offered`,
+ * automation and pull request. A run whose agents name an MCP server that does not resolve is
+ * recorded `failed`, `connections_unresolved` (the problems in its error): it is checked first,
+ * before the pool is asked anything, and starts no token, no sandbox and no message to a runner.
+ * Otherwise it needs the pool's facts to take the event's repository and the first agent's harness
+ * (`claude` when it names none; `startRefusal`), and a start the protocol reads
+ * (`agentRunStart`); short of any of them, the row is recorded `failed` with the app's code for it
+ * (`REFUSAL_CODES`: `runner_unavailable`, `github_unavailable`, `repository_not_offered`,
  * `no_model_key`, `harness_not_offered`; or `agent_run_invalid`, whose reason is logged), and
- * nothing is sent. So is a run whose agents name an MCP server that does not resolve
- * (`connections_unresolved`, the problems in its error): it is checked first, and starts no token,
- * no sandbox and no message to a runner. Otherwise it is recorded `starting`, on the runner the
- * pool assigns (none in the shared pool), and queued, as a person's session is (`queueOnPool`).
+ * nothing is sent. Facts that cannot be read (a store that failed) are `runner_unavailable`, the
+ * nearest code: the pool could not say whether a runner would take it. Otherwise it is recorded
+ * `starting`, on the runner the pool assigns (none in the shared pool), and queued, as a person's
+ * session is (`queueOnPool`).
  */
 export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promise<CloudSession> {
   const { workspaceId, factory, team, automation, event, blockedBy } = firing;
   const id = ports.ids.newId();
   const now = ports.clock.nowSeconds();
   const harness = agentRunHarness(team, automation);
-  const facts = await ports.pool.startFacts(workspaceId);
-  const refusal = startRefusal(facts, { repository: event.repository, harness });
+  const about = `The agent run ${id} of automation ${automation.name} (factory ${factory.id})`;
 
   let code: CellFailureCode | null = null;
+  let facts: (StartFacts & { assignedRunner: string | null }) | null = null;
   const start = agentRunStart(team, automation, event, id);
   if (blockedBy !== undefined) {
     code = CELL_FAILURE_CODES.connectionsUnresolved;
-    ports.report(
-      `The agent run ${id} of automation ${automation.name} (factory ${factory.id}) did not start: its agents' servers do not resolve.`,
-    );
-  } else if (refusal !== null) code = REFUSAL_CODES[refusal];
-  else if (!start.ok) {
-    code = CELL_FAILURE_CODES.agentRunInvalid;
-    ports.report(
-      `The agent run ${id} of automation ${automation.name} (factory ${factory.id}) did not start: ${start.reason}`,
-    );
+    ports.report(`${about} did not start: its agents' servers do not resolve.`);
+  } else {
+    try {
+      facts = await ports.pool.startFacts(workspaceId);
+    } catch {
+      // What failed is never said: a store's error can quote what it was reading.
+      code = CELL_FAILURE_CODES.runnerUnavailable;
+      ports.report(`${about} did not start: the pool's facts could not be read.`);
+    }
+    if (facts !== null) {
+      const refusal = startRefusal(facts, { repository: event.repository, harness });
+      if (refusal !== null) code = REFUSAL_CODES[refusal];
+      else if (!start.ok) {
+        code = CELL_FAILURE_CODES.agentRunInvalid;
+        ports.report(`${about} did not start: ${start.reason}`);
+      }
+    }
   }
 
   const session: CloudSession = {
     id,
     workspaceId,
     personId: null,
-    repository: coveredSpelling(facts, event.repository) ?? event.repository,
+    repository:
+      (facts === null ? null : coveredSpelling(facts, event.repository)) ?? event.repository,
     harness,
     status: code === null ? 'starting' : 'failed',
     title: agentRunTitle(automation.name, event),
     hostUrl: null,
     error: code === CELL_FAILURE_CODES.connectionsUnresolved ? (blockedBy ?? null) : null,
     errorCode: code,
-    runnerId: code === null ? facts.assignedRunner : null,
+    runnerId: code === null ? (facts?.assignedRunner ?? null) : null,
     createdAt: now,
     endedAt: code === null ? null : now,
     origin: agentRunOrigin(factory, automation, event),

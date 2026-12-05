@@ -532,6 +532,8 @@ export type CloudSessionPorts = {
    * address wherever the app names it to a browser (its pass, its answers), never by its sandbox's.
    */
   gateway: SessionGateway | null;
+  /** A log that hears ids and codes alone: a start the pool could not take, say. */
+  report: (line: string) => void;
 };
 
 /** What sending a follow-up needs: the sessions, the time, a pass for its author, and the host. */
@@ -824,7 +826,11 @@ export type PoolPorts = {
   report: (line: string) => void;
   /** The SHA-256 of `bytes`, in lowercase hex: how an app document's bytes are checked. */
   sha256: (bytes: Uint8Array) => string;
-  /** Wakes this copy's held polls at once (the runner's routes call it); other copies find the change within a second. */
+  /**
+   * Wakes this copy's held polls at once, on every change of the pool this copy makes (a start put
+   * in line, a stop asked, a takeover offered): the runner's long poll waits on it, and looks again
+   * at least every second besides, for the changes other copies make.
+   */
   wake: () => void;
 };
 

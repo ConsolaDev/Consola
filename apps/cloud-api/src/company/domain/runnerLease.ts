@@ -14,6 +14,12 @@ export const SHARED_POOL = 'shared';
 export type GitPin = { installationId: number; repositoryId: number };
 
 /**
+ * A renewal brings a fresh git token once the last one has less than this left: a quarter of
+ * GitHub's hour, so a renewal missed or two still leaves the runner a token that works.
+ */
+export const GIT_TOKEN_REFRESH_SECONDS = 15 * 60;
+
+/**
  * A lease as every read but the claim's has it: the agent run its start was queued with is read
  * only by the claim (`ClaimResult`), since it holds the factory's files and nothing else needs it.
  */

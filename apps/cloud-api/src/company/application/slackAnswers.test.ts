@@ -273,6 +273,7 @@ describe('answering in the thread', () => {
         hosts: { sendFollowUp: async () => 'failed' },
         sessionSecrets: null,
         gateway: null,
+        report: () => {},
       },
       callerAs('person-fay', 'member', 'sprocket'),
       'session-1',

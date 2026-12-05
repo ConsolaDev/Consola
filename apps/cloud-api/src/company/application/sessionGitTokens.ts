@@ -1,8 +1,9 @@
 // A cloud session's repository and its git token (Cloud · Design: Shared runner pools,
 // https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38, "Credentials
 // come with each start: the git token"). A session works in one repository, which the lease pins
-// by its GitHub ids at the first mint, so a rename on GitHub still renews. The runner pool's claim
-// and renewal will call these; nothing does yet.
+// by its GitHub ids at the first mint, so a rename on GitHub still renews. The shared pool's start
+// facts read `coveredRepositories`, and a runner's claim and renewal (`runnerClaims.ts`) pin and
+// mint.
 
 import { isRepository } from '@consola/runner-protocol';
 import type { Repository } from '@consola/runner-protocol';

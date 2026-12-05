@@ -165,17 +165,21 @@ export async function startSession(
 
 /**
  * Hands a recorded `starting` row's start to the pool (`agentRun` for an agent run). When the pool
- * cannot take it, the row ends `failed` with the app's own code, `runner_unreachable`, and what
- * the transport said is never kept. Answers the row as it is now.
+ * cannot take it, the row ends `failed` with the app's own code, `runner_unreachable`, and a line
+ * says so by the session's id alone: what the transport or the store said is never kept nor
+ * logged, since a store's error can quote what it was writing. Answers the row as it is now.
  */
 export async function queueOnPool(
-  ports: Pick<CloudSessionPorts, 'sessions' | 'pool' | 'clock'>,
+  ports: Pick<CloudSessionPorts, 'sessions' | 'pool' | 'clock' | 'report'>,
   session: CloudSession,
   agentRun: AgentRun | null,
 ): Promise<CloudSession> {
   try {
     await ports.pool.queue(session, agentRun);
   } catch {
+    ports.report(
+      `The pool could not take session ${session.id}'s start: it ends failed, runner_unreachable.`,
+    );
     const failed = transition(session, 'failed', ports.clock.nowSeconds());
     const changes = {
       status: failed.status,

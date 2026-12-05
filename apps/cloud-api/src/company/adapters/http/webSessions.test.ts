@@ -147,6 +147,7 @@ function build(connected: Offer | null = offer, onPool?: SessionPool) {
       hosts: { sendFollowUp: async () => 'failed' },
       sessionSecrets: null,
       gateway: null,
+      report,
     },
     records: stores.conversationRecords,
     appDocuments: null,
