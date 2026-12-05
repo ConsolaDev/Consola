@@ -103,11 +103,27 @@ export type GitHubApp = {
    */
   installationsOf(code: string): Promise<PersonAnswer<{ installations: InstallerFacts[] }>>;
   /**
-   * Forgets what is kept of one installation: its repositories as last listed, and the
-   * installation token they were listed with. The next `repositoriesOf` asks GitHub again, with
-   * a new token. Called when GitHub reports that the installation changed. It never throws.
+   * Forgets what is kept of one installation: its repositories as last listed, its permissions as
+   * last read, and the installation token the repositories were listed with. The next
+   * `repositoriesOf` and `installationPermissions` ask GitHub again. Called when GitHub reports
+   * that the installation changed. It never throws.
    */
   forgetInstallation(installationId: number): void;
+  /**
+   * What the installation has been granted, as GitHub says now (`GET /app/installations/{id}`, as
+   * the app), or as it said less than a minute ago, unless the installation was forgotten since.
+   * An owner accepting a new permission sends an `installation` `new_permissions_accepted`
+   * webhook, which already makes the app forget the installation. An installation GitHub no
+   * longer has, has suspended, or reports suspended is `gone`. A body Consola does not know, or a
+   * call that failed, is `unavailable`. Neither is kept. It never throws.
+   */
+  installationPermissions(
+    installationId: number,
+  ): Promise<
+    | { kind: 'ok'; permissions: Readonly<Record<string, string>> }
+    | { kind: 'gone' }
+    | { kind: 'unavailable' }
+  >;
   /**
    * The repositories an installation covers, as GitHub says now, or as it said less than a
    * minute ago, unless the installation was forgotten since (`forgetInstallation`). An

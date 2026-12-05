@@ -122,13 +122,16 @@ export function registerGitHubRoutes(app: OpenAPIHono, deps: GitHubRouteDeps): v
         canManage: answer.canManage,
         github: {
           configured: answer.github.configured,
-          installations: answer.github.installations.map(({ installation, repositories }) => ({
-            id: installation.id,
-            account: installation.account,
-            connectedAt: installation.connectedAt.toISOString(),
-            settingsUrl: installationSettingsUrl(installation),
-            repositories,
-          })),
+          installations: answer.github.installations.map(
+            ({ installation, repositories, workflows }) => ({
+              id: installation.id,
+              account: installation.account,
+              connectedAt: installation.connectedAt.toISOString(),
+              settingsUrl: installationSettingsUrl(installation),
+              repositories,
+              workflows,
+            }),
+          ),
         },
       },
       200,

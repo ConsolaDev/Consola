@@ -7,7 +7,6 @@
 // foreign key leaves these tables: a workspace and its members are accounts', read through
 // `MembershipReader`.
 
-import type { Harness } from '@consola/runner-protocol';
 import { sql } from 'drizzle-orm';
 import type { SQLWrapper } from 'drizzle-orm';
 import {
@@ -27,6 +26,8 @@ import {
   unique,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import { HARNESSES } from '@consola/runner-protocol';
+import type { Harness } from '@consola/runner-protocol';
 import type { CellFailureCode, CloudSessionStatus } from '../../domain/cloudSession.js';
 import type { FactorySource } from '../../domain/factory.js';
 import { SHARED_POOL } from '../../domain/runnerLease.js';
@@ -623,4 +624,25 @@ export const poolRunners = pgTable(
     askedAt: bigint('asked_at', { mode: 'number' }).notNull(),
   },
   (table) => [index('pool_runner_pool_asked_idx').on(table.pool, table.askedAt)],
+);
+
+/**
+ * A workspace's model key for a harness: the API key its runners hand that harness's CLI, one per
+ * harness. `sealed` is the v2 bound sealer's text (`<workspaceId>|model-key|<harness>`, under
+ * `CONNECTION_SECRETS_KEY`), which names its own key, so there is no key id column. `set_by` is a
+ * person's id and names no accounts table (rule 2); `set_at` is epoch seconds.
+ */
+export const workspaceModelKeys = pgTable(
+  'workspace_model_key',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    harness: text('harness').$type<Harness>().notNull(),
+    sealed: text('sealed').$type<Sealed>().notNull(),
+    setBy: text('set_by').notNull(),
+    setAt: bigint('set_at', { mode: 'number' }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.harness] }),
+    check('workspace_model_key_harness_check', oneOf(table.harness, HARNESSES)),
+  ],
 );

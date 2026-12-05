@@ -40,6 +40,7 @@ describe('loadConfig', () => {
       google: { clientId: 'id.apps.googleusercontent.com', clientSecret: 's' },
       githubSignIn: null,
       github: null,
+      githubApiUrl: null,
       githubWebhookSecret: null,
       runner: null,
       gateway: null,
@@ -95,6 +96,62 @@ describe('loadConfig', () => {
       expect(failureOf({ ...valid, LOCAL_SANDBOXES: 'yes' }).problems).toEqual([
         'LOCAL_SANDBOXES: must be true or false',
       ]);
+    });
+  });
+
+  describe("GitHub's API address", () => {
+    it('is null when unset or empty', () => {
+      expect(loadConfig(valid).githubApiUrl).toBeNull();
+      expect(loadConfig({ ...valid, GITHUB_API_URL: '' }).githubApiUrl).toBeNull();
+    });
+
+    it('is refused without LOCAL_SANDBOXES=true, whatever its scheme', () => {
+      for (const GITHUB_API_URL of ['https://ghe.sprocket.example', 'http://127.0.0.1:4010']) {
+        const { problems } = failureOf({ ...valid, GITHUB_API_URL });
+        expect(problems).toHaveLength(1);
+        expect(problems[0]).toMatch(/^GITHUB_API_URL: .*tests/);
+        expect(problems[0]).not.toContain(GITHUB_API_URL);
+      }
+    });
+
+    it('takes an https origin with LOCAL_SANDBOXES=true, and keeps only the origin', () => {
+      const local = { ...valid, LOCAL_SANDBOXES: 'true' };
+      expect(
+        loadConfig({ ...local, GITHUB_API_URL: 'https://ghe.sprocket.example' }).githubApiUrl,
+      ).toBe('https://ghe.sprocket.example');
+      expect(
+        loadConfig({ ...local, GITHUB_API_URL: 'https://ghe.sprocket.example:8443/' }).githubApiUrl,
+      ).toBe('https://ghe.sprocket.example:8443');
+    });
+
+    it('takes http on loopback with LOCAL_SANDBOXES=true', () => {
+      for (const url of ['http://127.0.0.1:4010', 'http://localhost:4010', 'http://[::1]:4010']) {
+        expect(
+          loadConfig({ ...valid, GITHUB_API_URL: url, LOCAL_SANDBOXES: 'true' }).githubApiUrl,
+        ).toBe(url);
+      }
+    });
+
+    it.each([
+      ['another scheme', 'ftp://x.example'],
+      ['http off loopback', 'http://ghe.sprocket.example'],
+      ['no URL', 'not a url'],
+      ['a path', 'https://ghe.sprocket.example/api/v3'],
+      ['a query', 'https://ghe.sprocket.example/?a=1'],
+      ['a hash', 'https://ghe.sprocket.example/#a'],
+      ['a username', 'https://sprocket-user@ghe.sprocket.example'],
+      ['a password', 'https://sprocket-user:sprocket-pass@ghe.sprocket.example'],
+    ])('refuse %s, never quoting the value', (_, value) => {
+      const { problems } = failureOf({
+        ...valid,
+        GITHUB_API_URL: value,
+        LOCAL_SANDBOXES: 'true',
+      });
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toMatch(/^GITHUB_API_URL: /);
+      expect(problems[0]).not.toContain('sprocket-pass');
+      expect(problems[0]).not.toContain('sprocket-user');
+      expect(problems[0]).not.toContain(value);
     });
   });
 

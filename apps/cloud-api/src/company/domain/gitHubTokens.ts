@@ -4,9 +4,16 @@
  *
  * - `review-run`: a run of the review automation, on its repositories;
  * - `factory-pull`: pulling a repo-backed factory's files, from its one repository;
- * - `factory-save`: saving a repo-backed factory's files, to its one repository.
+ * - `factory-save`: saving a repo-backed factory's files, to its one repository;
+ * - `session`: a cloud session's work, on its one repository: push code, open and update pull
+ *   requests, and change workflow files where the installation accepted that permission.
  */
-export const GITHUB_TOKEN_PURPOSES = ['review-run', 'factory-pull', 'factory-save'] as const;
+export const GITHUB_TOKEN_PURPOSES = [
+  'review-run',
+  'factory-pull',
+  'factory-save',
+  'session',
+] as const;
 
 export type GitHubTokenPurpose = (typeof GITHUB_TOKEN_PURPOSES)[number];
 
@@ -15,7 +22,7 @@ export function isGitHubTokenPurpose(value: unknown): value is GitHubTokenPurpos
 }
 
 /** The permissions a token of Consola's may carry, by GitHub's names. */
-export type GitHubPermission = 'contents' | 'pull_requests';
+export type GitHubPermission = 'contents' | 'pull_requests' | 'workflows';
 
 /** How much of a permission a token carries. */
 export type GitHubAccess = 'read' | 'write';
@@ -37,15 +44,46 @@ export type GrantedPermissions = GitHubPermissions & { metadata?: 'read' };
  * - A run of the review automation reads its repositories and writes its review (epic 21).
  * - A repo-backed factory reads its one repository to pull its files (9.4) and writes it to save
  *   them (37.2). Pulling never needs write, so it gets its own, read-only purpose.
+ * - A cloud session pushes code, opens and updates pull requests, and changes workflow files, on
+ *   its one repository. `workflows` is optional: it is asked for only where the installation
+ *   granted it, since GitHub refuses a scope the app was never given. Minted for a cloud session;
+ *   nothing calls it yet (Cloud · Design: Shared runner pools,
+ *   https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38).
  */
 export const TOKEN_PURPOSES: Record<
   GitHubTokenPurpose,
-  { permissions: GitHubPermissions; maxRepositories: number }
+  {
+    permissions: GitHubPermissions;
+    maxRepositories: number;
+    /** Permissions asked for only where the installation grants them at the level wanted. */
+    optional?: GitHubPermission[];
+  }
 > = {
   'review-run': { permissions: { contents: 'read', pull_requests: 'write' }, maxRepositories: 10 },
   'factory-pull': { permissions: { contents: 'read' }, maxRepositories: 1 },
   'factory-save': { permissions: { contents: 'write' }, maxRepositories: 1 },
+  session: {
+    permissions: { contents: 'write', pull_requests: 'write', workflows: 'write' },
+    maxRepositories: 1,
+    optional: ['workflows'],
+  },
 };
+
+const LEVELS = ['read', 'write', 'admin'];
+
+/**
+ * Whether an installation's permissions, as GitHub lists them, grant a permission at a level:
+ * that level or a higher one (`admin` covers `write`, which covers `read`). A level GitHub names
+ * that this does not know grants nothing.
+ */
+export function grants(
+  granted: Readonly<Record<string, string>>,
+  permission: GitHubPermission,
+  level: GitHubAccess,
+): boolean {
+  const have = LEVELS.indexOf(granted[permission] ?? '');
+  return have >= 0 && have >= LEVELS.indexOf(level);
+}
 
 /** What can be wrong with the repositories a request names, in the order they are checked. */
 export const TOKEN_REQUEST_PROBLEMS = [
@@ -67,14 +105,31 @@ export type TokenScope = {
 /**
  * The scope a request is for, or every problem with it. A request must name at least one
  * repository, so no token ever covers a whole installation, at most as many as its purpose allows,
- * and none twice.
+ * and none twice. A permission the purpose lists as optional is asked for only where `granted`,
+ * the installation's permissions, holds it at the level wanted; else it is left out and named in
+ * `withheld`.
  */
-export function scopeFor(request: {
-  installationId: number;
-  purpose: GitHubTokenPurpose;
-  repositoryIds: readonly number[];
-}): { ok: true; scope: TokenScope } | { ok: false; problems: TokenRequestProblem[] } {
-  const { permissions, maxRepositories } = TOKEN_PURPOSES[request.purpose];
+export function scopeFor(
+  request: {
+    installationId: number;
+    purpose: GitHubTokenPurpose;
+    repositoryIds: readonly number[];
+  },
+  granted: Readonly<Record<string, string>> = {},
+):
+  | { ok: true; scope: TokenScope; withheld: GitHubPermission[] }
+  | { ok: false; problems: TokenRequestProblem[] } {
+  const purpose = TOKEN_PURPOSES[request.purpose];
+  const { maxRepositories } = purpose;
+  const permissions: GitHubPermissions = { ...purpose.permissions };
+  const withheld: GitHubPermission[] = [];
+  for (const name of purpose.optional ?? []) {
+    const level = permissions[name];
+    if (level && !grants(granted, name, level)) {
+      delete permissions[name];
+      withheld.push(name);
+    }
+  }
   const { repositoryIds } = request;
   const problems: TokenRequestProblem[] = [];
   if (repositoryIds.length === 0) problems.push('no-repositories');
@@ -83,6 +138,7 @@ export function scopeFor(request: {
   if (problems.length > 0) return { ok: false, problems };
   return {
     ok: true,
+    withheld,
     scope: {
       installationId: request.installationId,
       repositoryIds: [...repositoryIds].sort((a, b) => a - b),

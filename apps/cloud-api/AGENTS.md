@@ -212,6 +212,8 @@ Each part is built in rings, and imports point inward only.
   their records (`sessionRecord.ts`: `SessionRecord`, `consolaEnd`,
   `sealedRecordTag`) and their sandbox links (`sandboxLink.ts`:
   `mayOpenSandboxLink`, `mayShareSandboxLink`, `sandboxLinkView`),
+  a workspace's model keys (`modelKeys.ts`: `checkModelKey`,
+  `modelKeyBinding`, `ModelKeyView`),
   agent runs (`agentRun.ts`, with `startOfPlan`, how every start a plan
   makes is read back), text cut to one line (`oneLine.ts`: `cutTo`,
   `oneLineOf`, `firstLineOf`), requests from the web (`webRequests.ts`:
@@ -257,7 +259,9 @@ Each part is built in rings, and imports point inward only.
   `runners.ts`; and GitHub's `listConnections`,
   `startGitHubInstall`, `finishGitHubInstall`, `readGitHubChoice`,
   `connectChosenInstallation`, `disconnectGitHub`, `receiveGitHubWebhook` and
-  `mintGitHubToken`. `ports.ts` holds the stores,
+  `mintGitHubToken`, with a session's repository and token (`coveredRepositories`,
+  `pinRepository`, `mintSessionToken` and `sessionGitTokens`, in
+  `sessionGitTokens.ts`). `ports.ts` holds the stores,
   the probes, the `MembershipReader`, the `TeamStore`, the `FactoryStore`, the
   `RunStore`, the `CloudSessionStore`, the `ConversationRecordStore` (with
   `RecordCopyPorts` and `SessionRecordPorts`), the `RunnerLeaseStore` (the
@@ -282,12 +286,14 @@ Each part is built in rings, and imports point inward only.
   are `createMcpConnections` (`mcpConnections.ts`) and the relay's
   `createRelayRuns` (`relayRuns.ts`), whose ports are in `connectionPorts.ts`
   (the `ConnectionStore`, the `BoundSealer`, the `RelayProbe`, `RelayTokens`
-  and the `RelayTokenStore`). A use case is a plain function that takes its
+  and the `RelayTokenStore`). A workspace's model keys' are `createModelKeys`
+  (`modelKeys.ts`). A use case is a plain function that takes its
   ports first.
 - `company/adapters/` implements the ports with a library, one folder each:
-  - `persistence/` is Drizzle: the tables (`tables.ts`, GitHub's
+  - `persistence/` is Drizzle: the tables (`tables.ts`, which also holds
+    `workspace_model_key`, whose store is `modelKeys.ts`; GitHub's
     `github_installation`, `github_token_mint` and `github_event` in
-    `gitHubTables.ts`, and Slack's in `slackTables.ts`, which company's
+    `gitHubTables.ts`; and Slack's in `slackTables.ts`, which company's
     `schema` holds with `tables.ts`), one store per port, which `stores.ts`,
     `gitHubStores.ts` (`createGitHubStores`) and `slackStores.ts`
     (`createSlackStores`) build, and `openWorkspace` (`teams.ts`). The
@@ -301,7 +307,9 @@ Each part is built in rings, and imports point inward only.
     and `registerGitHubRoutes`; `slack.ts`: `SLACK_ROUTES` and
     `registerSlackRoutes`; and each area's own file: `teams.ts`,
     `factories.ts`, `runs.ts`, `cloudSessions.ts`, `webSessions.ts` (a
-    person's session with a factory, from the web app), `webhooks.ts`), and the
+    person's session with a factory, from the web app), `webhooks.ts`, and
+    `modelKeys.ts`: `MODEL_KEY_ROUTES`, with its contract in
+    `modelKeysContract.ts`), and the
     caller check in front of them (`caller.ts`, below, "Who is asking"). Each
     route asks a use case and maps its answer to a status and a body;
   - `github/` is GitHub's REST API over `fetch`, and `node:crypto`: the app
@@ -397,7 +405,12 @@ Each part is built in rings, and imports point inward only.
   `REGIONS`, `eu` when unset). It is shared configuration that any adapter may
   read, so it stays a pure parser with no I/O, and imports only `shared/`,
   whose regions it checks `REGION` against. So it reads addresses (`API_HOST`,
-  `TRUSTED_PROXIES`) with Zod, not `node:net`.
+  `TRUSTED_PROXIES`) with Zod, not `node:net`. `GITHUB_API_URL` is a seam for
+  tests that run a stand-in GitHub, refused unless `LOCAL_SANDBOXES=true`; then
+  an `https:` origin, or `http:` on loopback, and nothing else (no path, query
+  or credentials, and a problem never quotes it). With it set every REST call
+  goes there, and the GitHub adapter logs one line naming the origin;
+  `github.com` (sign-in, the install page) does not move.
 - `src/seed.ts` is the demo seed's entry (below, "Runs").
 
 ## The dependency rule
@@ -1011,6 +1024,20 @@ is where it goes next when the person has no installation to connect.
   `installation_repositories` delivery (any action) makes the GitHub App
   forget both (`GitHubApp.forgetInstallation`, below, "Webhooks"), so the
   next read lists what GitHub says now, with a new token.
+  What an installation has been granted is read the same way
+  (`GitHubApp.installationPermissions`: `GET /app/installations/{id}` as the
+  app, kept a minute in a map of its own, dropped by `forgetInstallation`).
+  It is `gone` for a 404, a 403 or a `suspended_at`, `unavailable` for any
+  other answer or a body Consola does not know, and neither is kept. An owner
+  accepting a new permission sends `installation` `new_permissions_accepted`,
+  which `changesInstallation` already takes. Connections reads it beside the
+  repositories, and each installation says whether its owner accepted
+  Consola's Workflows permission (`workflows`, `workflowsAcceptance`):
+  `accepted` where GitHub lists `workflows` at `write`, by the rule a
+  session's token asks for it by (`grants`), so the page and the mint never
+  disagree; `pending` where it does not, so session tokens are minted without
+  it; `unknown` where the permissions were not read (`gone`, `unavailable`,
+  or no app on this server).
 - `POST /api/connections/github/install`: where a Connect goes,
   `{ url, installUrl }`, both carrying one signed state (below): `url` is
   GitHub's sign-in for the app, where Connect starts, and `installUrl` the
@@ -1152,8 +1179,8 @@ development a Cloudflare tunnel brings them to this machine (decided
   `{ result: 'pong' }` and recorded nowhere; the installation the payload names (`installationOfEvent`),
   which, for an event that says it changed (`changesInstallation`:
   `installation` or `installation_repositories`, any action), the GitHub App
-  forgets at once (`forgetInstallation`: its listed repositories and its
-  token), whether or not a workspace holds it and before anything is
+  forgets at once (`forgetInstallation`: its listed repositories, its
+  permissions and its token), whether or not a workspace holds it and before anything is
   recorded; and the workspace that holds it (`InstallationStore.holderOf`), where an
   event through none, or through one no workspace holds (installed on GitHub
   but never connected, or disconnected), is dropped and logged, 422
@@ -1195,13 +1222,38 @@ installation the workspace holds, by its id on GitHub, and `ports` the
 token-mint store, the GitHub App, the clock and, optionally, a log. No route mints a token, and
 nothing calls the use case yet.
 
+**A session's token** (`sessionGitTokens.ts`). A cloud session works in one
+repository, so its token is one `session` token for it. The lease pins the
+repository by its GitHub ids (`pinRepository`: the installation and the
+repository, found in the workspace's own installations' listings, in any
+case) at the first mint, so a rename on GitHub still renews. `mintSessionToken`
+asks for workflows only where the installation accepted them, and says whether
+the token has them (`workflows`). Its order: this server has the app
+(`not-configured`); the workspace holds the pinned installation, read from
+`github_installation` before GitHub is asked anything, so another workspace's
+id never reaches it (`installation-not-found`); GitHub's permissions for the
+installation (`installation-gone`, or `unavailable`); then `mintGitHubToken`,
+whose outcomes map to `minted`, `refused` with its reason (`invalid` is
+`refused` too), or `unavailable`. `coveredRepositories` lists what the installations cover now:
+a listing GitHub no longer has is skipped, and one that is unavailable makes
+the whole answer unavailable, since a partial list would refuse a start it
+should not. Nothing calls them yet (Cloud · Design: Shared runner pools,
+"Credentials come with each start: the git token").
+
 **Proposed** (14.3, CON-71), not yet confirmed:
 
 - **The purposes fix the permissions** (`TOKEN_PURPOSES`): `review-run`,
   contents read and pull requests write, for at most 10 repositories;
   `factory-pull`, contents read, and `factory-save`, contents write, each for
   exactly one. A request names a purpose, never permissions. Pulling a
-  factory gets a read-only token: only saving writes.
+  factory gets a read-only token: only saving writes. `session` (a cloud
+  session's work, one repository) gets contents and pull requests write, and
+  workflows write where the installation accepted it: its `optional` list is
+  asked for only where the request's `granted` (the installation's permissions
+  as GitHub lists them, read with `grants`) holds it at that level, else it is
+  left out and `scopeFor` names it in `withheld`. The mint record keeps what
+  GitHub granted, so a token without workflows is "as asked". Nothing calls it
+  yet (Cloud · Design: Shared runner pools).
 - **What is checked, in order, before anything is minted:** the purpose's
   rules: at least one repository, never a whole installation, no more than it
   allows, none twice (`invalid`, every problem named); the installation is one
@@ -2204,6 +2256,57 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
   cases take `serversForRun` as a port (`AgentRunPorts`), never the use cases
   themselves; `compose.ts` passes it.
 
+## Model keys
+
+A workspace's model keys: the API key its runners hand a harness's CLI, one per
+harness (`claude`, `codex`), so its sessions bill the workspace and not a person.
+The design is "Cloud · Design: Shared runner pools",
+https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38.
+The rules are in `company/domain/modelKeys.ts`, the table `workspace_model_key`
+in `adapters/persistence/tables.ts` and its store in
+`adapters/persistence/modelKeys.ts` (`ModelKeyStore`, in `ports.ts`).
+
+- **What is kept.** One row per workspace and harness (`workspace_id`,
+  `harness`, the primary key, a check that the harness is one of `HARNESSES`),
+  with the key sealed, `set_by` (a person's id, with no foreign key: rule 2)
+  and `set_at` (epoch seconds). No view, answer or report line holds the key
+  or its sealed text; a page reads only `ModelKeyView` (`set`, `not_set` or
+  `needs_entering`, and when).
+- **The key is sealed for its row** (`createBoundSealer`, sealing v2) under
+  `CONNECTION_SECRETS_KEY`, with the binding `modelKeyBinding`
+  (`<workspaceId>|model-key|<harness>`) as associated data. The text names its
+  own key, so the table has no key column. Rotating `CONNECTION_SECRETS_KEY`
+  leaves each key unreadable until it is entered again (`needs_entering`).
+- **The use cases** (`application/modelKeys.ts`, `createModelKeys`, built in
+  `compose.ts` on the one `BoundSealer`, null without `CONNECTION_SECRETS_KEY`):
+  `list` (one view per harness in `HARNESSES` order, `configured`, and
+  `canManage`), `set` and `remove`. A change checks the caller's role first
+  (`mayManageConnections`: a member is `not_allowed` and nothing is written),
+  then that a sealer exists (`not_configured`), then the key (`invalid_key`,
+  with a `ModelKeyProblem`). A stored row is `set` only while it opens: a text
+  copied from another row, a rotated key or no sealer at all reads
+  `needs_entering`. Removing a key that is not set is still ok.
+- **The routes** (`adapters/http/modelKeys.ts`, `MODEL_KEY_ROUTES`, behind
+  `requireCaller`): `GET /api/model-keys` (200 `ModelKeys`, any member),
+  `PUT /api/model-keys/{harness}` with `{ key }` (200 the key's view; 400
+  `invalid_key` with its `problem`, or `invalid_request` for a harness that is
+  not one or a body that is not `{ key }`; 403 `not_allowed`; 503
+  `keys_not_configured`) and `DELETE` of the same path (204; 400; 403; 503).
+  Every answer says `Cache-Control: no-store`, the caller check's refusals
+  included (a middleware runs before it); only the front door's 403
+  `bad_origin`, which comes before any route, does not. The body's schema
+  checks shape alone; the domain decides what a key may be.
+- **Who reads a key.** Only `keyFor` and `harnessesWithKeys`, which open it
+  for a workspace and harness (null, or left out, when it does not open). The
+  runner's claim and a start's facts will read them, as the design "Cloud ·
+  Design: Shared runner pools" (above) says; neither is built yet, so nothing
+  reads a key today. They trust the workspace id they are given: it must come
+  from the app's own records (a session's or a lease's row), never from a
+  runner's message. No answer, log line or view holds a key: a view has no
+  field for it, and `modelKeysApp.test.ts` searches every answer and every
+  line logged by `console` (every level, for the whole file) for one.
+- **Who sets them.** Owners and admins, in Settings › Model keys.
+
 ## The runner's socket
 
 A workspace's runner (`consola-runner`, `packages/runner`) connects out to the
@@ -3119,7 +3222,9 @@ is not part of the suite yet.
 - `drizzle/` holds the one migration chain, for both parts, written by
   `pnpm --filter @consola/cloud-api db:generate --name <what>` after a schema
   changes. `drizzle.config.ts` reads accounts' `auth-schema.ts` and company's
-  `tables.ts`, `gitHubTables.ts`, `slackTables.ts` and `connectionTables.ts`. The migrations apply
+  `tables.ts`, `gitHubTables.ts`, `slackTables.ts` and `connectionTables.ts`.
+  drizzle-kit writes its snapshot and journal unformatted, so after
+  `db:generate` run Biome over `drizzle/meta`. The migrations apply
   when the API starts,
   and `db:generate` should then report no schema changes, which
   `src/persistence/database.test.ts` checks (above, "Tests"). The chain started

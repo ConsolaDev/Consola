@@ -1,5 +1,5 @@
 {
-  "id": "c68c4632-7e97-40bd-bef5-a0f1f59f47fd",
+  "id": "6ef3db29-e492-4b43-aa01-ce1196dc436f",
   "prevId": "98dfc739-fd13-4075-a66c-7eaf4b1d5c44",
   "version": "7",
   "dialect": "postgresql",
@@ -1248,20 +1248,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "events_held": {
-          "name": "events_held",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "documents_held": {
-          "name": "documents_held",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "sealed": {
           "name": "sealed",
           "type": "boolean",
@@ -1621,77 +1607,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.pool_runner": {
-      "name": "pool_runner",
-      "schema": "",
-      "columns": {
-        "runner_id": {
-          "name": "runner_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "pool": {
-          "name": "pool",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "harnesses": {
-          "name": "harnesses",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "slots": {
-          "name": "slots",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "takeovers": {
-          "name": "takeovers",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "asked_at": {
-          "name": "asked_at",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "pool_runner_pool_asked_idx": {
-          "name": "pool_runner_pool_asked_idx",
-          "columns": [
-            {
-              "expression": "pool",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "asked_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.run_approval": {
       "name": "run_approval",
       "schema": "",
@@ -1758,207 +1673,6 @@
         "run_approval_decision_check": {
           "name": "run_approval_decision_check",
           "value": "\"run_approval\".\"decision\" in ('approved', 'dismissed')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.runner_lease": {
-      "name": "runner_lease",
-      "schema": "",
-      "columns": {
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "session_id": {
-          "name": "session_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "pool": {
-          "name": "pool",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'shared'"
-        },
-        "harness": {
-          "name": "harness",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "number": {
-          "name": "number",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "runner_id": {
-          "name": "runner_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "renewed_at": {
-          "name": "renewed_at",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "takeover": {
-          "name": "takeover",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "queued_at": {
-          "name": "queued_at",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "offered_at": {
-          "name": "offered_at",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "stop_asked": {
-          "name": "stop_asked",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "stop_told_at": {
-          "name": "stop_told_at",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sandbox_id": {
-          "name": "sandbox_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "git_installation_id": {
-          "name": "git_installation_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "git_repository_id": {
-          "name": "git_repository_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "git_token_expires_at": {
-          "name": "git_token_expires_at",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "agent_run": {
-          "name": "agent_run",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "runner_lease_waiting_idx": {
-          "name": "runner_lease_waiting_idx",
-          "columns": [
-            {
-              "expression": "pool",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "queued_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"runner_lease\".\"runner_id\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "runner_lease_runner_idx": {
-          "name": "runner_lease_runner_idx",
-          "columns": [
-            {
-              "expression": "runner_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "runner_lease_workspace_idx": {
-          "name": "runner_lease_workspace_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "runner_lease_session_fk": {
-          "name": "runner_lease_session_fk",
-          "tableFrom": "runner_lease",
-          "tableTo": "cloud_session",
-          "columnsFrom": ["session_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "runner_lease_number_check": {
-          "name": "runner_lease_number_check",
-          "value": "\"runner_lease\".\"number\" >= 0"
-        },
-        "runner_lease_held_check": {
-          "name": "runner_lease_held_check",
-          "value": "(\"runner_lease\".\"runner_id\" is null) = (\"runner_lease\".\"expires_at\" is null)"
-        },
-        "runner_lease_git_pin_check": {
-          "name": "runner_lease_git_pin_check",
-          "value": "(\"runner_lease\".\"git_installation_id\" is null) = (\"runner_lease\".\"git_repository_id\" is null)"
         }
       },
       "isRLSEnabled": false
@@ -2405,6 +2119,59 @@
       },
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.workspace_model_key": {
+      "name": "workspace_model_key",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "harness": {
+          "name": "harness",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sealed": {
+          "name": "sealed",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "set_by": {
+          "name": "set_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "set_at": {
+          "name": "set_at",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "workspace_model_key_workspace_id_harness_pk": {
+          "name": "workspace_model_key_workspace_id_harness_pk",
+          "columns": ["workspace_id", "harness"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "workspace_model_key_harness_check": {
+          "name": "workspace_model_key_harness_check",
+          "value": "\"workspace_model_key\".\"harness\" in ('claude', 'codex')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.github_event": {

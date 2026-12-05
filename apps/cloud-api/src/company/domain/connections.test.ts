@@ -14,8 +14,10 @@ import {
   newInstallChoice,
   newInstallState,
   readGitHubId,
+  workflowsAcceptance,
 } from './connections.js';
 import type { GitHubInstallation, InstallCandidate } from './connections.js';
+import { scopeFor } from './gitHubTokens.js';
 
 describe('a GitHub id in an address', () => {
   it('is digits with no leading zero, as a safe integer', () => {
@@ -286,5 +288,38 @@ describe('a choice of installation', () => {
     expect(candidateOf(choice, 41)).toEqual(sprocket);
     expect(candidateOf(choice, 63)).toEqual(own);
     expect(candidateOf(choice, 52)).toBeNull();
+  });
+});
+
+describe("whether an installation's owner accepted the Workflows permission", () => {
+  const installation = { contents: 'write', pull_requests: 'write', metadata: 'read' };
+  const read = (permissions: Record<string, string>) => ({ kind: 'ok' as const, permissions });
+
+  it('is accepted where GitHub lists workflows at write, or above it', () => {
+    expect(workflowsAcceptance(read({ ...installation, workflows: 'write' }))).toBe('accepted');
+    expect(workflowsAcceptance(read({ ...installation, workflows: 'admin' }))).toBe('accepted');
+  });
+
+  it('is pending where GitHub lists no workflows, or only read', () => {
+    expect(workflowsAcceptance(read(installation))).toBe('pending');
+    expect(workflowsAcceptance(read({ ...installation, workflows: 'read' }))).toBe('pending');
+  });
+
+  it('is unknown where the permissions were not read', () => {
+    expect(workflowsAcceptance({ kind: 'gone' })).toBe('unknown');
+    expect(workflowsAcceptance({ kind: 'unavailable' })).toBe('unknown');
+  });
+
+  it("agrees with a session token's mint, which asks for workflows only where accepted", () => {
+    for (const workflows of [undefined, 'read', 'write', 'admin', 'banana']) {
+      const permissions = workflows ? { ...installation, workflows } : installation;
+      const scope = scopeFor(
+        { installationId: 41, purpose: 'session', repositoryIds: [7] },
+        permissions,
+      );
+      expect(scope.ok && scope.scope.permissions.workflows === 'write').toBe(
+        workflowsAcceptance(read(permissions)) === 'accepted',
+      );
+    }
   });
 });

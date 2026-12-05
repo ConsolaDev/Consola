@@ -21,6 +21,7 @@ const config: CloudConfig = {
     slug: 'consola-dev',
     privateKeyPath: '/keys/github-app.pem',
   },
+  githubApiUrl: null,
   githubWebhookSecret: 'sprocket-test-webhook-secret-0123456789',
   runner: null,
   gateway: null,
