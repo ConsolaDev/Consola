@@ -715,8 +715,8 @@ export type RunnerLeaseStore = {
 };
 
 /**
- * A workspace's model keys, one per harness (PR B implements it). A key is a secret: never logged,
- * answered to a person or kept in a record.
+ * A workspace's model keys, one per harness (`createModelKeys` in `application/modelKeys.ts`
+ * implements it). A key is a secret: never logged, answered to a person or kept in a record.
  */
 export type ModelKeyReader = {
   /** The workspace's key for the harness, or null when it has none. */
@@ -725,16 +725,24 @@ export type ModelKeyReader = {
   harnessesWithKeys(workspaceId: string): Promise<Harness[]>;
 };
 
-/** The repositories a workspace's GitHub installations cover, as GitHub says now (PR C). */
+/** What listing the repositories a workspace's GitHub installations cover came to. */
+export type CoveredRepositories =
+  | { kind: 'ok'; repositories: Repository[] }
+  | { kind: 'unavailable' };
+
+/** The repositories a workspace's GitHub installations cover, as GitHub says now (`sessionGitTokens` implements it). */
 export type SessionRepositories = {
-  covered(
-    workspaceId: string,
-  ): Promise<{ kind: 'ok'; repositories: Repository[] } | { kind: 'unavailable' }>;
+  covered(workspaceId: string): Promise<CoveredRepositories>;
 };
 
+/** What pinning a session's repository came to. */
+export type GitPinAnswer =
+  | { kind: 'ok'; pin: GitPin }
+  | { kind: 'not-covered' }
+  | { kind: 'unavailable' };
+
 /**
- * What minting a session's git token came to: PR C's `SessionTokenOutcome`, mirrored here until
- * PR F wires C's adapter and keeps one of the two. The token is a secret: never logged or kept.
+ * What minting a session's git token came to. The token is a secret: never logged or kept.
  */
 export type SessionTokenOutcome =
   | { kind: 'minted'; token: string; expiresAt: number; workflows: boolean }
@@ -751,15 +759,12 @@ export type SessionTokenOutcome =
   | { kind: 'unavailable' };
 
 /**
- * A session's git token, narrowed to its one repository (PR C implements it): `pin` finds the
- * installation and the repository once, when the session's lease is first claimed, and `mint`
- * makes a token for that pin, at the claim and again before one runs out.
+ * A session's git token, narrowed to its one repository (`sessionGitTokens` implements it): `pin`
+ * finds the installation and the repository once, when the session's lease is first claimed, and
+ * `mint` makes a token for that pin, at the claim and again before one runs out.
  */
 export type SessionGitTokens = {
-  pin(
-    workspaceId: string,
-    repository: Repository,
-  ): Promise<{ kind: 'ok'; pin: GitPin } | { kind: 'not-covered' } | { kind: 'unavailable' }>;
+  pin(workspaceId: string, repository: Repository): Promise<GitPinAnswer>;
   mint(workspaceId: string, pin: GitPin): Promise<SessionTokenOutcome>;
 };
 
@@ -781,7 +786,7 @@ export type PoolPorts = {
   report: (line: string) => void;
   /** The SHA-256 of `bytes`, in lowercase hex: how an app document's bytes are checked. */
   sha256: (bytes: Uint8Array) => string;
-  /** Wakes this copy's held polls at once (PR F); other copies find the change within a second. */
+  /** Wakes this copy's held polls at once (the runner's routes call it); other copies find the change within a second. */
   wake: () => void;
 };
 

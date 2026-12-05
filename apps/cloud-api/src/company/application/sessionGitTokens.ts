@@ -2,11 +2,12 @@
 // https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38, "Credentials
 // come with each start: the git token"). A session works in one repository, which the lease pins
 // by its GitHub ids at the first mint, so a rename on GitHub still renews. The runner pool's claim
-// and renewal (PR F) call these; nothing does yet.
+// and renewal will call these; nothing does yet.
 
 import { isRepository } from '@consola/runner-protocol';
 import type { Repository } from '@consola/runner-protocol';
 import { grants } from '../domain/gitHubTokens.js';
+import type { GitPin } from '../domain/runnerLease.js';
 import type {
   GitHubApp,
   GitHubTokenMinter,
@@ -15,10 +16,14 @@ import type {
 } from './gitHubPorts.js';
 import { mintGitHubToken } from './gitHubTokens.js';
 import type { TokenMintLog } from './gitHubTokens.js';
-import type { Clock } from './ports.js';
-
-/** A repository by its ids on GitHub, which a rename keeps: what the lease holds. */
-export type GitPin = { installationId: number; repositoryId: number };
+import type {
+  Clock,
+  CoveredRepositories,
+  GitPinAnswer,
+  SessionGitTokens,
+  SessionRepositories,
+  SessionTokenOutcome,
+} from './ports.js';
 
 export type SessionGitPorts = {
   installations: Pick<InstallationStore, 'ofWorkspace'>;
@@ -30,10 +35,6 @@ export type SessionGitPorts = {
   clock: Clock;
   log?: TokenMintLog;
 };
-
-export type CoveredRepositories =
-  | { kind: 'ok'; repositories: Repository[] }
-  | { kind: 'unavailable' };
 
 type Found = { name: Repository; pin: GitPin };
 
@@ -95,27 +96,13 @@ export async function pinRepository(
   ports: SessionGitPorts,
   workspaceId: string,
   repository: Repository,
-): Promise<{ kind: 'ok'; pin: GitPin } | { kind: 'not-covered' } | { kind: 'unavailable' }> {
+): Promise<GitPinAnswer> {
   if (!isRepository(repository)) return { kind: 'not-covered' };
   const { found, complete } = await listed(ports, workspaceId);
   const match = found.find(({ name }) => lower(name) === lower(repository));
   if (match) return { kind: 'ok', pin: match.pin };
   return complete ? { kind: 'not-covered' } : { kind: 'unavailable' };
 }
-
-export type SessionTokenOutcome =
-  | { kind: 'minted'; token: string; expiresAt: number; workflows: boolean }
-  | {
-      kind: 'refused';
-      why:
-        | 'not-covered'
-        | 'installation-gone'
-        | 'refused'
-        | 'not-as-asked'
-        | 'not-configured'
-        | 'installation-not-found';
-    }
-  | { kind: 'unavailable' };
 
 /**
  * A `session` token for the pinned repository, asking for workflows only where the installation
@@ -172,16 +159,7 @@ export async function mintSessionToken(
 }
 
 /** The use cases above, bound to the ports. */
-export type SessionGitTokens = {
-  covered(workspaceId: string): Promise<CoveredRepositories>;
-  pin(
-    workspaceId: string,
-    repository: Repository,
-  ): Promise<{ kind: 'ok'; pin: GitPin } | { kind: 'not-covered' } | { kind: 'unavailable' }>;
-  mint(workspaceId: string, pin: GitPin): Promise<SessionTokenOutcome>;
-};
-
-export function sessionGitTokens(ports: SessionGitPorts): SessionGitTokens {
+export function sessionGitTokens(ports: SessionGitPorts): SessionRepositories & SessionGitTokens {
   return {
     covered: (workspaceId: string) => coveredRepositories(ports, workspaceId),
     pin: (workspaceId: string, repository: Repository) =>
