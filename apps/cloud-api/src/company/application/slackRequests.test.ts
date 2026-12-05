@@ -473,7 +473,6 @@ describe('starting a request from Slack', () => {
     );
     if (read.kind !== 'found') throw new Error(read.kind);
     expect(read.run).toMatchObject({
-      kind: 'request',
       title: 'price the catalog in euros',
       status: 'queued',
       trigger: 'event',
@@ -602,7 +601,6 @@ describe('starting a request from Slack', () => {
     );
     if (read.kind !== 'found') throw new Error(read.kind);
     expect(read.run).toMatchObject({
-      kind: 'request',
       triggerDetail: 'slack_mention',
       item: { kind: 'slack', repo: null, number: null },
     });

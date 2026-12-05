@@ -870,17 +870,16 @@ code {
   pointer-events: none;
 }
 
-/* The desktop's sidebar (`Sidebar/styles.css`), measure for measure: rows 28px tall and 13px,
-   the rows you start from (Overview) a step taller at 30px and 14px, group headings 11px over
-   them, 4px by 8px inside every row, 3px corners, 14px icons in the secondary text colour, a
-   hover fill at 10% and the open row's at 15%, and focus drawn inside the row. Nothing slides
-   between rows: the open row is told by its fill alone, as on the desktop. It keeps its width
-   while the panel closes, so its rows are covered rather than squeezed. */
+/* The desktop's sidebar (`Sidebar/styles.css`), measure for measure: every row 30px tall and
+   14px, as the desktop's Automations row, so a factory's rows match Overview's, group headings
+   11px over them, 4px by 8px inside every row, 3px corners, 14px icons in the secondary text
+   colour, a hover fill at 10% and the open row's at 15%, and focus drawn inside the row.
+   Nothing slides between rows: the open row is told by its fill alone, as on the desktop. It
+   keeps its width while the panel closes, so its rows are covered rather than squeezed. */
 .sidebar {
   --sidebar-row-padding-y: 4px;
   --sidebar-row-padding-x: 8px;
-  --sidebar-row-height: 28px;
-  --sidebar-nav-height: var(--shell-row-height);
+  --sidebar-row-height: var(--shell-row-height);
   /* A factory's tile, and the gap after it: where its pages' icons line up. */
   --sidebar-tile-size: 18px;
   --sidebar-tile-gap: 8px;
@@ -918,7 +917,8 @@ code {
   padding: var(--sidebar-row-padding-y) var(--sidebar-row-padding-x);
   border-radius: var(--radius-sm);
   color: var(--text);
-  font-size: var(--sidebar-font-size);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
   text-decoration: none;
   user-select: none;
   transition:
@@ -950,13 +950,6 @@ code {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* The rows you start from, as the desktop's Automations row: a step taller and larger. */
-.nav-row-front {
-  min-height: var(--sidebar-nav-height);
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-medium);
 }
 
 /* ---- A group of the nav: its heading over its rows (the desktop's `.sidebar-section`) ---- */
@@ -1462,15 +1455,8 @@ mark.match {
   min-width: 0;
 }
 
-/* An item on the way (a run's request) gives way before the page on screen does, and never takes
-   more than its share; a page on the way (Runs) keeps its width, and the page on screen a few
-   letters whatever happens. */
-.crumbs-item[data-role="item"] {
-  flex: 0 4 auto;
-  min-width: 5ch;
-  max-width: 36ch;
-}
-
+/* A page on the way (Runs) keeps its width, and the page on screen a few letters whatever
+   happens. */
 .crumbs-item[data-kind="here"] {
   flex: 0 1 auto;
   min-width: 6ch;
@@ -1697,10 +1683,8 @@ a.crumb:focus-visible,
     padding-block: 24px 36px;
   }
 
-  /* The workspace is its icon alone, and a run's request steps out (its run's page links it), so
-     the page on screen keeps its room. */
-  .crumb-workspace > .crumb-label,
-  .crumbs-item[data-role="item"] {
+  /* The workspace is its icon alone, so the page on screen keeps its room. */
+  .crumb-workspace > .crumb-label {
     display: none;
   }
 }

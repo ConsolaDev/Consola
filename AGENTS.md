@@ -508,9 +508,12 @@ at the foot of Settings → General and of the sign-in page.
 
 ### Agent teams (an experiment)
 
-Beside the steps design, the cloud runs an experiment: a software factory led by
-one agent, which deliberately breaks the north star's rule that the file decides the
-route. A factory may hold an agent team (`agents/<name>/agent.md`,
+The cloud runs an experiment: a software factory led by one agent, which
+deliberately breaks the north star's rule that the file decides the route. Since the
+steps engine was dropped (2026-11-28) it is all the cloud runs: every run in its Runs
+is an agent run, and the cloud keeps nothing of the steps engine's runs (no steps,
+approvals or automation runs; the desktop's own steps engine is apart). A factory may
+hold an agent team (`agents/<name>/agent.md`,
 `automations/<name>/automation.md`, `skills/<name>/…`, factory-spec's
 `parseAgentTeam`), whose automations hand a pull request's event to one agent, the
 orchestrator, which dispatches the others and posts the result itself. The cloud app starts
@@ -526,8 +529,9 @@ from Slack"). A factory needs no repository: one whose `factory.yml` lists none 
 that has no `factory.yml`) has its request from Slack start in a sandbox whose
 working folder is empty and that holds no git token, so its agents can push
 nowhere (`session.start` leaves `repository` out; `packages/runner/AGENTS.md`,
-"A session with no repository"). Nothing
-in the steps design depends on it. Known gap: the sandbox holds the runner's own
+"A session with no repository"). A person's New session from a factory in the web
+app starts its orchestrator too, a request only they see (`apps/cloud-api/AGENTS.md`,
+"Requests from the web"). Known gap: the sandbox holds the runner's own
 git token and loads the pull request's own `.claude` settings, whoever opened it,
 so a runner serves agent runs only on repositories whose contributors are
 trusted.

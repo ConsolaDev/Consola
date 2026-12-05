@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CloudSession } from './cloudSession';
 import {
   askedModelWords,
-  CONVERSATION_AWAY_WORDS,
   CONVERSATION_LOST_WORDS,
-  firstAgentOf,
   gitHubUrl,
   harnessFacts,
   mergeChatFacts,
@@ -13,12 +11,11 @@ import {
   NO_CHAT_FACTS,
   placesOf,
   sameModel,
-  stepsFacts,
   tokensInWords,
   usageFacts,
 } from './runFacts';
 import type { ChatFacts, Facts, HostModel, RunFactsInput, ThreadFacts } from './runFacts';
-import type { RunAgent, RunSummary, StepSummary } from './runs';
+import type { RunAgent, RunSummary } from './runs';
 
 const NOW = Date.parse('2026-12-02T10:05:00.000Z');
 const SHA = '0123456789abcdef0123456789abcdef01234567';
@@ -53,22 +50,16 @@ const never: CloudSession = { ...session, status: 'failed', hostUrl: null };
 
 const run: RunSummary = {
   id: 's-1',
-  kind: 'request',
   title: 'Why does it flake?',
   status: 'running',
   phase: 'active',
-  waitingOn: null,
   factory: { id: 'f-1', name: 'Reviews', version: 2 },
   teamId: 't-1',
-  automation: null,
-  parentId: null,
   trigger: 'manual',
   triggerDetail: 'web',
   startedBy: 'p-ada',
   item: null,
   runner: 'cloud',
-  progress: null,
-  children: { total: 0, active: 0, needsYou: 0, failed: 0 },
   summary: null,
   error: null,
   costUsd: null,
@@ -76,28 +67,6 @@ const run: RunSummary = {
   startedAt: '2026-12-02T10:00:00.000Z',
   finishedAt: null,
   updatedAt: '2026-12-02T10:00:00.000Z',
-};
-
-const step: StepSummary = {
-  id: 'build',
-  kind: 'agent',
-  status: 'completed',
-  attempt: 1,
-  agent: 'builder',
-  model: 'claude-opus-5-5',
-  startedAt: '2026-12-02T10:00:00.000Z',
-  finishedAt: '2026-12-02T10:01:00.000Z',
-  costUsd: null,
-  error: null,
-  skipped: null,
-  outputs: null,
-  artifacts: [],
-  turn: { turns: 4, maxTurns: null, deniedTools: [] },
-  command: null,
-  previous: [],
-  reminded: false,
-  output: null,
-  definition: null,
 };
 
 const orchestrator = (model: string | null): RunAgent => ({
@@ -140,23 +109,14 @@ const input = (over: {
   chat?: ChatFacts;
   agents?: RunAgent[];
   run?: Partial<RunSummary>;
-  budget?: { usd: number; runs: number } | null;
-  chatOpen?: boolean;
 }): RunFactsInput => ({
   detail: {
     run: { ...run, ...over.run },
-    request: {
-      text: 'x',
-      budget: over.budget ?? null,
-      spent: { usd: 0, runs: 0 },
-      question: null,
-    },
-    steps: [{ ...step, id: 'orchestrator', kind: 'orchestrator', agent: 'orchestrator' }],
+    agent: 'orchestrator',
     agents: over.agents ?? [orchestrator('claude-sonnet-5-5')],
   },
   session: over.session === undefined ? session : over.session,
   chat: over.chat ?? live,
-  chatOpen: over.chatOpen ?? true,
   now: NOW,
 });
 
@@ -250,27 +210,13 @@ describe('harnessFacts', () => {
     expect(said(harnessFacts(input({ chat: before }))).Model).toBe('Claude Sonnet 5.5 · requested');
   });
 
-  it('says where the rest comes from while the chat is behind another tab, until it said it', () => {
-    const away = harnessFacts(input({ session: ended, chat: NO_CHAT_FACTS, chatOpen: false }));
-    expect(away.notes).toEqual([CONVERSATION_AWAY_WORDS]);
-    // Its rows keep their places, so nothing moves once the tab is opened.
-    expect(said(away)).toEqual({
-      Harness: 'Claude Code',
-      Model: 'Claude Sonnet 5.5 · requested',
-      Effort: null,
-      Access: null,
-    });
+  it('says nothing under the facts while the conversation is still to come, or never will', () => {
     expect(harnessFacts(input({ session: ended, chat: NO_CHAT_FACTS })).notes).toEqual([]);
-    // What the chat said before the tab was left stays said.
-    expect(harnessFacts(input({ session: ended, chat: stored, chatOpen: false })).notes).toEqual(
-      [],
-    );
-    // A run that never ran, or whose conversation is lost, has nothing more to read.
     for (const [held, chat] of [
       [never, NO_CHAT_FACTS],
       [ended, { ...NO_CHAT_FACTS, lost: true }],
     ] as const) {
-      expect(harnessFacts(input({ session: held, chat, chatOpen: false })).notes).toEqual([]);
+      expect(harnessFacts(input({ session: held, chat })).notes).toEqual([]);
     }
   });
 
@@ -382,7 +328,6 @@ describe('usageFacts', () => {
       'Input tokens': '41.2k',
       'Output tokens': '244',
       Context: '20.9k of 1M',
-      Budget: 'None',
     });
     expect(facts.facts.find(({ id }) => id === 'input')?.title).toBe(
       '41,240, of which 20,532 were read from the cache. Counts the turns that have ended.',
@@ -408,7 +353,6 @@ describe('usageFacts', () => {
       'Input tokens': null,
       'Output tokens': null,
       Context: null,
-      Budget: 'None',
     });
     // An ended run's rows wait the same way while its record is read.
     expect(said(usageFacts(input({ session: ended, chat: NO_CHAT_FACTS })))).toMatchObject({
@@ -435,7 +379,6 @@ describe('usageFacts', () => {
       'Working time': '8s',
       'Input tokens': 'Not reported',
       'Output tokens': 'Not reported',
-      Budget: 'None',
     });
     const none: ChatFacts = {
       ...stored,
@@ -447,16 +390,12 @@ describe('usageFacts', () => {
         context: null,
       },
     };
-    expect(said(usageFacts(input({ session: ended, chat: none })))).toEqual({
-      Turns: '0',
-      Budget: 'None',
-    });
+    expect(said(usageFacts(input({ session: ended, chat: none })))).toEqual({ Turns: '0' });
   });
 
-  it('says a cost only when one was reported, and a budget only when there is none', () => {
+  it('says a cost only when one was reported', () => {
     expect(said(usageFacts(input({ run: { costUsd: 0.4 } }))).Cost).toBe('$0.40');
     expect(said(usageFacts(input({})))).not.toHaveProperty('Cost');
-    expect(said(usageFacts(input({ budget: { usd: 5, runs: 2 } })))).not.toHaveProperty('Budget');
   });
 
   it('counts the harness’s own subagents when there were any', () => {
@@ -466,8 +405,8 @@ describe('usageFacts', () => {
   });
 
   it('says nothing was used of a run that never ran, and says so of a conversation that is lost', () => {
-    expect(usageFacts(input({ session: never, chat: NO_CHAT_FACTS }))).toMatchObject({
-      facts: [{ id: 'budget' }],
+    expect(usageFacts(input({ session: never, chat: NO_CHAT_FACTS }))).toEqual({
+      facts: [],
       notes: [],
     });
     const lost = { ...NO_CHAT_FACTS, lost: true };
@@ -565,15 +504,6 @@ describe('momentsOf', () => {
   });
 });
 
-describe('firstAgentOf', () => {
-  it('is the session’s, else the run’s one step’s', () => {
-    const steps = [{ ...step, kind: 'orchestrator' as const, agent: 'lead' }];
-    expect(firstAgentOf(steps, session)).toBe('orchestrator');
-    expect(firstAgentOf(steps, null)).toBe('lead');
-    expect(firstAgentOf([step], null)).toBeNull();
-  });
-});
-
 describe('askedModelWords', () => {
   it('says what a dispatched agent’s file asks for, never what it ran on', () => {
     expect(askedModelWords(orchestrator('claude-opus-5-5'))).toBe(
@@ -581,45 +511,6 @@ describe('askedModelWords', () => {
     );
     expect(askedModelWords(orchestrator(null))).toBe(
       'agents/orchestrator/agent.md names no model, so it was given the harness’s default.',
-    );
-  });
-});
-
-describe('stepsFacts', () => {
-  it('adds up an automation run’s agent steps', () => {
-    const past = {
-      attempt: 1,
-      status: 'failed' as const,
-      error: null,
-      finishedAt: null,
-      costUsd: null,
-      turns: 2,
-    };
-    expect(
-      said(
-        stepsFacts(
-          [
-            step,
-            { ...step, id: 'review', agent: 'reviewer', model: 'gpt-5.5', previous: [past] },
-            { ...step, id: 'lint', kind: 'run', agent: null, model: null, turn: null },
-          ],
-          { costUsd: 1.5 },
-        ),
-      ),
-    ).toEqual({
-      Models: 'Claude Opus 5.5, GPT-5.5',
-      Agents: 'builder, reviewer',
-      Turns: '10',
-      Cost: '$1.50',
-    });
-  });
-
-  it('says nothing of a step no turn has reported on, whose model is its file’s so far', () => {
-    expect(said(stepsFacts([{ ...step, turn: null }], { costUsd: null }))).toEqual({
-      Agent: 'builder',
-    });
-    expect(stepsFacts([{ ...step, turn: null, startedAt: null }], { costUsd: null }).facts).toEqual(
-      [],
     );
   });
 });

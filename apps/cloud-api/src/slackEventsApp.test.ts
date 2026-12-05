@@ -481,7 +481,6 @@ describe('a request from Slack, as the web app reads it', () => {
     expect(status).toBe(200);
     expect(body).toMatchObject({
       run: {
-        kind: 'request',
         trigger: 'event',
         triggerDetail: 'slack_dm',
         startedBy: owner.personId,

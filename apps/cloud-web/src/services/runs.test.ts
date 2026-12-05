@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   NO_FILTERS,
-  toggleBackground,
   toggleMine,
   togglePhase,
-  withAutomation,
+  withFactory,
   withSearch,
+  withTeam,
 } from '../domain/runFilters';
-import type { RunApproval, RunDetail, RunList, RunSummary } from '../domain/runs';
+import type { RunDetail, RunList, RunSummary } from '../domain/runs';
 import { createRunsService, queryOf } from './runs';
 
 const ACME = { id: 'ws-acme' };
@@ -15,22 +15,16 @@ const ada = { id: 'p-ada', name: 'Ada', email: 'ada@acme.test', image: null, rol
 
 const run: RunSummary = {
   id: 'run-1',
-  kind: 'request',
   title: 'Fix the flaky login test',
-  status: 'waiting',
+  status: 'running',
   phase: 'active',
-  waitingOn: 'run',
   factory: { id: 'f-1', name: 'Reviews', version: 2 },
   teamId: 't-1',
-  automation: null,
-  parentId: null,
   trigger: 'manual',
-  triggerDetail: null,
+  triggerDetail: 'web',
   startedBy: 'p-ada',
   item: null,
   runner: 'cloud',
-  progress: null,
-  children: { total: 1, active: 1, needsYou: 0, failed: 0 },
   summary: null,
   error: null,
   costUsd: 0.42,
@@ -47,34 +41,15 @@ const list: RunList = {
   facets: {
     factories: [{ id: 'f-1', name: 'Reviews', teamId: 't-1', latestVersion: 2 }],
     teams: [{ id: 't-1', name: 'Core' }],
-    automations: [],
   },
 };
 
 const detail: RunDetail = {
   run,
-  parent: null,
-  steps: [],
-  request: {
-    text: 'Fix the flaky login test',
-    budget: null,
-    spent: { usd: 0.42, runs: 1 },
-    question: null,
-  },
-  children: [],
-  conversation: null,
-  source: null,
+  agent: 'orchestrator',
+  request: { text: 'Fix the flaky login test' },
+  conversation: { sessionId: 'run-1' },
   agents: [],
-  approval: null,
-};
-
-const approval: RunApproval = {
-  version: 2,
-  reason: 'review asks before every run.',
-  team: { id: 't-1', name: 'Core' },
-  mayAnswer: true,
-  will: { commands: [{ step: 'build', command: 'pnpm build' }], agents: [] },
-  answer: { decision: 'approved', by: 'p-ada', at: '2026-11-23T10:05:00.000Z' },
 };
 
 type Answer = { status: number; body?: unknown };
@@ -123,18 +98,14 @@ describe('queryOf', () => {
     expect(queryOf(NO_FILTERS)).toEqual({});
   });
 
-  it('sends every filter as the API names it, an automation with its factory', () => {
+  it('sends every filter as the API names it', () => {
     const filters = withSearch(
-      togglePhase(
-        toggleMine(withAutomation(NO_FILTERS, { factoryId: 'f-1', name: 'review' })),
-        'failed',
-      ),
+      togglePhase(toggleMine(withFactory(NO_FILTERS, 'f-1')), 'failed'),
       '  login ',
     );
     expect(queryOf(filters, { cursor: 'c-1', limit: 73 })).toEqual({
       phase: ['failed'],
       factoryId: 'f-1',
-      automation: 'review',
       mine: 'true',
       q: 'login',
       cursor: 'c-1',
@@ -142,11 +113,8 @@ describe('queryOf', () => {
     });
   });
 
-  it('sends background runs as their three triggers, and a team', () => {
-    expect(queryOf({ ...toggleBackground(NO_FILTERS), teamId: 't-1' })).toEqual({
-      trigger: ['cron', 'event', 'poll'],
-      teamId: 't-1',
-    });
+  it('sends a team', () => {
+    expect(queryOf(withTeam(NO_FILTERS, 't-1'))).toEqual({ teamId: 't-1' });
   });
 });
 
@@ -220,6 +188,14 @@ describe('loadRun', () => {
     expect(await service.loadRun(ACME, 'run-1')).toEqual({ kind: 'found', detail });
   });
 
+  it('is unavailable for a body that is not a run, the steps engine’s shape among them', async () => {
+    const { agent: _agent, conversation: _conversation, ...steps } = detail;
+    for (const body of [{ run }, { ...steps, steps: [], conversation: null }]) {
+      const { service } = harness({ 'GET /api/runs/run-1': { status: 200, body } });
+      expect(await service.loadRun(ACME, 'run-1')).toEqual({ kind: 'unavailable' });
+    }
+  });
+
   it('is not found for a run the person does not see', async () => {
     const { service } = harness({
       'GET /api/runs/run-9': { status: 404, body: { error: 'run_not_found' } },
@@ -250,55 +226,5 @@ describe('loadMembers', () => {
       'GET /api/me/workspace/members': { status: 409, body: { error: 'no_active_workspace' } },
     });
     expect(await service.loadMembers(ACME)).toEqual({ kind: 'switched' });
-  });
-});
-
-describe('approveRun', () => {
-  const route = 'POST /api/runs/run-1/approval';
-
-  it('sends the decision and the version, and answers with the approval the API recorded', async () => {
-    const { service, seen } = harness({ [route]: { status: 201, body: approval } });
-    expect(await service.approveRun(ACME, 'run-1', { decision: 'approve', version: 2 })).toEqual({
-      kind: 'answered',
-      approval,
-    });
-    const sent = seen.find((entry) => entry.url.endsWith('/approval'));
-    expect(sent?.workspace).toBe('ws-acme');
-    expect(JSON.parse(sent?.body ?? '')).toEqual({ decision: 'approve', version: 2 });
-  });
-
-  it('says every refusal the API gives', async () => {
-    const cases: Array<[number, string, string]> = [
-      [400, 'invalid_request', 'invalid'],
-      [403, 'not_allowed', 'not-allowed'],
-      [404, 'run_not_found', 'not-found'],
-      [409, 'not_waiting', 'not-waiting'],
-      [409, 'already_answered', 'already-answered'],
-      [409, 'version_moved', 'version-moved'],
-      [409, 'workspace_switched', 'switched'],
-      [403, 'not_a_member', 'switched'],
-      [401, 'signed_out', 'signed-out'],
-    ];
-    for (const [status, error, kind] of cases) {
-      const { service } = harness({ [route]: { status, body: { error } } });
-      expect(await service.approveRun(ACME, 'run-1', { decision: 'dismiss', version: 2 })).toEqual({
-        kind,
-      });
-    }
-  });
-
-  it('is unavailable for an answer it does not expect', async () => {
-    for (const answer of [
-      { status: 201, body: { ok: true } },
-      { status: 409, body: { error: 'something_new' } },
-      { status: 409, body: { error: 'workspace_pending' } },
-      { status: 403, body: { error: 'bad_origin' } },
-    ]) {
-      const { service } = harness({ [route]: answer });
-      expect(
-        await service.approveRun(ACME, 'run-1', { decision: 'approve', version: 2 }),
-        JSON.stringify(answer),
-      ).toEqual({ kind: 'unavailable' });
-    }
   });
 });

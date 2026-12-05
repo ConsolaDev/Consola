@@ -543,18 +543,15 @@ describe("an agent run's run", () => {
     return { ...fake, factory };
   }
 
-  it('is a request of the Runs pages: the orchestrator its one step, the pull request its item, the session its conversation', async () => {
+  it('is a run of the Runs pages: the orchestrator its first agent, the pull request its item, the session its conversation', async () => {
     const { factory, starts } = await started();
     const read = await runOf('run-1');
     expect(read.run).toMatchObject({
       id: 'run-1',
-      kind: 'request',
       title: 'Price the catalog in euros',
       status: 'queued',
       phase: 'active',
       factory: { id: factory.id, name: 'Reviews', version: 2 },
-      automation: null,
-      parentId: null,
       trigger: 'event',
       triggerDetail: 'pull_request',
       startedBy: null,
@@ -569,13 +566,10 @@ describe("an agent run's run", () => {
       startedAt: null,
       finishedAt: null,
     });
-    expect(read.steps).toMatchObject([
-      { id: 'orchestrator', kind: 'orchestrator', status: 'queued', agent: 'orchestrator' },
-    ]);
-    // Its text is what the orchestrator is sent, and its conversation the session it works in.
-    expect(read.request?.text).toBe(starts[0]?.[1].agentRun?.prompt);
+    expect(read.agent).toBe('orchestrator');
+    // Its request is what the orchestrator is sent, and its conversation the session it works in.
+    expect(read.request.text).toBe(starts[0]?.[1].agentRun?.prompt);
     expect(read.conversation).toBe('run-1');
-    expect(read.children).toEqual([]);
   });
 
   it('follows its session: at work, waiting on a question, then done with the orchestrator’s first line', async () => {
@@ -595,11 +589,7 @@ describe("an agent run's run", () => {
     });
 
     await update({ agentRun: { state: 'waiting' } });
-    expect((await runOf('run-1')).run).toMatchObject({
-      status: 'waiting',
-      waitingOn: 'person',
-      phase: 'needs-you',
-    });
+    expect((await runOf('run-1')).run).toMatchObject({ status: 'waiting', phase: 'needs-you' });
 
     await update({
       agentRun: { state: 'done', summary: '\nPosted a comment review on #7.\nTwo findings.' },
@@ -611,7 +601,6 @@ describe("an agent run's run", () => {
       summary: 'Posted a comment review on #7.',
       finishedAt: null,
     });
-    expect(done.steps).toMatchObject([{ status: 'completed' }]);
 
     // The host stops once nobody is connected: the run stays done, and says when it ended.
     await update({ status: 'stopped' });
@@ -641,14 +630,10 @@ describe("an agent run's run", () => {
       status: 'failed',
       error: 'The sandbox was not made within 60 s.',
     });
-    const read = await runOf('run-1');
-    expect(read.run).toMatchObject({
+    expect((await runOf('run-1')).run).toMatchObject({
       status: 'failed',
       error: 'The sandbox was not made within 60 s.',
     });
-    expect(read.steps).toMatchObject([
-      { status: 'failed', error: 'The sandbox was not made within 60 s.' },
-    ]);
   });
 
   it('is recorded failed when nothing ran, saying why', async () => {

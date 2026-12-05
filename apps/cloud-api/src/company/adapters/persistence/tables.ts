@@ -36,19 +36,8 @@ import type { SandboxLinkScope } from '../../domain/sandboxLink.js';
 import type { Sealed } from '../../domain/slack.js';
 import { RECORD_SEALERS } from '../../domain/sessionRecord.js';
 import type { RecordSealer } from '../../domain/sessionRecord.js';
-import { APPROVAL_DECISIONS } from '../../domain/runApproval.js';
-import type { ApprovalDecision } from '../../domain/runApproval.js';
-import { PHASES, RUN_KINDS, RUN_STATUSES, RUN_TRIGGERS, WAITING_ON } from '../../domain/run.js';
-import type {
-  Phase,
-  RequestFacts,
-  RunItem,
-  RunKind,
-  RunStatus,
-  RunTrigger,
-  StepRecord,
-  WaitingOn,
-} from '../../domain/run.js';
+import { PHASES, RUN_STATUSES, RUN_TRIGGERS } from '../../domain/run.js';
+import type { Phase, RunItem, RunStatus, RunTrigger } from '../../domain/run.js';
 
 /**
  * A workspace's teams (`domain/team.ts`). Names are unique in a workspace whatever their case,
@@ -207,15 +196,13 @@ const oneOf = (column: SQLWrapper, words: readonly string[]) =>
   sql`${column} in (${sql.raw(words.map((word) => `'${word}'`).join(', '))})`;
 
 /**
- * A workspace's runs (`domain/run.ts`), each as its runner last recorded it, keyed by the
- * runner's id. A run points at the version of its factory it ran, so its factory and version are
- * always the workspace's own. A run a request started points at the request through the
- * request's factory too, so a child is always of its request's factory, and whoever sees the
- * child sees the request. `title` and `phase` are the app's, stored when the run is recorded so
- * the list filters, searches and counts by them; a request's phase rolls up its children's. The
- * item, the steps and a request's facts are JSON; a request's text, which only its page reads, is
- * a column of its own. The checks hold the domain's rules on the row as a backstop to
- * `checkRun`.
+ * A workspace's runs (`domain/run.ts`), each an agent run as the app last recorded it, keyed by
+ * its session's id. A run points at the version of its factory it started from, so its factory
+ * and version are always the workspace's own. `title` and `phase` are the app's, stored when the
+ * run is recorded so the list filters, searches and counts by them. The item is JSON; the request
+ * (what its first agent was sent), which only its page reads, is a column of its own, and so is
+ * the session holding its conversation. The checks hold the domain's words on the row as a
+ * backstop to `checkRun`.
  */
 export const runs = pgTable(
   'run',
@@ -224,24 +211,19 @@ export const runs = pgTable(
     runId: text('run_id').notNull(),
     factoryId: text('factory_id').notNull(),
     factoryVersion: integer('factory_version').notNull(),
-    parentRunId: text('parent_run_id'),
-    parentMove: integer('parent_move'),
-    kind: text('kind').$type<RunKind>().notNull(),
-    automation: text('automation'),
+    /** The agent that takes its first turn, by name. */
+    agent: text('agent').notNull(),
     title: text('title').notNull(),
     status: text('status').$type<RunStatus>().notNull(),
-    waitingOn: text('waiting_on').$type<WaitingOn>(),
     phase: text('phase').$type<Phase>().notNull(),
     trigger: text('trigger').$type<RunTrigger>().notNull(),
     triggerDetail: text('trigger_detail'),
     startedBy: text('started_by_person_id'),
     item: jsonb('item').$type<RunItem>(),
     runner: text('runner').notNull(),
-    steps: jsonb('steps').$type<StepRecord[]>().notNull(),
-    request: jsonb('request').$type<RequestFacts>(),
-    requestText: text('request_text'),
-    /** The cloud session holding a request's conversation with its orchestrator. */
-    conversationSessionId: text('conversation_session_id'),
+    requestText: text('request_text').notNull(),
+    /** The cloud session holding its conversation. */
+    conversationSessionId: text('conversation_session_id').notNull(),
     summary: text('summary'),
     error: text('error'),
     costUsd: doublePrecision('cost_usd'),
@@ -252,8 +234,6 @@ export const runs = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.runId] }),
-    // What a child's row points at, so a child is always of its request's factory.
-    unique('run_factory_run_unique').on(table.workspaceId, table.factoryId, table.runId),
     foreignKey({
       name: 'run_factory_version_fk',
       columns: [table.workspaceId, table.factoryId, table.factoryVersion],
@@ -263,67 +243,11 @@ export const runs = pgTable(
         factoryVersions.version,
       ],
     }),
-    foreignKey({
-      name: 'run_parent_fk',
-      columns: [table.workspaceId, table.factoryId, table.parentRunId],
-      foreignColumns: [table.workspaceId, table.factoryId, table.runId],
-    }),
-    // The list: a workspace's top-level runs, newest first.
-    index('run_list_idx')
-      .on(table.workspaceId, table.createdAt.desc(), table.runId.desc())
-      .where(sql`${table.parentRunId} is null`),
-    // A request's runs, in the order it started them.
-    index('run_children_idx')
-      .on(table.workspaceId, table.parentRunId, table.parentMove)
-      .where(sql`${table.parentRunId} is not null`),
-    check('run_kind_check', oneOf(table.kind, RUN_KINDS)),
+    // The list: a workspace's runs, newest first.
+    index('run_list_idx').on(table.workspaceId, table.createdAt.desc(), table.runId.desc()),
     check('run_status_check', oneOf(table.status, RUN_STATUSES)),
     check('run_phase_check', oneOf(table.phase, PHASES)),
     check('run_trigger_check', oneOf(table.trigger, RUN_TRIGGERS)),
-    check(
-      'run_waiting_on_check',
-      sql`(${table.status} = 'waiting') = (${table.waitingOn} is not null) and (${table.waitingOn} is null or ${oneOf(table.waitingOn, WAITING_ON)})`,
-    ),
-    check(
-      'run_request_check',
-      sql`(${table.kind} = 'request') = (${table.automation} is null) and (${table.kind} = 'request') = (${table.request} is not null) and (${table.kind} = 'request') = (${table.requestText} is not null)`,
-    ),
-    check(
-      'run_parent_check',
-      sql`(${table.parentRunId} is null) = (${table.parentMove} is null) and (${table.parentRunId} is null or ${table.kind} = 'automation')`,
-    ),
-    check(
-      'run_conversation_check',
-      sql`${table.conversationSessionId} is null or ${table.kind} = 'request'`,
-    ),
-  ],
-);
-
-/**
- * The answers people gave runs waiting for approval (`domain/runApproval.ts`): one per run and
- * factory version, the first given, by id. The app records an answer and never changes
- * the run for it: its runner acts on it. An answer goes with its run.
- */
-export const runApprovals = pgTable(
-  'run_approval',
-  {
-    workspaceId: text('workspace_id').notNull(),
-    runId: text('run_id').notNull(),
-    version: integer('version').notNull(),
-    decision: text('decision').$type<ApprovalDecision>().notNull(),
-    personId: text('person_id').notNull(),
-    answeredAt: timestamp('answered_at', { withTimezone: true, precision: 3 })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.workspaceId, table.runId, table.version] }),
-    foreignKey({
-      name: 'run_approval_run_fk',
-      columns: [table.workspaceId, table.runId],
-      foreignColumns: [runs.workspaceId, runs.runId],
-    }).onDelete('cascade'),
-    check('run_approval_decision_check', oneOf(table.decision, APPROVAL_DECISIONS)),
   ],
 );
 

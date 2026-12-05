@@ -6,22 +6,31 @@ import { describe, expect, it } from 'vitest';
 import { checkFactory } from './factoryCheck';
 import { problemCounts, sortedProblems } from './factoryProblems';
 
-const REVIEWER = '---\ndescription: Reviews changes.\n---\nYou review changes carefully.\n';
-
-const NIGHTLY = `on: { cron: "0 3 * * *" }
-scope: storefront
-mode: auto
-steps:
-  - id: report
-    agent: reviewer
-    prompt: Summarise last night's build.
+const ORCHESTRATOR = `---
+description: Leads the factory and dispatches the reviewer.
+agentType: ORCHESTRATOR
+---
+You lead this factory. Dispatch the reviewer for each pull request.
 `;
 
-/** A small factory that keeps the schema, as the API's demo seed stores one. */
+const REVIEWER =
+  '---\ndescription: Reviews changes.\nagentType: REVIEW\n---\nYou review changes carefully.\n';
+
+const NIGHTLY = `---
+agent: orchestrator
+triggers:
+  - provider: github
+    event: pull_request_opened
+---
+A pull request was opened: review it.
+`;
+
+/** A small agent team that keeps the rules, as a person would make one on the page. */
 const FACTORY = [
-  { path: 'factory.yml', content: 'version: 1\n' },
-  { path: 'agents/reviewer.md', content: REVIEWER },
-  { path: 'automations/nightly.yaml', content: NIGHTLY },
+  { path: 'factory.yml', content: 'version: 1\nrepos: [sprocket/catalog-portal]\n' },
+  { path: 'agents/orchestrator/agent.md', content: ORCHESTRATOR },
+  { path: 'agents/reviewer/agent.md', content: REVIEWER },
+  { path: 'automations/nightly/automation.md', content: NIGHTLY },
 ];
 
 const paths = FACTORY.map((file) => file.path);
@@ -30,63 +39,86 @@ const editing = (path: string, content: string) =>
   FACTORY.map((file) => (file.path === path ? { path, content } : file));
 
 describe('checkFactory', () => {
-  it('finds nothing wrong with a factory that keeps the schema', () => {
+  it('finds nothing wrong with an agent team that keeps the rules', () => {
     expect(checkFactory(FACTORY)).toEqual([]);
   });
 
-  it('finds nothing wrong with a blank factory', () => {
+  it('finds nothing wrong with a blank factory, or one with factory.yml alone', () => {
     expect(checkFactory([])).toEqual([]);
+    expect(checkFactory(FACTORY.slice(0, 1))).toEqual([]);
   });
 
-  it('says a YAML mistake on its file and line', () => {
+  it('says a YAML mistake in factory.yml on its file and line', () => {
     const problems = checkFactory(
-      editing('automations/nightly.yaml', NIGHTLY.replace('mode: auto', 'mode auto\n  oops: [')),
+      editing('factory.yml', 'version: 1\nrepos: [sprocket/catalog-portal\n'),
     );
     expect(problems.length).toBeGreaterThan(0);
-    expect(problems.every((problem) => problem.file === 'automations/nightly.yaml')).toBe(true);
+    expect(problems.every((problem) => problem.file === 'factory.yml')).toBe(true);
     expect(problems[0]?.line).toBeGreaterThan(0);
   });
 
-  it('pins a schema problem to the line of its key', () => {
-    const problems = checkFactory(
-      editing('automations/nightly.yaml', NIGHTLY.replace('mode: auto', 'mode: sometimes')),
+  it("pins factory.yml's problems to the line of their key", () => {
+    expect(checkFactory(editing('factory.yml', 'version: 1\nrepos: []\nmcpServers: {}\n'))).toEqual(
+      [
+        expect.objectContaining({
+          file: 'factory.yml',
+          line: 3,
+          cause: null,
+          message: expect.stringContaining('`mcpServers:` is in the old steps format'),
+        }),
+      ],
     );
-    expect(problems).toEqual([
-      expect.objectContaining({ file: 'automations/nightly.yaml', line: 3, cause: null }),
-    ]);
   });
 
-  it('pins an agent’s problem to its line in the whole file, front matter included', () => {
+  it('says an agent’s problem on its own file', () => {
     const problems = checkFactory(
       editing(
-        'agents/reviewer.md',
-        '---\ndescription: Reviews changes.\nname: Reviewer\n---\nBody\n',
+        'agents/reviewer/agent.md',
+        REVIEWER.replace('agentType: REVIEW', 'agentType: JUDGE'),
       ),
     );
-    const own = problems.filter((problem) => problem.file === 'agents/reviewer.md');
-    expect(own).toEqual([expect.objectContaining({ line: 3, cause: null })]);
+    expect(problems).toEqual([
+      expect.objectContaining({ file: 'agents/reviewer/agent.md', cause: null }),
+    ]);
+    expect([...problemCounts(problems, paths)]).toEqual([['agents/reviewer/agent.md', 1]]);
   });
 
-  it('keeps a problem shown through another file apart from that file’s own', () => {
+  it('says a reference to an agent the factory lacks on the file that makes it', () => {
     const problems = checkFactory(
-      editing('agents/reviewer.md', '---\ndescription: Reviews.\nskills: [missing]\n---\nBody\n'),
+      editing('automations/nightly/automation.md', NIGHTLY.replace('orchestrator', 'nobody')),
     );
-    // The agent's own problem counts on it; the step naming it shows it, and is not counted.
-    expect(problems).toContainEqual(
-      expect.objectContaining({ file: 'automations/nightly.yaml', cause: 'agents/reviewer.md' }),
-    );
-    const counts = problemCounts(problems, paths);
-    expect([...counts]).toEqual([['agents/reviewer.md', 1]]);
+    expect(problems).toEqual([
+      expect.objectContaining({
+        file: 'automations/nightly/automation.md',
+        message: expect.stringContaining('`agent` names `nobody`'),
+      }),
+    ]);
     // The panel lists the files' problems in the tree's order.
     const sorted = sortedProblems(problems, paths).map((problem) => problem.file);
-    expect(sorted).toEqual(
-      [...sorted].sort((a, b) => paths.indexOf(a ?? '') - paths.indexOf(b ?? '')),
-    );
+    expect(sorted).toEqual(['automations/nightly/automation.md']);
+  });
+
+  it('says where a file in the old steps format goes now', () => {
+    const problems = checkFactory([
+      ...FACTORY,
+      { path: 'automations/weekly.yaml', content: 'on: manual\nsteps:\n  - run: echo hi\n' },
+      { path: 'agents/helper.md', content: '---\ndescription: Helps.\n---\nHelp.\n' },
+    ]);
+    expect(problems).toEqual([
+      expect.objectContaining({
+        file: 'agents/helper.md',
+        message: expect.stringContaining('`agents/helper/agent.md`'),
+      }),
+      expect.objectContaining({
+        file: 'automations/weekly.yaml',
+        message: expect.stringContaining('`automations/weekly/automation.md`'),
+      }),
+    ]);
   });
 
   it('refuses a stray file as the API does', () => {
     const problems = checkFactory([...FACTORY, { path: 'README.md', content: 'Hello' }]);
-    expect(problems.length).toBeGreaterThan(0);
+    expect(problems).toEqual([expect.objectContaining({ file: 'README.md' })]);
   });
 });
 
@@ -108,8 +140,8 @@ const TEAM = readdirSync(TEMPLATE_ROOT, { recursive: true, withFileTypes: true }
   })
   .sort((a, b) => a.path.localeCompare(b.path));
 
-describe('checkFactory on an agent team', () => {
-  it('reads the code review team’s files', () => {
+describe('checkFactory on the code review team', () => {
+  it('reads the template’s files', () => {
     expect(TEAM.map((file) => file.path)).toEqual([
       'agents/orchestrator/agent.md',
       'agents/review/agent.md',
@@ -120,9 +152,8 @@ describe('checkFactory on an agent team', () => {
     ]);
   });
 
-  it('finds nothing wrong with the template, alone or beside a steps factory', () => {
+  it('finds nothing wrong with the template', () => {
     expect(checkFactory(TEAM)).toEqual([]);
-    expect(checkFactory([...FACTORY, ...TEAM])).toEqual([]);
   });
 
   it('says a broken agent.md on its own file', () => {
@@ -141,28 +172,16 @@ describe('checkFactory on an agent team', () => {
     expect(counts.get('agents/review/agent.md')).toBeGreaterThan(0);
   });
 
-  it('says an agent type the team does not know, on its file', () => {
-    const problems = checkFactory(
-      TEAM.map((file) =>
-        file.path === 'agents/review/agent.md'
-          ? { ...file, content: file.content.replace('agentType: REVIEW', 'agentType: JUDGE') }
-          : file,
-      ),
-    );
-    expect(problems).toEqual([expect.objectContaining({ file: 'agents/review/agent.md' })]);
-  });
-
-  it('still refuses a stray file in a team’s set, outside the team’s own trees', () => {
-    const problems = checkFactory([...TEAM, { path: 'README.md', content: 'Hello' }]);
-    expect(problems).toContainEqual(expect.objectContaining({ file: 'README.md' }));
-  });
-
-  it('leaves a team’s trees to the steps parser in a set that holds no team', () => {
-    // No agent.md or automation.md: no team, so the steps design reads the folder as strays.
+  it('says a second orchestrator on its file', () => {
     const problems = checkFactory([
-      ...FACTORY,
-      { path: 'agents/orchestrator/notes.md', content: 'Notes' },
+      ...TEAM,
+      { path: 'agents/lead/agent.md', content: ORCHESTRATOR },
     ]);
-    expect(problems.length).toBeGreaterThan(0);
+    expect(problems).toContainEqual(
+      expect.objectContaining({
+        file: expect.stringMatching(/^agents\/(lead|orchestrator)\/agent\.md$/),
+        message: expect.stringContaining('at most one orchestrator'),
+      }),
+    );
   });
 });

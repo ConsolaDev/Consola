@@ -33,7 +33,6 @@ import {
   postCloudSessionPass,
   postCloudSessionStop,
   postFactorySession,
-  postRunApproval,
 } from './contract.js';
 import { runRoutes } from './runs.js';
 import { webSessionRoutes } from './webSessions.js';
@@ -313,7 +312,7 @@ describe('a session with a factory, seen by anyone else', () => {
       // Nor in their list.
       expect(await answerOf(listCloudSessions, await app.get('/api/cloud-sessions'))).toEqual([]);
 
-      // Its run is not listed, counted or offered, and its page and approval are not found.
+      // Its run is not listed or counted, and its page is not found.
       for (const query of ['', `?factoryId=${factory.id}`, `?teamId=${factory.teamId}`]) {
         const listed = (await answerOf(listRuns, await app.get(`/api/runs${query}`))) as {
           runs: unknown[];
@@ -324,11 +323,6 @@ describe('a session with a factory, seen by anyone else', () => {
       }
       response = await app.get(`/api/runs/${id}`);
       expect([response.status, await answerOf(getRun, response)]).toEqual([
-        404,
-        { error: 'run_not_found' },
-      ]);
-      response = await app.post(`/api/runs/${id}/approval`, { decision: 'approve', version: 1 });
-      expect([response.status, await answerOf(postRunApproval, response)]).toEqual([
         404,
         { error: 'run_not_found' },
       ]);

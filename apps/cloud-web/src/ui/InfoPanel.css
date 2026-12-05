@@ -103,11 +103,6 @@
   color: var(--danger);
 }
 
-.info-row[data-tone="warning"] .info-row-icon,
-.info-row[data-tone="warning"] .info-row-value {
-  color: var(--warning);
-}
-
 /* A row with a page behind it: a link, which is what takes the hover. */
 a.info-row {
   cursor: pointer;

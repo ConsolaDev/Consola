@@ -228,8 +228,10 @@ export {
   usesTexts,
 } from './uses';
 // Agent teams: a software factory led by one agent (agents/<name>/agent.md,
-// automations/<name>/automation.md, skills/<name>/), an alternative to the steps design.
+// automations/<name>/automation.md, skills/<name>/), an alternative to the steps design and the
+// only kind of factory Consola Cloud keeps, whose files it checks with `checkAgentTeamFiles`.
 export {
+  checkAgentTeamFiles,
   CODE_REVIEW_TEAM_FILES,
   hasAgentTeam,
   matchPullRequestAutomations,

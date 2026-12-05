@@ -11,7 +11,6 @@ import type {
   FactoryFile,
   FactoryIssue,
   FactoryNameProblem,
-  FactoryNotice,
   FactoryVersion,
 } from '../domain/factory.js';
 import { FACTORY_TEMPLATES } from '../domain/factoryTemplates.js';
@@ -180,16 +179,16 @@ export async function readFactoryVersion(
 }
 
 export type FactorySaving =
-  | { kind: 'saved'; version: FactoryVersion; notices: FactoryNotice[] }
-  /** The files fail the factory schema: every issue, each naming its file. */
+  | { kind: 'saved'; version: FactoryVersion }
+  /** The files are not an agent team factory-spec reads with no issue: every issue, each naming its file. */
   | { kind: 'invalid'; issues: FactoryIssue[] }
   | { kind: 'not-found' }
   /** The factory's latest version is no longer `baseVersion`: someone saved since. */
   | { kind: 'moved'; latestVersion: number };
 
 /**
- * Saves `files` as the next version of a factory the caller sees, if they keep the factory schema
- * (`checkFactoryFiles`) and the factory's latest version is still `baseVersion`, the one they
+ * Saves `files` as the next version of a factory the caller sees, if they are an agent team with no
+ * issue (`checkFactoryFiles`) and the factory's latest version is still `baseVersion`, the one they
  * were edited from. So a save never undoes one it did not see: the second of two saves from one
  * version is `moved`, and its files are saved again only from the latest.
  */
@@ -216,7 +215,7 @@ export async function saveFactoryFiles(
     personId: caller.personId,
   });
   if (saved.kind !== 'saved') return saved;
-  return { kind: 'saved', version: saved.version, notices: check.notices };
+  return { kind: 'saved', version: saved.version };
 }
 
 /**

@@ -52,7 +52,7 @@ export function SectionPanel({
             {pages.map(({ id: pageId, label, icon: Icon }) => (
               <li key={pageId}>
                 <a
-                  className="nav-row nav-row-front"
+                  className="nav-row"
                   href={hashOfSection(pageId)}
                   aria-current={pageId === current ? 'page' : undefined}
                 >

@@ -198,9 +198,12 @@ function addColumn(table: TableFacts, definition: string): void {
   if (inline) table.references.set(`${table.name}.${column.name}`, inline[1] ?? '');
 }
 
-/** A statement that changes nothing the rules read: an index, a type, or rows deleted. */
+/**
+ * A statement that changes nothing the rules read: an index, a type, or rows deleted or filled (a
+ * backfill a migration writes after drizzle-kit's SQL).
+ */
 const LEFT_ALONE =
-  /^(?:CREATE (?:UNIQUE )?INDEX|DROP INDEX|CREATE SCHEMA|CREATE TYPE|CREATE EXTENSION|DELETE FROM)\b/i;
+  /^(?:CREATE (?:UNIQUE )?INDEX|DROP INDEX|CREATE SCHEMA|CREATE TYPE|CREATE EXTENSION|DELETE FROM|UPDATE)\b/i;
 
 /** A change to a table that touches neither its columns' names, types and nulls nor its keys out. */
 const CHANGE_LEFT_ALONE =

@@ -26,14 +26,14 @@ import type { AgentRunPorts, Clock, CloudSessionStore, RunStore } from './ports.
 import { recordRun } from './runs.js';
 
 /*
- * Agent runs: a software factory led by one agent, beside the steps design. A GitHub `pull_request`
+ * Agent runs: a software factory led by one agent. A GitHub `pull_request`
  * event fires the automations of a workspace's factories' agent teams whose triggers match it,
  * and each starts an agent run: a cloud session no person started or types into, whose first
  * agent is the automation's. The app records it, hands its start to the pool that runs the
  * workspace's sessions (`SessionPool`), and keeps what the runner reports (`applyRunnerUpdate`).
  *
- * Each agent run is also a run of the Runs pages: a request whose orchestrator is its first agent
- * and whose conversation is its session (`agentRunRecord`). The app records that run itself, as
+ * Each agent run is also a run of the Runs pages: a request handed to its first agent, whose
+ * conversation is its session (`agentRunRecord`). The app records that run itself, as
  * it starts the session, and again after every change to the session (`keepingRunsInStep`):
  * in this experiment the app, not a runner, decides that a run starts, so it is the run's writer.
  */
@@ -276,7 +276,7 @@ async function followSession(
     if (session === null || session.origin === null) return;
     // The app's own read: it keeps every agent run's run, a private one included.
     const found = await ports.runs.get(session.workspaceId, session.id, null);
-    if (found === null || found.request === null) {
+    if (found === null) {
       ports.report(`Agent run ${session.id} changed, but the cell holds no run of it to follow.`);
       return;
     }

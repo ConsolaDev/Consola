@@ -144,7 +144,6 @@ describe('startWebSession', () => {
     const stores = createDrizzleStores(db);
     const run = await stores.runs.get('sprocket', 'session-1', 'person-fay');
     expect(run?.run).toMatchObject({
-      kind: 'request',
       title: 'Why does the checkout test flake?',
       trigger: 'manual',
       triggerDetail: 'web',
@@ -342,10 +341,8 @@ describe('a session with a factory is its person’s alone', () => {
     const stores = createDrizzleStores(db);
     const query = {
       phases: [],
-      triggers: [],
       factoryId: null,
       teamId: null,
-      automation: null,
       mine: false,
       q: null,
       cursor: null,
@@ -376,27 +373,20 @@ describe('a session with a factory is its person’s alone', () => {
     expect(await stores.cloudSessions.findSeen('sprocket', 'person-dana', 'session-1')).toBeNull();
   });
 
-  it('is filtered as started by a person, never as a background run', async () => {
+  it('is a run the person started by hand, which My runs holds', async () => {
     await startWebSession(ports(), fay(), factory.id, TEXT);
     const stores = createDrizzleStores(db);
-    const ids = async (triggers: Array<'cron' | 'event' | 'poll' | 'manual'>) => {
-      const listing = await listRuns(stores.teams, stores.factories, stores.runs, fay(), {
-        phases: [],
-        triggers,
-        factoryId: null,
-        teamId: null,
-        automation: null,
-        mine: false,
-        q: null,
-        cursor: null,
-        limit: 50,
-      });
-      if (listing.kind !== 'listed') throw new Error(listing.kind);
-      return listing.runs.map((run) => run.id);
-    };
-    expect(await ids(['manual'])).toEqual(['session-1']);
-    expect(await ids(['cron', 'event', 'poll'])).toEqual([]);
-    expect(await ids(['event'])).toEqual([]);
+    const listing = await listRuns(stores.teams, stores.factories, stores.runs, fay(), {
+      phases: [],
+      factoryId: null,
+      teamId: null,
+      mine: true,
+      q: null,
+      cursor: null,
+      limit: 50,
+    });
+    if (listing.kind !== 'listed') throw new Error(listing.kind);
+    expect(listing.runs.map((run) => [run.id, run.trigger])).toEqual([['session-1', 'manual']]);
   });
 
   it('ends when its person leaves the workspace, and no one else’s does', async () => {

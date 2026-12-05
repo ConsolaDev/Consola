@@ -37,17 +37,7 @@ import type {
 import type { SandboxLink, SandboxLinkScope } from '../domain/sandboxLink.js';
 import type { Sealed } from '../domain/slack.js';
 import type { Factory, FactoryChange, FactoryFile, FactoryVersion } from '../domain/factory.js';
-import type {
-  CheckedRun,
-  Phase,
-  PhaseCounts,
-  RequestFacts,
-  RunCursor,
-  RunSummary,
-  RunTrigger,
-  StepRecord,
-} from '../domain/run.js';
-import type { ApprovalDecision, RunAnswer } from '../domain/runApproval.js';
+import type { CheckedRun, Phase, PhaseCounts, RunCursor, RunSummary } from '../domain/run.js';
 import type { Team } from '../domain/team.js';
 import type { SecretSealer } from './slackPorts.js';
 
@@ -165,7 +155,7 @@ export type FactoryStore = {
 };
 
 /**
- * Which of a workspace's top-level runs the list reads. Only runs of `factoryIds` are ever read:
+ * Which of a workspace's runs the list reads. Only runs of `factoryIds` are ever read:
  * the use case names the factories the caller sees, narrowed by the query's factory and team. A
  * private run (a request from the web app, `isPrivateRun`) is read only for its starter: the
  * `viewerId`.
@@ -174,13 +164,9 @@ export type RunFilter = {
   readonly factoryIds: readonly string[];
   /** Who reads: a private run is theirs to see only when they started it (`mayViewRun`). */
   readonly viewerId: string;
-  /** Started one of these ways; empty: any way. */
-  readonly triggers: readonly RunTrigger[];
-  /** Automation runs of this name, and requests that started one; null: any. */
-  readonly automation: string | null;
   /** Started by this person, by id; null: by anyone or nothing. */
   readonly startedBy: string | null;
-  /** Held by the title or the automation's name, in any case; null: no such filter. */
+  /** Held by the title, in any case; null: no such filter. */
   readonly q: string | null;
 };
 
@@ -194,74 +180,46 @@ export type RunRecording =
   | 'stale'
   /** The workspace has no such factory, or the factory no such version. */
   | 'factory-not-found'
-  /** The run names a parent the workspace does not hold as a request of the same factory. */
-  | 'parent-not-found'
-  /** The run is held already with another factory, kind or parent, which never change. */
+  /** The run is held already with another factory, which never changes. */
   | 'identity-changed';
 
 /** One run, with what its page shows beside it. */
 export type RunFound = {
   run: RunSummary;
-  /** The request that started it: always of the same factory, so seen whenever the run is. */
-  parent: { id: string; title: string } | null;
-  /** As recorded: what each step was asked is the use case's to read. */
-  steps: StepRecord[];
-  request: (RequestFacts & { text: string }) | null;
-  /** A request's runs, in the order it started them. */
-  children: RunSummary[];
-  /** The cloud session holding a request's conversation with its orchestrator, by id. */
-  conversation: string | null;
+  /** The agent that takes its first turn, by name. */
+  agent: string;
+  /** What that agent was sent. */
+  request: { text: string };
+  /** The cloud session holding its conversation, by id. */
+  conversation: string;
 };
 
 /**
- * A workspace's runs, as its runners record them (`domain/run.ts`). Every call is scoped by the
+ * A workspace's runs, as the app records them (`domain/run.ts`). Every call is scoped by the
  * workspace's id, and a run of another workspace is one the store does not have. Every call
  * throws when the database does not answer.
  */
 export type RunStore = {
   /**
    * Stores a checked run, or replaces the workspace's record of it unless that one is newer
-   * (`stale`). A request's stored phase rolls up its children's (`requestPhase`), and recording a
-   * child rolls its request's up again, in the same transaction.
+   * (`stale`).
    */
   record(workspaceId: string, run: CheckedRun): Promise<RunRecording>;
-  /** A page of top-level runs in one of `phases` (empty: any), newest first, after `after`. */
+  /** A page of runs in one of `phases` (empty: any), newest first, after `after`. */
   list(
     workspaceId: string,
     filter: RunFilter,
     page: { phases: readonly Phase[]; after: RunCursor | null; limit: number },
   ): Promise<RunPage>;
-  /** How many top-level runs the filter keeps, in each phase. */
+  /** How many runs the filter keeps, in each phase. */
   count(workspaceId: string, filter: RunFilter): Promise<PhaseCounts>;
   /**
-   * The automations the factories' runs ran, children's included: distinct, by name, from the
-   * runs `viewerId` may see (`mayViewRun`).
-   */
-  automations(
-    workspaceId: string,
-    factoryIds: readonly string[],
-    viewerId: string,
-  ): Promise<Array<{ factoryId: string; name: string }>>;
-  /**
    * One run, or null when the workspace has none with that id that `viewerId` may see: a private
-   * run is null for anyone but its starter, and so is a run whose request is (whoever sees a run
-   * sees its request). Its request's runs are those the viewer may see. `viewerId` null is the
-   * app's own read, which sees every run: keeping an agent run's run in step with its session
-   * (`keepingRunsInStep`), never a person's request.
+   * run is null for anyone but its starter. `viewerId` null is the app's own read, which sees
+   * every run: keeping an agent run's run in step with its session (`keepingRunsInStep`), never a
+   * person's request.
    */
   get(workspaceId: string, runId: string, viewerId: string | null): Promise<RunFound | null>;
-  /** The answer given to a run's request to be approved at `version`, or null while none was. */
-  answerOf(workspaceId: string, runId: string, version: number): Promise<RunAnswer | null>;
-  /**
-   * Records `personId`'s answer to a run's request to be approved at `version`, unless that
-   * version has one: the first answer stands (`already-answered`), and nothing changes. The run
-   * itself is not changed. `not-found` when the workspace has no such run.
-   */
-  answer(
-    workspaceId: string,
-    runId: string,
-    answer: { version: number; decision: ApprovalDecision; personId: string },
-  ): Promise<RunAnswer | 'already-answered' | 'not-found'>;
 };
 
 export type { RunnerIdentity };
