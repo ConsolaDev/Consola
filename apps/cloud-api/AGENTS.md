@@ -198,6 +198,8 @@ Each part is built in rings, and imports point inward only.
   their records (`sessionRecord.ts`: `SessionRecord`, `consolaEnd`,
   `sealedRecordTag`) and their sandbox links (`sandboxLink.ts`:
   `mayOpenSandboxLink`, `mayShareSandboxLink`, `sandboxLinkView`),
+  a workspace's model keys (`modelKeys.ts`: `checkModelKey`,
+  `modelKeyBinding`, `ModelKeyView`),
   agent runs (`agentRun.ts`, with `startOfPlan`, how every start a plan
   makes is read back), text cut to one line (`oneLine.ts`: `cutTo`,
   `oneLineOf`, `firstLineOf`), requests from the web (`webRequests.ts`:
@@ -267,7 +269,8 @@ Each part is built in rings, and imports point inward only.
   - `persistence/` is Drizzle: the tables (`tables.ts`, GitHub's
     `github_installation`, `github_token_mint` and `github_event` in
     `gitHubTables.ts`, and Slack's in `slackTables.ts`, which company's
-    `schema` holds with `tables.ts`), one store per port, which `stores.ts`,
+    `schema` holds with `tables.ts`; `workspace_model_key` is in `tables.ts`,
+    its store `modelKeys.ts`), one store per port, which `stores.ts`,
     `gitHubStores.ts` (`createGitHubStores`) and `slackStores.ts`
     (`createSlackStores`) build, and `openWorkspace` (`teams.ts`);
   - `http/` is company's contract (`contract.ts`, GitHub's routes in
@@ -2167,6 +2170,30 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
   that names no server is in neither map). The agent-run and Slack-request use
   cases take `serversForRun` as a port (`AgentRunPorts`), never the use cases
   themselves; `compose.ts` passes it.
+
+## Model keys
+
+A workspace's model keys: the API key its runners hand a harness's CLI, one per
+harness (`claude`, `codex`), so its sessions bill the workspace and not a person.
+The design is "Cloud · Design: Shared runner pools",
+https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38.
+The rules are in `company/domain/modelKeys.ts`, the table `workspace_model_key`
+in `adapters/persistence/tables.ts` and its store in
+`adapters/persistence/modelKeys.ts` (`ModelKeyStore`, in `ports.ts`).
+
+- **What is kept.** One row per workspace and harness (`workspace_id`,
+  `harness`, the primary key, a check that the harness is one of `HARNESSES`),
+  with the key sealed, `set_by` (a person's id, with no foreign key: rule 2)
+  and `set_at` (epoch seconds). No view, answer or report line holds the key
+  or its sealed text; a page reads only `ModelKeyView` (`set`, `not_set` or
+  `needs_entering`, and when).
+- **The key is sealed for its row** (`createBoundSealer`, sealing v2) under
+  `CONNECTION_SECRETS_KEY`, with the binding `modelKeyBinding`
+  (`<workspaceId>|model-key|<harness>`) as associated data. The text names its
+  own key, so the table has no key column. Rotating `CONNECTION_SECRETS_KEY`
+  leaves each key unreadable until it is entered again (`needs_entering`).
+- **Who sets them.** Settings › Model keys, for owners and admins; a runner's
+  claim will read them.
 
 ## The runner's socket
 
