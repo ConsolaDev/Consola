@@ -34,7 +34,7 @@ import type { HeldFactories } from './factoriesContext';
 import { FactoryGroup } from './FactoryGroup';
 import { FactoryView, factoryLayout } from './FactoryView';
 import { NewFactoryDialog } from './NewFactoryDialog';
-import { PanelToggle, SheetNotch } from './PanelToggle';
+import { PanelToggle } from './PanelToggle';
 import { Rail } from './Rail';
 import { RAIL_SECTIONS } from './railSections';
 import { useRunKnown } from './runCrumbs';
@@ -83,10 +83,9 @@ function usePickedFactory(workspaceId: string): [string | null, (factoryId: stri
 /**
  * The open workspace's pages, in the shell: the rail down the window's left edge (`Rail`), the
  * open rail section's panel beside it (`SectionPanel`), the panel's toggle in one place at the
- * top just right of the rail (`PanelToggle`), and the page the address names on a sheet of its
- * own beside the panel, which wraps around the toggle while the panel hides (`SheetNotch`). The
- * sheet's first row is the breadcrumb bar (`Crumbs`, `crumbsOf`), on every page; the page
- * scrolls under it.
+ * top just right of the rail (`PanelToggle`), the breadcrumb bar beside it on the chrome, level with
+ * the panel's name (`Crumbs`, `crumbsOf`), on every page, and under them the page the address
+ * names, on a sheet of its own beside the panel.
  *
  * The rail holds the sections (`RAIL_SECTIONS`): Agents under Consola's C, and Customize at its
  * foot, over the workspace's tile and the person's picture, which open the workspace and account
@@ -275,18 +274,17 @@ export function Dashboard({
           onClick={() => showPanel(false)}
         />
       )}
-      <SheetNotch />
+      <Crumbs
+        key={shown}
+        crumbs={crumbs}
+        workspace={workspace}
+        factories={listed?.factories ?? null}
+        current={current}
+        onPick={pickFactory}
+        onAll={showAllFactories}
+        onNew={create}
+      />
       <div className="content">
-        <Crumbs
-          key={shown}
-          crumbs={crumbs}
-          workspace={workspace}
-          factories={listed?.factories ?? null}
-          current={current}
-          onPick={pickFactory}
-          onAll={showAllFactories}
-          onNew={create}
-        />
         <div className="content-scroll">
           <main
             className="content-inner"

@@ -202,8 +202,8 @@ The app is built in layers, and imports point inward only.
   `SignOutButton`, and its workspace menu, `WorkspaceSwitcher`), the
   dashboard (`Dashboard.tsx` in its shell: the rail, `Rail.tsx`, with its
   sections, `railSections.tsx`, and the workspace and account menu at its
-  foot, `WorkspaceAccountMenu.tsx`; the panel's toggle and the notch the
-  sheet makes around it, `PanelToggle.tsx`; and the open rail section's
+  foot, `WorkspaceAccountMenu.tsx`; the panel's toggle,
+  `PanelToggle.tsx`; the breadcrumb bar, `Crumbs.tsx`; and the open rail section's
   panel, `SectionPanel.tsx`; with
   the switch and the invites' answers both workspace menus share,
   `useWorkspaceSwitch.ts` and `useInviteAnswers.ts`), its list
@@ -510,8 +510,8 @@ Factories page lists them all.
 - **New session** (`FactorySessionPage`, `FactorySession.css`) starts a
   session with the factory, for its orchestrator, with the person's first
   message (`apps/cloud-api/AGENTS.md`, "Requests from the web"), as canvas
-  option G draws it: a centred column of at most 760px whose first row sits
-  below the panel toggle's notch, the factory's tile at 40px beside its name,
+  option G draws it: a centred column of at most 760px whose first row is
+  the factory's tile at 40px beside its name,
   then a plain text area that grows with what is typed ("Message <name>…";
   Enter sends, Shift+Enter breaks the line, and Enter while an input method
   composes does neither), over a row with the "Private to you" chip (a lock;
@@ -1450,32 +1450,30 @@ and the page sits on a sheet beside it:
   and hooks will join as pages of their own; under a head
   row that holds the toggle's place and the section's name. A hairline parts
   it from the rail while it shows, fading at its ends (`.panel::before`, in
-  `--line`); hidden, the sheet's own edge does. The C and the toggle share the
-  head row (`--head-height`, 40px); under it the rail's sections and the
+  `--line`); hidden, the sheet's own edge does. The C, the toggle, the
+  section's name and the breadcrumb bar share the head row (`--head-height`,
+  40px), on the chrome, as Entire keeps its "Browse" and its breadcrumbs on
+  one line; under it the rail's sections and the
   panel's rows keep one rhythm (`--shell-rows-top`, `--shell-row-height`,
   `--shell-row-gap`: 2px under the head row, 30px tall, 2px apart), so a rail
   section sits level with the panel's row at its index, Agents with Overview.
 - **The toggle** (`PanelToggle`) is one button in one place, at the top just
   right of the rail, as Amp keeps its sidebar's toggle: it heads the panel
-  while the panel shows, and the sheet wraps around it while it hides. It
-  never moves or remounts, so focus, its tip and ⌘\ always find it.
-- **The page** sits on a sheet of its own (`.content`), the same gap from the
-  window's top, right and bottom, its corners rounded and its edge a hairline
-  (`--sheet-edge`, the hairline as one solid colour). While the panel hides,
-  the sheet reaches the rail and gives its top-left corner back to the chrome
-  around the toggle: the notch (`SheetNotch`, an SVG of the shape and its
-  edge, drawn over the sheet's corner and clipped to where the sheet is, so
-  its edge meets the sheet's with no seam). The sheet's first row is the
-  breadcrumb bar (`Crumbs`, below), on every page, and it is the one row that
-  makes room for the notch, with `--notch-inset` (44px while the panel hides,
-  none while it shows) added to its left padding, so no page's own first row
-  has to. The page scrolls on its own under the bar (`.content-scroll`), so a
-  page's own header sticks to its top while the chrome and the bar stay put;
-  a page as tall as what scrolls takes `--page-height` (a run with its chat, a
-  factory's definition), the sheet's height less the bar's
-  (`--crumbs-height`), never the window's height. The bar is exactly as tall
-  as the notch (`--crumbs-height` is `--notch-height`, 32px), so while the
-  panel hides the notch's lower edge and the bar's hairline are one line.
+  while the panel shows, and the breadcrumb bar makes room for it while the
+  panel hides. It never moves or remounts, so focus, its tip and ⌘\ always
+  find it.
+- **The breadcrumb bar** (`Crumbs`, below) is outside the page, on the
+  chrome in the head row, over every page: it starts just past the panel
+  while the panel shows and just past the toggle while it hides
+  (`--crumbs-start`, 44px then), moving with the panel on the one motion.
+- **The page** sits on a sheet of its own (`.content`), under the head row and
+  the same gap from the window's right and bottom, its corners rounded and
+  its edge a hairline (`--sheet-edge`, the hairline as one solid colour).
+  While the panel hides, the sheet reaches the rail, under the toggle. The page
+  scrolls on its own (`.content-scroll`), so a page's own header sticks to its
+  top while the chrome stays put; a page as tall as what scrolls takes
+  `--page-height` (a run with its chat, a factory's definition), the sheet's
+  height inside its edge, never the window's height.
 
 Sign-in, the create form and the notices stay in the narrow column (`.page`,
 `.main`), under a topbar of their own, whose workspace menu is
@@ -1502,17 +1500,15 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   in it; hiding it with the keyboard inside hands the keyboard to the toggle.
 - **Hiding and showing it is one motion** (`--shell-duration`, 240ms, and
   `--shell-ease`, the quartic ease-out, which every part uses): the panel's
-  track moves the sheet's edge, the notch (`--notch-reveal`, a registered
-  property on the notch alone) shows only where the sheet has reached and
-  only once the sheet's edge has passed its right side, so it forms as the
-  sheet arrives, the panel's rows slide 12px and fade, the breadcrumb bar
-  makes room for the notch, and the toggle's pane fills or drains. Only the
+  track moves the sheet's edge and the breadcrumb bar, the panel's rows slide
+  12px and fade, the bar makes room for the toggle, and the toggle's pane
+  fills or drains. Only the
   track is layout; the page under it is memoised (`SheetPage`), so a heavy
   page (the definition's editor, a chat) is not rendered again. Under
   `prefers-reduced-motion` the duration is none and it lands at once.
 - **A narrow window** (760px and under, `viewport.ts`) keeps the rail and
-  gives the page the rest. The sheet keeps its notch, and the panel starts
-  hidden and opens over the page, under the toggle, which stays to close it,
+  gives the page the rest. The breadcrumb bar always makes room for the
+  toggle, and the panel starts hidden and opens over the page, under the toggle, which stays to close it,
   with a shade over the page; a page chosen in it, a factory picked, Escape or
   the shade closes it (the picker opens above it, and its Escape closes only
   the picker). The bar keeps the workspace's icon without its name, and a
@@ -1534,8 +1530,8 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   one session per browser it would only sign out.
 
 - **One breadcrumb bar on every page** (`Crumbs`, its crumbs from
-  `crumbsOf`), the sheet's first row, as tall as the notch (32px, a hairline
-  under it that the notch's edge continues, 16px to the first word): the workspace (its icon and
+  `crumbsOf`), on the chrome in the head row, outside the page's sheet, level
+  with the panel's name and the toggle: the workspace (its icon and
   name, to the dashboard's first page, Overview), the factory the page belongs
   to (its tile and name, to its definition, with the picker's chevron beside
   it), the page, and the item on it: `Consola / Overview`, `Consola / Runs`,
@@ -1667,7 +1663,7 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   its initial's square (`.factory-tile`). Type is Geist for the interface
   and JetBrains Mono (the desktop's) for what a person would type, both
   bundled (`@fontsource-variable/*`), so every system shows the same type.
-  The shell's classes (`.shell`, `.rail-*`, `.panel-toggle`, `.sheet-notch`,
+  The shell's classes (`.shell`, `.rail-*`, `.panel-toggle`,
   `.panel`, `.panel-head`, `.sidebar`, `.nav-row`, `.sidebar-group`,
   `.factory-trigger`, `.factory-picker`, `.content`, `.crumbs`, and
   the narrow page's `.switcher-trigger` and `.workspace-menu`) sit beside the
@@ -1686,9 +1682,8 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
 - **Motion plays once, or answers the person.** The map's region ripples on as
   the page opens, an Overview count rolls up or down as a read moves it and a
   run that arrives slides into its Recent runs, the panel slides shut or open
-  as the toggle is pressed (the sheet gliding with it, the notch forming
-  around the toggle as the sheet arrives, and the toggle's pane filling or
-  draining in step),
+  as the toggle is pressed (the sheet and the breadcrumb bar gliding with
+  it, and the toggle's pane filling or draining in step),
   a rail section's bar stands up as it opens, another factory's tile and name
   come into the picker's trigger as it is picked, a crumb still being read
   (a run's title) fades in where the bar kept its room, a new icon pops into

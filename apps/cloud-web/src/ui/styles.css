@@ -42,9 +42,8 @@
   /* The desktop's scrollbars (its themes' `--color-scrollbar-*`): a thin thumb on no track. */
   --scrollbar-thumb: rgba(17, 17, 17, 0.15);
   --scrollbar-thumb-hover: rgba(17, 17, 17, 0.2);
-  /* The page's sheet's edge: the hairline (`--line`) over the sheet, as one solid colour, so
-     the notch's edge drawn over it joins it without a seam. What floats over the page (the
-     panel on a narrow window, a notice) lifts off it by a shadow. */
+  /* The page's sheet's edge: the hairline (`--line`) over the sheet, as one solid colour. What
+     floats over the page (the panel on a narrow window, a notice) lifts off it by a shadow. */
   --sheet-edge: #e7e7e7;
   --float-shadow: 0 12px 32px rgba(17, 17, 17, 0.14), 0 2px 6px rgba(17, 17, 17, 0.06);
 
@@ -363,23 +362,25 @@ code {
 /* ---- The dashboard's shell: the rail, the panel and the page's sheet ---- */
 
 /* The chrome (the rail down the left edge and the open section's panel) is one surface, the
-   desktop sidebar's; the page sits on a sheet of its own beside the panel, the same gap from the
-   window's top, right and bottom, its corners rounded, its edge a hairline. The panel's toggle
-   stays in one place at the top, just right of the rail: it heads the panel while the panel
-   shows, and the sheet wraps around it while it hides (`.sheet-notch`), as Amp's does.
+   desktop sidebar's; the page sits on a sheet of its own beside the panel and under the head row,
+   the same gap from the window's right and bottom, its corners rounded, its edge a hairline. The
+   panel's toggle stays in one place at the top, just right of the rail: it heads the panel while
+   the panel shows, and the breadcrumb bar makes room for it while the panel hides.
 
    The eye reads the rail as running from the window's edge to the sheet, or to the divider
    before the panel while the panel shows. So the rail's column takes the sheet's gap too
    (`--rail-column`), and its items centre in what is seen, with the panel's divider at the
    column's edge.
 
-   The C and the toggle share the head row (`--head-height`). Under it, the rail's sections and
-   the panel's rows keep one rhythm (`--shell-row-*`): the same top, the same height and the same
-   gap, so a rail section sits level with the panel's row at its index, Agents with Overview.
+   The C, the toggle, the panel's name and the breadcrumb bar share the head row
+   (`--head-height`), on the chrome, as Entire keeps its "Browse" and its breadcrumbs on one line.
+   Under it, the rail's sections and the panel's rows keep one rhythm (`--shell-row-*`): the same
+   top, the same height and the same gap, so a rail section sits level with the panel's row at
+   its index, Agents with Overview.
 
    Hiding or showing the panel is one motion (`--shell-motion`, one curve): the panel's track
-   and the notch's reveal move the sheet's edge, the panel's rows slide and fade, the breadcrumb
-   bar makes room for the notch, and the toggle's pane fills or drains, all on it. */
+   moves the sheet's edge and the bar, the panel's rows slide and fade, the bar makes room for the
+   toggle, and the toggle's pane fills or drains, all on it. */
 .shell {
   --rail-width: 52px;
   --panel-width: 240px;
@@ -399,18 +400,17 @@ code {
   /* The toggle, a 28px square in the head row, 8px in from the rail's column. */
   --toggle-size: 28px;
   --toggle-left: calc(var(--rail-column) + 8px);
-  /* How far the notch reaches into the sheet's top row, which the breadcrumb bar adds to its
-     left padding (`--notch-inset`): none while the panel shows. `.sheet-notch` draws it at
-     this size: 44px wide, 32px tall. */
-  --notch-width: 44px;
-  --notch-height: 32px;
-  --notch-inset: 0px;
+  /* Where the breadcrumb bar's first crumb starts: just past the panel while it shows, and past
+     the toggle, with the toggle's own 8px after it, while it hides. */
+  --crumbs-start: 4px;
 
   position: relative;
   display: grid;
   grid-template-columns: var(--rail-column) var(--panel-track) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  grid-template-areas: "rail panel content";
+  grid-template-rows: var(--head-height) minmax(0, 1fr);
+  grid-template-areas:
+    "rail panel crumbs"
+    "rail panel content";
   height: 100dvh;
   overflow: hidden;
   background: var(--bg-sidebar);
@@ -419,7 +419,7 @@ code {
 
 .shell[data-panel="hidden"] {
   --panel-track: 0px;
-  --notch-inset: var(--notch-width);
+  --crumbs-start: calc(var(--toggle-left) - var(--rail-column) + var(--toggle-size) + 8px);
 }
 
 /* ---- The rail: Consola's C, the sections, and the workspace and account at its foot ---- */
@@ -732,7 +732,7 @@ code {
   font-size: var(--font-size-xs);
 }
 
-/* ---- The panel's toggle, and the notch the sheet makes around it ---- */
+/* ---- The panel's toggle ---- */
 
 /* One button in one place, above everything in the shell: it never moves, so the hand finds it
    whether the panel shows or not. */
@@ -785,53 +785,6 @@ code {
 .panel-toggle-tip kbd {
   font: inherit;
   opacity: 0.65;
-}
-
-/* How far the sheet's left edge is from where it rests beside the rail: the panel's width while
-   the panel shows, none while it hides. Registered, so it moves frame by frame on the shell's
-   curve, in step with the panel's track, on the notch alone (it is not inherited). */
-@property --notch-reveal {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-/* The notch: the sheet's top-left corner given back to the chrome around the toggle, its edge
-   the sheet's own hairline, rounded where it turns. It is drawn over the sheet's corner, fixed
-   at the toggle, and shown only where the sheet is: from the sheet's left edge
-   (`--notch-reveal`, and a pixel more, so the sheet's own edge never shows through mid-way),
-   inside the sheet's rounded corner, and only once that edge has passed the notch's right
-   side, so the sheet's own corner and the notch's never show together. It forms as the sheet
-   arrives and goes as it leaves. */
-.sheet-notch {
-  --notch-reveal: var(--panel-width);
-
-  position: absolute;
-  z-index: 5;
-  top: var(--sheet-gap);
-  left: var(--rail-column);
-  display: block;
-  overflow: visible;
-  clip-path: inset(
-    0 clamp(0px, calc((var(--notch-reveal) - var(--notch-width)) * 100), 100px) 0
-      calc(var(--notch-reveal) - 1px) round var(--sheet-radius) 0 0 0
-  );
-  pointer-events: none;
-  transition: --notch-reveal var(--shell-motion);
-}
-
-.shell[data-panel="hidden"] .sheet-notch {
-  --notch-reveal: 0px;
-}
-
-.sheet-notch-fill {
-  fill: var(--bg-sidebar);
-}
-
-.sheet-notch-edge {
-  fill: none;
-  stroke: var(--sheet-edge);
-  stroke-width: 1px;
 }
 
 /* ---- The panel beside the rail: the open section's pages ---- */
@@ -1447,24 +1400,19 @@ mark.match {
 
 /* ---- The open section, on its sheet ---- */
 
-/* The sheet: the breadcrumb bar as its first row, then the page, which scrolls on its own under
-   it, so a page's own header sticks to the top of what scrolls and the chrome and the bar stay
-   put. A page as tall as what scrolls takes `--page-height`, the sheet's height inside its edge
-   less the bar's. Its edge is `--sheet-edge`, the hairline as one solid colour, so the notch's
-   edge, drawn over it, meets it without a seam. */
+/* The sheet, under the head row and the breadcrumb bar in it: the page, which scrolls on its own,
+   so a page's own header sticks to the top of what scrolls and the chrome stays put. A page as
+   tall as what scrolls takes `--page-height`, the sheet's height inside its edge. Its edge is
+   `--sheet-edge`, the hairline as one solid colour. */
 .content {
-  /* The bar is exactly as tall as the notch, so while the panel hides the notch's lower edge and
-     the bar's hairline are one line (`.sheet-notch`): the hairline sits where the notch's edge
-     does, half a pixel inside the notch's 32px, and runs on to the sheet's right edge. */
-  --crumbs-height: var(--notch-height);
-  --page-height: calc(100dvh - 2 * var(--sheet-gap) - 2px - var(--crumbs-height));
+  --page-height: calc(100dvh - var(--head-height) - var(--sheet-gap) - 2px);
 
   grid-area: content;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  margin: var(--sheet-gap) var(--sheet-gap) var(--sheet-gap) 0;
+  margin: 0 var(--sheet-gap) var(--sheet-gap) 0;
   overflow: hidden;
   border: 1px solid var(--sheet-edge);
   border-radius: var(--sheet-radius);
@@ -1479,22 +1427,21 @@ mark.match {
   overflow: auto;
 }
 
-/* ---- The breadcrumb bar: the sheet's first row, on every page ---- */
+/* ---- The breadcrumb bar: on the chrome, in the head row, over every page ---- */
 
-/* As tall as the notch (`--crumbs-height`), a hairline under it that the notch's own edge
-   continues while the panel hides, 16px to the first word, and the one row that makes room for
-   the notch while the panel hides (`--notch-inset`), as the notch forms. Each crumb is a pill that fills when pointed at; the page on screen is the last, in the
-   text's colour. The workspace and the factory hold their width; the page and its item give way. */
+/* The head row's height, level with the panel's name and the toggle, and outside the sheet: it
+   starts just past the panel while the panel shows, and past the toggle while it hides
+   (`--crumbs-start`), moving on the shell's one motion. Each crumb is a pill that fills when
+   pointed at; the page on screen is the last, in the text's colour. The workspace and the
+   factory hold their width; the page and its item give way. */
 .crumbs {
   display: flex;
-  flex: none;
+  grid-area: crumbs;
   align-items: center;
-  height: var(--crumbs-height);
+  height: var(--head-height);
   min-width: 0;
-  padding: 0 10px;
-  padding-left: calc(10px + var(--notch-inset));
+  padding: 0 var(--sheet-gap) 0 var(--crumbs-start);
   box-sizing: border-box;
-  border-bottom: 1px solid var(--line);
   transition: padding-left var(--shell-motion);
 }
 
@@ -1690,8 +1637,8 @@ a.crumb:focus-visible,
   background: var(--gray-2);
 }
 
-/* A narrow window keeps the rail and gives the page the rest: the sheet keeps its notch, and the
-   panel opens over the page, beside the rail and under the toggle, which stays where it is to
+/* A narrow window keeps the rail and gives the page the rest: the breadcrumb bar always makes
+   room for the toggle, and the panel opens over the page, beside the rail and under the toggle, which stays where it is to
    close it, with a shade over the page that closes it too. */
 @media (max-width: 760px) {
   .shell {
@@ -1700,11 +1647,7 @@ a.crumb:focus-visible,
 
   .shell[data-panel] {
     --panel-track: 0px;
-    --notch-inset: var(--notch-width);
-  }
-
-  .shell[data-panel] .sheet-notch {
-    --notch-reveal: 0px;
+    --crumbs-start: calc(var(--toggle-left) - var(--rail-column) + var(--toggle-size) + 8px);
   }
 
   .panel {

@@ -1,7 +1,6 @@
 /* A factory's New session page (`FactorySessionPage`), a wide page that lays itself out: a centred
-   column of at most 760px, the factory's tile and name over the box a session starts from, under
-   the breadcrumb bar, which makes room for the panel toggle's notch. Every class here is
-   `factory-session`. */
+   column of at most 760px, the factory's tile and name over the box a session starts from. Every
+   class here is `factory-session`. */
 
 .factory-session {
   display: flex;

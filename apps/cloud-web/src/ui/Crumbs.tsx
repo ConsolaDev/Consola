@@ -25,11 +25,11 @@ function keyOf(crumb: Crumb): string {
 }
 
 /**
- * The breadcrumb bar, the sheet's first row on every dashboard page (`crumbsOf`): the workspace
- * (its icon and name, to Overview), the factory the page belongs to (its tile and name, to its
- * definition, with the picker's chevron beside it), the page, and the item on it, the last one
- * the page on screen. It makes room for the panel toggle's notch while the panel hides
- * (`--notch-inset`), so no page's own first row has to.
+ * The breadcrumb bar over every dashboard page (`crumbsOf`), on the chrome in the head row, level
+ * with the panel's name and the toggle, outside the page's sheet: the workspace (its icon and
+ * name, to Overview), the factory the page belongs to (its tile and name, to its definition, with
+ * the picker's chevron beside it), the page, and the item on it, the last one the page on screen.
+ * It makes room for the panel's toggle while the panel hides (`--crumbs-start`).
  *
  * What is still being read keeps a crumb's room (a factory while the list loads, a run's title
  * until its record arrives) and fades in where it was kept once it comes, so nothing after it

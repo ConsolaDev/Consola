@@ -6,7 +6,7 @@ import { panelShortcutAria, panelShortcutWords } from '../services/keyboard';
 /**
  * The panel's toggle: one button in one place, at the top just right of the rail, as Amp keeps
  * its sidebar's toggle. While the panel shows it heads the panel, beside the section's name;
- * while it hides, the page's sheet wraps around it (`SheetNotch`). It never moves or remounts,
+ * while it hides, the breadcrumb bar beside it makes room for it. It never moves or remounts,
  * so the keyboard, its tip and ⌘\ or Ctrl+\ find it wherever the panel is. It names the panel it
  * controls and says whether it is open (`aria-expanded`); its tip says what pressing it does.
  */
@@ -78,30 +78,6 @@ function PanelGlyph({ shown }: { shown: boolean }) {
         strokeWidth="1.5"
       />
       <path d="M6.25 3v10" stroke="currentColor" strokeWidth="1.5" />
-    </svg>
-  );
-}
-
-/*
- * The notch's shape, in the sheet's own pixels from its top-left corner: 44px wide and 32px
- * tall (`--notch-width`, `--notch-height` in `styles.css`), its three turns rounded at the
- * sheet's 10px. The fill gives the corner back to the chrome; the edge runs half a pixel inside
- * the sheet, so it lies exactly on the sheet's own 1px edge where the two meet.
- */
-const NOTCH_FILL = 'M0 0H54A10 10 0 0 0 44 10V22A10 10 0 0 1 34 32H10A10 10 0 0 0 0 42Z';
-const NOTCH_EDGE =
-  'M54 0.5A9.5 9.5 0 0 0 44.5 10V22A10.5 10.5 0 0 1 34 32.5H10A9.5 9.5 0 0 0 0.5 42';
-
-/**
- * The notch the page's sheet makes around the toggle while the panel hides, drawn over the
- * sheet's top-left corner and shown only from where the sheet's edge has reached, so it forms
- * as the sheet arrives (`.sheet-notch`). Decoration only: the toggle is what a person uses.
- */
-export function SheetNotch() {
-  return (
-    <svg className="sheet-notch" width="54" height="42" viewBox="0 0 54 42" aria-hidden="true">
-      <path className="sheet-notch-fill" d={NOTCH_FILL} />
-      <path className="sheet-notch-edge" d={NOTCH_EDGE} />
     </svg>
   );
 }
