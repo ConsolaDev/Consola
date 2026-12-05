@@ -1271,39 +1271,51 @@ describe('sweepPool', () => {
   });
 
   describe('the sweeper, which moves the grace on whenever the app could not have served renewals', () => {
-    it('pushes the grace a lease term on when its reads fail, and takes over only what was not renewed after', async () => {
+    it('pushes the grace a lease term on with each failed read, inside the grace too, and takes over only what was not renewed after', async () => {
       now = NOW - 100;
       await runningHeld('s-1', 'sbx-sprocket-1');
       await runningHeld('s-2', 'sbx-sprocket-2');
-      const sweeper = createPoolSweeper(ports);
-      now = NOW - 95;
-      expect(await sweeper.sweep(now)).toEqual(NOTHING);
-
-      // The database is away for longer than a lease.
-      const down: PoolPorts = {
+      let down = false;
+      const flaky: PoolPorts = {
         ...ports,
-        leases: { ...leases, ofPool: () => Promise.reject(new Error('the database went away')) },
+        leases: {
+          ...leases,
+          ofPool: (pool) =>
+            down ? Promise.reject(new Error('the database went away')) : leases.ofPool(pool),
+        },
       };
-      const outage = createPoolSweeper(down);
-      expect(await outage.sweep(NOW - 95)).toEqual(NOTHING);
-      expect(await outage.sweep(NOW)).toEqual(NOTHING);
-      expect(outage.graceUntil()).toBe(NOW + 90);
+      const sweeper = createPoolSweeper(flaky);
+      expect(await sweeper.sweep(NOW - 95)).toEqual(NOTHING);
+      expect(sweeper.graceUntil()).toBe(0);
 
-      // The sweeper whose reads recover: its runners get a term after the gap.
-      now = NOW + 10;
+      // The database is away for longer than a lease; the leases run out at NOW - 10.
+      down = true;
+      for (const [at, graceUntil] of [
+        [NOW - 60, NOW + 30],
+        [NOW - 20, NOW + 70], // inside the grace of the sweep before
+        [NOW + 10, NOW + 100], // inside it again
+        [NOW + 40, NOW + 130],
+      ] as const) {
+        expect(await sweeper.sweep(at)).toEqual(NOTHING);
+        expect(sweeper.graceUntil()).toBe(graceUntil);
+      }
+
+      // It comes back: more than a lease since the last good sweep, so one more term.
+      down = false;
+      now = NOW + 50;
       expect(await sweeper.sweep(now)).toEqual(NOTHING);
-      expect(sweeper.graceUntil()).toBe(NOW + 100);
-      now = NOW + 20;
+      expect(sweeper.graceUntil()).toBe(NOW + 140);
+      now = NOW + 60;
       expect(await renewHeldLease(ports, 's-1', { runnerId: 'runner-a', lease: 1 })).toMatchObject({
         kind: 'renewed',
-        lease: { number: 1, expiresAt: NOW + 110 },
+        lease: { number: 1, expiresAt: NOW + 150 },
       });
-      now = NOW + 99;
+      now = NOW + 139;
       expect(await sweeper.sweep(now)).toEqual(NOTHING);
-      now = NOW + 100;
+      now = NOW + 140;
       expect(await sweeper.sweep(now)).toEqual({ offered: 1, ended: 0, sealed: 0 });
       expect(await leases.ofPool(SHARED_POOL)).toMatchObject([
-        { sessionId: 's-1', number: 1, runnerId: 'runner-a', expiresAt: NOW + 110 },
+        { sessionId: 's-1', number: 1, runnerId: 'runner-a', expiresAt: NOW + 150 },
         { sessionId: 's-2', number: 2, runnerId: null, takeover: true },
       ]);
     });
