@@ -18,6 +18,12 @@
  * made? (d) does a new handle expose 8080 at the same address with the same credential? (e) does
  * `writeFile` make missing folders?
  *
+ * No tsconfig holds this file, so CI's typecheck never checks it. Check it by hand after a change,
+ * from packages/sandbox:
+ *
+ *   pnpm exec tsc --noEmit --strict --module preserve --moduleResolution bundler --target es2023 \
+ *     --lib es2023,dom --types node --skipLibCheck scripts/spike-orphaned-command.ts
+ *
  * `E2B_API_KEY` is checked and never printed. The port's header values go from the starter to
  * this process over Node's IPC channel and are only compared, in memory: what is printed is the
  * header names and "same" or "different". Every sandbox is stopped at the end, whatever failed;
@@ -209,12 +215,26 @@ function oneLine(text: string, max = 120): string {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
-/** An error's code and words: a `SandboxError`'s message holds no key, and no cause is read. */
+const KEY_STAND_IN = '[the E2B API key]';
+
+/**
+ * `text` with the E2B API key taken out, as `E2BProvider` takes it out of its errors: the calls
+ * this script makes through E2B's SDK itself pass no provider, and their errors are its own.
+ */
+function withoutApiKey(text: string): string {
+  const apiKey = process.env.E2B_API_KEY?.trim() ?? '';
+  return apiKey === '' ? text : text.split(apiKey).join(KEY_STAND_IN);
+}
+
+/**
+ * An error's code and words, the key taken out before anything is cut short (a `SandboxError`'s
+ * message holds none; the SDK's might). No cause is read.
+ */
 function describe(error: unknown): string {
-  if (isSandboxError(error)) return `${error.code}: ${oneLine(error.message, 200)}`;
+  if (isSandboxError(error)) return `${error.code}: ${oneLine(withoutApiKey(error.message), 200)}`;
   if (error instanceof AggregateError) return error.errors.map(describe).join('; ');
-  if (error instanceof Error) return `${error.name}: ${oneLine(error.message, 200)}`;
-  return oneLine(String(error), 200);
+  if (error instanceof Error) return `${error.name}: ${oneLine(withoutApiKey(error.message), 200)}`;
+  return oneLine(withoutApiKey(String(error)), 200);
 }
 
 function apiKeyOrExit(): string {
