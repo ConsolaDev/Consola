@@ -40,7 +40,7 @@ function fakeGitHub(routes: Record<string, Route>) {
   return { fetch, calls };
 }
 
-/** Answers that are GitHub's rate limit, and the bare 403 that is a suspended installation. */
+/** Answers that are not a gone installation: GitHub's rate limits, headed or bare, and any other 403. */
 const RATE_LIMITS: Array<[string, () => Response]> = [
   [
     'a 403 with retry-after',
@@ -51,7 +51,23 @@ const RATE_LIMITS: Array<[string, () => Response]> = [
     () => new Response('{}', { status: 403, headers: { 'x-ratelimit-remaining': '0' } }),
   ],
   ['a 429', () => new Response('{}', { status: 429, headers: { 'retry-after': '30' } })],
+  ['a bare 403', () => new Response('{}', { status: 403 })],
+  ['a bare 403 with no body', () => new Response(null, { status: 403 })],
+  ['a bare 403 with a body that is not JSON', () => new Response('<html>', { status: 403 })],
+  [
+    'a bare 403 naming a secondary rate limit',
+    () =>
+      Response.json(
+        { message: 'You have exceeded a secondary rate limit. Please wait a few minutes.' },
+        { status: 403 },
+      ),
+  ],
+  ['a bare 429', () => new Response('{}', { status: 429 })],
 ];
+
+/** The 403 GitHub answers a mint for a suspended installation. */
+const SUSPENDED = () =>
+  Response.json({ message: 'This installation has been suspended' }, { status: 403 });
 
 function appFor(github: ReturnType<typeof fakeGitHub>, now = () => NOW) {
   const logged: string[] = [];
@@ -595,8 +611,10 @@ describe("an installation's repositories", () => {
   });
 
   it('is gone for an installation GitHub no longer has, or has suspended', async () => {
-    for (const status of [404, 403]) {
-      const { github } = gitHubWith(() => Response.json({}), status);
+    for (const answer of [() => Response.json({}, { status: 404 }), SUSPENDED]) {
+      const github = fakeGitHub({
+        'POST https://api.github.com/app/installations/41/access_tokens': answer,
+      });
       expect(await appFor(github).app.repositoriesOf(41)).toEqual({ kind: 'gone' });
     }
   });
@@ -701,15 +719,18 @@ describe("an installation's permissions", () => {
     expect(asked).toBe(3);
   });
 
-  it('is gone for an installation GitHub no longer has, one it suspended, or a suspended_at', async () => {
-    for (const status of [404, 403]) {
-      const github = fakeGitHub({ [ROUTE]: () => Response.json({}, { status }) });
-      expect(await appFor(github).app.installationPermissions(42)).toEqual({ kind: 'gone' });
-    }
+  it('is gone for an installation GitHub no longer has, or a suspended_at', async () => {
+    const missing = fakeGitHub({ [ROUTE]: () => Response.json({}, { status: 404 }) });
+    expect(await appFor(missing).app.installationPermissions(42)).toEqual({ kind: 'gone' });
     const suspended = fakeGitHub({
       [ROUTE]: () => Response.json({ permissions: granted, suspended_at: '2026-11-21T10:00:00Z' }),
     });
     expect(await appFor(suspended).app.installationPermissions(42)).toEqual({ kind: 'gone' });
+  });
+
+  it('is unavailable for a 403 that says suspended, which this route never answers', async () => {
+    const github = fakeGitHub({ [ROUTE]: SUSPENDED });
+    expect(await appFor(github).app.installationPermissions(42)).toEqual({ kind: 'unavailable' });
   });
 
   it.each(RATE_LIMITS)('is unavailable, never gone, on %s', async (_, limited) => {
@@ -952,8 +973,8 @@ describe('minting a narrowed token', () => {
   });
 
   it('is gone for an installation GitHub no longer has, or has suspended', async () => {
-    for (const status of [404, 403]) {
-      const github = fakeGitHub({ [MINT]: () => Response.json({}, { status }) });
+    for (const answer of [() => Response.json({}, { status: 404 }), SUSPENDED]) {
+      const github = fakeGitHub({ [MINT]: answer });
       expect(await appFor(github).app.mintToken(41, scope)).toEqual({ kind: 'gone' });
     }
   });

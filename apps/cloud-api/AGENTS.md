@@ -1027,8 +1027,12 @@ is where it goes next when the person has no installation to connect.
   What an installation has been granted is read the same way
   (`GitHubApp.installationPermissions`: `GET /app/installations/{id}` as the
   app, kept a minute in a map of its own, dropped by `forgetInstallation`).
-  It is `gone` for a 404, a 403 or a `suspended_at`, `unavailable` for any
-  other answer or a body Consola does not know, and neither is kept. An owner
+  It is `gone` for a 404 or a `suspended_at`, `unavailable` for any other
+  answer (every 403 and 429 included: GitHub documents only 200 and 404 for
+  that route) or a body Consola does not know, and neither is kept. A mint
+  of an installation token reads a 403 as `gone` only when its body's
+  `message` says the installation is suspended (the body is read bounded and
+  never logged); a bare 403, such as a secondary rate limit, is `unavailable`. An owner
   accepting a new permission sends `installation` `new_permissions_accepted`,
   which `changesInstallation` already takes. Connections reads it beside the
   repositories, and each installation says whether its owner accepted
@@ -1232,7 +1236,8 @@ the token has them (`workflows`). Its order: this server has the app
 (`not-configured`); the workspace holds the pinned installation, read from
 `github_installation` before GitHub is asked anything, so another workspace's
 id never reaches it (`installation-not-found`); GitHub's permissions for the
-installation (`installation-gone`, or `unavailable`); then `mintGitHubToken`,
+installation (`installation-gone` only when GitHub said 404 or suspended,
+never for a rate limit, which is `unavailable`); then `mintGitHubToken`,
 whose outcomes map to `minted`, `refused` with its reason (`invalid` is
 `refused` too), or `unavailable`. `coveredRepositories` lists what the installations cover now:
 a listing GitHub no longer has is skipped, and one that is unavailable makes
