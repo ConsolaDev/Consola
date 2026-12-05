@@ -290,15 +290,23 @@ describe('claimLease', () => {
     expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
   });
 
-  it("never lets go of a lease another runner holds for an ended session's claim", async () => {
+  it("never removes a lease another runner holds for an ended session's claim, at any number: it is asked to stop", async () => {
     await held();
     expect(await sessions.update('s-1', 'starting', { status: 'stopped', endedAt: NOW })).toBe(
       true,
     );
-    expect(await claimLease(ports, 's-1', { runnerId: 'runner-b', lease: 0 })).toEqual({
-      kind: 'ended',
-    });
-    expect(await leases.ofPool(SHARED_POOL)).toMatchObject([{ number: 1, runnerId: 'runner-a' }]);
+    // Runner-b names the number runner-a holds the lease at, and the one it was offered at.
+    for (const lease of [1, 0]) {
+      expect(await claimLease(ports, 's-1', { runnerId: 'runner-b', lease })).toEqual({
+        kind: 'ended',
+      });
+      expect(await leases.ofPool(SHARED_POOL)).toMatchObject([
+        { number: 1, runnerId: 'runner-a', stopAsked: true },
+      ]);
+    }
+    expect(await leases.heldBy('s-1', 'runner-a', 1)).toMatchObject({ stopAsked: true });
+    // Its holder hears the stop.
+    expect(await lookForWork(ports, QUERY)).toEqual({ kind: 'stop', sessionId: 's-1', lease: 1 });
   });
 
   it('hands a takeover the sandbox, when the session started and where its copy stands', async () => {
@@ -345,7 +353,7 @@ describe('claimLease', () => {
     expect(lines[0]).toContain('s-1');
   });
 
-  it('ends the claim of a takeover offered for a session the person stopped, and leaves no lease', async () => {
+  it('ends the claim of a takeover offered for a session the person stopped, and offers it no more', async () => {
     await held();
     expect(await leases.setSandbox('s-1', 1, 'sbx-sprocket-1')).toBe(true);
     expect(await leases.offerTakeover('s-1', 1)).toBe(true);
@@ -356,7 +364,12 @@ describe('claimLease', () => {
     expect(await claimLease(ports, 's-1', { runnerId: 'runner-b', lease: 2 })).toEqual({
       kind: 'ended',
     });
-    expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
+    // Kept, unheld and asked to stop: the sweep seals its record and removes it.
+    expect(await leases.ofPool(SHARED_POOL)).toMatchObject([
+      { number: 2, runnerId: null, takeover: true, stopAsked: true },
+    ]);
+    now += 60;
+    expect(await lookForWork(ports, asked('runner-c'))).toBeNull();
   });
 });
 

@@ -82,10 +82,12 @@ const LOST = { kind: 'lost' } as const;
  * A runner's claim of the lease it was offered, at the number it was offered (`call.lease`).
  *
  * - A session the app does not hold, or that ended (a person's stop raced the offer), is `ended`.
- *   For an ended one, its lease still at the offered number goes (unheld: an offer is made only
- *   of an unheld lease, and a claim moves the number on), and so does this runner's own claim of
- *   it at the next number, made before and whose answer was lost, which it never acted on. A lease
- *   another runner holds is never touched.
+ *   For an ended one, its lease is asked to stop (`askStop`), whatever number the call names: a
+ *   start still waiting in line has its lease removed, so nothing ever claims it, and a held lease,
+ *   or one offered for takeover, is only marked, so its holder hears `stop` and the sweep seals and
+ *   removes a takeover nobody holds. Then this runner's own claim at the next number goes, made
+ *   before and whose answer was lost, which it never acted on (`release`, matched on the runner).
+ *   A lease another runner holds is never removed.
  * - Otherwise the claim is the store's compare-and-set (`RunnerLeaseStore.claim`), the workspace's
  *   cap held at it: `taken` when another runner was first, the number moved or the workspace has
  *   no free slot; `ended` when the lease is gone. A claim made again by the runner that made it
@@ -103,7 +105,7 @@ export async function claimLease(
   const session = await ports.sessions.find(sessionId);
   if (session === null) return ENDED;
   if (isEnded(session.status)) {
-    await ports.leases.remove(sessionId, call.lease);
+    await ports.leases.askStop(sessionId);
     await ports.leases.release(sessionId, call.runnerId, call.lease + 1);
     return ENDED;
   }
