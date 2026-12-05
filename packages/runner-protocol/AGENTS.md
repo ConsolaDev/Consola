@@ -67,6 +67,10 @@ each other, written once so that no side keeps its own copy:
   the host's record lines, the runner's numbered batches and seal, the cell's
   answers, their caps, the bounds on a copy that never moves, and the rule the
   cell judges each numbered message by ("Copying a record out", below).
+- what a pool's runner and the cloud app say over HTTPS (`src/pool.ts`; "The
+  pool's calls", below): the runner's long poll for work, its lease, update,
+  batch and seal calls, and the answers. Each reader is strict, and a call
+  about a session speaks only of the session its path names.
 - what desktop main and the machine host say about a folder's own settings
   before a session opens in it (`src/folderQuestion.ts`: `FolderAnswer`,
   `FolderQuestion`, `MachineRefusal`; "A folder's own settings", below). On
@@ -608,6 +612,49 @@ lines and the cell's answers, and whose batches the cloud app then reads
 already), then the host (which prints the lines). A runner older than its
 host's record reads a newer head or document field and leaves it out, so the
 record it copies does not hold it; deploying readers first covers that.
+
+## The pool's calls
+
+A pool's runner and the cloud app speak over HTTPS, not a socket
+(`src/pool.ts`, the design "Cloud · Design: Shared runner pools",
+https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38).
+Each reader is strict like the others, and a reason names a field or a
+parameter, never what it held.
+
+- **Who reads what.** The cloud app reads what the runner sends: the long
+  poll's query (`readWorkQuery`; `workQueryParams` writes one, its inverse) and
+  the calls that carry a lease (`readLeaseCall`, `readUpdateCall`,
+  `readBatchCall`, `readSealCall`). The runner reads what the cloud app answers:
+  the work (`readRunnerWork`) and the answer to a batch or a seal
+  (`readRecordAnswer`).
+- **The query** is `runnerId`, `slots` (a whole number from 0 to
+  `RUNNER_SLOTS_MAX`, 1000), `harnesses` (known harnesses, comma-separated,
+  each once, at least one) and `takeovers`, which is `1` or left out. A
+  parameter whose value is `undefined` counts as absent, and one the protocol
+  does not name is refused.
+- **The work** is a `start` (`sessionId`, `lease`, `takeover`) or a `stop`
+  (`sessionId`, `lease`). A session id is read as a record's is: not empty, at
+  most `CONVERSATION_RECORD_ID_MAX` characters, no surrounding whitespace.
+- **A call** carries `runnerId` and `lease` (a whole number from 0), and its
+  message under `update` (with an optional `sandboxId`), `batch` or `seal`,
+  read as `readRunnerMessage` reads it, so a record's parts are as lenient as
+  on the socket. The reader takes the session the route's path names (trusted,
+  never validated) and refuses a message that is not the expected type or that
+  speaks of another session, so **a call about a session can speak only of the
+  session its path names**. A runner's answer is read the same way
+  (`readRecordAnswer` takes `record.ack`, `record.resend` and `record.refused`
+  for that session alone).
+- **The timing** is shared so that both sides agree: `LEASE_SECONDS` (90) is how
+  long a lease holds after its last renewal, three missed at one every 30 s;
+  `WORK_POLL_SECONDS` (25) is the longest the cloud app holds a long poll
+  before it answers 204; `RUNNERS_ONLINE_WITHIN_SECONDS` (60) is how recently a
+  runner must have asked for work for its pool to be online;
+  `TAKEOVER_WITHIN_SECONDS` (600) is how long after its runner's last renewal a
+  session can be taken over, the sandbox's own lease; and `OFFER_HOLD_SECONDS`
+  (10) is how long an offered start waits for that runner's claim before it is
+  offered to another.
+- **The order the sides deploy in** is the one "Changing the protocol" gives:
+  the side that reads goes first, so the cloud app, then the runner.
 
 ## A folder's own settings
 
