@@ -98,7 +98,7 @@ export async function answerInThread(
     const state = slackStateOf(session);
     if (state === null) {
       // Nothing to post: only Slack's own status to keep, for an app that shows it, said quietly.
-      if (standingOf(session).status !== 'running') return null;
+      if (standingOf(session) !== 'running') return null;
       const app = await ports.apps.get(thread.workspaceId, thread.factoryId);
       const shows =
         app !== null && isInstalled(app) && !app.needsReinstall && hasNativeStatus(app.install);

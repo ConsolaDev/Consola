@@ -1435,34 +1435,14 @@
                   ],
                   "additionalProperties": false
                 }
-              },
-              "automations": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "factoryId": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "factoryId",
-                    "name"
-                  ],
-                  "additionalProperties": false
-                }
               }
             },
             "required": [
               "factories",
-              "teams",
-              "automations"
+              "teams"
             ],
             "additionalProperties": false,
-            "description": "What the filters offer, whatever the query's filters: the factories and teams the caller sees, by name, and the automations their runs ran, children's included."
+            "description": "What the filters offer, whatever the query's filters: the factories and teams the caller sees, by name."
           }
         },
         "required": [
@@ -1472,38 +1452,24 @@
           "facets"
         ],
         "additionalProperties": false,
-        "description": "Top-level runs (none a request started) the caller sees, newest first: every run for owners and admins, the runs of their teams’ factories for a member."
+        "description": "The runs the caller sees, newest first: every run for owners and admins, the runs of their teams’ factories for a member, and a private run for its person alone."
       },
       "RunSummary": {
         "type": "object",
         "properties": {
           "id": {
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/RunKind"
+            "type": "string",
+            "description": "Its id, which is its session’s."
           },
           "title": {
             "type": "string",
-            "description": "A request: its item's title, else its text's first line; an automation run: its item's title, else its automation's name. At most 120 characters, on one line."
+            "description": "Its item's title, else its request's first line; for a request from the web app, the first line of the person's message. At most 120 characters, on one line."
           },
           "status": {
             "$ref": "#/components/schemas/RunStatus"
           },
           "phase": {
             "$ref": "#/components/schemas/Phase"
-          },
-          "waitingOn": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "run",
-              "person",
-              null
-            ],
-            "description": "What a waiting run waits on; set exactly while it is `waiting`."
           },
           "factory": {
             "type": "object",
@@ -1524,25 +1490,11 @@
               "version"
             ],
             "additionalProperties": false,
-            "description": "Its factory, and the version of it the run executed."
+            "description": "Its factory, and the version of it the run started from."
           },
           "teamId": {
             "type": "string",
             "description": "The team that owns the run's factory now."
-          },
-          "automation": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The automation's name; null exactly for a request."
-          },
-          "parentId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The request that started it, on an automation run one did."
           },
           "trigger": {
             "$ref": "#/components/schemas/RunTrigger"
@@ -1552,7 +1504,7 @@
               "string",
               "null"
             ],
-            "description": "What the trigger was: the event's name (`pull_request.opened`; for a request from Slack, `slack_mention`, `slack_dm` or `slack_reply`), the cron schedule, or the poll's check."
+            "description": "What the trigger was: the event (`pull_request`), how a request from Slack came (`slack_mention`, `slack_dm` or `slack_reply`), or `web`, a request a person made in Consola, which only they see."
           },
           "startedBy": {
             "type": [
@@ -1575,63 +1527,6 @@
             "type": "string",
             "description": "Which runner ran it: `cloud` for now."
           },
-          "progress": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "total": {
-                "type": "integer"
-              },
-              "done": {
-                "type": "integer",
-                "description": "Steps that have ended."
-              },
-              "current": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "The id of the first step running or waiting."
-              }
-            },
-            "required": [
-              "total",
-              "done",
-              "current"
-            ],
-            "additionalProperties": false,
-            "description": "An automation run's steps; null for a request."
-          },
-          "children": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "total": {
-                "type": "integer"
-              },
-              "active": {
-                "type": "integer"
-              },
-              "needsYou": {
-                "type": "integer"
-              },
-              "failed": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "total",
-              "active",
-              "needsYou",
-              "failed"
-            ],
-            "additionalProperties": false,
-            "description": "The automation runs a request started, by phase; null otherwise."
-          },
           "summary": {
             "type": [
               "string",
@@ -1650,7 +1545,7 @@
               "number",
               "null"
             ],
-            "description": "The CLI's estimate, in dollars; a request's counts its runs too. Null while none was reported."
+            "description": "The CLI's estimate, in dollars. Null while none was reported."
           },
           "createdAt": {
             "type": "string",
@@ -1672,27 +1567,21 @@
           },
           "updatedAt": {
             "type": "string",
-            "description": "When its runner last recorded it, as an ISO 8601 time."
+            "description": "When it last changed, as an ISO 8601 time."
           }
         },
         "required": [
           "id",
-          "kind",
           "title",
           "status",
           "phase",
-          "waitingOn",
           "factory",
           "teamId",
-          "automation",
-          "parentId",
           "trigger",
           "triggerDetail",
           "startedBy",
           "item",
           "runner",
-          "progress",
-          "children",
           "summary",
           "error",
           "costUsd",
@@ -1703,28 +1592,17 @@
         ],
         "additionalProperties": false
       },
-      "RunKind": {
-        "type": "string",
-        "enum": [
-          "request",
-          "automation"
-        ],
-        "description": "A `request`, whose one step is its factory’s orchestrator, or an `automation` run, with steps."
-      },
       "RunStatus": {
         "type": "string",
         "enum": [
           "queued",
           "running",
-          "needs-approval",
+          "waiting",
           "completed",
           "failed",
-          "rejected",
-          "waiting",
-          "expired",
           "cancelled"
         ],
-        "description": "A run's status. The set only grows."
+        "description": "A run's status: `queued` while its session starts, `running`, `waiting` for a person's answer, `completed`, `failed`, or `cancelled` (its session stopped before its agent said it was done)."
       },
       "Phase": {
         "type": "string",
@@ -1735,17 +1613,15 @@
           "failed",
           "stopped"
         ],
-        "description": "Consola's grouping of a run's status, which the list filters and counts by: `active` (queued, running, waiting on a run), `needs-you` (needs approval, waiting on a person, or a request at work one of whose runs needs someone), `completed`, `failed` (failed, expired) and `stopped` (cancelled, rejected)."
+        "description": "Consola's grouping of a run's status, which the list filters and counts by: `active` (queued, running), `needs-you` (waiting for a person's answer), `completed`, `failed` and `stopped` (cancelled)."
       },
       "RunTrigger": {
         "type": "string",
         "enum": [
-          "cron",
           "event",
-          "poll",
           "manual"
         ],
-        "description": "How a run was started: a schedule (`cron`), an event, a poll, or someone’s act (`manual`). A run a request started is `manual`."
+        "description": "How a run was started: on an event (a pull request’s, a Slack message), or by a person’s act in Consola (`manual`)."
       },
       "RunItem": {
         "type": "object",
@@ -1765,11 +1641,10 @@
             ],
             "enum": [
               "pr",
-              "issue",
               "slack",
               null
             ],
-            "description": "`pr`, `issue`, or `slack`: the Slack message a request came from, with no `repo` or `number`."
+            "description": "`pr`, or `slack`: the Slack message a request came from, with no `repo` or `number`."
           },
           "repo": {
             "type": [
@@ -1793,7 +1668,7 @@
           "number"
         ],
         "additionalProperties": false,
-        "description": "The pull request or issue a run is about, or the Slack message a request came from."
+        "description": "The pull request a run is about, or the Slack message a request came from."
       },
       "PhaseCounts": {
         "type": "object",
@@ -1824,280 +1699,32 @@
         "additionalProperties": false,
         "description": "How many runs are in each phase."
       },
-      "RunApproval": {
-        "type": "object",
-        "properties": {
-          "version": {
-            "type": "integer",
-            "description": "The version an answer applies to: the run's factory version."
-          },
-          "reason": {
-            "type": "string",
-            "description": "Why it asks, in one plain sentence."
-          },
-          "team": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "name"
-            ],
-            "additionalProperties": false,
-            "description": "Who may answer: anyone on the factory's owning team."
-          },
-          "mayAnswer": {
-            "type": "boolean",
-            "description": "Whether the caller is on that team."
-          },
-          "will": {
-            "type": "object",
-            "properties": {
-              "commands": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "step": {
-                      "type": "string"
-                    },
-                    "command": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "step",
-                    "command"
-                  ],
-                  "additionalProperties": false
-                }
-              },
-              "agents": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "step": {
-                      "type": "string"
-                    },
-                    "agent": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "prompt": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "step",
-                    "agent",
-                    "prompt"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            },
-            "required": [
-              "commands",
-              "agents"
-            ],
-            "additionalProperties": false,
-            "description": "What approving lets run, as the definition writes it: each command and each agent step. Empty for a request."
-          },
-          "answer": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "decision": {
-                "type": "string",
-                "enum": [
-                  "approved",
-                  "dismissed"
-                ]
-              },
-              "by": {
-                "type": "string",
-                "description": "The id of the person who answered."
-              },
-              "at": {
-                "type": "string",
-                "description": "When, as an ISO 8601 time."
-              }
-            },
-            "required": [
-              "decision",
-              "by",
-              "at"
-            ],
-            "additionalProperties": false,
-            "description": "The answer for this version: the first one given."
-          }
-        },
-        "required": [
-          "version",
-          "reason",
-          "team",
-          "mayAnswer",
-          "will",
-          "answer"
-        ],
-        "additionalProperties": false,
-        "description": "A run's request to be approved: present while the run needs approval, and once answered. Consola records the answer; the run's runner acts on it."
-      },
-      "ApprovalAnswer": {
-        "type": "object",
-        "properties": {
-          "decision": {
-            "type": "string",
-            "enum": [
-              "approve",
-              "dismiss"
-            ]
-          },
-          "version": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "decision",
-          "version"
-        ],
-        "description": "Approve or dismiss a run waiting for approval, at the version the caller was shown: the run's factory version."
-      },
       "RunDetail": {
         "type": "object",
         "properties": {
           "run": {
             "$ref": "#/components/schemas/RunSummary"
           },
-          "parent": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "title": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "title"
-            ],
-            "additionalProperties": false,
-            "description": "The request that started it, which whoever sees the run sees."
-          },
-          "steps": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/StepSummary"
-            },
-            "description": "An automation run's steps, in file order; a request's one `orchestrator` step."
+          "agent": {
+            "type": "string",
+            "description": "The agent of the factory’s team that takes the first turn, by name: by default the orchestrator."
           },
           "request": {
-            "type": [
-              "object",
-              "null"
-            ],
+            "type": "object",
             "properties": {
               "text": {
                 "type": "string",
-                "description": "The request as the person gave it. Untrusted (it may be a pasted ticket): show it as plain text only."
-              },
-              "budget": {
-                "type": [
-                  "object",
-                  "null"
-                ],
-                "properties": {
-                  "usd": {
-                    "type": "number"
-                  },
-                  "runs": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "usd",
-                  "runs"
-                ],
-                "additionalProperties": false
-              },
-              "spent": {
-                "type": "object",
-                "properties": {
-                  "usd": {
-                    "type": "number"
-                  },
-                  "runs": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "usd",
-                  "runs"
-                ],
-                "additionalProperties": false,
-                "description": "Its turns and its runs, as the engine sums them; runs it started."
-              },
-              "question": {
-                "type": [
-                  "object",
-                  "null"
-                ],
-                "properties": {
-                  "at": {
-                    "type": "string"
-                  },
-                  "until": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "at",
-                  "until"
-                ],
-                "additionalProperties": false,
-                "description": "The orchestrator's open question: when it was asked, and its deadline. Its text is not in Consola."
+                "description": "What that agent was sent: Consola’s prompt, with the event or the person’s message. Untrusted (it may quote a pull request or a pasted ticket): show it as plain text only."
               }
             },
             "required": [
-              "text",
-              "budget",
-              "spent",
-              "question"
+              "text"
             ],
             "additionalProperties": false,
-            "description": "A request's own facts; null for an automation run."
-          },
-          "children": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RunSummary"
-            },
-            "description": "The automation runs a request started, in the order it started them."
+            "description": "The request the run was handed."
           },
           "conversation": {
-            "type": [
-              "object",
-              "null"
-            ],
+            "type": "object",
             "properties": {
               "sessionId": {
                 "type": "string"
@@ -2107,599 +1734,24 @@
               "sessionId"
             ],
             "additionalProperties": false,
-            "description": "The cloud session holding a request's conversation with its orchestrator, once there is one: an agent run's. Null for an automation run."
-          },
-          "source": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RunSource"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "description": "The cloud session holding its conversation."
           },
           "agents": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RunAgent"
             },
-            "description": "The agents of the factory's team, for an agent run (a request with a `conversation`): the one that takes the first turn and those it may dispatch, among others. Empty for any other run."
-          },
-          "approval": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RunApproval"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "description": "The agents of the factory's team: the one that takes the first turn and those it may dispatch, among others. Empty when the version the run started from holds no team."
           }
         },
         "required": [
           "run",
-          "parent",
-          "steps",
+          "agent",
           "request",
-          "children",
           "conversation",
-          "source",
-          "agents",
-          "approval"
+          "agents"
         ],
         "additionalProperties": false
-      },
-      "StepSummary": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "The step's id in its automation, or `orchestrator`."
-          },
-          "kind": {
-            "$ref": "#/components/schemas/StepKind"
-          },
-          "status": {
-            "$ref": "#/components/schemas/StepStatus"
-          },
-          "attempt": {
-            "type": "integer",
-            "description": "From 1: the nth time it ran in this run."
-          },
-          "agent": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The agent file it names (`agents/<name>.md`), if any."
-          },
-          "model": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "startedAt": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "finishedAt": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "costUsd": {
-            "type": [
-              "number",
-              "null"
-            ]
-          },
-          "error": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "skipped": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Why it was skipped."
-          },
-          "outputs": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "additionalProperties": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "boolean"
-                }
-              ]
-            },
-            "description": "The latest execution's outputs, checked against their types."
-          },
-          "artifacts": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "bytes": {
-                  "type": "integer"
-                }
-              },
-              "required": [
-                "name",
-                "bytes"
-              ],
-              "additionalProperties": false
-            },
-            "description": "The documents it wrote; empty when none."
-          },
-          "turn": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "turns": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "description": "The turns it took."
-              },
-              "maxTurns": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "description": "Its own cap, if any."
-              },
-              "deniedTools": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "Tools a turn was refused, each once, in first-seen order."
-              }
-            },
-            "required": [
-              "turns",
-              "maxTurns",
-              "deniedTools"
-            ],
-            "additionalProperties": false,
-            "description": "An agent step's turns, summed over its latest attempt."
-          },
-          "command": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "exitCode": {
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "signal": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "stdoutBytes": {
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "stderrBytes": {
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "truncated": {
-                "type": "boolean",
-                "description": "Whether its output was cut."
-              }
-            },
-            "required": [
-              "exitCode",
-              "signal",
-              "stdoutBytes",
-              "stderrBytes",
-              "truncated"
-            ],
-            "additionalProperties": false,
-            "description": "A command step's result; null for an agent step, or before it ran."
-          },
-          "previous": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "attempt": {
-                  "type": "integer"
-                },
-                "status": {
-                  "$ref": "#/components/schemas/StepStatus"
-                },
-                "error": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "finishedAt": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "costUsd": {
-                  "type": [
-                    "number",
-                    "null"
-                  ]
-                },
-                "turns": {
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                }
-              },
-              "required": [
-                "attempt",
-                "status",
-                "error",
-                "finishedAt",
-                "costUsd",
-                "turns"
-              ],
-              "additionalProperties": false
-            },
-            "description": "Its earlier attempts in this run, oldest first; empty when none."
-          },
-          "reminded": {
-            "type": "boolean",
-            "description": "Whether Consola reminded the agent to finish its step."
-          },
-          "output": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "stdout": {
-                "type": "string"
-              },
-              "stderr": {
-                "type": "string"
-              },
-              "truncated": {
-                "type": "boolean",
-                "description": "Whether more came before what is kept."
-              }
-            },
-            "required": [
-              "stdout",
-              "stderr",
-              "truncated"
-            ],
-            "additionalProperties": false,
-            "description": "The end of what its latest attempt printed, as its runner last sent it: at most 16 KiB of each. Untrusted: show it as plain text."
-          },
-          "definition": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/StepDefinition"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "status",
-          "attempt",
-          "agent",
-          "model",
-          "startedAt",
-          "finishedAt",
-          "costUsd",
-          "error",
-          "skipped",
-          "outputs",
-          "artifacts",
-          "turn",
-          "command",
-          "previous",
-          "reminded",
-          "output",
-          "definition"
-        ],
-        "additionalProperties": false
-      },
-      "StepKind": {
-        "type": "string",
-        "enum": [
-          "agent",
-          "run",
-          "orchestrator"
-        ]
-      },
-      "StepStatus": {
-        "type": "string",
-        "enum": [
-          "pending",
-          "queued",
-          "running",
-          "completed",
-          "failed",
-          "skipped",
-          "reported",
-          "not-run",
-          "waiting"
-        ],
-        "description": "A step's status. The set only grows."
-      },
-      "StepDefinition": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": [
-              "agent",
-              "run"
-            ]
-          },
-          "prompt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The prompt as written: a template, never rendered."
-          },
-          "action": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "agent": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The agent it runs as (`agents/<name>.md`)."
-          },
-          "run": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The command, as written."
-          },
-          "env": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "value": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name",
-                "value"
-              ],
-              "additionalProperties": false
-            },
-            "description": "The command's environment, as written (templates)."
-          },
-          "if": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Its condition, as written."
-          },
-          "outputs": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "type": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name",
-                "type"
-              ],
-              "additionalProperties": false
-            },
-            "description": "The outputs it declares, each type in words (`one of: a, b`)."
-          },
-          "artifacts": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The artifacts it declares."
-          },
-          "maxTurns": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "timeoutMs": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "A command's time limit."
-          },
-          "file": {
-            "type": "string",
-            "description": "The file it is written in, in the factory."
-          },
-          "version": {
-            "type": "integer",
-            "description": "The factory version it was read from."
-          },
-          "range": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/LineRange"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The step's lines in its run's `source.text`; null when they are not known."
-          }
-        },
-        "required": [
-          "kind",
-          "prompt",
-          "action",
-          "agent",
-          "run",
-          "env",
-          "if",
-          "outputs",
-          "artifacts",
-          "maxTurns",
-          "timeoutMs",
-          "file",
-          "version",
-          "range"
-        ],
-        "additionalProperties": false,
-        "description": "What a step was asked, as its automation's file says at the factory version the run executed."
-      },
-      "LineRange": {
-        "type": "object",
-        "properties": {
-          "start": {
-            "type": "integer"
-          },
-          "end": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "start",
-          "end"
-        ],
-        "additionalProperties": false,
-        "description": "Lines of a file, from 1, both ends included."
-      },
-      "RunSource": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string",
-            "description": "The file the automation is written in: `automations/<name>.yaml`, or `factory.yml`."
-          },
-          "version": {
-            "type": "integer",
-            "description": "The factory version the run executed."
-          },
-          "latestVersion": {
-            "type": "integer",
-            "description": "The factory's latest version now."
-          },
-          "text": {
-            "type": "string",
-            "description": "The whole file, at that version."
-          },
-          "range": {
-            "$ref": "#/components/schemas/LineRange"
-          },
-          "trigger": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "$ref": "#/components/schemas/RunTrigger"
-              },
-              "detail": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "The cron schedule, the event(s), or the poll's check, as written."
-              }
-            },
-            "required": [
-              "kind",
-              "detail"
-            ],
-            "additionalProperties": false
-          },
-          "mode": {
-            "type": "string",
-            "enum": [
-              "auto",
-              "confirm",
-              "notify"
-            ]
-          },
-          "appliesTo": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "pr",
-                "issue"
-              ]
-            },
-            "description": "Which items a run on demand takes; empty when none."
-          }
-        },
-        "required": [
-          "path",
-          "version",
-          "latestVersion",
-          "text",
-          "range",
-          "trigger",
-          "mode",
-          "appliesTo"
-        ],
-        "additionalProperties": false,
-        "description": "The file behind an automation run, at the factory version it executed, and the automation's own lines in it (`range`: the whole file for `automations/<name>.yaml`). Null for a request (its orchestrator has no file in Consola yet), and when that version does not define the automation."
       },
       "RunAgent": {
         "type": "object",
@@ -2726,7 +1778,7 @@
           "model"
         ],
         "additionalProperties": false,
-        "description": "An agent of the team that takes an agent run, as its file says at the factory version the run executed."
+        "description": "An agent of the team that takes a run, as its file says at the factory version the run started from."
       },
       "CloudSessionOptions": {
         "type": "object",
@@ -10679,8 +9731,8 @@
     },
     "/api/runs": {
       "get": {
-        "summary": "The top-level runs the caller sees, newest first",
-        "description": "A request is one run; the automation runs it started are not listed here but in its own answer. Filters combine; the values of one filter are alternatives.",
+        "summary": "The runs the caller sees, newest first",
+        "description": "Filters combine; the values of one filter are alternatives.",
         "parameters": [
           {
             "schema": {
@@ -10693,19 +9745,6 @@
             "required": false,
             "description": "Only runs in one of these phases. Repeat it for several.",
             "name": "phase",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "array",
-              "items": {
-                "$ref": "#/components/schemas/RunTrigger"
-              },
-              "description": "Only runs started one of these ways; \"background runs\" are `cron`, `event` and `poll`."
-            },
-            "required": false,
-            "description": "Only runs started one of these ways; \"background runs\" are `cron`, `event` and `poll`.",
-            "name": "trigger",
             "in": "query"
           },
           {
@@ -10731,16 +9770,6 @@
           {
             "schema": {
               "type": "string",
-              "description": "Only runs of this automation, and requests that started one, in every factory unless `factoryId` narrows it."
-            },
-            "required": false,
-            "description": "Only runs of this automation, and requests that started one, in every factory unless `factoryId` narrows it.",
-            "name": "automation",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
               "enum": [
                 "true",
                 "false"
@@ -10756,10 +9785,10 @@
             "schema": {
               "type": "string",
               "maxLength": 200,
-              "description": "Text the title or the automation's name holds, in any case."
+              "description": "Text the title holds, in any case."
             },
             "required": false,
-            "description": "Text the title or the automation's name holds, in any case.",
+            "description": "Text the title holds, in any case.",
             "name": "q",
             "in": "query"
           },
@@ -10797,7 +9826,7 @@
             }
           },
           "400": {
-            "description": "A phase or trigger Consola does not know, a cursor it did not give, a `limit` out of range or a `q` too long. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "description": "A phase Consola does not know, a cursor it did not give, a `limit` out of range or a `q` too long. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10906,277 +9935,9 @@
         }
       }
     },
-    "/api/runs/{runId}/approval": {
-      "post": {
-        "summary": "Approve or dismiss a run that waits for approval",
-        "description": "Anyone on the run's factory's owning team may answer, whatever their workspace role, and the first answer for a version is the one kept. Consola records it and does not change the run: its runner acts on it.",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "runId",
-            "in": "path"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ApprovalAnswer"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "The answer is recorded.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RunApproval"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The body is not what the route takes. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "invalid_request"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No session: the person is signed out.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "signed_out"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller sees the run, but is not on its factory's owning team (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string",
-                          "enum": [
-                            "not_allowed"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string",
-                          "enum": [
-                            "not_a_member"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string",
-                          "enum": [
-                            "bad_origin"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The workspace has no run with that id that the caller sees.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "run_not_found"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The run is not waiting for approval (`not_waiting`), this version was answered already (`already_answered`: the first answer stands), or the version is not the run's (`version_moved`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string",
-                          "enum": [
-                            "not_waiting"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string",
-                          "enum": [
-                            "already_answered"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string",
-                          "enum": [
-                            "version_moved"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string",
-                          "enum": [
-                            "no_active_workspace"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string",
-                          "enum": [
-                            "workspace_switched"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "The body is not JSON (`Content-Type: application/json`).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "unsupported_media_type"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/runs/{runId}": {
       "get": {
-        "summary": "One run: its steps, and a request’s facts and the runs it started",
+        "summary": "One run: its first agent, its request, its conversation and its team’s agents",
         "parameters": [
           {
             "schema": {
@@ -11265,7 +10026,7 @@
             }
           },
           "404": {
-            "description": "The workspace has no run with that id that the caller sees: none, or one of a factory of a team a member is not in.",
+            "description": "The workspace has no run with that id that the caller sees: none, one of a factory of a team a member is not in, or another person’s private run.",
             "content": {
               "application/json": {
                 "schema": {
