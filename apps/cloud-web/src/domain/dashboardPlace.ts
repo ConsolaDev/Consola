@@ -57,6 +57,9 @@ export function factoryNamedBy(place: DashboardPlace, runFactoryId: string | nul
 /** A row under the panel's picker: one of the current factory's pages, or its runs. */
 export type FactoryRowId = FactoryPageId | 'runs';
 
+/** The panel's rows for the page on screen: a section's own, or one under the picker; null for none. */
+export type OpenRows = { section: string | null; factory: FactoryRowId | null };
+
 /**
  * Which of the panel's rows is the page on screen: a section's own row (the Runs row only while
  * the list is not narrowed to one factory), or a row under the picker, for the current factory
@@ -67,7 +70,7 @@ export function openRowsOf(
   place: DashboardPlace,
   currentFactoryId: string | null,
   runFactoryId: string | null,
-): { section: string | null; factory: FactoryRowId | null } {
+): OpenRows {
   const ours = (factoryId: string | null) => factoryId !== null && factoryId === currentFactoryId;
   switch (place.kind) {
     case 'section':

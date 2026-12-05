@@ -1,6 +1,6 @@
 import { ChevronsUpDown, FileCode, MessageSquarePlus, Plus, Settings2, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { useEffect, useId, useRef } from 'react';
+import { useId, useState } from 'react';
 import type { Factory, FactoriesState } from '../domain/factories';
 import {
   FACTORY_PAGE_LABELS,
@@ -148,14 +148,12 @@ export function FactoryGroup({
  * old one was, quickly; the first one shown simply stands there.
  */
 function TriggerFace({ factory }: { factory: Factory }) {
-  const first = useRef(factory.id);
-  const changed = first.current !== factory.id;
-  useEffect(() => {
-    // Once it changed, every later change fades in too.
-    if (changed) first.current = '';
-  }, [changed]);
+  const [shown, setShown] = useState({ id: factory.id, swapped: false });
+  // Another factory came: it is the one shown now, and it came by a swap.
+  if (shown.id !== factory.id) setShown({ id: factory.id, swapped: true });
+  const swapped = shown.swapped || shown.id !== factory.id;
   return (
-    <span key={factory.id} className="factory-trigger-face" data-swapped={changed || undefined}>
+    <span key={factory.id} className="factory-trigger-face" data-swapped={swapped || undefined}>
       <FactoryTile factory={factory} size={18} />
       <span className="factory-trigger-name">{factory.name}</span>
     </span>

@@ -46,10 +46,11 @@ export function FactoriesPage() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="menu"]')) {
-        return;
-      }
+      const target = event.target;
+      const inField =
+        target instanceof Element &&
+        target.closest('input, textarea, select, [contenteditable="true"], [role="menu"]');
+      if (inField) return;
       event.preventDefault();
       search.current?.focus();
     };

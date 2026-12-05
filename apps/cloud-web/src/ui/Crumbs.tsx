@@ -1,5 +1,5 @@
 import { ChevronsUpDown } from 'lucide-react';
-import { useRef } from 'react';
+import { useState } from 'react';
 import type { Crumb } from '../domain/crumbs';
 import type { NamedFactory } from '../domain/dashboardPlace';
 import { SWITCH_FACTORY } from '../domain/factoryMessages';
@@ -64,13 +64,13 @@ function CrumbItem({
     (crumb.kind === 'factory' && crumb.factory === null) ||
     (crumb.kind === 'here' && crumb.label === null);
   // Whether this crumb was still being read when it was first shown: it then fades in once known.
-  const waited = useRef(pending);
+  const [waited] = useState(pending);
   return (
     <li
       className="crumbs-item"
       data-kind={crumb.kind}
       data-role={crumb.kind === 'link' ? crumb.role : undefined}
-      data-settled={(waited.current && !pending) || undefined}
+      data-settled={(waited && !pending) || undefined}
     >
       <CrumbBody crumb={crumb} workspace={workspace} picker={picker} />
     </li>

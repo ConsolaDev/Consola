@@ -111,8 +111,9 @@ export function factoriesNamed<Factory extends { readonly name: string }>(
   const wanted = searchable(query);
   if (wanted === '') return [...factories];
   return factories
-    .filter((factory) => holds(factory.name, query))
-    .map((factory, index) => ({ factory, index, rank: rankOf(factory.name, wanted) }))
+    .flatMap((factory, index) =>
+      holds(factory.name, query) ? [{ factory, index, rank: rankOf(factory.name, wanted) }] : [],
+    )
     .sort((a, b) => a.rank - b.rank || a.index - b.index)
     .map(({ factory }) => factory);
 }

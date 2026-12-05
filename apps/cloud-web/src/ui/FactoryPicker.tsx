@@ -166,16 +166,26 @@ function PickerContent({
     document.getElementById(optionId(index))?.scrollIntoView({ block: 'nearest' });
   }
 
+  /** Where a key moves the keyboard's row, wrapping at either end; undefined for any other key. */
+  function moveOf(key: string): number | undefined {
+    const last = items.length - 1;
+    switch (key) {
+      case 'ArrowDown':
+        return shown >= last ? 0 : shown + 1;
+      case 'ArrowUp':
+        return shown <= 0 ? last : shown - 1;
+      case 'Home':
+        return 0;
+      case 'End':
+        return last;
+      default:
+        return undefined;
+    }
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.nativeEvent.isComposing) return;
-    const last = items.length - 1;
-    const moves: Record<string, number> = {
-      ArrowDown: shown >= last ? 0 : shown + 1,
-      ArrowUp: shown <= 0 ? last : shown - 1,
-      Home: 0,
-      End: last,
-    };
-    const to = moves[event.key];
+    const to = moveOf(event.key);
     if (to !== undefined) {
       event.preventDefault();
       moveTo(to);
