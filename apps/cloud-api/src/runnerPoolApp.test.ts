@@ -659,7 +659,7 @@ describe("the runner's routes refuse", () => {
         id: `conversation-${index}`,
         agent: 'reviewer',
         status: 'done',
-        summary: text(2_000),
+        summary: text(2000),
       })),
     };
     const body = {

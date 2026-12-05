@@ -356,14 +356,15 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
         // claim counts as its first renewal (the claim's half-term rule for its credentials reads
         // it); a takeover's keeps the old holder's last one, so a takeover claimed and never renewed
         // (its credentials never came, say) never starts the takeover window over.
+        const holding: Partial<typeof runnerLeases.$inferInsert> = {
+          number: offered + 1,
+          runnerId,
+          expiresAt: now + settings.leaseSeconds,
+        };
+        if (!waiting.takeover) holding.renewedAt = now;
         const [lease] = await tx
           .update(runnerLeases)
-          .set({
-            number: offered + 1,
-            runnerId,
-            expiresAt: now + settings.leaseSeconds,
-            ...(waiting.takeover ? {} : { renewedAt: now }),
-          })
+          .set(holding)
           .where(
             and(
               eq(runnerLeases.sessionId, sessionId),

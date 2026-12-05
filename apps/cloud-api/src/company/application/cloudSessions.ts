@@ -62,7 +62,7 @@ export async function shownSessions(
   ports: Pick<CloudSessionPorts, 'pool' | 'gateway' | 'report'>,
   sessions: readonly CloudSession[],
 ): Promise<ShownSession[]> {
-  const starting = sessions.filter((session) => session.status === 'starting').map(({ id }) => id);
+  const starting = sessions.flatMap(({ id, status }) => (status === 'starting' ? [id] : []));
   let waiting: ReadonlyMap<string, Waiting> = new Map();
   if (starting.length > 0) {
     try {
