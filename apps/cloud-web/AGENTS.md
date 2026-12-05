@@ -208,7 +208,7 @@ The app is built in layers, and imports point inward only.
   the switch and the invites' answers both workspace menus share,
   `useWorkspaceSwitch.ts` and `useInviteAnswers.ts`), its list
   of sections `sections.tsx` with each section's page, such as
-  `OverviewPage.tsx` with `RegionMap` and `CopySlug`, and `RunsSection.tsx`
+  `OverviewPage.tsx` with `OverviewRuns`, `RegionMap` and `CopySlug`, and `RunsSection.tsx`
   with the list and a run's page (see "Runs"), which holds a request's session
   through `useCloudSession`, stops it with `RunStop` and shows it with
   `SessionConversation`, whose chat, `SessionChat` (with the per-session drafts
@@ -1594,9 +1594,37 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   and shown at the rail's foot, in its menu and on the Overview.
 - **The Overview** sets the workspace's icon and name over a monospace row of
   its facts, its slug copying itself (`CopySlug`, through `copyText`, saying
-  so when the browser refuses); then its region on a map of dots
-  (`RegionMap`, from the hand-editable mask in `ui/worldDots.ts`), the
-  region's own lit in the accent; then the person, with their role.
+  so when the browser refuses); then its runs (`OverviewRuns`, its rules in
+  `domain/overview.ts`), from one read of `GET /api/runs` with no filter
+  through `runsService`, read again as the Runs list is
+  (`overviewPollDelay`: every 5 s while a run it lists or counts can change,
+  every 30 s once none can, never while the tab is hidden); then its region
+  on a map of dots (`RegionMap`, from the hand-editable mask in
+  `ui/worldDots.ts`), the region's own lit in the accent; then the person,
+  with their role.
+  - **The tiles** (`OVERVIEW_TILES`) are one strip, parted by hairlines:
+    Running, Needs you, Completed and Failed, each the API's count for its
+    phase, the glyph its runs wear in the list, and a link to the Runs list
+    narrowed to it (`hashOfPhase`). The counts cover every top-level run the
+    person sees, by the phase it is in now, since the workspace began, so the
+    live phases say "now" and the ended ones "all time", never "today";
+    stopped runs are left to the list. Only a live phase with runs in it
+    wears its colour (`tileIsLit`: the accent for Running, yellow for Needs
+    you), and a count a read moves rolls in from the side it came from
+    (`countMove`).
+  - **Recent runs** are the newest `RECENT_RUNS` (6), drawn with the Runs
+    list's own `RunRow`, who started each looked up as the list does, under
+    All runs (`#/runs`). A row opens its run; it opens no automations under
+    it (no `onToggle`), so a request's badge counts them and its page shows
+    them. A run a read brought slides in, and one seen ending draws its check.
+  - **States.** Before the first answer the tiles hold their numbers' place
+    and the rows stand as still bones in theirs. A refusal is
+    `messageForRefusal`'s, with Try again while the API is out; a refresh that
+    fails keeps what was read and says when. A workspace with no runs yet
+    shows one dashed place for them, with the glyph of a run still to start
+    (it turns one dash as its link is pointed at), and where the first comes
+    from (`firstRunOf`): the one factory the person sees, straight to its New
+    session, or the factories (`#/factories`), to pick one or make the first.
 - **The panel is the desktop's sidebar** (`Sidebar/styles.css`), measure for
   measure, in `.sidebar`'s own variables: rows 28px tall (`.nav-row`), the
   rows you start from 30px (`.nav-row-front`, as the desktop's Automations
@@ -1629,8 +1657,8 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   uppercase group labels and the smallest metadata (a monospace fact row, a
   chip, the footer). Nothing is smaller. The sidebar's rows, and Settings'
   list of pages, run at the desktop sidebar's 13px (`--sidebar-font-size`).
-  The one size outside the scale is the Overview's region code, 24px. Its
-  shapes too: 3px rows, 6px controls, 12px groups drawn as
+  The one size outside the scale is the Overview's, 24px: its region code and
+  its runs' counts. Its shapes too: 3px rows, 6px controls, 12px groups drawn as
   Connections draws them (`.group`, `.group-label`, `.group-box`). A
   rail or sidebar icon is never coloured, the open one's included: it is marked by
   `--active` alone. A factory's tile is the one colour in the sidebar, as
@@ -1654,9 +1682,11 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   `ui/SignIn.css`),
   imported by the page.
 - **Motion plays once, or answers the person.** The map's region ripples on as
-  the page opens, the panel slides shut or open as the toggle is pressed (the
-  sheet gliding with it, the notch forming around the toggle as the sheet
-  arrives, and the toggle's pane filling or draining in step),
+  the page opens, an Overview count rolls up or down as a read moves it and a
+  run that arrives slides into its Recent runs, the panel slides shut or open
+  as the toggle is pressed (the sheet gliding with it, the notch forming
+  around the toggle as the sheet arrives, and the toggle's pane filling or
+  draining in step),
   a rail section's bar stands up as it opens, another factory's tile and name
   come into the picker's trigger as it is picked, a crumb still being read
   (a run's title) fades in where the bar kept its room, a new icon pops into
