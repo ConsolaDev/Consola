@@ -24,8 +24,8 @@ It holds two kinds of data, in two parts of the app (below):
   they make, and who is in each with which role, in Better Auth's tables;
 - **company content**: what a workspace makes and keeps, under the Warp model
   (decided 2026-11-22: Consola hosts the runners and keeps what a workspace
-  makes): its teams, factories with their files, runs and the answers to
-  them, cloud sessions and the records of their conversations, GitHub
+  makes): its teams, factories with their files, runs, cloud sessions and
+  the records of their conversations, GitHub
   installations, the tokens minted for them and GitHub's events, and each
   factory's Slack app with the Slack accounts people linked.
 
@@ -193,7 +193,7 @@ Each part is built in rings, and imports point inward only.
 - `company/domain/` holds the rules and the types they speak of: who is asking
   (`caller.ts`: `admitCaller`, `Caller`), teams (`team.ts`), factories
   (`factory.ts`) and their templates (`factoryTemplates.ts`), runs (`run.ts`,
-  `runApproval.ts`, `runSource.ts`, and an agent run's team, `runAgents.ts`),
+  and an agent run's team, `runAgents.ts`),
   cloud sessions (`cloudSession.ts`),
   their records (`sessionRecord.ts`: `SessionRecord`, `consolaEnd`,
   `sealedRecordTag`) and their sandbox links (`sandboxLink.ts`:
@@ -223,7 +223,8 @@ Each part is built in rings, and imports point inward only.
   with no I/O, and no package but the two shared ones (below).
 - `company/application/` holds the use cases: `checkHealth`; the teams' in
   `teams.ts`; the factories' in `factories.ts` (`factoryTemplates` too); the
-  runs' in `runs.ts`; `seedDemoRuns` and `seedCodeReviewTeam`; the agent runs'
+  runs' in `runs.ts`; the demo seed's `seedEveryWorkspace` (`seedDemoRuns.ts`),
+  with `seedCodeReviewTeam` and `seedDemoAgentRun`; the agent runs'
   `startAgentRunsFor` and `startAgentRun` in `agentRuns.ts`; what every request
   for a factory's orchestrator checks first and how it then starts,
   `prepareOrchestratorStart`, `startOrchestratorSession`,
@@ -1345,158 +1346,121 @@ and the routes in `adapters/http/factories.ts`, all under `company/`.
 
 ## Runs
 
-A workspace's runs are company content, beside its factories: what each
-factory's runners ran, for the web's Runs pages (project "15 · Runs in
-Consola"). The model is the orchestrator spec's (slice 6b, "A request is a
-run"): a **request** is a run whose one step is its factory's orchestrator,
-started by a person with text, and the automation runs it starts are its
-**children**, each with a `parent` link set when it is made and never
-changed; every other run is a top-level automation run. The rules are in
-`domain/run.ts`, the use cases in `application/runs.ts`, the store in
-`adapters/persistence/runs.ts` and the routes in `adapters/http/runs.ts`, all
-under `company/`.
+A workspace's runs are company content, beside its factories, for the web's
+Runs pages. Every run is an **agent run** (below, "Agent runs"): a request
+handed to an agent of a factory's team (by default its orchestrator), whose
+conversation is a cloud session the app started for it, by a pull request's
+event, a mention of or direct message to the factory's Slack bot, or a
+person's New session in the web app. The steps engine, whose runs had steps,
+approvals and the automation runs a request started, went on 2026-11-28, and
+migration `0012_runs_without_steps` took what was left of it (below). The
+rules are in `domain/run.ts`, the use cases in `application/runs.ts`, the
+store in `adapters/persistence/runs.ts` and the routes in
+`adapters/http/runs.ts`, all under `company/`.
 
-- **One table**, `run`, keyed by `workspace_id` and the runner's `run_id`. A
-  run points at the version of its factory it ran (`run_factory_version_fk`),
-  and a child at its request through the request's factory too
-  (`run_parent_fk`, on `run_factory_run_unique`), so a child is always of
-  its request's factory and whoever sees the child sees the request. The
-  item, the steps and a request's facts are `jsonb`; a request's text, which
-  only its page reads, is `request_text`. Times are `timestamptz(3)`, the
-  runner's own, so a cursor holding one finds it again. Check constraints
-  hold the domain's rules on the row as a backstop.
-- **No route writes a run.** A runner records each through the store's
-  `record` (`recordRun`), and the app stores it only once `checkRun` finds
-  nothing wrong with it: a status, trigger or step it knows, `waitingOn`
-  exactly while `waiting`, an automation exactly for an automation run and a
-  request's facts exactly for a request, a parent only on an automation run
-  (`manual`, started by no person), an item only at an https address, times
-  it can store, and no NUL or lone surrogate anywhere (`jsonb` refuses
-  `\u0000` too). A record older than the one held (`updated_at`) changes
-  nothing (`stale`, a compare-and-set in the upsert), and a run's factory,
-  kind and parent never change (`identity-changed`). Today the tests, the
-  seed and the app's own agent runs call it (below, "Agent runs": the one run
-  the app writes itself); the runner's connection (CON-94) will.
-- **Title and phase are stored**, so the list searches, filters and counts
-  by them. The title (`titleOf`) is a request's item's title, else its
-  text's first line; an automation run's item's title, else its
-  automation's name; one line of at most `TITLE_MAX` characters. The phase
-  (`phaseOf`) groups the nine statuses into five (`PHASES`). A request rolls
-  its children up (`requestPhase`): while its own phase is `active` and one
-  of its runs needs someone, it needs someone too; an ended request keeps
-  its phase. Recording a child holds its request's row (`for update`) and
-  rolls it up again in the same transaction, so two of its runs recorded at
-  once roll it up one after the other. A request's child counts and an
-  automation run's progress are worked out on read (`childCountsOf`,
-  `progressOf`).
+- **One table**, `run`, keyed by `workspace_id` and the run's id, which is its
+  session's. A run points at the version of its factory it started from
+  (`run_factory_version_fk`). It names the agent that takes its first turn
+  (`agent`), its request, what that agent was sent (`request_text`, which only
+  its page reads), and the session holding its conversation
+  (`conversation_session_id`), all three always. Its item is `jsonb`. Times
+  are `timestamptz(3)`, so a cursor holding one finds it again. Check
+  constraints hold the domain's words for its status, phase and trigger as a
+  backstop.
+- **No route writes a run.** The app records each itself (`recordRun`), as its
+  session starts and again after every change to the session that lands
+  (below, "Agent runs": `agentRunRecord`, `keepingRunsInStep`), and stores it
+  only once `checkRun` finds nothing wrong with it: a status and trigger it
+  knows, a first agent named on one line, a conversation that names a
+  session, an item only at an https address and of a kind it knows (`pr`, or
+  `slack`: the Slack message a request came from), a request of at most
+  `REQUEST_TEXT_MAX_BYTES` (64 KiB), times it can store, and no NUL or lone
+  surrogate anywhere (`jsonb` refuses `\u0000` too). A record older than the
+  one held (`updated_at`) changes nothing (`stale`, a compare-and-set in the
+  upsert), and a run's factory never changes (`identity-changed`). The seed
+  and the tests call it too.
+- **Status, trigger and phase.** A run is `queued` while its session starts,
+  `running`, `waiting` (on a person's answer: the only thing an agent run
+  waits on), `completed`, `failed` or `cancelled` (its session stopped before
+  its agent said it was done) (`standingOf`). Its trigger is `event` (a pull
+  request's, a Slack message) or `manual` (a person's New session), with what
+  it was in `trigger_detail` (`pull_request`, `slack_mention`, `slack_dm`,
+  `slack_reply`, `web`).
+- **Title and phase are stored**, so the list searches, filters and counts by
+  them. The title (`titleOf`) is the run's item's title, else its request's
+  first line, else a title of its own the app gives (`RunWrite.title`: a
+  request from the web app's, the first line of the person's message), one
+  line of at most `TITLE_MAX` characters. The phase (`phaseOf`) groups the six
+  statuses into five (`PHASES`): `active` (queued, running), `needs-you`
+  (waiting), `completed`, `failed` and `stopped` (cancelled).
 - **Who sees a run** follows its factory (`factoriesSeenBy`, on
   `teamsSeenBy` and `caller.role`), by the factory's team now, read by a
   join, never stored on the run: owners and admins see every run, a member
   the runs of their teams' factories. A run the caller does not see is never
-  listed, counted or offered as a facet, and its id is 404 `run_not_found`.
-  The use case hands the store the factories the caller sees, narrowed by
-  the query's `factoryId` and `teamId`, and the store reads no other.
+  listed or counted, and its id is 404 `run_not_found`. The use case hands the
+  store the factories the caller sees, narrowed by the query's `factoryId` and
+  `teamId`, and the store reads no other.
 - **A private run** is a request a person made from the web app
   (`triggerDetail` `web`, `WEB_TRIGGER_DETAIL`, `isPrivateRun`; below,
   "Requests from the web"): only the person who started it (`started_by`)
   sees it, owners and admins included. The use case hands the store the
   caller as `viewerId`, and every read of a person's adds the rule in SQL
-  (`viewableBy`, `mayViewRun` in words): the list, its counts and facets (a
-  run of another person's private request offers no automation either), a run
-  by its id, its request and its runs, and so its approval, which reads the
-  run first. A run of a private request is not found for anyone but its
-  starter, since whoever sees a run sees its request. The app's own read
-  (`keepingRunsInStep`) passes no viewer, and sees every run.
-- **The list** (`GET /api/runs`) holds top-level runs only, newest first
-  (`created_at`, then `run_id`), a page at a time: `nextCursor` is
-  base64url of the last run's `[createdAt, id]` (`encodeCursor`), and a
-  cursor the app did not hand out is 400. `phase` and `trigger` may be
-  given once or repeated (`several`, a `z.preprocess` to an array, since
-  Hono reads a value given once as a string). `automation` keeps that
-  automation's runs and the requests that started one; `q` matches the
-  title or the automation's name in any case, its `%`, `_` and `\` matched
-  as themselves. `counts` are under every filter but `phase`, `cursor` and
-  `limit`; `facets` are what the caller sees, whatever the filters. A run's
-  page (`GET /api/runs/{runId}`) adds its steps, a request's facts and text
-  and its runs in the order it started them, and a run's request.
-  `conversation` names the cloud session holding a request's conversation
-  with its orchestrator (`conversation_session_id`, only on a request): an
-  agent run's session (below, "Agent runs"), else null.
-  `agents` is the team that takes an agent run (a request with a
-  `conversation`), read from the factory version the run executed
-  (`runAgentsOf`, `domain/runAgents.ts`, factory-spec's `parseAgentTeam`, so
-  an agent whose file has a problem is left out, as when a run starts), never
-  the latest: each agent's name, its file and the model its file asks for, as
-  written, or null when it names none. It is what the file asks for, never
-  what ran (the session's host runs on its harness's default when the harness
-  offers no such model, and only the run's conversation says which model
-  answered); empty for every other run.
-- **A step says what it was asked, did and produced**, as the desktop's
-  trace does. What it did is what its runner records: the engine's
-  `StepRun` fields (outputs, artifacts, turn, command, earlier attempts,
-  reminded) and the end of what it printed (`output`: at most
-  `OUTPUT_TAIL_MAX`, 16 KiB, of each of stdout and stderr, cut at whole lines
-  by `tailOf`; `checkRun` refuses a longer one). What it was asked is not
-  stored: `readRun` reads it from the factory version the run executed
-  (`automationsOf`, then `stepDefinitionOf`), wherever the automation is
-  written, so it is what that version said, never the latest. It is null for
-  a request's orchestrator step, an automation the version does not define,
-  and a step it does not. A step inside a loop has its own; a loop's block
-  and a gate are null, since neither is an agent or a command step, the two a
-  definition describes. A step stored before these fields existed reads as
-  having none (`stepRecordOf`).
-- **The file behind a run** (`source`, `sourceOf` in `domain/runSource.ts`)
-  is read the same way: the file the automation is written in at the run's
-  version, whole, with the automation's own lines (`automationLines`, from
-  `@consola/factory-spec`: the whole file for `automations/<name>.yaml`, its
-  entry for `factory.yml`), how it starts, its mode and what it applies to,
-  and the factory's latest version beside it. Each step's definition carries
-  its lines in that file (`range`). Null for a request, and when the version
-  does not define the automation.
-- **Approving a run** (`POST /api/runs/{runId}/approval`,
-  `domain/runApproval.ts`) is the first route through which a person writes a
-  row about a run. A run waiting for approval (`needs-approval`) says why
-  (`approvalReason`: its automation asks every time, its version was not
-  approved to run on its own, or its orchestrator's was not), what approving
-  lets run (`willRun`: every command and agent step, those a loop repeats
-  included; a gate runs nothing) and who may answer: anyone on its factory's
-  owning team, literally the team's members whatever their workspace role
-  (decided 2026-11-23), so an owner who sees every run answers only those of
-  the teams they are in (`mayAnswer`). The checks run in the route's order:
-  the body, the run seen (404 `run_not_found`, so a member of another team
-  learns nothing), on the team (403 `not_allowed`), waiting (409
-  `not_waiting`), the version answered being the run's (409
-  `version_moved`), then the insert (409 `already_answered`: the first
-  answer for a version stands). The answer is a row of `run_approval`, keyed
-  by run and version, and the app **never changes the run** for it: the
-  runner is the authority on a run, and acts on the answer once runners
-  exist (epic 21, CON-94). A run shows its approval while it waits and once
-  its version is answered.
+  (`viewableBy`, `mayViewRun` in words): the list, its counts, and a run by
+  its id. The app's own read (`keepingRunsInStep`) passes no viewer, and sees
+  every run.
+- **The list** (`GET /api/runs`) holds runs newest first (`created_at`, then
+  `run_id`), a page at a time: `nextCursor` is base64url of the last run's
+  `[createdAt, id]` (`encodeCursor`), and a cursor the app did not hand out is
+  400. `phase` may be given once or repeated (`several`, a `z.preprocess` to
+  an array, since Hono reads a value given once as a string); `mine=true`
+  keeps the runs the caller started; `q` matches the title in any case, its
+  `%`, `_` and `\` matched as themselves. `counts` are under every filter but
+  `phase`, `cursor` and `limit`; `facets` are the factories and teams the
+  caller sees, whatever the filters. A query parameter the contract does not
+  name is ignored, the steps engine's `trigger` and `automation` among them.
+- **A run's page** (`GET /api/runs/{runId}`) adds its first agent (`agent`),
+  its request (`request.text`), the session holding its conversation
+  (`conversation.sessionId`), and `agents`, the team that takes it, read from
+  the factory version the run started from (`runAgentsOf`,
+  `domain/runAgents.ts`, factory-spec's `parseAgentTeam`, so an agent whose
+  file has a problem is left out, as when a run starts), never the latest:
+  each agent's name, its file and the model its file asks for, as written, or
+  null when it names none. It is what the file asks for, never what ran (the
+  session's host runs on its harness's default when the harness offers no
+  such model, and only the run's conversation says which model answered).
+  Empty when that version holds no team.
+- **What the steps engine left** went with migration
+  `0012_runs_without_steps`: the `run_approval` table and the approval route,
+  the columns only the engine wrote (`kind`, `automation`, `parent_run_id`,
+  `parent_move`, `waiting_on`, `steps`, a request's budget, spend and question
+  in `request`), and the runs no agent run is (automation runs, requests no
+  session holds, a status or trigger only the engine had: rows only the old
+  demo seed wrote). Every agent run stayed, its first agent taken from the one
+  step it was stored with. A `Demo · <team>` factory the old seed made is a
+  factory like any other and stays, with its files, until someone deletes it.
 - **The demo seed** (`pnpm --filter @consola/cloud-api db:seed`,
-  `src/seed.ts`, then `seedEveryWorkspace`, which runs `seedDemoRuns` for
-  each) writes demo runs for every workspace in `organization`, with its
-  members, both read through the `MembershipReader` (`workspaceIds`,
-  `memberIds`): a demo factory per team (`Demo · <team>`,
-  each automation in a file of its own, saved as a new version whenever its
-  files differ from `DEMO_FACTORY_FILES`), and runs in every status, a request
-  with several runs, background runs and each member's own. Its steps print,
-  exit, take turns, produce outputs and documents, retry and are refused a
-  tool, as a runner's would. Ids are fixed (`demo-…`) and times counted back
-  from now, so seeding again refreshes the same runs. It also installs the
-  code review team (`seedCodeReviewTeam`, `application/seedTemplates.ts`): a
+  `src/seed.ts`, then `seedEveryWorkspace` in `application/seedDemoRuns.ts`)
+  seeds what agent teams have, for every workspace in `organization`, read
+  through the `MembershipReader` (`workspaceIds`, `memberIds`): the code
+  review team (`seedCodeReviewTeam`, `application/seedTemplates.ts`), a
   factory `Code review team` on each workspace's first team whose latest
   files are exactly `CODE_REVIEW_TEAM_FILES`, made when missing and saved
-  again only when they differ, after `checkFactoryFiles`, with a finished
-  agent run of it (`seedDemoAgentRun`: a stopped session holding the
-  orchestrator's report, and its run, once per workspace,
-  `demo-agent-run-<workspace>`). It refuses any database but a PGlite folder
-  (`seedRefusal`, in `config.ts`), and refuses while anything listens on the
-  configuration's `PORT`, on `127.0.0.1`, `::1` or its `API_HOST`
-  (`seedProbeHosts`), since PGlite takes one process per folder: stop the API
-  first. It does not see an API on another port, or one that listens only on
-  an address that is none of those; PGlite leaves no lock to ask instead (its
-  `postmaster.pid` is the same in every process, and outlives a killed one).
-  It is never reachable over HTTP.
+  again only when they differ, after `checkFactoryFiles`; and agent runs of
+  it, each a cloud session and its run as the app records them
+  (`agentRunRecord`): a finished one (`seedDemoAgentRun`: a stopped session
+  holding the orchestrator's report, `demo-agent-run-<workspace>`), and two
+  that never ran, so none claims a conversation that is not there (one
+  failed with no runner connected, one a person stopped while it started,
+  `demo-agent-run-<workspace>-no-runner` and `-stopped`). Each is recorded
+  once: seeding again leaves a session already there as it is. A workspace
+  whose `Code review team` belongs to another team is left alone. It refuses
+  any database but a PGlite folder (`seedRefusal`, in `config.ts`), and
+  refuses while anything listens on the configuration's `PORT`, on
+  `127.0.0.1`, `::1` or its `API_HOST` (`seedProbeHosts`), since PGlite takes
+  one process per folder: stop the API first. It does not see an API on
+  another port, or one that listens only on an address that is none of those;
+  PGlite leaves no lock to ask instead (its `postmaster.pid` is the same in
+  every process, and outlives a killed one). It is never reachable over HTTP.
 
 ## Cloud sessions
 
@@ -1609,8 +1573,9 @@ runner through the `RunnerChannel` port.
 
 ## Agent runs
 
-An experiment beside the steps design, which it leaves untouched: a software
-factory led by one agent. A factory may hold an agent team
+An experiment that is now what Consola runs (the steps engine went on
+2026-11-28): a software factory led by one agent. A factory may hold an agent
+team
 (`agents/<name>/agent.md`, `automations/<name>/automation.md`,
 `skills/<name>/…`), which factory-spec reads (`parseAgentTeam`). The rules are
 in `company/domain/agentRun.ts`, the use cases in
@@ -1642,19 +1607,19 @@ in `company/domain/agentRun.ts`, the use cases in
   `GET /api/cloud-sessions` lists those alone. A person's session with a factory from the web app is
   an agent run too (an `origin`, `web`), but the person's (`person_id`), and
   seen by them alone (below, "Requests from the web").
-- **It is a run.** Each agent run is a **request** of the Runs pages
-  (`agentRunRecord`, "Runs" above), since its automation hands its event to
-  an agent instead of running steps: its one step is that agent
-  (`orchestrator`, the agent's name on it), its trigger `event`
-  (`pull_request`), its item the pull request, its text what the agent was
-  sent, its conversation the session, and its id the session's. Where it
-  stands follows the session and the runner's last report: `starting` is
-  `queued`; running, the report's `working`, `waiting` (on a person, so
-  `needs-you`), `done` (`completed`, its summary the orchestrator's first line)
-  or `failed`; stopped, `completed` or `failed` by the report, else
+- **It is a run.** Each agent run is a run of the Runs pages
+  (`agentRunRecord`, "Runs" above): a request its automation hands an agent.
+  Its `agent` is the automation's (the session origin's `agent`, by default
+  the orchestrator), its trigger `event` (`pull_request`), its item the pull
+  request, its request what the agent was sent, its conversation the
+  session, and its id the session's. Where it stands follows the session and
+  the runner's last report (`standingOf`): `starting` is `queued`; running,
+  the report's `working` (`running`), `waiting` (on a person, so
+  `needs-you`), `done` (`completed`, its summary the orchestrator's first
+  line) or `failed`; stopped, `completed` or `failed` by the report, else
   `cancelled`; failed, `failed`, with the runner's message or the app's
-  sentence for its own code. The app writes this run itself, the one run no
-  runner records, since here the app decides that a run starts:
+  sentence for its own code. The app writes this run itself, since here the
+  app decides that a run starts:
   `startAgentRun` records it with the session, and `keepingRunsInStep`, the
   session store every writer of a session gets (`compose.ts`), records it
   again after every change to the session that lands, from what the run
@@ -2091,10 +2056,8 @@ and admins included. The rules are in `company/domain/webRequests.ts` and
   made, so `answeringInSlack` says nothing of it. It keeps no sandbox link
   (`keepsSandboxLinks`: an agent run's host offers no link tool).
 - **Its run** is a request (`agentRunRecord`): `trigger` `manual`, since a
-  person started it (`checkRun` ties `manual` to no person only for a run a
-  request started, which has a parent; a request may be a person's
-  `manual`), so the Runs pages filter it as "By a person", never as a
-  background run or an event, as a request from Slack is; `triggerDetail`
+  person started it, so the Runs pages say it was started by a person, never
+  by an event, as a request from Slack is; `triggerDetail`
   `web` (`WEB_TRIGGER_DETAIL`, a private run, above, "Runs"), on which its
   privacy and its wording key; `startedBy` the person, no item, its text the prompt Consola composed, and
   its title the session's (a request's own `title`, `RunWrite.title`, since
@@ -2909,10 +2872,10 @@ against the contract:
   with Slack behind `fetch`;
 - `src/relayApp.test.ts`: the relay's resolve and calls, with its internal
   door stood in for on loopback;
-- `src/companyApp.test.ts`: teams, factories, runs, approvals and cloud
-  sessions. Its "every route" test asks every route the app has without a
-  session and expects 401 from all but the ones that need none
-  (`OPEN_ROUTES`), so a new route is covered without being named.
+- `src/companyApp.test.ts`: teams, factories, runs and cloud sessions. Its
+  "every route" test asks every route the app has without a session and
+  expects 401 from all but the ones that need none (`OPEN_ROUTES`), so a new
+  route is covered without being named.
 
 They share `src/testing/harness.ts`, which signs people in without Google,
 through Better Auth's `testUtils`: `startApi()` builds the app; `signIn(email,

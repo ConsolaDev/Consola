@@ -111,7 +111,6 @@ const facets: RunFacets = {
     { id: 't-2', name: 'Payments' },
     { id: 't-1', name: 'Core' },
   ],
-  automations: [],
 };
 
 describe('factoriesByTeam', () => {

@@ -96,7 +96,7 @@ export function RunPage({
   const look = run ? lookOf(run) : null;
 
   return (
-    <WithHeldSession workspace={workspace} sessionId={detail?.conversation?.sessionId ?? null}>
+    <WithHeldSession workspace={workspace} sessionId={detail?.conversation.sessionId ?? null}>
       {(held) => (
         <div className="run-page">
           <header className="run-header">
@@ -191,7 +191,7 @@ export function RunPage({
             </div>
           )}
 
-          {view.kind === 'shown' && (
+          {view.kind === 'shown' && held && (
             <div className="run-body" data-info={prefs.infoPanel || undefined}>
               <section className="run-pane" aria-label="Conversation">
                 {view.failedAt && (
@@ -225,7 +225,8 @@ export function RunPage({
 /**
  * The cloud session a run's conversation is held in (`RunDetail.conversation`), read for the
  * whole page while it shows the run: its header stops it, its pane draws it, and its info panel
- * says how it ran, where it works and the agents it dispatched. A run with none holds none.
+ * says how it ran, where it works and the agents it dispatched. None while the run is not read
+ * yet.
  */
 function WithHeldSession({
   workspace,

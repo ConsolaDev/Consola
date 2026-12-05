@@ -7,7 +7,6 @@ import {
   messageForSessionAnswer,
   sessionRefreshFailedWords,
 } from '../domain/cloudSessionMessages';
-import { NO_CONVERSATION_WORDS } from '../domain/runMessages';
 import { starterOf } from '../domain/runs';
 import type { RunDetail, RunSummary } from '../domain/runs';
 import {
@@ -23,18 +22,16 @@ import { SessionConversation } from './SessionConversation';
 import type { HeldSession } from './useCloudSession';
 
 /**
- * A run's main pane: its conversation with the orchestrator. A run whose conversation is held in a
- * cloud session (an agent run, `conversation` set) holds that session here
- * (`SessionConversation`): once its chat has a conversation to show, live or read from the
- * session's record, the pane is that chat alone, filling it, its first message the request
- * (Consola's prompt, introduced by what started the run and folded); the run's facts, where it
- * works and the agents it dispatched are the info panel's. Until then, the request as it was sent
- * stands first, with what the session says and how the run ended.
- *
- * A run of an older shape the API still lists has no conversation (`conversation === null`): the
- * request as the person gave it, when it is one, then a plain line where the conversation would
- * be, and how it ended. Where a run came from (Slack, a pull request) is the info panel's and the
- * header's, never said again here.
+ * A run's main pane: its conversation with the orchestrator, held in the run's cloud session
+ * (`RunDetail.conversation`), as the page reads it (`held`, `SessionConversation`). While there is
+ * a chat (the session runs, or has ended and is read from its record), it has a frame of its own
+ * (`.run-session[data-chat]`), which fills the pane (`.run-conversation[data-chat]`) while the
+ * session runs and once the chat shows the conversation; then nothing else is drawn around it,
+ * since its first message is the request (Consola's prompt, introduced by what started the run
+ * and folded) and its last the orchestrator's answer. Until then, and while the session starts,
+ * the request as it was sent comes first, then what the session says, then how the run ended.
+ * The run's facts, where it works and the agents it dispatched are the info panel's; where a run
+ * came from (Slack, a pull request) is the info panel's and the header's, never said again here.
  *
  * The request's text is untrusted (it may be a pasted ticket): it is shown as plain text, never as
  * markup.
@@ -46,39 +43,7 @@ export function RunPane({
   now,
 }: {
   detail: RunDetail;
-  /** The cloud session its conversation is held in, read for the page; none for a run with none. */
-  held: HeldSession | null;
-  members: WorkspaceMember[] | null;
-  now: number;
-}) {
-  if (detail.conversation && held) {
-    return <SessionHeld detail={detail} held={held} members={members} now={now} />;
-  }
-  return (
-    <div className="run-conversation">
-      <RequestMessage detail={detail} framing={null} members={members} now={now} />
-      <p className="run-no-conversation">{NO_CONVERSATION_WORDS}</p>
-      <Outcome run={detail.run} />
-    </div>
-  );
-}
-
-/**
- * A run's conversation held in its cloud session, as the page reads it (`held`). While there is a
- * chat (the session runs, or has ended and is read from its record), it has a frame of its own
- * (`.run-session[data-chat]`), which fills the pane (`.run-conversation[data-chat]`) while the
- * session runs and once the chat shows the conversation; then nothing else is drawn around it,
- * since its first message is the request and its last the orchestrator's answer. Until then, and
- * while the session starts, the request as it was sent comes first, then what the session says,
- * then how the run ended.
- */
-function SessionHeld({
-  detail,
-  held,
-  members,
-  now,
-}: {
-  detail: RunDetail;
+  /** The cloud session its conversation is held in, read for the page. */
   held: HeldSession;
   members: WorkspaceMember[] | null;
   now: number;
@@ -142,10 +107,9 @@ function SessionHeld({
 }
 
 /**
- * The request as it was given, from whoever started it: a member, someone who left, or a trigger;
- * nothing for a run that is no request. An agent run's request is Consola's prompt to its
- * orchestrator, so it reads as its chat's first message does (`framing`): what started the run,
- * and the prompt folded under it.
+ * The request as it was given, from whoever started it: a member, someone who left, or its
+ * trigger. It is Consola's prompt to the agent that takes the first turn, so it reads as its
+ * chat's first message does (`framing`): what started the run, and the prompt folded under it.
  */
 function RequestMessage({
   detail,
@@ -159,7 +123,6 @@ function RequestMessage({
   now: number;
 }) {
   const { run, request } = detail;
-  if (!request) return null;
   const starter = starterOf(run, members);
   // A request no person started was handed over by its trigger: an agent run's, by an event. One
   // from the web app always names its person; were it not to, it says where it came from.

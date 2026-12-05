@@ -7,11 +7,10 @@ import type { WorkspaceMember } from './teams';
  * (`apps/cloud-api/AGENTS.md`, "Runs"), which decides everything: which runs a person sees, each
  * run's phase, the chips' counts and what the factory picker offers. The page only shows it.
  *
- * What Consola runs is an agent run: a request whose conversation is a cloud session, the
- * factory's orchestrator working in it, started by a pull request's event, a message in Slack or
- * a person's New session (`RunDetail.conversation`, `apps/cloud-api/AGENTS.md`, "Agent runs").
- * The API may still list runs of an older shape (a request with no conversation, an automation
- * run): the page shows what they are, plainly, and nothing of how they ran.
+ * Every run is an agent run: a request handed to an agent of a factory's team (by default its
+ * orchestrator), whose conversation is a cloud session (`RunDetail.conversation`), started by a
+ * pull request's event, a message in Slack or a person's New session
+ * (`apps/cloud-api/AGENTS.md`, "Agent runs").
  */
 
 type Schemas = components['schemas'];
@@ -20,8 +19,8 @@ export type Phase = Schemas['Phase'];
 export type RunStatus = Schemas['RunStatus'];
 export type RunTrigger = Schemas['RunTrigger'];
 /**
- * The pull request, issue or Slack message a run is about. A request from Slack is about its
- * message (`kind: 'slack'`: its permalink and its first line, with no `repo` or `number`).
+ * The pull request or Slack message a run is about. A request from Slack is about its message
+ * (`kind: 'slack'`: its permalink and its first line, with no `repo` or `number`).
  */
 export type RunItem = Schemas['RunItem'];
 export type PhaseCounts = Schemas['PhaseCounts'];

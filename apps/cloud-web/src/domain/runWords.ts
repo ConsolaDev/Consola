@@ -29,12 +29,10 @@ export const PHASE_HINTS: Record<Phase, string> = {
 const STATUS_WORDS: Record<RunStatus, string> = {
   queued: 'Queued',
   running: 'Running',
-  'needs-approval': 'Needs approval',
+  // An agent run waits on a person alone: the orchestrator asked them something.
+  waiting: 'Waiting for an answer',
   completed: 'Completed',
   failed: 'Failed',
-  rejected: 'Rejected',
-  waiting: 'Waiting',
-  expired: 'Expired',
   cancelled: 'Cancelled',
 };
 
@@ -48,9 +46,8 @@ function knownWord<Word extends string>(words: Record<Word, string>, word: strin
   return Object.hasOwn(words, word) ? words[word as Word] : asSent(word);
 }
 
-/** Where a run stands, in words: a run that waits on a person says it waits for an answer. */
-export function statusWords(run: Pick<RunSummary, 'status' | 'waitingOn'>): string {
-  if (run.status === 'waiting' && run.waitingOn === 'person') return 'Waiting for an answer';
+/** Where a run stands, in words: a run that waits says it waits for an answer. */
+export function statusWords(run: Pick<RunSummary, 'status'>): string {
   return knownWord(STATUS_WORDS, run.status);
 }
 
@@ -75,24 +72,19 @@ const LOOK_OF_PHASE: Record<Phase, RunLook> = {
   stopped: 'stopped',
 };
 
-export function lookOf(run: Pick<RunSummary, 'status' | 'phase' | 'waitingOn'>): RunLook {
+export function lookOf(run: Pick<RunSummary, 'status' | 'phase'>): RunLook {
   switch (run.status) {
     case 'queued':
-      return run.phase === 'needs-you' ? 'needs-you' : 'queued';
-    case 'needs-approval':
-      return 'needs-you';
+      return 'queued';
     case 'waiting':
-      if (run.waitingOn === 'person') return 'question';
-      return run.phase === 'needs-you' ? 'needs-you' : 'running';
+      return 'question';
     case 'running':
-      return run.phase === 'needs-you' ? 'needs-you' : 'running';
+      return 'running';
     case 'completed':
       return 'completed';
     case 'failed':
-    case 'expired':
       return 'failed';
     case 'cancelled':
-    case 'rejected':
       return 'stopped';
     default:
       // A status this build does not know: its phase still says how it is doing.
@@ -100,18 +92,21 @@ export function lookOf(run: Pick<RunSummary, 'status' | 'phase' | 'waitingOn'>):
   }
 }
 
+const TRIGGER_WORDS: Record<RunTrigger, string> = {
+  event: 'Event',
+  manual: 'By a person',
+};
+
 /**
  * How a run was started, where no person is named for it: an agent run on a pull request by its
- * event, a person's run by a person; any other way (a run of an older shape) automatically.
+ * event, a person's run by a person. A way a newer API sends is said as it sent it.
  */
-export function triggerWords(trigger: RunTrigger): string {
-  if (trigger === 'event') return 'Event';
-  if (trigger === 'manual') return 'By a person';
-  return 'Started automatically';
+export function triggerWords(trigger: string): string {
+  return knownWord(TRIGGER_WORDS, trigger);
 }
 
-/** What a run's item is: a pull request, an issue, a Slack message, or one this build cannot name. */
-export type ItemKind = 'pr' | 'issue' | 'slack' | 'other';
+/** What a run's item is: a pull request, a Slack message, or one this build cannot name. */
+export type ItemKind = 'pr' | 'slack' | 'other';
 
 /**
  * What kind of item a run is about. It reads the kind as any word, not only the contract's: a
@@ -121,7 +116,6 @@ export type ItemKind = 'pr' | 'issue' | 'slack' | 'other';
 export function itemKindOf(item: { kind: string | null }): ItemKind {
   switch (item.kind) {
     case 'pr':
-    case 'issue':
     case 'slack':
       return item.kind;
     default:
@@ -130,7 +124,7 @@ export function itemKindOf(item: { kind: string | null }): ItemKind {
 }
 
 /**
- * A pull request or an issue as a chip names it: its repository's name and number
+ * A pull request as a chip names it: its repository's name and number
  * (`consola #96`); a Slack message as `Slack`, since its title is the request's own; or, for an
  * item with neither, its title.
  */
@@ -146,8 +140,6 @@ export function itemNoun(item: Pick<RunItem, 'kind'>): string {
   switch (itemKindOf(item)) {
     case 'pr':
       return 'pull request';
-    case 'issue':
-      return 'issue';
     case 'slack':
       return 'Slack message';
     case 'other':
@@ -224,8 +216,8 @@ export const WEB_SOURCE_TITLE = 'Started in Consola, private to you: nobody else
  * it is about none). Any other detail, one this build does not know included, is not: it is said
  * as the API sent it, never as this.
  */
-export function isWebRequest(run: { kind: string; triggerDetail: string | null }): boolean {
-  return run.kind === 'request' && run.triggerDetail === WEB_TRIGGER_DETAIL;
+export function isWebRequest(run: { triggerDetail: string | null }): boolean {
+  return run.triggerDetail === WEB_TRIGGER_DETAIL;
 }
 
 /** Where a run ran, in words: the cloud by its name, any other runner as the API names it. */

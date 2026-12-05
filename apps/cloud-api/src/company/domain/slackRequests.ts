@@ -255,7 +255,7 @@ export function opensTurn(
   seenActive = false,
 ): boolean {
   if (!turnAnswered(posted) || session.status !== 'running') return false;
-  const { status } = standingOf(session);
+  const status = standingOf(session);
   return seenActive || status === 'running' || status === 'waiting';
 }
 
@@ -285,7 +285,7 @@ const ERROR_MAX = 500;
  * (`stopped`). Null while it is queued or working.
  */
 export function slackStateOf(session: CloudSession): SlackPosted | null {
-  switch (standingOf(session).status) {
+  switch (standingOf(session)) {
     case 'waiting':
       return 'waiting';
     case 'completed':

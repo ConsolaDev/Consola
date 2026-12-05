@@ -51,8 +51,15 @@ function isRunList(body: unknown): boolean {
   );
 }
 
+/** A body that has the shape of a run: the parts the page reads before anything else. */
 function isRunDetail(body: unknown): boolean {
-  return isObject(body) && isObject(body.run) && Array.isArray(body.steps);
+  return (
+    isObject(body) &&
+    isObject(body.run) &&
+    typeof body.agent === 'string' &&
+    isObject(body.request) &&
+    isObject(body.conversation)
+  );
 }
 
 export type RunsService = {

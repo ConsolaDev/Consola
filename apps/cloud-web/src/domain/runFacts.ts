@@ -118,7 +118,7 @@ export function mergeChatFacts(seen: ChatFacts, next: ChatFacts): ChatFacts {
 
 /** What the panel reads a run's facts from. `session` is null while it is being read. */
 export type RunFactsInput = {
-  readonly detail: Pick<RunDetail, 'run' | 'steps' | 'agents'>;
+  readonly detail: Pick<RunDetail, 'run' | 'agent' | 'agents'>;
   readonly session: CloudSession | null;
   readonly chat: ChatFacts;
   readonly now: number;
@@ -144,16 +144,6 @@ export function neverRan(session: Pick<CloudSession, 'status' | 'hostUrl'>): boo
 /** Whether the run can still say more: its session is starting or running. */
 function mayStillRun({ detail, session }: RunFactsInput): boolean {
   return session === null ? isLive(detail.run) : !isEnded(session.status);
-}
-
-/** The agent that takes the run's first turn, by name: its session's, or its one step's. */
-export function firstAgentOf(
-  steps: RunDetail['steps'],
-  session: Pick<CloudSession, 'origin'> | null,
-): string | null {
-  return (
-    session?.origin?.agent ?? steps.find((step) => step.kind === 'orchestrator')?.agent ?? null
-  );
 }
 
 /** The agent of the run's team named `name`, as its file says; undefined when none is. */
@@ -209,7 +199,7 @@ function modelFact(input: RunFactsInput, standing: Standing): Fact | null {
   const { detail, session, chat } = input;
   const { thread } = chat;
   const name = namedIn(chat);
-  const agent = agentNamed(detail.agents, firstAgentOf(detail.steps, session));
+  const agent = agentNamed(detail.agents, detail.agent);
   const fact = (value: string | null, title?: string): Fact => ({
     id: 'model',
     label: 'Model',
@@ -237,12 +227,12 @@ function modelFact(input: RunFactsInput, standing: Standing): Fact | null {
 }
 
 /** The model sentences: when what was asked for is not what ran, and when it changed. */
-function modelNotes({ detail, session, chat }: RunFactsInput): string[] {
+function modelNotes({ detail, chat }: RunFactsInput): string[] {
   const [ran, ...earlier] = chat.thread?.ranOn ?? [];
   if (ran === undefined) return [];
   const name = namedIn(chat);
   const notes: string[] = [];
-  const agent = agentNamed(detail.agents, firstAgentOf(detail.steps, session));
+  const agent = agentNamed(detail.agents, detail.agent);
   const asked = agent?.model ?? null;
   if (agent && asked !== null && !sameModel(asked, ran)) {
     notes.push(`${agent.file} asks for ${name(asked)}.`);

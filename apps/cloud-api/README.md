@@ -417,24 +417,28 @@ file (400 `invalid_files`), and when `baseVersion` is no longer the latest
 (409 `version_moved`, with the latest). The tables are `factory`,
 `factory_version` and `factory_file`.
 
-Runs are what each factory's runners ran. No route writes a run (a runner
-will record them; until then, the demo seed below does): a person only answers
-one that waits for approval. A **request** is a run a person starts with text,
-whose orchestrator starts automation runs of its own; those are listed under
-it, not on their own. Who sees a run follows its factory, as factories do.
+Runs are the agent runs of each factory: a request handed to an agent of its
+team (by default its orchestrator), whose conversation is a cloud session the
+API started, by a pull request's event, a message to the factory's Slack bot
+or a person's New session in the web app. No route writes a run: the API
+records each itself, as its session starts and changes. Who sees a run follows
+its factory, as factories do, and a run a person started in the web app is
+theirs alone.
 
 | Route | Does |
 | --- | --- |
-| `GET /api/runs` | the top-level runs the caller sees, newest first, with the counts per phase and what the filters offer; filters `phase` and `trigger` (repeatable), `factoryId`, `teamId`, `automation`, `mine`, `q`; pages by `cursor` and `limit` |
-| `GET /api/runs/{runId}` | one run: its steps, the file behind it, its approval, a request's text and facts and the runs it started, a run's request |
-| `POST /api/runs/{runId}/approval` `{"decision","version"}` | approve or dismiss a run waiting for approval: anyone on its factory's team; the first answer stands, and the run is left to its runner |
+| `GET /api/runs` | the runs the caller sees, newest first, with the counts per phase and the factories and teams the filters offer; filters `phase` (repeatable), `factoryId`, `teamId`, `mine`, `q`; pages by `cursor` and `limit` |
+| `GET /api/runs/{runId}` | one run: the agent that takes its first turn, its request, the session holding its conversation, and its team's agents as the version it started from defines them |
 
-The tables are `run` and `run_approval`.
+The table is `run`. Migration `0012_runs_without_steps` dropped what the
+steps engine left (its approvals, steps and the automation runs a request
+started); every agent run stayed.
 
 ## Demo data
 
-To see the pages with something in them, seed demo runs into every workspace
-there is, with the API stopped (PGlite takes one process per folder):
+To see the pages with something in them, seed demo agent runs into every
+workspace there is, with the API stopped (PGlite takes one process per
+folder):
 
 ```bash
 pnpm --filter @consola/cloud-api db:seed
@@ -442,11 +446,11 @@ pnpm --filter @consola/cloud-api db:seed
 
 It writes only to a local PGlite folder (`DATABASE_URL=pglite:<folder>`) and
 refuses while anything listens on `PORT` on this machine's loopback or on
-`API_HOST`. Each team gets a demo factory
-(`Demo · <team>`), and its runs cover every status, a request with several
-runs, background runs and each member's own. Each workspace's first team also
-gets the code review team's factory, with one finished agent run. Seeding
-again refreshes the same runs.
+`API_HOST`. Each workspace's first team gets the code review team's factory,
+with three agent runs of it: one that finished, one that failed because no
+runner was connected, and one a person stopped while it started. None claims a
+conversation: a finished one's record is not seeded, and the other two never
+ran. Seeding again records nothing new.
 
 ## The runner and session passes
 

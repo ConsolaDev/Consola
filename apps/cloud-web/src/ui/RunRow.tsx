@@ -1,4 +1,4 @@
-import { CircleDot, Factory, GitPullRequest, Link2, Lock } from 'lucide-react';
+import { Factory, GitPullRequest, Link2, Lock } from 'lucide-react';
 import { starterOf } from '../domain/runs';
 import type { RunSummary } from '../domain/runs';
 import { hashOfRun } from '../domain/runsRoute';
@@ -38,7 +38,7 @@ export function RunRow({
 }) {
   const item = run.item;
   const kind = item ? itemKindOf(item) : 'other';
-  const ItemIcon = kind === 'pr' ? GitPullRequest : kind === 'issue' ? CircleDot : Link2;
+  const ItemIcon = kind === 'pr' ? GitPullRequest : Link2;
   // A request from Slack says how it came, with its message's first line.
   const slack = slackSourceOf(run);
   // A request from the web app is about no item: its tag says where it came from instead.

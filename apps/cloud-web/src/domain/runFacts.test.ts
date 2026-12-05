@@ -3,7 +3,6 @@ import type { CloudSession } from './cloudSession';
 import {
   askedModelWords,
   CONVERSATION_LOST_WORDS,
-  firstAgentOf,
   gitHubUrl,
   harnessFacts,
   mergeChatFacts,
@@ -16,7 +15,7 @@ import {
   usageFacts,
 } from './runFacts';
 import type { ChatFacts, Facts, HostModel, RunFactsInput, ThreadFacts } from './runFacts';
-import type { RunAgent, RunDetail, RunSummary } from './runs';
+import type { RunAgent, RunSummary } from './runs';
 
 const NOW = Date.parse('2026-12-02T10:05:00.000Z');
 const SHA = '0123456789abcdef0123456789abcdef01234567';
@@ -50,22 +49,16 @@ const never: CloudSession = { ...session, status: 'failed', hostUrl: null };
 
 const run: RunSummary = {
   id: 's-1',
-  kind: 'request',
   title: 'Why does it flake?',
   status: 'running',
   phase: 'active',
-  waitingOn: null,
   factory: { id: 'f-1', name: 'Reviews', version: 2 },
   teamId: 't-1',
-  automation: null,
-  parentId: null,
   trigger: 'manual',
   triggerDetail: 'web',
   startedBy: 'p-ada',
   item: null,
   runner: 'cloud',
-  progress: null,
-  children: { total: 0, active: 0, needsYou: 0, failed: 0 },
   summary: null,
   error: null,
   costUsd: null,
@@ -73,29 +66,6 @@ const run: RunSummary = {
   startedAt: '2026-12-02T10:00:00.000Z',
   finishedAt: null,
   updatedAt: '2026-12-02T10:00:00.000Z',
-};
-
-/** An agent run's one step, as the API answers it: its orchestrator. */
-const step: RunDetail['steps'][number] = {
-  id: 'orchestrator',
-  kind: 'orchestrator',
-  status: 'completed',
-  attempt: 1,
-  agent: 'orchestrator',
-  model: null,
-  startedAt: '2026-12-02T10:00:00.000Z',
-  finishedAt: '2026-12-02T10:01:00.000Z',
-  costUsd: null,
-  error: null,
-  skipped: null,
-  outputs: null,
-  artifacts: [],
-  turn: null,
-  command: null,
-  previous: [],
-  reminded: false,
-  output: null,
-  definition: null,
 };
 
 const orchestrator = (model: string | null): RunAgent => ({
@@ -141,7 +111,7 @@ const input = (over: {
 }): RunFactsInput => ({
   detail: {
     run: { ...run, ...over.run },
-    steps: [step],
+    agent: 'orchestrator',
     agents: over.agents ?? [orchestrator('claude-sonnet-5-5')],
   },
   session: over.session === undefined ? session : over.session,
@@ -530,16 +500,6 @@ describe('momentsOf', () => {
       'Requested',
       'Ended',
     ]);
-  });
-});
-
-describe('firstAgentOf', () => {
-  it('is the session’s, else the run’s one step’s', () => {
-    const steps = [{ ...step, agent: 'lead' }];
-    expect(firstAgentOf(steps, session)).toBe('orchestrator');
-    expect(firstAgentOf(steps, null)).toBe('lead');
-    expect(firstAgentOf([{ ...step, kind: 'agent' }], null)).toBeNull();
-    expect(firstAgentOf([], null)).toBeNull();
   });
 });
 

@@ -3,7 +3,6 @@ import {
   ArrowUpFromLine,
   Bot,
   ChevronRight,
-  CircleDot,
   Clock,
   Cloud,
   Coins,
@@ -40,7 +39,6 @@ import {
   agentNamed,
   askedModelWords,
   DISPATCHED_NOT_COUNTED_WORDS,
-  firstAgentOf,
   harnessFacts,
   momentsOf,
   neverRan,
@@ -83,13 +81,12 @@ export type RunInfoSectionId = 'request' | 'harness' | 'usage' | 'sandbox' | 'ag
 /**
  * A run's facts beside it, as the desktop's info panel states a session's: what it is (its status,
  * who or what started it, the automation of its factory's team that fired, its factory and
- * version, the agent that takes the first turn, its item, and when it started and ended). An agent
- * run, whose conversation is a cloud session, also says how it ran (`domain/runFacts.ts`):
- * Harness and model, Usage, Sandbox, and the agents its orchestrator dispatched (each with its
- * status, opening on its last report; each report also reaches the conversation as Consola's
- * message once its agent ends). What its session and its chat say takes its row from the start
- * and fills as it is known (`held`). A run of an older shape, with no conversation, has only what
- * it is.
+ * version, the agent that takes the first turn, its item, and when it started and ended), then
+ * how it ran, from the cloud session its conversation is held in (`domain/runFacts.ts`): Harness
+ * and model, Usage, Sandbox, and the agents its orchestrator dispatched (each with its status,
+ * opening on its last report; each report also reaches the conversation as Consola's message once
+ * its agent ends). What its session and its chat say takes its row from the start and fills as it
+ * is known (`held`); a session that could not be read says nothing of how it ran.
  */
 export function RunInfoPanel({
   detail,
@@ -101,8 +98,8 @@ export function RunInfoPanel({
   onToggle,
 }: {
   detail: RunDetail;
-  /** The cloud session the run's conversation is held in; null for a run with none. */
-  held: HeldSession | null;
+  /** The cloud session the run's conversation is held in, read for the page. */
+  held: HeldSession;
   members: WorkspaceMember[] | null;
   latestVersion: number | null;
   now: number;
@@ -111,20 +108,19 @@ export function RunInfoPanel({
 }) {
   const { run } = detail;
   const fold = (id: RunInfoSectionId) => ({ open: isOpen(id), onToggle: () => onToggle(id) });
-  const session = held?.view.kind === 'shown' ? held.view.session : null;
+  const session = held.view.kind === 'shown' ? held.view.session : null;
   // A session that could not be read says nothing: its conversation says why.
-  const inSession = held !== null && held.view.kind !== 'refused';
+  const inSession = held.view.kind !== 'refused';
   const input: RunFactsInput | null = inSession ? { detail, session, chat: held.facts, now } : null;
   const usage = input ? usageFacts(input) : null;
-  const request = detail.request !== null;
   return (
-    <InfoPanel label={request ? 'Request info' : 'Run info'}>
-      <InfoSection title={request ? 'Request' : 'Run'} {...fold('request')}>
+    <InfoPanel label="Request info">
+      <InfoSection title="Request" {...fold('request')}>
         <StatusRow run={run} session={session} now={now} />
         <StarterRow run={run} starter={starterOf(run, members)} now={now} />
         <AutomationRow run={run} session={session} reading={inSession && session === null} />
         <FactoryRow run={run} latestVersion={latestVersion} />
-        <AgentRow name={firstAgentOf(detail.steps, session)} agents={detail.agents} />
+        <AgentRow name={detail.agent} agents={detail.agents} />
         <ItemRow run={run} />
         <MomentRows run={run} session={session} />
         {!inSession && <RunnerRow runner={run.runner} />}
@@ -248,8 +244,7 @@ function MomentRows({ run, session }: { run: RunSummary; session: CloudSession |
 }
 
 /** The agent that takes the run's first turn, and the file that defines it. */
-function AgentRow({ name, agents }: { name: string | null; agents: readonly RunAgent[] }) {
-  if (name === null) return null;
+function AgentRow({ name, agents }: { name: string; agents: readonly RunAgent[] }) {
   const file = agentNamed(agents, name)?.file;
   return (
     <InfoRow
@@ -364,7 +359,7 @@ function AgentsSection({
 }
 
 /** A status glyph in its colour, in a row's icon column. */
-function LookIcon({ run }: { run: Pick<RunSummary, 'status' | 'phase' | 'waitingOn'> }) {
+function LookIcon({ run }: { run: Pick<RunSummary, 'status' | 'phase'> }) {
   const look = lookOf(run);
   return (
     <span className="run-status run-status-small" data-look={look}>
@@ -397,7 +392,7 @@ function StatusRow({
 
 /**
  * Who or what started the run: a person; for a run no person started, Slack's way, the web app,
- * or its event (a pull request's, named), any other way said as automatic.
+ * or its event (a pull request's, named).
  */
 function StarterRow({ run, starter, now }: { run: RunSummary; starter: Starter; now: number }) {
   const when = agoInWords(run.createdAt, now);
@@ -424,14 +419,13 @@ function StarterRow({ run, starter, now }: { run: RunSummary; starter: Starter; 
   if (isWebRequest(run)) {
     return <InfoRow icon={<Lock size={ICON} />} label={WEB_SOURCE_WORDS} value={when} title={at} />;
   }
-  const event = run.trigger === 'event';
   return (
     <InfoRow
-      icon={event ? <Webhook size={ICON} /> : <Timer size={ICON} />}
+      icon={<Webhook size={ICON} />}
       label={
         slack ? (
           slack.words
-        ) : event && run.triggerDetail ? (
+        ) : run.trigger === 'event' && run.triggerDetail ? (
           <>
             {triggerWords(run.trigger)} <code className="run-info-code">{run.triggerDetail}</code>
           </>
@@ -461,7 +455,7 @@ function FactoryRow({ run, latestVersion }: { run: RunSummary; latestVersion: nu
 }
 
 /**
- * The run's pull request or issue, a link to it on its own site; for a request from Slack, how it
+ * The run's pull request, a link to it on its own site; for a request from Slack, how it
  * came (a mention, a direct message), a link to its message in Slack; for a request from the web
  * app, which is about no item, that it was started in Consola and is private to its person.
  */
@@ -491,14 +485,7 @@ function ItemRow({ run }: { run: RunSummary }) {
     );
   }
   if (!item) return null;
-  const icon =
-    item.kind === 'pr' ? (
-      <GitPullRequest size={ICON} />
-    ) : item.kind === 'issue' ? (
-      <CircleDot size={ICON} />
-    ) : (
-      <Link2 size={ICON} />
-    );
+  const icon = item.kind === 'pr' ? <GitPullRequest size={ICON} /> : <Link2 size={ICON} />;
   const url = safeItemUrl(item.url);
   return (
     <InfoRow

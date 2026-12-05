@@ -1,14 +1,14 @@
-// Writes demo runs for every workspace there is, so the web's Runs pages have something to show
-// before a runner records any: `pnpm --filter @consola/cloud-api db:seed`. Local only: it refuses
+// Writes demo agent runs for every workspace there is, so the web's Runs pages have something to
+// show before a runner runs any: `pnpm --filter @consola/cloud-api db:seed`. Local only: it refuses
 // any database but a PGlite folder (`seedRefusal`), and refuses to run while anything listens on
 // this configuration's `PORT`, on loopback or on its `API_HOST` (`seedProbeHosts`), since PGlite
 // takes one process per folder. That is all it can see: an API with the folder open on another
 // port, or only on an address that is neither, is not noticed. PGlite's own `postmaster.pid` would
 // not tell, as it is the same in every process and a killed one leaves it behind. The seed is never
-// reachable over HTTP. Seeding again refreshes the same runs (`seedDemoRuns`). It also installs the
-// code review team template in each workspace's first team, with a finished agent run of it
-// (`seedEveryWorkspace`). The workspaces and their members are read from accounts' `organization`
-// and `member` (`createMembershipReader`), by id alone.
+// reachable over HTTP. It installs the code review team template in each workspace's first team,
+// with demo agent runs of it, recorded once (`seedEveryWorkspace`). The workspaces and their
+// members are read from accounts' `organization` and `member` (`createMembershipReader`), by id
+// alone.
 
 import { existsSync } from 'node:fs';
 import { connect } from 'node:net';
@@ -92,17 +92,15 @@ try {
     );
   }
   const template = `"${CODE_REVIEW_TEAM_TEMPLATE.name}"`;
-  for (const { workspaceId, runs, template: team, agentRun } of seeded) {
-    const factories = runs.factories.map((name) => `"${name}"`).join(', ');
-    console.log(`${workspaceId}: ${runs.runs} demo runs in ${factories}`);
+  for (const { workspaceId, template: team, agentRuns } of seeded) {
     console.log(
       team.kind === 'taken'
         ? `${workspaceId}: ${template} is a factory of another team than the first; left alone.`
         : `${workspaceId}: ${template} ${team.kind === 'unchanged' ? 'already holds the template' : team.kind}, at version ${team.version}.`,
     );
-    if (agentRun !== null) {
+    if (agentRuns !== null) {
       console.log(
-        `${workspaceId}: the demo agent run ${agentRun === 'created' ? 'recorded' : 'was already there'}, in Runs.`,
+        `${workspaceId}: ${agentRuns.created} demo agent run(s) recorded, ${agentRuns.unchanged} already there, in Runs.`,
       );
     }
   }
