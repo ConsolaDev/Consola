@@ -931,3 +931,20 @@ export class Pings {
     return { kind: 'wait', ms: Math.min(pingIn, dropIn) };
   }
 }
+
+/** The most of a reader's reason a log line holds. */
+export const SAFE_REASON_MAX = 200;
+
+/** Control characters: C0, DEL, C1 and the Unicode line and paragraph separators. */
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+
+/**
+ * A reason from a reader, fit for one log line: every control character (a newline among them)
+ * taken out and the rest cut to `SAFE_REASON_MAX` characters, a cut marked with `…`.
+ */
+export function safeReason(text: string): string {
+  const clean = text.replaceAll(CONTROL_CHARACTERS, '');
+  const characters = [...clean];
+  if (characters.length <= SAFE_REASON_MAX) return clean;
+  return `${characters.slice(0, SAFE_REASON_MAX - 1).join('')}…`;
+}

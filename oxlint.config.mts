@@ -39,6 +39,7 @@ export default defineConfig({
     'apps/cloud-web/src/domain/apiContract.ts',
     'apps/session-gateway/src/adapters/api/apiContract.ts',
     'apps/relay/src/adapters/api/apiContract.ts',
+    'packages/runner/src/adapters/api/apiContract.ts',
   ],
   rules: {
     // ---- Rules of the preset, with this repository's options ----

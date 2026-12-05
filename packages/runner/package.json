@@ -10,19 +10,22 @@
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",
-    "test": "vp test run"
+    "test": "vp test run",
+    "api:generate": "vp test run src/adapters/api/apiContract.test.ts --update"
   },
   "dependencies": {
     "@consola/runner-protocol": "workspace:*",
     "@consola/sandbox": "workspace:*",
     "@effect/platform-node": "catalog:",
     "effect": "catalog:",
+    "openapi-fetch": "^0.17.0",
     "ws": "8.23.0"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "@types/ws": "8.18.2",
     "jose": "6.2.10",
+    "openapi-typescript": "^7.13.0",
     "typescript": "^5.9.3",
     "vite-plus": "catalog:"
   }

@@ -1786,6 +1786,9 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.6
+      openapi-fetch:
+        specifier: ^0.17.0
+        version: 0.17.0
       ws:
         specifier: 8.23.0
         version: 8.23.0
@@ -1799,6 +1802,9 @@ importers:
       jose:
         specifier: 6.2.10
         version: 6.2.10
+      openapi-typescript:
+        specifier: ^7.13.0
+        version: 7.13.0(typescript@5.9.3)
       typescript:
         specifier: ^5.9.3
         version: 5.9.3

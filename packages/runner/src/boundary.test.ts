@@ -99,7 +99,7 @@ const LAYERS: Layer[] = [
     // Pure decisions: nothing that reaches the machine or the network.
     at: 'core',
     reaches: ['core'],
-    refuses: [NODE_BUILTINS, 'effect/process', '@effect/platform-node', 'ws'],
+    refuses: [NODE_BUILTINS, 'effect/process', '@effect/platform-node', 'ws', 'openapi-fetch'],
     noGlobals: MACHINE_GLOBALS,
     // The protocol's types and readers, never the sandboxes: starting one is the adapters'.
     consola: [RUNNER_PROTOCOL],
@@ -421,6 +421,8 @@ describe('the dependency rule', () => {
     ['core/x.ts', 'effect/process', false],
     ['core/x.ts', '@effect/platform-node/NodeRuntime', false],
     ['core/x.ts', 'ws', false],
+    ['core/x.ts', 'openapi-fetch', false],
+    ['adapters/x.ts', 'openapi-fetch', true],
     ['core/x.ts', '../adapters/cellSocket.ts', false],
     ['core/x.ts', '../bin.ts', false],
     ['core/x.ts', './y.test.ts', false],
@@ -584,12 +586,13 @@ describe('the package', () => {
     }
   });
 
-  it('runs on the protocol, the sandbox interface, Effect and ws, and never on the host', () => {
+  it('runs on the protocol, the sandbox interface, Effect, openapi-fetch and ws, and never on the host', () => {
     expect(Object.keys(manifest.dependencies ?? {}).sort()).toEqual([
       '@consola/runner-protocol',
       '@consola/sandbox',
       '@effect/platform-node',
       'effect',
+      'openapi-fetch',
       'ws',
     ]);
   });
