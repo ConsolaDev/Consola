@@ -317,7 +317,12 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
         if (!waiting.takeover) {
           await lockWorkspaceSlots(tx, waiting.workspaceId, waiting.pool);
           const taken = await liveSlotsOn(tx, waiting.workspaceId, waiting.pool);
-          if (taken >= settings.maxSessionsPerWorkspace) return TAKEN;
+          // At the cap, judged on the lease as it now stands, never answered `taken` outright: on
+          // Postgres a claim made again can read the lease unheld before its own first claim
+          // commits, wait on the lock that claim holds, and count that claim's slot here. It is
+          // the same runner's at `offered + 1`, and gets the same lease. (PGlite runs one
+          // transaction at a time, so its test lays the two claims over each other by hand.)
+          if (taken >= settings.maxSessionsPerWorkspace) return judged();
         }
         // The number moves on with every claim and every offer for takeover, so the compare-and-set
         // on it alone also holds what was judged above (workspace, pool and `takeover`).

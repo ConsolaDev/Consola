@@ -7,10 +7,10 @@ import type { CloudSession, CloudSessionStatus } from '../../domain/cloudSession
 import { SHARED_POOL } from '../../domain/runnerLease.js';
 import type { PoolSettings, RunnerLease } from '../../domain/runnerLease.js';
 import { createCloudSessionStore } from './cloudSessions.js';
-import type { Database } from './database.js';
+import type { Database, Transaction } from './database.js';
 import { openTestDatabase } from './database.test-helpers.js';
 import { createRunnerLeaseStore } from './runnerLeases.js';
-import { cloudSessions, conversationRecords } from './tables.js';
+import { cloudSessions, conversationRecords, runnerLeases } from './tables.js';
 
 let db: Database;
 let close: () => Promise<void>;
@@ -115,6 +115,35 @@ const query = (over: Partial<WorkQuery> = {}): WorkQuery => ({
   takeovers: true,
   ...over,
 });
+
+/**
+ * `db`, where the first statement a transaction runs through `execute` (a claim's lock on its
+ * workspace's slots) runs only after `meanwhile` ran in that transaction: what another transaction
+ * committed while this one waited on the lock. PGlite runs one transaction at a time, so this is
+ * how a test lays two claims over each other as Postgres runs them.
+ */
+function lockWaitsOn(meanwhile: (tx: Transaction) => Promise<unknown>): Database {
+  let waited = false;
+  const waiting = (tx: Transaction): Transaction =>
+    new Proxy(tx, {
+      get(target, property, receiver) {
+        const value: unknown = Reflect.get(target, property, receiver);
+        if (property !== 'execute' || waited) return value;
+        return async (query: Parameters<Transaction['execute']>[0]) => {
+          waited = true;
+          await meanwhile(target);
+          return target.execute(query);
+        };
+      },
+    });
+  return new Proxy(db, {
+    get(target, property, receiver) {
+      if (property !== 'transaction') return Reflect.get(target, property, receiver);
+      return (run: (tx: Transaction) => Promise<unknown>) =>
+        target.transaction((tx) => run(waiting(tx)));
+    },
+  });
+}
 
 async function leaseOf(sessionId: string, pool = SHARED_POOL): Promise<RunnerLease | null> {
   return (await leases.ofPool(pool)).find((lease) => lease.sessionId === sessionId) ?? null;
@@ -548,6 +577,54 @@ describe("a workspace's cap", () => {
     expect(await leases.release('sprocket-live-1', 'runner-a', 1)).toBe(true);
     expect(await leases.claim('sprocket-waiting', 'runner-a', 0, T + 2, SETTINGS)).toEqual(
       expect.objectContaining({ kind: 'claimed', lease: expect.objectContaining({ number: 1 }) }),
+    );
+  });
+
+  it('answers a claim made again while its own first claim takes the last slot the same lease, and another runner taken', async () => {
+    for (const each of [1, 2, 3, 4]) await held(`sprocket-live-${each}`);
+    await queued('sprocket-last');
+    await queued('sprocket-next');
+    // Each claim reads its lease unheld at 0, then waits on the workspace's lock while runner-a's
+    // first claim of sprocket-last takes the fifth slot and commits.
+    const firstClaimLands = (tx: Transaction) =>
+      tx
+        .update(runnerLeases)
+        .set({ number: 1, runnerId: 'runner-a', expiresAt: T + 90, renewedAt: T })
+        .where(eq(runnerLeases.sessionId, 'sprocket-last'));
+    const again = await createRunnerLeaseStore(lockWaitsOn(firstClaimLands)).claim(
+      'sprocket-last',
+      'runner-a',
+      0,
+      T + 5,
+      SETTINGS,
+    );
+    expect(again).toEqual({
+      kind: 'claimed',
+      lease: expect.objectContaining({ number: 1, runnerId: 'runner-a', expiresAt: T + 90 }),
+      copy: EMPTY_RECORD_COPY_POINT,
+    });
+    await db
+      .update(runnerLeases)
+      .set({ number: 0, runnerId: null, expiresAt: null, renewedAt: null })
+      .where(eq(runnerLeases.sessionId, 'sprocket-last'));
+    expect(
+      await createRunnerLeaseStore(lockWaitsOn(firstClaimLands)).claim(
+        'sprocket-last',
+        'runner-b',
+        0,
+        T + 5,
+        SETTINGS,
+      ),
+    ).toEqual({ kind: 'taken' });
+    expect(await leaseOf('sprocket-last')).toEqual(
+      expect.objectContaining({ number: 1, runnerId: 'runner-a' }),
+    );
+    // A start that finds the cap taken by other sessions still waits, at its place in line.
+    expect(await leases.claim('sprocket-next', 'runner-b', 0, T + 6, SETTINGS)).toEqual({
+      kind: 'taken',
+    });
+    expect(await leaseOf('sprocket-next')).toEqual(
+      expect.objectContaining({ number: 0, runnerId: null }),
     );
   });
 

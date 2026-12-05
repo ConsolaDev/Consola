@@ -633,11 +633,13 @@ export type RunnerLeaseStore = {
     settings: PoolSettings,
   ): Promise<RunnerWork | null>;
   /**
-   * Compare-and-set from `offered` to `offered + 1`, held for `settings.leaseSeconds`; the same
-   * runner at `offered + 1` gets the same answer (Review Focus 1). A start's claim first takes its
-   * workspace's lock in the pool and is `taken` when the workspace has no free slot
-   * (`settings.maxSessionsPerWorkspace`), so the cap is strict; a takeover's, or a claim made
-   * again, holds its slot already. Reads the copy point in the same transaction.
+   * Compare-and-set from `offered` to `offered + 1`, held for `settings.leaseSeconds`. The same
+   * runner at `offered + 1` gets the same answer, so a claim whose answer was lost on the wire is
+   * answered the lease it took, even when that claim took the workspace's last slot while the one
+   * made again waited for it. A start's claim first takes its workspace's lock in the pool and is
+   * `taken` when the workspace has no free slot (`settings.maxSessionsPerWorkspace`), so the cap
+   * is strict; a takeover's, or a claim made again, holds its slot already. Reads the copy point
+   * in the same transaction.
    */
   claim(
     sessionId: string,
