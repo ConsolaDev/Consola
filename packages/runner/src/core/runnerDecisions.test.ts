@@ -729,7 +729,7 @@ describe('apiUrlProblem', () => {
 });
 
 describe('leftoverVariables', () => {
-  it('names each variable of NO_LONGER_READ that is set to something, never its value', () => {
+  it('names each variable of NO_LONGER_READ that is set, even to nothing, never its value', () => {
     expect(
       leftoverVariables({
         GIT_TOKEN: 'ghp_x',
@@ -737,7 +737,7 @@ describe('leftoverVariables', () => {
         OPENAI_API_KEY: 'k',
         PATH: '/',
       }),
-    ).toEqual(['GIT_TOKEN', 'OPENAI_API_KEY']);
+    ).toEqual(['GIT_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY']);
     expect(leftoverVariables({ CONSOLA_RUNNER_SECRET: 's' })).toEqual([]);
   });
 });

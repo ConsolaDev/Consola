@@ -116,11 +116,13 @@ export const NO_LONGER_READ = [
   'OPENAI_API_KEY',
 ] as const;
 
-/** Which of `NO_LONGER_READ` `env` sets to something (their values are never looked at). */
+/**
+ * Which of `NO_LONGER_READ` `env` sets, even to an empty value: presence alone (`name in env`),
+ * never the value. This helper is the one place those names are touched: `bin.test.ts`'s scan of
+ * the source sees only literal `env.NAME` reads, so it would not notice a read of a value here.
+ */
 export function leftoverVariables(env: Readonly<Record<string, string | undefined>>): string[] {
-  return NO_LONGER_READ.filter(
-    (name) => name in env && env[name] !== '' && env[name] !== undefined,
-  );
+  return NO_LONGER_READ.filter((name) => name in env);
 }
 
 /** The values `env` gives `RUNNER_SECRET_VARIABLES`, the empty ones left out. */

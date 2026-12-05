@@ -802,9 +802,19 @@ describe('parseRunnerArgs', () => {
   });
 
   it('reads no key or token from its environment: leftovers change nothing and join no secret', () => {
-    const args = parse(flags, { ...RUNNER_ENV, ...LEFTOVER_ENV });
+    const lines: string[] = [];
+    const args = Effect.runSync(
+      parseRunnerArgs(flags, { ...RUNNER_ENV, ...LEFTOVER_ENV, OPENAI_API_KEY: '' }, (line) =>
+        lines.push(line),
+      ),
+    );
     expect(args.secrets.values()).toEqual([RUNNER_SECRET]);
     expect(args.harnesses).toEqual(['claude', 'codex']);
+    expect(lines).toHaveLength(3);
+    for (const name of ['GIT_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY']) {
+      expect(lines.join('\n')).toContain(`${name} is set but no longer read`);
+    }
+    for (const secret of RUNNER_SECRETS) expect(lines.join('\n')).not.toContain(secret);
   });
 
   it('takes the value of every variable in RUNNER_SECRET_VARIABLES out of what it says', () => {

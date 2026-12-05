@@ -4,6 +4,10 @@
  * key and git tokens from the claim that brought them until the session is released. A token a
  * renewal rotated in is added the same way, so the old one stays scrubbed too. Pure: no I/O.
  *
+ * A session's values are forgotten only after its last stderr line is read and its record's seal
+ * is answered (the release): `StderrTail` and the record copy scrub with the forms current when
+ * they flush, so forgetting earlier would let a late line through.
+ *
  * Scrubbers read `values()` and recompute their forms only when `version()` moves.
  */
 

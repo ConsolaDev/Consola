@@ -119,18 +119,24 @@ const positiveMinutes = (value: string | undefined, fallback: number): number | 
   return Number.isFinite(minutes) && minutes > 0 ? minutes : null;
 };
 
+/** Says a line on stderr, as the runner's own. */
+const writeWarning = (line: string): void => {
+  process.stderr.write(`${PREFIX}: ${line}\n`);
+};
+
 /** `runner-` and twelve hex digits of a random UUID: a runner that did not choose its name. */
 const newRunnerId = (): string => `runner-${randomUUID().replaceAll('-', '').slice(0, 12)}`;
 
 /**
  * Reads its flags (`argv` without node and the script) and its environment. A flag that is wrong
  * is a `UsageError`; a variable that is missing or wrong a `StartFailed`. Neither ever quotes a
- * secret. A variable an earlier runner read (`NO_LONGER_READ`) that is still set gets one line on
- * stderr naming it, never its value, before anything else is decided.
+ * secret. A variable an earlier runner read (`NO_LONGER_READ`) that is still set (even empty) gets
+ * one line through `warn` (stderr by default) naming it, never its value, before anything else is decided.
  */
 export const parseRunnerArgs = (
   argv: readonly string[],
   env: RunnerEnv,
+  warn: (line: string) => void = writeWarning,
 ): Effect.Effect<RunnerArgs, UsageError | StartFailed> =>
   Effect.gen(function* () {
     const refuse = (problem: string) => Effect.fail(new UsageError({ problem }));
@@ -156,8 +162,8 @@ export const parseRunnerArgs = (
     // Said right after argv parses, so it shows beside any start failure below.
     yield* Effect.sync(() => {
       for (const name of leftoverVariables(env)) {
-        process.stderr.write(
-          `${PREFIX}: ${name} is set but no longer read: a session's keys and tokens come with its claim from the API.\n`,
+        warn(
+          `${name} is set but no longer read: a session's keys and tokens come with its claim from the API.`,
         );
       }
     });
