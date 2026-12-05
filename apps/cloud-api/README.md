@@ -395,9 +395,10 @@ the teams they are in.
 Names are unique in a workspace whatever their case. The tables are `team`
 and `team_member`.
 
-A factory belongs to a team, and holds the files of a factory folder in the
-format `packages/factory-spec` defines (`factory.yml`, `automations/`,
-`agents/`, `skills/`). Each save is a new version, and every earlier version
+A factory belongs to a team, and holds the files of an agent team, in the
+layout `packages/factory-spec` reads (`factory.yml`,
+`agents/<name>/agent.md`, `automations/<name>/automation.md`,
+`skills/<name>/…`). Each save is a new version, and every earlier version
 stays readable. Owners and admins see every factory; a member sees the
 factories of the teams they are in, and a factory they do not see is 404.
 Whoever sees a factory may save it and rename it, and may make one for a team
@@ -412,8 +413,9 @@ they see or move one there.
 | `GET /api/factories/{factoryId}/versions/{version}` | one version, an earlier one or the latest |
 | `POST /api/factories/{factoryId}/versions` `{"baseVersion","files"}` | save the files as the next version |
 
-A save is refused with every problem the factory schema finds, each naming its
-file (400 `invalid_files`), and when `baseVersion` is no longer the latest
+A save is refused with every problem factory-spec's `checkAgentTeamFiles`
+finds, each naming its file (400 `invalid_files`; the old steps format's
+files are among them), and when `baseVersion` is no longer the latest
 (409 `version_moved`, with the latest). The tables are `factory`,
 `factory_version` and `factory_file`.
 

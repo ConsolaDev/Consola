@@ -1,3 +1,4 @@
+import { parseFactory, storedFactoryFiles } from '@consola/factory-spec';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../adapters/persistence/database.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
@@ -7,7 +8,6 @@ import {
   openTestDatabase,
 } from '../adapters/persistence/database.test-helpers.js';
 import type { Caller } from '../domain/caller.js';
-import { checkFactoryFiles } from '../domain/factory.js';
 import { OUTPUT_TAIL_MAX, PHASES, RUN_STATUSES } from '../domain/run.js';
 import type { StepRecord } from '../domain/run.js';
 import type { CloudSessionStore, FactoryStore, RunStore, TeamStore } from './ports.js';
@@ -80,8 +80,9 @@ async function listed(who: Caller, overrides: Partial<RunsQuery> = {}) {
 const NOW = Date.UTC(2026, 10, 23, 12, 0);
 
 describe('seedDemoRuns', () => {
-  it('saves demo files that keep the factory schema', () => {
-    expect(checkFactoryFiles(DEMO_FACTORY_FILES)).toEqual({ ok: true, notices: [] });
+  it("saves demo files the steps design's parser reads whole, as the demo runs name them", () => {
+    // A save refuses them now (steps files); the demo factories are the runs' to change.
+    expect(parseFactory(storedFactoryFiles(DEMO_FACTORY_FILES)).issues).toEqual([]);
   });
 
   it('seeds nothing for a workspace with no team', async () => {

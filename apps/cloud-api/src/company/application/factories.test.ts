@@ -69,8 +69,8 @@ async function made(who: Caller, name: string, teamId: string): Promise<Factory>
 
 const AGENT = '---\ndescription: Reviews pull requests.\n---\nYou review pull requests.\n';
 const FILES: FactoryFile[] = [
-  { path: 'factory.yml', content: 'version: 1\nautomations:\n' },
-  { path: 'agents/reviewer.md', content: AGENT },
+  { path: 'factory.yml', content: 'version: 1\nrepos: [sprocket/catalog-portal]\n' },
+  { path: 'agents/reviewer/agent.md', content: AGENT },
 ];
 
 describe('createFactory', () => {
@@ -311,7 +311,7 @@ describe('saving and reading files', () => {
       version: { version: 2, savedBy: 'person-dana' },
     });
     expect(second.kind === 'found' && second.version.files.map((f) => f.path)).toEqual([
-      'agents/reviewer.md',
+      'agents/reviewer/agent.md',
       'factory.yml',
     ]);
     expect(await readFactoryVersion(teams, factories, gus(), deploys.id, 4)).toEqual({
@@ -319,20 +319,27 @@ describe('saving and reading files', () => {
     });
   });
 
-  it('refuses files that fail the factory schema, with the errors, and saves nothing', async () => {
+  it('refuses files an agent team does not hold, with the errors, and saves nothing', async () => {
     const { general } = await acme();
     const deploys = await made(dana(), 'Deploys', general.id);
     const answer = await saveFactoryFiles(teams, factories, dana(), deploys.id, {
       baseVersion: 1,
-      files: [{ path: 'agents/reviewer.md', content: '---\ncolour: blue\n---\nYou review.\n' }],
+      files: [
+        { path: 'agents/reviewer/agent.md', content: '---\ncolour: blue\n---\nYou review.\n' },
+        { path: 'agents/checker.md', content: AGENT },
+      ],
     });
     expect(answer).toEqual({
       kind: 'invalid',
       issues: [
         expect.objectContaining({
-          file: 'agents/reviewer.md',
-          line: 2,
-          message: 'Unrecognized key in an agent file: `colour`.',
+          file: 'agents/checker.md',
+          message:
+            '`agents/checker.md` is in the old steps format, which factories no longer run. An agent is a folder now: `agents/checker/agent.md`.',
+        }),
+        expect.objectContaining({
+          file: 'agents/reviewer/agent.md',
+          message: expect.stringContaining('Unknown key `colour`'),
         }),
       ],
     });
@@ -350,17 +357,14 @@ describe('saving and reading files', () => {
     ).toEqual({ kind: 'moved', latestVersion: 2 });
   });
 
-  it("tells a later slice's folder apart: stored, with factory-spec's notice", async () => {
+  it('saves a factory with no team yet, and tells nothing beside it', async () => {
     const { general } = await acme();
     const deploys = await made(dana(), 'Deploys', general.id);
     const answer = await saveFactoryFiles(teams, factories, dana(), deploys.id, {
       baseVersion: 1,
-      files: [{ path: 'evals/accuracy.yaml', content: 'cases: []\n' }],
+      files: [{ path: 'factory.yml', content: 'version: 1\nrepos: [sprocket/catalog-portal]\n' }],
     });
-    expect(answer).toMatchObject({
-      kind: 'saved',
-      notices: [{ message: expect.stringContaining('`evals/`') }],
-    });
+    expect(answer).toMatchObject({ kind: 'saved', notices: [] });
   });
 });
 

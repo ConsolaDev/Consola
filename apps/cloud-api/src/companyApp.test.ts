@@ -817,8 +817,8 @@ const saveFiles = (
 
 const REVIEWER = '---\ndescription: Reviews pull requests.\n---\nYou review pull requests.\n';
 const FILES: FileBody[] = [
-  { path: 'factory.yml', content: 'version: 1\nautomations:\n' },
-  { path: 'agents/reviewer.md', content: REVIEWER },
+  { path: 'factory.yml', content: 'version: 1\nrepos: [sprocket/catalog-portal]\n' },
+  { path: 'agents/reviewer/agent.md', content: REVIEWER },
 ];
 
 describe('factories', () => {
@@ -896,14 +896,15 @@ describe('factories', () => {
     }
   });
 
-  it('refuse files that fail the factory schema, with the errors, and save nothing', async () => {
+  it('refuse files an agent team does not hold, with the errors, and save nothing', async () => {
     const { owner, general } = await acmeWithMembers();
     const deploys = await makeFactory(owner, 'Deploys', general.id);
     const answer = await saveFiles(deploys.id, owner, {
       baseVersion: 1,
       files: [
-        { path: 'factory.yml', content: 'version: 1\nautomations:\n  - name: x\n    bogus: 1\n' },
-        { path: 'agents/reviewer.md', content: '---\ncolour: blue\n---\nYou review.\n' },
+        { path: 'factory.yml', content: 'version: 1\nrepos: []\nbogus: 1\n' },
+        { path: 'agents/reviewer/agent.md', content: '---\ncolour: blue\n---\nYou review.\n' },
+        { path: 'automations/nightly.yaml', content: 'on: manual\n' },
         { path: 'notes.txt', content: 'Remember the milk.' },
       ],
     });
@@ -916,15 +917,20 @@ describe('factories', () => {
     expect(issues).toContainEqual(
       expect.objectContaining({
         file: 'factory.yml',
-        line: 4,
-        message: 'Unrecognized key: "bogus"',
+        line: 3,
+        message: 'Unknown key `bogus` in factory.yml: it takes `version` and `repos`.',
       }),
     );
     expect(issues).toContainEqual(
       expect.objectContaining({
-        file: 'agents/reviewer.md',
-        line: 2,
-        message: 'Unrecognized key in an agent file: `colour`.',
+        file: 'agents/reviewer/agent.md',
+        message: expect.stringContaining('Unknown key `colour`'),
+      }),
+    );
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        file: 'automations/nightly.yaml',
+        message: expect.stringContaining('the old steps format'),
       }),
     );
     expect(issues).toContainEqual(expect.objectContaining({ file: 'notes.txt' }));
@@ -1229,6 +1235,20 @@ async function recordRuns(workspaceId: string, ...runs: RunWrite[]) {
   }
 }
 
+/**
+ * Version 2 of a factory in the steps design's files, written straight to the store as versions
+ * were before the design was dropped: a save refuses them now, and runs recorded then name them.
+ */
+async function savedBeforeTheTeams(who: Member, factoryId: string, files: FileBody[]) {
+  const store = createDrizzleStores(harness.db.company).factories;
+  const saved = await store.save(who.workspaceId, factoryId, {
+    baseVersion: 1,
+    files,
+    personId: who.personId,
+  });
+  expect(saved.kind).toBe('saved');
+}
+
 type RunListBody = {
   runs: Array<{ id: string; phase: string; children: unknown; title: string }>;
   nextCursor: string | null;
@@ -1359,18 +1379,14 @@ describe('runs', () => {
 
   it('show what each step was asked, did, printed and produced', async () => {
     const { owner, member, reviews } = await acmeWithFactories();
-    const saved = await saveFiles(reviews.id, owner, {
-      baseVersion: 1,
-      files: [
-        { path: 'factory.yml', content: 'version: 1\n' },
-        {
-          path: 'automations/nightly.yaml',
-          content:
-            'on: { cron: "0 3 * * *" }\nscope: storefront\nsteps:\n  - id: build\n    run: pnpm build\n    env: { TARGET: storefront }\n',
-        },
-      ],
-    });
-    expect(saved.status).toBe(201);
+    await savedBeforeTheTeams(owner, reviews.id, [
+      { path: 'factory.yml', content: 'version: 1\n' },
+      {
+        path: 'automations/nightly.yaml',
+        content:
+          'on: { cron: "0 3 * * *" }\nscope: storefront\nsteps:\n  - id: build\n    run: pnpm build\n    env: { TARGET: storefront }\n',
+      },
+    ]);
     const build: StepRecord = {
       ...runStep('build', 'run'),
       status: 'completed',
@@ -1487,18 +1503,14 @@ describe('runs', () => {
     /** A run of Reviews (General: everyone) and one of Deploys (Platform: nobody yet), waiting. */
     async function acmeWaiting() {
       const made = await acmeWithFactories();
-      const saved = await saveFiles(made.reviews.id, made.owner, {
-        baseVersion: 1,
-        files: [
-          { path: 'factory.yml', content: 'version: 1\n' },
-          {
-            path: 'automations/nightly.yaml',
-            content:
-              'on: { cron: "0 3 * * *" }\nscope: storefront\nmode: confirm\nsteps:\n  - id: build\n    run: pnpm build\n',
-          },
-        ],
-      });
-      expect(saved.status).toBe(201);
+      await savedBeforeTheTeams(made.owner, made.reviews.id, [
+        { path: 'factory.yml', content: 'version: 1\n' },
+        {
+          path: 'automations/nightly.yaml',
+          content:
+            'on: { cron: "0 3 * * *" }\nscope: storefront\nmode: confirm\nsteps:\n  - id: build\n    run: pnpm build\n',
+        },
+      ]);
       await recordRuns(
         made.owner.workspaceId,
         cronRun('reviews-wait', made.reviews.id, { ...waiting, factoryVersion: 2 }),
@@ -1692,7 +1704,7 @@ describe('agent teams', () => {
     });
   });
 
-  it("save beside the steps design's files with no issue, and refuse a team's problems by file", async () => {
+  it("save with another agent beside them with no issue, and refuse a team's problems by file", async () => {
     const { owner, member, general } = await acmeWithMembers();
     const factory = await makeFactory(owner, 'Reviews', general.id);
     const both = [...FILES, ...CODE_REVIEW_TEAM];
