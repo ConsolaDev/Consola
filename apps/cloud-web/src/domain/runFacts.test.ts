@@ -42,6 +42,7 @@ const session: CloudSession = {
     title: 'Why does it flake?',
   },
   agentRun: null,
+  waiting: null,
 };
 const starting: CloudSession = { ...session, status: 'starting', hostUrl: null };
 const ended: CloudSession = { ...session, status: 'stopped', endedAt: 1_796_000_600 };

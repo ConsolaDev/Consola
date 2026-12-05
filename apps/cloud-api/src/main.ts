@@ -58,11 +58,13 @@ const server = serve({ fetch: api.app.fetch, hostname: config.host, port: config
       : `GitHub webhooks on ${GITHUB_WEBHOOK_PATH}. Bring them here through a tunnel with ` +
           '`pnpm --filter @consola/cloud-api webhooks:tunnel`.',
   );
-  if (config.runner === null) {
-    console.log(
-      'No runner is configured: RUNNER_SECRET, RUNNER_WORKSPACE_ID, PASS_PRIVATE_KEY and SESSION_SECRETS_KEY are unset.',
-    );
-  }
+  console.log(
+    config.runner === null
+      ? 'No runner is configured: RUNNER_SECRET, PASS_PRIVATE_KEY and SESSION_SECRETS_KEY are unset.'
+      : config.runner.mode.kind === 'socket'
+        ? `Runners: the runner's socket, for workspace ${config.runner.mode.workspaceId} (RUNNER_WORKSPACE_ID).`
+        : 'Runners: the shared pool (RUNNER_WORKSPACE_ID is unset).',
+  );
   console.log(
     config.gateway === null
       ? "No session gateway is configured (GATEWAY_SECRET, SESSION_GATEWAY_URL): a pass names a session's host where its runner reported it."
@@ -78,7 +80,11 @@ function cannotListen(error: Error) {
   cannotStart([`The API could not listen on ${listenHost}:${config.port}: ${reason}`]);
 }
 server.once('error', cannotListen);
-server.once('listening', () => server.off('error', cannotListen));
+server.once('listening', () => {
+  server.off('error', cannotListen);
+  // The pool's sweep starts once the app answers its runners, never before.
+  api.pool?.startSweeping();
+});
 
 let stopping = false;
 function stop() {
@@ -87,8 +93,11 @@ function stop() {
   // The server waits for every open socket, a runner's included, before it closes; the database
   // goes last, once nothing is left to ask it.
   api.closeRunnerSockets();
+  // Held polls are answered 204 and the sweep's run in flight ends first, or a runner's poll would
+  // hold the server open and a sweep would meet a closed database.
+  const poolClosed = api.pool?.close() ?? Promise.resolve();
   server.close(() => {
-    void database.close();
+    void poolClosed.then(() => database.close());
   });
 }
 

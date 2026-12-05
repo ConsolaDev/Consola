@@ -1,5 +1,5 @@
 import { PASS_MAX_LIFETIME_SECONDS, passClaims } from '@consola/runner-protocol';
-import type { SessionUpdate } from '@consola/runner-protocol';
+import type { AgentRun, Harness, Repository, SessionUpdate } from '@consola/runner-protocol';
 import type { Caller } from '../domain/caller.js';
 import {
   CELL_FAILURE_CODES,
@@ -10,15 +10,15 @@ import {
   transition,
 } from '../domain/cloudSession.js';
 import type { CloudSession, StartRequest } from '../domain/cloudSession.js';
+import { coveredSpelling, startRefusal } from '../domain/runnerLease.js';
+import type { StartRefusal, Waiting } from '../domain/runnerLease.js';
 import type { HostVia } from '../domain/sessionGateway.js';
 import { sealHostHeaders } from './hostHeaders.js';
 import type {
   CloudSessionChanges,
   CloudSessionPorts,
-  Offer,
   RunnerUpdatePorts,
   SessionGateway,
-  SessionStartRequest,
 } from './ports.js';
 
 export { readStartRequest };
@@ -44,79 +44,150 @@ export function shownSession(session: CloudSession, gateway: SessionGateway | nu
   return { ...session, hostUrl: shownAddress(session, gateway)?.hostUrl ?? null };
 }
 
-/** What the connected runner offers the caller's workspace. */
-export type OptionsAnswer =
-  | { kind: 'ok'; repositories: Offer['repositories']; harnesses: Offer['harnesses'] }
-  | { kind: 'no_runner' };
+/**
+ * A session as every answer a person reads says it (a start, the list, a read, a stop): its host
+ * named by `shownAddress`, and why its start still waits in the pool's line (`waiting`, null for
+ * a session that is not `starting`, and always on the runner's socket).
+ */
+export type ShownSession = CloudSession & { waiting: Waiting };
 
-export function sessionOptions(ports: CloudSessionPorts, caller: Caller): OptionsAnswer {
-  const offer = ports.runners.connected(caller.workspaceId);
-  if (!offer) return { kind: 'no_runner' };
-  return { kind: 'ok', repositories: offer.repositories, harnesses: offer.harnesses };
+/**
+ * The sessions as a person's page reads them (`ShownSession`). The pool is asked why a start
+ * waits only for those still `starting`, and only for sessions the caller already reads as theirs
+ * to see: it checks no workspace. `waiting` only advises, so when the pool cannot say, those
+ * sessions answer `waiting: null` and a line names their ids alone, never what was thrown: a start
+ * recorded and queued never fails for it.
+ */
+export async function shownSessions(
+  ports: Pick<CloudSessionPorts, 'pool' | 'gateway' | 'report'>,
+  sessions: readonly CloudSession[],
+): Promise<ShownSession[]> {
+  const starting = sessions.flatMap(({ id, status }) => (status === 'starting' ? [id] : []));
+  let waiting: ReadonlyMap<string, Waiting> = new Map();
+  if (starting.length > 0) {
+    try {
+      waiting = await ports.pool.waiting(starting);
+    } catch {
+      ports.report(
+        `The pool could not say why sessions ${starting.join(', ')} wait: they answer waiting null.`,
+      );
+    }
+  }
+  return sessions.map((session) => ({
+    ...shownSession(session, ports.gateway),
+    waiting: session.status === 'starting' ? (waiting.get(session.id) ?? null) : null,
+  }));
+}
+
+/** One session as a person's page reads it (`shownSessions`). */
+export async function shownOne(
+  ports: Pick<CloudSessionPorts, 'pool' | 'gateway' | 'report'>,
+  session: CloudSession,
+): Promise<ShownSession> {
+  const [shown] = await shownSessions(ports, [session]);
+  return shown ?? { ...shownSession(session, ports.gateway), waiting: null };
+}
+
+/** What a new session in the caller's workspace may start on. */
+export type OptionsAnswer =
+  | { kind: 'ok'; repositories: Repository[]; harnesses: Harness[] }
+  | { kind: 'no_runner' | 'github_unavailable' };
+
+/**
+ * What a new session in the caller's workspace may start on (`SessionPool.startFacts`): the
+ * repositories a start may name, and the harnesses a runner runs that the workspace has a model key
+ * for. `no_runner` while no runner is online; `github_unavailable` when the repositories could
+ * not be read.
+ */
+export async function sessionOptions(
+  ports: CloudSessionPorts,
+  caller: Caller,
+): Promise<OptionsAnswer> {
+  const facts = await ports.pool.startFacts(caller.workspaceId);
+  if (facts.runners === 'offline') return { kind: 'no_runner' };
+  if (facts.repositories === 'unavailable') return { kind: 'github_unavailable' };
+  const keyed = new Set(facts.harnessesWithKeys);
+  return {
+    kind: 'ok',
+    repositories: facts.repositories,
+    harnesses: facts.harnessesRun.filter((harness) => keyed.has(harness)),
+  };
 }
 
 export type StartAnswer =
-  | { kind: 'ok'; session: CloudSession }
-  | { kind: 'no_runner' | 'repository_not_offered' | 'harness_not_offered' };
+  | { kind: 'ok'; session: ShownSession }
+  | { kind: 'no_runner' | 'github_unavailable' | 'repository_not_offered' | 'harness_not_offered' }
+  /** The workspace has no model key for the harness. */
+  | { kind: 'no_model_key'; harness: Harness };
 
 /**
- * Starts a session for the caller. Nothing is recorded or sent unless a runner is connected and
- * offers both the repository and the harness. The row is recorded `starting` before the runner is
- * told, so its first update finds it. When the runner cannot be told, the row ends `failed` with
- * the app's own code, and what the transport said is never kept (`handToRunner`).
+ * What a person's start answers for each refusal (`startRefusal`), but `no_model_key`, whose answer
+ * names its harness.
+ */
+const PERSON_REFUSALS = {
+  runners_offline: 'no_runner',
+  github_unavailable: 'github_unavailable',
+  repository_not_covered: 'repository_not_offered',
+  harness_not_run: 'harness_not_offered',
+} as const satisfies Record<Exclude<StartRefusal, 'no_model_key'>, StartAnswer['kind']>;
+
+/**
+ * Starts a session for the caller. Nothing is recorded or sent unless the pool's facts take it
+ * (`startRefusal`: a runner online, the repository covered, a model key for the harness, a runner
+ * that runs it). The row is recorded `starting`, with the repository as the facts spell it and the
+ * runner the pool assigns (none in the shared pool), before it is queued, so its first update
+ * finds it. When the pool cannot take it, the row ends `failed` with the app's own code, and what
+ * the transport said is never kept (`queueOnPool`). The answer says why it still waits.
  */
 export async function startSession(
   ports: CloudSessionPorts,
   caller: Caller,
   request: StartRequest,
 ): Promise<StartAnswer> {
-  const offer = ports.runners.connected(caller.workspaceId);
-  if (!offer) return { kind: 'no_runner' };
-  if (!offer.repositories.includes(request.repository)) return { kind: 'repository_not_offered' };
-  if (!offer.harnesses.includes(request.harness)) return { kind: 'harness_not_offered' };
+  const facts = await ports.pool.startFacts(caller.workspaceId);
+  const refusal = startRefusal(facts, request);
+  if (refusal === 'no_model_key') return { kind: 'no_model_key', harness: request.harness };
+  if (refusal !== null) return { kind: PERSON_REFUSALS[refusal] };
 
   const session: CloudSession = {
     id: ports.ids.newId(),
     workspaceId: caller.workspaceId,
     personId: caller.personId,
-    repository: request.repository,
+    repository: coveredSpelling(facts, request.repository) ?? request.repository,
     harness: request.harness,
     status: 'starting',
     title: null,
     hostUrl: null,
     error: null,
     errorCode: null,
-    runnerId: offer.runnerId,
+    runnerId: facts.assignedRunner,
     createdAt: ports.clock.nowSeconds(),
     endedAt: null,
     origin: null,
     agentRun: null,
   };
   await ports.sessions.insert(session);
-  const handed = await handToRunner(ports, session, offer.runnerId, {});
-  return { kind: 'ok', session: shownSession(handed, ports.gateway) };
+  const queued = await queueOnPool(ports, session, null);
+  return { kind: 'ok', session: await shownOne(ports, queued) };
 }
 
 /**
- * Hands a `starting` row's start to `runnerId`, `extra` beside the session's own fields. When the
- * runner cannot be told, the row ends `failed` with the app's own code, and what the transport
- * said is never kept. Answers the row as it is now.
+ * Hands a recorded `starting` row's start to the pool (`agentRun` for an agent run). When the pool
+ * cannot take it, the row ends `failed` with the app's own code, `runner_unreachable`, and a line
+ * says so by the session's id alone: what the transport or the store said is never kept nor
+ * logged, since a store's error can quote what it was writing. Answers the row as it is now.
  */
-export async function handToRunner(
-  ports: Pick<CloudSessionPorts, 'sessions' | 'runners' | 'clock'>,
+export async function queueOnPool(
+  ports: Pick<CloudSessionPorts, 'sessions' | 'pool' | 'clock' | 'report'>,
   session: CloudSession,
-  runnerId: string,
-  extra: Pick<SessionStartRequest, 'agentRun'>,
+  agentRun: AgentRun | null,
 ): Promise<CloudSession> {
   try {
-    await ports.runners.startSession(runnerId, {
-      sessionId: session.id,
-      workspaceId: session.workspaceId,
-      repository: session.repository,
-      harness: session.harness,
-      ...extra,
-    });
+    await ports.pool.queue(session, agentRun);
   } catch {
+    ports.report(
+      `The pool could not take session ${session.id}'s start: it ends failed, runner_unreachable.`,
+    );
     const failed = transition(session, 'failed', ports.clock.nowSeconds());
     const changes = {
       status: failed.status,
@@ -139,12 +210,12 @@ export async function handToRunner(
 export async function listSessions(
   ports: CloudSessionPorts,
   caller: Caller,
-): Promise<CloudSession[]> {
+): Promise<ShownSession[]> {
   const sessions = await ports.sessions.listOwn(caller.workspaceId, caller.personId);
-  return sessions.map((session) => shownSession(session, ports.gateway));
+  return shownSessions(ports, sessions);
 }
 
-export type SessionAnswer = { kind: 'ok'; session: CloudSession } | { kind: 'not_found' };
+export type SessionAnswer = { kind: 'ok'; session: ShownSession } | { kind: 'not_found' };
 
 /**
  * One of the caller's own sessions, or one of the workspace's agent runs (`isSeenBy`); another
@@ -156,17 +227,18 @@ export async function getSession(
   sessionId: string,
 ): Promise<SessionAnswer> {
   const session = await ports.sessions.findSeen(caller.workspaceId, caller.personId, sessionId);
-  return session
-    ? { kind: 'ok', session: shownSession(session, ports.gateway) }
-    : { kind: 'not_found' };
+  return session ? { kind: 'ok', session: await shownOne(ports, session) } : { kind: 'not_found' };
 }
 
 /**
  * Ends a session the caller sees (their own, or an agent run of the workspace) at once, whether
- * or not its runner is connected: the row becomes `stopped`, and the runner is told only if it is
- * the session's own runner and connected. A runner that is away, or that cannot be told, still
- * holds the sandbox, but the row is ended, so when its `hello` lists the session the app answers
- * with a stop (`runnerConnected`). A stop of an ended session changes and sends nothing.
+ * or not its runner is there: the row becomes `stopped`, and only then is the pool asked to stop
+ * it (`SessionPool.stop`, which never fails the stop). On the runner's socket, the runner is told
+ * only if it is the session's own runner and connected; a runner that is away, or that cannot be
+ * told, still holds the sandbox, but the row is ended, so when its `hello` lists the session the
+ * app answers with a stop (`runnerConnected`). In the shared pool, a start still in line is taken
+ * out of it, and a held lease's runner hears `stop` (`askToStop`). A stop of an ended session
+ * changes and sends nothing.
  */
 export async function stopSession(
   ports: CloudSessionPorts,
@@ -175,39 +247,17 @@ export async function stopSession(
 ): Promise<SessionAnswer> {
   const session = await ports.sessions.findSeen(caller.workspaceId, caller.personId, sessionId);
   if (!session) return { kind: 'not_found' };
-  if (isEnded(session.status)) return { kind: 'ok', session: shownSession(session, ports.gateway) };
+  if (isEnded(session.status)) return { kind: 'ok', session: await shownOne(ports, session) };
 
   const now = ports.clock.nowSeconds();
   const won = await ports.sessions.update(session.id, session.status, {
     status: 'stopped',
     endedAt: now,
   });
-  const current = shownSession((await ports.sessions.find(session.id)) ?? session, ports.gateway);
+  const current = (await ports.sessions.find(session.id)) ?? session;
   // Another change ended it first (a runner's failure): that end stands, and nobody is told.
-  if (!won) return { kind: 'ok', session: current };
-
-  await tellRunnerToStop(ports, session);
-  return { kind: 'ok', session: current };
-}
-
-/**
- * Tells a session's runner to stop it, once its row has ended: only when it is the session's own
- * runner and connected. A runner that cannot be told still holds the sandbox, but the row is
- * ended, so its `hello` will have it stop what it still holds.
- */
-async function tellRunnerToStop(
-  ports: Pick<CloudSessionPorts, 'runners'>,
-  session: CloudSession,
-): Promise<void> {
-  const { runnerId } = session;
-  if (runnerId === null || ports.runners.connected(session.workspaceId)?.runnerId !== runnerId) {
-    return;
-  }
-  try {
-    await ports.runners.stopSession(runnerId, session.id);
-  } catch {
-    // The row is ended; `hello` will have the runner stop what it still holds.
-  }
+  if (won) await ports.pool.stop(session);
+  return { kind: 'ok', session: await shownOne(ports, current) };
 }
 
 /**
@@ -219,15 +269,15 @@ export const UPDATE_ATTEMPTS = 3;
 
 /**
  * Ends every session of someone who is no longer in a workspace (removed, or left), there: each
- * one that has not ended becomes `stopped`, and its runner is told as a person's stop tells it
- * (`stopSession`), a runner that cannot be told changing nothing. A session whose status moves
+ * one that has not ended becomes `stopped`, and the pool is asked to stop it as a person's stop
+ * asks it (`stopSession`), a runner that cannot be told changing nothing. A session whose status moves
  * as it is stopped is read again and stopped, up to `UPDATE_ATTEMPTS` looks, so none they started
  * runs on; one that ended meanwhile keeps its end. Their sessions with factories, started from the
  * web app, are theirs and end too (`listOwned`); the workspace's agent runs no person owns are
  * left alone.
  */
 export async function endSessionsOfFormerMember(
-  ports: Pick<CloudSessionPorts, 'sessions' | 'runners' | 'clock'>,
+  ports: Pick<CloudSessionPorts, 'sessions' | 'pool' | 'clock'>,
   left: { workspaceId: string; personId: string },
 ): Promise<void> {
   const sessions = await ports.sessions.listOwned(left.workspaceId, left.personId);
@@ -239,7 +289,7 @@ export async function endSessionsOfFormerMember(
         endedAt: ports.clock.nowSeconds(),
       });
       if (won) {
-        await tellRunnerToStop(ports, session);
+        await ports.pool.stop(session);
         break;
       }
       session = await ports.sessions.find(session.id);

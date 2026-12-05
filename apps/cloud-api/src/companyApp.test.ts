@@ -50,6 +50,7 @@ import {
 } from './company/adapters/http/contract.js';
 import { GATEWAY_SOCKET_CHECK_PATH } from './company/adapters/http/gatewayContract.js';
 import { RELAY_CALLS_PATH, RELAY_RESOLVE_PATH } from './company/adapters/http/relayContract.js';
+import { RUNNER_PATH_PREFIX } from './company/adapters/http/runnerContract.js';
 import { GITHUB_WEBHOOK_PATH, postGitHubWebhook } from './company/adapters/http/gitHubContract.js';
 import { createGitHubStores } from './company/adapters/persistence/gitHubStores.js';
 import { createDrizzleStores } from './company/adapters/persistence/stores.js';
@@ -386,6 +387,14 @@ const OPEN_ROUTES: Record<string, number> = {
   // The relay's, behind its own secret: none is configured here, so none is admitted.
   [`POST ${RELAY_RESOLVE_PATH}`]: 401,
   [`POST ${RELAY_CALLS_PATH}`]: 401,
+  // The shared pool's runners', behind the pool's tokens: no runner is configured here.
+  'GET /api/runner/work': 401,
+  'POST /api/runner/sessions/:sessionId/claim': 401,
+  'POST /api/runner/sessions/:sessionId/renew': 401,
+  'POST /api/runner/sessions/:sessionId/update': 401,
+  'POST /api/runner/sessions/:sessionId/record/batches': 401,
+  'POST /api/runner/sessions/:sessionId/record/seal': 401,
+  'POST /api/runner/sessions/:sessionId/release': 401,
 };
 
 /** The methods that change something, which the front door lets through only from the web app. */
@@ -458,7 +467,8 @@ describe('every route', () => {
         path !== GATEWAY_SOCKET_CHECK_PATH &&
         path !== RELAY_RESOLVE_PATH &&
         path !== RELAY_CALLS_PATH &&
-        !path.startsWith(SLACK_EVENTS_PATH_PREFIX),
+        !path.startsWith(SLACK_EVENTS_PATH_PREFIX) &&
+        !path.startsWith(RUNNER_PATH_PREFIX),
     );
     expect(changes.length).toBeGreaterThan(10);
     for (const origin of ['https://sprocket.example', 'http://localhost:5176', null]) {

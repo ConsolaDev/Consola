@@ -7,6 +7,7 @@ import {
   dispatchedAgents,
   isAgentRun,
   isPassVia,
+  isWaiting,
   keepsShownOn,
   pollIntervalMs,
   pullRequestLabel,
@@ -28,6 +29,7 @@ import type {
   Harness,
   SlackOrigin,
   WebOrigin,
+  WaitingReason,
 } from './cloudSession';
 import {
   DISPATCHED_STATUS_WORDS,
@@ -42,6 +44,8 @@ import {
   NO_REPOSITORY_WORDS,
   NO_RUNNER_WORDS,
   SESSION_STATUS_WORDS,
+  STARTING_WORDS,
+  WAITING_WORDS,
 } from './cloudSessionMessages';
 
 const session: CloudSession = {
@@ -60,6 +64,7 @@ const session: CloudSession = {
   endedAt: null,
   origin: null,
   agentRun: null,
+  waiting: null,
 };
 
 describe('the contract', () => {
@@ -67,6 +72,8 @@ describe('the contract', () => {
     // A harness, a code or a status the API gains fails the typecheck until the page words it.
     const harnesses: Record<Harness, string> = HARNESS_NAMES;
     const statuses: Record<CloudSessionStatus, string> = SESSION_STATUS_WORDS;
+    const waits: Record<WaitingReason, string> = WAITING_WORDS;
+    expect(Object.keys(waits).sort()).toEqual(['runner_room', 'workspace_cap']);
     expect(Object.keys(harnesses).sort()).toEqual(['claude', 'codex']);
     expect(Object.keys(statuses).sort()).toEqual(['failed', 'running', 'starting', 'stopped']);
   });
@@ -91,7 +98,7 @@ describe('a session’s repository', () => {
       errorCode: 'repository_not_offered' as const,
     };
     expect(failedWords(failed)).toBe(
-      'The connected runner doesn’t offer its repository, so this run never started.',
+      'Consola can’t work on its repository: neither this workspace’s runner nor its GitHub connection offers it.',
     );
     expect(failedWords(failed)).not.toContain('null');
   });
@@ -211,6 +218,30 @@ describe('sessionScreen', () => {
       kind: 'starting',
       words: 'Starting the sandbox…',
     });
+  });
+
+  it('says why a start still waits in the pool’s line, in place of the sandbox starting', () => {
+    expect(sessionScreen({ ...session, status: 'starting', waiting: 'workspace_cap' })).toEqual({
+      kind: 'starting',
+      words:
+        'This workspace runs as many sessions at once as Consola’s pool allows. This one starts when one of them ends.',
+    });
+    expect(sessionScreen({ ...session, status: 'starting', waiting: 'runner_room' })).toEqual({
+      kind: 'starting',
+      words: 'Waiting for a runner with room…',
+    });
+    expect(sessionScreen({ ...session, status: 'starting', waiting: null })).toEqual({
+      kind: 'starting',
+      words: STARTING_WORDS,
+    });
+  });
+
+  it('reads why a start waits only as the API names it', () => {
+    expect(isWaiting('workspace_cap')).toBe(true);
+    expect(isWaiting('runner_room')).toBe(true);
+    for (const waiting of ['Workspace_cap', 'queue', '', null, undefined, 1, '__proto__']) {
+      expect(isWaiting(waiting)).toBe(false);
+    }
   });
 
   it('shows the chat with the warning above it, and Stop, while running', () => {
@@ -432,12 +463,9 @@ describe('an agent run', () => {
     ],
     [
       'repository_not_offered',
-      'The connected runner doesn’t offer sprocket/catalog-portal, so this run never started.',
+      'Consola can’t work on sprocket/catalog-portal: neither this workspace’s runner nor its GitHub connection offers it.',
     ],
-    [
-      'harness_not_offered',
-      'The connected runner has no API key for Claude Code, so this run never started.',
-    ],
+    ['harness_not_offered', 'No runner ran Claude Code at the time, so this never started.'],
     [
       'agent_run_invalid',
       'Consola Cloud couldn’t put this run together from the factory’s files, so it never started.',

@@ -6,8 +6,9 @@ import { createGitHubStores } from '../adapters/persistence/gitHubStores.js';
 import * as gitHubTables from '../adapters/persistence/gitHubTables.js';
 import type { GitHubRepository } from '../domain/connections.js';
 import type { GitHubApp, GitHubTokenMinter, MintAnswer } from './gitHubPorts.js';
+import type { GitPin } from '../domain/runnerLease.js';
 import { sessionGitTokens } from './sessionGitTokens.js';
-import type { GitPin, SessionGitPorts } from './sessionGitTokens.js';
+import type { SessionGitPorts } from './sessionGitTokens.js';
 
 let client: PGlite;
 let stores: ReturnType<typeof createGitHubStores>;

@@ -20,7 +20,13 @@ import type {
 } from '@consola/runner-protocol';
 import type { CloudSession, CloudSessionStatus, RunnerIdentity } from '../domain/cloudSession.js';
 import type { HostAddressPolicy } from '../domain/hostAddress.js';
-import type { GitPin, PoolSettings, RunnerLease, Waiting } from '../domain/runnerLease.js';
+import type {
+  GitPin,
+  PoolSettings,
+  RunnerLease,
+  StartFacts,
+  Waiting,
+} from '../domain/runnerLease.js';
 import type { ServerProblem } from '../domain/mcpConnections.js';
 import type {
   HeldCopy,
@@ -236,7 +242,10 @@ export type SessionStartRequest = {
   agentRun?: AgentRun;
 };
 
-/** The runner that serves a workspace, as the use cases see it. */
+/**
+ * The runner's socket, as the socket's adapter of the `SessionPool` reaches it (`socketPool`):
+ * the one runner that serves a workspace while the socket remains.
+ */
 export type RunnerChannel = {
   /** What the workspace's connected runner offers, or null when none is connected. */
   connected(workspaceId: string): Offer | null;
@@ -244,6 +253,34 @@ export type RunnerChannel = {
   startSession(runnerId: string, request: SessionStartRequest): Promise<void>;
   /** Hands a stop to the runner. Rejects when it cannot be delivered. */
   stopSession(runnerId: string, sessionId: string): Promise<void>;
+};
+
+/**
+ * Whoever runs a workspace's sessions, as every start, stop and option read sees it: the runner's
+ * socket while it remains (`socketPool`), or the shared pool of runners that lease each session
+ * (`createLeasedPool`; "Cloud · Design: Shared runner pools",
+ * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38). A start is
+ * checked against `startFacts` (`startRefusal`) before anything is recorded or sent.
+ */
+export type SessionPool = {
+  /**
+   * What a start in the workspace may ask for now. `assignedRunner` is the socket's runner, which
+   * the session's row names; null in the pool, where the runner that claims its lease runs it.
+   */
+  startFacts(workspaceId: string): Promise<StartFacts & { assignedRunner: string | null }>;
+  /**
+   * Hands a recorded `starting` session on (`agentRun` for an agent run); rejects when it can't,
+   * and the caller ends the session `failed`, `runner_unreachable` (`queueOnPool`).
+   */
+  queue(session: CloudSession, agentRun: AgentRun | null): Promise<void>;
+  /** Tells whoever holds the session to stop it, once its row has ended. Never throws. */
+  stop(session: CloudSession): Promise<void>;
+  /**
+   * Why each of these `starting` sessions' start still waits (`Waiting`), by id; an id it says
+   * nothing of waits for nothing. Handed only ids of sessions the caller already read as theirs to
+   * see (`findSeen`, `listOwn`, or one it just started): it checks no workspace.
+   */
+  waiting(sessionIds: readonly string[]): Promise<ReadonlyMap<string, Waiting>>;
 };
 
 /**
@@ -435,7 +472,8 @@ export type SessionGateway = { addressOf(sessionId: string): string | null };
 /** Everything the cloud session use cases need. */
 export type CloudSessionPorts = {
   sessions: CloudSessionStore;
-  runners: RunnerChannel;
+  /** Whoever runs the workspace's sessions: every start, stop and option read goes through it. */
+  pool: SessionPool;
   ids: Ids;
   clock: Clock;
   /** Null when the app has no pass key: then it has no runner either, and issues no pass. */
@@ -452,6 +490,8 @@ export type CloudSessionPorts = {
    * address wherever the app names it to a browser (its pass, its answers), never by its sandbox's.
    */
   gateway: SessionGateway | null;
+  /** A log that hears ids and codes alone: a start the pool could not take, say. */
+  report: (line: string) => void;
 };
 
 /** What sending a follow-up needs: the sessions, the time, a pass for its author, and the host. */
@@ -673,8 +713,8 @@ export type RunnerLeaseStore = {
 };
 
 /**
- * A workspace's model keys, one per harness (PR B implements it). A key is a secret: never logged,
- * answered to a person or kept in a record.
+ * A workspace's model keys, one per harness (`createModelKeys` in `application/modelKeys.ts`
+ * implements it). A key is a secret: never logged, answered to a person or kept in a record.
  */
 export type ModelKeyReader = {
   /** The workspace's key for the harness, or null when it has none. */
@@ -683,16 +723,24 @@ export type ModelKeyReader = {
   harnessesWithKeys(workspaceId: string): Promise<Harness[]>;
 };
 
-/** The repositories a workspace's GitHub installations cover, as GitHub says now (PR C). */
+/** What listing the repositories a workspace's GitHub installations cover came to. */
+export type CoveredRepositories =
+  | { kind: 'ok'; repositories: Repository[] }
+  | { kind: 'unavailable' };
+
+/** The repositories a workspace's GitHub installations cover, as GitHub says now (`sessionGitTokens` implements it). */
 export type SessionRepositories = {
-  covered(
-    workspaceId: string,
-  ): Promise<{ kind: 'ok'; repositories: Repository[] } | { kind: 'unavailable' }>;
+  covered(workspaceId: string): Promise<CoveredRepositories>;
 };
 
+/** What pinning a session's repository came to. */
+export type GitPinAnswer =
+  | { kind: 'ok'; pin: GitPin }
+  | { kind: 'not-covered' }
+  | { kind: 'unavailable' };
+
 /**
- * What minting a session's git token came to: PR C's `SessionTokenOutcome`, mirrored here until
- * PR F wires C's adapter and keeps one of the two. The token is a secret: never logged or kept.
+ * What minting a session's git token came to. The token is a secret: never logged or kept.
  */
 export type SessionTokenOutcome =
   | { kind: 'minted'; token: string; expiresAt: number; workflows: boolean }
@@ -709,15 +757,12 @@ export type SessionTokenOutcome =
   | { kind: 'unavailable' };
 
 /**
- * A session's git token, narrowed to its one repository (PR C implements it): `pin` finds the
- * installation and the repository once, when the session's lease is first claimed, and `mint`
- * makes a token for that pin, at the claim and again before one runs out.
+ * A session's git token, narrowed to its one repository (`sessionGitTokens` implements it): `pin`
+ * finds the installation and the repository once, when the session's lease is first claimed, and
+ * `mint` makes a token for that pin, at the claim and again before one runs out.
  */
 export type SessionGitTokens = {
-  pin(
-    workspaceId: string,
-    repository: Repository,
-  ): Promise<{ kind: 'ok'; pin: GitPin } | { kind: 'not-covered' } | { kind: 'unavailable' }>;
+  pin(workspaceId: string, repository: Repository): Promise<GitPinAnswer>;
   mint(workspaceId: string, pin: GitPin): Promise<SessionTokenOutcome>;
 };
 
@@ -739,7 +784,11 @@ export type PoolPorts = {
   report: (line: string) => void;
   /** The SHA-256 of `bytes`, in lowercase hex: how an app document's bytes are checked. */
   sha256: (bytes: Uint8Array) => string;
-  /** Wakes this copy's held polls at once (PR F); other copies find the change within a second. */
+  /**
+   * Wakes this copy's held polls at once, on every change of the pool this copy makes (a start put
+   * in line, a stop asked, a takeover offered): the runner's long poll waits on it, and looks again
+   * at least every second besides, for the changes other copies make.
+   */
   wake: () => void;
 };
 
@@ -816,7 +865,7 @@ export type GatewayPorts = {
  * session's start needs. `report` hears why a run failed to start or an event started nothing,
  * one line each, never what the event says beyond ids and names.
  */
-export type AgentRunPorts = Pick<CloudSessionPorts, 'sessions' | 'runners' | 'ids' | 'clock'> & {
+export type AgentRunPorts = Pick<CloudSessionPorts, 'sessions' | 'pool' | 'ids' | 'clock'> & {
   factories: FactoryStore;
   /**
    * What each agent of a team names that does not resolve (`serversForRun`): a run starts only

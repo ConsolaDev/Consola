@@ -470,18 +470,33 @@ ran. Seeding again records nothing new.
 ## The runner and session passes
 
 A workspace's runner (`consola-runner`, `packages/runner`) connects out to the API, and the
-API hands it the cloud sessions people start. For the proof of concept one
-runner serves one workspace, admitted by a shared secret; enrolling runners
-comes later. Four variables in `.env`, all four or none:
+API hands it the cloud sessions people start. Today `consola-runner` dials only
+the runner's socket, where one runner serves one workspace, admitted by a
+shared secret. Keep `RUNNER_WORKSPACE_ID` set to run it until the runner speaks
+the shared pool's HTTPS calls: unset, the API serves the shared pool, which no
+runner of this repository can reach yet, so no session starts. Three variables
+in `.env`, all three or none, and a fourth that picks how runners are served:
 
 | Variable | What it is |
 | --- | --- |
 | `RUNNER_SECRET` | What the runner presents, at least 32 printable characters with no spaces: `openssl rand -base64 32`. The runner's `CONSOLA_RUNNER_SECRET` (`packages/runner/.env`) holds the same value. |
-| `RUNNER_WORKSPACE_ID` | The one workspace the runner serves, by its id. Find it signed in, at `http://localhost:5175/api/workspaces` (each workspace's `id`). |
+| `RUNNER_WORKSPACE_ID` | Set it to run `consola-runner`: the runner's socket serves that one workspace, by its id (find it signed in, at `http://localhost:5175/api/workspaces`, each workspace's `id`). Unset, the shared pool serves every workspace over HTTPS, which `consola-runner` does not speak yet. |
 | `PASS_PRIVATE_KEY` | The API's own Ed25519 private key, as a JSON Web Key on one line, which signs session passes: `pnpm --filter @consola/cloud-api pass-key:generate`. Keep it in `.env` only: anyone who has it can sign passes every session host accepts. |
 | `SESSION_SECRETS_KEY` | 32 random bytes in base64 (`pnpm --filter @consola/cloud-api secrets-key:generate`, a key of its own, never `CONNECTION_SECRETS_KEY`'s), which seals what a session's host needs to be reached: a locked sandbox's credential, which the runner reports. Changing it costs nothing lasting: each runner reports its sessions' hosts again once it reconnects. |
 
-With none set, the API still starts: no runner can connect, and starting a
+Only the shared pool (`RUNNER_WORKSPACE_ID` unset) reads these, and each is
+refused beside `RUNNER_WORKSPACE_ID`. The pool also needs
+`CONNECTION_SECRETS_KEY`, since every claim opens its workspace's sealed model
+key.
+
+| Variable | What it is |
+| --- | --- |
+| `RUNNER_SECRET_PREVIOUS` | The secret runners used before `RUNNER_SECRET` changed, still admitted while they move to the new one. The same rules as `RUNNER_SECRET`, and never the same value as it, `GATEWAY_SECRET` or `RELAY_SECRET`. |
+| `SHARED_POOL_MAX_SESSIONS` | How many sessions of one workspace the pool runs at once: a whole number, 1 to 100 (default 5). |
+| `SHARED_POOL_START_WAIT_MINUTES` | How long a session waits for a runner before it fails: a whole number, 1 to 120 (default 15). |
+| `RUNNER_LEASE_SECONDS` | How long a runner holds a session without renewing it: a whole number, 6 to 600 (default 90). Shorter only for tests. |
+
+With none of the three set, the API still starts: no runner can connect, and starting a
 session answers 503 `no_runner`. With some but not all, or a key that is no
 Ed25519 private key, the API refuses to start, naming each problem. Neither
 the secret nor the key is ever logged. After setting them, start

@@ -1,0 +1,1 @@
+CREATE INDEX "cloud_session_live_idx" ON "cloud_session" USING btree ("created_at","id") WHERE "cloud_session"."status" in ('starting', 'running');

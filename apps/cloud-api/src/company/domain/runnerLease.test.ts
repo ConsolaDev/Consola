@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { CloudSession } from './cloudSession.js';
 import type { PoolSettings, RunnerLease, StartFacts } from './runnerLease.js';
 import {
+  coveredSpelling,
+  REFUSAL_CODES,
   SHARED_POOL,
   startRefusal,
   sweepStep,
@@ -215,6 +217,37 @@ describe('startRefusal', () => {
       'no_model_key',
     );
     expect(startRefusal(facts({ harnessesRun: [] }), start)).toBe('harness_not_run');
+  });
+});
+
+describe('coveredSpelling', () => {
+  const facts = (repositories: StartFacts['repositories']): StartFacts => ({
+    runners: 'online',
+    harnessesRun: ['claude'],
+    harnessesWithKeys: ['claude'],
+    repositories,
+  });
+
+  it('is the repository as the facts spell it, compared in any case', () => {
+    const listed = facts(['Sprocket/Catalog-Portal']);
+    expect(coveredSpelling(listed, 'sprocket/catalog-portal')).toBe('Sprocket/Catalog-Portal');
+    expect(coveredSpelling(listed, 'Sprocket/Catalog-Portal')).toBe('Sprocket/Catalog-Portal');
+  });
+  it('is null for a repository the facts do not list, or could not read', () => {
+    expect(coveredSpelling(facts(['sprocket/billing']), 'sprocket/catalog-portal')).toBeNull();
+    expect(coveredSpelling(facts('unavailable'), 'sprocket/catalog-portal')).toBeNull();
+  });
+});
+
+describe('REFUSAL_CODES', () => {
+  it("records each refusal as an agent run's code", () => {
+    expect(REFUSAL_CODES).toEqual({
+      runners_offline: 'runner_unavailable',
+      github_unavailable: 'github_unavailable',
+      repository_not_covered: 'repository_not_offered',
+      no_model_key: 'no_model_key',
+      harness_not_run: 'harness_not_offered',
+    });
   });
 });
 

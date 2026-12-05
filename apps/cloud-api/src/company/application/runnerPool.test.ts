@@ -44,6 +44,7 @@ import {
   receiveLeasedRecord,
   releaseLease,
   renewHeldLease,
+  createPoolSweeper,
   sweepPool,
 } from './runnerPool.js';
 import { receiveRecordMessage } from './sessionRecords.js';
@@ -1267,5 +1268,186 @@ describe('sweepPool', () => {
     expect(await sessions.find('s-2')).toMatchObject({ status: 'running' });
     expect(await answeredRecord(records, 'acme', 's-3')).toEqual({ state: 'copying' });
     expect(await sessions.find('s-4')).toEqual(session('s-4'));
+  });
+
+  describe('the sweeper, which moves the grace on whenever the app could not have served renewals', () => {
+    it('pushes the grace a lease term on with each failed read, inside the grace too, and takes over only what was not renewed after', async () => {
+      now = NOW - 100;
+      await runningHeld('s-1', 'sbx-sprocket-1');
+      await runningHeld('s-2', 'sbx-sprocket-2');
+      let down = false;
+      const flaky: PoolPorts = {
+        ...ports,
+        leases: {
+          ...leases,
+          ofPool: (pool) =>
+            down ? Promise.reject(new Error('the database went away')) : leases.ofPool(pool),
+        },
+      };
+      const sweeper = createPoolSweeper(flaky);
+      expect(await sweeper.sweep(NOW - 95)).toEqual(NOTHING);
+      expect(sweeper.graceUntil()).toBe(0);
+
+      // The database is away for longer than a lease; the leases run out at NOW - 10.
+      down = true;
+      for (const [at, graceUntil] of [
+        [NOW - 60, NOW + 30],
+        [NOW - 20, NOW + 70], // inside the grace of the sweep before
+        [NOW + 10, NOW + 100], // inside it again
+        [NOW + 40, NOW + 130],
+      ] as const) {
+        expect(await sweeper.sweep(at)).toEqual(NOTHING);
+        expect(sweeper.graceUntil()).toBe(graceUntil);
+      }
+
+      // It comes back: more than a lease since the last good sweep, so one more term.
+      down = false;
+      now = NOW + 50;
+      expect(await sweeper.sweep(now)).toEqual(NOTHING);
+      expect(sweeper.graceUntil()).toBe(NOW + 140);
+      now = NOW + 60;
+      expect(await renewHeldLease(ports, 's-1', { runnerId: 'runner-a', lease: 1 })).toMatchObject({
+        kind: 'renewed',
+        lease: { number: 1, expiresAt: NOW + 150 },
+      });
+      now = NOW + 139;
+      expect(await sweeper.sweep(now)).toEqual(NOTHING);
+      now = NOW + 140;
+      expect(await sweeper.sweep(now)).toEqual({ offered: 1, ended: 0, sealed: 0 });
+      expect(await leases.ofPool(SHARED_POOL)).toMatchObject([
+        { sessionId: 's-1', number: 1, runnerId: 'runner-a', expiresAt: NOW + 150 },
+        { sessionId: 's-2', number: 2, runnerId: null, takeover: true },
+      ]);
+    });
+
+    it('pushes the grace a lease term on when a read fails in the sweep itself', async () => {
+      now = NOW - 100;
+      await runningHeld('s-1', 'sbx-sprocket-1');
+      let failing = false;
+      const flaky: PoolPorts = {
+        ...ports,
+        leases: {
+          ...leases,
+          unleasedLive: () =>
+            failing ? Promise.reject(new Error('the database went away')) : leases.unleasedLive(),
+        },
+      };
+      const sweeper = createPoolSweeper(flaky);
+      expect(await sweeper.sweep(NOW - 95)).toEqual(NOTHING);
+      failing = true;
+      expect(await sweeper.sweep(NOW - 90)).toEqual(NOTHING);
+      expect(sweeper.graceUntil()).toBe(NOW);
+      failing = false;
+      expect(await sweeper.sweep(NOW - 80)).toEqual(NOTHING);
+      expect(await sweeper.sweep(NOW - 1)).toEqual(NOTHING);
+      expect(await sweeper.sweep(NOW)).toEqual({ offered: 1, ended: 0, sealed: 0 });
+    });
+
+    it('pushes the grace when more than a lease term passed between good sweeps', async () => {
+      now = NOW - 100;
+      await runningHeld('s-1', 'sbx-sprocket-1');
+      const sweeper = createPoolSweeper(ports);
+      expect(await sweeper.sweep(NOW - 100)).toEqual(NOTHING);
+      // The lease ran out at NOW - 10, and the app was not sweeping for 100 seconds.
+      expect(await sweeper.sweep(NOW)).toEqual(NOTHING);
+      expect(sweeper.graceUntil()).toBe(NOW + 90);
+      expect(await leases.ofPool(SHARED_POOL)).toMatchObject([{ sessionId: 's-1', number: 1 }]);
+      expect(await sweeper.sweep(NOW + 89)).toEqual(NOTHING);
+      expect(await sweeper.sweep(NOW + 90)).toEqual({ offered: 1, ended: 0, sealed: 0 });
+    });
+
+    it('counts the gap from when the last good sweep ended, so a sweep slower than a lease term is none', async () => {
+      now = NOW - 100;
+      await runningHeld('s-1', 'sbx-sprocket-1');
+      // A read of the pool's leases that takes 200 seconds while `slow` is set.
+      let slow = false;
+      const slowly: PoolPorts = {
+        ...ports,
+        leases: {
+          ...leases,
+          ofPool: async (pool) => {
+            const read = await leases.ofPool(pool);
+            if (slow) now += 200;
+            return read;
+          },
+        },
+      };
+      const sweeper = createPoolSweeper(slowly);
+      slow = true;
+      now = NOW - 50;
+      expect(await sweeper.sweep(now)).toEqual(NOTHING);
+      expect(now).toBe(NOW + 150);
+      slow = false;
+      // Five seconds after that sweep ended, 205 after it began: the lease that ran out at NOW - 10
+      // is offered, with no grace.
+      now = NOW + 155;
+      expect(await sweeper.sweep(now)).toEqual({ offered: 1, ended: 0, sealed: 0 });
+      expect(sweeper.graceUntil()).toBe(0);
+    });
+
+    /** The pool's store, with `offerTakeover` failing for the sessions `failing` names. */
+    const offersFailFor = (failing: ReadonlySet<string>): PoolPorts => ({
+      ...ports,
+      leases: {
+        ...leases,
+        offerTakeover: (sessionId, number, expiresAt) =>
+          failing.has(sessionId)
+            ? Promise.reject(new Error('the database refused the write: password=hunter2'))
+            : leases.offerTakeover(sessionId, number, expiresAt),
+      },
+    });
+
+    it('pushes the grace a lease term on when every act a sweep tried failed', async () => {
+      now = NOW - 100;
+      await runningHeld('s-1', 'sbx-sprocket-1');
+      await runningHeld('s-2', 'sbx-sprocket-2');
+      const sweeper = createPoolSweeper(offersFailFor(new Set(['s-1', 's-2'])));
+      // Both leases ran out at NOW - 10: both offers are tried, and both fail.
+      now = NOW;
+      expect(await sweeper.sweep(now)).toEqual(NOTHING);
+      expect(sweeper.graceUntil()).toBe(NOW + 90);
+      for (const line of lines) {
+        expect(line).not.toContain('hunter2');
+        expect(line).not.toContain('refused the write');
+      }
+    });
+
+    it('moves no grace for one failing act among others that land, nor for a sweep that tried none', async () => {
+      now = NOW - 100;
+      await runningHeld('s-1', 'sbx-sprocket-1');
+      await runningHeld('s-2', 'sbx-sprocket-2');
+      const sweeper = createPoolSweeper(offersFailFor(new Set(['s-1'])));
+      now = NOW - 50;
+      expect(await sweeper.sweep(now)).toEqual(NOTHING);
+      expect(sweeper.graceUntil()).toBe(0);
+      now = NOW;
+      expect(await sweeper.sweep(now)).toEqual({ offered: 1, ended: 0, sealed: 0 });
+      expect(sweeper.graceUntil()).toBe(0);
+      expect(await leases.ofPool(SHARED_POOL)).toMatchObject([
+        { sessionId: 's-1', number: 1, runnerId: 'runner-a' },
+        { sessionId: 's-2', number: 2, runnerId: null, takeover: true },
+      ]);
+    });
+
+    it('acts as sweepPool does when its sweeps keep the cadence', async () => {
+      now = NOW - 100;
+      await runningHeld('s-1', 'sbx-sprocket-1');
+      const sweeper = createPoolSweeper(ports);
+      expect(await sweeper.sweep(NOW - 100)).toEqual(NOTHING);
+      expect(await sweeper.sweep(NOW - 50)).toEqual(NOTHING);
+      expect(await sweeper.sweep(NOW)).toEqual({ offered: 1, ended: 0, sealed: 0 });
+      expect(sweeper.graceUntil()).toBe(0);
+    });
+
+    it('starts with the setting’s sweepFrom, and never moves the grace back', async () => {
+      const sweeper = createPoolSweeper({
+        ...ports,
+        settings: { ...SETTINGS, sweepFrom: NOW + 3600 },
+      });
+      expect(sweeper.graceUntil()).toBe(NOW + 3600);
+      expect(await sweeper.sweep(NOW)).toEqual(NOTHING);
+      expect(await sweeper.sweep(NOW + 200)).toEqual(NOTHING);
+      expect(sweeper.graceUntil()).toBe(NOW + 3600);
+    });
   });
 });

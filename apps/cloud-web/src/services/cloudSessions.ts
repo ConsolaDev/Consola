@@ -1,4 +1,4 @@
-import { isHarness, isPassVia, isSessionStatus } from '../domain/cloudSession';
+import { isHarness, isPassVia, isSessionStatus, isWaiting } from '../domain/cloudSession';
 import type {
   AgentRunReport,
   AgentRunState,
@@ -164,6 +164,9 @@ function sessionOf(body: unknown): CloudSession | null {
     runnerId: isText(body.runnerId) ? body.runnerId : null,
     origin: isOrigin(body.origin) ? body.origin : null,
     agentRun: reportOf(body.agentRun),
+    // Why a start waits, as far as the page words it: a reason it does not know, or none from an
+    // older API, reads as waiting for nothing, and the page says the sandbox is starting.
+    waiting: isWaiting(body.waiting) ? body.waiting : null,
   };
 }
 
@@ -230,7 +233,10 @@ function factorySessionRefusalOf(status: number, error: unknown): FactorySession
       return status === 409 && isText(body.message) && body.message.trim() !== ''
         ? { code, message: body.message }
         : null;
+    case 'no_model_key':
+      return status === 409 && isHarness(body.harness) ? { code, harness: body.harness } : null;
     case 'no_runner':
+    case 'github_unavailable':
     case 'not_saved':
       return status === 503 ? { code } : null;
     default:

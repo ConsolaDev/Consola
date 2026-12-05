@@ -9,6 +9,7 @@ import type {
   PassAnswer,
   SessionAnswer,
   StopAnswer,
+  WaitingReason,
 } from './cloudSession';
 import { clockTime } from './runWords';
 import type { RecordCutOff } from './sessionChat';
@@ -43,6 +44,16 @@ export const NO_REPOSITORY_TITLE =
   'No repository: it works in an empty folder, with no git credentials, so it pushes nowhere.';
 
 export const STARTING_WORDS = 'Starting the sandbox…';
+
+/**
+ * What a starting session says in place of `STARTING_WORDS` while its start waits in the shared
+ * pool's line, by why: a reason the API gains fails the typecheck until it is worded.
+ */
+export const WAITING_WORDS: Readonly<Record<WaitingReason, string>> = {
+  workspace_cap:
+    'This workspace runs as many sessions at once as Consola’s pool allows. This one starts when one of them ends.',
+  runner_room: 'Waiting for a runner with room…',
+};
 
 /** Above a running session's chat: the sandbox is all there is. */
 export const UNPUSHED_CHANGES_WARNING =
@@ -145,9 +156,9 @@ const FAILURE_CODE_WORDS: Readonly<Record<CellFailureCode, (session: Failed) => 
   runner_unavailable: () =>
     'No runner was connected when the pull request’s event arrived, so this run never started.',
   repository_not_offered: ({ repository }) =>
-    `The connected runner doesn’t offer ${repository ?? 'its repository'}, so this run never started.`,
+    `Consola can’t work on ${repository ?? 'its repository'}: neither this workspace’s runner nor its GitHub connection offers it.`,
   harness_not_offered: ({ harness }) =>
-    `The connected runner has no API key for ${HARNESS_NAMES[harness] ?? harness}, so this run never started.`,
+    `No runner ran ${HARNESS_NAMES[harness] ?? harness} at the time, so this never started.`,
   agent_run_invalid: () =>
     'Consola Cloud couldn’t put this run together from the factory’s files, so it never started.',
   connections_unresolved: () =>
