@@ -815,8 +815,8 @@ const saveFiles = (
 
 const REVIEWER = '---\ndescription: Reviews pull requests.\n---\nYou review pull requests.\n';
 const FILES: FileBody[] = [
-  { path: 'factory.yml', content: 'version: 1\nautomations:\n' },
-  { path: 'agents/reviewer.md', content: REVIEWER },
+  { path: 'factory.yml', content: 'version: 1\nrepos: [sprocket/catalog-portal]\n' },
+  { path: 'agents/reviewer/agent.md', content: REVIEWER },
 ];
 
 describe('factories', () => {
@@ -894,14 +894,15 @@ describe('factories', () => {
     }
   });
 
-  it('refuse files that fail the factory schema, with the errors, and save nothing', async () => {
+  it('refuse files an agent team does not hold, with the errors, and save nothing', async () => {
     const { owner, general } = await acmeWithMembers();
     const deploys = await makeFactory(owner, 'Deploys', general.id);
     const answer = await saveFiles(deploys.id, owner, {
       baseVersion: 1,
       files: [
-        { path: 'factory.yml', content: 'version: 1\nautomations:\n  - name: x\n    bogus: 1\n' },
-        { path: 'agents/reviewer.md', content: '---\ncolour: blue\n---\nYou review.\n' },
+        { path: 'factory.yml', content: 'version: 1\nrepos: []\nbogus: 1\n' },
+        { path: 'agents/reviewer/agent.md', content: '---\ncolour: blue\n---\nYou review.\n' },
+        { path: 'automations/nightly.yaml', content: 'on: manual\n' },
         { path: 'notes.txt', content: 'Remember the milk.' },
       ],
     });
@@ -914,15 +915,20 @@ describe('factories', () => {
     expect(issues).toContainEqual(
       expect.objectContaining({
         file: 'factory.yml',
-        line: 4,
-        message: 'Unrecognized key: "bogus"',
+        line: 3,
+        message: 'Unknown key `bogus` in factory.yml: it takes `version` and `repos`.',
       }),
     );
     expect(issues).toContainEqual(
       expect.objectContaining({
-        file: 'agents/reviewer.md',
-        line: 2,
-        message: 'Unrecognized key in an agent file: `colour`.',
+        file: 'agents/reviewer/agent.md',
+        message: expect.stringContaining('Unknown key `colour`'),
+      }),
+    );
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        file: 'automations/nightly.yaml',
+        message: expect.stringContaining('the old steps format'),
       }),
     );
     expect(issues).toContainEqual(expect.objectContaining({ file: 'notes.txt' }));
@@ -1465,7 +1471,7 @@ describe('agent teams', () => {
     });
   });
 
-  it("save beside the steps design's files with no issue, and refuse a team's problems by file", async () => {
+  it("save with another agent beside them with no issue, and refuse a team's problems by file", async () => {
     const { owner, member, general } = await acmeWithMembers();
     const factory = await makeFactory(owner, 'Reviews', general.id);
     const both = [...FILES, ...CODE_REVIEW_TEAM];

@@ -1278,33 +1278,36 @@ and the routes in `adapters/http/factories.ts`, all under `company/`.
   points at its team through both ids, so its team is always one of its own
   workspace, and a version points at its factory, and a file at its version,
   the same way.
-- **The files** are a factory folder's, in the format `packages/factory-spec`
-  defines: `factory.yml`, `automations/<name>.yaml`, `agents/<name>.md` and
-  `skills/<name>/…`, each a path inside the folder and its text. A factory may
-  also hold an agent team, in a layout of its own (`agents/<name>/agent.md`,
-  `automations/<name>/automation.md`, `skills/<name>/…`; below, "Agent
-  runs"). Runners and scorers have no format there yet, so the app takes
-  none. A file under a later slice's folder (factory-spec's `LATER_FOLDERS`:
-  `environments/`, `connections/`, `evals/`) is stored with factory-spec's
-  notice that it has no effect yet, as the desktop's folder applies it; any
-  other path is refused as the folder's reader refuses a stray. Files are
-  text: a binary file in a skill cannot be saved yet.
-- **A set is stored only if it keeps the schema** (`checkFactoryFiles`). The
-  set is checked first: at most `FACTORY_FILES_MAX` files and
-  `FACTORY_BYTES_MAX` bytes, each path inside the folder and given once, each
-  file at most factory-spec's `MAX_FACTORY_TEXT_BYTES`, with no NUL (no
-  Postgres text holds one) and no lone surrogate. Then factory-spec's
-  `parseFactory` checks every file and the references across them; for a set
-  that holds a team (`hasAgentTeam`), the files in the team's own trees
-  (`agents/<name>/…`, `automations/<name>/…`) are left out of that parse, and
-  `parseAgentTeam` adds its issues, each naming its file. Any issue refuses
-  the whole set: 400 `invalid_files`, with every issue in factory-spec's shape
-  (`file`, `line`, `message`…). Never write a second schema here.
-  factory-spec's `storedFactoryFiles` sorts the files as the folder's reader
-  would (the web app checks a set being edited with it too), into records
-  built by `Object.fromEntries`, so a name such as `__proto__` is checked,
-  never lost. A body over `SAVE_BODY_MAX` is 413 `too_large` before it is
-  read.
+- **The files** are an agent team's (below, "Agent runs"), each a path inside
+  the factory's folder and its text: `factory.yml` (`version: 1` and `repos:`,
+  the repositories it works in), `agents/<name>/agent.md`,
+  `automations/<name>/automation.md` and `skills/<name>/…`. The steps design
+  was dropped on 2026-11-28, and its files (`automations/<name>.yaml`,
+  `agents/<name>.md`, `environments/`, `factory.yml`'s `automations:` and
+  `mcpServers:`) are no factory's any more: a save holding one is refused, its
+  issue saying where the team keeps the same thing. So is any other path, a
+  folder a later slice of the steps roadmap was to read (`evals/`,
+  `connections/`) and a file in an agent's or automation's folder beside its
+  own included. No files, or `factory.yml` alone, is a factory with no team
+  yet: stored, and taking no session until it has an orchestrator
+  (`prepareOrchestratorStart`). Files are text: a binary file in a skill cannot
+  be saved yet. Versions saved before the steps design was dropped stay as
+  they were; their steps files show as problems when a person opens them, and
+  the next save must move or remove them.
+- **A set is stored only if it is an agent team with no issue**
+  (`checkFactoryFiles`). The set is checked first: at most `FACTORY_FILES_MAX`
+  files and `FACTORY_BYTES_MAX` bytes, each path inside the folder and given
+  once, each file at most factory-spec's `MAX_FACTORY_TEXT_BYTES`, with no NUL
+  (no Postgres text holds one) and no lone surrogate. Then factory-spec's
+  `checkAgentTeamFiles` reads it as a team: `factory.yml`, every agent,
+  automation and skill and the references across them (`parseAgentTeam`, so a
+  stored set is one an agent run reads with no issue, and a skill's own rules,
+  `parseSkill`), and every other path. Any issue refuses the whole set: 400
+  `invalid_files`, with every issue in factory-spec's shape (`file`, `line`,
+  `message`…). The web app checks a set being edited with the same function;
+  never write a second schema here. A save answers `notices`, which an agent
+  team's check has none of today. A body over `SAVE_BODY_MAX` is 413
+  `too_large` before it is read.
 - **Versions.** A factory is made blank: version 1, holding no files. Each
   save is the next version, never a change to one. A save names
   `baseVersion`, the version its files were edited from, and lands only while
@@ -1685,10 +1688,11 @@ in `company/domain/agentRun.ts`, the use cases in
   CON-39's and 41.8's. The adapter logs nothing, neither
   the pass nor the text.
 - **Templates.** `GET /api/factory-templates` (`listFactoryTemplates`)
-  answers `FACTORY_TEMPLATES` (`domain/factoryTemplates.ts`): today one,
-  `code-review-team`, factory-spec's `CODE_REVIEW_TEAM_FILES`. The web app
-  merges its files into a factory through the ordinary save; the demo seed
-  installs it too (above, "Runs").
+  answers `FACTORY_TEMPLATES` (`domain/factoryTemplates.ts`), agent teams
+  alone: today one, `code-review-team`, factory-spec's
+  `CODE_REVIEW_TEAM_FILES`. The web app merges its files into a factory
+  through the ordinary save, which checks them as any others; the demo seed
+  installs it too (above, "Runs"), through `checkFactoryFiles` first.
 - **Firing a real pull request locally.**
   `scripts/deliver-pull-request-event.mjs` sends the API the delivery GitHub
   would, with no GitHub and no tunnel. It reads the pull request with your

@@ -50,14 +50,14 @@ The app is built in layers, and imports point inward only.
   factory's files (`factoryProblems.ts`: `FactoryProblem`, `problemOf`,
   `problemPath`, `problemCounts`, `ownProblems`, `sortedProblems`,
   `messageParts`) and the check that finds it as the person edits
-  (`factoryCheck.ts`, factory-spec's parser: see "Factories"), a person's
+  (`factoryCheck.ts`, factory-spec's `checkAgentTeamFiles`: see "Factories"), a person's
   changes over a version (`factoryDraft.ts`: `FactoryDraft`, `draftOf`,
   `withEdit`, `withFileAdded`, `withFiles` (a template's files),
   `withRenamed`, `withSkillRenamed`, `withRemoved`, `withSkillRemoved`, `withRestored`, `discarded`, `filesOf`,
   `fileMarks`, `changeSummary`, `pathMoves`, `broughtIn`, `afterSave`), the
   kinds of file a factory holds, their names and skeletons
-  (`factoryKinds.ts`: `NAME_RULE`, `pathFor`, `skeletonFor`, `checkNaming`,
-  `NamingTarget`), the files open as tabs (`factoryTabs.ts`) and how a
+  (`factoryKinds.ts`: `NAME_RULE`, `pathFor`, `holdsAgent`, `skeletonFor`,
+  `checkNaming`, `NamingTarget`), the files open as tabs (`factoryTabs.ts`) and how a
   Markdown file is shown and edited drawn (`markdownView.ts`: `MarkdownView`,
   `MARKDOWN_VIEWS`, `isMarkdownPath`, a list item's line, `listLineOf`, with
   what Enter and Backspace do there, `listContinuation` and `listMarkerAt`,
@@ -542,7 +542,10 @@ Factories page lists them all.
   The page's words name the factory and say "session"; none says "agent".
 - **Factory definition** (`FactoryDefinitionPage`, CON-74, CON-133) is where
   a factory's files are made and kept, in the browser, with no clone: files
-  are added, renamed, removed and edited here, all a draft until Save. It
+  are added, renamed, removed and edited here, all a draft until Save. A
+  factory is an agent team (`apps/cloud-api/AGENTS.md`, "Factories"): the
+  steps design was dropped on 2026-11-28, and nothing of it is made or offered
+  here. It
   stays at the level of files; forms over a file come later, on pages beside
   it. It takes the whole width of the page's sheet
   (`factoryLayout`) and loads only when it opens (`React.lazy`), since it
@@ -552,41 +555,58 @@ Factories page lists them all.
   Discard and Save), the banner until it is
   hidden for good in this browser, then the files beside the editor:
   - **The files** (`FactoryFileTree`) as the folder holds them
-    (`fileGroups`): `factory.yml`, then `automations/`, `agents/` and
+    (`fileGroups`): `factory.yml`, then `agents/`, `automations/` and
     `skills/`, which always show, empty or not, a skill's files under the
     skill. A filter by path (`/` puts the keyboard there) hides the folders
     with no match. A file the person changed has a dot, one the saved
     version lacks "new", one renamed "renamed" with its old path in the
-    title; its own problems a red count. A file in a folder of its folder
-    (`orchestrator/agent.md` under `agents`, an agent team's layout) sets that
-    inner folder quieter, and it gives way first when the row is narrow. A
-    factory with no files shows its empty folders, and offers New automation, New agent, `factory.yml` and
-    Add a template where the editor would be.
+    title; its own problems a red count. An agent's or automation's row
+    (`orchestrator/agent.md` under `agents`) leads with its folder's name, the
+    one that tells it apart, and its file's name after it is quieter and gives
+    way first when the row is narrow; a file deeper in a skill
+    (`refs/queries.md`) sets its inner folder quieter instead, and that gives
+    way first. A factory with no files shows its empty folders, and offers New
+    agent, New automation, `factory.yml` and Add a template where the editor
+    would be, under a line that says the first agent leads the factory.
   - **New by kind, never by path** (`factoryKinds.ts`). The + at the tree's
-    top offers New automation, New agent, New skill, and `factory.yml` while
-    there is none; each format folder's + makes its kind, a skill's + a file
-    inside it. The person types a name in a field with the path's fixed
-    parts around it (`agents/ [reviewer] .md`), checked as it is typed
-    (`checkNaming`: the name rule, a path the draft holds or holds under
-    Removed, an automation `factory.yml` defines as the latest check read
-    it, a skill's file path as a factory path), with one sentence under it
-    (`nameSentence`). Enter makes the file from its kind's skeleton, which
-    passes the checker (an automation's is `on: manual`, so it never starts
-    a run by itself), and opens it in front with the caret in its body. The
-    name rule is a copy of factory-spec's, pinned by `factoryKinds.test.ts`
-    through the checker, so the page's bundle never loads factory-spec
-    early. Environments are not offered: a stored factory refuses them.
+    top offers New agent, New automation, New skill, and `factory.yml` while
+    there is none; each folder's + makes its kind, a skill's + a file inside
+    it. Each kind is a folder: an agent is `agents/<name>/agent.md`, an
+    automation `automations/<name>/automation.md`, a skill
+    `skills/<name>/SKILL.md`. The person types a name in a field with the
+    path's fixed parts around it (`agents/ [reviewer] /agent.md`; they give
+    way to the name when the row is narrow, what follows it first), checked as
+    it is typed (`checkNaming`: the name rule, a folder the draft holds a file
+    in or holds one in under Removed, a skill's file path as a factory path),
+    with one sentence under it (`nameSentence`). Enter makes the file from its
+    kind's skeleton and opens it in front with the caret in its body. A
+    factory's first agent is its orchestrator (`agentType: ORCHESTRATOR`,
+    `holdsAgent`), a later one an agent it dispatches (`CUSTOM`); an
+    automation's skeleton names no `agent:`, so it goes to the orchestrator,
+    takes an opened pull request, and is `enabled: false`, so it starts no
+    run until the person turns it on; `factory.yml`'s holds `version: 1` and
+    an empty `repos:`, said in a comment. Each passes the checker, but an
+    automation in a factory with no orchestrator yet, which the problems say.
+    The name rule is the narrowest of factory-spec's (an agent's or
+    automation's folder and a skill's), copied and pinned by
+    `factoryKinds.test.ts` through the checker, so the page's bundle never
+    loads factory-spec early.
   - **Rename and delete** from each file's ⋯, also on a right-click, and F2
-    and Delete on the row (`factory.yml` deletes only; a skill's `SKILL.md`
-    neither, its skill's ⋯ acting on the folder). A rename keeps the file's
-    text and its tab's place, and renaming it back leaves no change;
-    renaming a skill moves its folder and its `SKILL.md`'s `name:`, nothing
-    else (a reference elsewhere shows as a problem). A delete asks nothing:
+    and Delete on the row (`factory.yml` deletes only, and so does any file
+    the team does not read, a steps file among them; a skill's `SKILL.md`
+    neither, its skill's ⋯ acting on the folder). Renaming an agent or an
+    automation renames its folder (`agents/ [reviewer] /agent.md`). A rename
+    keeps the file's text and its tab's place, and renaming it back leaves no
+    change; renaming a skill moves its folder and its `SKILL.md`'s `name:`,
+    and renaming an agent moves nothing else either (an automation's
+    `agent:`, or a `spawnableBy`, naming it shows as a problem). A delete asks nothing:
     the file, or the whole skill as one entry, waits under "Removed on save"
     with the person's text, and Restore brings it back as it was (off, and
     saying why, while a file holds a path it would take).
   - **The editor** (`CodeEditor`, CodeMirror 6) shows the files open as tabs
-    (`EditorTabs`, `factoryTabs.ts`; closing one keeps its edits), each file
+    (`EditorTabs`, `factoryTabs.ts`; closing one keeps its edits; a tab names
+    a file in a folder of its folder by that folder too, `review/agent.md`,
+    since every agent's file is an `agent.md`), each file
     keeping its own undo history and place, which follow it when it is
     renamed (`pathMoves`); a change is always the shown file's, at the path
     it has now. YAML, and Markdown with YAML
@@ -617,13 +637,17 @@ Factories page lists them all.
     shows its description, never its picture. Turning the view keeps the line
     at the editor's top where it was.
   - **Problems as the person types.** `factoryCheck.ts` runs factory-spec's
-    `parseFactory` over the set as the API reads it (`storedFactoryFiles`),
-    shortly after typing stops. A set holding an agent team (`hasAgentTeam`)
-    is checked as the API's `checkFactoryFiles` checks it, a rule kept in
-    step by hand: the team's trees (`agents/<n>/…`, `automations/<n>/…`) are
-    left out of that parse, and `parseAgentTeam`'s issues, each on its file,
-    join the problems. It is loaded with `import()` once the page
-    opens: it carries YAML and zod. factory-spec is built as CommonJS, so
+    `checkAgentTeamFiles` over the set shortly after typing stops: the very
+    function the API's `checkFactoryFiles` checks a save with, so the two
+    never drift. It reads `factory.yml` (`version: 1`, `repos:`), every
+    agent, automation and skill and the references across them, and says of
+    any other path what it is: a file in the old steps format
+    (`automations/<name>.yaml`, `agents/<name>.md`, `environments/…`,
+    `factory.yml`'s `automations:` and `mcpServers:`) says where the team
+    keeps the same thing, so a factory saved before the design was dropped
+    opens with its steps files named as problems, each to move or delete. A
+    blank factory, or one with `factory.yml` alone, has none. It is loaded
+    with `import()` once the page opens: it carries YAML and zod. factory-spec is built as CommonJS, so
     `vite.config.ts` has the dev server pre-bundle it and the build convert
     it (`COMMONJS_LINKED`). A problem shows in the panel under the
     editor (`ProblemsPanel`), as a wavy line and a red line number, and in
@@ -649,8 +673,8 @@ Factories page lists them all.
     "Removed on save". Discard returns to the saved version: new files go,
     removed ones come back, renames are undone.
   - **Add a template**, in the bar (and in a factory with no files), reads
-    `GET /api/factory-templates` as it opens and lists each template (the
-    code review team, an agent team) with Add, which merges its files into
+    `GET /api/factory-templates` as it opens and lists each template, agent
+    teams alone (today the code review team), with Add, which merges its files into
     the draft (`withFiles`): a file at the same path takes the template's
     text, a path the draft lacks is a new file, and one the person removed
     stays under "Removed on save". A strip says how many were added,
