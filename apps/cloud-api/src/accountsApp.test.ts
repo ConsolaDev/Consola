@@ -2898,7 +2898,6 @@ describe('routes', () => {
       'POST /api/factories/:factoryId/versions',
       'GET /api/factory-templates',
       'GET /api/runs',
-      'POST /api/runs/:runId/approval',
       'GET /api/runs/:runId',
       'GET /api/cloud-sessions/options',
       'POST /api/cloud-sessions',
