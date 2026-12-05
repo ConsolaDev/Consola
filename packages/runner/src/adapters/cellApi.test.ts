@@ -325,7 +325,7 @@ describe('what each status means', () => {
       });
     }
     await unreachable(api.work(query));
-    expect(lines).toHaveLength(1);
+    expect(lines).toEqual(['the cell did not answer work (no connection)']);
 
     const target = await startCell(() => ({ status: 200, json: RENEWAL }));
     const redirecting = await startCell(() => ({
@@ -334,6 +334,7 @@ describe('what each status means', () => {
     }));
     const second = setUp(redirecting);
     await unreachable(second.api.renew(SESSION, LEASE));
+    expect(second.lines).toEqual(['the cell did not answer renew (refused a redirect)']);
     expect(target.seen).toEqual([]);
   });
 });
@@ -364,6 +365,7 @@ describe('what the cell answers', () => {
   it('is unreachable on a body that is not JSON or is too large', async () => {
     const notJson = setUp(await startCell(() => ({ status: 200, text: '<html>' })));
     await unreachable(notJson.api.renew(SESSION, LEASE));
+    expect(notJson.lines).toEqual(['the cell did not answer renew (answer not JSON)']);
     const huge = setUp(
       await startCell(() => ({
         status: 200,
@@ -371,6 +373,7 @@ describe('what the cell answers', () => {
       })),
     );
     await unreachable(huge.api.renew(SESSION, LEASE));
+    expect(huge.lines).toEqual(['the cell did not answer renew (answer too large)']);
   });
 
   it('logs a refusal reason on one line, within the cap', async () => {

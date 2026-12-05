@@ -22,13 +22,25 @@ const HEADER = `/**
 
 `;
 
-type Json = Record<string, unknown>;
+/** What JSON holds. */
+type JsonValue = string | number | boolean | null | JsonValue[] | Json;
+type Json = { [key: string]: JsonValue };
 
-const isObject = (value: unknown): value is Json =>
+const isObject = (value: JsonValue | undefined): value is Json =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** The spec on disk, which must be an object. */
+function loadSpec(): Json {
+  const parsed = JSON.parse(readFileSync(SPEC, 'utf8')) as JsonValue;
+  if (!isObject(parsed)) throw new Error("cloud-api's openapi.json is not an object");
+  return parsed;
+}
+
+/** The object at `value`, or none. */
+const objectOf = (value: JsonValue | undefined): Json => (isObject(value) ? value : {});
+
 /** Every `#/components/<group>/<name>` a value refers to, found anywhere inside it. */
-function refsIn(value: unknown, found: Set<string> = new Set()): Set<string> {
+function refsIn(value: JsonValue | undefined, found: Set<string> = new Set()): Set<string> {
   if (Array.isArray(value)) {
     for (const each of value) refsIn(each, found);
   } else if (isObject(value)) {
@@ -66,19 +78,20 @@ export function runnerSpecOf(spec: Json): Json {
   for (const ref of [...reached].sort()) {
     const [, , group, name] = ref.split('/');
     if (group === undefined || name === undefined) continue;
-    const from = components[group] as Json;
-    const into = isObject(filtered[group]) ? filtered[group] : {};
-    into[name] = from[name];
+    const into = objectOf(filtered[group]);
+    const value = objectOf(components[group])[name];
+    if (value !== undefined) into[name] = value;
     filtered[group] = into;
   }
   const { paths: _paths, components: _components, ...rest } = spec;
-  return { ...rest, paths: kept, ...(reached.size > 0 ? { components: filtered } : {}) };
+  const result = { ...rest, paths: kept };
+  return reached.size > 0 ? { ...result, components: filtered } : result;
 }
 
 describe('apiContract.ts', () => {
   it('keeps only the runner routes, and the schemas they reach', () => {
-    const filtered = runnerSpecOf(JSON.parse(readFileSync(SPEC, 'utf8')) as Json);
-    expect(Object.keys(filtered.paths as Json).sort()).toEqual([
+    const filtered = runnerSpecOf(loadSpec());
+    expect(Object.keys(objectOf(filtered.paths)).sort()).toEqual([
       '/api/runner/sessions/{sessionId}/claim',
       '/api/runner/sessions/{sessionId}/record/batches',
       '/api/runner/sessions/{sessionId}/record/seal',
@@ -87,13 +100,13 @@ describe('apiContract.ts', () => {
       '/api/runner/sessions/{sessionId}/update',
       '/api/runner/work',
     ]);
-    const schemas = Object.keys((filtered.components as Json).schemas ?? {});
+    const schemas = Object.keys(objectOf(objectOf(filtered.components).schemas));
     expect(schemas).toContain('RunnerSessionClaim');
     expect(schemas).not.toContain('SignInMethods');
   });
 
   it("is cloud-api's openapi.json, filtered to the runner's routes, as generated", async () => {
-    const filtered = runnerSpecOf(JSON.parse(readFileSync(SPEC, 'utf8')) as Json);
+    const filtered = runnerSpecOf(loadSpec());
     const types = astToString(
       await openapiTS(filtered as unknown as Parameters<typeof openapiTS>[0], {
         alphabetize: false,

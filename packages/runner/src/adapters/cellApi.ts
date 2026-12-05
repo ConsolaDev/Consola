@@ -106,6 +106,20 @@ function wireQuery(query: WorkQuery): {
   return query.takeovers ? { ...wire, takeovers: '1' } : wire;
 }
 
+const isCellUnreachable = Schema.is(CellUnreachable);
+
+/** The fixed words for why a call failed, from the error `fetch` or the client threw. */
+function causeOf(error: unknown): string {
+  if (isCellUnreachable(error)) return error.problem;
+  if (error instanceof Error) {
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') return 'timed out';
+    if (error instanceof SyntaxError) return 'answer not JSON';
+    const inner = error.cause;
+    if (inner instanceof Error && /redirect/i.test(inner.message)) return 'refused a redirect';
+  }
+  return 'no connection';
+}
+
 /** What a stream reader hands back: the end, or a chunk. */
 type Chunk = { done: true; value?: undefined } | { done: false; value: Uint8Array };
 
@@ -126,13 +140,13 @@ async function cappedFetch(request: Request): Promise<Response> {
   let size = 0;
   for (;;) {
     const next: unknown = await reader.read();
-    if (!isChunk(next)) throw new Error('the answer is unreadable');
+    if (!isChunk(next)) throw new CellUnreachable({ problem: 'answer unreadable' });
     if (next.done) break;
     const value = next.value;
     size += value.byteLength;
     if (size > ANSWER_MAX_BYTES) {
       await reader.cancel();
-      throw new Error('the answer is too large');
+      throw new CellUnreachable({ problem: 'answer too large' });
     }
     chunks.push(value);
   }
@@ -163,7 +177,8 @@ export function makeCellApi(options: CellApiOptions): CellApi {
         );
         return { status: response.status, body: response.ok ? data : error };
       },
-      catch: () => new CellUnreachable({ problem: `the cell did not answer ${route}` }),
+      catch: (error) =>
+        new CellUnreachable({ problem: `the cell did not answer ${route} (${causeOf(error)})` }),
     }).pipe(Effect.tapError((unreachable) => options.log(unreachable.problem)));
 
   const unreachable = (problem: string): Effect.Effect<never, CellUnreachable> =>
