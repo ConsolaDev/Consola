@@ -135,6 +135,10 @@ fi
 
 # The key the host checks every pass with (a public key).
 mkdir -p "$workspace/.consola"
+# The host listens on a socket in this folder (--follow-socket) and refuses a folder
+# others may open, never changing it: the runner may have made it already
+# (agent-run.json), at 0755, so it is made private every time.
+chmod 0700 "$workspace/.consola"
 key=$(printf '%s' "$CONSOLA_PASS_PUBLIC_KEY")
 printf '%s\n' "$key" > "$key_file"
 

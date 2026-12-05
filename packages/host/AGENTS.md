@@ -1798,7 +1798,9 @@ reads the session's lines again from inside the sandbox, in stdout's place
   Its path is checked before any CLI starts (a start failure, above), and the
   socket listens once the record prints. Without the flag nothing listens, and
   stdout is as before. Cloud sessions are to use `/workspace/.consola/host.sock`;
-  the session template does not pass the flag yet.
+  the template's start script passes `--follow-socket /workspace/.consola/host.sock`
+  and makes `/workspace/.consola` `0700` for it every time (the runner may have
+  made it at `0755`, which the host refuses and never changes).
 - **The request.** A follower connects and writes one line, a
   `HostFollowRequest` (`{"type":"follow","from":<RecordCopyPoint>}`), read with
   the protocol's `readHostFollowRequest`: at most `FOLLOW_REQUEST_MAX_BYTES`

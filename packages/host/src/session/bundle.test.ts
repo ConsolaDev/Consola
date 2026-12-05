@@ -12,6 +12,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -24,6 +25,8 @@ import * as Effect from 'effect/Effect';
 import * as Queue from 'effect/Queue';
 import { REDACTED, readSessionLine } from '@consola/runner-protocol';
 import { afterEach, beforeAll, describe, expect, it } from 'vite-plus/test';
+import { lookAt, ownUid } from '../adapters/socketPath.ts';
+import { decideSocketFolder } from '../core/socketPath.ts';
 import { printedRecord } from '../testing/conversationRecord.ts';
 import { isolateMachine } from '../testing/machine.ts';
 
@@ -914,6 +917,32 @@ describe('consola-session-start', () => {
         expect(output.includes(FILE_TOKEN)).toBe(false);
         expect(output.includes(encodeURIComponent(FILE_TOKEN))).toBe(false);
       }
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it.each([
+    ['one the runner made', true],
+    ['none yet', false],
+  ])(
+    "makes the follow socket's folder private for the host, with %s",
+    (_case, existing) => {
+      const scripted = scriptMachine();
+      writeCloningGit(scripted);
+      writeRecordingNode(scripted);
+      const consola = join(scripted.workspace, '.consola');
+      if (existing) {
+        // The runner makes the folder for agent-run.json, under umask 022.
+        mkdirSync(consola, { mode: 0o755 });
+        chmodSync(consola, 0o755);
+      }
+      const ran = runScript(scripted);
+      expect(ran.status, ran.stderr).toBe(0);
+      expect(statSync(consola).mode & 0o777).toBe(0o700);
+      // The host's own rule takes it, so it would not refuse to listen there.
+      expect(decideSocketFolder(consola, lookAt(consola), ownUid() ?? 0)).toEqual({
+        folder: 'use',
+      });
     },
     TEST_TIMEOUT_MS,
   );
