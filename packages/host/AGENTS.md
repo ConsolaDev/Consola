@@ -73,7 +73,8 @@ and `runtime`, `session/adapters` all three; the pure ring is held to what
   `listenSessionHost`, over the core's `listenHost`), verifying a pass's
   signature (`passVerifier.ts`), the socket's tickets (`socketTickets.ts`), the
   dev pass (`devPass.ts`), the lines on stdout (`stdoutEvents.ts`) and the
-  session's record among them (`stdoutRecord.ts`, "The record"), Consola's MCP
+  session's record among them (`stdoutRecord.ts`, "The record"), the one output
+  they all go through (`hostOutput.ts`, "A reader that goes away"), Consola's MCP
   server at `/mcp` (the core's `adapters/mcpHttp.ts`) and an agent run's
   follow-ups (`followUpHttp.ts`).
 - `session/main.ts` is the session host's entry: the package's `consola-host`
@@ -1504,8 +1505,9 @@ opens the session's thread (`openSession`, over `ThreadRuntime.open`, or `openWi
 run), then listens (`listenSessionHost`), so `ready` means a client can connect now.
 
 - **Stdout is JSON lines and nothing else** (`@consola/runner-protocol`'s
-  `HostLine`, printed by `session/adapters/stdoutEvents.ts`; the runner reads them
-  with the protocol's `readHostLine`), each flushed before the next is written:
+  `HostLine`, printed by `session/adapters/stdoutEvents.ts` through the host's
+  one output, below; the runner reads them with the protocol's `readHostLine`),
+  each flushed before the next is written:
   `{"type":"ready","port":<n>}` (the port it got), with `--dev`
   `{"type":"dev-pass","pass":"<jwt>","expiresInSeconds":43200}`, then
   `{"type":"title","title":"…"}` and
@@ -1521,6 +1523,35 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   `packages/runner/AGENTS.md`'s ("What a line becomes"). Every Effect log goes
   to stderr
   (`Logger.LogToStderr` over the whole program), and so does every error.
+- **A reader that goes away** (`session/adapters/hostOutput.ts`). Every line
+  (`ready`, `dev-pass`, `status`, `title`, `agent-run`, `sandbox-link`, the
+  record, `record-done`, `exit`) goes through one output, `makeHostOutput` over
+  `stdoutSink()`, made as `runSession` starts; nothing writes `process.stdout`
+  directly. Its text and order are as before.
+  - **Gone.** stdout's `'error'` has a listener, so a broken pipe (EPIPE, or any
+    other error, or a stream that closed or throws on a write) never ends the
+    host as an unhandled `'error'`. The output drops its reader: the line in
+    hand resumes, and every line after it resolves at once and is dropped,
+    never queued in Node's buffer. The host keeps serving its clients, and a
+    signal or an idle exit ends it as before, exit 0. One warning on stderr
+    says the lines have no reader any more.
+  - **There, but taking nothing** (a pipe nobody drains). Only the writer whose
+    line is in hand waits. The record's end (`record.done`, "The record") counts
+    a line in hand as not printed, so its catch-up (`RECORD_CATCH_UP`) waits for
+    it. Once the catch-up is over, the end lets the printer finish its line in
+    hand for `HOST_END_WRITE_WAIT` (2 s) at most; past that it lets the reader
+    go (`HostOutput.letGo`, logged on stderr): the line resumes, the printer ends
+    at once, and every line after it, `record-done` and `exit` included, is
+    dropped. `record-done`, and the idle exit's `exit` line, each wait for their
+    reader `HOST_END_WRITE_WAIT` at most. So neither holds up the record's end
+    or the host's exit: an idle exit ends within the catch-up and two such
+    waits, and a signal within the 15 s grace.
+  - On E2B the sandbox's daemon keeps taking a command's output whoever reads
+    it, so there this is a backstop. Locally a broken pipe ended the host, and a
+    pipe nobody drained held the idle exit for good.
+  - A follower can take stdout's place (`HostOutput.switchTo`, a `LineSink`):
+    the reader before it is let go (its line in hand resumes, and is closed),
+    and every later line goes to the new one.
 - **The folder warning.** One line on stderr as it starts, once `--cwd` is known to be a folder
   and before any CLI runs: `consola-host: warning: turns in <cwd> load its project settings and
   hooks with no trust prompt (…), and t3 writes checkpoint refs (…) into its git repository.`
@@ -1595,7 +1626,8 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
     and buffers what a subscriber has not taken, up to 1,000 events or 8 MiB,
     and fails a subscriber past that, never the thread. Each line is handed to
     stdout once the one before it is written, so a pipe the runner reads slowly
-    slows the copy alone. A subscription that fails stops the copy there, and
+    slows the copy alone, and one nobody reads holds up its end only so long
+    ("A reader that goes away"). A subscription that fails stops the copy there, and
     `record-done` says `fell-behind`; so does one that has not printed what was
     stored when `RECORD_CATCH_UP` runs out, or whose stop did not answer by
     then (a stop under way is let finish, since t3's shutdown is not cut
@@ -1607,7 +1639,9 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
     events printed are the first of the thread's, in order.
   - **One line at a time, counted whole.** An event's lines are printed
     uninterruptibly, so the copy's end waits for the line in hand and
-    `record-done`'s counts are the lines printed.
+    `record-done`'s counts are the lines printed. It waits `HOST_END_WRITE_WAIT`
+    past the catch-up at most: a reader that took nothing by then is let go, and
+    gets no `record-done`.
   - **On E2B the runner asks first.** E2B's stop destroys the sandbox at once,
     so the runner asks the host to finish before it: the template's
     `consola-session-finish` sends the host SIGTERM ("Signals", below), on
@@ -1618,7 +1652,8 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   `connectedClients()`, whether a turn runs (`working`), and the last activity:
   the thread's (`lastActivityMs`) or the last moment a client was connected,
   whichever is later; becoming ready counts as activity. When it holds, the
-  host prints `exit`, closes the session and exits 0. Closing has the
+  host prints `exit` (waiting `HOST_END_WRITE_WAIT` at most for its reader),
+  closes the session and exits 0. Closing has the
   shutdown's grace too: however a session ends (idle, a failure, a signal),
   `runSession` arms the forced exit (`HostStopping`) before anything it
   started is closed, so a stop that hangs (a provider session's, say) ends in
@@ -1697,7 +1732,17 @@ idle exit's `exit` line, seals whole to the turn the session showed. Stopped
 mid-turn (each recorded frame paced, `CONSOLA_TEST_REPLAY_PACE_MS`, the replay
 `CONSOLA_TEST_REPLAY_CUT_SHORT`, so its close does not fail on the frames left
 unplayed), the record still seals whole, to the run as t3's shutdown ended it
-(`cancelled`), never as it was running when the host was asked to stop.
+(`cancelled`), never as it was running when the host was asked to stop. With
+the test's end of stdout closed after `ready`, the host still answers a
+client's message and exits 0 on SIGTERM; with stdout a pipe the test stops
+reading after `dev-pass`, and a record far past what the pipe holds (the MCP
+app replay, its document past 512 KiB, `CONSOLA_TEST_MCP_APP`), the idle exit
+ends 0 within 15 s of going idle, never through the forced exit.
+`session/adapters/hostOutput.test.ts` holds the output's own cases: a line its
+reader never takes resumes when the reader is let go and when another takes
+over, which gets every line after it; and over a stream that is never drained,
+a broken pipe resumes the line in hand, reaches no one as unhandled, and no
+line after it reaches the stream, nor after a write that throws.
 `session/adapters/stdoutRecord.test.ts` holds the record's own cases over the
 `tool_call_denied_write` replay: sealed, it folds to what a client watching from
 the start folded, through the thread's end, with a command after the stop

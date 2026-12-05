@@ -9,7 +9,8 @@
  *     [--agent-run <JSON file>]
  *
  * It prints JSON lines on stdout and nothing else (`HostLine`,
- * `adapters/stdoutEvents.ts`, and the session's record, `adapters/stdoutRecord.ts`): the runner
+ * `adapters/stdoutEvents.ts`, and the session's record, `adapters/stdoutRecord.ts`), all through
+ * one output (`adapters/hostOutput.ts`), which a reader that goes away never holds up: the runner
  * (`@consola/runner`) starts it in a sandbox and reads them. t3's logs and every error go to stderr. It exits 0 after
  * `{"type":"exit","reason":"idle"}`, or on SIGTERM or SIGINT once the session has stopped; 1, with
  * a message on stderr and nothing on stdout, when it cannot start.
@@ -38,9 +39,10 @@ import type * as Layer from 'effect/Layer';
 import * as Logger from 'effect/Logger';
 import * as Schema from 'effect/Schema';
 import { readAgentRun } from '@consola/runner-protocol';
-import type { AgentRun } from '@consola/runner-protocol';
+import type { AgentRun, HostLine } from '@consola/runner-protocol';
 import { makeDevAccess } from './adapters/devPass.ts';
 import type { DevAccess } from './adapters/devPass.ts';
+import { HOST_END_WRITE_WAIT, makeHostOutput, stdoutSink } from './adapters/hostOutput.ts';
 import { PassKeyInvalid, parsePassKey } from './adapters/passVerifier.ts';
 import { listenSessionHost } from './adapters/sessionServer.ts';
 import type { HostListening } from '../adapters/rpcServer.ts';
@@ -49,7 +51,6 @@ import {
   reportAgentRun,
   reportSession,
   writeHostLine,
-  writeHostText,
 } from './adapters/stdoutEvents.ts';
 import { printRecord } from './adapters/stdoutRecord.ts';
 import { isLoopback } from './core/bind.ts';
@@ -373,7 +374,9 @@ export type RuntimeFor = (
  * `ready` (and, with `--dev`, the pass), then the session's record and `title` and `status` lines
  * as they change, and `record-done` then `exit` when it is idle. Everything it starts (the server,
  * the thread, the provider session and the CLI it runs) stops when it returns or is interrupted,
- * `HostStopping` first, and the record's `record-done` before the rest.
+ * `HostStopping` first, and the record's `record-done` before the rest. Every line goes through
+ * one output, stdout's (`makeHostOutput`): a reader that goes away drops the lines after it, and
+ * one that takes nothing holds up `record-done` and `exit` only `HOST_END_WRITE_WAIT` each.
  */
 export const runSession = (
   args: SessionArgs,
@@ -384,6 +387,9 @@ export const runSession = (
   StartFailed | PassKeyInvalid | ThreadRuntime.ThreadRuntimeError | ThreadRuntime.ThreadStreamEnded
 > =>
   Effect.gen(function* () {
+    // Where every line goes: stdout, whose broken pipe never ends the process.
+    const output = yield* makeHostOutput(stdoutSink());
+    const say = (line: HostLine) => writeHostLine(output, line);
     const cellKey =
       args.access.type === 'key' ? yield* readPassKey(args.access.publicKeyFile) : null;
     const spec: SessionHostSpec =
@@ -401,7 +407,7 @@ export const runSession = (
         ? undefined
         : {
             hostPort: () => served.port,
-            ask: (port) => writeHostLine({ type: 'sandbox-link', port }),
+            ask: (port) => say({ type: 'sandbox-link', port }),
           };
     const handle = yield* openSession(spec, { ...options, links }).pipe(
       Effect.provide(runtimeFor({ stateDir })),
@@ -432,9 +438,9 @@ export const runSession = (
 
     // What `ready` says, read before it is written: a retitle after it is the report's to say.
     const said = { status: 'idle' as const, title: handle.snapshot().thread.title };
-    yield* writeHostLine({ type: 'ready', port: listening.port });
+    yield* say({ type: 'ready', port: listening.port });
     if (access.devPass !== null) {
-      yield* writeHostLine({
+      yield* say({
         type: 'dev-pass',
         pass: access.devPass.pass,
         expiresInSeconds: access.devPass.expiresInSeconds,
@@ -445,15 +451,14 @@ export const runSession = (
     const record = yield* printRecord({
       handle,
       sessionId: args.spec.sessionId,
-      write: writeHostText,
+      write: output.write,
+      letGo: output.letGo,
     });
-    const reporting = yield* reportSession(handle, writeHostLine, said).pipe(Effect.forkScoped);
+    const reporting = yield* reportSession(handle, say, said).pipe(Effect.forkScoped);
     // An agent run: its report as it changes, and its prompt, which the host sends itself (past
     // the client command policy, `src/core/commandPolicy.ts`, which governs RPC clients alone).
     const reportingRun =
-      agentRun === null
-        ? null
-        : yield* reportAgentRun(agentRun, writeHostLine).pipe(Effect.forkScoped);
+      agentRun === null ? null : yield* reportAgentRun(agentRun, say).pipe(Effect.forkScoped);
     if (agentRun !== null) {
       yield* agentRun.start.pipe(
         Effect.tapCause((cause) => Effect.logError('The agent run’s prompt was refused.', cause)),
@@ -467,7 +472,10 @@ export const runSession = (
     yield* Fiber.interrupt(reporting);
     if (reportingRun !== null) yield* Fiber.interrupt(reportingRun);
     yield* record.done;
-    yield* writeHostLine({ type: 'exit', reason: 'idle' });
+    // A reader that takes nothing holds the exit up this long at most; one let go, not at all.
+    yield* say({ type: 'exit', reason: 'idle' }).pipe(
+      Effect.timeoutOrElse({ duration: HOST_END_WRITE_WAIT, orElse: () => Effect.void }),
+    );
   }).pipe(
     // However the session ends (idle, a failure, a signal), the forced exit is armed before
     // anything it started is closed, so a stop that hangs cannot keep the process alive.

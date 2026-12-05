@@ -5,6 +5,7 @@ import { isActiveRun } from '@consola/orchestration/orchestration-v2/CommandPoli
 import type { AgentRunReport, HostLine, HostSessionStatus } from '@consola/runner-protocol';
 import { sameReport } from '../core/agentRun.ts';
 import type { AgentRunSession, SessionHandle } from '../runtime/agentRunSession.ts';
+import type { HostOutput } from './hostOutput.ts';
 
 /**
  * A `HostLine` as printed: one JSON object on one line. The runner reads it with
@@ -13,18 +14,15 @@ import type { AgentRunSession, SessionHandle } from '../runtime/agentRunSession.
 export const encodeHostLine = (line: HostLine): string => `${JSON.stringify(line)}\n`;
 
 /**
- * Prints one line's text (`encodeHostLine`'s, its newline included) on stdout and waits until
- * Node has handed it on (a pipe to the runner is asynchronous), so a process that exits right
- * after loses no line, and a writer that waits for each never piles lines up in Node's buffer.
+ * Prints one line on the host's output (`HostOutput.write`, stdout first) and waits until Node
+ * has handed it on (a pipe to the runner is asynchronous), so a process that exits right after
+ * loses no line, and a writer that waits for each never piles lines up in Node's buffer. A reader
+ * that went away, or was let go, takes no line: it resumes at once.
  */
-export const writeHostText = (text: string): Effect.Effect<void> =>
-  Effect.callback<void>((resume) => {
-    process.stdout.write(text, () => resume(Effect.void));
-  });
-
-/** Prints one line on stdout and waits until Node has handed it on (`writeHostText`). */
-export const writeHostLine = (line: HostLine): Effect.Effect<void> =>
-  writeHostText(encodeHostLine(line));
+export const writeHostLine = (
+  output: Pick<HostOutput, 'write'>,
+  line: HostLine,
+): Effect.Effect<void> => output.write(encodeHostLine(line));
 
 /**
  * The session's status from t3's projection of its thread: a pending runtime request (t3's

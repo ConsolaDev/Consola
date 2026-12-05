@@ -11,7 +11,8 @@
  * hub and buffers what a subscriber has not taken yet, up to its budget (1,000 events or 8 MiB),
  * and a subscriber that falls past it is failed, never waited for. A line is handed on only once
  * the one before it is written, so a pipe the runner reads slowly slows the copy, never the
- * thread. A copy whose subscription fails stops there and says `fell-behind`.
+ * thread. A copy whose subscription fails stops there and says `fell-behind`. A reader that takes
+ * nothing at all holds up the copy's end only so long (`HOST_END_WRITE_WAIT`): then it is let go.
  *
  * Whole means up to the thread's end, not up to a moment. As the session stops, the thread is
  * stopped first (`ThreadHandle.stop`): no command a client sends reaches it from then on, and t3's
@@ -54,6 +55,7 @@ import {
   startedCopy,
 } from '../core/recordCopy.ts';
 import type { RecordCopy, RecordLimits } from '../core/recordCopy.ts';
+import { HOST_END_WRITE_WAIT } from './hostOutput.ts';
 import { encodeHostLine } from './stdoutEvents.ts';
 
 /**
@@ -145,6 +147,11 @@ export type RecordPrinter = {
    * closes, so a session that stops however it stops (a signal, a failure) prints it. Nothing of
    * the record is printed after it. A copy that printed no head prints no `record-done`: there is
    * no record.
+   *
+   * It ends in bounded time whatever the reader does. Once the catch-up is over, a line still in
+   * hand is let finish for `HOST_END_WRITE_WAIT`; past that the reader is let go (`letGo`: the
+   * line resumes, and every line after it, `record-done` included, is dropped). `record-done`
+   * waits for its reader `HOST_END_WRITE_WAIT` at most.
    */
   readonly done: Effect.Effect<void>;
 };
@@ -153,7 +160,7 @@ export type RecordPrinter = {
  * Starts printing the session's record in the caller's scope: the head with the first event (its
  * `startedAt` that event's time, the thread's creation), then every event of `handle.events()`.
  * `write` prints one line's text (its newline included) and returns once it is written, as
- * `writeHostText` does.
+ * `HostOutput.write` does.
  */
 export const printRecord = (options: {
   readonly handle: Pick<ThreadHandle, 'events' | 'stop' | 'appDocument'>;
@@ -163,12 +170,21 @@ export const printRecord = (options: {
   readonly limits?: RecordLimits;
   /** `RECORD_CATCH_UP` unless a test shortens it. */
   readonly catchUp?: Duration.Input;
+  /**
+   * Lets the reader go (`HostOutput.letGo`): the line it holds resumes, and every line after it is
+   * dropped. The copy's end runs it when a line in hand outlasts `HOST_END_WRITE_WAIT`. Nothing,
+   * unless given: a test's collector never holds a line.
+   */
+  readonly letGo?: Effect.Effect<void>;
 }): Effect.Effect<RecordPrinter, never, Scope.Scope> =>
   Effect.gen(function* () {
     const { handle, sessionId, write } = options;
     const limits = options.limits ?? RECORD_LIMITS;
+    const letGo = options.letGo ?? Effect.void;
     let copy: RecordCopy | null = null;
     let followed = false;
+    // Whether an event's lines are being printed: its line in hand not yet written.
+    let printing = false;
     // The documents whose entries were printed, by attachment id, and the bytes printed, by hash.
     const entered = new Set<string>();
     const sent = new Set<string>();
@@ -251,6 +267,7 @@ export const printRecord = (options: {
     // interruption waits for the line in hand rather than leave `record-done`'s counts wrong.
     const printEvent = (stored: OrchestrationV2StoredEvent): Effect.Effect<boolean> =>
       Effect.gen(function* () {
+        printing = true;
         if (copy === null) {
           const head = headLine(sessionId, stored);
           if (head === null) {
@@ -281,7 +298,14 @@ export const printRecord = (options: {
         yield* write(text);
         yield* printAppDocument(stored);
         return true;
-      }).pipe(Effect.uninterruptible);
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            printing = false;
+          }),
+        ),
+        Effect.uninterruptible,
+      );
 
     const following = yield* handle.events().pipe(
       Stream.runForEachWhile(printEvent),
@@ -306,10 +330,20 @@ export const printRecord = (options: {
     let doneAsked = false;
     // The thread's last stored sequence once it is stopped, or null until its stop answers.
     let storedThrough: number | null = null;
+    // Caught up: everything stored is printed and written, no line of it still in hand.
     const caughtUp = () =>
       followed ||
       (copy !== null &&
+        !printing &&
         (copy.stopped !== null || (storedThrough !== null && copy.lastSequence >= storedThrough)));
+    // Whether the printer ended within `HOST_END_WRITE_WAIT`: at once when it has caught up, once
+    // its line in hand is written otherwise. The wait runs interruptibly, inside `done`'s
+    // uninterruptible end, so its timeout can win.
+    const printerEnded = Fiber.interrupt(following).pipe(
+      Effect.as(true),
+      Effect.interruptible,
+      Effect.timeoutOrElse({ duration: HOST_END_WRITE_WAIT, orElse: () => Effect.succeed(false) }),
+    );
     const done = Effect.gen(function* () {
       if (doneAsked) return;
       doneAsked = true;
@@ -328,11 +362,27 @@ export const printRecord = (options: {
           orElse: () => Effect.void,
         }),
       );
-      yield* Fiber.interrupt(following);
+      if (!(yield* printerEnded)) {
+        // Its reader takes nothing: let it go, so the line in hand resumes and the printer ends.
+        yield* Effect.logWarning(
+          `The record of session ${sessionId}: its reader took no line for ${Duration.format(HOST_END_WRITE_WAIT)}, so it is let go, and no more of the record reaches it.`,
+        );
+        yield* letGo;
+        if (!(yield* printerEnded)) {
+          // Never `record-done` while a line of the record may still come after it.
+          yield* Effect.logWarning(
+            `The record of session ${sessionId} has a line still in hand, so it ends with no record-done.`,
+          );
+          return;
+        }
+      }
       const printed: RecordCopy | null = copy;
       if (printed === null) return;
       const line: HostLine = { type: 'record-done', ...copyDone(printed, storedThrough) };
-      yield* write(encodeHostLine(line));
+      yield* write(encodeHostLine(line)).pipe(
+        Effect.interruptible,
+        Effect.timeoutOrElse({ duration: HOST_END_WRITE_WAIT, orElse: () => Effect.void }),
+      );
     }).pipe(Effect.uninterruptible);
     yield* Effect.addFinalizer(() => done);
     return { done };

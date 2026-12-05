@@ -18,6 +18,7 @@ import type { Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CommandId, ORCHESTRATION_V2_WS_METHODS, ThreadId } from '@consola/conversation';
+import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import type * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Duration from 'effect/Duration';
@@ -38,9 +39,11 @@ import {
 } from './bin.ts';
 import { isolateMachine } from '../testing/machine.ts';
 import { printedRecord, sealedPrintedRecord } from '../testing/conversationRecord.ts';
-import { loadReplay, REPLAY_TITLE, sendMessage } from '../testing/replay.ts';
+import { loadReplay, REPLAY_TITLE, sendMessage, statuses } from '../testing/replay.ts';
 import { signCellPass } from '../testing/cellPass.ts';
 import { connectHost } from '../testing/hostClient.ts';
+import type { WireClient } from '../testing/hostClient.ts';
+import { MCP_APP_REPLAY_FIXTURE, replayScrapeApp } from '../testing/mcpAppReplay.ts';
 
 /**
  * Each test runs on a machine of its own (`./testing/machine.ts`): a temporary home, no CLI config
@@ -79,6 +82,10 @@ type Host = {
   readonly stderr: () => string;
   readonly exited: Effect.Effect<Exited>;
   readonly signal: (signal: NodeJS.Signals) => void;
+  /** Closes the test's end of the host's stdout: the host's next write meets a broken pipe. */
+  readonly closeStdout: () => void;
+  /** Stops reading the host's stdout: once the pipe is full, the host's writes wait. */
+  readonly stopReading: () => void;
 };
 
 /** Hosts still running when a test ends are killed, before the machine checks its record. */
@@ -154,6 +161,11 @@ const startHost = Effect.fn('startHost')(function* (
     stderr: () => stderr,
     exited: Effect.promise(() => exited),
     signal: (signal) => child.kill(signal),
+    closeStdout: () => child.stdout?.destroy(),
+    stopReading: () => {
+      child.stdout?.removeAllListeners('data');
+      child.stdout?.pause();
+    },
   };
   return host;
 });
@@ -300,6 +312,36 @@ const takenPort = Effect.acquireRelease(
 
 /** A pass for `sessionId` signed with `privateKey` as the cell signs one. */
 const signPass = (privateKey: KeyObject, sessionId: string) => signCellPass(privateKey, sessionId);
+
+/** The thread's projection, as the first item of a fresh subscription carries it. */
+const projectionOf = (client: WireClient, sessionId: string) =>
+  client[ORCHESTRATION_V2_WS_METHODS.subscribeThread]({ threadId: ThreadId.make(sessionId) }).pipe(
+    Stream.runHead,
+    Effect.flatMap((first) =>
+      Option.isSome(first) && first.value.kind === 'snapshot'
+        ? Effect.succeed(first.value.projection)
+        : Effect.die(new Error('The host sent no snapshot.')),
+    ),
+  );
+
+/** Asks the host for the thread's projection until `done` holds for it, which it answers. */
+const untilProjection = (
+  client: WireClient,
+  sessionId: string,
+  done: (projection: OrchestrationV2ThreadProjection) => boolean,
+) =>
+  Effect.gen(function* () {
+    while (true) {
+      const projection = yield* projectionOf(client, sessionId);
+      if (done(projection)) return projection;
+      yield* Effect.sleep(Duration.millis(200));
+    }
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: LINE_TIMEOUT,
+      orElse: () => Effect.die(new Error('the thread never got there')),
+    }),
+  );
 
 describe('consola-host session', () => {
   it(
@@ -572,6 +614,131 @@ describe('consola-host session', () => {
         expect(tookMs).toBeGreaterThan(14_000);
         expect(tookMs).toBeLessThan(25_000);
         expectOnlyHostLines(host.printed);
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'a host whose stdout reader goes away keeps serving, and stops on SIGTERM',
+    () =>
+      Effect.gen(function* () {
+        const { variant, text } = yield* loadReplay('simple');
+        const sessionId = 'session-sprocket-reader-gone';
+        const host = yield* startHost(REPLAY_ENTRY, [
+          'simple',
+          'full-access',
+          'session',
+          '--dev',
+          '--session-id',
+          sessionId,
+          '--harness',
+          'claude',
+          '--port',
+          '0',
+        ]);
+        const ready = yield* host.next;
+        const devPass = yield* host.next;
+        // The runner's end of stdout goes: every line the host writes from here meets a broken
+        // pipe.
+        host.closeStdout();
+
+        const { client } = yield* connectHost(ready.port as number, devPass.pass as string);
+        yield* client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](
+          sendMessage({ sessionId, harness: 'claude', cwd: '' }, text, variant.modelSelection),
+        );
+        // The turn runs and is answered, its record and status lines going nowhere.
+        const answered = yield* untilProjection(client, sessionId, (projection) =>
+          statuses(projection).includes('completed'),
+        );
+        const answers = answered.turnItems.filter((item) => item.type === 'assistant_message');
+        expect(answers.map((item) => item.type === 'assistant_message' && item.text)).toEqual([
+          expect.stringContaining('fixture simple ok'),
+        ]);
+
+        host.signal('SIGTERM');
+        const signalledAt = yield* Clock.currentTimeMillis;
+        const exited = yield* host.exited.pipe(
+          Effect.timeoutOrElse({
+            duration: Duration.seconds(40),
+            orElse: () =>
+              Effect.die(
+                new Error(`the host never exited; stderr:\n${host.stderr().slice(-2000)}`),
+              ),
+          }),
+        );
+        expect(exited).toEqual({ code: 0, signal: null });
+        expect((yield* Clock.currentTimeMillis) - signalledAt).toBeLessThan(15_000);
+        expect(host.stderr()).not.toContain('the session did not stop in time');
+        expectOnlyHostLines(host.printed);
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'an idle exit is not held by a stdout nobody reads',
+    () =>
+      Effect.gen(function* () {
+        const { variant, text } = yield* loadReplay(MCP_APP_REPLAY_FIXTURE);
+        // The app's document is past a record chunk's 512 KiB, so the record's lines are far more
+        // than a pipe holds.
+        const files = yield* tempFolder('consola-host-bin-app-');
+        const document = `<!doctype html><html><body>${'Sprocket scrape é€😀 '.repeat(40_000)}</body></html>`;
+        expect(Buffer.byteLength(document)).toBeGreaterThan(512 * 1024);
+        const appFile = join(files, 'app.json');
+        writeFileSync(appFile, JSON.stringify(replayScrapeApp(document)));
+        const sessionId = 'session-sprocket-unread';
+        const idleMinutes = 0.05; // three seconds
+        const host = yield* startHost(
+          REPLAY_ENTRY,
+          [
+            MCP_APP_REPLAY_FIXTURE,
+            'full-access',
+            'session',
+            '--dev',
+            '--session-id',
+            sessionId,
+            '--harness',
+            'claude',
+            '--port',
+            '0',
+            '--idle-minutes',
+            String(idleMinutes),
+          ],
+          { CONSOLA_TEST_MCP_APP: appFile },
+        );
+        const ready = yield* host.next;
+        const devPass = yield* host.next;
+        // From here nothing reads the host's stdout: once the pipe is full, a write waits.
+        host.stopReading();
+
+        // A client holds the host up while the turn runs, then goes.
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const { client } = yield* connectHost(ready.port as number, devPass.pass as string);
+            yield* client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](
+              sendMessage({ sessionId, harness: 'claude', cwd: '' }, text, variant.modelSelection),
+            );
+            yield* untilProjection(client, sessionId, (projection) =>
+              statuses(projection).includes('completed'),
+            );
+          }),
+        );
+        const leftAt = yield* Clock.currentTimeMillis;
+        const exited = yield* host.exited.pipe(
+          Effect.timeoutOrElse({
+            duration: Duration.seconds(45),
+            orElse: () =>
+              Effect.die(
+                new Error(`the host never exited; stderr:\n${host.stderr().slice(-2000)}`),
+              ),
+          }),
+        );
+        expect(exited).toEqual({ code: 0, signal: null });
+        // Idle once its idle minutes have passed since the client went, and gone within the
+        // shutdown's grace of that.
+        const tookMs = (yield* Clock.currentTimeMillis) - leftAt;
+        expect(tookMs).toBeLessThan(idleMinutes * 60_000 + 15_000);
+        expect(host.stderr()).not.toContain('the session did not stop in time');
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );
