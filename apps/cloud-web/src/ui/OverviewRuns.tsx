@@ -71,17 +71,18 @@ export function OverviewRuns({ workspace }: { workspace: MyWorkspace }) {
   const [view, setView] = useState<View>({ kind: 'loading' });
   const members = useMembers(workspace.id);
   const now = useNow(30_000);
-  const latest = useRef(view);
-  latest.current = view;
+  // Whether a read has shown the runs: from then on a failed read keeps them, saying when.
+  const shownOnce = useRef(false);
 
   const readNow = usePoll(workspace.id, async (current) => {
     const answer = await runsService.loadRuns(workspace, NO_FILTERS, { limit: RECENT_RUNS });
     if (!current()) return null;
     if (answer.kind === 'listed') {
+      shownOnce.current = true;
       setView((previous) => ({ kind: 'shown', shown: shownAfter(previous, answer.list) }));
       return overviewPollDelay(answer.list);
     }
-    if (latest.current.kind === 'shown') {
+    if (shownOnce.current) {
       // What was read stays, saying when; the next read may work.
       setView((previous) =>
         previous.kind === 'shown'

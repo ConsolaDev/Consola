@@ -107,14 +107,14 @@ export function overviewPollDelay(list: {
   return counted || list.runs.some(isLive) ? LIST_POLL_LIVE_MS : LIST_POLL_QUIET_MS;
 }
 
+/** What changed between two reads of the runs, by id. */
+export type RunChanges = { arrived: string[]; ended: string[] };
+
 /**
  * The runs in `next` that were not in `before`, and those that were live there and are not now:
  * a run that arrives slides in, and one that ended draws its check, once each.
  */
-export function runChanges(
-  before: readonly RunSummary[],
-  next: readonly RunSummary[],
-): { arrived: string[]; ended: string[] } {
+export function runChanges(before: readonly RunSummary[], next: readonly RunSummary[]): RunChanges {
   const was = new Map(before.map((run) => [run.id, run]));
   const arrived: string[] = [];
   const ended: string[] = [];
