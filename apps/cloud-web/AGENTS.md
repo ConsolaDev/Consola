@@ -1566,10 +1566,10 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
     from (`firstRunOf`): the one factory the person sees, straight to its New
     session, or the factories (`#/factories`), to pick one or make the first.
 - **The panel is the desktop's sidebar** (`Sidebar/styles.css`), measure for
-  measure, in `.sidebar`'s own variables: rows 28px tall (`.nav-row`), the
-  rows you start from 30px (`.nav-row-front`, as the desktop's Automations
-  row), 4px by 8px inside, 13px text (14px and medium for Overview), group
-  headings 11px medium in the secondary colour with 20px icon buttons
+  measure, in `.sidebar`'s own variables: every row (`.nav-row`) 30px tall
+  with 14px medium text, as the desktop's Automations row, so Overview, Runs
+  and Factories and the current factory's rows are one size; 4px by 8px
+  inside, group headings 11px medium in the secondary colour with 20px icon buttons
   (`.sidebar-group-*`), 14px icons in the secondary colour, 3px corners
   (Settings' 6px, as the desktop's settings button), the hover fill at 10%
   and the open row's at 15%, and focus drawn 1px inside the row. The Factory
