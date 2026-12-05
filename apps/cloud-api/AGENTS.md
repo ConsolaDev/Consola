@@ -1305,8 +1305,8 @@ and the routes in `adapters/http/factories.ts`, all under `company/`.
   `parseSkill`), and every other path. Any issue refuses the whole set: 400
   `invalid_files`, with every issue in factory-spec's shape (`file`, `line`,
   `message`…). The web app checks a set being edited with the same function;
-  never write a second schema here. A save answers `notices`, which an agent
-  team's check has none of today. A body over `SAVE_BODY_MAX` is 413
+  never write a second schema here. A save answers the version it saved,
+  nothing beside it (201 `{ version }`). A body over `SAVE_BODY_MAX` is 413
   `too_large` before it is read.
 - **Versions.** A factory is made blank: version 1, holding no files. Each
   save is the next version, never a change to one. A save names

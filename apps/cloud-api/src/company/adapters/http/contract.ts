@@ -281,7 +281,7 @@ export const FactoryFile = z
   .strictObject({
     path: z.string().openapi({
       description:
-        "Its path inside the factory's folder: `factory.yml`, `automations/<name>.yaml`, `agents/<name>.md`, `skills/<name>/…`.",
+        "Its path inside the factory's folder, an agent team's: `factory.yml`, `agents/<name>/agent.md`, `automations/<name>/automation.md`, `skills/<name>/…`.",
     }),
     content: z.string().openapi({ description: 'Its text.' }),
   })
@@ -311,7 +311,7 @@ const FactoryIssue = z
     }),
     path: z.string().openapi({
       description:
-        'Where in the file, as a dotted path into its document (`automations[0].mode`); empty for the whole file.',
+        "Where in the file, as a dotted path into its document (`repos[1]` in `factory.yml`); empty for the whole file or where the file's place has no path.",
     }),
     line: z.number().int().optional().openapi({ description: 'The line, from 1, when known.' }),
     automation: z
@@ -320,27 +320,17 @@ const FactoryIssue = z
       .openapi({ description: 'The automation the problem belongs to, when it has a name.' }),
     cause: z.string().optional().openapi({
       description:
-        "The file (or skill's folder) whose own problems this one only shows through: a step's agent, an agent's skill.",
+        "The file (or skill's folder) whose own problems this one only shows through, where it names one: the problem is counted there.",
     }),
   })
   .openapi('FactoryIssue', {
-    description: 'A problem with the files, as the factory schema words it.',
-  });
-
-const FactoryNotice = z
-  .strictObject({
-    message: z.string(),
-    file: z.string().optional(),
-    line: z.number().int().optional(),
-  })
-  .openapi('FactoryNotice', {
     description:
-      'Something the factory schema says about the files that refuses nothing, such as a folder a later slice reads.',
+      "A problem with the files, as factory-spec's agent team check (`checkAgentTeamFiles`) words it.",
   });
 
 export const SavedFactoryVersion = z
-  .strictObject({ version: FactoryVersion, notices: z.array(FactoryNotice) })
-  .openapi('SavedFactoryVersion', { description: 'The version saved, and what to know about it.' });
+  .strictObject({ version: FactoryVersion })
+  .openapi('SavedFactoryVersion', { description: 'The version saved.' });
 
 const InvalidFactory = z
   .strictObject({
@@ -353,7 +343,7 @@ const InvalidFiles = z
   .strictObject({ error: z.literal('invalid_files'), issues: z.array(FactoryIssue) })
   .openapi('InvalidFiles', {
     description:
-      'Files that fail the factory schema: every problem, each naming its file. Nothing is saved.',
+      'Files that are not an agent team factory-spec reads with no problem: every problem, each naming its file. Nothing is saved.',
   });
 
 export const NewFactory = z.object({ name: z.string(), teamId: z.string() }).openapi('NewFactory', {
@@ -499,14 +489,14 @@ export const postFactoryVersion = createRoute({
   path: '/api/factories/{factoryId}/versions',
   summary: "Save a factory's files as its next version",
   description:
-    'The files must keep the factory schema (`packages/factory-spec`), and `baseVersion` must still be the latest version. Whoever sees the factory may save it.',
+    "The files must be an agent team factory-spec's `checkAgentTeamFiles` finds no problem in (`factory.yml`, `agents/<name>/agent.md`, `automations/<name>/automation.md`, `skills/<name>/…`; a file of the old steps format is refused), and `baseVersion` must still be the latest version. Whoever sees the factory may save it.",
   request: { params: factoryParams, ...body(NewFactoryVersion) },
   responses: {
     ...changeFailures,
     201: json(SavedFactoryVersion, 'The version saved.'),
     400: badRequest(
       z.union([InvalidFiles, failure('invalid_request')]),
-      'The files fail the factory schema (`invalid_files`), or the body is not what the route takes.',
+      'The files are refused, each problem naming its file (`invalid_files`), or the body is not what the route takes.',
     ),
     404: factoryNotFound,
     409: conflict(

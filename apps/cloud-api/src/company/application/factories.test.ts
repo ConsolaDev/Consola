@@ -286,7 +286,6 @@ describe('saving and reading files', () => {
         savedBy: 'person-fay',
         files: [FILES[1], FILES[0]],
       },
-      notices: [],
     });
 
     const read = await readFactory(teams, factories, fay(), deploys.id);
@@ -357,14 +356,14 @@ describe('saving and reading files', () => {
     ).toEqual({ kind: 'moved', latestVersion: 2 });
   });
 
-  it('saves a factory with no team yet, and tells nothing beside it', async () => {
+  it('saves a factory with no team yet', async () => {
     const { general } = await acme();
     const deploys = await made(dana(), 'Deploys', general.id);
     const answer = await saveFactoryFiles(teams, factories, dana(), deploys.id, {
       baseVersion: 1,
       files: [{ path: 'factory.yml', content: 'version: 1\nrepos: [sprocket/catalog-portal]\n' }],
     });
-    expect(answer).toMatchObject({ kind: 'saved', notices: [] });
+    expect(answer).toEqual({ kind: 'saved', version: expect.objectContaining({ version: 2 }) });
   });
 });
 

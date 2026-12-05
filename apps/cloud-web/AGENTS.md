@@ -656,7 +656,8 @@ Factories page lists them all.
     the line once. Save stays off while any problem of the files' own
     stands; ⌘S then lights the panel's head and says why.
   - **Save** sends every file as the next version, from the version they
-    were read from (`POST /api/factories/{factoryId}/versions`), adds,
+    were read from (`POST /api/factories/{factoryId}/versions`, which
+    answers the version it saved and nothing beside it), adds,
     renames and removals being only a different set: no service, route or
     contract knows of them. The API checks again and is the authority:
     what it finds that the page did not (its limits on the set) shows in the

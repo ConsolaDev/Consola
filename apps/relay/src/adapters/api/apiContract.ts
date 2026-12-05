@@ -2982,7 +2982,7 @@ export interface paths {
         put?: never;
         /**
          * Save a factory's files as its next version
-         * @description The files must keep the factory schema (`packages/factory-spec`), and `baseVersion` must still be the latest version. Whoever sees the factory may save it.
+         * @description The files must be an agent team factory-spec's `checkAgentTeamFiles` finds no problem in (`factory.yml`, `agents/<name>/agent.md`, `automations/<name>/automation.md`, `skills/<name>/…`; a file of the old steps format is refused), and `baseVersion` must still be the latest version. Whoever sees the factory may save it.
          */
         post: {
             parameters: {
@@ -3008,7 +3008,7 @@ export interface paths {
                         "application/json": components["schemas"]["SavedFactoryVersion"];
                     };
                 };
-                /** @description The files fail the factory schema (`invalid_files`), or the body is not what the route takes. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                /** @description The files are refused, each problem naming its file (`invalid_files`), or the body is not what the route takes. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -8441,7 +8441,7 @@ export interface components {
             files: components["schemas"]["FactoryFile"][];
         };
         FactoryFile: {
-            /** @description Its path inside the factory's folder: `factory.yml`, `automations/<name>.yaml`, `agents/<name>.md`, `skills/<name>/…`. */
+            /** @description Its path inside the factory's folder, an agent team's: `factory.yml`, `agents/<name>/agent.md`, `automations/<name>/automation.md`, `skills/<name>/…`. */
             path: string;
             /** @description Its text. */
             content: string;
@@ -8453,35 +8453,28 @@ export interface components {
             /** @description The id of the team that owns it from now on. */
             teamId?: string;
         };
-        /** @description The version saved, and what to know about it. */
+        /** @description The version saved. */
         SavedFactoryVersion: {
             version: components["schemas"]["FactoryVersion"];
-            notices: components["schemas"]["FactoryNotice"][];
         };
-        /** @description Something the factory schema says about the files that refuses nothing, such as a folder a later slice reads. */
-        FactoryNotice: {
-            message: string;
-            file?: string;
-            line?: number;
-        };
-        /** @description Files that fail the factory schema: every problem, each naming its file. Nothing is saved. */
+        /** @description Files that are not an agent team factory-spec reads with no problem: every problem, each naming its file. Nothing is saved. */
         InvalidFiles: {
             /** @enum {string} */
             error: "invalid_files";
             issues: components["schemas"]["FactoryIssue"][];
         };
-        /** @description A problem with the files, as the factory schema words it. */
+        /** @description A problem with the files, as factory-spec's agent team check (`checkAgentTeamFiles`) words it. */
         FactoryIssue: {
             message: string;
             /** @description The file the problem is in; absent for a problem with the set as a whole. */
             file?: string;
-            /** @description Where in the file, as a dotted path into its document (`automations[0].mode`); empty for the whole file. */
+            /** @description Where in the file, as a dotted path into its document (`repos[1]` in `factory.yml`); empty for the whole file or where the file's place has no path. */
             path: string;
             /** @description The line, from 1, when known. */
             line?: number;
             /** @description The automation the problem belongs to, when it has a name. */
             automation?: string;
-            /** @description The file (or skill's folder) whose own problems this one only shows through: a step's agent, an agent's skill. */
+            /** @description The file (or skill's folder) whose own problems this one only shows through, where it names one: the problem is counted there. */
             cause?: string;
         };
         /** @description The latest version is no longer `baseVersion`: someone saved since. Nothing is saved. */

@@ -1,7 +1,6 @@
 import { CODE_REVIEW_TEAM_FILES, MAX_FACTORY_TEXT_BYTES } from '@consola/factory-spec';
 import { describe, expect, it } from 'vitest';
 import {
-  automationsOf,
   checkFactoryFiles,
   checkFactoryName,
   FACTORY_BYTES_MAX,
@@ -53,8 +52,7 @@ const VALID: FactoryFile[] = [
   file('skills/incident-triage/refs/queries.md', 'Use rate() over five minutes.\n'),
 ];
 
-// The same factory in the steps design's files, which a factory no longer holds, but which runs
-// recorded before the design was dropped still name (`automationsOf`).
+// The same factory in the steps design's files, which a factory no longer holds.
 const STEPS_YML = `version: 1
 automations:
   - name: morning-summary
@@ -92,16 +90,13 @@ describe('checkFactoryName', () => {
 
 describe('checkFactoryFiles', () => {
   it('takes an agent team', () => {
-    expect(checkFactoryFiles(VALID)).toEqual({ ok: true, notices: [] });
-    expect(checkFactoryFiles(CODE_REVIEW_TEAM_FILES)).toEqual({ ok: true, notices: [] });
+    expect(checkFactoryFiles(VALID)).toEqual({ ok: true });
+    expect(checkFactoryFiles(CODE_REVIEW_TEAM_FILES)).toEqual({ ok: true });
   });
 
   it('takes a factory with no team yet: no files, or factory.yml alone', () => {
-    expect(checkFactoryFiles([])).toEqual({ ok: true, notices: [] });
-    expect(checkFactoryFiles([file('factory.yml', FACTORY_YML)])).toEqual({
-      ok: true,
-      notices: [],
-    });
+    expect(checkFactoryFiles([])).toEqual({ ok: true });
+    expect(checkFactoryFiles([file('factory.yml', FACTORY_YML)])).toEqual({ ok: true });
   });
 
   it("refuses the steps design's files, each saying where the team keeps the same, in path order", () => {
@@ -251,17 +246,6 @@ describe('checkFactoryFiles', () => {
       file('/factory.yml', FACTORY_YML),
     ]);
     expect(check.ok ? [] : check.issues.map((issue) => issue.file)).toEqual(['/factory.yml']);
-  });
-});
-
-describe('automationsOf', () => {
-  it("reads the steps design's automations a stored version holds, which runs recorded before still name", () => {
-    expect(automationsOf(STEPS).map((automation) => automation.name)).toEqual([
-      'morning-summary',
-      'triage',
-    ]);
-    expect(automationsOf([...STEPS, ...CODE_REVIEW_TEAM_FILES])).toEqual(automationsOf(STEPS));
-    expect(automationsOf(VALID)).toEqual([]);
   });
 });
 

@@ -865,7 +865,6 @@ describe('factories', () => {
           savedBy: member.personId,
           files: [FILES[1], FILES[0]],
         },
-        notices: [],
       },
     });
 
@@ -1476,7 +1475,7 @@ describe('agent teams', () => {
     const factory = await makeFactory(owner, 'Reviews', general.id);
     const both = [...FILES, ...CODE_REVIEW_TEAM];
     const saved = await saveFiles(factory.id, member, { baseVersion: 1, files: both });
-    expect(saved).toMatchObject({ status: 201, body: { notices: [] } });
+    expect(saved).toMatchObject({ status: 201, body: { version: { version: 2 } } });
 
     const broken = [
       ...both,
