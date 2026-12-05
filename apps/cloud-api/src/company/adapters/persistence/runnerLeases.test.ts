@@ -97,7 +97,7 @@ async function held(
   options: Queue = {},
 ): Promise<RunnerLease> {
   await queued(sessionId, options);
-  const claimed = await leases.claim(sessionId, runnerId, 0, T, SETTINGS.leaseSeconds);
+  const claimed = await leases.claim(sessionId, runnerId, 0, T, SETTINGS);
   if (claimed.kind !== 'claimed') throw new Error(`${sessionId} was not claimed: ${claimed.kind}`);
   return claimed.lease;
 }
@@ -169,7 +169,7 @@ describe('a start in line', () => {
 describe("a claim's compare-and-set", () => {
   it("is the first runner's at the number it was offered, which moves on by one", async () => {
     await queued('session-1', { queuedAt: T - 5 });
-    const first = await leases.claim('session-1', 'runner-a', 0, T, 90);
+    const first = await leases.claim('session-1', 'runner-a', 0, T, SETTINGS);
     expect(first).toEqual({
       kind: 'claimed',
       lease: expect.objectContaining({
@@ -188,30 +188,38 @@ describe("a claim's compare-and-set", () => {
 
   it('is taken for a second runner at the same number', async () => {
     await queued('session-1');
-    await leases.claim('session-1', 'runner-a', 0, T, 90);
-    expect(await leases.claim('session-1', 'runner-b', 0, T + 1, 90)).toEqual({ kind: 'taken' });
+    await leases.claim('session-1', 'runner-a', 0, T, SETTINGS);
+    expect(await leases.claim('session-1', 'runner-b', 0, T + 1, SETTINGS)).toEqual({
+      kind: 'taken',
+    });
     expect(await leaseOf('session-1')).toEqual(expect.objectContaining({ runnerId: 'runner-a' }));
   });
 
   it('answers the first runner the same lease again when it claims again (an answer lost on the wire)', async () => {
     await queued('session-1');
-    const first = await leases.claim('session-1', 'runner-a', 0, T, 90);
-    const again = await leases.claim('session-1', 'runner-a', 0, T + 30, 90);
+    const first = await leases.claim('session-1', 'runner-a', 0, T, SETTINGS);
+    const again = await leases.claim('session-1', 'runner-a', 0, T + 30, SETTINGS);
     expect(again).toEqual(first);
     expect(again).toEqual(
       expect.objectContaining({ lease: expect.objectContaining({ number: 1, expiresAt: T + 90 }) }),
     );
     // Another runner is still refused, at the number offered and at the one it moved to.
-    expect(await leases.claim('session-1', 'runner-b', 0, T + 31, 90)).toEqual({ kind: 'taken' });
-    expect(await leases.claim('session-1', 'runner-b', 1, T + 31, 90)).toEqual({ kind: 'taken' });
+    expect(await leases.claim('session-1', 'runner-b', 0, T + 31, SETTINGS)).toEqual({
+      kind: 'taken',
+    });
+    expect(await leases.claim('session-1', 'runner-b', 1, T + 31, SETTINGS)).toEqual({
+      kind: 'taken',
+    });
     expect(await leaseOf('session-1')).toEqual(expect.objectContaining({ number: 1 }));
   });
 
   it('is taken at a number the lease never had', async () => {
     await queued('session-1');
-    expect(await leases.claim('session-1', 'runner-a', 3, T, 90)).toEqual({ kind: 'taken' });
-    expect(await leases.claim('session-1', 'runner-a', 2 ** 40, T, 90)).toEqual({ kind: 'taken' });
-    expect(await leases.claim('session-1', 'runner-a', -1, T, 90)).toEqual({ kind: 'taken' });
+    expect(await leases.claim('session-1', 'runner-a', 3, T, SETTINGS)).toEqual({ kind: 'taken' });
+    expect(await leases.claim('session-1', 'runner-a', 2 ** 40, T, SETTINGS)).toEqual({
+      kind: 'taken',
+    });
+    expect(await leases.claim('session-1', 'runner-a', -1, T, SETTINGS)).toEqual({ kind: 'taken' });
     expect(await leaseOf('session-1')).toEqual(
       expect.objectContaining({ number: 0, runnerId: null }),
     );
@@ -219,8 +227,10 @@ describe("a claim's compare-and-set", () => {
 
   it('is gone for a session with no lease', async () => {
     await sessions.insert(session('session-1', 'sprocket', 'running', 'claude'));
-    expect(await leases.claim('session-1', 'runner-a', 0, T, 90)).toEqual({ kind: 'gone' });
-    expect(await leases.claim('session-unknown', 'runner-a', 0, T, 90)).toEqual({ kind: 'gone' });
+    expect(await leases.claim('session-1', 'runner-a', 0, T, SETTINGS)).toEqual({ kind: 'gone' });
+    expect(await leases.claim('session-unknown', 'runner-a', 0, T, SETTINGS)).toEqual({
+      kind: 'gone',
+    });
   });
 
   it('reads where the copy of the record stands, freshly on a claim made again', async () => {
@@ -233,7 +243,7 @@ describe("a claim's compare-and-set", () => {
       eventsHeld: 7,
       documentsHeld: 2,
     });
-    const first = await leases.claim('session-1', 'runner-a', 0, T, 90);
+    const first = await leases.claim('session-1', 'runner-a', 0, T, SETTINGS);
     expect(first).toEqual(
       expect.objectContaining({ copy: { held: 3, bytes: 1200, events: 7, appDocuments: 2 } }),
     );
@@ -241,7 +251,7 @@ describe("a claim's compare-and-set", () => {
       .update(conversationRecords)
       .set({ held: 4, bytes: 1500, eventsHeld: 9 })
       .where(eq(conversationRecords.sessionId, 'session-1'));
-    expect(await leases.claim('session-1', 'runner-a', 0, T + 5, 90)).toEqual(
+    expect(await leases.claim('session-1', 'runner-a', 0, T + 5, SETTINGS)).toEqual(
       expect.objectContaining({ copy: { held: 4, bytes: 1500, events: 9, appDocuments: 2 } }),
     );
   });
@@ -257,17 +267,17 @@ describe("a claim's compare-and-set", () => {
       sealedBy: 'consola',
       unreadable: 'unfinished',
     });
-    expect(await leases.claim('session-1', 'runner-a', 0, T, 90)).toEqual(
+    expect(await leases.claim('session-1', 'runner-a', 0, T, SETTINGS)).toEqual(
       expect.objectContaining({ kind: 'claimed', copy: null }),
     );
   });
 
   it("of a takeover is a new runner's at the number offered, and stays a takeover", async () => {
     await offeredForTakeover('session-1');
-    expect(await leases.claim('session-1', 'runner-gone', 0, T + 100, 90)).toEqual({
+    expect(await leases.claim('session-1', 'runner-gone', 0, T + 100, SETTINGS)).toEqual({
       kind: 'taken',
     });
-    expect(await leases.claim('session-1', 'runner-b', 2, T + 100, 90)).toEqual(
+    expect(await leases.claim('session-1', 'runner-b', 2, T + 100, SETTINGS)).toEqual(
       expect.objectContaining({
         kind: 'claimed',
         lease: expect.objectContaining({
@@ -428,9 +438,9 @@ describe("a runner's next work", () => {
   });
 
   it('counts a takeover against the cap, and never a session that ended', async () => {
+    await held('sprocket-ended', 'runner-a', { status: 'stopped' });
     for (const each of [1, 2, 3, 4]) await held(`sprocket-live-${each}`);
     await offeredForTakeover('sprocket-orphan');
-    await held('sprocket-ended', 'runner-a', { status: 'stopped' });
     await queued('sprocket-waiting', { queuedAt: T - 100 });
     const takesNoTakeover = query({ runnerId: 'runner-b', takeovers: false });
     expect(await leases.nextWork(takesNoTakeover, SHARED_POOL, T, SETTINGS)).toBeNull();
@@ -484,13 +494,95 @@ describe("a runner's next work", () => {
   });
 });
 
+describe("a workspace's cap", () => {
+  it("counts a start's offer while it waits for its claim, so the next poll is not offered past it", async () => {
+    for (const each of [1, 2, 3, 4]) await held(`sprocket-live-${each}`);
+    await queued('sprocket-first', { queuedAt: T - 20 });
+    await queued('sprocket-second', { queuedAt: T - 10 });
+    expect(await leases.nextWork(query(), SHARED_POOL, T, SETTINGS)).toEqual(
+      expect.objectContaining({ sessionId: 'sprocket-first' }),
+    );
+    // Four live and one offered: the fifth slot waits for that claim.
+    expect(
+      await leases.nextWork(query({ runnerId: 'runner-b' }), SHARED_POOL, T + 1, SETTINGS),
+    ).toBeNull();
+    // Unclaimed past the hold, the first is offered again, still ahead of the second.
+    expect(
+      await leases.nextWork(
+        query({ runnerId: 'runner-b' }),
+        SHARED_POOL,
+        T + OFFER_HOLD_SECONDS,
+        SETTINGS,
+      ),
+    ).toEqual(expect.objectContaining({ sessionId: 'sprocket-first' }));
+    expect(
+      await leases.claim('sprocket-first', 'runner-b', 0, T + OFFER_HOLD_SECONDS + 1, SETTINGS),
+    ).toEqual(expect.objectContaining({ kind: 'claimed' }));
+    expect(
+      await leases.nextWork(query(), SHARED_POOL, T + 3 * OFFER_HOLD_SECONDS, SETTINGS),
+    ).toBeNull();
+    expect(await leases.liveSlots('sprocket', SHARED_POOL)).toBe(5);
+    expect(await leaseOf('sprocket-second')).toEqual(expect.objectContaining({ offeredAt: null }));
+  });
+
+  it("is held at a start's claim: one past it is taken, and the start keeps its place", async () => {
+    await queued('sprocket-waiting', { queuedAt: T - 100 });
+    expect(await leases.nextWork(query(), SHARED_POOL, T, SETTINGS)).toEqual(
+      expect.objectContaining({ sessionId: 'sprocket-waiting' }),
+    );
+    // Filled to the cap by other claims while the offer waited.
+    for (const each of [1, 2, 3, 4, 5]) await held(`sprocket-live-${each}`);
+    expect(await leases.claim('sprocket-waiting', 'runner-a', 0, T + 1, SETTINGS)).toEqual({
+      kind: 'taken',
+    });
+    expect(await leaseOf('sprocket-waiting')).toEqual(
+      expect.objectContaining({ number: 0, runnerId: null, expiresAt: null, queuedAt: T - 100 }),
+    );
+    expect(await leases.liveSlots('sprocket', SHARED_POOL)).toBe(5);
+    // Another workspace's start is not held to sprocket's cap.
+    await queued('acme-waiting', { workspaceId: 'acme' });
+    expect(await leases.claim('acme-waiting', 'runner-a', 0, T + 1, SETTINGS)).toEqual(
+      expect.objectContaining({ kind: 'claimed' }),
+    );
+    // A slot let go: the start that waited is claimed at the number it was offered.
+    expect(await leases.release('sprocket-live-1', 'runner-a', 1)).toBe(true);
+    expect(await leases.claim('sprocket-waiting', 'runner-a', 0, T + 2, SETTINGS)).toEqual(
+      expect.objectContaining({ kind: 'claimed', lease: expect.objectContaining({ number: 1 }) }),
+    );
+  });
+
+  it('never refuses a claim made again, which holds its slot already', async () => {
+    for (const each of [1, 2, 3, 4]) await held(`sprocket-live-${each}`);
+    await queued('sprocket-last');
+    const first = await leases.claim('sprocket-last', 'runner-a', 0, T, SETTINGS);
+    expect(first).toEqual(expect.objectContaining({ kind: 'claimed' }));
+    expect(await leases.liveSlots('sprocket', SHARED_POOL)).toBe(5);
+    expect(await leases.claim('sprocket-last', 'runner-a', 0, T + 5, SETTINGS)).toEqual(first);
+  });
+
+  it("never refuses a takeover's claim, whose session holds its slot already", async () => {
+    for (const each of [1, 2, 3, 4]) await held(`sprocket-live-${each}`);
+    await offeredForTakeover('sprocket-orphan');
+    expect(await leases.liveSlots('sprocket', SHARED_POOL)).toBe(5);
+    expect(await leases.claim('sprocket-orphan', 'runner-b', 2, T + 100, SETTINGS)).toEqual(
+      expect.objectContaining({
+        kind: 'claimed',
+        lease: expect.objectContaining({ number: 3, runnerId: 'runner-b', takeover: true }),
+      }),
+    );
+    expect(await leases.liveSlots('sprocket', SHARED_POOL)).toBe(5);
+  });
+});
+
 describe("a person's stop", () => {
   it("removes an unheld start's lease, so nothing ever claims it", async () => {
     await queued('session-1');
     await leases.nextWork(query(), SHARED_POOL, T, SETTINGS);
     expect(await leases.askStop('session-1')).toBe('removed');
     expect(await leaseOf('session-1')).toBeNull();
-    expect(await leases.claim('session-1', 'runner-a', 0, T + 1, 90)).toEqual({ kind: 'gone' });
+    expect(await leases.claim('session-1', 'runner-a', 0, T + 1, SETTINGS)).toEqual({
+      kind: 'gone',
+    });
   });
 
   it('marks a held lease, and an unheld takeover', async () => {

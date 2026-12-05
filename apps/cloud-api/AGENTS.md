@@ -286,10 +286,15 @@ Each part is built in rings, and imports point inward only.
     `gitHubStores.ts` (`createGitHubStores`) and `slackStores.ts`
     (`createSlackStores`) build, and `openWorkspace` (`teams.ts`). The
     shared pool's `runner_lease` and `pool_runner` are in `tables.ts`, and
-    their store is `runnerLeases.ts` (`createRunnerLeaseStore`): a claim is a
-    compare-and-set on the lease's number, and a runner is offered work by
-    one statement per kind of work that picks its lease `for update skip
-    locked`, so two copies of the app never offer one lease at once;
+    their store is `runnerLeases.ts` (`createRunnerLeaseStore`): a runner is
+    offered work by one statement per kind of work that picks its lease `for
+    update skip locked`, so two copies of the app never offer one lease at
+    once, and a start's offer counts the workspace's starts offered within
+    `OFFER_HOLD_SECONDS` as taking a slot. A claim is a compare-and-set on the
+    lease's number, and a start's claim re-checks the workspace's cap under
+    the workspace's lock in the pool (`pg_advisory_xact_lock`), answering
+    `taken` when no slot is free, so the cap is strict; a takeover's claim,
+    and a claim made again, hold their slot already;
   - `http/` is company's contract (`contract.ts`, GitHub's routes in
     `gitHubContract.ts`, Slack's in `slackContract.ts`), the routes (`app.ts`:
     `COMPANY_ROUTES` and `registerCompanyRoutes`; `gitHub.ts`: `GITHUB_ROUTES`

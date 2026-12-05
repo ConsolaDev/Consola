@@ -574,7 +574,7 @@ export type QueuedStart = {
 /** What a runner's claim of a lease it was offered comes to. */
 export type ClaimResult =
   | { kind: 'claimed'; lease: RunnerLease; copy: RecordCopyPoint | null } // null: the record is sealed already
-  | { kind: 'taken' } // another runner was first, or the number moved
+  | { kind: 'taken' } // another runner was first, the number moved, or its workspace has no free slot
   | { kind: 'gone' }; // no lease: the session ended and was released, or was never queued
 
 /**
@@ -599,20 +599,26 @@ export type RunnerLeaseStore = {
     pool: string,
     since: number,
   ): Promise<Array<{ runnerId: string; harnesses: Harness[]; takeovers: boolean }>>;
-  /** This runner's next work: a stop it wasn't told yet, else a takeover (only if it takes them), else the oldest start it can run within its workspace's cap; marks it told or offered. */
+  /** This runner's next work: a stop it wasn't told yet, else a takeover (only if it takes them), else the oldest start it can run within its workspace's cap (its live slots and its starts offered within `OFFER_HOLD_SECONDS`); marks it told or offered. */
   nextWork(
     query: WorkQuery,
     pool: string,
     now: number,
     settings: PoolSettings,
   ): Promise<RunnerWork | null>;
-  /** Compare-and-set from `offered` to `offered + 1`; the same runner at `offered + 1` gets the same answer (Review Focus 1). Reads the copy point in the same transaction. */
+  /**
+   * Compare-and-set from `offered` to `offered + 1`, held for `settings.leaseSeconds`; the same
+   * runner at `offered + 1` gets the same answer (Review Focus 1). A start's claim first takes its
+   * workspace's lock in the pool and is `taken` when the workspace has no free slot
+   * (`settings.maxSessionsPerWorkspace`), so the cap is strict; a takeover's, or a claim made
+   * again, holds its slot already. Reads the copy point in the same transaction.
+   */
   claim(
     sessionId: string,
     runnerId: string,
     offered: number,
     now: number,
-    leaseSeconds: number,
+    settings: PoolSettings,
   ): Promise<ClaimResult>;
   renew(
     sessionId: string,

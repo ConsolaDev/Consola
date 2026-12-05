@@ -1,10 +1,24 @@
 import { EMPTY_RECORD_COPY_POINT, isHarness, OFFER_HOLD_SECONDS } from '@consola/runner-protocol';
 import type { AgentRun, Harness, RecordCopyPoint, RunnerWork } from '@consola/runner-protocol';
-import { and, asc, count, eq, gte, inArray, isNotNull, isNull, lt, lte, or } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import type { RunnerLeaseStore } from '../../application/ports.js';
+import type { ClaimResult, RunnerLeaseStore } from '../../application/ports.js';
 import { LIVE_STATUSES } from '../../domain/cloudSession.js';
 import { waitingOf } from '../../domain/runnerLease.js';
 import type { RunnerLease, Waiting } from '../../domain/runnerLease.js';
@@ -13,6 +27,9 @@ import { cloudSessions, conversationRecords, poolRunners, runnerLeases } from '.
 
 type Row = typeof runnerLeases.$inferSelect;
 type Changes = Partial<typeof runnerLeases.$inferInsert>;
+
+const TAKEN: ClaimResult = { kind: 'taken' };
+const GONE: ClaimResult = { kind: 'gone' };
 
 /**
  * The most a lease's `number`, an `integer`, holds. A number past it names no lease, and is
@@ -70,9 +87,55 @@ const takesSlot = (lease: { runnerId: PgColumn; takeover: PgColumn }) =>
     inArray(cloudSessions.status, [...LIVE_STATUSES]),
   );
 
+/**
+ * Whether `lease` is a start offered to a poll within `OFFER_HOLD_SECONDS` (`offered_at + hold >
+ * now`), which the start's offer counts as taking a slot, so polls one after another never offer
+ * a workspace's starts past its cap while the first offer waits for its claim.
+ */
+const offeredWithin = (
+  lease: { runnerId: PgColumn; takeover: PgColumn; offeredAt: PgColumn },
+  now: number,
+) =>
+  and(
+    isNull(lease.runnerId),
+    eq(lease.takeover, false),
+    gt(lease.offeredAt, now - OFFER_HOLD_SECONDS),
+  );
+
 /** Not offered to a poll within `OFFER_HOLD_SECONDS`: `offered_at + hold <= now`. */
 const notOfferedWithin = (now: number) =>
   or(isNull(runnerLeases.offeredAt), lte(runnerLeases.offeredAt, now - OFFER_HOLD_SECONDS));
+
+/**
+ * The advisory-lock class of a workspace's slots in a pool (the two-key form, so a key space of
+ * its own), keyed by the hash of the workspace and the pool. Every claim of a start takes it
+ * before it counts the slots taken, so two claims never both take a workspace's last slot.
+ */
+const WORKSPACE_SLOTS_LOCK = 3;
+
+/** Takes the workspace's slots lock in the pool on `tx`, held until the transaction ends. */
+async function lockWorkspaceSlots(tx: Transaction, workspaceId: string, pool: string) {
+  const key = JSON.stringify([workspaceId, pool]);
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(${sql.raw(String(WORKSPACE_SLOTS_LOCK))}, hashtext(${key}))`,
+  );
+}
+
+/** How many of the workspace's leases in the pool take a slot (`takesSlot`), read on `on`. */
+async function liveSlotsOn(on: Database, workspaceId: string, pool: string): Promise<number> {
+  const [row] = await on
+    .select({ slots: count() })
+    .from(runnerLeases)
+    .innerJoin(cloudSessions, eq(cloudSessions.id, runnerLeases.sessionId))
+    .where(
+      and(
+        eq(runnerLeases.workspaceId, workspaceId),
+        eq(runnerLeases.pool, pool),
+        takesSlot(runnerLeases),
+      ),
+    );
+  return row?.slots ?? 0;
+}
 
 /** Where the session's copy of its record stands, read on `tx`; null once it is sealed. */
 async function copyPointOf(tx: Transaction, sessionId: string): Promise<RecordCopyPoint | null> {
@@ -123,20 +186,8 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
     return marked ?? null;
   }
 
-  async function liveSlots(workspaceId: string, pool: string): Promise<number> {
-    const [row] = await db
-      .select({ slots: count() })
-      .from(runnerLeases)
-      .innerJoin(cloudSessions, eq(cloudSessions.id, runnerLeases.sessionId))
-      .where(
-        and(
-          eq(runnerLeases.workspaceId, workspaceId),
-          eq(runnerLeases.pool, pool),
-          takesSlot(runnerLeases),
-        ),
-      );
-    return row?.slots ?? 0;
-  }
+  const liveSlots = (workspaceId: string, pool: string): Promise<number> =>
+    liveSlotsOn(db, workspaceId, pool);
 
   return {
     async queue(start) {
@@ -212,7 +263,8 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
         }
       }
 
-      // The oldest start whose workspace has a slot free.
+      // The oldest start whose workspace has a slot free: neither taken nor held for a claim by
+      // another start's offer. The claim checks the cap again, under the workspace's lock.
       const slot = alias(runnerLeases, 'slot');
       const slotsTaken = db
         .select({ slots: count() })
@@ -222,7 +274,10 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
           and(
             eq(slot.workspaceId, runnerLeases.workspaceId),
             eq(slot.pool, runnerLeases.pool),
-            takesSlot(slot),
+            or(
+              takesSlot(slot),
+              and(offeredWithin(slot, now), inArray(cloudSessions.status, [...LIVE_STATUSES])),
+            ),
           ),
         );
       const start = await markFirst(
@@ -238,40 +293,70 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
       return { kind: 'start', sessionId: start.sessionId, lease: start.number, takeover: false };
     },
 
-    async claim(sessionId, runnerId, offered, now, leaseSeconds) {
+    async claim(sessionId, runnerId, offered, now, settings) {
       return db.transaction(async (tx) => {
-        let [lease] = movesOn(offered)
-          ? await tx
-              .update(runnerLeases)
-              .set({
-                number: offered + 1,
-                runnerId,
-                expiresAt: now + leaseSeconds,
-                renewedAt: now,
-              })
-              .where(
-                and(
-                  eq(runnerLeases.sessionId, sessionId),
-                  eq(runnerLeases.number, offered),
-                  isNull(runnerLeases.runnerId),
-                ),
-              )
-              .returning()
-          : [];
-        if (!lease) {
-          // A claim made again by the runner that made it (its answer lost on the wire) is
-          // answered the lease as it stands; any other is another runner's, or too late.
+        const claimed = (lease: Row) =>
+          copyPointOf(tx, sessionId).then((copy) => ({
+            kind: 'claimed' as const,
+            lease: toLease(lease),
+            copy,
+          }));
+        // A claim made again by the runner that made it (its answer lost on the wire) is answered
+        // the lease as it stands; any other at a number the lease left is another runner's, or
+        // too late.
+        const judged = async (): Promise<ClaimResult> => {
           const [current] = await tx
             .select()
             .from(runnerLeases)
             .where(eq(runnerLeases.sessionId, sessionId));
-          if (!current) return { kind: 'gone' };
-          if (current.number !== offered + 1 || current.runnerId !== runnerId) {
-            return { kind: 'taken' };
+          if (!current) return GONE;
+          if (current.number === offered + 1 && current.runnerId === runnerId) {
+            return claimed(current);
           }
-          lease = current;
+          return TAKEN;
+        };
+
+        const [waiting] = await tx
+          .select({
+            workspaceId: runnerLeases.workspaceId,
+            pool: runnerLeases.pool,
+            number: runnerLeases.number,
+            runnerId: runnerLeases.runnerId,
+            takeover: runnerLeases.takeover,
+          })
+          .from(runnerLeases)
+          .where(eq(runnerLeases.sessionId, sessionId));
+        if (!waiting) return GONE;
+        if (!movesOn(offered) || waiting.number !== offered || waiting.runnerId !== null) {
+          return judged();
         }
-        return { kind: 'claimed', lease: toLease(lease), copy: await copyPointOf(tx, sessionId) };
+        // A start takes a slot: under its workspace's lock, so no other claim takes the last one
+        // meanwhile, and only while one is free, else it keeps its place in line. A takeover's
+        // session holds its slot already.
+        if (!waiting.takeover) {
+          await lockWorkspaceSlots(tx, waiting.workspaceId, waiting.pool);
+          const taken = await liveSlotsOn(tx, waiting.workspaceId, waiting.pool);
+          if (taken >= settings.maxSessionsPerWorkspace) return TAKEN;
+        }
+        // The number moves on with every claim and every offer for takeover, so the compare-and-set
+        // on it alone also holds what was judged above (workspace, pool and `takeover`).
+        const [lease] = await tx
+          .update(runnerLeases)
+          .set({
+            number: offered + 1,
+            runnerId,
+            expiresAt: now + settings.leaseSeconds,
+            renewedAt: now,
+          })
+          .where(
+            and(
+              eq(runnerLeases.sessionId, sessionId),
+              eq(runnerLeases.number, offered),
+              isNull(runnerLeases.runnerId),
+            ),
+          )
+          .returning();
+        return lease ? claimed(lease) : judged();
       });
     },
 
