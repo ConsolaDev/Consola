@@ -700,14 +700,13 @@ everything: which runs a person sees (a member, those of their teams'
 factories), each run's phase, the chips' counts and the factories the picker
 offers (`facets`). The page never derives a phase.
 
-What Consola runs is an agent run (below, "Agent runs"): a request whose
-`conversation` is a cloud session, its factory's orchestrator working in it,
-started by a pull request's event, a message in Slack or a person's New
-session. The steps engine, whose runs had step traces, approvals and the
-automations a request started, went on 2026-11-28, and nothing on these pages
-draws it. The API may still list runs of its shape (a request with no
-conversation, an automation run: the demo seed writes both); the page shows
-them plainly (below, "A run of an older shape").
+Every run is an agent run (below, "Agent runs"): a request handed to an
+agent of a factory's team (`RunDetail.agent`, by default its orchestrator),
+whose `conversation` is a cloud session it works in, started by a pull
+request's event, a message in Slack or a person's New session. The steps
+engine, whose runs had step traces, approvals and the automations a request
+started, went on 2026-11-28; the API keeps nothing of it either
+(`apps/cloud-api/AGENTS.md`, "Runs"), and nothing on these pages draws it.
 
 - **The address holds the place.** The list is `#/runs`, its filters after
   `?` (`runFilters.ts`: `filtersOfQuery`, `queryOfFilters`, one order for one
@@ -743,12 +742,12 @@ them plainly (below, "A run of an older shape").
   name", however it was opened: see "The dashboard"), the main pane, its
   conversation (`ui/RunPane.tsx`), and the info panel (`ui/InfoPanel.tsx`,
   the desktop's sections, rows and folds, redrawn; `ui/RunInfoPanel.tsx`).
-  Its first section is Request (Run for a run that is no request): its
-  status, who or what started it, the automation of its team that fired, its
-  factory and version, a link to the factory's definition, the agent that
-  takes the first turn, its item, and when it started and ended; then, for an
-  agent run, Harness and model, Usage, Sandbox and Agents (below, "How a run
-  ran"). It reads the run again every 3 s while it works, every 15 s while it
+  Its first section is Request: its status, who or what started it, the
+  automation of its team that fired, its factory and version, a link to the
+  factory's definition, the agent that takes the first turn
+  (`RunDetail.agent`), its item, and when it started and ended; then Harness
+  and model, Usage, Sandbox and Agents (below, "How a run ran"), unless its
+  session could not be read. It reads the run again every 3 s while it works, every 15 s while it
   waits on someone, and not at all once it has ended. Whether the panel shows
   and which sections are folded are kept in this browser (`runPagePrefs.ts`).
 - **How a run ran** (`domain/runFacts.ts`, drawn by `RunInfoPanel`'s
@@ -854,14 +853,11 @@ them plainly (below, "A run of an older shape").
     words before the chat and the chat's own loading line all start at the
     conversation's left edge (`RunPage.css`), and only the words change
     between steps.
-- **A run of an older shape** (no `conversation`: a request no session holds,
-  or an automation run) shows what it is and nothing of how it ran: the
-  header's status, and the info panel's first section alone (Request, or Run),
-  in which a start no person or event made says "Started automatically"
-  (`triggerWords`); in the pane, a request as the person gave it, then
-  `NO_CONVERSATION_WORDS` where the conversation would be, and the run's own
-  sentence of how it ended (its error, else its summary). A status only such a
-  run has (`needs-approval`, `rejected`, `expired`) is said as the API's word.
+- **A run's status** is one of the API's six (`statusWords`, `lookOf`):
+  queued, running, waiting ("Waiting for an answer": an agent run waits on a
+  person alone), completed, failed or cancelled; a word a newer API sends is
+  said as it sent it, and drawn by its phase. A run starts on an event or by a
+  person (`triggerWords`).
 - **A request from Slack** (CON-144) says so wherever its item would show: its
   item is the message (`kind: 'slack'`, its permalink and first line, no
   `repo` or `number`), its `triggerDetail` says how it came (`slack_mention`,
@@ -913,8 +909,8 @@ them plainly (below, "A run of an older shape").
   offers to clear them.
 
 The section needs the API running (`pnpm dev:cloud`);
-`pnpm --filter @consola/cloud-api db:seed` writes demo runs into a local
-database, most of them of the older shape.
+`pnpm --filter @consola/cloud-api db:seed` writes demo agent runs into a local
+database: one finished, and two that never ran.
 
 ## A run's session
 
