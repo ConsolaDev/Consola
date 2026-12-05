@@ -10,12 +10,14 @@ import {
   newInstallChoice,
   newInstallState,
   readGitHubId,
+  workflowsAcceptance,
 } from '../domain/connections.js';
 import type {
   AskingSession,
   ConnectedInstallation,
   GitHubRepository,
   InstallCandidate,
+  WorkflowsAcceptance,
 } from '../domain/connections.js';
 import type {
   GitHubApp,
@@ -31,10 +33,14 @@ export type RepositoriesAnswer =
   | { kind: 'gone' }
   | { kind: 'unavailable' };
 
-/** A GitHub installation the workspace holds, with the repositories GitHub says it covers now. */
+/**
+ * A GitHub installation the workspace holds, with the repositories GitHub says it covers now, and
+ * whether its owner accepted Consola's Workflows permission (`workflowsAcceptance`).
+ */
 export type GitHubConnection = {
   installation: ConnectedInstallation;
   repositories: RepositoriesAnswer;
+  workflows: WorkflowsAcceptance;
 };
 
 /** What the caller's workspace is connected to, and whether they may change it. */
@@ -45,10 +51,10 @@ export type Connections = {
 
 /**
  * What the caller's workspace is connected to, for any of its members, and whether the caller
- * may change it (`canManage`, from their role at this request). The repositories are asked of
- * GitHub each time rather than kept, so they are never stale; when GitHub cannot answer, or the
- * app is not configured on this server, the installation is still listed, with `unavailable`
- * repositories.
+ * may change it (`canManage`, from their role at this request). Each installation's repositories
+ * and permissions are asked of GitHub, together, rather than stored, so they are never stale;
+ * when GitHub cannot answer, or the app is not configured on this server, the installation is
+ * still listed, with `unavailable` repositories and `unknown` workflows.
  */
 export async function listConnections(
   ports: { installations: InstallationStore; github: GitHubApp | null },
@@ -56,15 +62,17 @@ export async function listConnections(
 ): Promise<Connections> {
   const { github } = ports;
   const held = await ports.installations.ofWorkspace(caller.workspaceId);
+  const unread = { kind: 'unavailable' } as const;
   const installations = await Promise.all(
-    held.map(
-      async (installation): Promise<GitHubConnection> => ({
-        installation,
-        repositories: github
-          ? await github.repositoriesOf(installation.id)
-          : { kind: 'unavailable' },
-      }),
-    ),
+    held.map(async (installation): Promise<GitHubConnection> => {
+      const [repositories, permissions] = github
+        ? await Promise.all([
+            github.repositoriesOf(installation.id),
+            github.installationPermissions(installation.id),
+          ])
+        : [unread, unread];
+      return { installation, repositories, workflows: workflowsAcceptance(permissions) };
+    }),
   );
   return {
     canManage: mayManageConnections(caller.role),

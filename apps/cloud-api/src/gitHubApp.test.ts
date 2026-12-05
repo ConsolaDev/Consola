@@ -79,6 +79,17 @@ afterAll(async () => {
   await rm(keyFolder, { recursive: true, force: true });
 });
 
+/**
+ * What GitHub lists an installation of Consola's app as granted, but Workflows: every permission
+ * the app asked for before it asked for that one.
+ */
+const GRANTED = {
+  contents: 'write',
+  pull_requests: 'write',
+  members: 'read',
+  metadata: 'read',
+};
+
 const CLIENT_SECRET = 'sprocket-test-github-client-secret';
 // A secret made up for these tests: the app's real one lives only in .env.
 const WEBHOOK_SECRET = 'sprocket-test-webhook-secret-0123456789abcdef';
@@ -162,6 +173,13 @@ describe('GitHub as a connection', () => {
   let membersOnlyOf: Set<string>;
   /** When set, GitHub refuses to exchange any code, as it does while it is down. */
   let gitHubDown: boolean;
+  /**
+   * What GitHub says each installation has been granted, by its id; one not named has accepted
+   * every permission Consola asks for, Workflows included.
+   */
+  let permissionsOf: Record<number, Record<string, string>>;
+  /** When set, GitHub does not answer a read of an installation's permissions. */
+  let permissionsDown: boolean;
   let seen: Array<{ method: string; url: string; body: string }>;
 
   /** GitHub, as Consola's app talks to it, behind `fetch`. */
@@ -205,6 +223,18 @@ describe('GitHub as a connection', () => {
       if (route === 'DELETE https://api.github.com/applications/Iv23liSprocketTest/token') {
         return new Response(null, { status: 204 });
       }
+      const permissionsRead = /^GET https:\/\/api\.github\.com\/app\/installations\/(\d+)$/.exec(
+        route,
+      );
+      if (permissionsRead) {
+        if (permissionsDown) return new Response('Bad gateway', { status: 502 });
+        const id = Number(permissionsRead[1]);
+        return Response.json({
+          id,
+          permissions: permissionsOf[id] ?? { ...GRANTED, workflows: 'write' },
+          suspended_at: null,
+        });
+      }
       const mint =
         /^POST https:\/\/api\.github\.com\/app\/installations\/(\d+)\/access_tokens$/.exec(route);
       if (mint) {
@@ -238,6 +268,8 @@ describe('GitHub as a connection', () => {
     membersOnly = new Set();
     membersOnlyOf = new Set();
     gitHubDown = false;
+    permissionsOf = {};
+    permissionsDown = false;
     repositoriesCovered = 1;
     await start(withGitHubApp());
     fakeGitHub();
@@ -363,6 +395,7 @@ describe('GitHub as a connection', () => {
                   },
                 ],
               },
+              workflows: 'accepted',
             },
           ],
         },
@@ -1243,6 +1276,76 @@ describe('GitHub as a connection', () => {
     });
     expect(await repositoryNames()).toEqual(['sprocket/catalog-portal-41']);
     expect(mints()).toBe(2);
+  });
+
+  describe('whether agents may change workflow files', () => {
+    /** What `GET /api/connections` says of each installation's Workflows permission. */
+    async function workflowsFor(headers: Headers) {
+      const listed = await get('/api/connections', headers);
+      expect(listed.status).toBe(200);
+      return listed.body.github.installations.map(
+        (installation: { workflows: string }) => installation.workflows,
+      );
+    }
+
+    it("is accepted where the account's owner accepted the Workflows permission", async () => {
+      const dana = await harness.member('owner');
+      reachable = { 'dana-code': [sprocketOrg] };
+      permissionsOf = { 41: { ...GRANTED, workflows: 'write' } };
+      expect((await connect(dana.headers, 41, 'dana-code')).result).toBe('connected');
+
+      expect(await workflowsFor(dana.headers)).toEqual(['accepted']);
+    });
+
+    it('is pending, to every member, until GitHub reports the owner accepted it', async () => {
+      await restart({ ...withGitHubApp(), GITHUB_WEBHOOK_SECRET: WEBHOOK_SECRET });
+      const dana = await harness.member('owner');
+      reachable = { 'dana-code': [sprocketOrg] };
+      permissionsOf = { 41: GRANTED };
+      expect((await connect(dana.headers, 41, 'dana-code')).result).toBe('connected');
+      const lee = await harness.member('member', { workspace: dana.workspaceId });
+
+      expect(await workflowsFor(dana.headers)).toEqual(['pending']);
+      expect(await workflowsFor(lee.headers)).toEqual(['pending']);
+
+      // The owner accepts on GitHub. Within the minute, the permissions read stands.
+      permissionsOf = { 41: { ...GRANTED, workflows: 'write' } };
+      expect(await workflowsFor(dana.headers)).toEqual(['pending']);
+
+      // GitHub reports it: the next read asks GitHub again.
+      const body = JSON.stringify({ action: 'new_permissions_accepted', installation: { id: 41 } });
+      const delivered = await harness.app.request('/api/github/webhooks', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-github-event': 'installation',
+          'x-github-delivery': '9a1c4f2e-cc78-11e3-81ab-4c9367dc0958',
+          'x-hub-signature-256': `sha256=${createHmac('sha256', WEBHOOK_SECRET).update(body).digest('hex')}`,
+        },
+        body,
+      });
+      expect(await answerOf('POST', '/api/github/webhooks', delivered)).toEqual({
+        status: 201,
+        body: { result: 'recorded' },
+      });
+      expect(await workflowsFor(dana.headers)).toEqual(['accepted']);
+    });
+
+    it('is unknown where GitHub did not say, and the installation is still listed', async () => {
+      const dana = await harness.member('owner');
+      reachable = { 'dana-code': [sprocketOrg] };
+      expect((await connect(dana.headers, 41, 'dana-code')).result).toBe('connected');
+      permissionsDown = true;
+
+      const listed = await get('/api/connections', dana.headers);
+      expect(listed.body.github.installations).toEqual([
+        expect.objectContaining({
+          id: 41,
+          repositories: expect.objectContaining({ kind: 'listed' }),
+          workflows: 'unknown',
+        }),
+      ]);
+    });
   });
 
   it('disconnecting removes the record, and leaves the app installed on GitHub', async () => {

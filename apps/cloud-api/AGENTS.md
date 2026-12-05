@@ -242,7 +242,9 @@ Each part is built in rings, and imports point inward only.
   `runners.ts`; and GitHub's `listConnections`,
   `startGitHubInstall`, `finishGitHubInstall`, `readGitHubChoice`,
   `connectChosenInstallation`, `disconnectGitHub`, `receiveGitHubWebhook` and
-  `mintGitHubToken`. `ports.ts` holds the stores,
+  `mintGitHubToken`, with a session's repository and token (`coveredRepositories`,
+  `pinRepository`, `mintSessionToken` and `sessionGitTokens`, in
+  `sessionGitTokens.ts`). `ports.ts` holds the stores,
   the probes, the `MembershipReader`, the `TeamStore`, the `FactoryStore`, the
   `RunStore`, the `CloudSessionStore`, the `ConversationRecordStore` (with
   `RecordCopyPorts` and `SessionRecordPorts`), the `RunnerChannel`, the
@@ -378,7 +380,12 @@ Each part is built in rings, and imports point inward only.
   `REGIONS`, `eu` when unset). It is shared configuration that any adapter may
   read, so it stays a pure parser with no I/O, and imports only `shared/`,
   whose regions it checks `REGION` against. So it reads addresses (`API_HOST`,
-  `TRUSTED_PROXIES`) with Zod, not `node:net`.
+  `TRUSTED_PROXIES`) with Zod, not `node:net`. `GITHUB_API_URL` is a seam for
+  tests that run a stand-in GitHub, refused unless `LOCAL_SANDBOXES=true`; then
+  an `https:` origin, or `http:` on loopback, and nothing else (no path, query
+  or credentials, and a problem never quotes it). With it set every REST call
+  goes there, and the GitHub adapter logs one line naming the origin;
+  `github.com` (sign-in, the install page) does not move.
 - `src/seed.ts` is the demo seed's entry (below, "Runs").
 
 ## The dependency rule
@@ -992,6 +999,20 @@ is where it goes next when the person has no installation to connect.
   `installation_repositories` delivery (any action) makes the GitHub App
   forget both (`GitHubApp.forgetInstallation`, below, "Webhooks"), so the
   next read lists what GitHub says now, with a new token.
+  What an installation has been granted is read the same way
+  (`GitHubApp.installationPermissions`: `GET /app/installations/{id}` as the
+  app, kept a minute in a map of its own, dropped by `forgetInstallation`).
+  It is `gone` for a 404, a 403 or a `suspended_at`, `unavailable` for any
+  other answer or a body Consola does not know, and neither is kept. An owner
+  accepting a new permission sends `installation` `new_permissions_accepted`,
+  which `changesInstallation` already takes. Connections reads it beside the
+  repositories, and each installation says whether its owner accepted
+  Consola's Workflows permission (`workflows`, `workflowsAcceptance`):
+  `accepted` where GitHub lists `workflows` at `write`, by the rule a
+  session's token asks for it by (`grants`), so the page and the mint never
+  disagree; `pending` where it does not, so session tokens are minted without
+  it; `unknown` where the permissions were not read (`gone`, `unavailable`,
+  or no app on this server).
 - `POST /api/connections/github/install`: where a Connect goes,
   `{ url, installUrl }`, both carrying one signed state (below): `url` is
   GitHub's sign-in for the app, where Connect starts, and `installUrl` the
@@ -1133,8 +1154,8 @@ development a Cloudflare tunnel brings them to this machine (decided
   `{ result: 'pong' }` and recorded nowhere; the installation the payload names (`installationOfEvent`),
   which, for an event that says it changed (`changesInstallation`:
   `installation` or `installation_repositories`, any action), the GitHub App
-  forgets at once (`forgetInstallation`: its listed repositories and its
-  token), whether or not a workspace holds it and before anything is
+  forgets at once (`forgetInstallation`: its listed repositories, its
+  permissions and its token), whether or not a workspace holds it and before anything is
   recorded; and the workspace that holds it (`InstallationStore.holderOf`), where an
   event through none, or through one no workspace holds (installed on GitHub
   but never connected, or disconnected), is dropped and logged, 422
@@ -1176,13 +1197,38 @@ installation the workspace holds, by its id on GitHub, and `ports` the
 token-mint store, the GitHub App, the clock and, optionally, a log. No route mints a token, and
 nothing calls the use case yet.
 
+**A session's token** (`sessionGitTokens.ts`). A cloud session works in one
+repository, so its token is one `session` token for it. The lease pins the
+repository by its GitHub ids (`pinRepository`: the installation and the
+repository, found in the workspace's own installations' listings, in any
+case) at the first mint, so a rename on GitHub still renews. `mintSessionToken`
+asks for workflows only where the installation accepted them, and says whether
+the token has them (`workflows`). Its order: this server has the app
+(`not-configured`); the workspace holds the pinned installation, read from
+`github_installation` before GitHub is asked anything, so another workspace's
+id never reaches it (`installation-not-found`); GitHub's permissions for the
+installation (`installation-gone`, or `unavailable`); then `mintGitHubToken`,
+whose outcomes map to `minted`, `refused` with its reason (`invalid` is
+`refused` too), or `unavailable`. `coveredRepositories` lists what the installations cover now:
+a listing GitHub no longer has is skipped, and one that is unavailable makes
+the whole answer unavailable, since a partial list would refuse a start it
+should not. Nothing calls them yet (Cloud · Design: Shared runner pools,
+"Credentials come with each start: the git token").
+
 **Proposed** (14.3, CON-71), not yet confirmed:
 
 - **The purposes fix the permissions** (`TOKEN_PURPOSES`): `review-run`,
   contents read and pull requests write, for at most 10 repositories;
   `factory-pull`, contents read, and `factory-save`, contents write, each for
   exactly one. A request names a purpose, never permissions. Pulling a
-  factory gets a read-only token: only saving writes.
+  factory gets a read-only token: only saving writes. `session` (a cloud
+  session's work, one repository) gets contents and pull requests write, and
+  workflows write where the installation accepted it: its `optional` list is
+  asked for only where the request's `granted` (the installation's permissions
+  as GitHub lists them, read with `grants`) holds it at that level, else it is
+  left out and `scopeFor` names it in `withheld`. The mint record keeps what
+  GitHub granted, so a token without workflows is "as asked". Nothing calls it
+  yet (Cloud · Design: Shared runner pools).
 - **What is checked, in order, before anything is minted:** the purpose's
   rules: at least one repository, never a whole installation, no more than it
   allows, none twice (`invalid`, every problem named); the installation is one
@@ -3008,7 +3054,9 @@ is not part of the suite yet.
 - `drizzle/` holds the one migration chain, for both parts, written by
   `pnpm --filter @consola/cloud-api db:generate --name <what>` after a schema
   changes. `drizzle.config.ts` reads accounts' `auth-schema.ts` and company's
-  `tables.ts`, `gitHubTables.ts`, `slackTables.ts` and `connectionTables.ts`. The migrations apply
+  `tables.ts`, `gitHubTables.ts`, `slackTables.ts` and `connectionTables.ts`.
+  drizzle-kit writes its snapshot and journal unformatted, so after
+  `db:generate` run Biome over `drizzle/meta`. The migrations apply
   when the API starts,
   and `db:generate` should then report no schema changes, which
   `src/persistence/database.test.ts` checks (above, "Tests"). The chain started

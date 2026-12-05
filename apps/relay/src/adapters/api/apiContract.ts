@@ -9549,6 +9549,11 @@ export interface components {
             /** @description Where on GitHub its repositories are chosen, and it is uninstalled. */
             settingsUrl: string;
             repositories: components["schemas"]["GitHubRepositories"];
+            /**
+             * @description Whether the owner of its account accepted Consola’s Workflows permission on GitHub: `accepted`, so a session’s token may change workflow files; `pending`, not accepted yet, so session tokens are minted without it; `unknown` when GitHub did not say (it did not answer, no longer has the installation, or the app is not configured here). Asked of GitHub, and kept a minute.
+             * @enum {string}
+             */
+            workflows: "accepted" | "pending" | "unknown";
         };
         /** @description The GitHub account, an organisation or a person, the app is installed on. */
         GitHubAccount: {
