@@ -28,6 +28,8 @@ The app is built in layers, and imports point inward only.
   `SendCodeAnswer`, `CodeAnswer`); the sentences (`messages.ts`) for a
   failed sign-in or sign-out, a code not sent or refused, for each problem with a new workspace, a taken
   slug, a failed switch, an icon not set and the create form's hints;
+  model keys (`modelKeys.ts`: `ModelKeys`, `ModelKeyView`, `MODEL_KEY_WORDS`,
+  `MODEL_KEY_STATE_WORDS`, `MODEL_KEY_PROBLEM_WORDS`);
   connections (`connections.ts`: the answers of `/api/connections`, a
   Connect's results and what the callback sent the page back with,
   `readGitHubReturn`, the choice of an installation and its answers), the
@@ -150,7 +152,8 @@ The app is built in layers, and imports point inward only.
   (`threadFacts.ts`: `threadFactsOf`, see "How a run ran"); `oldChatLeftovers.ts`: `sweepOldChatLeftovers`, what the
   chat before it kept in the browser; `slack.ts`: `slackService`; `members.ts`: `membersService`; `invites.ts`: `previewInvitation`,
   `acceptInvitation`, `declineInvitation`, `loadMyInvitations`;
-  `mcpConnections.ts`: `mcpConnectionsService`; `sandboxLinks.ts`:
+  `mcpConnections.ts`: `mcpConnectionsService`; `modelKeys.ts`:
+  `modelKeysService`; `sandboxLinks.ts`:
   `sandboxLinksService`), Better
   Auth's client (`authClient.ts`: `signInWith` a provider, `sendSignInCode`,
   `signInWithCode`, `enterAfterSignIn`, `lastSignInMethod`, `signOut`,
@@ -225,7 +228,7 @@ The app is built in layers, and imports point inward only.
   with `WorkspaceIconPicker`, `ConnectionsPage.tsx` with
   `ConnectionsOverview.tsx`, `GitHubConnectionPage.tsx` and
   `SlackConnectionPage.tsx`, drawn with `ConnectionParts.tsx`,
-  `MembersPage.tsx`, and `TeamsPage.tsx` with
+  `ModelKeysPage.tsx`, `MembersPage.tsx`, and `TeamsPage.tsx` with
   `TeamCard.tsx` and `TeamNameForm.tsx`), the pieces they share (`Avatar`,
   `WorkspaceIcon`, `BrandMark` on the sign-in screen) and `styles.css`. A hook
   goes beside them (`usePoll.ts`: `usePoll`, `useNow`; `useSandboxLinks.ts`,
@@ -1556,7 +1559,7 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   `ui/SourceChoice.css`, `ui/FactorySlack.css`, `ui/SlackLinkPage.css`, `ui/InvitePage.css`,
   `ui/McpConnections.css`,
   `ui/GeneralPage.css`,
-  `ui/ConnectionsPage.css`,
+  `ui/ConnectionsPage.css`, `ui/ModelKeysPage.css`,
   `ui/TeamsPage.css`, `ui/MembersPage.css`, `ui/RunsList.css`, `ui/RunFileView.css`,
   `ui/ApprovalCard.css`, `ui/RequestAutomations.css`, `ui/SessionConversation.css`,
   `ui/SignIn.css`),
@@ -1788,6 +1791,42 @@ the server refuses anyone else whatever the page shows.
   the success check drawing itself, the connected dot's ping), and none plays
   under `prefers-reduced-motion`. Escape inside Disconnect's question answers
   Keep instead of closing Settings.
+
+### Model keys
+
+Settings' Model keys page (`ui/ModelKeysPage.tsx`, with `ModelKeysPage.css`, at
+`#/settings/model-keys`, right after Connections) shows the API key each
+harness's sessions run on in the workspace: for each of Claude Code and Codex
+its words (`MODEL_KEY_WORDS`, which provider's key and where it is made) over
+its state (`MODEL_KEY_STATE_WORDS`: set, with the date it was entered; not set,
+so sessions on that harness can't start; or needs entering, which is what a
+stored key reads once the server's `CONNECTION_SECRETS_KEY` changed). The page
+says the key is used only for this workspace's sessions, is kept sealed, and
+that the agent in a session can read it, since its CLI needs it inside the
+sandbox. It reads `GET /api/model-keys` through `services/modelKeys.ts`
+(`load`, `set` and `remove`), which answers in domain types and never throws.
+The page's words describe how sessions start once the runner's claim reads the
+key, which `cloud-api`'s `AGENTS.md` ("Model keys") says is not built yet:
+until then the key is kept and shown, and no session reads it.
+
+- **Only an owner or admin changes a key** (the server's `canManage`, and the
+  server refuses anyone else whatever the page shows). They get a password
+  field with a label, Save and, once a key is kept, Remove. A member sees the
+  states only.
+- **The key goes out once and is never kept.** It is typed into the field,
+  sent in the body of one `PUT /api/model-keys/{harness}` (never an address or
+  a header), and the field is cleared as the request leaves, whatever the answer
+  is. The field is read-only, never disabled, while the request is on its way,
+  so the keyboard stays on it after Save and after Remove, whatever the answer;
+  the page then loads the states again. The page is keyed by the workspace, so
+  a switch drops the list read and any key typed for the other workspace. No
+  answer holds a key, and the page puts it in no store, storage, address or
+  log. A key the API refuses (`invalid_key`) is said under the field
+  by its problem (`MODEL_KEY_PROBLEM_WORDS`: empty, too short, too long, not
+  text).
+- **`configured: false` means the server has no `CONNECTION_SECRETS_KEY`,** so
+  it cannot seal a key: the page says model keys are off on this server and
+  offers no field. A key stored before then reads `needs entering`.
 
 ## Slack
 

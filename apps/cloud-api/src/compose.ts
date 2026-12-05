@@ -33,6 +33,7 @@ import {
   MCP_CONNECTION_ROUTES,
   registerMcpConnectionRoutes,
 } from './company/adapters/http/mcpConnections.js';
+import { MODEL_KEY_ROUTES, registerModelKeyRoutes } from './company/adapters/http/modelKeys.js';
 import { RELAY_ROUTES, registerRelayRoutes } from './company/adapters/http/relay.js';
 import { RELAY_CALLS_PATH, RELAY_RESOLVE_PATH } from './company/adapters/http/relayContract.js';
 import { registerSlackRoutes, SLACK_ROUTES } from './company/adapters/http/slack.js';
@@ -57,6 +58,7 @@ import type { RunnerSocket } from './company/adapters/runner/runnerSocket.js';
 import { slackSignatures } from './company/adapters/slack/eventSignatures.js';
 import { createPassSigner } from './company/adapters/token/passSigner.js';
 import { createMcpConnections } from './company/application/mcpConnections.js';
+import { createModelKeys } from './company/application/modelKeys.js';
 import { createRelayRuns } from './company/application/relayRuns.js';
 import { keepingRunsInStep } from './company/application/agentRuns.js';
 import { endSessionsOfFormerMember } from './company/application/cloudSessions.js';
@@ -86,6 +88,7 @@ export const ROUTES = [
   ...SLACK_ROUTES,
   ...SLACK_EVENT_ROUTES,
   ...MCP_CONNECTION_ROUTES,
+  ...MODEL_KEY_ROUTES,
   ...GATEWAY_ROUTES,
   ...RELAY_ROUTES,
   ...RING_ROUTES,
@@ -458,6 +461,14 @@ export async function composeApi(
   // MCP connections. With no relay configured, a connection is saved `unchecked` and a check
   // answers 503 `relay_not_configured`.
   registerMcpConnectionRoutes(app, { whoIsAsking, membership, connections: mcpConnections });
+
+  // A workspace's model keys: sealed under the same secrets key, so none can be set without it.
+  const modelKeys = createModelKeys({
+    store: company.modelKeys,
+    sealer: boundSealer,
+    clock: systemClock,
+  });
+  registerModelKeyRoutes(app, { whoIsAsking, membership, modelKeys });
 
   // The session gateway, which is no person and presents its secret: where a running session's
   // host is, and which of the sockets it holds may stay open.

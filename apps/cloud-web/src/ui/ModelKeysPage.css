@@ -1,0 +1,16 @@
+/* Settings › Model keys: each harness's words and state, with a field for an owner or admin. */
+.model-keys .model-key-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 420px;
+}
+
+.model-keys .model-key-input {
+  font-family: var(--code-font-family, monospace);
+}
+
+.model-keys .model-key-actions {
+  display: flex;
+  gap: 8px;
+}

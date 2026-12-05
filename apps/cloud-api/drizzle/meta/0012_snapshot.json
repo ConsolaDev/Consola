@@ -1,5 +1,5 @@
 {
-  "id": "a229c5c9-cf7e-4e65-aa63-1ff1b1423ad1",
+  "id": "6ef3db29-e492-4b43-aa01-ce1196dc436f",
   "prevId": "98dfc739-fd13-4075-a66c-7eaf4b1d5c44",
   "version": "7",
   "dialect": "postgresql",
@@ -2121,6 +2121,59 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.workspace_model_key": {
+      "name": "workspace_model_key",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "harness": {
+          "name": "harness",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sealed": {
+          "name": "sealed",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "set_by": {
+          "name": "set_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "set_at": {
+          "name": "set_at",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "workspace_model_key_workspace_id_harness_pk": {
+          "name": "workspace_model_key_workspace_id_harness_pk",
+          "columns": ["workspace_id", "harness"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "workspace_model_key_harness_check": {
+          "name": "workspace_model_key_harness_check",
+          "value": "\"workspace_model_key\".\"harness\" in ('claude', 'codex')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.github_event": {
       "name": "github_event",
       "schema": "",
@@ -2363,7 +2416,7 @@
       "checkConstraints": {
         "github_token_mint_purpose_check": {
           "name": "github_token_mint_purpose_check",
-          "value": "\"github_token_mint\".\"purpose\" in ('review-run', 'factory-pull', 'factory-save', 'session')"
+          "value": "\"github_token_mint\".\"purpose\" in ('review-run', 'factory-pull', 'factory-save')"
         },
         "github_token_mint_repositories_check": {
           "name": "github_token_mint_repositories_check",
