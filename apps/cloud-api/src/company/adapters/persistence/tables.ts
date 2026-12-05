@@ -361,6 +361,10 @@ export const cloudSessions = pgTable(
   (table) => [
     index('cloud_session_owner').on(table.workspaceId, table.personId, table.createdAt),
     index('cloud_session_workspace').on(table.workspaceId, table.createdAt),
+    // The pool's sweep reads the live sessions with no lease, oldest first, every few seconds.
+    index('cloud_session_live_idx')
+      .on(table.createdAt, table.id)
+      .where(sql`${table.status} in ('starting', 'running')`),
   ],
 );
 

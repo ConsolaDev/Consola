@@ -266,6 +266,8 @@ export async function startApi(
   function close(): Promise<void> {
     closing ??= (async () => {
       for (const each of composed) each.closeRunnerSockets();
+      // Held polls and a sweep in flight end before the database does.
+      for (const each of composed) await each.pool?.close();
       await db.close();
     })();
     return closing;

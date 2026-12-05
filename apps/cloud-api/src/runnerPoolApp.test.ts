@@ -15,6 +15,7 @@ import {
   workQueryParams,
 } from '@consola/runner-protocol';
 import type { WorkQuery } from '@consola/runner-protocol';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZodType } from 'zod';
 import {
@@ -34,6 +35,7 @@ import {
 import { getCloudSession, postCloudSession } from './company/adapters/http/contract.js';
 import { createGitHubStores } from './company/adapters/persistence/gitHubStores.js';
 import { createDrizzleStores } from './company/adapters/persistence/stores.js';
+import { cloudSessions, runnerLeases } from './company/adapters/persistence/tables.js';
 import { SHARED_POOL } from './company/domain/runnerLease.js';
 import type { ROUTES } from './compose.js';
 import { POOL_RUNNER_SECRET, POOL_RUNNER_SECRET_PREVIOUS, startApi } from './testing/harness.js';
@@ -610,5 +612,89 @@ describe("a session's way through the pool", () => {
       },
     });
     expect([other.status, other.body]).toEqual([400, { error: 'invalid_request' }]);
+  });
+});
+
+describe("the pool's sweep and its end", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A session `running` that no lease holds, which the sweep ends once its grace is over. */
+  async function runningWithNoLease(): Promise<string> {
+    const owner = await workspaceReady();
+    const polling = asRunner(getRunnerWork, workPath());
+    await runnerOnline();
+    const id = await started(owner);
+    await polling;
+    await harness.db.company.delete(runnerLeases).where(eq(runnerLeases.sessionId, id));
+    await harness.db.company
+      .update(cloudSessions)
+      .set({ status: 'running' })
+      .where(eq(cloudSessions.id, id));
+    return id;
+  }
+
+  const statusOf = async (id: string) =>
+    (
+      await harness.db.company
+        .select({ status: cloudSessions.status })
+        .from(cloudSessions)
+        .where(eq(cloudSessions.id, id))
+    )[0]?.status;
+
+  it('is null in socket mode', async () => {
+    const owner = await harness.member('owner');
+    const socket = await harness.restart({
+      RUNNER_WORKSPACE_ID: owner.workspaceId,
+      RUNNER_SECRET_PREVIOUS: undefined,
+      SHARED_POOL_MAX_SESSIONS: undefined,
+      SHARED_POOL_START_WAIT_MINUTES: undefined,
+      RUNNER_LEASE_SECONDS: undefined,
+    });
+    expect(socket.api.pool).toBeNull();
+  });
+
+  it('takes nothing over before sweepFrom, and ends the session once it has passed', async () => {
+    const id = await runningWithNoLease();
+    const pool = harness.api.pool;
+    if (!pool) throw new Error('the pool mode composes a pool');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    await pool.sweepNow();
+    expect(await statusOf(id)).toBe('running');
+    const { runner } = harness.config;
+    if (runner?.mode.kind !== 'pool') throw new Error('the harness runs the pool');
+    vi.setSystemTime(Date.now() + runner.mode.pool.leaseSeconds * 1000);
+    await pool.sweepNow();
+    expect(await statusOf(id)).toBe('failed');
+  });
+
+  it('close() answers a held poll 204 at once, and no sweep runs after it', async () => {
+    const pool = harness.api.pool;
+    if (!pool) throw new Error('the pool mode composes a pool');
+    const polling = asRunner(getRunnerWork, workPath());
+    await runnerOnline();
+    const before = Date.now();
+    await pool.close();
+    expect(await polling).toMatchObject({ status: 204 });
+    expect(Date.now() - before).toBeLessThan(5_000);
+    // Idempotent, and sweeping after it does nothing.
+    await pool.close();
+    const id = await runningWithNoLease();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 10_000_000);
+    await pool.sweepNow();
+    expect(await statusOf(id)).toBe('running');
+  });
+
+  it('startSweeping twice sets one timer that never holds the process open', async () => {
+    const pool = harness.api.pool;
+    if (!pool) throw new Error('the pool mode composes a pool');
+    const set = vi.spyOn(globalThis, 'setInterval');
+    pool.startSweeping();
+    pool.startSweeping();
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(set.mock.results[0]?.value.hasRef()).toBe(false);
+    await pool.close();
   });
 });

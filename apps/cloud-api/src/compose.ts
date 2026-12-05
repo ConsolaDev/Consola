@@ -71,6 +71,7 @@ import { createPassSigner } from './company/adapters/token/passSigner.js';
 import { createMcpConnections } from './company/application/mcpConnections.js';
 import { createModelKeys } from './company/application/modelKeys.js';
 import type { ClaimPorts } from './company/application/runnerClaims.js';
+import { createPoolSweeper } from './company/application/runnerPool.js';
 import { sessionGitTokens } from './company/application/sessionGitTokens.js';
 import { createRelayRuns } from './company/application/relayRuns.js';
 import { keepingRunsInStep } from './company/application/agentRuns.js';
@@ -154,7 +155,65 @@ export type Api = {
   injectWebSocket: RunnerSocket['injectWebSocket'];
   /** Closes every runner's socket, so a server that is closing is not held open by one. */
   closeRunnerSockets: () => void;
+  /** The shared pool's sweep and held polls, in pool mode; null in socket mode. */
+  pool: PoolControl | null;
 };
+
+/** How often the shared pool's sweep runs, at most (seconds): `min(this, leaseSeconds / 3)`. */
+export const SWEEP_SECONDS = 5;
+
+/** What `main.ts` and the tests hold of the shared pool, in pool mode. */
+export type PoolControl = {
+  /** Starts the sweep's timer, which never holds the process open. Calling it again does nothing. */
+  startSweeping(): void;
+  /** One sweep now, through the sweeper and its grace; after `close()` it sweeps nothing. */
+  sweepNow(): Promise<void>;
+  /** Stops the timer, answers every held poll 204 and waits for a sweep in flight. Idempotent. */
+  close(): Promise<void>;
+};
+
+/**
+ * The shared pool's sweep on a timer, through one sweeper (which keeps the grace) and one sweep at
+ * a time: a tick that finds the last sweep still running skips. A failed sweep is reported by id
+ * alone, never by its error, and the next tick tries again.
+ */
+function createPoolControl(ports: PoolPorts, waits: PollWaits): PoolControl {
+  const sweeper = createPoolSweeper(ports);
+  const periodMs = Math.min(SWEEP_SECONDS, ports.settings.leaseSeconds / 3) * 1000;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let running: Promise<void> | null = null;
+  let closed = false;
+
+  const sweep = (): Promise<void> => {
+    if (closed) return Promise.resolve();
+    running ??= sweeper
+      .sweep(ports.clock.nowSeconds())
+      .then(
+        () => undefined,
+        () => ports.report("The pool's sweep failed: the next one tries again."),
+      )
+      .finally(() => {
+        running = null;
+      });
+    return running;
+  };
+
+  return {
+    startSweeping() {
+      if (timer !== null || closed) return;
+      timer = setInterval(() => void sweep(), periodMs);
+      timer.unref();
+    },
+    sweepNow: sweep,
+    async close() {
+      closed = true;
+      if (timer !== null) clearInterval(timer);
+      timer = null;
+      waits.closeAll();
+      await running;
+    },
+  };
+}
 
 /**
  * The app, assembled: the one place adapters are built and handed the ports they need, on the
@@ -593,5 +652,6 @@ export async function composeApi(
     auth,
     injectWebSocket: runner.injectWebSocket,
     closeRunnerSockets: runner.closeAll,
+    pool: sharedPool ? createPoolControl(sharedPool, sharedPool.waits) : null,
   };
 }

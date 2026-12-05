@@ -405,7 +405,10 @@ Each part is built in rings, and imports point inward only.
   leaves unset), opens and migrates the database, calls `composeApi` and
   serves. It calls `injectWebSocket(server)` for the runner's socket, and on
   the way out closes every runner's socket (`closeRunnerSockets`, 1001) before
-  the server, which would otherwise wait on them, and the database last.
+  the server, which would otherwise wait on them, and the database last. In
+  pool mode it calls `api.pool?.startSweeping()` once the server listens, and
+  on the way out `api.pool?.close()` ends the held polls (204) and the sweep
+  before the database closes.
 - `src/startupError.ts` words a failure to start, with every secret the
   configuration holds hidden: `BETTER_AUTH_SECRET`, the Google and GitHub
   client secrets, the webhook secret, the database's address and any password
@@ -2509,9 +2512,14 @@ start site (`createLeasedPool`, `adapters/runner/leasedPool.ts`:
 `poolStartFacts` with no runner assigned, `queueStart`, `askToStop`, which
 never throws there, and the store's `waiting`), and the runner's routes
 (below), with no runner socket, so `GET /api/runner` is 401 there, as with no
-runner. The sweep's timer and the shutdown are not composed yet: until they
-are, no lease that runs out is offered for takeover, no start that waits too
-long ends, and a held poll is not answered early when the app stops. In socket mode every call to the runner's routes is 401, and the
+runner. `Api.pool` (null in socket mode) holds the sweep's timer:
+`startSweeping()` (idempotent, `unref`'d, every `min(SWEEP_SECONDS, leaseSeconds / 3)`
+seconds, `SWEEP_SECONDS` = 5, one sweep at a time: a tick that finds the last
+still running skips), `sweepNow()` (one sweep, for tests) and `close()` (stops
+the timer, answers every held poll 204 and waits for the sweep in flight; after
+it no sweep runs). One `createPoolSweeper` per composed app keeps the grace.
+`cloud_session_live_idx` (`created_at`, `id`, where `status` is `starting` or
+`running`) serves the sweep's read of live sessions with no lease. In socket mode every call to the runner's routes is 401, and the
 runner's socket (above) serves as before. The rules are `domain/runnerLease.ts`
 (`sweepStep`, `unleasedEnd`, `startRefusal`, `takesSlot`, `waitingOf`), pure
 and in whole seconds; the use cases `application/runnerPool.ts`; the store
@@ -2654,7 +2662,7 @@ shares.
   claim's and the renewal's answers alone: never a log line, another answer, a
   session's row or its record. `runnerPoolApp.test.ts` searches every answer
   and every line logged for them.
-- **The sweep** (`sweepPool`), which the composition is to run on a timer
+- **The sweep** (`sweepPool`), which the composition runs on a timer
   through `createPoolSweeper`, in pool mode alone:
   a session a runner's socket serves has no lease, so the sweep would end it
   and seal its record. Each item is on its own: one that fails is reported by

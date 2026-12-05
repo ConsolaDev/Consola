@@ -80,7 +80,11 @@ function cannotListen(error: Error) {
   cannotStart([`The API could not listen on ${listenHost}:${config.port}: ${reason}`]);
 }
 server.once('error', cannotListen);
-server.once('listening', () => server.off('error', cannotListen));
+server.once('listening', () => {
+  server.off('error', cannotListen);
+  // The pool's sweep starts once the app answers its runners, never before.
+  api.pool?.startSweeping();
+});
 
 let stopping = false;
 function stop() {
@@ -89,8 +93,11 @@ function stop() {
   // The server waits for every open socket, a runner's included, before it closes; the database
   // goes last, once nothing is left to ask it.
   api.closeRunnerSockets();
+  // Held polls are answered 204 and the sweep's run in flight ends first, or a runner's poll would
+  // hold the server open and a sweep would meet a closed database.
+  const poolClosed = api.pool?.close() ?? Promise.resolve();
   server.close(() => {
-    void database.close();
+    void poolClosed.then(() => database.close());
   });
 }
 
