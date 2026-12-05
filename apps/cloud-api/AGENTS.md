@@ -2519,14 +2519,25 @@ still running skips), `sweepNow()` (one sweep, for tests) and `close()` (stops
 the timer, answers every held poll 204 and waits for the sweep in flight; after
 it no sweep runs). One `createPoolSweeper` per composed app keeps the grace.
 `cloud_session_live_idx` (`created_at`, `id`, where `status` is `starting` or
-`running`) serves the sweep's read of live sessions with no lease. In socket mode every call to the runner's routes is 401, and the
-runner's socket (above) serves as before. The rules are `domain/runnerLease.ts`
-(`sweepStep`, `unleasedEnd`, `startRefusal`, `takesSlot`, `waitingOf`), pure
-and in whole seconds; the use cases `application/runnerPool.ts`; the store
-`adapters/persistence/runnerLeases.ts`, with `leaseRows.ts`, the bounds of a
-lease's number and what holding it at a number is, which the records' store
-shares.
+`running`) serves the sweep's read of live sessions with no lease. The rules
+are `domain/runnerLease.ts` (`sweepStep`, `unleasedEnd`, `startRefusal`,
+`takesSlot`, `waitingOf`), pure and in whole seconds; the use cases
+`application/runnerPool.ts`; the store `adapters/persistence/runnerLeases.ts`,
+with `leaseRows.ts`, the bounds of a lease's number and what holding it at a
+number is, which the records' store shares.
 
+- **Two modes, one door each.** `RUNNER_WORKSPACE_ID` set is socket mode: one
+  runner serves that workspace on the runner's socket (above), its
+  `SessionPool` is `socketPool`, `Api.pool` is null, and every call to the
+  runner's routes is 401, the pool's token included. Unset is pool mode:
+  Consola's runners serve every workspace through the runner's routes, the
+  `SessionPool` is `createLeasedPool`, `Api.pool` runs the sweep, and the
+  socket refuses every runner (401, as with no runner). With no runner
+  configured at all, both doors refuse and every start answers `no_runner`.
+  Socket mode stays while the workspace runners that dial the socket remain.
+  Several copies of the app may serve the pool on one database: each holds its
+  own polls and its own sweep, and the store's compare-and-sets keep them from
+  acting on one lease twice.
 - **Configuration.** The pool is the mode `RUNNER_WORKSPACE_ID` leaves
   unset. It reads `RUNNER_SECRET` and, while it is rotated out,
   `RUNNER_SECRET_PREVIOUS` (`RunnerConfig.secrets`, the current one first; never
@@ -2610,25 +2621,86 @@ shares.
   | `POST …/record/seal` | as a batch |
   | `POST …/release` | 204, 409 `lease_lost`, 503, 400, 401, 413, 415 |
 
-  Each checks, in this order: `Authorization: Bearer <a pool token>`, by the
-  route's own middleware (`secretAdmission` over `RunnerConfig.secrets`, every
-  token compared as SHA-256 hashes in constant time each time), else 401
-  `runner_refused` with `WWW-Authenticate: Bearer`; then the body's size
-  (`RUNNER_BODY_MAX_BYTES`, 64 KiB, a batch `RUNNER_RECORD_BODY_MAX_BYTES`, the
-  protocol's largest batch and 64 KiB), else 413 `too_large` before it is read;
-  then the protocol's reader, else 400 `invalid_request`, its reason logged on
-  one line, control characters taken out and cut to 200 characters (it quotes
-  a field name the runner chose), never the body. Every answer is
-  `Cache-Control: no-store`. A store that fails is 503 `unavailable`, logged by
-  the route and the ids alone, never what it threw. With no pool (socket mode,
-  or no runner configured) every call is 401.
+  Each checks, in this order, and the first that refuses answers:
+  1. `Authorization: Bearer <a pool token>`, by the route's own middleware
+     (`secretAdmission` over `RunnerConfig.secrets`, every token compared as
+     SHA-256 hashes in constant time each time), else 401 `runner_refused`
+     with `WWW-Authenticate: Bearer`, before anything else is read. With no
+     pool (socket mode, or no runner configured) every call is 401;
+  2. the body's size (`RUNNER_BODY_MAX_BYTES`, 64 KiB, a batch
+     `RUNNER_RECORD_BODY_MAX_BYTES`, the protocol's largest batch and 64 KiB),
+     else 413 `too_large` before it is read;
+  3. JSON, as every route takes it (the front door: 400 `invalid_request` for
+     a body that does not parse, 415 `unsupported_media_type` without a JSON
+     content type), and the contract's shape (400);
+  4. the protocol's reader, else 400 `invalid_request`, its reason logged on
+     one line, control characters taken out and cut to 200 characters (it
+     quotes a field name the runner chose), never the body;
+  5. the lease, at the runner and the number the call names: a renewal, an
+     update, a batch, a seal and a release are 409 `lease_lost` unless that
+     runner holds the lease there, and change nothing; a claim is 409
+     `lease_taken` or 410 `session_ended` (below).
+
+  Every answer is `Cache-Control: no-store`. A store that fails is 503
+  `unavailable`, logged by the route and the ids alone, never what it threw.
+- **What each answer tells a runner.**
+  - The work: `start` is a session to claim at the number named, offered to
+    this runner alone for `OFFER_HOLD_SECONDS`; with `takeover`, one whose
+    runner went away, to run on in the sandbox its claim names. `stop` is a
+    session it holds that is to stop (a person stopped it, or it ended): it
+    stops the sandbox, seals the session's record and lets go of the lease,
+    and hears it once. 204 is no work: it asks again at once. 503: it asks
+    again.
+  - The claim: 200 is the session's to run, with the lease, the start, the
+    model key, the git token and, for a takeover, where the record's copy
+    stands; it renews before `leaseExpiresAt`. 409 `lease_taken` (another
+    runner was first, the number moved on, or the workspace has no free
+    slot): it drops the offer and asks for work again. 410 `session_ended`
+    (a person stopped it, its credentials failed at the claim, or the app
+    holds no such session): it drops it and starts nothing. 503: it claims
+    again at the same number, and is answered the same lease.
+  - The renewal: 200 holds the lease to the new `leaseExpiresAt`; `stop: true`
+    is a stop, as above; a `gitToken` replaces the last.
+  - An update, a release: 204 is taken. A batch or a seal: the record's answer
+    (`record.ack`, `record.resend` from the first the copy lacks,
+    `record.refused`), as on the socket; 503 is nothing kept, sent again.
+  - 409 `lease_lost`, on any call under a lease: another runner took the
+    session over, or the lease was let go or removed. Nothing changed, and
+    nothing it sends about the session lands again: it drops the session (a
+    runner that took it over runs on in the same sandbox).
+  - 400 and 413 are the runner's own mistake: sending the same again is
+    answered the same. 401: its token is not one of the pool's, or the
+    deployment runs no pool.
+- **The timing** (whole seconds). A lease holds for `RUNNER_LEASE_SECONDS`
+  (90 by default, the protocol's `LEASE_SECONDS`) from its claim and from each
+  renewal; the protocol's runner renews every 30 s, so at the default three
+  missed renewals lose it. A poll is held up to `WORK_POLL_SECONDS` (25) and
+  looks again on every change this copy makes and at least every second, so
+  a start made through another copy reaches it within a second or so. An
+  offered start waits `OFFER_HOLD_SECONDS` (10) for that runner's claim
+  before it is offered again. A pool is online while a runner asked for work
+  within `RUNNERS_ONLINE_WITHIN_SECONDS` (60). A start waits in line at most
+  `SHARED_POOL_START_WAIT_MINUTES` (15), then ends `start_waited_too_long`. A
+  held lease that ran out is offered for takeover until
+  `TAKEOVER_WITHIN_SECONDS` (600) after its last renewal, then its session
+  ends `runner_lost` (at once, with no sandbox to take over). A start's claim
+  whose GitHub does not answer is 503 for half a lease term after the claim,
+  then the start ends `github_unavailable`. A renewal brings a fresh git token
+  once the last has less than `GIT_TOKEN_REFRESH_SECONDS` (15 minutes) left.
+  The sweep runs every `min(SWEEP_SECONDS, leaseSeconds / 3)` (5 by default),
+  acts on nothing for a lease term after the app starts (`sweepFrom`), nor for
+  a lease term after a gap longer than a lease or a sweep whose reads failed,
+  and forgets a runner that has not asked for an hour
+  (`RUNNER_FORGOTTEN_AFTER_SECONDS`).
 - **The long poll** looks for work at once (`lookForWork`), then again on
   every change this copy makes (`PollWaits.wake`) and at least every second
   (`waitForChange`, for other copies' changes), until `WORK_POLL_SECONDS`
-  have passed, then answers 204. A poll whose runner went away (the request's
-  abort signal) stops looking. A look that fails is 503, whenever it fails, the
-  first or a later one. `closeAll` has every held poll, and every one after,
-  answer 204 at once, for a copy that shuts down.
+  have passed, then answers 204. A wake reaches only the polls that wait: one
+  that comes while a poll is looking wakes nothing, and that poll's next look,
+  within a second, finds the change. A poll whose runner went away (the
+  request's abort signal) stops looking. A look that fails is 503, whenever it
+  fails, the first or a later one. `closeAll` has every held poll, and every
+  one after, answer 204 at once, for a copy that shuts down.
 - **The claim** (`claimSession`, `application/runnerClaims.ts`) is
   `claimLease`, then the workspace's model key for the session's harness
   (`keyFor`, by the lease's workspace), then, for a session with a repository,
@@ -2711,10 +2783,21 @@ shares.
   `application/runnerClaims.test.ts` the claim's and the renewal's
   credentials, and `adapters/runner/leasedPool.test.ts` the `SessionPool` over
   them, each on the real store; `adapters/http/runner.test.ts` the long poll's
-  timing, on fake timers; `src/runnerPoolApp.test.ts` the routes on the app
-  composed in pool mode (`startApi({ pool: true })`), with GitHub stood in for
-  on loopback, each answer read with the contract's schema and the protocol's
-  readers; `socketPool.test.ts` holds the socket's `SessionPool`. The
+  timing, on fake timers (a wake looks again at once);
+  `src/runnerPoolApp.test.ts` the pool end to end on the app composed in pool
+  mode (`startApi({ pool: true })`), served on a loopback port as `main.ts`
+  serves it, a runner plain `fetch` against it and GitHub stood in for on loopback,
+  each answer read with the contract's schema and the protocol's readers. Its
+  refusals run in process; its nine numbered cases are a session's way over
+  HTTP: no runner online, then one poll; a held poll on this copy and on a
+  second copy composed on the same database (`restart`); a claim and the same
+  claim again; a session run to its seal and let go; a person's stop, held and
+  in line; a workspace's cap; a lease run out and swept, with the old runner
+  refused and a takeover claimed (`RUNNER_LEASE_SECONDS=6`, `Date` alone
+  faked, `sweepNow()`); the secrets (every `console` level and the process's
+  streams, for every test, the app's closing included, every answer, and
+  every row of every table); and socket mode, where every route is 401.
+  `socketPool.test.ts` holds the socket's `SessionPool`. The
   use cases' own tests run on a fake `SessionPool`
   (`application/sessionPool.test-helpers.ts`), and on `socketPool` over a
   fake channel, so they show a start on the socket answers as before.
