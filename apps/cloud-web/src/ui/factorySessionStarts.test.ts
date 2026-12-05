@@ -32,6 +32,7 @@ const session = (id: string, status: CloudSession['status'] = 'starting'): Cloud
     title: 'Price it',
   },
   agentRun: null,
+  waiting: null,
 });
 
 /** A start whose answer the test hands over when it chooses, and the addresses opened. */

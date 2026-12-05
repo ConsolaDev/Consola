@@ -3547,7 +3547,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What the workspace's runner offers a new session */
+        /** What a new session in the workspace can start on */
         get: {
             parameters: {
                 query?: never;
@@ -3557,7 +3557,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description What the connected runner offers. */
+                /** @description Where a session can start, and with what. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -3617,7 +3617,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No runner is configured or connected for the workspace (`no_runner`). */
+                /** @description No runner is configured or online for the workspace (`no_runner`), or GitHub did not answer, so the repositories could not be read (`github_unavailable`). */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -3626,6 +3626,9 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "no_runner";
+                        } | {
+                            /** @enum {string} */
+                            error: "github_unavailable";
                         };
                     };
                 };
@@ -3724,7 +3727,7 @@ export interface paths {
         put?: never;
         /**
          * Start a cloud session on the workspace’s runner
-         * @description Nothing is recorded or sent unless the connected runner offers both the repository and the harness. The session starts as `starting`; the runner moves it on.
+         * @description Nothing is recorded or sent unless a runner is online, the repository is one a session may start on, the workspace has a model key for the harness, and a runner runs it. The session starts as `starting`, and says why it still waits (`waiting`); its runner moves it on.
          */
         post: {
             parameters: {
@@ -3739,7 +3742,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description The session, recorded and handed to the runner. */
+                /** @description The session, recorded and handed on. */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -3748,7 +3751,7 @@ export interface paths {
                         "application/json": components["schemas"]["CloudSession"];
                     };
                 };
-                /** @description The runner does not offer the repository (`repository_not_offered`) or the harness (`harness_not_offered`), or the body is not exactly `{ repository, harness }`, each valid (`invalid_request`). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                /** @description The repository is not one a session may start on (`repository_not_offered`), no runner runs the harness (`harness_not_offered`), or the body is not exactly `{ repository, harness }`, each valid (`invalid_request`). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -3793,13 +3796,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description The workspace has no model key for the harness (`no_model_key`, naming it): nothing was recorded. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": {
+                            /** @enum {string} */
+                            error: "no_model_key";
+                            /**
+                             * @description The harness the workspace has no key for.
+                             * @enum {string}
+                             */
+                            harness: "claude" | "codex";
+                        } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
                         } | {
@@ -3820,7 +3831,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No runner is configured or connected for the workspace (`no_runner`): nothing was recorded. */
+                /** @description No runner is configured or online for the workspace (`no_runner`), or GitHub did not answer when the repository had to be checked (`github_unavailable`): nothing was recorded. */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -3829,6 +3840,9 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "no_runner";
+                        } | {
+                            /** @enum {string} */
+                            error: "github_unavailable";
                         };
                     };
                 };
@@ -4822,7 +4836,7 @@ export interface paths {
         put?: never;
         /**
          * Start a session with a factory, for its orchestrator, private to the caller
-         * @description Every check comes before anything is recorded or sent: the message, the factory seen, the factory's team and orchestrator, its servers, and the runner's offer of its repository and harness. The session and its run are the caller's alone, and saved together before the runner hears of them: when they cannot be saved, nothing starts (`not_saved`). A start the runner could not be told of is still 201, with the session `failed` (`runner_unreachable`).
+         * @description Every check comes before anything is recorded or sent: the message, the factory seen, the factory's team and orchestrator, its servers, and whether its repository and its orchestrator's harness can start: a runner online, the repository one a session may start on, a model key for the harness and a runner that runs it. The session and its run are the caller's alone, and saved together before a runner hears of them: when they cannot be saved, nothing starts (`not_saved`). A start that could not be handed on is still 201, with the session `failed` (`runner_unreachable`).
          */
         post: {
             parameters: {
@@ -4839,7 +4853,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description The session, recorded and handed to the runner. */
+                /** @description The session, recorded and handed on, with why it still waits. */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -4848,7 +4862,7 @@ export interface paths {
                         "application/json": components["schemas"]["CloudSession"];
                     };
                 };
-                /** @description The message is refused (`invalid_text`: `empty`, `too_long` or `invalid`), the runner does not offer the factory's repository (`repository_not_offered`) or its orchestrator's harness (`harness_not_offered`), or the body is not `{ text }`. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                /** @description The message is refused (`invalid_text`: `empty`, `too_long` or `invalid`), the factory's repository is not one a session may start on (`repository_not_offered`), no runner runs its orchestrator's harness (`harness_not_offered`), or the body is not `{ text }`. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -4910,7 +4924,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The factory's latest files hold no agent team with no issues and an orchestrator (`no_orchestrator`), a server one of its agents names does not resolve (`connections_unresolved`, the first problem in `message`), or Consola could not compose a start the runner reads from its files (`agent_run_invalid`). Nothing was recorded. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description The factory's latest files hold no agent team with no issues and an orchestrator (`no_orchestrator`), a server one of its agents names does not resolve (`connections_unresolved`, the first problem in `message`), Consola could not compose a start the runner reads from its files (`agent_run_invalid`), or the workspace has no model key for its orchestrator's harness (`no_model_key`, naming it). Nothing was recorded. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4926,6 +4940,14 @@ export interface paths {
                         } | {
                             /** @enum {string} */
                             error: "agent_run_invalid";
+                        } | {
+                            /** @enum {string} */
+                            error: "no_model_key";
+                            /**
+                             * @description The harness the workspace has no key for.
+                             * @enum {string}
+                             */
+                            harness: "claude" | "codex";
                         } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
@@ -4947,7 +4969,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No runner is configured or connected for the workspace (`no_runner`), or the session and its run could not be saved (`not_saved`): nothing was recorded, and nothing was sent. */
+                /** @description No runner is configured or online for the workspace (`no_runner`), GitHub did not answer when the repository had to be checked (`github_unavailable`), or the session and its run could not be saved (`not_saved`): nothing was recorded, and nothing was sent. */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -4956,6 +4978,9 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "no_runner";
+                        } | {
+                            /** @enum {string} */
+                            error: "github_unavailable";
                         } | {
                             /** @enum {string} */
                             error: "not_saved";
@@ -9303,10 +9328,11 @@ export interface components {
             /** @description The model its file asks for, as written: never what it ran on. Null when its file names none, so it runs on its harness’s default. */
             model: string | null;
         };
-        /** @description What the workspace's connected runner offers: where a session can start, and with what. */
+        /** @description Where a new session in the workspace can start, and with what: the runner's offer on its socket, or the repositories the workspace's GitHub installations cover in the shared pool. */
         CloudSessionOptions: {
             /** @description Each as `owner/name`. */
             repositories: string[];
+            /** @description Those a runner online runs that the workspace has a model key for. */
             harnesses: ("claude" | "codex")[];
         };
         /** @description A cloud session: a sandbox the workspace's runner runs for a person, or an agent run an automation started, which nobody types into. */
@@ -9334,7 +9360,7 @@ export interface components {
             /** @description The message the runner reported for a failure (its provider’s or its start script’s), shown as it came. A failed session has this or `errorCode`, never both. */
             error: string | null;
             /**
-             * @description A failure Consola decided itself, which the web app words: the runner restarted, could not be reached, or failed without a message; for an agent run, also no runner connected (`runner_unavailable`), its repository or harness not offered, or a start Consola could not compose (`agent_run_invalid`).
+             * @description A failure Consola decided itself, which the web app words and never shows as a code: `runner_restarted` (the runner restarted, and the sandbox is gone), `runner_unreachable` (Consola could not hand the start on, or no runner ever held it) or `runner_failed` (the runner reported a failure with no message of its own); for an agent run that never started, also `runner_unavailable` (no runner online), `repository_not_offered`, `harness_not_offered`, `agent_run_invalid` (a start Consola could not compose from the factory’s files) and `connections_unresolved` (an agent’s MCP server does not resolve); and the shared pool’s `runner_lost` (the runner holding the session went away, and no other took it over), `start_waited_too_long` (no runner took the start in time), `no_model_key` (the workspace had no model key for the harness) and `github_unavailable` (GitHub did not answer when the start needed it), which an agent run that never started can carry too.
              * @enum {string|null}
              */
             errorCode: "runner_restarted" | "runner_unreachable" | "runner_failed" | "runner_unavailable" | "repository_not_offered" | "harness_not_offered" | "agent_run_invalid" | "connections_unresolved" | "runner_lost" | "start_waited_too_long" | "no_model_key" | "github_unavailable" | null;
@@ -9348,6 +9374,11 @@ export interface components {
             origin: components["schemas"]["CloudSessionOrigin"] | components["schemas"]["SlackSessionOrigin"] | components["schemas"]["WebSessionOrigin"] | null;
             /** @description The runner's last report of an agent run; null until it sent one. */
             agentRun: components["schemas"]["AgentRunReport"] | null;
+            /**
+             * @description Why a `starting` session’s start still waits in the shared pool’s line: `workspace_cap`, the workspace runs as many sessions at once as the pool allows it, and this one starts when one of them ends; `runner_room`, no runner has had room for it yet. Null for any other session, and for every session on a runner’s socket.
+             * @enum {string|null}
+             */
+            waiting: "workspace_cap" | "runner_room" | null;
         };
         /** @description What started an agent run: an automation of a factory's agent team, on an item. */
         CloudSessionOrigin: {

@@ -5,6 +5,7 @@ import type { Database } from '../adapters/persistence/database.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import { createSlackStores } from '../adapters/persistence/slackStores.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
+import { socketPool } from '../adapters/runner/socketPool.js';
 import { belongsToRunner } from '../domain/cloudSession.js';
 import type { Factory } from '../domain/factory.js';
 import type { InstalledSlackApp } from '../domain/slackEvents.js';
@@ -106,7 +107,7 @@ beforeEach(async () => {
   const started = await handleSlackEvent(
     {
       sessions,
-      runners,
+      pool: socketPool(runners),
       ids: { newId: () => 'session-1' },
       clock,
       factories: stores.factories,
@@ -261,11 +262,11 @@ describe('answering in the thread', () => {
     const stopped = await stopSession(
       {
         sessions,
-        runners: {
+        pool: socketPool({
           connected: () => null,
           startSession: async () => {},
           stopSession: async () => {},
-        },
+        }),
         ids: { newId: () => 'x' },
         clock: { nowSeconds: () => NOW + 90 },
         passes: null,

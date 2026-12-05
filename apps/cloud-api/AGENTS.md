@@ -246,8 +246,8 @@ Each part is built in rings, and imports point inward only.
   `startOrchestratorSessionWithRun` and `failStart`, in
   `orchestratorStart.ts`; a person's session with a factory,
   `startWebSession`, in `webSessions.ts`; the cloud
-  sessions' `sessionOptions`, `startSession`, `listSessions`, `getSession`,
-  `stopSession`, `applyRunnerUpdate` and `issuePass`; a session's record's
+  sessions' `sessionOptions`, `startSession`, `queueOnPool`, `listSessions`,
+  `getSession`, `stopSession`, `applyRunnerUpdate` and `issuePass`; a session's record's
   `receiveRecordMessage`, `sealUnclaimedRecords`, `sealUnfinished` and
   `getSessionRecord`, in `sessionRecords.ts`; the shared pool's `queueStart`,
   `lookForWork`, `claimLease`, `renewHeldLease`, `applyLeasedUpdate`,
@@ -266,10 +266,11 @@ Each part is built in rings, and imports point inward only.
   `RunStore`, the `CloudSessionStore`, the `ConversationRecordStore` (with
   `RecordCopyPorts` and `SessionRecordPorts`), the `RunnerLeaseStore` (the
   shared pool's leases and runners, with `QueuedStart` and `ClaimResult`),
-  the `PoolPorts` with the credential ports PRs B and C implement
-  (`ModelKeyReader`, `SessionRepositories`, `SessionGitTokens`), the
-  `RunnerChannel`, the
-  `PassSigner`, the `HostChannel`, `Ids`, the `Clock`, the `AgentRunPorts` and the
+  the `PoolPorts` with the credential ports (`ModelKeyReader`,
+  `SessionRepositories`, `SessionGitTokens`), the `SessionPool` (whoever runs
+  a workspace's sessions: every start, stop and option read goes through it),
+  the `RunnerChannel` (the runner's socket, as the `SessionPool` on it reaches
+  it), the `PassSigner`, the `HostChannel`, `Ids`, the `Clock`, the `AgentRunPorts` and the
   `FollowUpPorts`; `gitHubPorts.ts` holds GitHub's:
   the GitHub App, the Connect state's signer and the choice's
   (`InstallChoiceSigner`), the webhook signatures, the
@@ -336,11 +337,13 @@ Each part is built in rings, and imports point inward only.
     the same key under a `typ` of their own, and the `SandboxLinkGrantSigner`
     (`linkGrants`), sandbox links' grants under another (`passSigner.ts`);
   - `clock/` is the machine's clock, the `Clock`;
-  - `runner/` is the `RunnerChannel`, how the app reaches a workspace's
-    runner: the runner's socket, a route of its own on `@hono/node-ws`
-    (`runnerSocket.ts`), which calls `runnerConnected`, `applyRunnerUpdate`,
-    `receiveRecordMessage` and `sealUnclaimedRecords` itself. With no runner
-    configured, its channel is
+  - `runner/` is how the app reaches the runners: the `SessionPool`'s two
+    adapters, `socketPool` (`socketPool.ts`, over a `RunnerChannel`) and
+    `createLeasedPool` (`leasedPool.ts`, over the shared pool's use cases and
+    `PoolPorts`), and the `RunnerChannel` itself: the runner's socket, a route
+    of its own on `@hono/node-ws` (`runnerSocket.ts`), which calls
+    `runnerConnected`, `applyRunnerUpdate`, `receiveRecordMessage` and
+    `sealUnclaimedRecords` itself. With no runner configured, its channel is
     `noRunner`, which answers that none is connected;
   - `host/` is the `HostChannel`, how the app reaches a running session's
     host, over `fetch`, at the address its runner reported, with the headers
@@ -1585,9 +1588,13 @@ under `company/`.
 
 A cloud session (`cloud_session`, `domain/cloudSession.ts`) is a sandbox a
 workspace's runner runs for a person, or an agent run an automation started
-(below, "Agent runs"). The app records it, checks that the connected runner
-offers the repository and the harness, and hands the start or stop to the
-runner through the `RunnerChannel` port.
+(below, "Agent runs"). The app records it, checks the start against what the
+workspace's runners can take now, and hands the start or stop on, all through
+one port, the `SessionPool` (`application/ports.ts`): `socketPool`, the
+runner's socket while it remains, which compose hands every use case in socket
+mode, and `createLeasedPool`, the shared pool (below, "The runner pool"),
+which is built and tested but not composed yet, so pool mode hands the use
+cases `socketPool` over `noRunner` and every start answers `no_runner`.
 
 - **The repository** (`repository`, `owner/name`) is the one the session
   works in. A person's session always names one, chosen from the runner's
@@ -1614,9 +1621,10 @@ runner through the `RunnerChannel` port.
   (`getCloudSessionLinks`), `PUT /api/cloud-sessions/{sessionId}/links/{port}/scope`
   (`putCloudSessionLinkScope`) and
   `POST /api/cloud-sessions/{sessionId}/links/{port}/address`
-  (`postCloudSessionLinkAddress`, below, "Sandbox links"). They answer codes: `no_runner` (503),
-  `repository_not_offered`, `harness_not_offered` and `invalid_request`
-  (400), `not_found` (404), and a start's body not sent as JSON 415
+  (`postCloudSessionLinkAddress`, below, "Sandbox links"). They answer codes: `no_runner` and
+  `github_unavailable` (503), `repository_not_offered`, `harness_not_offered` and
+  `invalid_request` (400), `no_model_key` with the `harness` it names (409, a
+  start's), `not_found` (404), and a start's body not sent as JSON 415
   `unsupported_media_type`, as every route that takes JSON. The body is
   exactly `{ repository, harness }`: the contract's strict schema checks its
   shape, and `readStartRequest` the repository's form. The options are
@@ -1636,10 +1644,45 @@ runner through the `RunnerChannel` port.
   person's alone everywhere. A person who leaves a workspace has every
   session they started there end (`endSessionsOfFormerMember`, `listOwned`),
   their sessions with factories included.
-- **No runner, nothing recorded.** A person's start is checked against the
-  runner's offer before any row is written, and before anything is sent. With
-  no runner configured, or none connected, every start is 503. An agent run is
-  recorded either way, ended `failed` with the reason's code.
+- **A start is checked before anything is recorded.** Every start (a person's,
+  an agent run's, a request for an orchestrator's) asks the pool what the
+  workspace may start now (`SessionPool.startFacts`: whether a runner is
+  online, the harnesses the runners run, the harnesses the workspace has a
+  model key for, and the repositories a session may name) and checks it with
+  `startRefusal` (`domain/runnerLease.ts`), in this order: a runner online,
+  the repository listed (a session with none needs none), a model key for the
+  harness, a runner that runs it. The repository is matched in any case, since
+  GitHub's names are, and the session records it, and its start names it, as
+  the facts spell it (`coveredSpelling`): a person asking for
+  `Sprocket/Catalog-Portal` against an offer of `sprocket/catalog-portal`
+  starts on `sprocket/catalog-portal`. On the runner's socket the facts are
+  the connected runner's offer, and a key for every harness, since its runner
+  holds its own: so no start there is refused `no_model_key` or
+  `github_unavailable`. A person's start is answered before any row is written
+  and before anything is sent: `runners_offline` 503 `no_runner`,
+  `github_unavailable` 503 `github_unavailable`, `repository_not_covered` 400
+  `repository_not_offered`, `no_model_key` 409 `no_model_key` with the
+  `harness`, `harness_not_run` 400 `harness_not_offered`. An agent run is
+  recorded either way, ended `failed` with its code (`REFUSAL_CODES`, below,
+  "Agent runs"). The options (`sessionOptions`) are the same facts: the
+  repositories, and the harnesses a runner runs that the workspace has a key
+  for, or 503 `no_runner`, or 503 `github_unavailable` when the repositories
+  could not be read.
+- **Handed on once recorded.** The row is recorded `starting`, naming the
+  runner the pool assigns (`assignedRunner`: the socket's runner, none in the
+  shared pool, where the runner that claims the lease runs it), and only then
+  queued (`queueOnPool`): sent to that runner on its socket, put in line in the
+  pool. When the pool cannot take it, the row ends `failed`,
+  `runner_unreachable`, and what the transport said is never kept.
+- **Why a start waits.** Every session answer a person reads (a start, the
+  list, a read, a stop, a session with a factory's start) carries `waiting`:
+  for a `starting` session whose start waits in the shared pool's line,
+  `workspace_cap` (the workspace runs as many sessions at once as the pool
+  allows it) or `runner_room` (no runner has had room for it yet,
+  `waitingOf`); null for every other session, and always on the runner's
+  socket. The pool is asked only for the `starting` sessions the caller
+  already read as theirs to see (`findSeen`, `listOwn`, or the one they just
+  started), since it checks no workspace (`shownSessions`).
 - **Statuses** (`nextStatus`): `starting` goes to `running` or `failed`, and
   `running` to `stopped` or `failed`. An ended session never moves again, and
   an ended row ignores every update. A person's stop is the one other way to
@@ -1664,12 +1707,15 @@ runner through the `RunnerChannel` port.
   pool's sweep also ends a starting session no lease holds
   `runner_unreachable` (below, "The runner pool").
 - **Stop never waits for the runner.** A person can always end a session
-  they see: the row becomes `stopped` at once, and the runner is told only
-  when it is the session's own runner and connected. A runner that is away or
-  cannot be told still holds the sandbox, but the row is ended, so its
-  `hello` finds the session ended and gets a `session.stop` for it. The
-  runner therefore never keeps a sandbox for a session the app considers
-  ended.
+  they see: the row becomes `stopped` at once, and only then is the pool asked
+  to stop it (`SessionPool.stop`, which never fails the stop). On the
+  runner's socket, the runner is told only when it is the session's own
+  runner and connected; a runner that is away or cannot be told still holds
+  the sandbox, but the row is ended, so its `hello` finds the session ended
+  and gets a `session.stop` for it. In the shared pool, a start nobody holds
+  leaves the line, and a held lease's runner hears `stop` on its next poll or
+  renewal (`askToStop`, below, "The runner pool"). The runner therefore never
+  keeps a sandbox for a session the app considers ended.
 - **Updates from a runner** (`applyRunnerUpdate`) count only for a session
   the runner holds (its `holds`): on the runner's socket, from the runner the
   row names, in the workspace that runner serves (`belongsToRunner`: runners
@@ -1764,12 +1810,16 @@ in `company/domain/agentRun.ts`, the use cases in
   (`refs/pull/<n>/head` at the event's head), read back with `readAgentRun`
   (`agentRunStart`), and sent as `session.start`'s `agentRun`. The harness is
   the first agent's, or `claude`.
-- **Failure codes.** The row is recorded `failed`, with no runner and nothing
-  sent, when no runner is connected (`runner_unavailable`), it does not offer
-  the repository (`repository_not_offered`, compared in any case) or the
-  harness (`harness_not_offered`), or the plan throws or the reader refuses it
-  (`agent_run_invalid`, the reason logged). A start the socket cannot send is
-  `runner_unreachable`, as a person's is.
+- **Failure codes.** After its servers, the start is checked as every start
+  is (`startRefusal`, above, "Cloud sessions"), and a refusal is recorded
+  `failed`, with no runner and nothing sent, by its code (`REFUSAL_CODES`):
+  no runner online `runner_unavailable`, GitHub not answering
+  `github_unavailable`, the repository not listed `repository_not_offered`
+  (compared in any case), no model key for the harness `no_model_key`, the
+  harness not run `harness_not_offered`. So is a plan that throws or a start
+  the reader refuses (`agent_run_invalid`, the reason logged). A start the
+  pool cannot take is `runner_unreachable` (`queueOnPool`), as a person's
+  is.
 - **Follow-ups** (`sendFollowUp(ports, { workspaceId, sessionId }, { key,
   text, author: { personId, label } })`, `application/followUps.ts`). The app
   hands a running agent run's orchestrator a person's message: a reply in the
@@ -1977,10 +2027,11 @@ thread"). Slack is on only with
 - **The start** (`startSlackRequest`), when no request of the factory in the
   thread takes follow-ups. First the checks, each refusal said in the thread, with
   nothing recorded or sent: the factory's latest files hold a team with no
-  issues and an orchestrator; the runner offers the first repository
-  `factory.yml`'s `repos:` lists (in any case), when it lists one, and the
-  orchestrator's harness (`claude` when it names none), in the words an
-  automation's run gets (`FAILURE_WORDS`); and Slack gives the message's
+  issues and an orchestrator; the start's checks (`startRefusal`, above,
+  "Cloud sessions") take the first repository `factory.yml`'s `repos:` lists
+  (in any case), when it lists one, and the orchestrator's harness (`claude`
+  when it names none), each refusal in the words an automation's run gets for
+  its code (`FAILURE_WORDS`, `REFUSAL_CODES`); and Slack gives the message's
   permalink (`chat.getPermalink`). The check for a request that takes
   follow-ups is not atomic, so two messages in a thread with none, handled at
   the same moment, can both start a run. The plan is
@@ -2025,7 +2076,7 @@ thread"). Slack is on only with
   permalink, title: the first line }`, `trigger` `event`, `triggerDetail`
   `slack_mention`, `slack_dm` or `slack_reply`, `startedBy` the linked
   person, kept from the first record by `keepingRunsInStep`); and the start,
-  handed to the runner (`handToRunner`). If it went, Consola reacts 👀, shows
+  handed to the pool (`queueOnPool`). If it went, Consola reacts 👀, shows
   Slack's own status (`processing`, named after the request's first line
   when it is the thread's first), and, for the first request of the factory
   in the thread alone, says "On it. Follow along in Consola: <run link>", the
@@ -2154,24 +2205,29 @@ and admins included. The rules are in `company/domain/webRequests.ts` and
   checks (`prepareOrchestratorStart`, `orchestratorStart.ts`, which
   `startSlackRequest` runs too: a team with no issues and an orchestrator, 409
   `no_orchestrator`; every server its agents name resolving, 409
-  `connections_unresolved` with the first problem's `message`; a runner
-  connected, 503 `no_runner`, that offers the first repository `factory.yml`
-  lists, or none, 400 `repository_not_offered`, and the orchestrator's
-  harness, 400 `harness_not_offered`); and the plan, factory-spec's
+  `connections_unresolved` with the first problem's `message`; and the
+  start's checks, `startRefusal`, above, "Cloud sessions", on the first
+  repository `factory.yml` lists, or none, and the orchestrator's harness: a
+  runner online, 503 `no_runner`; GitHub answering when there is a
+  repository, 503 `github_unavailable`; the repository listed, 400
+  `repository_not_offered`; a model key for the harness, 409 `no_model_key`
+  with the `harness`; a runner that runs it, 400 `harness_not_offered`); and
+  the plan, factory-spec's
   `planWebRequest` read back with `readAgentRun` (`webRequestStart`; 409
   `agent_run_invalid` when it cannot be composed).
 - **Saved whole, or not started.** A person reaches this session only through
   its run, so the start needs both (`startOrchestratorSessionWithRun`): the
   session and its run are written in one transaction
   (`CloudSessionStore.insertWithRun`), and only then is the start handed to
-  the runner (`handToRunner`). When they cannot be saved (the run refused, or
+  the pool (`queueOnPool`). When they cannot be saved (the run refused, or
   the database failing), neither row is held, the runner hears nothing, and
   the answer is 503 `not_saved`, with nothing of why, so the person can send
   the same message again. A save that throws also ends the session if its row
   is there after all (the database kept it and its answer was lost), so it
-  never reads as starting. Once saved, a runner that cannot be told ends the
+  never reads as starting. Once saved, a start the pool cannot take ends the
   session `failed` (`runner_unreachable`), and the start still answers 201
-  with it, as a person's session on a repository does. A request from Slack
+  with it, as a person's session on a repository does, with why it waits
+  (`waiting`, above, "Cloud sessions"). A request from Slack
   keeps the other rule: a run that cannot be recorded is logged, and it goes
   on (`startOrchestratorSession`).
 - **The row** is a `cloud_session` with the caller's `person_id` and the
@@ -2303,10 +2359,11 @@ in `adapters/persistence/tables.ts` and its store in
   `bad_origin`, which comes before any route, does not. The body's schema
   checks shape alone; the domain decides what a key may be.
 - **Who reads a key.** Only `keyFor` and `harnessesWithKeys`, which open it
-  for a workspace and harness (null, or left out, when it does not open). The
-  runner's claim and a start's facts will read them, as the design "Cloud ·
-  Design: Shared runner pools" (above) says; neither is built yet, so nothing
-  reads a key today. They trust the workspace id they are given: it must come
+  for a workspace and harness (null, or left out, when it does not open). A
+  start's facts in the shared pool read `harnessesWithKeys`
+  (`createLeasedPool`, which is not composed yet), and the runner's claim will
+  read `keyFor`, as the design "Cloud · Design: Shared runner pools" (above)
+  says; so nothing reads a key today. They trust the workspace id they are given: it must come
   from the app's own records (a session's or a lease's row), never from a
   runner's message. No answer, log line or view holds a key: a view has no
   field for it, and `modelKeysApp.test.ts` searches every answer and every
@@ -2403,8 +2460,14 @@ calls this side of the socket the cell.
   the socket that serves it.
 - **The channel.** `startSession` sends `session.start` with the pass key's
   public half, and `stopSession` a `session.stop`, only on the open socket of
-  the runner named, for its workspace; otherwise each rejects, and the use
-  cases already answer that.
+  the runner named, for its workspace; otherwise each rejects. The use cases
+  reach it only through the `SessionPool` on it (`socketPool`,
+  `adapters/runner/socketPool.ts`): a start's facts are the connected
+  runner's offer, with a key for every harness; `queue` sends the start to
+  the runner the row names, rejecting as the channel does, which ends the row
+  `runner_unreachable`; `stop` tells the session's own runner only while it
+  is the one connected, and never throws; and nothing waits (`waiting` is
+  always null).
 
 ## The runner pool
 
@@ -2415,10 +2478,13 @@ workspace on its socket. A runner asks for work by long poll. A session's start
 waits in line as its lease, and the runner that claims the lease holds it,
 renewing it, while it runs the session. A lease that runs out is offered to
 another runner, which takes over the session's sandbox. Its settings are read
-(`RunnerConfig.mode`, `PoolConfig`), and nothing composes it yet: until the
-pool's routes and timer land, a pool mode composes no runner socket and a start
-answers `no_runner`, and the runner's socket (above) serves as before in socket
-mode. The rules are `domain/runnerLease.ts`
+(`RunnerConfig.mode`, `PoolConfig`), and its `SessionPool`
+(`createLeasedPool`, `adapters/runner/leasedPool.ts`: `poolStartFacts` with no
+runner assigned, `queueStart`, `askToStop`, which never throws there, and the
+store's `waiting`) is built and tested, but nothing composes it yet: until the
+pool's routes and timer land, a pool mode composes no runner socket, its use
+cases get `socketPool` over `noRunner` and a start answers `no_runner`, and
+the runner's socket (above) serves as before in socket mode. The rules are `domain/runnerLease.ts`
 (`sweepStep`, `unleasedEnd`, `startRefusal`, `takesSlot`, `waitingOf`), pure
 and in whole seconds; the use cases `application/runnerPool.ts`; the store
 `adapters/persistence/runnerLeases.ts`, with `leaseRows.ts`, the bounds of a
@@ -2538,9 +2604,13 @@ shares.
   - **Runners** that did not ask for work within an hour are forgotten
     (`RUNNER_FORGOTTEN_AFTER_SECONDS`).
 - **Tests.** `domain/runnerLease.test.ts` holds the rules,
-  `runnerLeases.test.ts` the store's compare-and-sets, and
-  `application/runnerPool.test.ts` the use cases and the sweep, on the real
-  store.
+  `runnerLeases.test.ts` the store's compare-and-sets,
+  `application/runnerPool.test.ts` the use cases and the sweep, and
+  `adapters/runner/leasedPool.test.ts` the `SessionPool` over them, each on
+  the real store; `socketPool.test.ts` holds the socket's `SessionPool`. The
+  use cases' own tests run on a fake `SessionPool`
+  (`application/sessionPool.test-helpers.ts`), and on `socketPool` over a
+  fake channel, so they show a start on the socket answers as before.
 
 ## An ended session's record
 

@@ -1,3 +1,4 @@
+import { HARNESS_NAMES } from './cloudSessionMessages';
 import { FACTORY_SESSION_TEXT_MAX } from './factorySession';
 import type { FactorySessionRefusal, FactorySessionTextProblem } from './factorySession';
 import { messageForRefusal } from './refusal';
@@ -50,8 +51,12 @@ export function factorySessionRefusalWords(
       return `The runner doesn’t offer ${factoryName}’s repository, so nothing started.`;
     case 'harness_not_offered':
       return `The runner has no API key for the harness ${factoryName}’s orchestrator runs on, so nothing started.`;
+    case 'no_model_key':
+      return `This workspace has no ${HARNESS_NAMES[refusal.harness] ?? refusal.harness} key. An owner or admin can add one in Settings › Model keys.`;
     case 'no_runner':
       return 'No runner is connected for this workspace, so nothing started.';
+    case 'github_unavailable':
+      return 'GitHub didn’t answer. Try again in a moment.';
     case 'not_saved':
       return 'This session couldn’t be saved, so nothing started. Try again.';
   }

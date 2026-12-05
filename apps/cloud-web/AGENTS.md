@@ -540,7 +540,11 @@ Factories page lists them all.
   empty, too long or unsendable, the factory gone, no orchestrator in its
   files, connections that do not resolve in the API's own words, files that
   cannot be turned into a session, a repository or harness the runner does
-  not offer, no runner, a session that could not be saved), and so does a
+  not offer, no model key for the harness its orchestrator runs on, which the
+  409 names ("This workspace has no Claude Code key. An owner or admin can
+  add one in Settings › Model keys."), no runner, GitHub not answering ("GitHub
+  didn’t answer. Try again in a moment."), a session that could not be
+  saved), and so does a
   start the API recorded but that ended `failed` at once because its runner
   could not be told (`opensStartedSession`, `START_NOT_HANDED_WORDS`), and the
   caller's refusals every page shares. What is typed is held in the page's memory per
@@ -1025,7 +1029,13 @@ every status.
   unpushed-changes warning, the model picker and the sandbox links' cards. Side
   chats are too: an agent run's host offers none.
 - **What shows** is `sessionScreen`'s. Starting: its words, read again every
-  2 s, over the runner's last report (`AgentRunReport`). Running: the chat,
+  2 s, over the runner's last report (`AgentRunReport`): `STARTING_WORDS`,
+  or, while its start waits in the shared pool's line, why, by the session's
+  `waiting` (`WAITING_WORDS`: `workspace_cap`, "This workspace runs as many
+  sessions at once as Consola’s pool allows. This one starts when one of them
+  ends."; `runner_room`, "Waiting for a runner with room…"). The services read
+  `waiting` strictly (`isWaiting`): a reason the page does not know, or none
+  from an older API, reads as null, so the sandbox is starting. Running: the chat,
   read again every 5 s (every 10 s for a session with no run, under the warning
   that changes not pushed to a branch are lost: nobody types changes into an
   agent run, so one has none). Stopped or failed: the conversation read from

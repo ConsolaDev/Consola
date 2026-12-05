@@ -9,6 +9,7 @@ import type {
   PassAnswer,
   SessionAnswer,
   StopAnswer,
+  WaitingReason,
 } from './cloudSession';
 import { clockTime } from './runWords';
 import type { RecordCutOff } from './sessionChat';
@@ -43,6 +44,16 @@ export const NO_REPOSITORY_TITLE =
   'No repository: it works in an empty folder, with no git credentials, so it pushes nowhere.';
 
 export const STARTING_WORDS = 'Starting the sandbox…';
+
+/**
+ * What a starting session says in place of `STARTING_WORDS` while its start waits in the shared
+ * pool's line, by why: a reason the API gains fails the typecheck until it is worded.
+ */
+export const WAITING_WORDS: Readonly<Record<WaitingReason, string>> = {
+  workspace_cap:
+    'This workspace runs as many sessions at once as Consola’s pool allows. This one starts when one of them ends.',
+  runner_room: 'Waiting for a runner with room…',
+};
 
 /** Above a running session's chat: the sandbox is all there is. */
 export const UNPUSHED_CHANGES_WARNING =

@@ -1,4 +1,4 @@
-import type { CloudSession } from './cloudSession';
+import type { CloudSession, Harness } from './cloudSession';
 import type { Refusal } from './refusal';
 
 /*
@@ -31,8 +31,12 @@ export type FactorySessionRefusal =
   | { code: 'repository_not_offered' }
   /** The runner does not offer the agent CLI its orchestrator runs on. */
   | { code: 'harness_not_offered' }
+  /** The workspace has no model key for the harness its orchestrator runs on, which it names. */
+  | { code: 'no_model_key'; harness: Harness }
   /** No runner is connected for the workspace. */
   | { code: 'no_runner' }
+  /** GitHub did not answer when the factory's repository had to be checked. */
+  | { code: 'github_unavailable' }
   /** The session and its run could not be saved, so neither started. */
   | { code: 'not_saved' };
 

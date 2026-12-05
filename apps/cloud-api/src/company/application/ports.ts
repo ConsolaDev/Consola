@@ -20,7 +20,13 @@ import type {
 } from '@consola/runner-protocol';
 import type { CloudSession, CloudSessionStatus, RunnerIdentity } from '../domain/cloudSession.js';
 import type { HostAddressPolicy } from '../domain/hostAddress.js';
-import type { GitPin, PoolSettings, RunnerLease, Waiting } from '../domain/runnerLease.js';
+import type {
+  GitPin,
+  PoolSettings,
+  RunnerLease,
+  StartFacts,
+  Waiting,
+} from '../domain/runnerLease.js';
 import type { ServerProblem } from '../domain/mcpConnections.js';
 import type {
   HeldCopy,
@@ -278,7 +284,10 @@ export type SessionStartRequest = {
   agentRun?: AgentRun;
 };
 
-/** The runner that serves a workspace, as the use cases see it. */
+/**
+ * The runner's socket, as the socket's adapter of the `SessionPool` reaches it (`socketPool`):
+ * the one runner that serves a workspace while the socket remains.
+ */
 export type RunnerChannel = {
   /** What the workspace's connected runner offers, or null when none is connected. */
   connected(workspaceId: string): Offer | null;
@@ -286,6 +295,34 @@ export type RunnerChannel = {
   startSession(runnerId: string, request: SessionStartRequest): Promise<void>;
   /** Hands a stop to the runner. Rejects when it cannot be delivered. */
   stopSession(runnerId: string, sessionId: string): Promise<void>;
+};
+
+/**
+ * Whoever runs a workspace's sessions, as every start, stop and option read sees it: the runner's
+ * socket while it remains (`socketPool`), or the shared pool of runners that lease each session
+ * (`createLeasedPool`; "Cloud · Design: Shared runner pools",
+ * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38). A start is
+ * checked against `startFacts` (`startRefusal`) before anything is recorded or sent.
+ */
+export type SessionPool = {
+  /**
+   * What a start in the workspace may ask for now. `assignedRunner` is the socket's runner, which
+   * the session's row names; null in the pool, where the runner that claims its lease runs it.
+   */
+  startFacts(workspaceId: string): Promise<StartFacts & { assignedRunner: string | null }>;
+  /**
+   * Hands a recorded `starting` session on (`agentRun` for an agent run); rejects when it can't,
+   * and the caller ends the session `failed`, `runner_unreachable` (`queueOnPool`).
+   */
+  queue(session: CloudSession, agentRun: AgentRun | null): Promise<void>;
+  /** Tells whoever holds the session to stop it, once its row has ended. Never throws. */
+  stop(session: CloudSession): Promise<void>;
+  /**
+   * Why each of these `starting` sessions' start still waits (`Waiting`), by id; an id it says
+   * nothing of waits for nothing. Handed only ids of sessions the caller already read as theirs to
+   * see (`findSeen`, `listOwn`, or one it just started): it checks no workspace.
+   */
+  waiting(sessionIds: readonly string[]): Promise<ReadonlyMap<string, Waiting>>;
 };
 
 /**
@@ -477,7 +514,8 @@ export type SessionGateway = { addressOf(sessionId: string): string | null };
 /** Everything the cloud session use cases need. */
 export type CloudSessionPorts = {
   sessions: CloudSessionStore;
-  runners: RunnerChannel;
+  /** Whoever runs the workspace's sessions: every start, stop and option read goes through it. */
+  pool: SessionPool;
   ids: Ids;
   clock: Clock;
   /** Null when the app has no pass key: then it has no runner either, and issues no pass. */
@@ -863,7 +901,7 @@ export type GatewayPorts = {
  * session's start needs. `report` hears why a run failed to start or an event started nothing,
  * one line each, never what the event says beyond ids and names.
  */
-export type AgentRunPorts = Pick<CloudSessionPorts, 'sessions' | 'runners' | 'ids' | 'clock'> & {
+export type AgentRunPorts = Pick<CloudSessionPorts, 'sessions' | 'pool' | 'ids' | 'clock'> & {
   factories: FactoryStore;
   /**
    * What each agent of a team names that does not resolve (`serversForRun`): a run starts only

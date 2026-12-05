@@ -17,15 +17,20 @@ import type {
   Offer,
   PassSigner,
   RunnerChannel,
+  SessionPool,
 } from '../../application/ports.js';
 import { fakeMembership } from '../../application/membership.test-helpers.js';
+import { fakePool, REFUSED_BY } from '../../application/sessionPool.test-helpers.js';
+import type { FakeFacts } from '../../application/sessionPool.test-helpers.js';
 import type { SignedInPerson } from '../../domain/caller.js';
 import { belongsToRunner } from '../../domain/cloudSession.js';
+import type { StartRefusal, Waiting } from '../../domain/runnerLease.js';
 import type { Database } from '../persistence/database.js';
 import { createCloudSessionStore } from '../persistence/cloudSessions.js';
 import { createConversationRecordStore } from '../persistence/conversationRecords.js';
 import { createSandboxLinkStore } from '../persistence/sandboxLinks.js';
 import { openTestDatabase } from '../persistence/database.test-helpers.js';
+import { socketPool } from '../runner/socketPool.js';
 import type { COMPANY_ROUTES } from './app.js';
 import { requireCaller, WORKSPACE_HEADER } from './caller.js';
 import { cloudSessionRoutes } from './cloudSessions.js';
@@ -119,6 +124,7 @@ function build(
   connected: Offer | null = offer,
   passSigner: PassSigner | null = passes,
   documents: AppDocumentAddressPorts['appDocuments'] = appDocuments,
+  onPool?: SessionPool,
 ) {
   let next = 0;
   const channel: RunnerChannel = {
@@ -128,7 +134,7 @@ function build(
   };
   const ports: CloudSessionPorts = {
     sessions: createCloudSessionStore(db),
-    runners: channel,
+    pool: onPool ?? socketPool(channel),
     ids: { newId: () => `session-${++next}` },
     clock: { nowSeconds: () => 1000 },
     passes: passSigner,
@@ -925,5 +931,87 @@ describe('POST /api/cloud-sessions/:id/app-documents/:attachmentId/address', () 
   it('is 503 no_app_origin when the deployment serves no app documents', async () => {
     const { app } = await keeping(build(offer, passes, null));
     expect(await ask(app)).toEqual({ status: 503, body: { error: 'no_app_origin' } });
+  });
+});
+
+describe('through the session pool', () => {
+  /** The routes over a fake pool that answers `facts`, and says `waiting` of its ids. */
+  function onPool(facts: Partial<FakeFacts> = {}, waiting = new Map<string, Waiting>()) {
+    const held = fakePool(facts, waiting);
+    return { ...build(offer, passes, appDocuments, held.pool), ...held };
+  }
+
+  it('offers the harnesses a runner runs that the workspace has a key for', async () => {
+    const { app } = onPool({ harnessesRun: ['claude', 'codex'], harnessesWithKeys: ['codex'] });
+    const response = await app.request('/api/cloud-sessions/options');
+    expect(response.status).toBe(200);
+    expect(await answerOf(getCloudSessionOptions, response)).toEqual({
+      repositories: ['sprocket/catalog-portal'],
+      harnesses: ['codex'],
+    });
+  });
+
+  it('is 503 github_unavailable for the options when GitHub does not answer', async () => {
+    const { app } = onPool(REFUSED_BY.github_unavailable);
+    const response = await app.request('/api/cloud-sessions/options');
+    expect(response.status).toBe(503);
+    expect(await answerOf(getCloudSessionOptions, response)).toEqual({
+      error: 'github_unavailable',
+    });
+  });
+
+  const refused: Array<[StartRefusal, number, unknown]> = [
+    ['runners_offline', 503, { error: 'no_runner' }],
+    ['github_unavailable', 503, { error: 'github_unavailable' }],
+    ['repository_not_covered', 400, { error: 'repository_not_offered' }],
+    ['no_model_key', 409, { error: 'no_model_key', harness: 'claude' }],
+    ['harness_not_run', 400, { error: 'harness_not_offered' }],
+  ];
+  it.each(refused)(
+    'answers a start %s with %i %o, leaving no row',
+    async (refusal, status, body) => {
+      const { app, queued } = onPool(REFUSED_BY[refusal]);
+      const response = await post(app, '/api/cloud-sessions', valid);
+      expect(response.status).toBe(status);
+      expect(await answerOf(postCloudSession, response)).toEqual(body);
+      expect(queued).toEqual([]);
+      expect(await answerOf(listCloudSessions, await app.request('/api/cloud-sessions'))).toEqual(
+        [],
+      );
+    },
+  );
+
+  it('answers every session with why it waits, in the contract’s shape', async () => {
+    const { app, queued } = onPool({}, new Map([['session-1', 'workspace_cap']]));
+    const started = await post(app, '/api/cloud-sessions', valid);
+    expect(started.status).toBe(201);
+    expect(await answerOf(postCloudSession, started)).toMatchObject({
+      id: 'session-1',
+      status: 'starting',
+      runnerId: null,
+      waiting: 'workspace_cap',
+    });
+    expect(queued).toHaveLength(1);
+    const listed = await app.request('/api/cloud-sessions');
+    expect(await answerOf(listCloudSessions, listed)).toEqual([
+      expect.objectContaining({ id: 'session-1', waiting: 'workspace_cap' }),
+    ]);
+    const read = await app.request('/api/cloud-sessions/session-1');
+    expect(await answerOf(getCloudSession, read)).toMatchObject({ waiting: 'workspace_cap' });
+    const stopped = await post(app, '/api/cloud-sessions/session-1/stop');
+    expect(stopped.status).toBe(202);
+    expect(await answerOf(postCloudSessionStop, stopped)).toMatchObject({
+      status: 'stopped',
+      waiting: null,
+    });
+  });
+
+  it('says nothing waits on the runner’s socket', async () => {
+    const { app } = build();
+    const started = await post(app, '/api/cloud-sessions', valid);
+    expect(await answerOf(postCloudSession, started)).toMatchObject({
+      status: 'starting',
+      waiting: null,
+    });
   });
 });

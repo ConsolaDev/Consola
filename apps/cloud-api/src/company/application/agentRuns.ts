@@ -18,8 +18,9 @@ import { CELL_FAILURE_CODES } from '../domain/cloudSession.js';
 import type { CellFailureCode, CloudSession } from '../domain/cloudSession.js';
 import type { Factory } from '../domain/factory.js';
 import { isoOfSeconds } from '../domain/run.js';
+import { coveredSpelling, REFUSAL_CODES, startRefusal } from '../domain/runnerLease.js';
 import type { GitHubEvent } from '../domain/webhooks.js';
-import { handToRunner } from './cloudSessions.js';
+import { queueOnPool } from './cloudSessions.js';
 import type { AgentRunPorts, Clock, CloudSessionStore, RunStore } from './ports.js';
 import { recordRun } from './runs.js';
 
@@ -27,8 +28,8 @@ import { recordRun } from './runs.js';
  * Agent runs: a software factory led by one agent, beside the steps design. A GitHub `pull_request`
  * event fires the automations of a workspace's factories' agent teams whose triggers match it,
  * and each starts an agent run: a cloud session no person started or types into, whose first
- * agent is the automation's. The app records it, hands its start to the workspace's runner, and
- * keeps what the runner reports (`applyRunnerUpdate`).
+ * agent is the automation's. The app records it, hands its start to the pool that runs the
+ * workspace's sessions (`SessionPool`), and keeps what the runner reports (`applyRunnerUpdate`).
  *
  * Each agent run is also a run of the Runs pages: a request whose orchestrator is its first agent
  * and whose conversation is its session (`agentRunRecord`). The app records that run itself, as
@@ -139,23 +140,23 @@ export async function connectionsProblem(
 /**
  * Starts one agent run: the row is recorded whatever happens, so a person sees that the event
  * arrived and why nothing ran. Its title is the app's (`agentRunTitle`), its origin the factory,
- * automation and pull request. It needs the workspace's connected runner to offer the event's
- * repository and the first agent's harness (`claude` when it names none), and a start the
- * protocol reads (`agentRunStart`); short of any of them, the row is recorded `failed` with the
- * app's code for it (`runner_unavailable`, `repository_not_offered`, `harness_not_offered`,
- * `agent_run_invalid`, whose reason is logged), and nothing is sent. So is a run whose agents name
- * an MCP server that does not resolve (`connections_unresolved`, the problems in its error): it
- * is checked first, and starts no token, no sandbox and no message to the runner. Otherwise it is recorded
- * `starting` and handed to the runner, as a person's session is (`handToRunner`).
+ * automation and pull request. It needs the pool's facts to take the event's repository and the
+ * first agent's harness (`claude` when it names none; `startRefusal`), and a start the protocol
+ * reads (`agentRunStart`); short of any of them, the row is recorded `failed` with the app's code
+ * for it (`REFUSAL_CODES`: `runner_unavailable`, `github_unavailable`, `repository_not_offered`,
+ * `no_model_key`, `harness_not_offered`; or `agent_run_invalid`, whose reason is logged), and
+ * nothing is sent. So is a run whose agents name an MCP server that does not resolve
+ * (`connections_unresolved`, the problems in its error): it is checked first, and starts no token,
+ * no sandbox and no message to a runner. Otherwise it is recorded `starting`, on the runner the
+ * pool assigns (none in the shared pool), and queued, as a person's session is (`queueOnPool`).
  */
 export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promise<CloudSession> {
   const { workspaceId, factory, team, automation, event, blockedBy } = firing;
   const id = ports.ids.newId();
   const now = ports.clock.nowSeconds();
   const harness = agentRunHarness(team, automation);
-  const offer = ports.runners.connected(workspaceId);
-  const wanted = event.repository.toLowerCase();
-  const repository = offer?.repositories.find((offered) => offered.toLowerCase() === wanted);
+  const facts = await ports.pool.startFacts(workspaceId);
+  const refusal = startRefusal(facts, { repository: event.repository, harness });
 
   let code: CellFailureCode | null = null;
   const start = agentRunStart(team, automation, event, id);
@@ -164,9 +165,7 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
     ports.report(
       `The agent run ${id} of automation ${automation.name} (factory ${factory.id}) did not start: its agents' servers do not resolve.`,
     );
-  } else if (!offer) code = CELL_FAILURE_CODES.runnerUnavailable;
-  else if (repository === undefined) code = CELL_FAILURE_CODES.repositoryNotOffered;
-  else if (!offer.harnesses.includes(harness)) code = CELL_FAILURE_CODES.harnessNotOffered;
+  } else if (refusal !== null) code = REFUSAL_CODES[refusal];
   else if (!start.ok) {
     code = CELL_FAILURE_CODES.agentRunInvalid;
     ports.report(
@@ -178,14 +177,14 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
     id,
     workspaceId,
     personId: null,
-    repository: repository ?? event.repository,
+    repository: coveredSpelling(facts, event.repository) ?? event.repository,
     harness,
     status: code === null ? 'starting' : 'failed',
     title: agentRunTitle(automation.name, event),
     hostUrl: null,
     error: code === CELL_FAILURE_CODES.connectionsUnresolved ? (blockedBy ?? null) : null,
     errorCode: code,
-    runnerId: code === null && offer ? offer.runnerId : null,
+    runnerId: code === null ? facts.assignedRunner : null,
     createdAt: now,
     endedAt: code === null ? null : now,
     origin: agentRunOrigin(factory, automation, event),
@@ -197,8 +196,8 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
     text: start.ok ? start.value.prompt : automation.prompt,
     createdAt: isoOfSeconds(now),
   });
-  if (code !== null || !offer || !start.ok) return session;
-  return handToRunner(ports, session, offer.runnerId, { agentRun: start.value });
+  if (code !== null || !start.ok) return session;
+  return queueOnPool(ports, session, start.value);
 }
 
 /** What keeping an agent run's run needs: the runs, the clock, and the log. */

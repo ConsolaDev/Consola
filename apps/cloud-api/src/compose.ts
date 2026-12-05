@@ -44,7 +44,9 @@ import {
 import { randomIds } from './company/adapters/persistence/cloudSessions.js';
 import { createGitHubStores } from './company/adapters/persistence/gitHubStores.js';
 import { createDrizzleStores as createCompanyStores } from './company/adapters/persistence/stores.js';
+import { noRunner } from './company/adapters/runner/noRunner.js';
 import { createRunnerSocket } from './company/adapters/runner/runnerSocket.js';
+import { socketPool } from './company/adapters/runner/socketPool.js';
 import { createSlackStores } from './company/adapters/persistence/slackStores.js';
 import { createBoundSealer, createSecretSealer } from './company/adapters/sealing/secretSealer.js';
 import { createConnectionStore } from './company/adapters/persistence/connections.js';
@@ -260,7 +262,10 @@ export async function composeApi(
   });
   const cloudSessions: CloudSessionPorts = {
     sessions,
-    runners: runner.channel,
+    // Every start, stop and option read goes through the session pool: the runner's socket in
+    // socket mode. Until the shared pool's routes are composed, pool mode has no runner to start a
+    // session on, and every start answers `no_runner`.
+    pool: socketPool(config.runner?.mode.kind === 'socket' ? runner.channel : noRunner),
     ids: randomIds,
     clock: systemClock,
     passes: passKey?.signer ?? null,
