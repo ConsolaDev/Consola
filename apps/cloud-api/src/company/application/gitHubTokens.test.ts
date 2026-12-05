@@ -110,9 +110,12 @@ const ask = (overrides: Partial<GitHubTokenRequest> = {}): GitHubTokenRequest =>
   ...overrides,
 });
 
-function setUp(github: ReturnType<typeof fakeGitHub> | null = fakeGitHub()) {
+function setUp(
+  github: ReturnType<typeof fakeGitHub> | null = fakeGitHub(),
+  granted?: Readonly<Record<string, string>>,
+) {
   const mint = (request: GitHubTokenRequest) =>
-    mintGitHubToken({ mints, github: github?.github ?? null, clock }, request);
+    mintGitHubToken({ mints, github: github?.github ?? null, clock }, { ...request, granted });
   return { mint };
 }
 
@@ -168,6 +171,59 @@ describe('minting a GitHub token', () => {
       'factory-save',
     ]);
     expect((await mints.mintsOf('sprocket')).map((each) => each.repositoryIds)).toEqual([[521]]);
+  });
+
+  describe('for a session', () => {
+    it('asks for workflows where the installation granted it, and records what was granted', async () => {
+      const github = fakeGitHub();
+      const { mint } = setUp(github, {
+        contents: 'write',
+        pull_requests: 'write',
+        workflows: 'write',
+      });
+      expect(await mint(ask({ purpose: 'session' }))).toMatchObject({
+        kind: 'minted',
+        permissions: {
+          contents: 'write',
+          pull_requests: 'write',
+          workflows: 'write',
+          metadata: 'read',
+        },
+      });
+      expect(github.asked.map(({ scope }) => scope)).toEqual([
+        {
+          repositoryIds: [410],
+          permissions: { contents: 'write', pull_requests: 'write', workflows: 'write' },
+        },
+      ]);
+      const [recorded] = await mints.mintsOf('acme');
+      expect(recorded?.purpose).toBe('session');
+      expect(recorded?.permissions).toEqual({
+        contents: 'write',
+        pull_requests: 'write',
+        workflows: 'write',
+        metadata: 'read',
+      });
+    });
+
+    it('leaves workflows out where it was not granted, and the token is as asked', async () => {
+      const github = fakeGitHub();
+      const { mint } = setUp(github, { contents: 'write', pull_requests: 'write' });
+      expect(await mint(ask({ purpose: 'session' }))).toMatchObject({
+        kind: 'minted',
+        permissions: { contents: 'write', pull_requests: 'write', metadata: 'read' },
+      });
+      expect(github.asked.map(({ scope }) => scope)).toEqual([
+        { repositoryIds: [410], permissions: { contents: 'write', pull_requests: 'write' } },
+      ]);
+      const [recorded] = await mints.mintsOf('acme');
+      expect(recorded?.purpose).toBe('session');
+      expect(recorded?.permissions).toEqual({
+        contents: 'write',
+        pull_requests: 'write',
+        metadata: 'read',
+      });
+    });
   });
 
   describe('refuses, minting nothing and recording nothing,', () => {

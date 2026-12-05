@@ -973,7 +973,9 @@ every status.
   (`.session-ended`), a stop's do not. A session that never ran has its words
   alone (below). A failure says the runner's message as it came, or the
   sentence for the API's code (`runner_restarted`, `runner_unreachable`,
-  `runner_failed`, and an agent run's four: see "Agent runs"), never a code.
+  `runner_failed`, the shared pool's `runner_lost`, `start_waited_too_long`,
+  `no_model_key`, which names the harness, and `github_unavailable`, and an
+  agent run's four: see "Agent runs"), never a code.
 - **The chat** (`ui/SessionChat.tsx`) is `@consola/conversation-ui`'s
   `ConversationTimeline` and, below it, its `ConversationComposer`, with the
   package's stylesheet, inside the page's Radix `Theme`. It fills
@@ -1809,6 +1811,11 @@ the server refuses anyone else whatever the page shows.
   `unavailable`. Both still show, so they can be disconnected. The page
   counts an installation's repositories and never lists them: their names
   are GitHub's to show, behind "Choose repositories".
+- While an account's owner has not accepted Consola's Workflows permission
+  (`workflows: 'pending'`), its row says agents can't change workflow files
+  there until they accept it on GitHub (`WORKFLOWS_PENDING_WORDS`, through
+  `workflowsNote`), to every member. Nothing is said once it is `accepted`,
+  when GitHub did not say (`unknown`), or for an installation that is `gone`.
 - **GitHub is read again as the page comes back into view**
   (`onPageVisibilityChange`), most often after the person changed an
   installation's repositories in GitHub's tab, but not within

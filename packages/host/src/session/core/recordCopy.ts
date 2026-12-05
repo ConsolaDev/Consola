@@ -19,22 +19,27 @@ import {
   CONVERSATION_RECORD_LINE_MAX_BYTES,
   CONVERSATION_RECORD_MAX_BYTES,
 } from '@consola/runner-protocol';
-import type { HostRecordDone } from '@consola/runner-protocol';
+import type { HostRecordDone, RecordCopyPoint } from '@consola/runner-protocol';
 
 /** Why a copy stopped before the session did. */
 export type RecordCopyStop = 'fell-behind' | 'too-large';
 
-/** What the host has printed of its record so far. */
+/**
+ * The host's record so far, counted as a first print counts it: a print from a point counts the
+ * lines before the point as well, though it leaves them unprinted (`skipped`). So the counts are
+ * the record's totals: after a print from a point, `events` and `appDocuments` are the point's
+ * counts plus the lines that print printed, which is what `record-done` says.
+ */
 export type RecordCopy = {
-  /** The bytes of every record line printed, the head's included, in UTF-8 without newlines. */
+  /** The bytes of every record line counted, the head's included, in UTF-8 without newlines. */
   readonly bytes: number;
-  /** How many `record-event` lines it printed. */
+  /** How many `record-event` lines the record holds. */
   readonly events: number;
-  /** How many `record-app-document` lines it printed. */
+  /** How many `record-app-document` lines the record holds. */
   readonly appDocuments: number;
-  /** The bytes of the `record-app-document-chunk` lines it printed, which count in `bytes` too. */
+  /** The bytes of the record's `record-app-document-chunk` lines, which count in `bytes` too. */
   readonly documentBytes: number;
-  /** The sequence of the last event printed; 0 before any. */
+  /** The sequence of the last event counted; 0 before any. */
   readonly lastSequence: number;
   /** Why it stopped early, or null while it goes on. */
   readonly stopped: RecordCopyStop | null;
@@ -62,6 +67,19 @@ export const RECORD_LIMITS: RecordLimits = {
   recordMaxBytes: CONVERSATION_RECORD_MAX_BYTES,
   appDocumentsMaxBytes: APP_DOCUMENTS_MAX_BYTES,
 };
+
+/**
+ * What printing from `point` leaves unprinted: the head when cloud-api holds batch 0 (the one that
+ * carries it), then the first events and documents it names. They are still counted, so the caps
+ * and `record-done` are the record's, never the second print's alone.
+ */
+export const skipped = (
+  point: RecordCopyPoint,
+): { readonly head: boolean; readonly events: number; readonly appDocuments: number } => ({
+  head: point.held > 0,
+  events: point.events,
+  appDocuments: point.appDocuments,
+});
 
 /** A copy whose head, `headBytes` long, is printed. */
 export const startedCopy = (headBytes: number): RecordCopy => ({

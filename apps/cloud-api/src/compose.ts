@@ -208,6 +208,7 @@ export async function composeApi(
     ? createGitHubApp({
         config: config.github,
         privateKey: await loadGitHubAppKey(config.github.privateKeyPath),
+        apiUrl: config.githubApiUrl ?? undefined,
       })
     : null;
 

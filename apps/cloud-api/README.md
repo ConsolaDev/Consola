@@ -151,7 +151,20 @@ has one webhook address, so each environment needs its own.
   `/api/github/webhooks`, and a secret: see "Receive GitHub's webhooks"
   below.
 - **Repository permissions:** Metadata read, Contents read and write, Pull
-  requests read and write. Each token Consola mints is narrowed below these.
+  requests read and write, and Workflows read and write. Each token Consola
+  mints is narrowed below these. Workflows is there because a cloud session's
+  agent may fix a repository's CI as well as its code. The risk is the one
+  named in "Cloud · Design: Shared runner pools" (https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38),
+  "Agents can change CI": CI runs with the repository's secrets, and an agent
+  can be steered by text other people wrote. Branch protection and required
+  reviews of `.github/workflows/` (CODEOWNERS) are the repository's guard, and
+  Consola adds none. An app registered before Workflows was added needs it
+  switched on, and each existing installation's owner must then accept the new
+  permission on GitHub, which asks them. Until they do, session tokens are
+  minted without it, and GitHub refuses a push under `.github/workflows/`
+  there. Keep the app's webhook Active: GitHub sends every app the
+  `installation` event (an owner accepting a permission sends it), and it
+  makes Consola read the installation again.
 - **Organization permissions:** Members read. It is how Consola tells an
   organisation's owners, who may connect its installation, from its members,
   who can reach it but may not. Without it, connecting an organisation fails
@@ -432,7 +445,7 @@ theirs alone.
 | `GET /api/runs` | the runs the caller sees, newest first, with the counts per phase and the factories and teams the filters offer; filters `phase` (repeatable), `factoryId`, `teamId`, `mine`, `q`; pages by `cursor` and `limit` |
 | `GET /api/runs/{runId}` | one run: the agent that takes its first turn, its request, the session holding its conversation, and its team's agents as the version it started from defines them |
 
-The table is `run`. Migration `0013_runs_without_steps` dropped what the
+The table is `run`. Migration `0015_runs_without_steps` dropped what the
 steps engine left (its approvals, steps and the automation runs a request
 started); every agent run stayed.
 

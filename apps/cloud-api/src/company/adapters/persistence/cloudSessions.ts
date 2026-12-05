@@ -17,8 +17,9 @@ const writeJson = (value: unknown): string | null =>
   value === null ? null : JSON.stringify(value);
 
 // The columns are text; only this adapter wrote them, and only values the domain names. A host's
-// headers never ride with a session: only `findWithHost` reads them, sealed.
-const toSession = ({ hostHeaders: _sealed, ...row }: Row): CloudSession => ({
+// headers never ride with a session: only `findWithHost` reads them, sealed. The lease store reads
+// its sessions with it too.
+export const toSession = ({ hostHeaders: _sealed, ...row }: Row): CloudSession => ({
   ...row,
   repository: row.repository,
   harness: row.harness as CloudSession['harness'],

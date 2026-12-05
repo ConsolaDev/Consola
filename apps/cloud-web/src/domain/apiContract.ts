@@ -8963,7 +8963,7 @@ export interface components {
              * @description A failure Consola decided itself, which the web app words: the runner restarted, could not be reached, or failed without a message; for an agent run, also no runner connected (`runner_unavailable`), its repository or harness not offered, or a start Consola could not compose (`agent_run_invalid`).
              * @enum {string|null}
              */
-            errorCode: "runner_restarted" | "runner_unreachable" | "runner_failed" | "runner_unavailable" | "repository_not_offered" | "harness_not_offered" | "agent_run_invalid" | "connections_unresolved" | null;
+            errorCode: "runner_restarted" | "runner_unreachable" | "runner_failed" | "runner_unavailable" | "repository_not_offered" | "harness_not_offered" | "agent_run_invalid" | "connections_unresolved" | "runner_lost" | "start_waited_too_long" | "no_model_key" | "github_unavailable" | null;
             /** @description The runner the start was handed to; null for an agent run no runner took, which ended as it was recorded. */
             runnerId: string | null;
             /** @description When it was started, in epoch seconds. */
@@ -9175,6 +9175,11 @@ export interface components {
             /** @description Where on GitHub its repositories are chosen, and it is uninstalled. */
             settingsUrl: string;
             repositories: components["schemas"]["GitHubRepositories"];
+            /**
+             * @description Whether the owner of its account accepted Consola’s Workflows permission on GitHub: `accepted`, so a session’s token may change workflow files; `pending`, not accepted yet, so session tokens are minted without it; `unknown` when GitHub did not say (it did not answer, no longer has the installation, or the app is not configured here). Asked of GitHub, and kept a minute.
+             * @enum {string}
+             */
+            workflows: "accepted" | "pending" | "unknown";
         };
         /** @description The GitHub account, an organisation or a person, the app is installed on. */
         GitHubAccount: {

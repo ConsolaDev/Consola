@@ -1859,6 +1859,10 @@
               "harness_not_offered",
               "agent_run_invalid",
               "connections_unresolved",
+              "runner_lost",
+              "start_waited_too_long",
+              "no_model_key",
+              "github_unavailable",
               null
             ],
             "description": "A failure Consola decided itself, which the web app words: the runner restarted, could not be reached, or failed without a message; for an agent run, also no runner connected (`runner_unavailable`), its repository or harness not offered, or a start Consola could not compose (`agent_run_invalid`)."
@@ -2528,6 +2532,15 @@
           },
           "repositories": {
             "$ref": "#/components/schemas/GitHubRepositories"
+          },
+          "workflows": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "pending",
+              "unknown"
+            ],
+            "description": "Whether the owner of its account accepted Consola’s Workflows permission on GitHub: `accepted`, so a session’s token may change workflow files; `pending`, not accepted yet, so session tokens are minted without it; `unknown` when GitHub did not say (it did not answer, no longer has the installation, or the app is not configured here). Asked of GitHub, and kept a minute."
           }
         },
         "required": [
@@ -2535,7 +2548,8 @@
           "account",
           "connectedAt",
           "settingsUrl",
-          "repositories"
+          "repositories",
+          "workflows"
         ],
         "additionalProperties": false,
         "description": "A GitHub App installation the workspace holds."

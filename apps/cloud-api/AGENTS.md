@@ -92,8 +92,9 @@ checks fails when the rule is broken.
 
 ### Every company table carries its workspace id
 
-Every table has `workspace_id text not null`, except the accounts tables.
-`ACCOUNT_TABLES` names each, with its reason:
+Every table has `workspace_id text not null`, except the accounts tables and
+one company table, `pool_runner` (`WORKSPACE_FREE_TABLES`, below).
+`ACCOUNT_TABLES` names each accounts table, with its reason:
 
 | Table | Why it has no `workspace_id` |
 | --- | --- |
@@ -101,9 +102,22 @@ Every table has `workspace_id text not null`, except the accounts tables.
 | `organization` | the workspace registry: its id is the workspace id |
 | `member`, `invitation` | Better Auth's membership, keyed by `organization_id` |
 
+One company table belongs to no workspace, and so has none either.
+`WORKSPACE_FREE_TABLES` names it, with its reason:
+
+| Table | Why it has no `workspace_id` |
+| --- | --- |
+| `pool_runner` | a runner of a pool, as its long poll last said: the shared pool serves every workspace, so its runners belong to none ("Cloud · Design: Shared runner pools", "Pools and routing", https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38) |
+
+Such a table is exempt from this rule alone. It is no accounts table: the
+next rule holds for it (no foreign key into accounts, no email, no person's
+name), and a key into it is no key into accounts. A table either list names
+must exist, or the test fails.
+
 Any other table without the column fails the test. So a new table is either
-a company table, and carries `workspace_id`, or an accounts table, added to
-`ACCOUNT_TABLES` with its reason.
+a company table, and carries `workspace_id`, an accounts table, added to
+`ACCOUNT_TABLES` with its reason, or, rarely, a company table that belongs to
+no workspace, added to `WORKSPACE_FREE_TABLES` with its reason.
 
 ### Company data refers to people only by id
 
@@ -235,18 +249,27 @@ Each part is built in rings, and imports point inward only.
   `startWebSession`, in `webSessions.ts`; the cloud
   sessions' `sessionOptions`, `startSession`, `listSessions`, `getSession`,
   `stopSession`, `applyRunnerUpdate` and `issuePass`; a session's record's
-  `receiveRecordMessage`, `sealUnclaimedRecords` and `getSessionRecord`, in
-  `sessionRecords.ts`; its sandbox links' `keepSandboxLink`,
+  `receiveRecordMessage`, `sealUnclaimedRecords`, `sealUnfinished` and
+  `getSessionRecord`, in `sessionRecords.ts`; the shared pool's `queueStart`,
+  `lookForWork`, `claimLease`, `renewHeldLease`, `applyLeasedUpdate`,
+  `receiveLeasedRecord`, `releaseLease`, `askToStop`, `poolStartFacts` and
+  `sweepPool`, in `runnerPool.ts`; a session's sandbox links' `keepSandboxLink`,
   `listSandboxLinks`, `setSandboxLinkScope`, `sandboxLinkAddress` and
   `gatewaySandboxLink`, in `sandboxLinks.ts`; an agent run's
   `sendFollowUp`, in `followUps.ts`; a runner's `runnerConnected`, in
   `runners.ts`; and GitHub's `listConnections`,
   `startGitHubInstall`, `finishGitHubInstall`, `readGitHubChoice`,
   `connectChosenInstallation`, `disconnectGitHub`, `receiveGitHubWebhook` and
-  `mintGitHubToken`. `ports.ts` holds the stores,
+  `mintGitHubToken`, with a session's repository and token (`coveredRepositories`,
+  `pinRepository`, `mintSessionToken` and `sessionGitTokens`, in
+  `sessionGitTokens.ts`). `ports.ts` holds the stores,
   the probes, the `MembershipReader`, the `TeamStore`, the `FactoryStore`, the
   `RunStore`, the `CloudSessionStore`, the `ConversationRecordStore` (with
-  `RecordCopyPorts` and `SessionRecordPorts`), the `RunnerChannel`, the
+  `RecordCopyPorts` and `SessionRecordPorts`), the `RunnerLeaseStore` (the
+  shared pool's leases and runners, with `QueuedStart` and `ClaimResult`),
+  the `PoolPorts` with the credential ports PRs B and C implement
+  (`ModelKeyReader`, `SessionRepositories`, `SessionGitTokens`), the
+  `RunnerChannel`, the
   `PassSigner`, the `HostChannel`, `Ids`, the `Clock`, the `AgentRunPorts` and the
   `FollowUpPorts`; `gitHubPorts.ts` holds GitHub's:
   the GitHub App, the Connect state's signer and the choice's
@@ -274,7 +297,11 @@ Each part is built in rings, and imports point inward only.
     `gitHubTables.ts`; and Slack's in `slackTables.ts`, which company's
     `schema` holds with `tables.ts`), one store per port, which `stores.ts`,
     `gitHubStores.ts` (`createGitHubStores`) and `slackStores.ts`
-    (`createSlackStores`) build, and `openWorkspace` (`teams.ts`);
+    (`createSlackStores`) build, and `openWorkspace` (`teams.ts`). The
+    shared pool's `runner_lease` and `pool_runner` are in `tables.ts`, and
+    their store is `runnerLeases.ts` (`createRunnerLeaseStore`), whose
+    compare-and-sets are below ("The runner pool"), with `leaseRows.ts`, the
+    held-at rule it shares with the records' store;
   - `http/` is company's contract (`contract.ts`, GitHub's routes in
     `gitHubContract.ts`, Slack's in `slackContract.ts`), the routes (`app.ts`:
     `COMPANY_ROUTES` and `registerCompanyRoutes`; `gitHub.ts`: `GITHUB_ROUTES`
@@ -379,7 +406,12 @@ Each part is built in rings, and imports point inward only.
   `REGIONS`, `eu` when unset). It is shared configuration that any adapter may
   read, so it stays a pure parser with no I/O, and imports only `shared/`,
   whose regions it checks `REGION` against. So it reads addresses (`API_HOST`,
-  `TRUSTED_PROXIES`) with Zod, not `node:net`.
+  `TRUSTED_PROXIES`) with Zod, not `node:net`. `GITHUB_API_URL` is a seam for
+  tests that run a stand-in GitHub, refused unless `LOCAL_SANDBOXES=true`; then
+  an `https:` origin, or `http:` on loopback, and nothing else (no path, query
+  or credentials, and a problem never quotes it). With it set every REST call
+  goes there, and the GitHub adapter logs one line naming the origin;
+  `github.com` (sign-in, the install page) does not move.
 - `src/seed.ts` is the demo seed's entry (below, "Runs").
 
 ## The dependency rule
@@ -634,7 +666,7 @@ header goes as it is. `auth.api` limits nothing and reads no address, so only
 
 A workspace is the top level people see, as in Notion: a company, a team, or
 only you. In the database it is Better Auth's `organization` row, whose id is
-the workspace id every company table carries, and a person is in it through a
+the workspace id a company table carries, and a person is in it through a
 `member` row; everything Consola says, its API included, says "workspace".
 Anyone signed in can make one, belong to several and switch between them.
 
@@ -993,6 +1025,20 @@ is where it goes next when the person has no installation to connect.
   `installation_repositories` delivery (any action) makes the GitHub App
   forget both (`GitHubApp.forgetInstallation`, below, "Webhooks"), so the
   next read lists what GitHub says now, with a new token.
+  What an installation has been granted is read the same way
+  (`GitHubApp.installationPermissions`: `GET /app/installations/{id}` as the
+  app, kept a minute in a map of its own, dropped by `forgetInstallation`).
+  It is `gone` for a 404, a 403 or a `suspended_at`, `unavailable` for any
+  other answer or a body Consola does not know, and neither is kept. An owner
+  accepting a new permission sends `installation` `new_permissions_accepted`,
+  which `changesInstallation` already takes. Connections reads it beside the
+  repositories, and each installation says whether its owner accepted
+  Consola's Workflows permission (`workflows`, `workflowsAcceptance`):
+  `accepted` where GitHub lists `workflows` at `write`, by the rule a
+  session's token asks for it by (`grants`), so the page and the mint never
+  disagree; `pending` where it does not, so session tokens are minted without
+  it; `unknown` where the permissions were not read (`gone`, `unavailable`,
+  or no app on this server).
 - `POST /api/connections/github/install`: where a Connect goes,
   `{ url, installUrl }`, both carrying one signed state (below): `url` is
   GitHub's sign-in for the app, where Connect starts, and `installUrl` the
@@ -1134,8 +1180,8 @@ development a Cloudflare tunnel brings them to this machine (decided
   `{ result: 'pong' }` and recorded nowhere; the installation the payload names (`installationOfEvent`),
   which, for an event that says it changed (`changesInstallation`:
   `installation` or `installation_repositories`, any action), the GitHub App
-  forgets at once (`forgetInstallation`: its listed repositories and its
-  token), whether or not a workspace holds it and before anything is
+  forgets at once (`forgetInstallation`: its listed repositories, its
+  permissions and its token), whether or not a workspace holds it and before anything is
   recorded; and the workspace that holds it (`InstallationStore.holderOf`), where an
   event through none, or through one no workspace holds (installed on GitHub
   but never connected, or disconnected), is dropped and logged, 422
@@ -1177,13 +1223,38 @@ installation the workspace holds, by its id on GitHub, and `ports` the
 token-mint store, the GitHub App, the clock and, optionally, a log. No route mints a token, and
 nothing calls the use case yet.
 
+**A session's token** (`sessionGitTokens.ts`). A cloud session works in one
+repository, so its token is one `session` token for it. The lease pins the
+repository by its GitHub ids (`pinRepository`: the installation and the
+repository, found in the workspace's own installations' listings, in any
+case) at the first mint, so a rename on GitHub still renews. `mintSessionToken`
+asks for workflows only where the installation accepted them, and says whether
+the token has them (`workflows`). Its order: this server has the app
+(`not-configured`); the workspace holds the pinned installation, read from
+`github_installation` before GitHub is asked anything, so another workspace's
+id never reaches it (`installation-not-found`); GitHub's permissions for the
+installation (`installation-gone`, or `unavailable`); then `mintGitHubToken`,
+whose outcomes map to `minted`, `refused` with its reason (`invalid` is
+`refused` too), or `unavailable`. `coveredRepositories` lists what the installations cover now:
+a listing GitHub no longer has is skipped, and one that is unavailable makes
+the whole answer unavailable, since a partial list would refuse a start it
+should not. Nothing calls them yet (Cloud · Design: Shared runner pools,
+"Credentials come with each start: the git token").
+
 **Proposed** (14.3, CON-71), not yet confirmed:
 
 - **The purposes fix the permissions** (`TOKEN_PURPOSES`): `review-run`,
   contents read and pull requests write, for at most 10 repositories;
   `factory-pull`, contents read, and `factory-save`, contents write, each for
   exactly one. A request names a purpose, never permissions. Pulling a
-  factory gets a read-only token: only saving writes.
+  factory gets a read-only token: only saving writes. `session` (a cloud
+  session's work, one repository) gets contents and pull requests write, and
+  workflows write where the installation accepted it: its `optional` list is
+  asked for only where the request's `granted` (the installation's permissions
+  as GitHub lists them, read with `grants`) holds it at that level, else it is
+  left out and `scopeFor` names it in `withheld`. The mint record keeps what
+  GitHub granted, so a token without workflows is "as asked". Nothing calls it
+  yet (Cloud · Design: Shared runner pools).
 - **What is checked, in order, before anything is minted:** the purpose's
   rules: at least one repository, never a whole installation, no more than it
   allows, none twice (`invalid`, every problem named); the installation is one
@@ -1362,7 +1433,7 @@ conversation is a cloud session the app started for it, by a pull request's
 event, a mention of or direct message to the factory's Slack bot, or a
 person's New session in the web app. The steps engine, whose runs had steps,
 approvals and the automation runs a request started, went on 2026-11-28, and
-migration `0013_runs_without_steps` took what was left of it (below). The
+migration `0015_runs_without_steps` took what was left of it (below). The
 rules are in `domain/run.ts`, the use cases in `application/runs.ts`, the
 store in `adapters/persistence/runs.ts` and the routes in
 `adapters/http/runs.ts`, all under `company/`.
@@ -1439,7 +1510,7 @@ store in `adapters/persistence/runs.ts` and the routes in
   such model, and only the run's conversation says which model answered).
   Empty when that version holds no team.
 - **What the steps engine left** went with migration
-  `0013_runs_without_steps`: the `run_approval` table and the approval route,
+  `0015_runs_without_steps`: the `run_approval` table and the approval route,
   the columns only the engine wrote (`kind`, `automation`, `parent_run_id`,
   `parent_move`, `waiting_on`, `steps`, a request's budget, spend and question
   in `request`), and the runs no agent run is (automation runs, requests no
@@ -1541,10 +1612,18 @@ runner through the `RunnerChannel` port.
   reported (the provider's or the start script's), shown as it came.
   `errorCode` is a code the app decided itself (`CELL_FAILURE_CODES`:
   `runner_restarted`, `runner_unreachable`, `runner_failed` for a failure a
-  runner reported without a message, `runnerFailure`, and an agent run's
-  four, below), which `cloud-web` words. A failed row has exactly one of them,
-  so a runner can never forge a code by naming one in its message, and the web
-  never shows a code as text.
+  runner reported without a message, `runnerFailure`, the shared pool's four,
+  next, and an agent run's four, below), which `cloud-web` words. A failed row
+  has exactly one of them, so a runner can never forge a code by naming one in
+  its message, and the web never shows a code as text.
+- **The shared pool's failure codes**, for any session the pool runs, a
+  person's or an agent run's. `runner_lost`: the runner holding the session's
+  lease went away and no other took it over in time. `start_waited_too_long`:
+  the start waited in line past the longest wait and no runner took it.
+  `no_model_key`: the workspace had no key for the session's harness.
+  `github_unavailable`: GitHub did not answer when the start needed it. The
+  pool's sweep also ends a starting session no lease holds
+  `runner_unreachable` (below, "The runner pool").
 - **Stop never waits for the runner.** A person can always end a session
   they see: the row becomes `stopped` at once, and the runner is told only
   when it is the session's own runner and connected. A runner that is away or
@@ -1552,14 +1631,17 @@ runner through the `RunnerChannel` port.
   `hello` finds the session ended and gets a `session.stop` for it. The
   runner therefore never keeps a sandbox for a session the app considers
   ended.
-- **Updates from a runner** (`applyRunnerUpdate`) count only from the runner
-  the row names, in the workspace that runner serves (`belongsToRunner`:
-  runners name themselves, so an id alone could be another workspace's
-  runner's), and are compare-and-set on the row's status, so a late update
-  never overwrites an end. One that loses to another change reads the row
-  again, up to three looks (a status moves at most twice), so a title or a
-  host address is never lost to a status that moved meanwhile, and is dropped
-  only once the row has ended.
+- **Updates from a runner** (`applyRunnerUpdate`) count only for a session
+  the runner holds (its `holds`): on the runner's socket, from the runner the
+  row names, in the workspace that runner serves (`belongsToRunner`: runners
+  name themselves, so an id alone could be another workspace's runner's); in
+  the shared pool, from the runner holding the session's lease at the number
+  its call names (`applyLeasedUpdate`, below, "The runner pool"). They are
+  compare-and-set on the row's
+  status, so a late update never overwrites an end. One that loses to another
+  change reads the row again, up to three looks (a status moves at most
+  twice), so a title or a host address is never lost to a status that moved
+  meanwhile, and is dropped only once the row has ended.
 - **Passes** (`POST /api/cloud-sessions/{sessionId}/pass`, `issuePass`)
   answer `{ pass, hostUrl, via, expiresAt }` for a `running` session the
   caller sees (their own, or an agent run) whose host has reported its
@@ -2283,6 +2365,121 @@ calls this side of the socket the cell.
   the runner named, for its workspace; otherwise each rejects, and the use
   cases already answer that.
 
+## The runner pool
+
+The shared pool ("Cloud · Design: Shared runner pools",
+https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38)
+is how Consola's own runners serve every workspace, in place of a runner per
+workspace on its socket. A runner asks for work by long poll. A session's start
+waits in line as its lease, and the runner that claims the lease holds it,
+renewing it, while it runs the session. A lease that runs out is offered to
+another runner, which takes over the session's sandbox. Nothing composes it
+yet: PR F adds its routes, its timer and pool mode, and the runner's socket
+(above) serves as before until PR I. The rules are `domain/runnerLease.ts`
+(`sweepStep`, `unleasedEnd`, `startRefusal`, `takesSlot`, `waitingOf`), pure
+and in whole seconds; the use cases `application/runnerPool.ts`; the store
+`adapters/persistence/runnerLeases.ts`, with `leaseRows.ts`, the bounds of a
+lease's number and what holding it at a number is, which the records' store
+shares.
+
+- **The tables.** `runner_lease`, one row per session from its start's place
+  in line until its runner releases it or the sweep removes it, which may be
+  after the session ended, keyed by its session (a foreign key to
+  `cloud_session`, cascading), with its `workspace_id`: its pool and harness,
+  its `number`, its holder (`runner_id` with `expires_at`, both or neither)
+  and last renewal (`renewed_at`), whether it is a takeover (`takeover`), its
+  place in line (`queued_at`) and last offer (`offered_at`), a person's stop
+  (`stop_asked`, and when its holder was told, `stop_told_at`), the sandbox it
+  runs in, its git pin, and the agent run it starts as JSON text
+  (`agent_run`), which only a claim reads: it holds the factory's files, which
+  a renewal, an update, a batch or the sweep never need. `pool_runner`, a
+  runner of a pool as its long poll last said: its harnesses as JSON text, its
+  free slots, whether it takes sessions over and when it last asked. It is the
+  one exception to the first rule (`WORKSPACE_FREE_TABLES`, above, "Every
+  company table carries its workspace id"): the shared pool serves every
+  workspace, so its runners belong to none. Where a record's copy stands, for
+  a runner that takes the session over, is the record's (below, "An ended
+  session's record").
+- **The number.** A lease's `number` moves on with every claim and every offer
+  for takeover. A claim, a holder's changes and the sweep's are
+  compare-and-sets on it, so a change made at a number the lease left changes
+  nothing. Putting a start in line, offering work and a person's stop are
+  guarded otherwise:
+  - an offer is one statement per kind of work (a stop the holder was not
+    told, then a takeover for a runner that takes them, then the oldest start
+    it can run), which picks its lease `for update skip locked`, so two copies
+    of the app never offer one lease at once. An offered lease is not offered
+    again for `OFFER_HOLD_SECONDS`, and a start's offer counts as one of its
+    workspace's slots meanwhile;
+  - a claim moves the offered number on by one, and answers the agent run the
+    start was queued with beside the lease. The same runner's claim made again
+    (its answer lost on the wire) is answered the same lease, even when its
+    first claim took the workspace's last slot while the one made again waited
+    for the lock: at the cap a claim is judged on the lease as it stands, never
+    answered `taken` outright. A start's claim re-checks the workspace's cap
+    under the workspace's lock in the pool (`pg_advisory_xact_lock`) and is
+    `taken` when no slot is free, so the cap is strict; a takeover's claim, and
+    a claim made again, hold their slot already;
+  - a renewal, a release and `heldBy` act only at the holder's runner and
+    number. `setSandbox`, `pinGit` and a record's writes act at a held number
+    and check no runner: their callers check `heldBy` first, and at a held
+    number the holder is fixed. The sweep's `offerTakeover` acts only on a
+    lease held at the number it read, and its `remove` at that number, each
+    also only at the expiry it read (`expires_at` is not distinct from it),
+    which a renewal moves;
+  - a person's stop (`askStop`) holds the lease's row while it judges it: it
+    removes a start nobody holds, so nothing ever claims it, and marks a held
+    lease or an offered takeover, so its holder hears `stop` and a takeover of
+    it is offered no more;
+  - a renewal answers `stop` when a person asked to stop the lease, or its
+    session ended or is gone, whatever ended it, so a runner never keeps a
+    sandbox for a session the app holds ended.
+- **A holder's writes.** A record's batch or seal under a lease locks the
+  lease's row at its number in its own transaction, and keeps nothing when no
+  runner holds it there (`lease-lost`), so a runner cut off by a takeover never
+  lands one, even one that races the claim. An update is checked with `heldBy`
+  before it applies (`applyLeasedUpdate`), not in its transaction, so a late
+  one racing a takeover can still land, an end included. That is accepted: a
+  status is a compare-and-set, and the new runner says it again.
+- **The sweep** (`sweepPool`), which PR F runs on a timer, in pool mode alone:
+  a session a runner's socket serves has no lease, so the sweep would end it
+  and seal its record. Each item is on its own: one that fails is reported by
+  its ids and its code, never what a record holds, and left to a later step or
+  sweep.
+  - **Nothing before `sweepFrom`.** After the app was away longer than a
+    lease, every lease has run out. The runners get one lease term to renew,
+    and until then a sweep takes over, ends, seals and forgets nothing, so a
+    session whose runner is alive is never taken from it for the app's own
+    absence.
+  - **Each lease, by `sweepStep`.** A held lease that ran out is offered for
+    takeover (`offerTakeover`, the polls woken once). With no sandbox, or
+    `TAKEOVER_WITHIN_SECONDS` (10 minutes) after its last renewal, it ends its
+    session `failed`, `runner_lost` instead, and so does a takeover nobody
+    claims in that time. A start that waited `startWaitSeconds` ends
+    `start_waited_too_long`. A lease whose session ended goes, with its record
+    sealed, once no runner holds it ahead of its expiry. Ending or letting go
+    removes the lease first; only when that lands does it end the session and
+    seal its record `unfinished` by Consola. Each acts on the lease as read,
+    its number and its expiry, so two sweeps at once act once, and a read that
+    another sweep, a claim or a renewal acted on since changes nothing: a
+    holder that renews between the sweep's read and its act keeps its lease.
+    What fails once the lease went is picked up by the steps below, in the same
+    sweep or a later one; a `start_waited_too_long` whose end failed so ends
+    `runner_unreachable` there.
+  - **Live sessions with no lease** (`unleasedLive`, by `unleasedEnd`): a
+    `running` one ends `runner_lost` at once (its lease went without its end),
+    a `starting` one `runner_unreachable` once it was made `startWaitSeconds`
+    ago.
+  - **Records with no lease** (`listUnleasedUnsealed`) of a session that ended
+    are sealed `unfinished` by Consola, with the session's end. This replaces
+    `sealUnclaimedRecords` in the pool.
+  - **Runners** that did not ask for work within an hour are forgotten
+    (`RUNNER_FORGOTTEN_AFTER_SECONDS`).
+- **Tests.** `domain/runnerLease.test.ts` holds the rules,
+  `runnerLeases.test.ts` the store's compare-and-sets, and
+  `application/runnerPool.test.ts` the use cases and the sweep, on the real
+  store.
+
 ## An ended session's record
 
 A cloud session's conversation lives in its sandbox's memory, and the sandbox
@@ -2305,7 +2502,10 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
 - **The tables**, each with its `workspace_id`: `conversation_record`, one row
   per session, made with its first batch and gone with the session (a foreign
   key to `cloud_session`, cascading), holding the copy (`held`, `bytes`,
-  `sealed`) and, once sealed, who sealed it (`sealed_by`: `runner` or
+  `sealed`), the events and app documents its batches carry (`events_held`,
+  `documents_held`, which with `held` and `bytes` say where the copy stands,
+  `RecordCopyPoint`, for a runner that takes the session over: `pointOf`, and
+  a lease's claim) and, once sealed, who sealed it (`sealed_by`: `runner` or
   `consola`), why the app refused the copy if it did (`refusal`), and the
   record as the JSON text its sealer wrote (`record`, with the app documents
   it leaves out in `dropped_app_documents`), or why its parts could not be put
@@ -2323,16 +2523,25 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
   parameters), and gone with the record. Text, never `json` or `jsonb`, which
   refuse the `\u0000` escape an event can hold. Check constraints hold the
   rules on the row as a backstop.
-- **Whose.** A message counts only for a session the app holds as that
-  runner's, in its workspace (`belongsToRunner`), as an update does; any other
-  is answered `record.refused`, and no copy is touched. A session's status
-  does not matter: its record is sealed after it ends.
+- **Whose.** A message counts only for a session its writer holds
+  (`RecordWriter.holds`): on the runner's socket (`socketWriter`), one the app
+  holds as that runner's, in its workspace (`belongsToRunner`), as an update
+  does; any other is answered `record.refused`, and no copy is touched. A
+  session's status does not matter: its record is sealed after it ends.
+- **Under a lease.** A pool's runner writes under its lease's number
+  (`RecordWriter.lease`), and each write keeps nothing when no runner holds
+  the lease there (`lease-lost`; above, "The runner pool"). The socket's
+  writer holds no lease (`null`), and reads none.
 - **Each message** (`receiveRecordMessage`) is judged by
   `judgeConversationRecordMessage` against the copy the app holds
   (`EMPTY_CONVERSATION_RECORD_COPY` before the first batch), handed the batch
   it holds at that number only for an unsealed copy below `held`:
   - `keep`: a batch is kept with the copy that holds it in one transaction, a
-    compare-and-set on the copy it was judged against, then acknowledged. A
+    compare-and-set on the copy it was judged against, then acknowledged.
+    `events_held` and `documents_held` move with it, in that transaction, by
+    what the batch itself carries, counted by the protocol's rule
+    (`pointAfter`: its part's events and app-document entries, never its
+    chunks), so a batch is counted once or not at all. A
     seal puts the record together (`sealConversationRecordParts`), keeps it
     with the sealed copy and drops the batches, in one transaction, then
     acknowledges it, so a later message below its last is acknowledged without
@@ -2365,7 +2574,8 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
 
   An answer is sent only once what it answers is kept. A write that finds the
   copy moved, or a store that fails, answers nothing: the runner sends the
-  message again.
+  message again. A write whose lease was lost answers `lease-lost`, for the
+  pool's call to refuse.
 - **The size cap** is the protocol's `CONVERSATION_RECORD_MAX_BYTES` (32 MiB,
   its batches together, as `conversationRecordBatchBytes` counts them), which
   the judge applies: the batch that would pass it is refused with its reason,
@@ -2377,7 +2587,9 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
   the app's own end. One it cannot seal now is logged and left for the next
   `hello`, so one record never keeps a runner from being judged. Never at a
   session's end, which would seal a record its runner is still copying and
-  refuse the runner's own seal.
+  refuse the runner's own seal. In the shared pool no runner says `hello`, and
+  the pool's sweep seals them instead, once their lease is gone (above, "The
+  runner pool").
 - **The route** (`GET /api/cloud-sessions/{sessionId}/record`,
   `getCloudSessionRecord`, `getSessionRecord`), behind `requireCaller`, for a
   session the caller sees (`isSeenBy`: their own, or an agent run of the
@@ -2408,8 +2620,9 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
     session runs and for a grace period after it ends (a few minutes), then
     stops and says the record was never kept (CON-195, CON-200).
 - **Tests.** `application/sessionRecords.test.ts` holds the rules on the real
-  store, the cap with full-size batches included; `conversationRecords.test.ts`
-  the store's compare-and-sets; `runnerSocket.test.ts` the socket's answers and
+  store, the cap with full-size batches included, and a takeover's old runner
+  keeping nothing; `conversationRecords.test.ts` the store's compare-and-sets,
+  its counts and its lease check; `runnerSocket.test.ts` the socket's answers and
   its `hello`; `adapters/http/cloudSessions.test.ts` and `companyApp.test.ts`
   the route, the latter end to end through a runner's socket.
 
@@ -2572,9 +2785,10 @@ the port. The rules are `company/domain/sandboxLink.ts`, the use cases
   (`scope_changed_by`, a person's id with no foreign key) and when. The
   headers never ride with a link: only `findWithHeaders`, for the gateway's
   route, reads them.
-- **What a runner's report keeps** (`keepSandboxLink`, from the runner's
-  socket beside `applyRunnerUpdate`): only from the session's own runner
-  (`belongsToRunner`), for a person's session that runs
+- **What a runner's report keeps** (`keepSandboxLink`, beside
+  `applyRunnerUpdate`): only from the session's own runner (on the socket,
+  `belongsToRunner`; in the shared pool, the one holding its lease), for a
+  person's session that runs
   (`keepsSandboxLinks`), at most `SANDBOX_LINKS_PER_SESSION_MAX` (8) ports a
   session. An agent run's link is dropped (it has no person to own it), and so
   is a new port past the cap, each logged by the session's id alone, never an
@@ -2975,7 +3189,9 @@ is not part of the suite yet.
 - `drizzle/` holds the one migration chain, for both parts, written by
   `pnpm --filter @consola/cloud-api db:generate --name <what>` after a schema
   changes. `drizzle.config.ts` reads accounts' `auth-schema.ts` and company's
-  `tables.ts`, `gitHubTables.ts`, `slackTables.ts` and `connectionTables.ts`. The migrations apply
+  `tables.ts`, `gitHubTables.ts`, `slackTables.ts` and `connectionTables.ts`.
+  drizzle-kit writes its snapshot and journal unformatted, so after
+  `db:generate` run Biome over `drizzle/meta`. The migrations apply
   when the API starts,
   and `db:generate` should then report no schema changes, which
   `src/persistence/database.test.ts` checks (above, "Tests"). The chain started

@@ -12,7 +12,7 @@ import { ConfigError } from '../../../config.js';
 import type { GitHubAppConfig } from '../../../config.js';
 
 const WEB = 'https://github.com';
-const API = 'https://api.github.com';
+const DEFAULT_API = 'https://api.github.com';
 const API_VERSION = '2022-11-28';
 /** How long any one call to GitHub may take. */
 const TIMEOUT_MS = 10_000;
@@ -92,6 +92,12 @@ const USER_TOKEN = z.union([
   z.object({ error: z.string() }),
 ]);
 
+/** An installation as GitHub reads it back: what it granted, and when it was suspended, if it was. */
+const INSTALLATION = z.object({
+  permissions: z.record(z.string(), z.string()),
+  suspended_at: z.string().nullish(),
+});
+
 const PERSON = z.object({ id: z.number().int() });
 
 const MEMBERSHIP = z.object({ state: z.string(), role: z.string() });
@@ -124,6 +130,18 @@ class Refused extends Error {
 }
 
 /**
+ * Whether a response is GitHub's rate limit: a 403 or 429 with `retry-after`, or with
+ * `x-ratelimit-remaining` at 0. It is not a suspended installation, which answers 403 alone.
+ */
+function rateLimited(response: Response): boolean {
+  if (response.status !== 403 && response.status !== 429) return false;
+  return (
+    response.headers.get('retry-after') !== null ||
+    response.headers.get('x-ratelimit-remaining') === '0'
+  );
+}
+
+/**
  * Consola's GitHub App over GitHub's REST API, with `fetch`. It signs its own app token (an
  * RS256 JWT whose issuer is the client ID) for each call that needs one. A person's token, from
  * the callback's code, is used for one list and then revoked. Installation tokens, asked only
@@ -138,13 +156,23 @@ export function createGitHubApp(deps: {
   fetch?: Fetch;
   now?: () => number;
   log?: (line: string) => void;
+  /** GitHub's REST API origin: https://api.github.com unless `GITHUB_API_URL` says (tests only). */
+  apiUrl?: string;
 }): GitHubApp & GitHubTokenMinter {
   const { config, privateKey } = deps;
+  const API = new URL(deps.apiUrl ?? DEFAULT_API).origin;
   const call: Fetch = deps.fetch ?? ((input, init) => fetch(input, init));
   const now = deps.now ?? Date.now;
   const log = deps.log ?? ((line: string) => console.error(line));
+  if (deps.apiUrl !== undefined) {
+    log(`GitHub's REST API is ${API} (GITHUB_API_URL), not ${DEFAULT_API}.`);
+  }
   const installationTokens = new Map<number, { token: string; expiresAt: number }>();
   const repositoriesRead = new Map<number, { repositories: GitHubRepository[]; at: number }>();
+  const permissionsRead = new Map<
+    number,
+    { permissions: Readonly<Record<string, string>>; at: number }
+  >();
 
   function appToken(): string {
     const seconds = Math.floor(now() / 1000);
@@ -360,6 +388,10 @@ export function createGitHubApp(deps: {
     return { ...facts, organizationRole: membership.role === 'admin' ? 'admin' : 'member' };
   }
 
+  /** Counts each installation's forgets, so a read that began before one does not keep its answer. */
+  const generations = new Map<number, number>();
+  const generationOf = (installationId: number) => generations.get(installationId) ?? 0;
+
   async function installationToken(installationId: number): Promise<string | 'gone'> {
     const kept = installationTokens.get(installationId);
     if (kept && kept.expiresAt - TOKEN_MARGIN_MS > now()) return kept.token;
@@ -371,8 +403,10 @@ export function createGitHubApp(deps: {
       `${API}/app/installations/${installationId}/access_tokens`,
       { method: 'POST', token: appToken(), body: { permissions: { metadata: 'read' } } },
     );
-    // Uninstalled is 404; suspended is 403.
-    if (response.status === 404 || response.status === 403) return 'gone';
+    // Uninstalled is 404; suspended is 403 (a 403 or 429 that says rate limit is not).
+    if (!rateLimited(response) && (response.status === 404 || response.status === 403)) {
+      return 'gone';
+    }
     if (response.status !== 201) {
       log(`GitHub refused ${what} (HTTP ${response.status}).`);
       throw new Unanswered();
@@ -414,8 +448,10 @@ export function createGitHubApp(deps: {
       if (error instanceof Unanswered) return { kind: 'unavailable' };
       throw error;
     }
-    // Uninstalled is 404; suspended is 403.
-    if (response.status === 404 || response.status === 403) return { kind: 'gone' };
+    // Uninstalled is 404; suspended is 403 (a 403 or 429 that says rate limit is not).
+    if (!rateLimited(response) && (response.status === 404 || response.status === 403)) {
+      return { kind: 'gone' };
+    }
     // A repository the installation does not cover, or a permission it was not granted.
     if (response.status === 422) {
       log(`GitHub refused ${what} (HTTP 422).`);
@@ -498,6 +534,40 @@ export function createGitHubApp(deps: {
       // A token minted before the change may not reach what the installation covers now.
       installationTokens.delete(installationId);
       repositoriesRead.delete(installationId);
+      permissionsRead.delete(installationId);
+      generations.set(installationId, generationOf(installationId) + 1);
+    },
+
+    async installationPermissions(installationId) {
+      const what = `reading installation ${installationId}`;
+      const read = permissionsRead.get(installationId);
+      if (read && now() - read.at < REPOSITORIES_FRESH_MS) {
+        return { kind: 'ok', permissions: read.permissions };
+      }
+      permissionsRead.delete(installationId);
+      const generation = generationOf(installationId);
+      try {
+        const response = await request(what, `${API}/app/installations/${installationId}`, {
+          token: appToken(),
+        });
+        // Uninstalled is 404; suspended is 403 (a 403 or 429 that says rate limit is not).
+        if (!rateLimited(response) && (response.status === 404 || response.status === 403)) {
+          return { kind: 'gone' };
+        }
+        if (response.status !== 200) {
+          log(`GitHub refused ${what} (HTTP ${response.status}).`);
+          return { kind: 'unavailable' };
+        }
+        const body = await jsonOf(what, response, INSTALLATION);
+        if (body.suspended_at != null) return { kind: 'gone' };
+        if (generationOf(installationId) === generation) {
+          permissionsRead.set(installationId, { permissions: body.permissions, at: now() });
+        }
+        return { kind: 'ok', permissions: body.permissions };
+      } catch (error) {
+        if (error instanceof Unanswered) return { kind: 'unavailable' };
+        throw error;
+      }
     },
 
     async repositoriesOf(installationId) {
@@ -507,6 +577,7 @@ export function createGitHubApp(deps: {
         return { kind: 'listed', repositories: read.repositories };
       }
       repositoriesRead.delete(installationId);
+      const generation = generationOf(installationId);
       try {
         const token = await installationToken(installationId);
         if (token === 'gone') return { kind: 'gone' };
@@ -529,7 +600,9 @@ export function createGitHubApp(deps: {
             };
           },
         );
-        repositoriesRead.set(installationId, { repositories, at: now() });
+        if (generationOf(installationId) === generation) {
+          repositoriesRead.set(installationId, { repositories, at: now() });
+        }
         return { kind: 'listed', repositories };
       } catch (error) {
         if (error instanceof Refused) {

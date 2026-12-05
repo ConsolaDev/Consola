@@ -16,6 +16,7 @@ import {
   openTestDatabase,
 } from '../adapters/persistence/database.test-helpers.js';
 import { FAILURE_WORDS } from '../domain/agentRun.js';
+import { belongsToRunner } from '../domain/cloudSession.js';
 import type { Caller } from '../domain/caller.js';
 import type { FactoryFile } from '../domain/factory.js';
 import type { ServerProblem } from '../domain/mcpConnections.js';
@@ -450,7 +451,7 @@ describe("an agent run's life", () => {
   it("keeps the runner's latest report, and never takes its title", async () => {
     const { ports } = await started();
     const title = 'review-pull-requests · sprocket/catalog-portal#7 Price the catalog in euros';
-    await applyRunnerUpdate(ports, RUNNER, {
+    await applyRunnerUpdate(ports, (session) => belongsToRunner(session, RUNNER), {
       type: 'session.update',
       sessionId: 'run-1',
       status: 'running',
@@ -462,7 +463,7 @@ describe("an agent run's life", () => {
       title,
       agentRun: { state: 'working', agents: [{ id: 'c-1', agent: 'review', status: 'working' }] },
     });
-    await applyRunnerUpdate(ports, RUNNER, {
+    await applyRunnerUpdate(ports, (session) => belongsToRunner(session, RUNNER), {
       type: 'session.update',
       sessionId: 'run-1',
       title: 'Something else',
@@ -478,7 +479,7 @@ describe("an agent run's life", () => {
     const { ports } = await started();
     await applyRunnerUpdate(
       ports,
-      { workspaceId: 'acme', runnerId: 'runner-2' },
+      (session) => belongsToRunner(session, { workspaceId: 'acme', runnerId: 'runner-2' }),
       { type: 'session.update', sessionId: 'run-1', agentRun: { state: 'failed' } },
     );
     expect((await ports.sessions.find('run-1'))?.agentRun).toBeNull();
@@ -570,7 +571,11 @@ describe("an agent run's run", () => {
   it('follows its session: at work, waiting on a question, then done with the orchestrator’s first line', async () => {
     const { ports } = await started();
     const update = (over: Record<string, unknown>) =>
-      applyRunnerUpdate(ports, RUNNER, { type: 'session.update', sessionId: 'run-1', ...over });
+      applyRunnerUpdate(ports, (session) => belongsToRunner(session, RUNNER), {
+        type: 'session.update',
+        sessionId: 'run-1',
+        ...over,
+      });
 
     await update({ status: 'running', agentRun: { state: 'working' } });
     expect((await runOf('run-1')).run).toMatchObject({
@@ -603,7 +608,7 @@ describe("an agent run's run", () => {
 
   it('is cancelled when a person stops it before it is done', async () => {
     const { ports } = await started();
-    await applyRunnerUpdate(ports, RUNNER, {
+    await applyRunnerUpdate(ports, (session) => belongsToRunner(session, RUNNER), {
       type: 'session.update',
       sessionId: 'run-1',
       status: 'running',
@@ -615,7 +620,7 @@ describe("an agent run's run", () => {
 
   it("fails with the runner's message, or the app's sentence for its own code", async () => {
     const { ports } = await started();
-    await applyRunnerUpdate(ports, RUNNER, {
+    await applyRunnerUpdate(ports, (session) => belongsToRunner(session, RUNNER), {
       type: 'session.update',
       sessionId: 'run-1',
       status: 'failed',
@@ -638,7 +643,7 @@ describe("an agent run's run", () => {
   it('leaves a session it holds no run of alone, and says so', async () => {
     const { ports, lines } = await started();
     await db.execute(sql`delete from run where run_id = 'run-1'`);
-    await applyRunnerUpdate(ports, RUNNER, {
+    await applyRunnerUpdate(ports, (session) => belongsToRunner(session, RUNNER), {
       type: 'session.update',
       sessionId: 'run-1',
       status: 'running',

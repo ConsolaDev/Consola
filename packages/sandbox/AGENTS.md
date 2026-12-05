@@ -119,7 +119,10 @@ The package is built in rings, and imports point inward only.
   own, `src/<name>.ts` (see below). E2B's is `src/providers/e2b/` and
   `src/e2b.ts`, which `package.json` exports as `@consola/sandbox/e2b`.
 - `templates/<name>/` holds a template, as a `Dockerfile` (see "The E2B
-  provider"). `scripts/` holds what builds them. Neither is in `src/`.
+  provider"). `scripts/` holds what builds them, and
+  `spike-orphaned-command.ts`, a check of what E2B does with a command whose
+  starter went away, run by hand against E2B and never in CI. Neither is in
+  `src/`.
 
 ## The dependency rule
 

@@ -12,6 +12,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -24,6 +25,8 @@ import * as Effect from 'effect/Effect';
 import * as Queue from 'effect/Queue';
 import { REDACTED, readSessionLine } from '@consola/runner-protocol';
 import { afterEach, beforeAll, describe, expect, it } from 'vite-plus/test';
+import { lookAt, ownUid } from '../adapters/socketPath.ts';
+import { decideSocketFolder } from '../core/socketPath.ts';
 import { printedRecord } from '../testing/conversationRecord.ts';
 import { isolateMachine } from '../testing/machine.ts';
 
@@ -48,6 +51,8 @@ const RUN_TIME_PACKAGES = ['@ff-labs/fff-node', 'ffi-rs'];
 const TEMPLATE = join(PACKAGE, 'sandbox-template');
 const START_SCRIPT = join(TEMPLATE, 'consola-session-start');
 const FINISH_SCRIPT = join(TEMPLATE, 'consola-session-finish');
+const FOLLOW_SCRIPT = join(TEMPLATE, 'consola-session-follow');
+const GH_WRAPPER = join(TEMPLATE, 'gh');
 
 /** Building the bundle and starting it (t3 loading, its drivers hydrating) take seconds. */
 const BUILD_TIMEOUT_MS = 240_000;
@@ -739,6 +744,8 @@ describe('consola-session-start', () => {
     join(scripted.workspace, '.consola', 'pass-public-key.pem'),
     '--idle-minutes',
     '10',
+    '--follow-socket',
+    join(scripted.workspace, '.consola', 'host.sock'),
   ];
 
   const gitConfig = (repo: string, key: string): string =>
@@ -829,6 +836,113 @@ describe('consola-session-start', () => {
       expect(ask('get', GIT_TOKEN)).toBe(`username=x-access-token\npassword=${GIT_TOKEN}\n`);
       expect(ask('store', GIT_TOKEN)).toBe('');
       expect(ask('get', undefined)).toBe('');
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  /** Asks the helper a repository keeps, as git does, with `env` as its environment. */
+  const askHelper = (
+    repo: string,
+    operation: string,
+    env: Readonly<Record<string, string>>,
+  ): string => {
+    const helper = gitConfig(repo, 'credential.https://github.com.helper');
+    return spawnSync('/bin/sh', ['-c', `${helper.slice(1)} "$@"`, 'helper', operation], {
+      encoding: 'utf8',
+      env: { PATH: '/usr/bin:/bin', ...env },
+    }).stdout;
+  };
+
+  it(
+    "answers with the token file's first line, read afresh at every call, before $GIT_TOKEN",
+    () => {
+      const scripted = scriptMachine();
+      writeCloningGit(scripted);
+      writeRecordingNode(scripted);
+      const tokenFile = join(scripted.root, 'git-token');
+      const FILE_TOKEN = 'ghs_test0123456789';
+      const NEXT_TOKEN = 'ghs_test9876543210';
+      writeFileSync(tokenFile, `  ${FILE_TOKEN}  \nsecond line\n`);
+
+      const ran = runScript(scripted, { CONSOLA_GIT_TOKEN_FILE: tokenFile });
+      expect(ran.status, ran.stderr).toBe(0);
+      const repo = join(scripted.workspace, 'repo');
+      const config = readFileSync(join(repo, '.git', 'config'), 'utf8');
+      expect(config.includes(FILE_TOKEN)).toBe(false);
+      expect(config.includes(GIT_TOKEN)).toBe(false);
+      expect((scripted.argsOf('git') ?? []).join('\n').includes(FILE_TOKEN)).toBe(false);
+
+      const env = { CONSOLA_GIT_TOKEN_FILE: tokenFile, GIT_TOKEN };
+      expect(askHelper(repo, 'get', env)).toBe(`username=x-access-token\npassword=${FILE_TOKEN}\n`);
+      // The runner replaces the file; the next call reads the new token.
+      writeFileSync(tokenFile, `${NEXT_TOKEN}\n`);
+      expect(askHelper(repo, 'get', env)).toBe(`username=x-access-token\npassword=${NEXT_TOKEN}\n`);
+      expect(askHelper(repo, 'store', env)).toBe('');
+      // An empty first line, or a file that is not there, falls back to $GIT_TOKEN.
+      writeFileSync(tokenFile, '  \nignored\n');
+      expect(askHelper(repo, 'get', env)).toBe(`username=x-access-token\npassword=${GIT_TOKEN}\n`);
+      rmSync(tokenFile);
+      expect(askHelper(repo, 'get', env)).toBe(`username=x-access-token\npassword=${GIT_TOKEN}\n`);
+      // With neither, nothing is answered.
+      expect(askHelper(repo, 'get', { CONSOLA_GIT_TOKEN_FILE: tokenFile })).toBe('');
+      expect(askHelper(repo, 'get', {})).toBe('');
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "takes the token file's token out of a failed clone's message: no output and no git argument holds it, as it is or URL-encoded",
+    () => {
+      const scripted = scriptMachine();
+      const tokenFile = join(scripted.root, 'git-token');
+      const FILE_TOKEN = 'ghs_test0123/456+789';
+      writeFileSync(tokenFile, `${FILE_TOKEN}\n`);
+      writeScript(scripted.bin, 'git', [
+        scripted.record('git'),
+        `echo "fatal: unable to access 'https://x-access-token:${FILE_TOKEN}@github.com/${REPOSITORY}.git/': 403" >&2`,
+        `echo "remote: invalid credentials ${encodeURIComponent(FILE_TOKEN)}" >&2`,
+        'exit 128',
+      ]);
+      symlinkSync(process.execPath, join(scripted.bin, 'node'));
+
+      const ran = runScript(scripted, { CONSOLA_GIT_TOKEN_FILE: tokenFile, GIT_TOKEN: undefined });
+      expect(ran.status, ran.stderr).toBe(1);
+      const lines = ran.stdout.split('\n').filter((line) => line !== '');
+      expect(lines).toHaveLength(1);
+      const read = readSessionLine(lines[0] ?? '');
+      expect(read).toEqual({ kind: 'clone-failed', message: expect.any(String) });
+      const message = read.kind === 'clone-failed' ? read.message : '';
+      expect(message).toContain(REDACTED);
+      for (const output of [ran.stdout, ran.stderr, (scripted.argsOf('git') ?? []).join('\n')]) {
+        expect(output.includes(FILE_TOKEN)).toBe(false);
+        expect(output.includes(encodeURIComponent(FILE_TOKEN))).toBe(false);
+      }
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it.each([
+    ['one the runner made', true],
+    ['none yet', false],
+  ])(
+    "makes the follow socket's folder private for the host, with %s",
+    (_case, existing) => {
+      const scripted = scriptMachine();
+      writeCloningGit(scripted);
+      writeRecordingNode(scripted);
+      const consola = join(scripted.workspace, '.consola');
+      if (existing) {
+        // The runner makes the folder for agent-run.json, under umask 022.
+        mkdirSync(consola, { mode: 0o755 });
+        chmodSync(consola, 0o755);
+      }
+      const ran = runScript(scripted);
+      expect(ran.status, ran.stderr).toBe(0);
+      expect(statSync(consola).mode & 0o777).toBe(0o700);
+      // The host's own rule takes it, so it would not refuse to listen there.
+      expect(decideSocketFolder(consola, lookAt(consola), ownUid() ?? 0)).toEqual({
+        folder: 'use',
+      });
     },
     TEST_TIMEOUT_MS,
   );
@@ -1192,5 +1306,136 @@ describe('consola-session-finish', () => {
     expect(readFileSync(join(PACKAGE, 'scripts', 'build-template.ts'), 'utf8')).toContain(
       "'consola-session-finish'",
     );
+  });
+});
+
+describe('consola-session-follow', () => {
+  it('execs the host as the follower of the session socket, and nothing else', () => {
+    const root = folder('consola-session-follow-');
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, 'node'),
+      `#!/bin/sh\nfor arg in "$@"; do printf '%s\\n' "$arg"; done\nexit 3\n`,
+    );
+    chmodSync(join(bin, 'node'), 0o755);
+    const ran = spawnSync('/bin/sh', [FOLLOW_SCRIPT], {
+      encoding: 'utf8',
+      env: { PATH: `${bin}:/usr/bin:/bin`, CONSOLA_WORKSPACE: root },
+    });
+    // exec: the host's exit status is the script's, and its stdout the script's.
+    expect(ran.status).toBe(3);
+    expect(ran.stdout.split('\n').slice(0, -1)).toEqual([
+      '/opt/consola/consola-host.mjs',
+      'follow',
+      '--socket',
+      join(root, '.consola', 'host.sock'),
+    ]);
+    const defaulted = spawnSync('/bin/sh', [FOLLOW_SCRIPT], {
+      encoding: 'utf8',
+      env: { PATH: `${bin}:/usr/bin:/bin` },
+    });
+    expect(defaulted.stdout).toContain('/workspace/.consola/host.sock');
+  });
+
+  it('is in the template, installed beside the start script, and staged with it', () => {
+    expect(readFileSync(join(TEMPLATE, 'Dockerfile'), 'utf8')).toContain(
+      'COPY --chmod=0755 consola-session-follow /usr/local/bin/consola-session-follow',
+    );
+    expect(readFileSync(join(PACKAGE, 'scripts', 'build-template.ts'), 'utf8')).toContain(
+      "'consola-session-follow'",
+    );
+  });
+});
+
+describe('the gh wrapper', () => {
+  const TOKEN = 'ghs_test0123456789';
+
+  /** A wrapper laid over a real gh stand-in, as the template lays them (/usr/local/bin over /usr/local/lib/gh). */
+  const installed = () => {
+    const root = folder('consola-gh-wrapper-');
+    const wrapperDir = join(root, 'bin');
+    const realDir = join(root, 'lib', 'gh');
+    mkdirSync(wrapperDir);
+    mkdirSync(realDir, { recursive: true });
+    const seen = join(root, 'seen');
+    const seenToken = join(root, 'seen-token');
+    // The stand-in prints its arguments and GH_TOKEN to a file, so no token reaches a test failure,
+    // and the variable the wrapper reads the file into, `token`, to another.
+    writeFileSync(
+      join(realDir, 'gh'),
+      `#!/bin/sh\nfor arg in "$@"; do printf 'arg:%s\\n' "$arg"; done > '${seen}'\nprintf 'token:%s\\n' "\${GH_TOKEN-unset}" >> '${seen}'\nprintf '%s\\n' "\${token-unset}" > '${seenToken}'\n`,
+    );
+    chmodSync(join(realDir, 'gh'), 0o755);
+    const wrapper = join(wrapperDir, 'gh');
+    writeFileSync(
+      wrapper,
+      readFileSync(GH_WRAPPER, 'utf8').replaceAll('/usr/local/lib/gh/gh', join(realDir, 'gh')),
+    );
+    chmodSync(wrapper, 0o755);
+    const run = (env: Readonly<Record<string, string>>, args: readonly string[]) => {
+      const ran = spawnSync('/bin/sh', [wrapper, ...args], {
+        encoding: 'utf8',
+        env: { PATH: `${wrapperDir}:/usr/bin:/bin`, ...env },
+      });
+      return {
+        ran,
+        seen: existsSync(seen) ? readFileSync(seen, 'utf8') : '',
+        token: existsSync(seenToken) ? readFileSync(seenToken, 'utf8') : '',
+      };
+    };
+    return { root, run };
+  };
+
+  it('exports GH_TOKEN from the first line of the file for that call, and passes the arguments on', () => {
+    const { root, run } = installed();
+    const file = join(root, 'gh-token');
+    writeFileSync(file, `  ${TOKEN} \nsecond\n`);
+    const { ran, seen } = run({ CONSOLA_GH_TOKEN_FILE: file }, ['pr', 'view', '12']);
+    expect(ran.status, ran.stderr).toBe(0);
+    expect(seen).toBe(`arg:pr\narg:view\narg:12\ntoken:${TOKEN}\n`);
+    // Never an argument, and never on the wrapper's own output.
+    expect(
+      seen.split('\n').filter((line) => line.startsWith('arg:') && line.includes(TOKEN)),
+    ).toEqual([]);
+    expect(ran.stdout.includes(TOKEN)).toBe(false);
+    // Read afresh at every call.
+    writeFileSync(file, 'ghs_test9876543210\n');
+    expect(run({ CONSOLA_GH_TOKEN_FILE: file }, []).seen).toBe('token:ghs_test9876543210\n');
+  });
+
+  it('leaves a GH_TOKEN that is set alone, and any file that is unreadable or empty', () => {
+    const { root, run } = installed();
+    const file = join(root, 'gh-token');
+    writeFileSync(file, `${TOKEN}\n`);
+    expect(run({ CONSOLA_GH_TOKEN_FILE: file, GH_TOKEN: 'ghs_test_env' }, []).seen).toBe(
+      'token:ghs_test_env\n',
+    );
+    // An empty GH_TOKEN counts as unset.
+    expect(run({ CONSOLA_GH_TOKEN_FILE: file, GH_TOKEN: '' }, []).seen).toBe(`token:${TOKEN}\n`);
+    expect(run({}, ['auth', 'status']).seen).toBe('arg:auth\narg:status\ntoken:unset\n');
+    expect(run({ CONSOLA_GH_TOKEN_FILE: join(root, 'missing') }, []).seen).toBe('token:unset\n');
+    writeFileSync(file, '  \n');
+    expect(run({ CONSOLA_GH_TOKEN_FILE: file }, []).seen).toBe('token:unset\n');
+  });
+
+  it('never hands the token on in a `token` the caller exported', () => {
+    const { root, run } = installed();
+    const file = join(root, 'gh-token');
+    writeFileSync(file, `${TOKEN}\n`);
+    const ran = run({ CONSOLA_GH_TOKEN_FILE: file, token: 'sprocket-caller' }, []);
+    expect(ran.seen).toBe(`token:${TOKEN}\n`);
+    expect(ran.token).toBe('unset\n');
+    // With no file to read, the caller's own goes on as it was.
+    expect(run({ token: 'sprocket-caller' }, []).token).toBe('sprocket-caller\n');
+  });
+
+  it('execs the real gh by the path the template installs it at, never itself', () => {
+    const wrapper = readFileSync(GH_WRAPPER, 'utf8');
+    expect(wrapper).toContain('exec /usr/local/lib/gh/gh "$@"');
+    const dockerfile = readFileSync(join(TEMPLATE, 'Dockerfile'), 'utf8');
+    expect(dockerfile).toContain('/usr/local/lib/gh/gh');
+    expect(dockerfile).toContain('COPY --chmod=0755 gh /usr/local/bin/gh');
+    expect(readFileSync(join(PACKAGE, 'scripts', 'build-template.ts'), 'utf8')).toContain("'gh'");
   });
 });

@@ -185,6 +185,10 @@ export const FAILURE_WORDS: Record<CellFailureCode, string> = {
   harness_not_offered: "The runner does not offer the first agent's harness, so nothing ran.",
   agent_run_invalid: 'The run could not be planned from its factory files, so nothing ran.',
   connections_unresolved: "An agent's MCP servers do not all resolve, so nothing ran.",
+  runner_lost: 'The runner running this run went away, and no other took it over, so it ended.',
+  start_waited_too_long: 'No runner had room for this run in time, so nothing ran.',
+  no_model_key: "The workspace has no model key for the first agent's harness, so nothing ran.",
+  github_unavailable: 'GitHub did not answer when this run started, so nothing ran.',
 };
 
 /** `text` cut to at most `REQUEST_TEXT_MAX_BYTES` of UTF-8, at a whole character. */

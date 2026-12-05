@@ -181,7 +181,10 @@ object, a `HostLine`, and the host prints nothing else there:
   `record-event` with each `event`, `record-app-document` with each
   `document`, `record-app-document-chunk` with each `chunk` of a document's
   bytes, and `record-done` with what the host says of its `copy` and how many
-  event and document lines it printed ("Copying a record out", below).
+  event and document lines the record holds ("Copying a record out", below).
+  After a print from a point (a runner that took the session over,
+  `RecordCopyPoint`), those are the point's counts plus the lines the runner
+  received, which is what it checks them against.
 
 `readHostLine` reads one line, parsed from JSON, as strictly as the other
 readers, but what a record line carries of the record, which it reads as the
@@ -403,9 +406,12 @@ session runs, in two hops, and none of them opens an event:
    `HOST_RECORD_COPY_OUTCOMES`: `whole`, `fell-behind` (it could not keep up,
    and stopped rather than hold up a turn) or `too-large` (the next event
    would not fit in a line, or the record would pass its cap). `events` and
-   `appDocuments` count the `record-event` and `record-app-document` lines it
-   printed, so a line the runner did not take (one too long to read, one the
-   reader refused) or one the agent added is noticed. Chunks are not counted:
+   `appDocuments` count the record's `record-event` and `record-app-document`
+   lines, so a line the runner did not take (one too long to read, one the
+   reader refused) or one the agent added is noticed. They are the record's
+   totals: a host that prints from a point (`RecordCopyPoint`, for a runner
+   that took the session over) counts the lines before it too, so its counts
+   are the point's plus the lines that runner received. Chunks are not counted:
    a document's bytes are checked against its hash instead. After `record-done`
    nothing of the record is printed. So a record's events are always the first
    of its thread's: once a host leaves one out, it prints no more. A record
@@ -440,7 +446,8 @@ session runs, in two hops, and none of them opens an event:
    one runner queue, again and again, until the runner gave the copy up. The
    runner writes the
    end when the session ends, its `cutOff` from the host's `record-done` and
-   the lines it took (`cutOffForHostCopy`: no `record-done` is `unfinished`;
+   the lines it took, with the point's counts added after a takeover
+   (`cutOffForHostCopy`: no `record-done` is `unfinished`;
    counts other than the lines it took are `copy-fell-behind`; otherwise
    `whole` is null, `fell-behind` `copy-fell-behind` and `too-large`
    `too-large`), or `too-large` when it cut the copy itself (an event that

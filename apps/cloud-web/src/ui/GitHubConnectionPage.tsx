@@ -25,6 +25,7 @@ import {
   REPOSITORIES_UNAVAILABLE,
   repositoryCount,
   unreadWords,
+  workflowsNote,
 } from '../domain/connectionMessages';
 import {
   accountKind,
@@ -537,6 +538,7 @@ function Installation({
     ) : listed?.length === 0 ? (
       <p className="connections-meta">{NO_REPOSITORIES}</p>
     ) : null;
+  const workflows = workflowsNote(installation);
 
   return (
     <li
@@ -579,9 +581,10 @@ function Installation({
         )}
       </div>
 
-      {(note || asking || failure) && (
+      {(note || workflows || asking || failure) && (
         <div className="connections-account-body">
           {note}
+          {workflows && <p className="connections-meta">{workflows}</p>}
 
           {asking && (
             // Escape here answers Keep, rather than closing Settings.
