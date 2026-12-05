@@ -59,8 +59,11 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
 - `src/core/` holds the pure decisions (`runnerDecisions.ts`): what it offers,
   what each line a sandbox prints and each way a sandbox ends tell the cell,
   what a sandbox is given, what is kept out of what the cell hears, and when
-  to dial the cell again; and how each session's record is copied out
-  (`recordCopies.ts`, handed the time). No `node:` builtin, no `effect/process`,
+  to dial the cell again; how each session's record is copied out
+  (`recordCopies.ts`, handed the time); and the leases it holds on the shared
+  pool's sessions (`leases.ts`: when to renew one, the jittered wait before a
+  call the cell did not answer is made again, and the `LeaseBook`). No `node:`
+  builtin, no `effect/process`,
   `@effect/platform-node`, `ws` or `openapi-fetch`, and no global that touches
   the machine (`process`, `fetch`, `WebSocket`, timers). It may name
   `@consola/runner-protocol`. `safeReason` is its one way to put a reader's
@@ -78,8 +81,10 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   `CellUnreachable` and logged through `safeReason`; a 409 `lease_taken` is
   `'taken'`, a 410 `'ended'`, a 409 `lease_lost` `'lost'`, and any other status,
   a network failure or a timeout is `CellUnreachable`, which the caller tries
-  again. No line holds the token. Nothing calls it yet: the socket is still
-  the runner's way to the cell.
+  again. No line holds the token. `work.ts` calls it: the long poll, the claims,
+  each held lease's keeper (its renewals and its release) and the update sender
+  (`makeWork`, `makeUpdateSender`, over one `LeaseBook`). The bin does not wire
+  them yet: the socket is still the runner's way to the cell.
 - `src/main.ts` is the bin: it listens for SIGTERM and SIGINT, then imports
   `bin.ts` and calls its `main` (a signal that comes while it loads ends it
   with exit 0). It takes its own listeners off only once `main` has put the

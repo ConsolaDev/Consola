@@ -1,0 +1,515 @@
+/**
+ * The runner's work over the shared pool: it asks the cell for work by long poll, claims the
+ * starts it is offered, keeps each lease it holds (renewing it, stopping its session when told,
+ * handing a fresh git token to its sandbox), says each session's updates, and lets the lease go
+ * once its session ended and its record's copy is done. The decisions are `core/leases.ts`; the
+ * calls are `cellApi.ts`'s. The design is "Cloud · Design: Shared runner pools",
+ * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38, and the
+ * protocol's "The pool's calls".
+ *
+ * - **A lease's book is the one truth.** Every call about a session carries the book's lease
+ *   (`LeaseBook.leaseOf`), and any call the cell answers `lost` marks it lost (`lose`), so nothing
+ *   more names the session. Its keeper then abandons it within `lookMs`: the sessions stop
+ *   reading and copying it and leave its sandbox running (another runner holds it now), and its
+ *   secrets are forgotten. A lost session is never stopped and never released.
+ * - **Secrets live from the claim to the release.** A claim's model key and git token, and every
+ *   token a renewal brings, join `SessionSecrets` at once, and are forgotten only at the release
+ *   or the abandon, after the session's last line was read and its seal answered.
+ * - **The cell may be away.** A poll, an update and a release the cell did not answer are made
+ *   again after a jittered wait doubling to 30 s; a claim is made again at the number it was
+ *   offered (the cell answers the same lease), up to three times a second apart; a renewal is
+ *   made again a third of the way to the lease's expiry, and every second past it, until the cell
+ *   answers: only `lost` or the release ends a keeper, since after an outage the cell waits a
+ *   lease term before it takes anything over.
+ * - **No line holds a secret.** Every line names ids, numbers and fixed words; the cell's
+ *   reasons are logged by `cellApi.ts`, through `safeReason`.
+ */
+import type {
+  Harness,
+  LeaseCall,
+  RunnerWork,
+  SessionClaim,
+  SessionUpdate,
+  UpdateCall,
+} from '@consola/runner-protocol';
+import * as Clock from 'effect/Clock';
+import * as Deferred from 'effect/Deferred';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
+import type * as Scope from 'effect/Scope';
+import {
+  CELL_RETRY_FIRST_MS,
+  CELL_RETRY_MAX_MS,
+  renewAfterMs,
+  retryDelayMs,
+} from '../core/leases.ts';
+import type { Held, LeaseBook } from '../core/leases.ts';
+import { endOf } from '../core/runnerDecisions.ts';
+import type { SessionSecrets } from '../core/sessionSecrets.ts';
+import type { CellApi } from './cellApi.ts';
+
+export type { Held } from '../core/leases.ts';
+
+/**
+ * The sessions as the work sees them (`sandboxSessions.ts` implements it): a claimed session to
+ * start, one to stop, one lost to another runner, a fresh git token for a sandbox, and the runner's
+ * own stop.
+ */
+export type SandboxSessions = {
+  start(claim: SessionClaim): Effect.Effect<void>;
+  stop(sessionId: string): Effect.Effect<void>;
+  /** Stops reading and copying the session, leaving its sandbox running: another runner may hold it now. */
+  abandon(sessionId: string): Effect.Effect<void>;
+  writeGitToken(sessionId: string, token: string): Effect.Effect<void>;
+  stopAll: Effect.Effect<void>;
+};
+
+/**
+ * Where a session's record copy stands (`recordCopies.ts` answers it): sealed and acknowledged,
+ * dropped (refused or given up), still copying, or no copy at all.
+ */
+export type CopyState = 'sealed' | 'dropped' | 'copying' | 'none';
+
+/** What the work asks of the records' copies before it lets a lease go. */
+export type CopiesDone = { done(sessionId: string): CopyState };
+
+/** A copy the work need not wait for: the release seals what the cell holds of the rest. */
+const COPY_OVER: ReadonlySet<CopyState> = new Set(['sealed', 'dropped', 'none']);
+
+/** Says one update about a session (with the sandbox it runs in, once one is made). */
+export type Say = (
+  sessionId: string,
+  update: SessionUpdate,
+  sandboxId?: string,
+) => Effect.Effect<void>;
+
+/** How many times a claim is made, the first included, while the cell does not answer it. */
+export const CLAIM_ATTEMPTS = 3;
+/** Between a claim's tries. */
+export const CLAIM_RETRY_MS = 1000;
+/** The least wait before a renewal the cell did not answer is made again, past its expiry too. */
+export const RENEW_RETRY_MIN_MS = 1000;
+/** How often a keeper looks for a lost lease, or a session that may be let go. */
+export const KEEPER_LOOK_MS = 500;
+
+/** The work's timing, which a test shortens. */
+export type WorkTiming = {
+  /** `CLAIM_ATTEMPTS`. */
+  readonly claimAttempts: number;
+  /** `CLAIM_RETRY_MS`. */
+  readonly claimRetryMs: number;
+  /** The first wait before a poll, an update or a release is made again: `CELL_RETRY_FIRST_MS`. */
+  readonly retryFirstMs: number;
+  /** The longest such wait: `CELL_RETRY_MAX_MS`. */
+  readonly retryMaxMs: number;
+  /** `RENEW_RETRY_MIN_MS`. */
+  readonly renewRetryMinMs: number;
+  /** `KEEPER_LOOK_MS`. */
+  readonly lookMs: number;
+};
+
+const TIMING: WorkTiming = {
+  claimAttempts: CLAIM_ATTEMPTS,
+  claimRetryMs: CLAIM_RETRY_MS,
+  retryFirstMs: CELL_RETRY_FIRST_MS,
+  retryMaxMs: CELL_RETRY_MAX_MS,
+  renewRetryMinMs: RENEW_RETRY_MIN_MS,
+  lookMs: KEEPER_LOOK_MS,
+};
+
+export type UpdateSenderOptions = {
+  readonly cell: CellApi;
+  readonly book: LeaseBook;
+  /** A line for the runner's log: ids, numbers and fixed words. */
+  readonly log: (line: string) => Effect.Effect<void>;
+  readonly timing?: Partial<WorkTiming>;
+  /** From 0 to 1, for the waits' jitter: `Math.random` unless a test fixes it. */
+  readonly random?: () => number;
+};
+
+type Said = { readonly update: SessionUpdate; readonly sandboxId?: string };
+
+/**
+ * The runner's one way to say a session's updates. Per session they go out one at a time, in the
+ * order said, each made again after a jittered wait (doubling to 30 s) while the cell does not
+ * answer, until it is taken or `lost`. One said with no lease held (`leaseOf` null: not claimed,
+ * released, or lost) is dropped, with a line. An end (`endOf`) marks the book `said` as it goes
+ * out, then `applied`; `lost` marks the lease lost (`LeaseBook.lose`), which its keeper abandons.
+ * `say` returns once the update waits its turn, never waiting for the cell. Its senders run in
+ * the scope it is made in.
+ */
+export const makeUpdateSender = (
+  options: UpdateSenderOptions,
+): Effect.Effect<Say, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const scope = yield* Effect.scope;
+    const timing = { ...TIMING, ...options.timing };
+    const random = options.random ?? Math.random;
+    const { cell, book, log } = options;
+    /** Each session's updates not yet sent, in order: there while its sender runs. */
+    const waiting = new Map<string, Said[]>();
+
+    const sendOne = (sessionId: string, said: Said): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        const isEnd = endOf(said.update) !== null;
+        for (let failures = 1; ; failures += 1) {
+          const lease = book.leaseOf(sessionId);
+          if (lease === null) {
+            return yield* log(`dropped an update of session ${sessionId}: it holds no lease of it`);
+          }
+          if (isEnd) book.endSaid(sessionId);
+          const call: UpdateCall =
+            said.sandboxId === undefined
+              ? { ...lease, update: said.update }
+              : { ...lease, sandboxId: said.sandboxId, update: said.update };
+          const answer = yield* Effect.result(cell.update(sessionId, call));
+          if (Result.isSuccess(answer)) {
+            if (answer.success === 'lost') {
+              book.lose(sessionId);
+              return yield* log(`the cell answered an update of session ${sessionId}: lease lost`);
+            }
+            if (isEnd) book.endApplied(sessionId);
+            return;
+          }
+          yield* Effect.sleep(
+            Duration.millis(
+              retryDelayMs(failures, random(), timing.retryFirstMs, timing.retryMaxMs),
+            ),
+          );
+        }
+      });
+
+    /** Sends `sessionId`'s updates until none waits, then lets the next `say` start another. */
+    const drain = (sessionId: string): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        for (;;) {
+          const next = waiting.get(sessionId)?.shift();
+          if (next === undefined) {
+            waiting.delete(sessionId);
+            return;
+          }
+          yield* sendOne(sessionId, next);
+        }
+      });
+
+    return (sessionId: string, update: SessionUpdate, sandboxId?: string) =>
+      Effect.suspend(() => {
+        if (update.sessionId !== sessionId) {
+          return log(`dropped an update said for session ${sessionId} about another session`);
+        }
+        const said: Said = sandboxId === undefined ? { update } : { update, sandboxId };
+        const queued = waiting.get(sessionId);
+        if (queued !== undefined) {
+          queued.push(said);
+          return Effect.void;
+        }
+        waiting.set(sessionId, [said]);
+        return Effect.forkIn(drain(sessionId), scope).pipe(Effect.asVoid);
+      });
+  });
+
+export type WorkOptions = {
+  readonly cell: CellApi;
+  readonly sessions: SandboxSessions;
+  /** What the runner scrubs: each held session's key and tokens join it, and leave at the end. */
+  readonly secrets: SessionSecrets;
+  /** The leases the runner holds, shared with the update sender and the records' copies. */
+  readonly book: LeaseBook;
+  readonly copies: CopiesDone;
+  /** The update sender (`makeUpdateSender`) over the same book. */
+  readonly say: Say;
+  /** The runner's id: the book's. */
+  readonly runnerId: string;
+  /** The most sessions the runner runs at once. */
+  readonly slots: number;
+  /** What the runner runs: it says so in every poll, and fails a claim for anything else. */
+  readonly harnesses: readonly Harness[];
+  /** Whether it takes over sessions whose runner went away: false until they can be. */
+  readonly takeovers: boolean;
+  readonly log: (line: string) => Effect.Effect<void>;
+  readonly timing?: Partial<WorkTiming>;
+  /** From 0 to 1, for the waits' jitter: `Math.random` unless a test fixes it. */
+  readonly random?: () => number;
+};
+
+export type Work = {
+  /** Polls for work and claims it, for the runner's life (until `stopTakingWork`). */
+  readonly run: Effect.Effect<never>;
+  leaseOf(sessionId: string): LeaseCall | null;
+  held(): readonly Held[];
+  /** No more polls or claims; held leases are still renewed, ended and let go. */
+  readonly stopTakingWork: Effect.Effect<void>;
+  /** Completes once no lease is held and no claim is under way. */
+  readonly allReleased: Effect.Effect<void>;
+};
+
+/** The poll was cut short: the runner stopped taking work. */
+const STOPPED = Symbol('stopped');
+/** A keeper's call was cut short: the lease was lost meanwhile. */
+const LOST = Symbol('lost');
+
+/**
+ * The runner's work: `run` polls and claims; each held lease has a keeper, forked in the scope it
+ * is made in, so keepers renew, release and abandon after `stopTakingWork` too, until that scope
+ * closes.
+ */
+export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const { cell, sessions, secrets, book, copies, say, runnerId, harnesses, takeovers, log } =
+      options;
+    if (runnerId !== book.runnerId) {
+      return yield* Effect.die(new Error("the work's runner id is not its book's"));
+    }
+    const scope = yield* Effect.scope;
+    const timing = { ...TIMING, ...options.timing };
+    const random = options.random ?? Math.random;
+    const stopping = yield* Deferred.make<void>();
+    /** Claims under way: a lease the cell may have granted and the book does not hold yet. */
+    let claiming = 0;
+    /** The sessions whose stop was asked of the sessions, so it is asked once. */
+    const stopsAsked = new Set<string>();
+
+    const retryDelay = (failures: number) =>
+      Duration.millis(retryDelayMs(failures, random(), timing.retryFirstMs, timing.retryMaxMs));
+
+    const sleepUnlessStopping = (duration: Duration.Duration) =>
+      Deferred.await(stopping).pipe(Effect.timeoutOrElse({ duration, orElse: () => Effect.void }));
+
+    const askStop = (sessionId: string): Effect.Effect<void> =>
+      Effect.suspend(() => {
+        if (stopsAsked.has(sessionId)) return Effect.void;
+        stopsAsked.add(sessionId);
+        return Effect.forkIn(sessions.stop(sessionId), scope).pipe(Effect.asVoid);
+      });
+
+    /** Forgets everything the runner held for a session, its lease last. */
+    const forget = (sessionId: string) =>
+      Effect.sync(() => {
+        secrets.forget(sessionId);
+        stopsAsked.delete(sessionId);
+        book.drop(sessionId);
+      });
+
+    /** A lost lease: its session is no longer read, its sandbox left to the runner that holds it. */
+    const abandon = (sessionId: string): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        yield* log(`session ${sessionId}'s lease is lost: it is left to the runner that holds it`);
+        yield* sessions.abandon(sessionId);
+        yield* forget(sessionId);
+      });
+
+    /** Completes once the book holds the session lost, or not at all. */
+    const untilLost = (sessionId: string): Effect.Effect<typeof LOST> =>
+      Effect.gen(function* () {
+        for (;;) {
+          const state = book.endStateOf(sessionId);
+          if (state === null || state === 'lost') return;
+          yield* Effect.sleep(Duration.millis(timing.lookMs));
+        }
+      }).pipe(Effect.as(LOST));
+
+    /** One renewal; answers when the next is due, in the clock's milliseconds. */
+    const renew = (sessionId: string): Effect.Effect<number> =>
+      Effect.gen(function* () {
+        const lease = book.leaseOf(sessionId);
+        if (lease === null) return 0;
+        const answer = yield* Effect.raceFirst(
+          Effect.result(cell.renew(sessionId, lease)),
+          untilLost(sessionId),
+        );
+        const nowMs = yield* Clock.currentTimeMillis;
+        if (answer === LOST) return nowMs;
+        if (Result.isFailure(answer)) {
+          const expiry = book.expiryOf(sessionId) ?? 0;
+          return nowMs + Math.max(timing.renewRetryMinMs, renewAfterMs(expiry, nowMs));
+        }
+        const renewal = answer.success;
+        if (renewal === 'lost') {
+          book.lose(sessionId);
+          return nowMs;
+        }
+        book.renewed(sessionId, renewal.leaseExpiresAt);
+        if (renewal.gitToken !== undefined) {
+          const token = renewal.gitToken.token;
+          // Held before it is written, so a line that echoes it is scrubbed from the start.
+          secrets.add(sessionId, [token]);
+          yield* Effect.forkIn(sessions.writeGitToken(sessionId, token), scope);
+        }
+        if (renewal.stop) yield* askStop(sessionId);
+        return nowMs + renewAfterMs(renewal.leaseExpiresAt, nowMs);
+      });
+
+    /** Lets a session's lease go, until the cell takes it or answers `lost`. */
+    const release = (sessionId: string): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        for (let failures = 1; ; failures += 1) {
+          const lease = book.leaseOf(sessionId);
+          if (lease === null) return yield* abandon(sessionId);
+          const answer = yield* Effect.result(cell.release(sessionId, lease));
+          if (Result.isSuccess(answer)) {
+            if (answer.success === 'lost') {
+              book.lose(sessionId);
+              return yield* abandon(sessionId);
+            }
+            yield* log(`released session ${sessionId} at lease ${lease.lease}`);
+            return yield* forget(sessionId);
+          }
+          yield* Effect.sleep(retryDelay(failures));
+        }
+      });
+
+    /**
+     * A held lease's keeper: renews it when due, abandons it once lost, and lets it go once its
+     * end is taken and its record's copy is over. Nothing else ends it.
+     */
+    const keeper = (sessionId: string): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        const startMs = yield* Clock.currentTimeMillis;
+        let renewAtMs = startMs + renewAfterMs(book.expiryOf(sessionId) ?? 0, startMs);
+        for (;;) {
+          const state = book.endStateOf(sessionId);
+          if (state === null) return;
+          if (state === 'lost') return yield* abandon(sessionId);
+          if (state === 'applied' && COPY_OVER.has(copies.done(sessionId))) {
+            return yield* release(sessionId);
+          }
+          const nowMs = yield* Clock.currentTimeMillis;
+          if (nowMs < renewAtMs) {
+            yield* Effect.sleep(Duration.millis(Math.min(timing.lookMs, renewAtMs - nowMs)));
+            continue;
+          }
+          renewAtMs = yield* renew(sessionId);
+        }
+      });
+
+    /** Claims an offered start at its number, again while the cell does not answer. */
+    const claimAt = Effect.fn('claimAt')(function* (work: Extract<RunnerWork, { kind: 'start' }>) {
+      const call = { runnerId, lease: work.lease };
+      for (let attempt = 1; ; attempt += 1) {
+        const answer = yield* Effect.result(cell.claim(work.sessionId, call));
+        if (Result.isSuccess(answer)) {
+          const claimed = answer.success;
+          return claimed === 'taken' || claimed === 'ended' ? null : claimed;
+        }
+        if (attempt >= timing.claimAttempts) {
+          yield* log(
+            `gave up claiming session ${work.sessionId} at lease ${work.lease} after ${attempt} tries`,
+          );
+          return null;
+        }
+        yield* Effect.sleep(Duration.millis(timing.claimRetryMs));
+      }
+    });
+
+    /** A claim the cell granted: held, its secrets kept, its session started, its keeper forked. */
+    const holdClaim = Effect.fn('holdClaim')(function* (sessionId: string, claim: SessionClaim) {
+      if (claim.takeover !== null && !takeovers) {
+        // Neither started, renewed nor released: a release would end a session that runs on.
+        return yield* log(
+          `session ${sessionId}'s claim at lease ${claim.lease} is a takeover, which this runner does not take: its lease is left to run out`,
+        );
+      }
+      book.hold(sessionId, {
+        lease: claim.lease,
+        leaseExpiresAt: claim.leaseExpiresAt,
+        repository: claim.start.repository !== undefined,
+      });
+      secrets.add(
+        sessionId,
+        claim.gitToken === null ? [claim.modelKey] : [claim.modelKey, claim.gitToken.token],
+      );
+      const harness = claim.start.harness;
+      if (harnesses.includes(harness)) {
+        yield* Effect.forkIn(sessions.start(claim), scope);
+      } else {
+        yield* log(`session ${sessionId} runs on ${harness}, which this runner does not run`);
+        yield* say(sessionId, {
+          type: 'session.update',
+          sessionId,
+          status: 'failed',
+          error: `This runner does not run ${harness}.`,
+        });
+      }
+      yield* Effect.forkIn(keeper(sessionId), scope);
+    });
+
+    const offered = Effect.fn('offered')(function* (work: Extract<RunnerWork, { kind: 'start' }>) {
+      if (yield* Deferred.isDone(stopping)) return;
+      if (book.endStateOf(work.sessionId) !== null) {
+        return yield* log(`ignored a start of session ${work.sessionId}: it holds it already`);
+      }
+      if (work.takeover && !takeovers) {
+        return yield* log(
+          `ignored a takeover of session ${work.sessionId}: this runner takes none over`,
+        );
+      }
+      claiming += 1;
+      yield* Effect.gen(function* () {
+        const claim = yield* claimAt(work);
+        if (claim !== null) yield* holdClaim(work.sessionId, claim);
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            claiming -= 1;
+          }),
+        ),
+      );
+    });
+
+    const stopOffered = Effect.fn('stopOffered')(function* (
+      work: Extract<RunnerWork, { kind: 'stop' }>,
+    ) {
+      const held = book.leaseOf(work.sessionId);
+      if (held === null) {
+        return yield* log(`ignored a stop of session ${work.sessionId}: it holds no lease of it`);
+      }
+      if (held.lease !== work.lease) {
+        return yield* log(
+          `ignored a stop of session ${work.sessionId} at lease ${work.lease}: it holds lease ${held.lease}`,
+        );
+      }
+      yield* askStop(work.sessionId);
+    });
+
+    const run: Effect.Effect<never> = Effect.gen(function* () {
+      let failures = 0;
+      for (;;) {
+        if (yield* Deferred.isDone(stopping)) return yield* Effect.never;
+        const polled = yield* Effect.raceFirst(
+          Effect.result(
+            cell.work({
+              runnerId,
+              slots: Math.max(0, options.slots - book.busy()),
+              harnesses: [...harnesses],
+              takeovers,
+            }),
+          ),
+          Deferred.await(stopping).pipe(Effect.as(STOPPED)),
+        );
+        if (polled === STOPPED) continue;
+        if (Result.isFailure(polled)) {
+          failures += 1;
+          yield* sleepUnlessStopping(retryDelay(failures));
+          continue;
+        }
+        failures = 0;
+        const work = polled.success;
+        if (work === null) continue;
+        if (work.kind === 'start') yield* offered(work);
+        else yield* stopOffered(work);
+      }
+    });
+
+    return {
+      run,
+      leaseOf: (sessionId) => book.leaseOf(sessionId),
+      held: () => book.held(),
+      stopTakingWork: Deferred.succeed(stopping, undefined).pipe(Effect.asVoid),
+      allReleased: Effect.gen(function* () {
+        while (claiming > 0 || book.size() > 0) {
+          yield* Effect.sleep(Duration.millis(timing.lookMs));
+        }
+      }),
+    } satisfies Work;
+  });

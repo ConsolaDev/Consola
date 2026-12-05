@@ -1,0 +1,941 @@
+import type {
+  Harness,
+  LeaseCall,
+  Renewal,
+  RunnerWork,
+  SessionClaim,
+  SessionStart,
+  SessionUpdate,
+  Takeover,
+  UpdateCall,
+  WorkQuery,
+} from '@consola/runner-protocol';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import type * as Scope from 'effect/Scope';
+import { describe, expect, it } from 'vite-plus/test';
+import { LeaseBook } from '../core/leases.ts';
+import { makeSessionSecrets } from '../core/sessionSecrets.ts';
+import type { SessionSecrets } from '../core/sessionSecrets.ts';
+import { CellUnreachable } from './cellApi.ts';
+import type { CellApi } from './cellApi.ts';
+import { makeUpdateSender, makeWork } from './work.ts';
+import type { CopyState, SandboxSessions, Say, Work, WorkTiming } from './work.ts';
+
+const RUNNER_ID = 'runner-sprocket';
+const POOL_TOKEN = 'pool-token-sprocket-0123456789';
+const MODEL_KEY = 'sk-ant-sprocket-model-key-0123';
+const GIT_TOKEN = 'ghs_sprocketGitToken0123';
+const FRESH_TOKEN = 'ghs_sprocketFreshToken4567';
+const SECRETS = [POOL_TOKEN, MODEL_KEY, GIT_TOKEN, FRESH_TOKEN];
+const REPOSITORY = 'sprocket/catalog-portal';
+const PEM = '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAsprocket\n-----END PUBLIC KEY-----\n';
+
+/** Milliseconds, so every test is over in a few seconds. */
+const FAST: WorkTiming = {
+  claimAttempts: 3,
+  claimRetryMs: 60,
+  retryFirstMs: 20,
+  retryMaxMs: 80,
+  renewRetryMinMs: 40,
+  lookMs: 20,
+};
+
+/** How long the stand-in holds a poll with no work before it answers none. */
+const POLL_HOLD = Duration.millis(15);
+
+/**
+ * The machine's clock, which stamps the stand-ins' calls and the leases they answer: the work reads
+ * Effect's `Clock`, which is the same clock in these tests.
+ */
+// @effect-diagnostics-next-line globalDate:off - the stand-ins answer in wall-clock seconds, as the cell does.
+const wallMs = (): number => Date.now();
+
+const nowSeconds = () => Math.floor(wallMs() / 1000);
+
+/** A claim, with a lease that runs out `expiresIn` whole seconds from now. */
+const claimOf = (
+  sessionId: string,
+  lease: number,
+  {
+    harness = 'claude',
+    repository = true,
+    takeover = null,
+    expiresIn = 2,
+  }: {
+    harness?: Harness;
+    repository?: boolean;
+    takeover?: Takeover | null;
+    expiresIn?: number;
+  } = {},
+): SessionClaim => {
+  const start: SessionStart = {
+    type: 'session.start',
+    sessionId,
+    workspaceId: 'ws-sprocket',
+    harness,
+    passPublicKeyPem: PEM,
+  };
+  if (repository) start.repository = REPOSITORY;
+  return {
+    lease,
+    leaseExpiresAt: nowSeconds() + expiresIn,
+    start,
+    modelKey: MODEL_KEY,
+    gitToken: repository ? { token: GIT_TOKEN, expiresAt: nowSeconds() + 3600 } : null,
+    takeover,
+  };
+};
+
+const renewalIn = (seconds: number, extra: Partial<Renewal> = {}): Renewal => ({
+  leaseExpiresAt: nowSeconds() + seconds,
+  stop: false,
+  ...extra,
+});
+
+const startWork = (sessionId: string, lease: number, takeover = false): RunnerWork => ({
+  kind: 'start',
+  sessionId,
+  lease,
+  takeover,
+});
+
+const update = (sessionId: string, fields: Partial<SessionUpdate> = {}): SessionUpdate => ({
+  type: 'session.update',
+  sessionId,
+  ...fields,
+});
+
+type Unreachable = 'unreachable';
+const UNREACHABLE: Unreachable = 'unreachable';
+
+type Call =
+  | { route: 'work'; at: number; query: WorkQuery }
+  | { route: 'claim'; at: number; sessionId: string; call: LeaseCall }
+  | { route: 'renew'; at: number; sessionId: string; call: LeaseCall }
+  | { route: 'release'; at: number; sessionId: string; call: LeaseCall }
+  | { route: 'update'; at: number; sessionId: string; call: UpdateCall };
+
+/** What the stand-in cell answers, each changeable while a test runs. */
+type Script = {
+  /** The next polls' answers; `none` is an answer of no work at once. Empty: none, after a hold. */
+  works: Array<RunnerWork | Unreachable | 'none'>;
+  claim: (
+    sessionId: string,
+    call: LeaseCall,
+    attempt: number,
+  ) => SessionClaim | 'taken' | 'ended' | Unreachable;
+  /** `hang`: a renewal the cell never answers (it would time out after 30 s). */
+  renew: (sessionId: string, call: LeaseCall) => Renewal | 'lost' | Unreachable | 'hang';
+  update: (sessionId: string, call: UpdateCall) => 'applied' | 'lost' | Unreachable;
+  release: (sessionId: string, call: LeaseCall) => 'released' | 'lost' | Unreachable;
+};
+
+/** A cell that records every call and answers as its script says. */
+const standInCell = () => {
+  const calls: Call[] = [];
+  const claims = new Map<string, number>();
+  const script: Script = {
+    works: [],
+    claim: (sessionId, call) => claimOf(sessionId, call.lease + 1),
+    renew: () => renewalIn(2),
+    update: () => 'applied',
+    release: () => 'released',
+  };
+  const unreachable = (route: string) =>
+    Effect.fail(new CellUnreachable({ problem: `the cell did not answer ${route} (stand-in)` }));
+  const answer = <A>(route: string, value: A | Unreachable) =>
+    value === UNREACHABLE ? unreachable(route) : Effect.succeed(value);
+  const cell: CellApi = {
+    work: (query) =>
+      Effect.suspend(() => {
+        calls.push({ route: 'work', at: wallMs(), query });
+        const next = script.works.shift();
+        if (next === undefined) return Effect.sleep(POLL_HOLD).pipe(Effect.as(null));
+        if (next === 'none') return Effect.succeed(null);
+        return answer('work', next);
+      }),
+    claim: (sessionId, call) =>
+      Effect.suspend(() => {
+        calls.push({ route: 'claim', at: wallMs(), sessionId, call });
+        const attempt = (claims.get(sessionId) ?? 0) + 1;
+        claims.set(sessionId, attempt);
+        return answer('claim', script.claim(sessionId, call, attempt));
+      }),
+    renew: (sessionId, call) =>
+      Effect.suspend(() => {
+        calls.push({ route: 'renew', at: wallMs(), sessionId, call });
+        const renewed = script.renew(sessionId, call);
+        return renewed === 'hang' ? Effect.never : answer('renew', renewed);
+      }),
+    update: (sessionId, call) =>
+      Effect.suspend(() => {
+        calls.push({ route: 'update', at: wallMs(), sessionId, call });
+        return answer('update', script.update(sessionId, call));
+      }),
+    batch: () => Effect.die('the work sends no batch'),
+    seal: () => Effect.die('the work sends no seal'),
+    release: (sessionId, call) =>
+      Effect.suspend(() => {
+        calls.push({ route: 'release', at: wallMs(), sessionId, call });
+        return answer('release', script.release(sessionId, call));
+      }),
+  };
+  const of = <R extends Call['route']>(route: R, sessionId?: string) =>
+    calls.filter(
+      (call): call is Extract<Call, { route: R }> =>
+        call.route === route &&
+        (sessionId === undefined || ('sessionId' in call && call.sessionId === sessionId)),
+    );
+  return { cell, calls, script, of };
+};
+
+type SessionCall =
+  | { kind: 'start'; sessionId: string; claim: SessionClaim }
+  | { kind: 'stop' | 'abandon'; sessionId: string }
+  | { kind: 'writeGitToken'; sessionId: string; token: string }
+  | { kind: 'stopAll' };
+
+/** Sessions that only record what they are asked. */
+const standInSessions = () => {
+  const calls: SessionCall[] = [];
+  const record = (call: SessionCall) => Effect.sync(() => void calls.push(call));
+  const sessions: SandboxSessions = {
+    start: (claim) => record({ kind: 'start', sessionId: claim.start.sessionId, claim }),
+    stop: (sessionId) => record({ kind: 'stop', sessionId }),
+    abandon: (sessionId) => record({ kind: 'abandon', sessionId }),
+    writeGitToken: (sessionId, token) => record({ kind: 'writeGitToken', sessionId, token }),
+    stopAll: record({ kind: 'stopAll' }),
+  };
+  const of = (kind: SessionCall['kind'], sessionId?: string) =>
+    calls.filter(
+      (call) =>
+        call.kind === kind &&
+        (sessionId === undefined || ('sessionId' in call && call.sessionId === sessionId)),
+    );
+  return { sessions, calls, of };
+};
+
+type Rig = {
+  readonly cell: ReturnType<typeof standInCell>;
+  readonly sessions: ReturnType<typeof standInSessions>;
+  readonly book: LeaseBook;
+  readonly secrets: SessionSecrets;
+  readonly copies: Map<string, CopyState>;
+  readonly logged: string[];
+  readonly say: Say;
+  readonly work: Work;
+};
+
+type RigOptions = {
+  readonly slots?: number;
+  readonly harnesses?: Harness[];
+  readonly takeovers?: boolean;
+  readonly timing?: WorkTiming;
+  /** Whether the work's poll runs: off for a test of the update sender alone. */
+  readonly polling?: boolean;
+  /** Sets the stand-in cell's script before the work starts. */
+  readonly script?: (script: Script) => void;
+};
+
+/**
+ * Runs `body` against a work over a stand-in cell and stand-in sessions, its poll forked, and
+ * checks, whatever happened, that no line it logged holds a key, a token or the pool's token.
+ */
+const withWork = (
+  body: (rig: Rig) => Effect.Effect<void, never, Scope.Scope>,
+  options: RigOptions = {},
+) =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const cell = standInCell();
+        options.script?.(cell.script);
+        const sessions = standInSessions();
+        const book = new LeaseBook(RUNNER_ID);
+        const secrets = makeSessionSecrets([POOL_TOKEN]);
+        const copies = new Map<string, CopyState>();
+        const logged: string[] = [];
+        const log = (line: string) => Effect.sync(() => void logged.push(line));
+        const timing = options.timing ?? FAST;
+        const random = () => 1;
+        const say = yield* makeUpdateSender({ cell: cell.cell, book, log, timing, random });
+        const work = yield* makeWork({
+          cell: cell.cell,
+          sessions: sessions.sessions,
+          secrets,
+          book,
+          copies: { done: (sessionId) => copies.get(sessionId) ?? 'none' },
+          say,
+          runnerId: RUNNER_ID,
+          slots: options.slots ?? 10,
+          harnesses: options.harnesses ?? ['claude', 'codex'],
+          takeovers: options.takeovers ?? false,
+          log,
+          timing,
+          random,
+        });
+        if (options.polling !== false) yield* Effect.forkScoped(work.run);
+        const rig = { cell, sessions, book, secrets, copies, logged, say, work };
+        yield* body(rig).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              for (const line of logged) {
+                for (const secret of SECRETS) expect(line).not.toContain(secret);
+              }
+            }),
+          ),
+        );
+      }),
+    ),
+  );
+
+/** Waits until `check` holds, looking every 10 ms; dies naming `what` past `timeoutMs`. */
+const until = (what: string, check: () => boolean, timeoutMs = 3000): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const deadline = wallMs() + timeoutMs;
+    while (!check()) {
+      if (wallMs() > deadline) return yield* Effect.die(new Error(`timed out: ${what}`));
+      yield* Effect.sleep(Duration.millis(10));
+    }
+  });
+
+const pause = (ms: number) => Effect.sleep(Duration.millis(ms));
+
+/** Holds `s1` (offered at lease 3, claimed at 4) and waits for it to start. */
+const holdS1 = (rig: Rig) =>
+  Effect.gen(function* () {
+    rig.cell.script.works.push(startWork('s1', 3));
+    yield* until('s1 started', () => rig.sessions.of('start', 's1').length === 1);
+  });
+
+describe('the work: a start', () => {
+  it('is claimed at its number and started, its key and token in the secrets', () =>
+    withWork((rig) =>
+      Effect.gen(function* () {
+        yield* holdS1(rig);
+        expect(rig.cell.of('claim', 's1').map((call) => call.call)).toEqual([
+          { runnerId: RUNNER_ID, lease: 3 },
+        ]);
+        const [started] = rig.sessions.of('start', 's1');
+        expect(started?.kind === 'start' && started.claim.lease).toBe(4);
+        expect(rig.secrets.values()).toEqual(
+          expect.arrayContaining([POOL_TOKEN, MODEL_KEY, GIT_TOKEN]),
+        );
+        expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 4 });
+        expect(rig.work.held()).toEqual([
+          expect.objectContaining({ sessionId: 's1', lease: 4, repository: true }),
+        ]);
+        expect(rig.cell.of('work')[0]?.query).toEqual({
+          runnerId: RUNNER_ID,
+          slots: 10,
+          harnesses: ['claude', 'codex'],
+          takeovers: false,
+        });
+      }),
+    ));
+
+  it('holds no token for a session with no repository', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          expect(rig.secrets.values()).toContain(MODEL_KEY);
+          expect(rig.secrets.values()).not.toContain(GIT_TOKEN);
+          expect(rig.work.held()[0]?.repository).toBe(false);
+        }),
+      {
+        script: (script) => {
+          script.claim = (sessionId, call) =>
+            claimOf(sessionId, call.lease + 1, { repository: false });
+        },
+      },
+    ));
+
+  it('is claimed again at the same number when the first answer was lost, and started once', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          const claims = rig.cell.of('claim', 's1');
+          expect(claims.map((call) => call.call.lease)).toEqual([3, 3]);
+          expect((claims[1]?.at ?? 0) - (claims[0]?.at ?? 0)).toBeGreaterThanOrEqual(
+            FAST.claimRetryMs - 2,
+          );
+          yield* pause(100);
+          expect(rig.sessions.of('start', 's1')).toHaveLength(1);
+          expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 4 });
+        }),
+      {
+        script: (script) => {
+          script.claim = (sessionId, call, attempt) =>
+            attempt === 1 ? UNREACHABLE : claimOf(sessionId, call.lease + 1);
+        },
+      },
+    ));
+
+  it('gives up after three claims the cell did not answer, and starts nothing', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          rig.cell.script.works.push(startWork('s1', 3));
+          yield* until('three claims', () => rig.cell.of('claim', 's1').length === 3);
+          yield* until('given up', () => rig.logged.some((line) => line.includes('gave up')));
+          yield* pause(200);
+          expect(rig.cell.of('claim', 's1')).toHaveLength(3);
+          expect(rig.sessions.calls).toEqual([]);
+          expect(rig.book.size()).toBe(0);
+          expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
+          // The poll goes on.
+          const polls = rig.cell.of('work').length;
+          yield* until('polled again', () => rig.cell.of('work').length > polls);
+        }),
+      {
+        script: (script) => {
+          script.claim = () => UNREACHABLE;
+        },
+      },
+    ));
+
+  it('drops a start another runner took, or whose session ended, quietly', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          rig.cell.script.works.push(startWork('s1', 3), startWork('s2', 5));
+          yield* until('both claimed', () => rig.cell.of('claim').length === 2);
+          yield* pause(100);
+          expect(rig.cell.of('claim')).toHaveLength(2);
+          expect(rig.sessions.calls).toEqual([]);
+          expect(rig.book.size()).toBe(0);
+          expect(rig.logged).toEqual([]);
+        }),
+      {
+        script: (script) => {
+          script.claim = (sessionId) => (sessionId === 's1' ? 'taken' : 'ended');
+        },
+      },
+    ));
+
+  it('claims no session it holds already', () =>
+    withWork((rig) =>
+      Effect.gen(function* () {
+        yield* holdS1(rig);
+        rig.cell.script.works.push(startWork('s1', 7));
+        const polls = rig.cell.of('work').length;
+        yield* until('polled past it', () => rig.cell.of('work').length > polls + 1);
+        expect(rig.cell.of('claim', 's1')).toHaveLength(1);
+        expect(rig.sessions.of('start', 's1')).toHaveLength(1);
+      }),
+    ));
+
+  it('fails a claim for a harness the runner does not run, starts nothing and lets it go', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          rig.cell.script.works.push(startWork('s1', 3));
+          yield* until('released', () => rig.cell.of('release', 's1').length === 1);
+          expect(rig.sessions.of('start')).toEqual([]);
+          expect(rig.cell.of('update', 's1').map((call) => call.call.update)).toEqual([
+            update('s1', { status: 'failed', error: 'This runner does not run codex.' }),
+          ]);
+          yield* until('dropped', () => rig.book.size() === 0);
+          expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
+          expect(rig.logged.some((line) => line.includes('codex'))).toBe(true);
+        }),
+      {
+        harnesses: ['claude'],
+        script: (script) => {
+          script.claim = (sessionId, call) =>
+            claimOf(sessionId, call.lease + 1, { harness: 'codex' });
+        },
+      },
+    ));
+});
+
+describe('the work: slots', () => {
+  it('polls with no slot while full, and frees one once the end is taken, its record still copied', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          const polls = rig.cell.of('work').length;
+          yield* until('a full poll', () => rig.cell.of('work').length > polls);
+          expect(rig.cell.of('work').at(-1)?.query.slots).toBe(0);
+          rig.copies.set('s1', 'copying');
+          yield* rig.say('s1', update('s1', { status: 'stopped' }));
+          yield* until('end applied', () => rig.book.endStateOf('s1') === 'applied');
+          const after = rig.cell.of('work').length;
+          yield* until('a poll after', () => rig.cell.of('work').length > after);
+          expect(rig.cell.of('work').at(-1)?.query.slots).toBe(1);
+          expect(rig.book.size()).toBe(1);
+        }),
+      { slots: 1 },
+    ));
+});
+
+describe('the work: a stop', () => {
+  it('stops a session it holds, at its number, and ignores one it does not', () =>
+    withWork((rig) =>
+      Effect.gen(function* () {
+        yield* holdS1(rig);
+        rig.cell.script.works.push(
+          { kind: 'stop', sessionId: 's9', lease: 2 },
+          { kind: 'stop', sessionId: 's1', lease: 3 },
+          { kind: 'stop', sessionId: 's1', lease: 4 },
+        );
+        yield* until('stopped', () => rig.sessions.of('stop').length === 1);
+        yield* pause(100);
+        expect(rig.sessions.of('stop')).toEqual([{ kind: 'stop', sessionId: 's1' }]);
+      }),
+    ));
+});
+
+describe('the work: a keeper', () => {
+  it("renews from the lease's expiry, and stops the session once for a renewal's stop", () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          const [started] = rig.sessions.of('start', 's1');
+          const expiry = started?.kind === 'start' ? started.claim.leaseExpiresAt : 0;
+          const claimedAt = rig.cell.of('claim', 's1')[0]?.at ?? 0;
+          yield* until('two renewals', () => rig.cell.of('renew', 's1').length >= 2, 4000);
+          const [first] = rig.cell.of('renew', 's1');
+          expect(first?.call).toEqual({ runnerId: RUNNER_ID, lease: 4 });
+          // A third of what was left of the lease when it was claimed.
+          expect(first?.at ?? 0).toBeGreaterThanOrEqual(
+            claimedAt + (expiry * 1000 - claimedAt) / 3 - 5,
+          );
+          expect(first?.at ?? 0).toBeLessThan(expiry * 1000);
+          rig.cell.script.works.push({ kind: 'stop', sessionId: 's1', lease: 4 });
+          const polls = rig.cell.of('work').length;
+          yield* until('stop polled', () => rig.cell.of('work').length > polls + 1);
+          expect(rig.sessions.of('stop', 's1')).toHaveLength(1);
+          expect(rig.sessions.of('abandon')).toEqual([]);
+        }),
+      {
+        script: (script) => {
+          script.renew = () => renewalIn(2, { stop: true });
+        },
+      },
+    ));
+
+  it('holds a fresh token in the secrets, the old one too, and writes it to the sandbox', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          yield* until('written', () => rig.sessions.of('writeGitToken', 's1').length === 1, 4000);
+          expect(rig.sessions.of('writeGitToken', 's1')).toEqual([
+            { kind: 'writeGitToken', sessionId: 's1', token: FRESH_TOKEN },
+          ]);
+          expect(rig.secrets.values()).toEqual(
+            expect.arrayContaining([MODEL_KEY, GIT_TOKEN, FRESH_TOKEN]),
+          );
+        }),
+      {
+        script: (script) => {
+          let first = true;
+          script.renew = () => {
+            const fresh = first;
+            first = false;
+            return renewalIn(
+              2,
+              fresh ? { gitToken: { token: FRESH_TOKEN, expiresAt: nowSeconds() + 3600 } } : {},
+            );
+          };
+        },
+      },
+    ));
+
+  it('abandons a session whose renewal is lost: no stop, no secrets, and no call names it again', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          yield* until('abandoned', () => rig.sessions.of('abandon', 's1').length === 1, 4000);
+          yield* until('dropped', () => rig.book.size() === 0);
+          const lostAt = rig.cell.calls.length;
+          expect(rig.sessions.of('stop')).toEqual([]);
+          expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
+          expect(rig.work.leaseOf('s1')).toBeNull();
+          // An update said after it goes nowhere.
+          yield* rig.say('s1', update('s1', { status: 'stopped' }));
+          yield* pause(200);
+          const later = rig.cell.calls.slice(lostAt);
+          expect(later.filter((call) => 'sessionId' in call && call.sessionId === 's1')).toEqual(
+            [],
+          );
+          expect(rig.logged.some((line) => line.includes('s1'))).toBe(true);
+        }),
+      {
+        script: (script) => {
+          script.renew = () => 'lost';
+        },
+      },
+    ));
+
+  it('abandons a session lost while its renewal waits on the cell, within a moment', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          yield* until('renewing', () => rig.cell.of('renew', 's1').length === 1, 4000);
+          rig.book.lose('s1');
+          const lostAt = wallMs();
+          yield* until('abandoned', () => rig.sessions.of('abandon', 's1').length === 1, 1000);
+          expect(wallMs() - lostAt).toBeLessThan(1000);
+          yield* until('dropped', () => rig.book.size() === 0);
+          expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
+          expect(rig.sessions.of('stop')).toEqual([]);
+        }),
+      {
+        script: (script) => {
+          script.renew = () => 'hang';
+        },
+      },
+    ));
+
+  it('abandons a session the book loses from outside, within a moment', () =>
+    withWork((rig) =>
+      Effect.gen(function* () {
+        yield* holdS1(rig);
+        rig.book.lose('s1');
+        const lostAt = wallMs();
+        yield* until('abandoned', () => rig.sessions.of('abandon', 's1').length === 1, 1000);
+        expect(wallMs() - lostAt).toBeLessThan(1000);
+        yield* until('dropped', () => rig.book.size() === 0);
+        expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
+        expect(rig.sessions.of('stop')).toEqual([]);
+        expect(rig.cell.of('release')).toEqual([]);
+      }),
+    ));
+
+  it('tries a renewal the cell did not answer again, past its expiry, and keeps the lease', () => {
+    let failUntil = 0;
+    return withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          const expiry = rig.book.expiryOf('s1') ?? 0;
+          failUntil = expiry * 1000 + 300;
+          yield* until('renewed after', () => rig.book.expiryOf('s1') !== expiry, 4000);
+          const renewals = rig.cell.of('renew', 's1');
+          expect(renewals.some((call) => call.at > expiry * 1000)).toBe(true);
+          // Past the expiry, a failed renewal waits the least wait, not nothing.
+          const late = renewals.filter((call) => call.at > expiry * 1000);
+          for (let i = 1; i < late.length; i += 1) {
+            expect((late[i]?.at ?? 0) - (late[i - 1]?.at ?? 0)).toBeGreaterThanOrEqual(
+              FAST.renewRetryMinMs - 2,
+            );
+          }
+          expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 4 });
+          expect(rig.sessions.of('abandon')).toEqual([]);
+          expect(rig.sessions.of('stop')).toEqual([]);
+        }),
+      {
+        script: (script) => {
+          script.claim = (sessionId, call) => claimOf(sessionId, call.lease + 1, { expiresIn: 1 });
+          script.renew = () =>
+            wallMs() < failUntil || failUntil === 0 ? UNREACHABLE : renewalIn(5);
+        },
+      },
+    );
+  });
+});
+
+describe('the work: a release', () => {
+  it("comes only once the end is taken and the record's copy is sealed; the secrets stay till then", () => {
+    let updates: 'applied' | Unreachable = UNREACHABLE;
+    return withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          rig.copies.set('s1', 'copying');
+          yield* rig.say('s1', update('s1', { status: 'stopped' }));
+          yield* until('end said', () => rig.book.endStateOf('s1') === 'said');
+          yield* pause(150);
+          expect(rig.cell.of('release')).toEqual([]);
+          expect(rig.secrets.values()).toEqual(expect.arrayContaining([MODEL_KEY, GIT_TOKEN]));
+
+          updates = 'applied';
+          yield* until('end applied', () => rig.book.endStateOf('s1') === 'applied');
+          yield* pause(150);
+          expect(rig.cell.of('release')).toEqual([]);
+          expect(rig.secrets.values()).toEqual(expect.arrayContaining([MODEL_KEY, GIT_TOKEN]));
+
+          rig.copies.set('s1', 'sealed');
+          yield* until('released', () => rig.cell.of('release', 's1').length === 1);
+          expect(rig.cell.of('release', 's1')[0]?.call).toEqual({ runnerId: RUNNER_ID, lease: 4 });
+          yield* until('dropped', () => rig.book.size() === 0);
+          expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
+          expect(rig.sessions.of('abandon')).toEqual([]);
+        }),
+      {
+        script: (script) => {
+          script.update = () => updates;
+        },
+      },
+    );
+  });
+
+  it('is tried again until the cell answers', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          yield* rig.say('s1', update('s1', { status: 'failed', error: 'The clone failed.' }));
+          yield* until('released', () => rig.book.size() === 0);
+          expect(rig.cell.of('release', 's1').length).toBe(3);
+          expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
+        }),
+      {
+        script: (script) => {
+          let releases = 0;
+          script.release = () => {
+            releases += 1;
+            return releases < 3 ? UNREACHABLE : 'released';
+          };
+        },
+      },
+    ));
+
+  it('abandons a session whose end the cell answers lost, and never releases it', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          yield* rig.say('s1', update('s1', { status: 'stopped' }));
+          yield* until('abandoned', () => rig.sessions.of('abandon', 's1').length === 1);
+          yield* until('dropped', () => rig.book.size() === 0);
+          yield* pause(100);
+          expect(rig.cell.of('release')).toEqual([]);
+          expect(rig.sessions.of('stop')).toEqual([]);
+          expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
+        }),
+      {
+        script: (script) => {
+          script.update = () => 'lost';
+        },
+      },
+    ));
+});
+
+describe('the update sender', () => {
+  it("sends a session's updates one at a time, in order, each until it is taken", () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          yield* rig.say('s1', update('s1', { title: 'one' }), 'sbx-sprocket-1');
+          yield* rig.say('s1', update('s1', { title: 'two' }));
+          yield* rig.say('s1', update('s1', { title: 'three' }));
+          yield* until('three taken', () => rig.cell.of('update', 's1').length === 6);
+          yield* pause(100);
+          const sent = rig.cell.of('update', 's1');
+          expect(sent.map((call) => call.call.update.title)).toEqual([
+            'one',
+            'one',
+            'one',
+            'two',
+            'two',
+            'three',
+          ]);
+          expect(sent[0]?.call).toEqual({
+            runnerId: RUNNER_ID,
+            lease: 4,
+            sandboxId: 'sbx-sprocket-1',
+            update: update('s1', { title: 'one' }),
+          });
+          expect(sent[3]?.call).not.toHaveProperty('sandboxId');
+          // Retried after a growing wait: 20 ms, then 40.
+          expect((sent[1]?.at ?? 0) - (sent[0]?.at ?? 0)).toBeGreaterThanOrEqual(
+            FAST.retryFirstMs - 2,
+          );
+          expect((sent[2]?.at ?? 0) - (sent[1]?.at ?? 0)).toBeGreaterThanOrEqual(
+            FAST.retryFirstMs * 2 - 2,
+          );
+        }),
+      {
+        script: (script) => {
+          // How many times each title's update goes unanswered before it is taken.
+          const fails = new Map([
+            ['one', 2],
+            ['two', 1],
+          ]);
+          script.update = (_sessionId, call) => {
+            const title = call.update.title ?? '';
+            const left = fails.get(title) ?? 0;
+            if (left > 0) {
+              fails.set(title, left - 1);
+              return UNREACHABLE;
+            }
+            return 'applied';
+          };
+        },
+      },
+    ));
+
+  it('returns at once, before the cell answers', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          const before = wallMs();
+          yield* rig.say('s1', update('s1', { title: 'one' }));
+          expect(wallMs() - before).toBeLessThan(50);
+          yield* until('sent', () => rig.cell.of('update', 's1').length >= 1);
+        }),
+      {
+        script: (script) => {
+          script.update = () => UNREACHABLE;
+        },
+      },
+    ));
+
+  it('drops an update of a session it holds no lease of, with a line', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* rig.say('s7', update('s7', { title: 'one' }));
+          yield* until('logged', () => rig.logged.some((line) => line.includes('s7')));
+          expect(rig.cell.of('update')).toEqual([]);
+        }),
+      { polling: false },
+    ));
+
+  it("marks a session's end said as it goes out, behind what was said before it, then taken", () => {
+    let updates: 'applied' | Unreachable = UNREACHABLE;
+    return withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          rig.copies.set('s1', 'copying');
+          yield* rig.say('s1', update('s1', { title: 'one' }));
+          yield* until('one sent', () => rig.cell.of('update', 's1').length >= 1);
+          expect(rig.book.endStateOf('s1')).toBe('none');
+          yield* rig.say('s1', update('s1', { status: 'stopped' }));
+          yield* pause(60);
+          // Behind the title, still going out.
+          expect(rig.book.endStateOf('s1')).toBe('none');
+          updates = 'applied';
+          yield* until('end applied', () => rig.book.endStateOf('s1') === 'applied');
+          const sent = rig.cell.of('update', 's1').map((call) => call.call.update);
+          expect(sent.at(-1)).toEqual(update('s1', { status: 'stopped' }));
+          expect(sent.filter((said) => said.status === 'stopped')).toHaveLength(1);
+        }),
+      {
+        script: (script) => {
+          script.update = () => updates;
+        },
+      },
+    );
+  });
+});
+
+describe('the work: a takeover', () => {
+  it('neither claims nor starts one while the runner takes none over', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          rig.cell.script.works.push(startWork('s1', 3, true), startWork('s2', 6));
+          yield* until('s2 claimed', () => rig.cell.of('claim', 's2').length === 1);
+          // An offer of a takeover is not claimed.
+          expect(rig.cell.of('claim', 's1')).toEqual([]);
+          // A claim that answers a takeover is neither started, renewed nor released.
+          yield* pause(900);
+          expect(rig.sessions.calls).toEqual([]);
+          expect(rig.cell.of('renew')).toEqual([]);
+          expect(rig.cell.of('release')).toEqual([]);
+          expect(rig.cell.of('update')).toEqual([]);
+          expect(rig.book.size()).toBe(0);
+          expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
+          expect(rig.logged.some((line) => line.includes('s2') && line.includes('takeover'))).toBe(
+            true,
+          );
+        }),
+      {
+        script: (script) => {
+          script.claim = (sessionId, call) =>
+            claimOf(sessionId, call.lease + 1, {
+              takeover: { sandboxId: 'sbx-sprocket-2', startedAt: nowSeconds() - 60, copy: null },
+            });
+        },
+      },
+    ));
+});
+
+describe('the work: stopping', () => {
+  it('stops polling on stopTakingWork, while its keepers renew and release', () =>
+    withWork((rig) =>
+      Effect.gen(function* () {
+        yield* holdS1(rig);
+        yield* rig.work.stopTakingWork;
+        yield* pause(50);
+        const polls = rig.cell.of('work').length;
+        const renewals = rig.cell.of('renew', 's1').length;
+        yield* until('renewed after', () => rig.cell.of('renew', 's1').length > renewals, 4000);
+        expect(rig.cell.of('work').length).toBe(polls);
+        yield* rig.say('s1', update('s1', { status: 'stopped' }));
+        yield* until('released', () => rig.cell.of('release', 's1').length === 1);
+        expect(rig.cell.of('work').length).toBe(polls);
+      }),
+    ));
+
+  it('answers allReleased once the last lease is let go', () =>
+    withWork((rig) =>
+      Effect.gen(function* () {
+        rig.cell.script.works.push(startWork('s1', 3), startWork('s2', 5));
+        yield* until('both started', () => rig.sessions.of('start').length === 2);
+        yield* rig.work.stopTakingWork;
+        let released = false;
+        yield* Effect.forkScoped(
+          rig.work.allReleased.pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                released = true;
+              }),
+            ),
+          ),
+        );
+        yield* rig.say('s1', update('s1', { status: 'stopped' }));
+        yield* until('s1 released', () => rig.cell.of('release', 's1').length === 1);
+        yield* pause(100);
+        expect(released).toBe(false);
+        yield* rig.say('s2', update('s2', { status: 'stopped' }));
+        yield* until('all released', () => released);
+        expect(rig.book.size()).toBe(0);
+      }),
+    ));
+
+  it('answers allReleased at once when nothing is held', () =>
+    withWork((rig) => rig.work.allReleased, { polling: false }));
+});
+
+describe('the work: a poll that fails', () => {
+  it('waits longer after each failure, and starts over after a good poll', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          rig.cell.script.works.push(
+            UNREACHABLE,
+            UNREACHABLE,
+            UNREACHABLE,
+            UNREACHABLE,
+            'none',
+            UNREACHABLE,
+          );
+          yield* until('seven polls', () => rig.cell.of('work').length >= 7, 4000);
+          const at = rig.cell.of('work').map((call) => call.at);
+          const gap = (i: number) => (at[i + 1] ?? 0) - (at[i] ?? 0);
+          expect(gap(0)).toBeGreaterThanOrEqual(48);
+          expect(gap(1)).toBeGreaterThanOrEqual(98);
+          expect(gap(2)).toBeGreaterThanOrEqual(198);
+          expect(gap(3)).toBeGreaterThanOrEqual(198);
+          // After the good poll, the next failure waits the first wait again.
+          expect(gap(5)).toBeGreaterThanOrEqual(48);
+          expect(gap(5)).toBeLessThan(gap(3));
+        }),
+      { timing: { ...FAST, retryFirstMs: 50, retryMaxMs: 200 } },
+    ));
+});
