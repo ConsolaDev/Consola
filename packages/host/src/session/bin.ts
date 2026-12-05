@@ -393,7 +393,7 @@ export const temporaryStateDir = Effect.acquireRelease(
 );
 
 /** How often the host asks whether it is idle. */
-const IDLE_CHECK_INTERVAL = Duration.seconds(1);
+export const IDLE_CHECK_INTERVAL = Duration.seconds(1);
 
 /**
  * Returns once the host is idle (`isIdle`): no client connected and no turn running, with nothing
@@ -622,8 +622,11 @@ export const sessionCommand = (
     ? followCommand(argv)
     : parseSessionArgs(argv).pipe(Effect.flatMap((args) => runSession(args, runtimeFor, options)));
 
-/** How long the session may take to stop after a signal before the host gives up. */
-const SHUTDOWN_GRACE = Duration.seconds(15);
+/**
+ * How long the session may take to stop once it began to (a signal, a failure, or the idle exit
+ * once its `exit` line is said) before the host gives up.
+ */
+export const SHUTDOWN_GRACE = Duration.seconds(15);
 
 /** What stderr says when the host stops on a failure. */
 const describeFailure = (cause: Cause.Cause<unknown>): string => {

@@ -30,12 +30,16 @@ import { HOST_LINE_TYPES } from '@consola/runner-protocol';
 import { decodeJwt } from 'jose';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { DEV_PASS_SECONDS } from './adapters/devPass.ts';
+import { HOST_END_WRITE_WAIT } from './adapters/hostOutput.ts';
+import { RECORD_CATCH_UP } from './adapters/stdoutRecord.ts';
 import {
   DEV_SESSION_ID,
   FOLLOW_FROM_VARIABLE,
   folderWarning,
+  IDLE_CHECK_INTERVAL,
   parseFollowArgs,
   parseSessionArgs,
+  SHUTDOWN_GRACE,
   temporaryStateDir,
   UsageError,
 } from './bin.ts';
@@ -681,6 +685,22 @@ describe('consola-host session', () => {
     TEST_TIMEOUT_MS,
   );
 
+  /** The idle exit's idle minutes in that test: three seconds. */
+  const UNREAD_IDLE_MINUTES = 0.05;
+
+  /**
+   * The longest an idle exit may take once the client has gone, its reader taking nothing: the
+   * idle minutes and one idle check, the record's catch-up, up to three waits on the reader (the
+   * printer's last line, `record-done`, `exit`), and the session's close after the `exit` line,
+   * which the forced exit bounds (`SHUTDOWN_GRACE`). Past it, only the forced exit ends a host.
+   */
+  const UNREAD_IDLE_EXIT_MS =
+    UNREAD_IDLE_MINUTES * 60_000 +
+    Duration.toMillis(IDLE_CHECK_INTERVAL) +
+    Duration.toMillis(RECORD_CATCH_UP) +
+    3 * Duration.toMillis(HOST_END_WRITE_WAIT) +
+    Duration.toMillis(SHUTDOWN_GRACE);
+
   it(
     'an idle exit is not held by a stdout nobody reads',
     () =>
@@ -694,7 +714,6 @@ describe('consola-host session', () => {
         const appFile = join(files, 'app.json');
         writeFileSync(appFile, JSON.stringify(replayScrapeApp(document)));
         const sessionId = 'session-sprocket-unread';
-        const idleMinutes = 0.05; // three seconds
         const host = yield* startHost(
           REPLAY_ENTRY,
           [
@@ -709,7 +728,7 @@ describe('consola-host session', () => {
             '--port',
             '0',
             '--idle-minutes',
-            String(idleMinutes),
+            String(UNREAD_IDLE_MINUTES),
           ],
           { CONSOLA_TEST_MCP_APP: appFile },
         );
@@ -733,21 +752,21 @@ describe('consola-host session', () => {
         const leftAt = yield* Clock.currentTimeMillis;
         const exited = yield* host.exited.pipe(
           Effect.timeoutOrElse({
-            duration: Duration.seconds(45),
+            duration: Duration.millis(UNREAD_IDLE_EXIT_MS + 15_000),
             orElse: () =>
               Effect.die(
                 new Error(`the host never exited; stderr:\n${host.stderr().slice(-2000)}`),
               ),
           }),
         );
+        // It ends by itself, exit 0, never through the forced exit.
         expect(exited).toEqual({ code: 0, signal: null });
-        // Idle once its idle minutes have passed since the client went, and gone within the
-        // shutdown's grace of that.
-        const tookMs = (yield* Clock.currentTimeMillis) - leftAt;
-        expect(tookMs).toBeLessThan(idleMinutes * 60_000 + 15_000);
         expect(host.stderr()).not.toContain('the session did not stop in time');
+        // And within what the waits above add up to: a generous bound, not a measure of speed.
+        const tookMs = (yield* Clock.currentTimeMillis) - leftAt;
+        expect(tookMs).toBeLessThan(UNREAD_IDLE_EXIT_MS);
       }).pipe(Effect.scoped, Effect.runPromise),
-    TEST_TIMEOUT_MS,
+    TEST_TIMEOUT_MS + UNREAD_IDLE_EXIT_MS,
   );
 
   it(
@@ -1062,7 +1081,13 @@ describe('consola-host follow', () => {
           'the follower to catch up',
         );
         expect(printedRecord(follower.printed).head).toBeNull();
-        expect(follower.printed.findIndex(isRecordText)).toBe(3);
+        // Every line before the record's first is a state line, as told, and the record's lines,
+        // when any came yet (the thread may have stored nothing past the point), come after them.
+        const firstRecordLine = follower.printed.findIndex(isRecordText);
+        const toldFirst =
+          firstRecordLine === -1 ? follower.printed : follower.printed.slice(0, firstRecordLine);
+        expect(typesOf(toldFirst)).toEqual(['ready', 'status', 'title']);
+        expect(follower.printed.slice(toldFirst.length).every(isRecordText)).toBe(true);
         const stdoutLines = host.printed.length;
 
         // A second message's events reach the follower, and nothing reaches stdout.

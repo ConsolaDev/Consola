@@ -258,29 +258,33 @@ export const printPoints = (
   printed: readonly string[],
   options: { readonly cutMidDocument?: boolean } = {},
 ): PrintPoint[] => {
-  const lines = printed
-    .map((each) => (each.endsWith('\n') ? each.slice(0, -1) : each))
-    .filter(
-      (text) => text.startsWith('{"type":"record-') && !text.startsWith('{"type":"record-done"'),
-    );
+  // A line's type read as a runner finds a record line: its text starts with it, `type` first.
+  const isA = (text: string | undefined, type: string) =>
+    text?.startsWith(`{"type":"${type}"`) ?? false;
+  const lines: string[] = [];
+  for (const each of printed) {
+    const text = each.endsWith('\n') ? each.slice(0, -1) : each;
+    if (text.startsWith('{"type":"record-') && !isA(text, 'record-done')) lines.push(text);
+  }
   const points: PrintPoint[] = [];
   let bytes = 0;
   let events = 0;
   let appDocuments = 0;
   lines.forEach((text, index) => {
     bytes += Buffer.byteLength(text, 'utf8');
-    const type = (JSON.parse(text) as { type: string }).type;
-    if (type === 'record-event') events += 1;
-    if (type === 'record-app-document') appDocuments += 1;
-    const next = lines[index + 1];
+    const event = isA(text, 'record-event');
+    const document = isA(text, 'record-app-document');
+    const chunk = isA(text, 'record-app-document-chunk');
+    if (event) events += 1;
+    if (document) appDocuments += 1;
     const endsHere =
-      type === 'record-head' ||
-      type === 'record-event' ||
-      (type === 'record-app-document' && options.cutMidDocument === true) ||
-      ((type === 'record-app-document' || type === 'record-app-document-chunk') &&
-        !(next?.startsWith('{"type":"record-app-document-chunk"') ?? false));
-    if (endsHere)
+      isA(text, 'record-head') ||
+      event ||
+      (document && options.cutMidDocument === true) ||
+      ((document || chunk) && !isA(lines[index + 1], 'record-app-document-chunk'));
+    if (endsHere) {
       points.push({ lines: index + 1, point: { held: 1, bytes, events, appDocuments } });
+    }
   });
   return points;
 };
