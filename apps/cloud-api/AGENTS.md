@@ -2479,7 +2479,8 @@ shares.
   before it applies (`applyLeasedUpdate`), not in its transaction, so a late
   one racing a takeover can still land, an end included. That is accepted: a
   status is a compare-and-set, and the new runner says it again.
-- **The sweep** (`sweepPool`), which PR F runs on a timer, in pool mode alone:
+- **The sweep** (`sweepPool`), which the composition runs on a timer through
+  `createPoolSweeper`, in pool mode alone:
   a session a runner's socket serves has no lease, so the sweep would end it
   and seal its record. Each item is on its own: one that fails is reported by
   its ids and its code, never what a record holds, and left to a later step or
@@ -2488,7 +2489,15 @@ shares.
     lease, every lease has run out. The runners get one lease term to renew,
     and until then a sweep takes over, ends, seals and forgets nothing, so a
     session whose runner is alive is never taken from it for the app's own
-    absence.
+    absence. It still reads the pool, so it can say whether its reads failed.
+  - **The grace moves on with an outage** (`createPoolSweeper`, the one the
+    timer calls, never `sweepPool` alone). It starts at `settings.sweepFrom`,
+    and `sweepFrom` becomes `now + leaseSeconds` (never earlier) when a sweep's
+    read fails, or when more than a lease term passed since the last sweep whose
+    reads all succeeded: the app could not have served renewals, so a database
+    outage longer than a lease takes nothing over when it ends. The gap is
+    checked before the sweep acts. The sweeper holds its state in a closure,
+    takes `now` from its caller and sets no timer.
   - **Each lease, by `sweepStep`.** A held lease that ran out is offered for
     takeover (`offerTakeover`, the polls woken once). With no sandbox, or
     `TAKEOVER_WITHIN_SECONDS` (10 minutes) after its last renewal, it ends its
