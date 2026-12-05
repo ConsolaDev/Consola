@@ -37,7 +37,9 @@ import type { paths } from './api/apiContract.ts';
  * - **A status is a decision, or the cell is unreachable.** 409 `lease_taken` (a claim) is
  *   `'taken'`, 410 `'ended'`, 409 `lease_lost` `'lost'`; 204 is no work, `'applied'`, `'released'`.
  *   Any other status (401, 400, 413, 503, one the route does not declare) and every network
- *   failure or timeout is `CellUnreachable`, which the caller tries again.
+ *   failure or timeout is `CellUnreachable`. It is `refused` for 400 and 413 alone (the cell read
+ *   the call and refused it, so the same call is never sent again), and the caller tries any other
+ *   again.
  * - **A body is read up to `ANSWER_MAX_BYTES`**, whatever its status, by the one `fetch` the
  *   client is given. A redirect is never followed, so the token goes to the cell alone.
  * - **A session's id is one encoded path segment**, whatever it holds.
@@ -48,6 +50,12 @@ import type { paths } from './api/apiContract.ts';
 /** Why the cell could not be used for a call: no answer, one nothing can act on, or a refusal. */
 export class CellUnreachable extends Schema.TaggedError<CellUnreachable>()('CellUnreachable', {
   problem: Schema.String,
+  /**
+   * The cell read the call and refused it (400, 413): the same call is answered the same, so it is
+   * never sent again. False for every other failure (401, 503, a status the route does not
+   * declare, the network, a timeout, an answer the protocol's reader refuses), which may pass.
+   */
+  refused: Schema.Boolean,
 }) {
   override get message(): string {
     return this.problem;
@@ -140,13 +148,13 @@ async function cappedFetch(request: Request): Promise<Response> {
   let size = 0;
   for (;;) {
     const next: unknown = await reader.read();
-    if (!isChunk(next)) throw new CellUnreachable({ problem: 'answer unreadable' });
+    if (!isChunk(next)) throw new CellUnreachable({ problem: 'answer unreadable', refused: false });
     if (next.done) break;
     const value = next.value;
     size += value.byteLength;
     if (size > ANSWER_MAX_BYTES) {
       await reader.cancel();
-      throw new CellUnreachable({ problem: 'answer too large' });
+      throw new CellUnreachable({ problem: 'answer too large', refused: false });
     }
     chunks.push(value);
   }
@@ -178,14 +186,20 @@ export function makeCellApi(options: CellApiOptions): CellApi {
         return { status: response.status, body: response.ok ? data : error };
       },
       catch: (error) =>
-        new CellUnreachable({ problem: `the cell did not answer ${route} (${causeOf(error)})` }),
+        new CellUnreachable({
+          problem: `the cell did not answer ${route} (${causeOf(error)})`,
+          refused: false,
+        }),
     }).pipe(Effect.tapError((unreachable) => options.log(unreachable.problem)));
 
-  const unreachable = (problem: string): Effect.Effect<never, CellUnreachable> =>
-    options.log(problem).pipe(Effect.andThen(Effect.fail(new CellUnreachable({ problem }))));
+  const unreachable = (problem: string, refused = false): Effect.Effect<never, CellUnreachable> =>
+    options
+      .log(problem)
+      .pipe(Effect.andThen(Effect.fail(new CellUnreachable({ problem, refused }))));
 
+  /** 400 and 413 are the runner's own call refused; any other status may pass. */
   const unexpected = (route: Route, status: number) =>
-    unreachable(`the cell answered ${route} ${status}`);
+    unreachable(`the cell answered ${route} ${status}`, status === 400 || status === 413);
 
   /** A body read again with the protocol's reader, or the cell unreachable with its reason. */
   const reading = <T>(route: Route, read: ReadResult<T>): Effect.Effect<T, CellUnreachable> =>

@@ -33,11 +33,13 @@ const PEM = '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAsprocket\n-----END PUBL
 
 /** Milliseconds, so every test is over in a few seconds. */
 const FAST: WorkTiming = {
-  claimAttempts: 3,
-  claimRetryMs: 60,
+  claimRetryFirstMs: 20,
+  claimRetryMaxMs: 80,
+  claimForMs: 2000,
   retryFirstMs: 20,
   retryMaxMs: 80,
   renewRetryMinMs: 40,
+  renewRetryMaxMs: 160,
   lookMs: 20,
 };
 
@@ -106,8 +108,12 @@ const update = (sessionId: string, fields: Partial<SessionUpdate> = {}): Session
   ...fields,
 });
 
+/** The cell did not answer (a 503, the network): `CellUnreachable`, sent again. */
 type Unreachable = 'unreachable';
 const UNREACHABLE: Unreachable = 'unreachable';
+/** The cell refused the call (a 400, a 413): `CellUnreachable` with `refused`, never sent again. */
+type Refused = 'refused';
+const REFUSED: Refused = 'refused';
 
 type Call =
   | { route: 'work'; at: number; query: WorkQuery }
@@ -124,11 +130,11 @@ type Script = {
     sessionId: string,
     call: LeaseCall,
     attempt: number,
-  ) => SessionClaim | 'taken' | 'ended' | Unreachable;
+  ) => SessionClaim | 'taken' | 'ended' | Unreachable | Refused;
   /** `hang`: a renewal the cell never answers (it would time out after 30 s). */
-  renew: (sessionId: string, call: LeaseCall) => Renewal | 'lost' | Unreachable | 'hang';
-  update: (sessionId: string, call: UpdateCall) => 'applied' | 'lost' | Unreachable;
-  release: (sessionId: string, call: LeaseCall) => 'released' | 'lost' | Unreachable;
+  renew: (sessionId: string, call: LeaseCall) => Renewal | 'lost' | Unreachable | Refused | 'hang';
+  update: (sessionId: string, call: UpdateCall) => 'applied' | 'lost' | Unreachable | Refused;
+  release: (sessionId: string, call: LeaseCall) => 'released' | 'lost' | Unreachable | Refused;
 };
 
 /** A cell that records every call and answers as its script says. */
@@ -142,10 +148,17 @@ const standInCell = () => {
     update: () => 'applied',
     release: () => 'released',
   };
-  const unreachable = (route: string) =>
-    Effect.fail(new CellUnreachable({ problem: `the cell did not answer ${route} (stand-in)` }));
-  const answer = <A>(route: string, value: A | Unreachable) =>
-    value === UNREACHABLE ? unreachable(route) : Effect.succeed(value);
+  const failed = (route: string, refused: boolean) =>
+    Effect.fail(
+      new CellUnreachable({
+        problem: refused ? `the cell answered ${route} 400` : `the cell answered ${route} 503`,
+        refused,
+      }),
+    );
+  const answer = <A>(route: string, value: A | Unreachable | Refused) =>
+    value === UNREACHABLE || value === REFUSED
+      ? failed(route, value === REFUSED)
+      : Effect.succeed(value);
   const cell: CellApi = {
     work: (query) =>
       Effect.suspend(() => {
@@ -360,7 +373,7 @@ describe('the work: a start', () => {
           const claims = rig.cell.of('claim', 's1');
           expect(claims.map((call) => call.call.lease)).toEqual([3, 3]);
           expect((claims[1]?.at ?? 0) - (claims[0]?.at ?? 0)).toBeGreaterThanOrEqual(
-            FAST.claimRetryMs - 2,
+            FAST.claimRetryFirstMs - 2,
           );
           yield* pause(100);
           expect(rig.sessions.of('start', 's1')).toHaveLength(1);
@@ -374,15 +387,48 @@ describe('the work: a start', () => {
       },
     ));
 
-  it('gives up after three claims the cell did not answer, and starts nothing', () =>
+  it("waits out the cell's GitHub window: claimed at the same number for 3 s, then started once", () => {
+    let unansweredUntil = 0;
+    return withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          unansweredUntil = wallMs() + 3000;
+          rig.cell.script.works.push(startWork('s1', 3));
+          yield* until('s1 started', () => rig.sessions.of('start', 's1').length === 1, 4500);
+          const claims = rig.cell.of('claim', 's1');
+          expect(claims.length).toBeGreaterThan(2);
+          expect(new Set(claims.map((call) => call.call.lease))).toEqual(new Set([3]));
+          // Each wait doubles from the first, up to the cap.
+          const gaps = claims.slice(1).map((call, i) => call.at - (claims[i]?.at ?? 0));
+          expect(gaps[0]).toBeGreaterThanOrEqual(198);
+          expect(gaps[1]).toBeGreaterThanOrEqual(398);
+          yield* pause(100);
+          expect(rig.sessions.of('start', 's1')).toHaveLength(1);
+          expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 4 });
+        }),
+      {
+        // The real claim window, a lease term, with waits short enough for a test.
+        timing: { ...FAST, claimRetryFirstMs: 200, claimRetryMaxMs: 500, claimForMs: 90_000 },
+        script: (script) => {
+          script.claim = (sessionId, call) =>
+            wallMs() < unansweredUntil ? UNREACHABLE : claimOf(sessionId, call.lease + 1);
+        },
+      },
+    );
+  });
+
+  it('gives a claim up a lease term after its first try, and starts nothing', () =>
     withWork(
       (rig) =>
         Effect.gen(function* () {
           rig.cell.script.works.push(startWork('s1', 3));
-          yield* until('three claims', () => rig.cell.of('claim', 's1').length === 3);
           yield* until('given up', () => rig.logged.some((line) => line.includes('gave up')));
-          yield* pause(200);
-          expect(rig.cell.of('claim', 's1')).toHaveLength(3);
+          const claims = rig.cell.of('claim', 's1');
+          expect(claims.length).toBeGreaterThan(2);
+          const span = (claims.at(-1)?.at ?? 0) - (claims[0]?.at ?? 0);
+          expect(span).toBeGreaterThanOrEqual(300 - 2);
+          yield* pause(150);
+          expect(rig.cell.of('claim', 's1')).toHaveLength(claims.length);
           expect(rig.sessions.calls).toEqual([]);
           expect(rig.book.size()).toBe(0);
           expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
@@ -391,11 +437,79 @@ describe('the work: a start', () => {
           yield* until('polled again', () => rig.cell.of('work').length > polls);
         }),
       {
+        timing: { ...FAST, claimForMs: 300 },
         script: (script) => {
           script.claim = () => UNREACHABLE;
         },
       },
     ));
+
+  it('gives a claim the cell refused up at once', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          rig.cell.script.works.push(startWork('s1', 3));
+          yield* until('given up', () => rig.logged.some((line) => line.includes('refused')));
+          yield* pause(150);
+          expect(rig.cell.of('claim', 's1')).toHaveLength(1);
+          expect(rig.sessions.calls).toEqual([]);
+          expect(rig.book.size()).toBe(0);
+        }),
+      {
+        script: (script) => {
+          script.claim = () => REFUSED;
+        },
+      },
+    ));
+
+  it('polls on while a claim waits on the cell, the claim taking a slot', () => {
+    let unansweredUntil = 0;
+    return withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          unansweredUntil = wallMs() + 400;
+          rig.cell.script.works.push(startWork('s1', 3));
+          yield* until('claiming', () => rig.cell.of('claim', 's1').length >= 1);
+          const polls = rig.cell.of('work').length;
+          yield* until('polled while claiming', () => rig.cell.of('work').length > polls + 2);
+          expect(rig.book.size()).toBe(0);
+          expect(rig.cell.of('work').at(-1)?.query.slots).toBe(1);
+          yield* until('s1 started', () => rig.sessions.of('start', 's1').length === 1);
+        }),
+      {
+        slots: 2,
+        script: (script) => {
+          script.claim = (sessionId, call) =>
+            wallMs() < unansweredUntil ? UNREACHABLE : claimOf(sessionId, call.lease + 1);
+        },
+      },
+    );
+  });
+
+  it('claims no session whose claim is under way', () => {
+    let unansweredUntil = 0;
+    return withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          unansweredUntil = wallMs() + 200;
+          rig.cell.script.works.push(startWork('s1', 3));
+          yield* until('claiming', () => rig.cell.of('claim', 's1').length >= 1);
+          rig.cell.script.works.push(startWork('s1', 3));
+          yield* until('s1 started', () => rig.sessions.of('start', 's1').length === 1);
+          yield* pause(100);
+          expect(rig.sessions.of('start', 's1')).toHaveLength(1);
+          expect(rig.logged.some((line) => line.includes('ignored a start of session s1'))).toBe(
+            true,
+          );
+        }),
+      {
+        script: (script) => {
+          script.claim = (sessionId, call) =>
+            wallMs() < unansweredUntil ? UNREACHABLE : claimOf(sessionId, call.lease + 1);
+        },
+      },
+    );
+  });
 
   it('drops a start another runner took, or whose session ended, quietly', () =>
     withWork(
@@ -611,6 +725,33 @@ describe('the work: a keeper', () => {
       }),
     ));
 
+  it('backs off a renewal the cell does not answer past its expiry, up to its cap', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          const expiryMs = (rig.book.expiryOf('s1') ?? 0) * 1000;
+          const late = () => rig.cell.of('renew', 's1').filter((call) => call.at >= expiryMs);
+          yield* until('five late renewals', () => late().length >= 5, 4000);
+          const at = late().map((call) => call.at);
+          const gap = (i: number) => (at[i + 1] ?? 0) - (at[i] ?? 0);
+          // 40 ms doubling to the 160 ms cap.
+          expect(gap(0)).toBeGreaterThanOrEqual(38);
+          expect(gap(1)).toBeGreaterThanOrEqual(78);
+          expect(gap(2)).toBeGreaterThanOrEqual(158);
+          expect(gap(3)).toBeGreaterThanOrEqual(158);
+          // Still held: only `lost` or the release ends a keeper.
+          expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 4 });
+          expect(rig.sessions.of('abandon')).toEqual([]);
+        }),
+      {
+        script: (script) => {
+          script.claim = (sessionId, call) => claimOf(sessionId, call.lease + 1, { expiresIn: 1 });
+          script.renew = () => UNREACHABLE;
+        },
+      },
+    ));
+
   it('tries a renewal the cell did not answer again, past its expiry, and keeps the lease', () => {
     let failUntil = 0;
     return withWork(
@@ -719,6 +860,103 @@ describe('the work: a release', () => {
         },
       },
     ));
+});
+
+describe('the work: a refused call', () => {
+  it('takes a refused end as said, so the session is released', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          yield* rig.say('s1', update('s1', { status: 'stopped' }));
+          yield* until('released', () => rig.cell.of('release', 's1').length === 1);
+          yield* until('dropped', () => rig.book.size() === 0);
+          expect(rig.cell.of('update', 's1')).toHaveLength(1);
+          expect(rig.sessions.of('abandon')).toEqual([]);
+          expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
+          expect(rig.logged.some((line) => line.includes('refused the end of session s1'))).toBe(
+            true,
+          );
+        }),
+      {
+        script: (script) => {
+          script.update = () => REFUSED;
+        },
+      },
+    ));
+
+  it('drops a refused update, which holds up none behind it, and logs no part of it', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          yield* rig.say('s1', update('s1', { title: 'Sprocket catalog draft' }));
+          yield* rig.say('s1', update('s1', { title: 'Sprocket catalog final' }));
+          yield* until('both sent', () => rig.cell.of('update', 's1').length === 2);
+          yield* pause(150);
+          expect(rig.cell.of('update', 's1').map((call) => call.call.update.title)).toEqual([
+            'Sprocket catalog draft',
+            'Sprocket catalog final',
+          ]);
+          expect(rig.book.endStateOf('s1')).toBe('none');
+          expect(
+            rig.logged.filter((line) => line.includes('s1') && line.includes('update')),
+          ).toHaveLength(1);
+          for (const line of rig.logged) expect(line).not.toContain('Sprocket catalog');
+        }),
+      {
+        script: (script) => {
+          script.update = (_sessionId, call) =>
+            call.update.title === 'Sprocket catalog draft' ? REFUSED : 'applied';
+        },
+      },
+    ));
+
+  it('abandons a session whose release the cell refused', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          yield* rig.say('s1', update('s1', { status: 'stopped' }));
+          yield* until('abandoned', () => rig.sessions.of('abandon', 's1').length === 1);
+          yield* until('dropped', () => rig.book.size() === 0);
+          yield* pause(150);
+          expect(rig.cell.of('release', 's1')).toHaveLength(1);
+          expect(rig.sessions.of('stop')).toEqual([]);
+          expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
+          expect(
+            rig.logged.some((line) => line.includes('refused the release of session s1')),
+          ).toBe(true);
+        }),
+      {
+        script: (script) => {
+          script.release = () => REFUSED;
+        },
+      },
+    ));
+
+  it('tries a refused renewal again, as one the cell did not answer', () => {
+    let refusals = 2;
+    return withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          const expiry = rig.book.expiryOf('s1') ?? 0;
+          yield* until('renewed', () => rig.book.expiryOf('s1') !== expiry, 4000);
+          expect(rig.cell.of('renew', 's1')).toHaveLength(3);
+          expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 4 });
+          expect(rig.sessions.of('abandon')).toEqual([]);
+        }),
+      {
+        script: (script) => {
+          script.renew = () => {
+            refusals -= 1;
+            return refusals >= 0 ? REFUSED : renewalIn(5);
+          };
+        },
+      },
+    );
+  });
 });
 
 describe('the update sender', () => {

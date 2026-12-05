@@ -300,6 +300,26 @@ describe('what each status means', () => {
     }
   });
 
+  it('is refused on 400 and 413 alone, on every call: sending it again is answered the same', async () => {
+    for (const status of [400, 413, 401, 404, 418, 500, 503]) {
+      const { api } = setUp(
+        await startCell(() => ({ status, json: { error: 'invalid_request' } })),
+      );
+      const calls: Array<Effect.Effect<unknown, CellUnreachable>> = [
+        api.work(query),
+        api.claim(SESSION, LEASE),
+        api.renew(SESSION, LEASE),
+        api.update(SESSION, update),
+        api.batch(SESSION, batch),
+        api.seal(SESSION, seal),
+        api.release(SESSION, LEASE),
+      ];
+      for (const call of calls) {
+        expect((await unreachable(call)).refused).toBe(status === 400 || status === 413);
+      }
+    }
+  });
+
   it('is unreachable on a 409 a route does not declare, 410 on update and a 204 on claim', async () => {
     const wrongCode = setUp(
       await startCell(() => ({ status: 409, json: { error: 'lease_lost' } })),
@@ -312,7 +332,8 @@ describe('what each status means', () => {
     await unreachable(gone.api.update(SESSION, update));
     const empty = setUp(await startCell(() => ({ status: 204 })));
     await unreachable(empty.api.claim(SESSION, LEASE));
-    await unreachable(empty.api.renew(SESSION, LEASE));
+    expect((await unreachable(empty.api.renew(SESSION, LEASE))).refused).toBe(false);
+    expect((await unreachable(gone.api.update(SESSION, update))).refused).toBe(false);
   });
 
   it('is unreachable when the cell does not answer, or answers a redirect', async () => {
@@ -324,7 +345,7 @@ describe('what each status means', () => {
         server.close(() => done());
       });
     }
-    await unreachable(api.work(query));
+    expect((await unreachable(api.work(query))).refused).toBe(false);
     expect(lines).toEqual(['the cell did not answer work (no connection)']);
 
     const target = await startCell(() => ({ status: 200, json: RENEWAL }));
@@ -333,7 +354,7 @@ describe('what each status means', () => {
       headers: { location: `${target.url}/api/runner/sessions/${SESSION}/renew` },
     }));
     const second = setUp(redirecting);
-    await unreachable(second.api.renew(SESSION, LEASE));
+    expect((await unreachable(second.api.renew(SESSION, LEASE))).refused).toBe(false);
     expect(second.lines).toEqual(['the cell did not answer renew (refused a redirect)']);
     expect(target.seen).toEqual([]);
   });
@@ -356,7 +377,8 @@ describe('what the cell answers', () => {
     ];
     for (const [route, json, call] of cases) {
       const { api, lines } = setUp(await startCell(() => ({ status: 200, json })));
-      await unreachable(call(api));
+      // The cell took the call; its answer is what the runner cannot read.
+      expect((await unreachable(call(api))).refused).toBe(false);
       expect(lines).toHaveLength(1);
       expect(lines[0]).toContain(route);
     }
@@ -364,7 +386,7 @@ describe('what the cell answers', () => {
 
   it('is unreachable on a body that is not JSON or is too large', async () => {
     const notJson = setUp(await startCell(() => ({ status: 200, text: '<html>' })));
-    await unreachable(notJson.api.renew(SESSION, LEASE));
+    expect((await unreachable(notJson.api.renew(SESSION, LEASE))).refused).toBe(false);
     expect(notJson.lines).toEqual(['the cell did not answer renew (answer not JSON)']);
     const huge = setUp(
       await startCell(() => ({
@@ -372,7 +394,7 @@ describe('what the cell answers', () => {
         json: { ...RENEWAL, filler: 'x'.repeat(2 * 1024 * 1024) },
       })),
     );
-    await unreachable(huge.api.renew(SESSION, LEASE));
+    expect((await unreachable(huge.api.renew(SESSION, LEASE))).refused).toBe(false);
     expect(huge.lines).toEqual(['the cell did not answer renew (answer too large)']);
   });
 

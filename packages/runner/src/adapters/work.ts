@@ -16,14 +16,22 @@
  *   token a renewal brings, join `SessionSecrets` at once, and are forgotten only at the release
  *   or the abandon, after the session's last line was read and its seal answered.
  * - **The cell may be away.** A poll, an update and a release the cell did not answer are made
- *   again after a jittered wait doubling to 30 s; a claim is made again at the number it was
- *   offered (the cell answers the same lease), up to three times a second apart; a renewal is
- *   made again a third of the way to the lease's expiry, and every second past it, until the cell
- *   answers: only `lost` or the release ends a keeper, since after an outage the cell waits a
- *   lease term before it takes anything over.
+ *   again after a jittered wait doubling to 30 s. A claim is made again at the number it was
+ *   offered (the cell answers the same lease), after a jittered wait doubling from 1 s to 5 s,
+ *   for a lease term after its first try, so the cell's own wait for GitHub ends the session in
+ *   its words (the claim then answers `ended`); it runs beside the poll and takes a slot. A
+ *   renewal is made again a third of the way to the lease's expiry (a second at least), and past
+ *   it after a jittered wait doubling from 1 s to 10 s, until the cell answers: only `lost` or the
+ *   release ends a keeper, since after an outage the cell waits a lease term before it takes
+ *   anything over.
+ * - **A refused call is never sent again** (`CellUnreachable.refused`: a 400 or a 413, answered
+ *   the same however often it is sent). A refused update is dropped, and a refused end counts as
+ *   taken, so the session is let go; a refused release abandons the session; a refused claim is
+ *   given up. A renewal is the exception: it carries nothing but the lease, so it is made again.
  * - **No line holds a secret.** Every line names ids, numbers and fixed words; the cell's
  *   reasons are logged by `cellApi.ts`, through `safeReason`.
  */
+import { LEASE_SECONDS } from '@consola/runner-protocol';
 import type {
   Harness,
   LeaseCall,
@@ -84,37 +92,51 @@ export type Say = (
   sandboxId?: string,
 ) => Effect.Effect<void>;
 
-/** How many times a claim is made, the first included, while the cell does not answer it. */
-export const CLAIM_ATTEMPTS = 3;
-/** Between a claim's tries. */
-export const CLAIM_RETRY_MS = 1000;
-/** The least wait before a renewal the cell did not answer is made again, past its expiry too. */
+/** The longest wait before a claim the cell did not answer is made again. */
+export const CLAIM_RETRY_MAX_MS = 5000;
+/**
+ * How long after its first try a claim the cell does not answer is made again: a lease term, past
+ * the cell's own wait for GitHub (half a lease term), which then ends the session in its words.
+ */
+export const CLAIM_FOR_MS = LEASE_SECONDS * 1000;
+/**
+ * The least wait before a renewal the cell did not answer is made again, and the first wait past
+ * the lease's expiry.
+ */
 export const RENEW_RETRY_MIN_MS = 1000;
+/** The longest wait before a renewal past the lease's expiry is made again. */
+export const RENEW_RETRY_MAX_MS = 10_000;
 /** How often a keeper looks for a lost lease, or a session that may be let go. */
 export const KEEPER_LOOK_MS = 500;
 
 /** The work's timing, which a test shortens. */
 export type WorkTiming = {
-  /** `CLAIM_ATTEMPTS`. */
-  readonly claimAttempts: number;
-  /** `CLAIM_RETRY_MS`. */
-  readonly claimRetryMs: number;
+  /** The first wait before a claim is made again: `CELL_RETRY_FIRST_MS`. */
+  readonly claimRetryFirstMs: number;
+  /** `CLAIM_RETRY_MAX_MS`. */
+  readonly claimRetryMaxMs: number;
+  /** `CLAIM_FOR_MS`. */
+  readonly claimForMs: number;
   /** The first wait before a poll, an update or a release is made again: `CELL_RETRY_FIRST_MS`. */
   readonly retryFirstMs: number;
   /** The longest such wait: `CELL_RETRY_MAX_MS`. */
   readonly retryMaxMs: number;
   /** `RENEW_RETRY_MIN_MS`. */
   readonly renewRetryMinMs: number;
+  /** `RENEW_RETRY_MAX_MS`. */
+  readonly renewRetryMaxMs: number;
   /** `KEEPER_LOOK_MS`. */
   readonly lookMs: number;
 };
 
 const TIMING: WorkTiming = {
-  claimAttempts: CLAIM_ATTEMPTS,
-  claimRetryMs: CLAIM_RETRY_MS,
+  claimRetryFirstMs: CELL_RETRY_FIRST_MS,
+  claimRetryMaxMs: CLAIM_RETRY_MAX_MS,
+  claimForMs: CLAIM_FOR_MS,
   retryFirstMs: CELL_RETRY_FIRST_MS,
   retryMaxMs: CELL_RETRY_MAX_MS,
   renewRetryMinMs: RENEW_RETRY_MIN_MS,
+  renewRetryMaxMs: RENEW_RETRY_MAX_MS,
   lookMs: KEEPER_LOOK_MS,
 };
 
@@ -133,9 +155,12 @@ type Said = { readonly update: SessionUpdate; readonly sandboxId?: string };
 /**
  * The runner's one way to say a session's updates. Per session they go out one at a time, in the
  * order said, each made again after a jittered wait (doubling to 30 s) while the cell does not
- * answer, until it is taken or `lost`. One said with no lease held (`leaseOf` null: not claimed,
- * released, or lost) is dropped, with a line. An end (`endOf`) marks the book `said` as it goes
- * out, then `applied`; `lost` marks the lease lost (`LeaseBook.lose`), which its keeper abandons.
+ * answer, until it is taken, refused or `lost`. One said with no lease held (`leaseOf` null: not
+ * claimed, released, or lost) is dropped, with a line. An end (`endOf`) marks the book `said` as it
+ * goes out, then `applied`; a refused one counts as `applied`, so the session is let go (the cell
+ * ends a session whose lease goes without its end). Any other refused update is dropped, with a
+ * line naming the session alone. `lost` marks the lease lost (`LeaseBook.lose`), which its keeper
+ * abandons.
  * `say` returns once the update waits its turn, never waiting for the cell. Its senders run in
  * the scope it is made in.
  */
@@ -171,6 +196,17 @@ export const makeUpdateSender = (
             }
             if (isEnd) book.endApplied(sessionId);
             return;
+          }
+          if (answer.failure.refused) {
+            if (!isEnd) {
+              return yield* log(
+                `the cell refused an update of session ${sessionId}: it is dropped`,
+              );
+            }
+            book.endApplied(sessionId);
+            return yield* log(
+              `the cell refused the end of session ${sessionId}: it is taken as said, and the session let go`,
+            );
           }
           yield* Effect.sleep(
             Duration.millis(
@@ -265,8 +301,8 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
     const timing = { ...TIMING, ...options.timing };
     const random = options.random ?? Math.random;
     const stopping = yield* Deferred.make<void>();
-    /** Claims under way: a lease the cell may have granted and the book does not hold yet. */
-    let claiming = 0;
+    /** The sessions whose claim is under way: a lease the cell may grant, and a slot it takes. */
+    const claiming = new Set<string>();
     /** The sessions whose stop was asked of the sessions, so it is asked once. */
     const stopsAsked = new Set<string>();
 
@@ -291,13 +327,19 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         book.drop(sessionId);
       });
 
-    /** A lost lease: its session is no longer read, its sandbox left to the runner that holds it. */
-    const abandon = (sessionId: string): Effect.Effect<void> =>
+    /**
+     * A session no longer this runner's (a lost lease, a refused release): it is no longer read,
+     * and its sandbox is left as it is, to whichever runner holds it, or to the cell's sweep.
+     */
+    const abandon = (sessionId: string, why: string): Effect.Effect<void> =>
       Effect.gen(function* () {
-        yield* log(`session ${sessionId}'s lease is lost: it is left to the runner that holds it`);
+        yield* log(why);
         yield* sessions.abandon(sessionId);
         yield* forget(sessionId);
       });
+
+    const lostLine = (sessionId: string) =>
+      `session ${sessionId}'s lease is lost: it is left to the runner that holds it`;
 
     /** Completes once the book holds the session lost, or not at all. */
     const untilLost = (sessionId: string): Effect.Effect<typeof LOST> =>
@@ -309,25 +351,41 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         }
       }).pipe(Effect.as(LOST));
 
-    /** One renewal; answers when the next is due, in the clock's milliseconds. */
-    const renew = (sessionId: string): Effect.Effect<number> =>
+    /**
+     * One renewal; answers when the next is due, in the clock's milliseconds, and how many renewals
+     * in a row have failed past the lease's expiry (`late`), which the wait past it doubles with.
+     */
+    const renew = (sessionId: string, late: number): Effect.Effect<{ at: number; late: number }> =>
       Effect.gen(function* () {
         const lease = book.leaseOf(sessionId);
-        if (lease === null) return 0;
+        if (lease === null) return { at: 0, late };
         const answer = yield* Effect.raceFirst(
           Effect.result(cell.renew(sessionId, lease)),
           untilLost(sessionId),
         );
         const nowMs = yield* Clock.currentTimeMillis;
-        if (answer === LOST) return nowMs;
+        if (answer === LOST) return { at: nowMs, late };
         if (Result.isFailure(answer)) {
+          // Refused or not answered alike: a renewal carries nothing but the lease.
           const expiry = book.expiryOf(sessionId) ?? 0;
-          return nowMs + Math.max(timing.renewRetryMinMs, renewAfterMs(expiry, nowMs));
+          if (nowMs < expiry * 1000) {
+            return {
+              at: nowMs + Math.max(timing.renewRetryMinMs, renewAfterMs(expiry, nowMs)),
+              late: 0,
+            };
+          }
+          const wait = retryDelayMs(
+            late + 1,
+            random(),
+            timing.renewRetryMinMs,
+            timing.renewRetryMaxMs,
+          );
+          return { at: nowMs + wait, late: late + 1 };
         }
         const renewal = answer.success;
         if (renewal === 'lost') {
           book.lose(sessionId);
-          return nowMs;
+          return { at: nowMs, late: 0 };
         }
         book.renewed(sessionId, renewal.leaseExpiresAt);
         if (renewal.gitToken !== undefined) {
@@ -337,23 +395,29 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           yield* Effect.forkIn(sessions.writeGitToken(sessionId, token), scope);
         }
         if (renewal.stop) yield* askStop(sessionId);
-        return nowMs + renewAfterMs(renewal.leaseExpiresAt, nowMs);
+        return { at: nowMs + renewAfterMs(renewal.leaseExpiresAt, nowMs), late: 0 };
       });
 
-    /** Lets a session's lease go, until the cell takes it or answers `lost`. */
+    /** Lets a session's lease go, until the cell takes it, refuses it or answers `lost`. */
     const release = (sessionId: string): Effect.Effect<void> =>
       Effect.gen(function* () {
         for (let failures = 1; ; failures += 1) {
           const lease = book.leaseOf(sessionId);
-          if (lease === null) return yield* abandon(sessionId);
+          if (lease === null) return yield* abandon(sessionId, lostLine(sessionId));
           const answer = yield* Effect.result(cell.release(sessionId, lease));
           if (Result.isSuccess(answer)) {
             if (answer.success === 'lost') {
               book.lose(sessionId);
-              return yield* abandon(sessionId);
+              return yield* abandon(sessionId, lostLine(sessionId));
             }
             yield* log(`released session ${sessionId} at lease ${lease.lease}`);
             return yield* forget(sessionId);
+          }
+          if (answer.failure.refused) {
+            return yield* abandon(
+              sessionId,
+              `the cell refused the release of session ${sessionId}: it is dropped, its lease left to run out`,
+            );
           }
           yield* Effect.sleep(retryDelay(failures));
         }
@@ -366,39 +430,57 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
     const keeper = (sessionId: string): Effect.Effect<void> =>
       Effect.gen(function* () {
         const startMs = yield* Clock.currentTimeMillis;
-        let renewAtMs = startMs + renewAfterMs(book.expiryOf(sessionId) ?? 0, startMs);
+        let next = { at: startMs + renewAfterMs(book.expiryOf(sessionId) ?? 0, startMs), late: 0 };
         for (;;) {
           const state = book.endStateOf(sessionId);
           if (state === null) return;
-          if (state === 'lost') return yield* abandon(sessionId);
+          if (state === 'lost') return yield* abandon(sessionId, lostLine(sessionId));
           if (state === 'applied' && COPY_OVER.has(copies.done(sessionId))) {
             return yield* release(sessionId);
           }
           const nowMs = yield* Clock.currentTimeMillis;
-          if (nowMs < renewAtMs) {
-            yield* Effect.sleep(Duration.millis(Math.min(timing.lookMs, renewAtMs - nowMs)));
+          if (nowMs < next.at) {
+            yield* Effect.sleep(Duration.millis(Math.min(timing.lookMs, next.at - nowMs)));
             continue;
           }
-          renewAtMs = yield* renew(sessionId);
+          next = yield* renew(sessionId, next.late);
         }
       });
 
-    /** Claims an offered start at its number, again while the cell does not answer. */
+    /**
+     * Claims an offered start at its number, again while the cell does not answer, for
+     * `claimForMs` after the first try; a refusal gives it up at once.
+     */
     const claimAt = Effect.fn('claimAt')(function* (work: Extract<RunnerWork, { kind: 'start' }>) {
       const call = { runnerId, lease: work.lease };
-      for (let attempt = 1; ; attempt += 1) {
+      const firstMs = yield* Clock.currentTimeMillis;
+      for (let failures = 1; ; failures += 1) {
         const answer = yield* Effect.result(cell.claim(work.sessionId, call));
         if (Result.isSuccess(answer)) {
           const claimed = answer.success;
           return claimed === 'taken' || claimed === 'ended' ? null : claimed;
         }
-        if (attempt >= timing.claimAttempts) {
+        if (answer.failure.refused) {
           yield* log(
-            `gave up claiming session ${work.sessionId} at lease ${work.lease} after ${attempt} tries`,
+            `the cell refused the claim of session ${work.sessionId} at lease ${work.lease}`,
           );
           return null;
         }
-        yield* Effect.sleep(Duration.millis(timing.claimRetryMs));
+        const leftMs = firstMs + timing.claimForMs - (yield* Clock.currentTimeMillis);
+        if (leftMs <= 0) {
+          yield* log(
+            `gave up claiming session ${work.sessionId} at lease ${work.lease} after ${failures} tries`,
+          );
+          return null;
+        }
+        const wait = retryDelayMs(
+          failures,
+          random(),
+          timing.claimRetryFirstMs,
+          timing.claimRetryMaxMs,
+        );
+        // The last try comes at the window's end, never past it.
+        yield* Effect.sleep(Duration.millis(Math.min(wait, leftMs)));
       }
     });
 
@@ -436,25 +518,29 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
 
     const offered = Effect.fn('offered')(function* (work: Extract<RunnerWork, { kind: 'start' }>) {
       if (yield* Deferred.isDone(stopping)) return;
-      if (book.endStateOf(work.sessionId) !== null) {
-        return yield* log(`ignored a start of session ${work.sessionId}: it holds it already`);
+      const sessionId = work.sessionId;
+      if (book.endStateOf(sessionId) !== null || claiming.has(sessionId)) {
+        return yield* log(`ignored a start of session ${sessionId}: it holds it already`);
       }
       if (work.takeover && !takeovers) {
         return yield* log(
-          `ignored a takeover of session ${work.sessionId}: this runner takes none over`,
+          `ignored a takeover of session ${sessionId}: this runner takes none over`,
         );
       }
-      claiming += 1;
-      yield* Effect.gen(function* () {
+      // Beside the poll, which goes on (a pool whose runner stops asking reads as offline), and
+      // taking a slot until it is held or given up.
+      claiming.add(sessionId);
+      const claimed = Effect.gen(function* () {
         const claim = yield* claimAt(work);
-        if (claim !== null) yield* holdClaim(work.sessionId, claim);
+        if (claim !== null) yield* holdClaim(sessionId, claim);
       }).pipe(
         Effect.ensuring(
           Effect.sync(() => {
-            claiming -= 1;
+            claiming.delete(sessionId);
           }),
         ),
       );
+      yield* Effect.forkIn(claimed, scope);
     });
 
     const stopOffered = Effect.fn('stopOffered')(function* (
@@ -480,7 +566,7 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           Effect.result(
             cell.work({
               runnerId,
-              slots: Math.max(0, options.slots - book.busy()),
+              slots: Math.max(0, options.slots - book.busy() - claiming.size),
               harnesses: [...harnesses],
               takeovers,
             }),
@@ -507,7 +593,7 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
       held: () => book.held(),
       stopTakingWork: Deferred.succeed(stopping, undefined).pipe(Effect.asVoid),
       allReleased: Effect.gen(function* () {
-        while (claiming > 0 || book.size() > 0) {
+        while (claiming.size > 0 || book.size() > 0) {
           yield* Effect.sleep(Duration.millis(timing.lookMs));
         }
       }),

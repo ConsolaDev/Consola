@@ -81,10 +81,15 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   `CellUnreachable` and logged through `safeReason`; a 409 `lease_taken` is
   `'taken'`, a 410 `'ended'`, a 409 `lease_lost` `'lost'`, and any other status,
   a network failure or a timeout is `CellUnreachable`, which the caller tries
-  again. No line holds the token. `work.ts` calls it: the long poll, the claims,
-  each held lease's keeper (its renewals and its release) and the update sender
-  (`makeWork`, `makeUpdateSender`, over one `LeaseBook`). The bin does not wire
-  them yet: the socket is still the runner's way to the cell.
+  again, unless it is `refused` (a 400 or a 413: the cell read the call and
+  refused it, and the same call is answered the same). No line holds the
+  token. `work.ts` calls it: the long poll, the claims (each beside the poll,
+  taking a slot, made again at its number for a lease term), each held lease's
+  keeper (its renewals and its release) and the update sender (`makeWork`,
+  `makeUpdateSender`, over one `LeaseBook`); a refused update is dropped, a
+  refused end counts as taken, a refused release abandons its session and a
+  refused claim is given up. The bin does not wire them yet: the socket is
+  still the runner's way to the cell.
 - `src/main.ts` is the bin: it listens for SIGTERM and SIGINT, then imports
   `bin.ts` and calls its `main` (a signal that comes while it loads ends it
   with exit 0). It takes its own listeners off only once `main` has put the
