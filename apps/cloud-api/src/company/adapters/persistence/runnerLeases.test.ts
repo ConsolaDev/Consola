@@ -124,27 +124,23 @@ const query = (over: Partial<WorkQuery> = {}): WorkQuery => ({
  * committed while this one waited on the lock. PGlite runs one transaction at a time, so this is
  * how a test lays two claims over each other as Postgres runs them.
  */
-function lockWaitsOn(meanwhile: (tx: Transaction) => Promise<unknown>): Database {
+function lockWaitsOn(meanwhile: (tx: Transaction) => Promise<void>): Database {
   let waited = false;
-  const waiting = (tx: Transaction): Transaction =>
-    new Proxy(tx, {
-      get(target, property, receiver) {
-        const value: unknown = Reflect.get(target, property, receiver);
-        if (property !== 'execute' || waited) return value;
-        return async (query: Parameters<Transaction['execute']>[0]) => {
+  // Each object is the one it wraps, by its prototype, but for the one method it replaces.
+  const racing: Database = Object.create(db);
+  racing.transaction = <T>(run: (tx: Transaction) => Promise<T>) =>
+    db.transaction((tx) => {
+      const waiting: Transaction = Object.create(tx);
+      waiting.execute = (async (query: Parameters<Transaction['execute']>[0]) => {
+        if (!waited) {
           waited = true;
-          await meanwhile(target);
-          return target.execute(query);
-        };
-      },
+          await meanwhile(tx);
+        }
+        return tx.execute(query);
+      }) as Transaction['execute'];
+      return run(waiting);
     });
-  return new Proxy(db, {
-    get(target, property, receiver) {
-      if (property !== 'transaction') return Reflect.get(target, property, receiver);
-      return (run: (tx: Transaction) => Promise<unknown>) =>
-        target.transaction((tx) => run(waiting(tx)));
-    },
-  });
+  return racing;
 }
 
 async function leaseOf(sessionId: string, pool = SHARED_POOL): Promise<RunnerLease | null> {
@@ -631,11 +627,12 @@ describe("a workspace's cap", () => {
     await queued('sprocket-next');
     // Each claim reads its lease unheld at 0, then waits on the workspace's lock while runner-a's
     // first claim of sprocket-last takes the fifth slot and commits.
-    const firstClaimLands = (tx: Transaction) =>
-      tx
+    const firstClaimLands = async (tx: Transaction) => {
+      await tx
         .update(runnerLeases)
         .set({ number: 1, runnerId: 'runner-a', expiresAt: T + 90, renewedAt: T })
         .where(eq(runnerLeases.sessionId, 'sprocket-last'));
+    };
     const again = await createRunnerLeaseStore(lockWaitsOn(firstClaimLands)).claim(
       'sprocket-last',
       'runner-a',

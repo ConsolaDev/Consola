@@ -92,8 +92,9 @@ checks fails when the rule is broken.
 
 ### Every company table carries its workspace id
 
-Every table has `workspace_id text not null`, except the accounts tables.
-`ACCOUNT_TABLES` names each, with its reason:
+Every table has `workspace_id text not null`, except the accounts tables and
+one company table, `pool_runner` (`WORKSPACE_FREE_TABLES`, below).
+`ACCOUNT_TABLES` names each accounts table, with its reason:
 
 | Table | Why it has no `workspace_id` |
 | --- | --- |
@@ -292,7 +293,8 @@ Each part is built in rings, and imports point inward only.
     (`createSlackStores`) build, and `openWorkspace` (`teams.ts`). The
     shared pool's `runner_lease` and `pool_runner` are in `tables.ts`, and
     their store is `runnerLeases.ts` (`createRunnerLeaseStore`), whose
-    compare-and-sets are below ("The runner pool");
+    compare-and-sets are below ("The runner pool"), with `leaseRows.ts`, the
+    held-at rule it shares with the records' store;
   - `http/` is company's contract (`contract.ts`, GitHub's routes in
     `gitHubContract.ts`, Slack's in `slackContract.ts`), the routes (`app.ts`:
     `COMPANY_ROUTES` and `registerCompanyRoutes`; `gitHub.ts`: `GITHUB_ROUTES`
@@ -650,7 +652,7 @@ header goes as it is. `auth.api` limits nothing and reads no address, so only
 
 A workspace is the top level people see, as in Notion: a company, a team, or
 only you. In the database it is Better Auth's `organization` row, whose id is
-the workspace id every company table carries, and a person is in it through a
+the workspace id a company table carries, and a person is in it through a
 `member` row; everything Consola says, its API included, says "workspace".
 Anyone signed in can make one, belong to several and switch between them.
 
@@ -1591,10 +1593,18 @@ runner through the `RunnerChannel` port.
   reported (the provider's or the start script's), shown as it came.
   `errorCode` is a code the app decided itself (`CELL_FAILURE_CODES`:
   `runner_restarted`, `runner_unreachable`, `runner_failed` for a failure a
-  runner reported without a message, `runnerFailure`, and an agent run's
-  four, below), which `cloud-web` words. A failed row has exactly one of them,
-  so a runner can never forge a code by naming one in its message, and the web
-  never shows a code as text.
+  runner reported without a message, `runnerFailure`, the shared pool's four,
+  next, and an agent run's four, below), which `cloud-web` words. A failed row
+  has exactly one of them, so a runner can never forge a code by naming one in
+  its message, and the web never shows a code as text.
+- **The shared pool's failure codes**, for any session the pool runs, a
+  person's or an agent run's. `runner_lost`: the runner holding the session's
+  lease went away and no other took it over in time. `start_waited_too_long`:
+  the start waited in line past the longest wait and no runner took it.
+  `no_model_key`: the workspace had no key for the session's harness.
+  `github_unavailable`: GitHub did not answer when the start needed it. The
+  pool's sweep also ends a starting session no lease holds
+  `runner_unreachable` (below, "The runner pool").
 - **Stop never waits for the runner.** A person can always end a session
   they see: the row becomes `stopped` at once, and the runner is told only
   when it is the session's own runner and connected. A runner that is away or
@@ -1702,13 +1712,6 @@ in `company/domain/agentRun.ts`, the use cases in
   harness (`harness_not_offered`), or the plan throws or the reader refuses it
   (`agent_run_invalid`, the reason logged). A start the socket cannot send is
   `runner_unreachable`, as a person's is.
-- **The shared pool's failure codes.** `runner_lost`: the runner holding the
-  session's lease went away and no other took it over in time.
-  `start_waited_too_long`: the start waited in line past the longest wait and
-  no runner took it. `no_model_key`: the workspace had no key for the
-  session's harness. `github_unavailable`: GitHub did not answer when the start
-  needed it. The pool's sweep also ends a starting session no lease holds
-  `runner_unreachable` (below, "The runner pool").
 - **Follow-ups** (`sendFollowUp(ports, { workspaceId, sessionId }, { key,
   text, author: { personId, label } })`, `application/followUps.ts`). The app
   hands a running agent run's orchestrator a person's message: a reply in the
@@ -2303,45 +2306,64 @@ renewing it, while it runs the session. A lease that runs out is offered to
 another runner, which takes over the session's sandbox. Nothing composes it
 yet: PR F adds its routes, its timer and pool mode, and the runner's socket
 (above) serves as before until PR I. The rules are `domain/runnerLease.ts`
-(`sweepStep`, `startRefusal`, `takesSlot`, `waitingOf`), pure and in whole
-seconds; the use cases `application/runnerPool.ts`; the store
-`adapters/persistence/runnerLeases.ts`.
+(`sweepStep`, `unleasedEnd`, `startRefusal`, `takesSlot`, `waitingOf`), pure
+and in whole seconds; the use cases `application/runnerPool.ts`; the store
+`adapters/persistence/runnerLeases.ts`, with `leaseRows.ts`, the bounds of a
+lease's number and what holding it at a number is, which the records' store
+shares.
 
-- **The tables.** `runner_lease`, one row per session in line or running,
-  keyed by its session (a foreign key to `cloud_session`, cascading), with its
-  `workspace_id`: its pool and harness, its `number`, its holder (`runner_id`
-  with `expires_at`, both or neither) and last renewal (`renewed_at`), whether
-  it is a takeover (`takeover`), its place in line (`queued_at`) and last offer
-  (`offered_at`), a person's stop (`stop_asked`, and when its holder was told,
-  `stop_told_at`), the sandbox it runs in, its git pin, and the agent run it
-  starts as JSON text. `pool_runner`, a runner of a pool as its long poll last
-  said: its harnesses as JSON text, its free slots, whether it takes sessions
-  over and when it last asked. It is the one exception to the first rule
-  (`WORKSPACE_FREE_TABLES`, above, "Every company table carries its workspace
-  id"): the shared pool serves every workspace, so its runners belong to none.
-  And on `conversation_record`, `events_held` and `documents_held`, which with
-  `held` and `bytes` say where a record's copy stands, for a runner that takes
-  the session over (below, "An ended session's record").
-- **Every change is a compare-and-set on the lease's number**, which moves on
-  with every claim and every offer for takeover, so a change made at a number
-  the lease left changes nothing:
+- **The tables.** `runner_lease`, one row per session from its start's place
+  in line until its runner releases it or the sweep removes it, which may be
+  after the session ended, keyed by its session (a foreign key to
+  `cloud_session`, cascading), with its `workspace_id`: its pool and harness,
+  its `number`, its holder (`runner_id` with `expires_at`, both or neither)
+  and last renewal (`renewed_at`), whether it is a takeover (`takeover`), its
+  place in line (`queued_at`) and last offer (`offered_at`), a person's stop
+  (`stop_asked`, and when its holder was told, `stop_told_at`), the sandbox it
+  runs in, its git pin, and the agent run it starts as JSON text
+  (`agent_run`), which only a claim reads: it holds the factory's files, which
+  a renewal, an update, a batch or the sweep never need. `pool_runner`, a
+  runner of a pool as its long poll last said: its harnesses as JSON text, its
+  free slots, whether it takes sessions over and when it last asked. It is the
+  one exception to the first rule (`WORKSPACE_FREE_TABLES`, above, "Every
+  company table carries its workspace id"): the shared pool serves every
+  workspace, so its runners belong to none. Where a record's copy stands, for
+  a runner that takes the session over, is the record's (below, "An ended
+  session's record").
+- **The number.** A lease's `number` moves on with every claim and every offer
+  for takeover. A claim, a holder's changes and the sweep's are
+  compare-and-sets on it, so a change made at a number the lease left changes
+  nothing. Putting a start in line, offering work and a person's stop are
+  guarded otherwise:
   - an offer is one statement per kind of work (a stop the holder was not
     told, then a takeover for a runner that takes them, then the oldest start
     it can run), which picks its lease `for update skip locked`, so two copies
     of the app never offer one lease at once. An offered lease is not offered
     again for `OFFER_HOLD_SECONDS`, and a start's offer counts as one of its
     workspace's slots meanwhile;
-  - a claim moves the offered number on by one. The same runner's claim made
-    again (its answer lost on the wire) is answered the same lease (Review
-    Focus 1). A start's claim re-checks the workspace's cap under the
-    workspace's lock in the pool (`pg_advisory_xact_lock`) and is `taken` when
-    no slot is free, so the cap is strict; a takeover's claim, and a claim made
-    again, hold their slot already;
+  - a claim moves the offered number on by one, and answers the agent run the
+    start was queued with beside the lease. The same runner's claim made again
+    (its answer lost on the wire) is answered the same lease, even when its
+    first claim took the workspace's last slot while the one made again waited
+    for the lock: at the cap a claim is judged on the lease as it stands, never
+    answered `taken` outright. A start's claim re-checks the workspace's cap
+    under the workspace's lock in the pool (`pg_advisory_xact_lock`) and is
+    `taken` when no slot is free, so the cap is strict; a takeover's claim, and
+    a claim made again, hold their slot already;
   - a renewal, a release and `heldBy` act only at the holder's runner and
-    number, `setSandbox` and `pinGit` only at a held number, and
-    `offerTakeover` and `remove` at the number alone. A person's stop
-    (`askStop`) removes a start nobody holds, and marks a held or offered
-    lease, so its holder hears `stop`.
+    number. `setSandbox`, `pinGit` and a record's writes act at a held number
+    and check no runner: their callers check `heldBy` first, and at a held
+    number the holder is fixed. The sweep's `offerTakeover` acts only on a
+    lease held at the number it read, and its `remove` at that number, each
+    also only at the expiry it read (`expires_at` is not distinct from it),
+    which a renewal moves;
+  - a person's stop (`askStop`) holds the lease's row while it judges it: it
+    removes a start nobody holds, so nothing ever claims it, and marks a held
+    lease or an offered takeover, so its holder hears `stop` and a takeover of
+    it is offered no more;
+  - a renewal answers `stop` when a person asked to stop the lease, or its
+    session ended or is gone, whatever ended it, so a runner never keeps a
+    sandbox for a session the app holds ended.
 - **A holder's writes.** A record's batch or seal under a lease locks the
   lease's row at its number in its own transaction, and keeps nothing when no
   runner holds it there (`lease-lost`), so a runner cut off by a takeover never
@@ -2352,34 +2374,37 @@ seconds; the use cases `application/runnerPool.ts`; the store
 - **The sweep** (`sweepPool`), which PR F runs on a timer, in pool mode alone:
   a session a runner's socket serves has no lease, so the sweep would end it
   and seal its record. Each item is on its own: one that fails is reported by
-  its ids and its code, never what a record holds, and left to the next sweep.
-  - **Nothing before `sweepFrom`** (Review Focus 3). After the app was away
-    longer than a lease, every lease has run out. The runners get one lease
-    term to renew, and until then a sweep takes over, ends, seals and forgets
-    nothing.
+  its ids and its code, never what a record holds, and left to a later step or
+  sweep.
+  - **Nothing before `sweepFrom`.** After the app was away longer than a
+    lease, every lease has run out. The runners get one lease term to renew,
+    and until then a sweep takes over, ends, seals and forgets nothing, so a
+    session whose runner is alive is never taken from it for the app's own
+    absence.
   - **Each lease, by `sweepStep`.** A held lease that ran out is offered for
-    takeover (`offerTakeover` at the number read, the polls woken once). With
-    no sandbox, or `TAKEOVER_WITHIN_SECONDS` (10 minutes) after its last
-    renewal, it ends its session `failed`, `runner_lost` instead, and so does a
-    takeover nobody claims in that time. A start that waited `startWaitSeconds`
-    ends `start_waited_too_long`. A lease whose session ended goes, with its
-    record sealed, once no runner holds it ahead of its expiry. Ending or
-    letting go removes the lease first, by compare-and-set on
-    the number read, and only when that lands ends the session and seals its
-    record `unfinished` by Consola. So two sweeps at once act once, and a read
-    that another sweep or a claim acted on since changes nothing.
-  - **Live sessions with no lease** (`unleasedLive`): a `running` one ends
-    `runner_lost` at once (its lease went without its end), a `starting` one
-    `runner_unreachable` once it was made `startWaitSeconds` ago.
+    takeover (`offerTakeover`, the polls woken once). With no sandbox, or
+    `TAKEOVER_WITHIN_SECONDS` (10 minutes) after its last renewal, it ends its
+    session `failed`, `runner_lost` instead, and so does a takeover nobody
+    claims in that time. A start that waited `startWaitSeconds` ends
+    `start_waited_too_long`. A lease whose session ended goes, with its record
+    sealed, once no runner holds it ahead of its expiry. Ending or letting go
+    removes the lease first; only when that lands does it end the session and
+    seal its record `unfinished` by Consola. Each acts on the lease as read,
+    its number and its expiry, so two sweeps at once act once, and a read that
+    another sweep, a claim or a renewal acted on since changes nothing: a
+    holder that renews between the sweep's read and its act keeps its lease.
+    What fails once the lease went is picked up by the steps below, in the same
+    sweep or a later one; a `start_waited_too_long` whose end failed so ends
+    `runner_unreachable` there.
+  - **Live sessions with no lease** (`unleasedLive`, by `unleasedEnd`): a
+    `running` one ends `runner_lost` at once (its lease went without its end),
+    a `starting` one `runner_unreachable` once it was made `startWaitSeconds`
+    ago.
   - **Records with no lease** (`listUnleasedUnsealed`) of a session that ended
     are sealed `unfinished` by Consola, with the session's end. This replaces
     `sealUnclaimedRecords` in the pool.
   - **Runners** that did not ask for work within an hour are forgotten
     (`RUNNER_FORGOTTEN_AFTER_SECONDS`).
-  - **Accepted:** a holder that renews in the instant between the sweep's read
-    and its compare-and-set can still lose the lease, since both compare the
-    number alone and a renewal does not move it. Its next call is
-    `lease_lost`, and it lets go.
 - **Tests.** `domain/runnerLease.test.ts` holds the rules,
   `runnerLeases.test.ts` the store's compare-and-sets, and
   `application/runnerPool.test.ts` the use cases and the sweep, on the real

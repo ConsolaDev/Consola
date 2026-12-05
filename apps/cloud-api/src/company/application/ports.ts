@@ -528,7 +528,9 @@ export type ConversationRecordStore = {
    * session's copy is still `from` (none yet, for the first batch, which makes it in the session's
    * workspace), and adds `counts`, the events and app documents the batch itself carries, to where
    * the copy stands. `moved` when the copy moved meanwhile, `lease-lost` when `lease` is no longer
-   * held at that number; either way nothing was kept.
+   * held at that number; either way nothing was kept. Under a lease it checks the number, and that
+   * the lease is held there, not the runner: its caller checks `heldBy` first. At a held number
+   * the holder is fixed, since every claim and every offer for takeover moves the number on.
    */
   keepBatch(
     workspaceId: string,
@@ -543,7 +545,8 @@ export type ConversationRecordStore = {
   /**
    * Seals `held` as `to` (sealed), with what the seal made and how, and drops its batches, in one
    * transaction, if the copy is still `held.copy`. `moved` when it moved, `lease-lost` when
-   * `lease` is no longer held at that number; either way nothing changed.
+   * `lease` is no longer held at that number; either way nothing changed. Under a lease it checks
+   * the number, and that the lease is held there, not the runner, as `keepBatch` does.
    */
   seal(
     held: HeldCopy,
@@ -615,10 +618,12 @@ export type ClaimResult =
 /**
  * Where the app keeps the runner leases of its pools and the runners that last asked them for
  * work (`domain/runnerLease.ts`; "Cloud · Design: Shared runner pools",
- * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38). A lease's
- * changes are compare-and-sets on its `number`, which moves on with every claim and every offer
- * for takeover, so a change made at a number the lease left changes nothing. Times are whole
- * seconds since the epoch. Every method throws when the database does not answer.
+ * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38). A claim,
+ * a holder's changes and the sweep's are compare-and-sets on a lease's `number` (the sweep's on the
+ * expiry it read too), which moves on with every claim and every offer for takeover, so a change
+ * made at a number the lease left changes nothing; putting a start in line, offering work and a
+ * person's stop are not. Times are whole seconds since the epoch. Every method throws when the
+ * database does not answer.
  */
 export type RunnerLeaseStore = {
   queue(start: QueuedStart): Promise<void>;
@@ -665,7 +670,17 @@ export type RunnerLeaseStore = {
     leaseSeconds: number,
   ): Promise<RunnerLease | null>;
   heldBy(sessionId: string, runnerId: string, number: number): Promise<RunnerLease | null>;
+  /**
+   * Keeps the sandbox the session runs in on its lease, if the lease is held at `number`. It
+   * checks the number, not the runner: its caller checks `heldBy` first. At a held number the
+   * holder is fixed, since every claim and every offer for takeover moves the number on.
+   */
   setSandbox(sessionId: string, number: number, sandboxId: string): Promise<boolean>;
+  /**
+   * Keeps the session's git pin and when its token runs out on its lease, if the lease is held at
+   * `number`. Like `setSandbox`, it checks the number, not the runner: its caller checks `heldBy`
+   * first.
+   */
   pinGit(sessionId: string, number: number, pin: GitPin, tokenExpiresAt: number): Promise<boolean>;
   /** `asked` for a held or offered-for-takeover lease; an unheld start's lease is removed (`removed`); `none` when there is none. */
   askStop(sessionId: string): Promise<'asked' | 'removed' | 'none'>;

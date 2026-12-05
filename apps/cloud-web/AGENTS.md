@@ -968,7 +968,9 @@ every status.
   (`.session-ended`), a stop's do not. A session that never ran has its words
   alone (below). A failure says the runner's message as it came, or the
   sentence for the API's code (`runner_restarted`, `runner_unreachable`,
-  `runner_failed`, and an agent run's four: see "Agent runs"), never a code.
+  `runner_failed`, the shared pool's `runner_lost`, `start_waited_too_long`,
+  `no_model_key`, which names the harness, and `github_unavailable`, and an
+  agent run's four: see "Agent runs"), never a code.
 - **The chat** (`ui/SessionChat.tsx`) is `@consola/conversation-ui`'s
   `ConversationTimeline` and, below it, its `ConversationComposer`, with the
   package's stylesheet, inside the page's Radix `Theme`. It fills
