@@ -392,9 +392,18 @@ function runnerSettingProblems(values: Record<RunnerSetting, string | undefined>
  */
 function runnerModeProblems(input: Record<string, string | undefined>): string[] {
   if (input.RUNNER_WORKSPACE_ID !== undefined) {
-    return POOL_ONLY_SETTINGS.filter((name) => input[name] !== undefined).map(
-      (name) => `${name}: only the shared pool reads it, and RUNNER_WORKSPACE_ID is set: unset one`,
-    );
+    const alone = RUNNER_SETTINGS.every((name) => input[name] === undefined)
+      ? [
+          "RUNNER_WORKSPACE_ID: is set, so the runner's socket needs RUNNER_SECRET, PASS_PRIVATE_KEY and SESSION_SECRETS_KEY",
+        ]
+      : [];
+    return [
+      ...alone,
+      ...POOL_ONLY_SETTINGS.filter((name) => input[name] !== undefined).map(
+        (name) =>
+          `${name}: only the shared pool reads it, and RUNNER_WORKSPACE_ID is set: unset one`,
+      ),
+    ];
   }
   const problems: string[] = [];
   if (input.RUNNER_SECRET_PREVIOUS !== undefined && input.RUNNER_SECRET === undefined) {

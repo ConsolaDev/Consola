@@ -665,6 +665,15 @@ describe('loadConfig, the runner and its passes', () => {
     },
   );
 
+  it('refuses RUNNER_WORKSPACE_ID alone, naming the three the runner needs', () => {
+    const failure = failureOf({ ...valid, RUNNER_WORKSPACE_ID: 'acme' });
+    expect(failure.problems).toEqual([
+      expect.stringMatching(
+        /^RUNNER_WORKSPACE_ID: .*RUNNER_SECRET, PASS_PRIVATE_KEY and SESSION_SECRETS_KEY/,
+      ),
+    ]);
+  });
+
   it('refuses one of the three alone, naming the two it needs', () => {
     const failure = failureOf({ ...valid, RUNNER_SECRET: SECRET });
     expect(failure.problems).toEqual([
