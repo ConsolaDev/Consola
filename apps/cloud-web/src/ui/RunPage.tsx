@@ -6,18 +6,15 @@ import { NO_FILTERS, withFactory } from '../domain/runFilters';
 import { messageForRunAnswer, runRefreshFailedWords } from '../domain/runMessages';
 import { RUN_POLL_WAITING_MS, runPollDelay, safeItemUrl } from '../domain/runs';
 import type { RunAnswer, RunDetail } from '../domain/runs';
-import type { RunPlace } from '../domain/runsRoute';
 import { itemKindOf, itemLabel, itemLinkWords, lookOf, statusWords } from '../domain/runWords';
 import type { WorkspaceMember } from '../domain/teams';
 import type { MyWorkspace } from '../domain/workspace';
 import { readRunPagePrefs, writeRunPagePrefs } from '../services/runPagePrefs';
 import type { RunPagePrefs } from '../services/runPagePrefs';
 import { runsService } from '../services/runs';
-import { showRunPlace } from '../services/runsAddress';
-import { ApprovalCard } from './ApprovalCard';
 import { RunInfoPanel } from './RunInfoPanel';
 import type { RunInfoSectionId } from './RunInfoPanel';
-import { RequestPane, StepsPane } from './RunPanes';
+import { RunPane } from './RunPane';
 import { noteRunMissing, noteRunRead } from './runCrumbs';
 import { RunStop } from './RunStop';
 import { StatusGlyph } from './RunStatusIcon';
@@ -33,30 +30,23 @@ type PageView =
 
 /**
  * One run, laid out as the desktop lays out a session: its header (its status and its controls,
- * under the breadcrumb bar, which names it and where it sits), then its main pane beside the info
- * panel. What its record says of it (its factory, title and request) goes to the bar
- * (`runCrumbs.ts`). A request's
- * pane is its conversation with the orchestrator; an automation run's is its steps. While the
- * session a request's conversation is held in starts or runs, the header has Stop (`RunStop`).
+ * under the breadcrumb bar, which names it and where it sits), then its main pane, its
+ * conversation with the orchestrator (`RunPane`), beside the info panel. What its record says of
+ * it (its factory and title) goes to the bar (`runCrumbs.ts`). While the session its conversation
+ * is held in starts or runs, the header has Stop (`RunStop`).
  *
- * It reads the run again every few seconds while the run or an automation it started works, more
- * slowly while it waits on someone, and not at all once nothing on it can change or the tab is
- * hidden. A refresh that fails keeps the run as it was read, and says when that was.
+ * It reads the run again every few seconds while it works, more slowly while it waits on someone,
+ * and not at all once it has ended or the tab is hidden. A refresh that fails keeps the run as it
+ * was read, and says when that was.
  */
 export function RunPage({
   workspace,
   runId,
-  place,
-  meId,
   members,
   listHash,
 }: {
   workspace: MyWorkspace;
   runId: string;
-  /** Where on the page the address says: steps or file, and the step chosen. */
-  place: RunPlace;
-  /** The person's global id, to say "you" of their own answers. */
-  meId: string;
   members: WorkspaceMember[] | null;
   listHash: string;
 }) {
@@ -69,19 +59,14 @@ export function RunPage({
   const detail = view.kind === 'shown' ? view.detail : null;
   const live = detail ? runPollDelay(detail) !== null : false;
   const now = useNow(live ? 1000 : 30_000);
-  // The file's own answer says the latest version; a run without one asks the list's facets.
-  const askedLatest = useLatestVersion(
-    workspace.id,
-    detail && !detail.source ? detail.run.factory.id : null,
-  );
-  const latestVersion = detail?.source?.latestVersion ?? askedLatest;
+  const latestVersion = useLatestVersion(workspace.id, detail?.run.factory.id ?? null);
 
   const readNow = usePoll(`${workspace.id} ${runId}`, async (current) => {
     const answer = await runsService.loadRun(workspace, runId);
     if (!current()) return null;
     if (answer.kind === 'found') {
       setView({ kind: 'shown', detail: answer.detail, failedAt: null });
-      noteRunRead(workspace.id, answer.detail);
+      noteRunRead(workspace.id, answer.detail.run);
       return runPollDelay(answer.detail);
     }
     const previous = shownView.current;
@@ -106,29 +91,8 @@ export function RunPage({
       folded: isOpen(id) ? [...prefs.folded, id] : prefs.folded.filter((folded) => folded !== id),
     });
 
-  // An automation the request started, to open in its Automations tab and take the person to:
-  // the one the address names as the page opens, then each the info panel points at.
-  const [childReveal, setChildReveal] = useState<{ run: string; seq: number } | null>(() =>
-    place.view === 'automations' && place.run ? { run: place.run, seq: 1 } : null,
-  );
-  const showChild = (childId: string) => {
-    showRunPlace(runId, { view: 'automations', step: null, run: childId });
-    setChildReveal((last) => ({ run: childId, seq: (last?.seq ?? 0) + 1 }));
-  };
-
   const run = detail?.run ?? null;
   const itemUrl = run?.item ? safeItemUrl(run.item.url) : null;
-  const approval = detail?.approval ? (
-    <ApprovalCard
-      approval={detail.approval}
-      runId={runId}
-      workspace={workspace}
-      meId={meId}
-      members={members}
-      now={now}
-      onAnswered={readNow}
-    />
-  ) : null;
   const look = run ? lookOf(run) : null;
 
   return (
@@ -229,44 +193,19 @@ export function RunPage({
 
           {view.kind === 'shown' && (
             <div className="run-body" data-info={prefs.infoPanel || undefined}>
-              <section
-                className="run-pane"
-                aria-label={view.detail.request ? 'Conversation' : 'Steps'}
-              >
+              <section className="run-pane" aria-label="Conversation">
                 {view.failedAt && (
                   <p className="run-stale" role="status">
                     {runRefreshFailedWords(view.failedAt)}
                   </p>
                 )}
-                {view.detail.request ? (
-                  <RequestPane
-                    detail={view.detail}
-                    held={held}
-                    members={members}
-                    now={now}
-                    place={place}
-                    onPlace={(next) => showRunPlace(runId, next)}
-                    reveal={childReveal}
-                    workspace={workspace}
-                    lead={approval}
-                  />
-                ) : (
-                  <StepsPane
-                    detail={view.detail}
-                    now={now}
-                    place={place}
-                    onPlace={(next) => showRunPlace(runId, next)}
-                    lead={approval}
-                  />
-                )}
+                <RunPane detail={view.detail} held={held} members={members} now={now} />
               </section>
               {prefs.infoPanel && (
                 <div className="run-info">
                   <RunInfoPanel
                     detail={view.detail}
                     held={held}
-                    chatOpen={place.view !== 'automations'}
-                    onShowChild={showChild}
                     members={members}
                     latestVersion={latestVersion}
                     now={now}
@@ -284,10 +223,9 @@ export function RunPage({
 }
 
 /**
- * The cloud session a request's conversation is held in (`RunDetail.conversation`), read for the
- * whole page while it shows the run: its header stops it, its Conversation tab draws it, and its
- * info panel says how it ran, where it works and the agents it dispatched, whichever tab is in front. A run
- * with none holds none.
+ * The cloud session a run's conversation is held in (`RunDetail.conversation`), read for the
+ * whole page while it shows the run: its header stops it, its pane draws it, and its info panel
+ * says how it ran, where it works and the agents it dispatched. A run with none holds none.
  */
 function WithHeldSession({
   workspace,

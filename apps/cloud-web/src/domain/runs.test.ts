@@ -1,23 +1,20 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { components } from './apiContract';
 import {
-  BACKGROUND_TRIGGERS,
   isLive,
   LIST_POLL_LIVE_MS,
   LIST_POLL_QUIET_MS,
   listPollDelay,
   mergeRefresh,
   PHASES,
-  progressOf,
   RUN_POLL_ACTIVE_MS,
   RUN_POLL_WAITING_MS,
   refreshLimit,
   runPollDelay,
   safeItemUrl,
   starterOf,
-  stepHasEnded,
 } from './runs';
-import type { Phase, RUN_TRIGGERS, RunSummary, RunTrigger } from './runs';
+import type { Phase, RunSummary } from './runs';
 
 type Schemas = components['schemas'];
 
@@ -25,21 +22,21 @@ type Schemas = components['schemas'];
 function aRun(overrides: Partial<RunSummary> = {}): RunSummary {
   return {
     id: 'run-1',
-    kind: 'automation',
+    kind: 'request',
     title: 'Review the pull request',
     status: 'running',
     phase: 'active',
     waitingOn: null,
     factory: { id: 'f-1', name: 'Reviews', version: 2 },
     teamId: 't-1',
-    automation: 'review',
+    automation: null,
     parentId: null,
     trigger: 'manual',
-    triggerDetail: null,
+    triggerDetail: 'web',
     startedBy: 'p-ada',
     item: null,
     runner: 'cloud',
-    progress: { total: 4, done: 1, current: 'review' },
+    progress: null,
     children: null,
     summary: null,
     error: null,
@@ -66,39 +63,11 @@ describe('the page’s copies of the contract', () => {
     expectTypeOf<keyof Schemas['PhaseCounts']>().toEqualTypeOf<Phase>();
     expect([...PHASES].sort()).toEqual(['active', 'completed', 'failed', 'needs-you', 'stopped']);
   });
-
-  it('names every trigger, and background runs are the three no person pulls', () => {
-    expectTypeOf<(typeof RUN_TRIGGERS)[number]>().toEqualTypeOf<RunTrigger>();
-    expect(BACKGROUND_TRIGGERS).toEqual(['cron', 'event', 'poll']);
-  });
 });
 
 describe('isLive', () => {
   it('is a run that works or waits on someone', () => {
     expect(PHASES.filter((phase) => isLive({ phase }))).toEqual(['active', 'needs-you']);
-  });
-});
-
-describe('stepHasEnded', () => {
-  it('reads the status as the API counts progress, not the finish time', () => {
-    const statuses: Array<Schemas['StepStatus']> = [
-      'pending',
-      'queued',
-      'running',
-      'waiting',
-      'completed',
-      'failed',
-      'skipped',
-      'reported',
-      'not-run',
-    ];
-    expect(statuses.filter((status) => stepHasEnded({ status }))).toEqual([
-      'completed',
-      'failed',
-      'skipped',
-      'reported',
-      'not-run',
-    ]);
   });
 });
 
@@ -154,43 +123,16 @@ describe('listPollDelay', () => {
 
 describe('runPollDelay', () => {
   it('reads a working run every few seconds', () => {
-    expect(runPollDelay({ run: { phase: 'active' }, children: [] })).toBe(RUN_POLL_ACTIVE_MS);
+    expect(runPollDelay({ run: { phase: 'active' } })).toBe(RUN_POLL_ACTIVE_MS);
   });
 
   it('reads a run that waits on someone more slowly', () => {
-    expect(runPollDelay({ run: { phase: 'needs-you' }, children: [] })).toBe(RUN_POLL_WAITING_MS);
+    expect(runPollDelay({ run: { phase: 'needs-you' } })).toBe(RUN_POLL_WAITING_MS);
   });
 
-  it('follows a request’s automations, which can still work after it', () => {
-    expect(runPollDelay({ run: { phase: 'completed' }, children: [{ phase: 'active' }] })).toBe(
-      RUN_POLL_ACTIVE_MS,
-    );
-  });
-
-  it('stops once nothing on the page can change', () => {
-    expect(
-      runPollDelay({ run: { phase: 'failed' }, children: [{ phase: 'completed' }] }),
-    ).toBeNull();
-  });
-});
-
-describe('progressOf', () => {
-  it('is an automation run’s steps ended', () => {
-    expect(progressOf(aRun({ progress: { total: 4, done: 1, current: 'x' } }))).toBe(0.25);
-  });
-
-  it('is a request’s automations ended', () => {
-    const children = { total: 4, active: 1, needsYou: 1, failed: 1 };
-    expect(progressOf(aRun({ progress: null, children }))).toBe(0.5);
-  });
-
-  it('says nothing for a run with nothing to count', () => {
-    expect(progressOf(aRun({ progress: { total: 0, done: 0, current: null } }))).toBeNull();
-    expect(
-      progressOf(
-        aRun({ progress: null, children: { total: 0, active: 0, needsYou: 0, failed: 0 } }),
-      ),
-    ).toBeNull();
+  it('stops once the run has ended', () => {
+    expect(runPollDelay({ run: { phase: 'failed' } })).toBeNull();
+    expect(runPollDelay({ run: { phase: 'completed' } })).toBeNull();
   });
 });
 

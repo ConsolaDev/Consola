@@ -2,16 +2,13 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   Bot,
-  CalendarClock,
   ChevronRight,
   CircleDot,
   Clock,
   Cloud,
   Coins,
-  CornerLeftUp,
   Cpu,
   Factory,
-  FileCode,
   FolderGit2,
   Gauge,
   GitBranch,
@@ -20,15 +17,11 @@ import {
   Layers,
   Link2,
   Lock,
-  MessageCircleQuestion,
-  Radar,
   Repeat,
   ShieldCheck,
   Sparkles,
   SquareTerminal,
-  Tag,
   Timer,
-  Wallet,
   Webhook,
   Workflow,
   Zap,
@@ -52,32 +45,19 @@ import {
   momentsOf,
   neverRan,
   placesOf,
-  stepsFacts,
   usageFacts,
 } from '../domain/runFacts';
 import type { FactId, Facts, Place, RunFactsInput } from '../domain/runFacts';
-import {
-  appliesToWords,
-  fileVersionWords,
-  modeWords,
-  triggerDefinitionWords,
-} from '../domain/runFile';
-import { NO_CHILDREN_WORDS } from '../domain/runMessages';
-import { isLive, safeItemUrl, starterOf } from '../domain/runs';
-import type { RunAgent, RunDetail, RunSource, RunSummary, Starter } from '../domain/runs';
-import { hashOfRun } from '../domain/runsRoute';
+import { safeItemUrl, starterOf } from '../domain/runs';
+import type { RunAgent, RunDetail, RunSummary, Starter } from '../domain/runs';
 import {
   agoInWords,
-  costInWords,
   durationInWords,
   fullTime,
   isWebRequest,
   itemLabel,
   lookOf,
-  progressWords,
-  questionWords,
   runnerWords,
-  shareOf,
   slackSourceOf,
   statusWords,
   triggerWords,
@@ -98,35 +78,22 @@ import type { HeldSession } from './useCloudSession';
 const ICON = 14;
 
 /** The info panel's sections, by id: what the page keeps folded. */
-export type RunInfoSectionId =
-  | 'request'
-  | 'harness'
-  | 'sandbox'
-  | 'agents'
-  | 'automations'
-  | 'usage'
-  | 'budget'
-  | 'run'
-  | 'definition';
+export type RunInfoSectionId = 'request' | 'harness' | 'usage' | 'sandbox' | 'agents';
 
 /**
- * A run's facts beside it, as the desktop's info panel states a session's. A request has the
- * request itself, the automations it started (each live, each opening in the request's Automations
- * tab) and its budget. An agent run, whose conversation is a cloud session, says how it ran
- * (`domain/runFacts.ts`): Harness and model, Usage (its budget too, when it has none), Sandbox, and
- * the agents its orchestrator dispatched (each with its status, opening on its last report; each
- * report also reaches the conversation as Consola's message once its agent ends).
- * What its session and its chat say takes its row from the start and fills as it is known
- * (`held`). An automation run has what it is, what started it (its request, when one did, which it
- * links to) and how its agent steps ran together; then, when the API holds the file it ran, its
- * Definition: the file (a link to its File view), the version against the latest, the trigger,
- * the mode and what it applies to.
+ * A run's facts beside it, as the desktop's info panel states a session's: what it is (its status,
+ * who or what started it, the automation of its factory's team that fired, its factory and
+ * version, the agent that takes the first turn, its item, and when it started and ended). An agent
+ * run, whose conversation is a cloud session, also says how it ran (`domain/runFacts.ts`):
+ * Harness and model, Usage, Sandbox, and the agents its orchestrator dispatched (each with its
+ * status, opening on its last report; each report also reaches the conversation as Consola's
+ * message once its agent ends). What its session and its chat say takes its row from the start
+ * and fills as it is known (`held`). A run of an older shape, with no conversation, has only what
+ * it is.
  */
 export function RunInfoPanel({
   detail,
   held,
-  chatOpen,
-  onShowChild,
   members,
   latestVersion,
   now,
@@ -134,140 +101,57 @@ export function RunInfoPanel({
   onToggle,
 }: {
   detail: RunDetail;
-  /** The cloud session a request's conversation is held in; null for any other run. */
+  /** The cloud session the run's conversation is held in; null for a run with none. */
   held: HeldSession | null;
-  /** Whether the request's Conversation tab is in front, so its chat reads how the run ran. */
-  chatOpen: boolean;
-  /** Shows an automation the request started in its Automations tab, open and scrolled to. */
-  onShowChild: (childId: string) => void;
   members: WorkspaceMember[] | null;
   latestVersion: number | null;
   now: number;
   isOpen: (id: RunInfoSectionId) => boolean;
   onToggle: (id: RunInfoSectionId) => void;
 }) {
-  const { run, request } = detail;
-  const starter = starterOf(run, members);
+  const { run } = detail;
   const fold = (id: RunInfoSectionId) => ({ open: isOpen(id), onToggle: () => onToggle(id) });
-
-  if (request) {
-    const session = held?.view.kind === 'shown' ? held.view.session : null;
-    // A session that could not be read says nothing: its conversation says why.
-    const inSession = held !== null && held.view.kind !== 'refused';
-    const ended = detail.children.filter((child) => !isLive(child)).length;
-    const input: RunFactsInput | null = inSession
-      ? { detail, session, chat: held.facts, chatOpen, now }
-      : null;
-    const usage = input ? usageFacts(input) : null;
-    return (
-      <InfoPanel label="Request info">
-        <InfoSection title="Request" {...fold('request')}>
-          <StatusRow run={run} session={session} now={now} />
-          <StarterRow run={run} starter={starter} parent={null} now={now} />
-          <AutomationRow run={run} session={session} reading={inSession && session === null} />
-          <FactoryRow run={run} latestVersion={latestVersion} />
-          <AgentRow name={firstAgentOf(detail.steps, session)} agents={detail.agents} />
-          <ItemRow run={run} />
-          {request.question && (
-            <InfoRow
-              icon={<MessageCircleQuestion size={ICON} />}
-              label={questionWords(request.question, now)}
-              title={`Asked ${fullTime(request.question.at)}; open until ${fullTime(request.question.until)}`}
-              tone="warning"
-            />
-          )}
-          <MomentRows run={run} session={session} />
-          {!inSession && <RunnerRow runner={run.runner} />}
-        </InfoSection>
-
-        {input && (
-          <InfoSection title="Harness and model" {...fold('harness')}>
-            <FactRows facts={harnessFacts(input)} />
-          </InfoSection>
-        )}
-
-        {usage && (usage.facts.length > 0 || usage.notes.length > 0) && (
-          <InfoSection title="Usage" {...fold('usage')}>
-            <FactRows facts={usage} />
-          </InfoSection>
-        )}
-
-        {input && (
-          <InfoSection title="Sandbox" {...fold('sandbox')}>
-            {placesOf(session, run).map((place) => (
-              <PlaceRow key={place.id} place={place} />
-            ))}
-            <RunnerRow runner={run.runner} />
-          </InfoSection>
-        )}
-
-        {input && <AgentsSection session={session} agents={detail.agents} fold={fold('agents')} />}
-
-        <InfoSection
-          title="Automations"
-          {...fold('automations')}
-          actions={
-            detail.children.length > 0 ? (
-              <span title={`${ended} of ${detail.children.length} ended`}>
-                {ended}/{detail.children.length}
-              </span>
-            ) : undefined
-          }
-        >
-          {detail.children.length === 0 ? (
-            <InfoQuiet>{NO_CHILDREN_WORDS}</InfoQuiet>
-          ) : (
-            detail.children.map((child) => (
-              <ChildRow
-                key={child.id}
-                requestId={run.id}
-                run={child}
-                now={now}
-                onShow={() => onShowChild(child.id)}
-              />
-            ))
-          )}
-        </InfoSection>
-
-        {/* An agent run with no budget says so in Usage: nothing counts what it spends. */}
-        {(detail.conversation === null || request.budget !== null) && (
-          <InfoSection title="Budget" {...fold('budget')}>
-            <BudgetRows budget={request.budget} spent={request.spent} />
-          </InfoSection>
-        )}
-      </InfoPanel>
-    );
-  }
-
-  const steps = stepsFacts(detail.steps, run);
+  const session = held?.view.kind === 'shown' ? held.view.session : null;
+  // A session that could not be read says nothing: its conversation says why.
+  const inSession = held !== null && held.view.kind !== 'refused';
+  const input: RunFactsInput | null = inSession ? { detail, session, chat: held.facts, now } : null;
+  const usage = input ? usageFacts(input) : null;
+  const request = detail.request !== null;
   return (
-    <InfoPanel label="Run info">
-      <InfoSection title="Run" {...fold('run')}>
-        <StatusRow run={run} session={null} now={now} />
-        {run.automation && (
-          <InfoRow
-            icon={<Workflow size={ICON} />}
-            label={run.automation}
-            value={run.progress ? stepCount(run.progress) : undefined}
-            title={run.progress ? progressWords(run.progress) : undefined}
-          />
-        )}
+    <InfoPanel label={request ? 'Request info' : 'Run info'}>
+      <InfoSection title={request ? 'Request' : 'Run'} {...fold('request')}>
+        <StatusRow run={run} session={session} now={now} />
+        <StarterRow run={run} starter={starterOf(run, members)} now={now} />
+        <AutomationRow run={run} session={session} reading={inSession && session === null} />
         <FactoryRow run={run} latestVersion={latestVersion} />
-        <StarterRow run={run} starter={starter} parent={detail.parent} now={now} />
+        <AgentRow name={firstAgentOf(detail.steps, session)} agents={detail.agents} />
         <ItemRow run={run} />
-        <MomentRows run={run} session={null} />
-        <RunnerRow runner={run.runner} />
+        <MomentRows run={run} session={session} />
+        {!inSession && <RunnerRow runner={run.runner} />}
       </InfoSection>
-      {steps.facts.length > 0 && (
+
+      {input && (
+        <InfoSection title="Harness and model" {...fold('harness')}>
+          <FactRows facts={harnessFacts(input)} />
+        </InfoSection>
+      )}
+
+      {usage && (usage.facts.length > 0 || usage.notes.length > 0) && (
         <InfoSection title="Usage" {...fold('usage')}>
-          <FactRows facts={steps} />
+          <FactRows facts={usage} />
         </InfoSection>
       )}
-      {detail.source && (
-        <InfoSection title="Definition" {...fold('definition')}>
-          <DefinitionRows runId={run.id} source={detail.source} />
+
+      {input && (
+        <InfoSection title="Sandbox" {...fold('sandbox')}>
+          {placesOf(session, run).map((place) => (
+            <PlaceRow key={place.id} place={place} />
+          ))}
+          <RunnerRow runner={run.runner} />
         </InfoSection>
       )}
+
+      {input && <AgentsSection session={session} agents={detail.agents} fold={fold('agents')} />}
     </InfoPanel>
   );
 }
@@ -286,9 +170,7 @@ const FACT_ICONS: Readonly<Record<FactId, ReactNode>> = {
   output: <ArrowUpFromLine size={ICON} />,
   context: <Layers size={ICON} />,
   subagents: <Bot size={ICON} />,
-  agent: <Bot size={ICON} />,
   cost: <Coins size={ICON} />,
-  budget: <Wallet size={ICON} />,
 };
 
 /** A section's facts by their names, then what must be said of them. */
@@ -481,50 +363,6 @@ function AgentsSection({
   );
 }
 
-/** What the run executed, as its factory's file defines it. */
-function DefinitionRows({ runId, source }: { runId: string; source: RunSource }) {
-  return (
-    <>
-      <InfoRow
-        icon={<FileCode size={ICON} />}
-        label={<code className="run-info-code run-info-path">{source.path}</code>}
-        title={`Show ${source.path} as the run executed it`}
-        href={hashOfRun(runId, { view: 'file', step: null, run: null })}
-      />
-      <InfoRow
-        icon={<GitCommitVertical size={ICON} />}
-        label={fileVersionWords(source.version, source.latestVersion)}
-        title="The version this run executed, and the factory’s latest"
-      />
-      <InfoRow
-        icon={<Zap size={ICON} />}
-        label={
-          source.trigger.detail ? (
-            <>
-              {triggerDefinitionWords(source.trigger.kind)}{' '}
-              <code className="run-info-code">{source.trigger.detail}</code>
-            </>
-          ) : (
-            triggerDefinitionWords(source.trigger.kind)
-          )
-        }
-        title="Trigger"
-      />
-      <InfoRow icon={<ShieldCheck size={ICON} />} label={modeWords(source.mode)} title="Mode" />
-      <InfoRow
-        icon={<Tag size={ICON} />}
-        label={appliesToWords(source.appliesTo)}
-        title="Applies to"
-      />
-    </>
-  );
-}
-
-/** `2 of 4`, said short where `progressWords` says it whole. */
-function stepCount(progress: NonNullable<RunSummary['progress']>): string {
-  return `${progress.done} of ${progress.total}`;
-}
-
 /** A status glyph in its colour, in a row's icon column. */
 function LookIcon({ run }: { run: Pick<RunSummary, 'status' | 'phase' | 'waitingOn'> }) {
   const look = lookOf(run);
@@ -557,37 +395,13 @@ function StatusRow({
   );
 }
 
-const TRIGGER_ICONS: Record<string, ReactNode> = {
-  cron: <CalendarClock size={ICON} />,
-  event: <Webhook size={ICON} />,
-  poll: <Radar size={ICON} />,
-};
-
-/** Who or what started the run: a person, its request (a link to it), or a schedule, event or poll. */
-function StarterRow({
-  run,
-  starter,
-  parent,
-  now,
-}: {
-  run: RunSummary;
-  starter: Starter;
-  parent: RunDetail['parent'];
-  now: number;
-}) {
+/**
+ * Who or what started the run: a person; for a run no person started, Slack's way, the web app,
+ * or its event (a pull request's, named), any other way said as automatic.
+ */
+function StarterRow({ run, starter, now }: { run: RunSummary; starter: Starter; now: number }) {
   const when = agoInWords(run.createdAt, now);
   const at = `Started ${fullTime(run.createdAt)}`;
-  if (parent) {
-    return (
-      <InfoRow
-        icon={<CornerLeftUp size={ICON} />}
-        label={parent.title}
-        value={when}
-        title={`Started by its request, “${parent.title}”`}
-        href={hashOfRun(parent.id)}
-      />
-    );
-  }
   if (starter.kind !== 'none') {
     const name =
       starter.kind === 'member'
@@ -610,13 +424,14 @@ function StarterRow({
   if (isWebRequest(run)) {
     return <InfoRow icon={<Lock size={ICON} />} label={WEB_SOURCE_WORDS} value={when} title={at} />;
   }
+  const event = run.trigger === 'event';
   return (
     <InfoRow
-      icon={TRIGGER_ICONS[run.trigger] ?? <Timer size={ICON} />}
+      icon={event ? <Webhook size={ICON} /> : <Timer size={ICON} />}
       label={
         slack ? (
           slack.words
-        ) : run.triggerDetail ? (
+        ) : event && run.triggerDetail ? (
           <>
             {triggerWords(run.trigger)} <code className="run-info-code">{run.triggerDetail}</code>
           </>
@@ -694,104 +509,5 @@ function ItemRow({ run }: { run: RunSummary }) {
       href={url ?? undefined}
       external
     />
-  );
-}
-
-/**
- * One automation the request started, live: it opens in the request's Automations tab, scrolled
- * to; its own page is a modifier-click away, or "Open run" there.
- */
-function ChildRow({
-  requestId,
-  run,
-  now,
-  onShow,
-}: {
-  requestId: string;
-  run: RunSummary;
-  now: number;
-  onShow: () => void;
-}) {
-  const worked = workedFor(run, now);
-  const time = worked !== null ? durationInWords(worked) : agoInWords(run.createdAt, now);
-  const step = isLive(run) ? run.progress?.current : null;
-  return (
-    <InfoRow
-      icon={<LookIcon run={run} />}
-      label={run.automation ?? run.title}
-      value={step ? `${step} · ${time}` : time}
-      title={[
-        statusWords(run),
-        run.progress ? progressWords(run.progress) : null,
-        run.error ?? run.summary,
-      ]
-        .filter(Boolean)
-        .join('. ')}
-      tone={run.error ? 'error' : undefined}
-      href={hashOfRun(requestId, { view: 'automations', step: null, run: run.id })}
-      onFollow={onShow}
-    />
-  );
-}
-
-/** What a request may spend and has spent, with a meter when it has a budget. */
-function BudgetRows({
-  budget,
-  spent,
-}: {
-  budget: { usd: number; runs: number } | null;
-  spent: { usd: number; runs: number };
-}) {
-  if (!budget) {
-    return (
-      <>
-        <InfoRow icon={<Coins size={ICON} />} label="Spent" value={costInWords(spent.usd)} />
-        <InfoRow
-          icon={<Workflow size={ICON} />}
-          label="Automations started"
-          value={String(spent.runs)}
-        />
-        <InfoQuiet>No budget set: it may spend and start as much as it needs.</InfoQuiet>
-      </>
-    );
-  }
-  return (
-    <>
-      <BudgetRow
-        icon={<Coins size={ICON} />}
-        label="Spent"
-        value={`${costInWords(spent.usd)} of ${costInWords(budget.usd)}`}
-        share={shareOf(spent.usd, budget.usd)}
-      />
-      <BudgetRow
-        icon={<Workflow size={ICON} />}
-        label="Automations started"
-        value={`${spent.runs} of ${budget.runs}`}
-        share={shareOf(spent.runs, budget.runs)}
-      />
-    </>
-  );
-}
-
-/** A row of the budget, with a meter under it that fills to what is spent, once, as it shows. */
-function BudgetRow({
-  icon,
-  label,
-  value,
-  share,
-}: {
-  icon: ReactNode;
-  label: string;
-  value: string;
-  share: number;
-}) {
-  const level = share >= 1 ? 'over' : share >= 0.8 ? 'near' : 'within';
-  return (
-    <div className="run-budget">
-      <InfoRow icon={icon} label={label} value={value} />
-      <span className="run-meter" data-level={level} aria-hidden="true">
-        <span className="run-meter-fill" style={{ transform: `scaleX(${share})` }} />
-      </span>
-    </div>
   );
 }

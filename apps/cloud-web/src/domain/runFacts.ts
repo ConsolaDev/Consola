@@ -2,7 +2,7 @@ import { hadConversation, isEnded, repositoryTitle, repositoryWords } from './cl
 import type { CloudSession } from './cloudSession';
 import { HARNESS_NAMES } from './cloudSessionMessages';
 import { isLive } from './runs';
-import type { RunAgent, RunDetail, RunSummary, StepSummary } from './runs';
+import type { RunAgent, RunDetail, RunSummary } from './runs';
 import { costInWords, durationInWords } from './runWords';
 
 /**
@@ -30,9 +30,7 @@ export type FactId =
   | 'output'
   | 'context'
   | 'subagents'
-  | 'agent'
-  | 'cost'
-  | 'budget';
+  | 'cost';
 
 /** One row: what it is, and what it says; null while it is still to come. */
 export type Fact = {
@@ -120,14 +118,9 @@ export function mergeChatFacts(seen: ChatFacts, next: ChatFacts): ChatFacts {
 
 /** What the panel reads a run's facts from. `session` is null while it is being read. */
 export type RunFactsInput = {
-  readonly detail: Pick<RunDetail, 'run' | 'request' | 'steps' | 'agents'>;
+  readonly detail: Pick<RunDetail, 'run' | 'steps' | 'agents'>;
   readonly session: CloudSession | null;
   readonly chat: ChatFacts;
-  /**
-   * Whether the run's chat is open, so what its conversation says can come: its tab is in front.
-   * Behind another tab, it is not read until the person opens it.
-   */
-  readonly chatOpen: boolean;
   readonly now: number;
 };
 
@@ -391,8 +384,7 @@ export function harnessFacts(input: RunFactsInput): Facts {
       ultracodeFact(input),
       accessFact(input, standing),
     ]),
-    notes:
-      standing === 'pending' && !input.chatOpen ? [CONVERSATION_AWAY_WORDS] : modelNotes(input),
+    notes: modelNotes(input),
   };
 }
 
@@ -465,9 +457,6 @@ export function usageFacts(input: RunFactsInput): Facts {
   const cost = costInWords(detail.run.costUsd);
   const always: Array<Fact | null> = [
     cost === null ? null : { id: 'cost', label: 'Cost', value: cost },
-    detail.request && detail.request.budget === null
-      ? { id: 'budget', label: 'Budget', value: 'None', title: 'Nothing caps what it spends.' }
-      : null,
   ];
   if (standing === 'never-ran') return { facts: present(always), notes: [] };
   if (standing === 'lost') return { facts: present(always), notes: [CONVERSATION_LOST_WORDS] };
@@ -501,13 +490,6 @@ export function usageFacts(input: RunFactsInput): Facts {
     notes: [],
   };
 }
-
-/**
- * Under how an agent run ran while its chat is behind another tab: the rest comes from its
- * conversation, which is read only once its tab is opened.
- */
-export const CONVERSATION_AWAY_WORDS =
-  'Its conversation says the rest of how it ran. Open the Conversation tab to read it.';
 
 /** An agent run whose conversation was not kept: what it used went with it. */
 export const CONVERSATION_LOST_WORDS =
@@ -620,45 +602,4 @@ export function momentsOf(
   ];
   if (run.finishedAt !== null) moments.push({ id: 'ended', label: 'Ended', at: run.finishedAt });
   return moments;
-}
-
-/**
- * How an automation run's agent steps ran, together: the models their turns reported, the agents
- * they ran as, their turns, and what the run cost. Each step's own are in its
- * trace. A step no turn has reported on says nothing: its model is only its file's so far.
- */
-export function stepsFacts(steps: readonly StepSummary[], run: Pick<RunSummary, 'costUsd'>): Facts {
-  const agentSteps = steps.filter((step) => step.kind === 'agent');
-  const reported = agentSteps.filter((step) => step.turn !== null);
-  const unique = (values: ReadonlyArray<string | null>) => [
-    ...new Set(values.filter((value): value is string => value !== null)),
-  ];
-  const models = unique(reported.map((step) => step.model)).map(modelName);
-  const agents = unique(
-    agentSteps.flatMap((step) => (step.startedAt === null ? [] : [step.agent])),
-  );
-  const turns = agentSteps
-    .flatMap((step) => [step.turn?.turns ?? null, ...step.previous.map((past) => past.turns)])
-    .filter((count): count is number => count !== null);
-  const cost = costInWords(run.costUsd);
-  const list = (id: FactId, one: string, many: string, values: string[]): Fact | null =>
-    values.length === 0
-      ? null
-      : { id, label: values.length === 1 ? one : many, value: values.join(', ') };
-  return {
-    facts: present([
-      list('model', 'Model', 'Models', models),
-      list('agent', 'Agent', 'Agents', agents),
-      turns.length === 0
-        ? null
-        : {
-            id: 'turns',
-            label: 'Turns',
-            value: String(turns.reduce((sum, count) => sum + count, 0)),
-            title: 'Of every agent step, retries included.',
-          },
-      cost === null ? null : { id: 'cost', label: 'Cost', value: cost },
-    ]),
-    notes: [],
-  };
 }

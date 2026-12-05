@@ -1,5 +1,4 @@
 import type { paths } from '../domain/apiContract';
-import type { ApprovalDecision, ApproveAnswer } from '../domain/runApproval';
 import type { RunFilters } from '../domain/runFilters';
 import type { MembersAnswer, RunAnswer, RunsAnswer } from '../domain/runs';
 import type { WorkspaceMember } from '../domain/teams';
@@ -26,10 +25,8 @@ export function queryOf(
 ): RunsQuery {
   const query: RunsQuery = {};
   if (filters.phases.length > 0) query.phase = [...filters.phases];
-  if (filters.triggers.length > 0) query.trigger = [...filters.triggers];
   if (filters.factoryId) query.factoryId = filters.factoryId;
   else if (filters.teamId) query.teamId = filters.teamId;
-  if (filters.automation) query.automation = filters.automation;
   if (filters.mine) query.mine = 'true';
   const q = filters.q.trim();
   if (q) query.q = q;
@@ -50,39 +47,13 @@ function isRunList(body: unknown): boolean {
     isObject(body.counts) &&
     isObject(body.facets) &&
     Array.isArray(body.facets.factories) &&
-    Array.isArray(body.facets.teams) &&
-    Array.isArray(body.facets.automations)
+    Array.isArray(body.facets.teams)
   );
 }
 
 function isRunDetail(body: unknown): boolean {
-  return (
-    isObject(body) &&
-    isObject(body.run) &&
-    Array.isArray(body.steps) &&
-    Array.isArray(body.children)
-  );
+  return isObject(body) && isObject(body.run) && Array.isArray(body.steps);
 }
-
-/** A body that has the shape of a run's approval: the parts the card reads before anything else. */
-function isApproval(body: unknown): boolean {
-  return (
-    isObject(body) &&
-    typeof body.version === 'number' &&
-    typeof body.mayAnswer === 'boolean' &&
-    isObject(body.team) &&
-    isObject(body.will) &&
-    Array.isArray(body.will.commands) &&
-    Array.isArray(body.will.agents)
-  );
-}
-
-/** The API's 409s to an answer, by their code. */
-const ANSWER_CONFLICTS: Record<string, ApproveAnswer> = {
-  not_waiting: { kind: 'not-waiting' },
-  already_answered: { kind: 'already-answered' },
-  version_moved: { kind: 'version-moved' },
-};
 
 export type RunsService = {
   /** A page of the top-level runs the person sees in `workspace`, narrowed by `filters`. */
@@ -91,19 +62,10 @@ export type RunsService = {
     filters: RunFilters,
     page?: { cursor?: string | null; limit?: number },
   ): Promise<RunsAnswer>;
-  /** One run, with its steps, a request's facts and the automations it started. */
+  /** One run, with its request, the session its conversation is held in and its team's agents. */
   loadRun(workspace: { id: string }, runId: string): Promise<RunAnswer>;
   /** The workspace's members, to name who started each run. */
   loadMembers(workspace: { id: string }): Promise<MembersAnswer>;
-  /**
-   * Answers a run that waits for approval, for the version it asks about: the API records the
-   * first answer for that version, and the run's runner acts on it.
-   */
-  approveRun(
-    workspace: { id: string },
-    runId: string,
-    answer: { decision: ApprovalDecision; version: number },
-  ): Promise<ApproveAnswer>;
 };
 
 /**
@@ -156,36 +118,6 @@ export function createRunsService(options: ApiOptions = {}): RunsService {
         }
         if (response.status === 404 && codeOf(error) === 'run_not_found') {
           return { kind: 'not-found' };
-        }
-        return UNAVAILABLE;
-      } catch {
-        return UNAVAILABLE;
-      }
-    },
-
-    async approveRun(workspace, runId, { decision, version }) {
-      try {
-        const answer = await onWorkspace(workspace.id, (api) =>
-          api.POST('/api/runs/{runId}/approval', {
-            params: { path: { runId } },
-            body: { decision, version },
-          }),
-        );
-        if ('kind' in answer) return answer;
-        const { data, error, response } = answer;
-        if (response.status === 201 && data && isApproval(data)) {
-          return { kind: 'answered', approval: data };
-        }
-        const code = codeOf(error);
-        if (response.status === 400 && code === 'invalid_request') return { kind: 'invalid' };
-        if (response.status === 403 && code === 'not_allowed') return { kind: 'not-allowed' };
-        if (response.status === 404 && code === 'run_not_found') return { kind: 'not-found' };
-        if (
-          response.status === 409 &&
-          typeof code === 'string' &&
-          Object.hasOwn(ANSWER_CONFLICTS, code)
-        ) {
-          return ANSWER_CONFLICTS[code];
         }
         return UNAVAILABLE;
       } catch {

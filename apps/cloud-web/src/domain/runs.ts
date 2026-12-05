@@ -4,14 +4,14 @@ import type { WorkspaceMember } from './teams';
 
 /**
  * A workspace's runs as the web app sees them. They live in the API
- * (`apps/cloud-api/AGENTS.md`, "Runs"), which decides everything: which runs a person sees,
- * each run's phase (a request rolls up to `needs-you` while one of its automations needs
- * someone), the chips' counts and what the filter menus offer. The page only shows it.
+ * (`apps/cloud-api/AGENTS.md`, "Runs"), which decides everything: which runs a person sees, each
+ * run's phase, the chips' counts and what the factory picker offers. The page only shows it.
  *
- * A request is a run whose one step is the factory's orchestrator, started by a person with text;
- * the automations it starts are its children, each an ordinary automation run with steps. Other
- * runs at the top of the list are automation runs nothing's orchestrator started: a schedule, an
- * event, a poll ("background runs"), or a person's manual run.
+ * What Consola runs is an agent run: a request whose conversation is a cloud session, the
+ * factory's orchestrator working in it, started by a pull request's event, a message in Slack or
+ * a person's New session (`RunDetail.conversation`, `apps/cloud-api/AGENTS.md`, "Agent runs").
+ * The API may still list runs of an older shape (a request with no conversation, an automation
+ * run): the page shows what they are, plainly, and nothing of how they ran.
  */
 
 type Schemas = components['schemas'];
@@ -19,7 +19,6 @@ type Schemas = components['schemas'];
 export type Phase = Schemas['Phase'];
 export type RunStatus = Schemas['RunStatus'];
 export type RunTrigger = Schemas['RunTrigger'];
-export type StepStatus = Schemas['StepStatus'];
 /**
  * The pull request, issue or Slack message a run is about. A request from Slack is about its
  * message (`kind: 'slack'`: its permalink and its first line, with no `repo` or `number`).
@@ -27,18 +26,13 @@ export type StepStatus = Schemas['StepStatus'];
 export type RunItem = Schemas['RunItem'];
 export type PhaseCounts = Schemas['PhaseCounts'];
 export type RunSummary = Schemas['RunSummary'];
-export type StepSummary = Schemas['StepSummary'];
-export type StepDefinition = Schemas['StepDefinition'];
 export type RunList = Schemas['RunList'];
 export type RunDetail = Schemas['RunDetail'];
 
-export type LineRange = Schemas['LineRange'];
-export type RunSource = Schemas['RunSource'];
-export type RunApproval = Schemas['RunApproval'];
 /** An agent of the team that takes an agent run, as its file says at the version it executed. */
 export type RunAgent = Schemas['RunAgent'];
 
-/** What the filter menus offer: the factories, teams and automations the person sees. */
+/** What the factory picker offers: the factories and teams the person sees. */
 export type RunFacets = RunList['facets'];
 
 /**
@@ -53,46 +47,14 @@ export const PHASES = [
   'stopped',
 ] as const satisfies readonly Phase[];
 
-/** Every way a run is started, in the Trigger menu's order. */
-export const RUN_TRIGGERS = [
-  'manual',
-  'cron',
-  'event',
-  'poll',
-] as const satisfies readonly RunTrigger[];
-
-/** The triggers of a "background" run: one no person started. */
-export const BACKGROUND_TRIGGERS: readonly RunTrigger[] = ['cron', 'event', 'poll'];
-
 export function isPhase(value: unknown): value is Phase {
   return typeof value === 'string' && (PHASES as readonly string[]).includes(value);
-}
-
-export function isRunTrigger(value: unknown): value is RunTrigger {
-  return typeof value === 'string' && (RUN_TRIGGERS as readonly string[]).includes(value);
 }
 
 /** Whether a run can still change: it runs, or it waits on someone. */
 export function isLive(run: { phase: Phase }): boolean {
   return run.phase === 'active' || run.phase === 'needs-you';
 }
-
-/**
- * Whether a step will not run again in this attempt: the API's own rule for a run's progress
- * (`progress.done`), so the steps pane and the info panel count alike. Read by its status, never
- * by whether it has a finish time.
- */
-export function stepHasEnded(step: { status: StepStatus }): boolean {
-  return ENDED_STEP_STATUSES.has(step.status);
-}
-
-const ENDED_STEP_STATUSES: ReadonlySet<StepStatus> = new Set<StepStatus>([
-  'completed',
-  'failed',
-  'skipped',
-  'reported',
-  'not-run',
-]);
 
 /** A page of runs, at most this many, as the API allows. */
 export const PAGE_MAX = 100;
@@ -141,43 +103,21 @@ export const LIST_POLL_QUIET_MS = 30_000;
 export const RUN_POLL_ACTIVE_MS = 3000;
 export const RUN_POLL_WAITING_MS = 15_000;
 
-/** When the list is read again, given every run it shows, the expanded requests' automations included. */
+/** When the list is read again, given every run it shows. */
 export function listPollDelay(shown: ReadonlyArray<{ phase: Phase }>): number {
   return shown.some(isLive) ? LIST_POLL_LIVE_MS : LIST_POLL_QUIET_MS;
 }
 
-/**
- * When a run's page is read again, or null once nothing on it can change: the run and every
- * automation it started have ended.
- */
-export function runPollDelay(detail: {
-  run: { phase: Phase };
-  children: ReadonlyArray<{ phase: Phase }>;
-}): number | null {
-  const all = [detail.run, ...detail.children];
-  if (all.some((run) => run.phase === 'active')) return RUN_POLL_ACTIVE_MS;
-  if (all.some((run) => run.phase === 'needs-you')) return RUN_POLL_WAITING_MS;
-  return null;
-}
-
-/**
- * How far along a run is, from 0 to 1, for its status icon: an automation run's steps ended, or a
- * request's automations ended. Null when nothing says (a request that started none yet).
- */
-export function progressOf(run: Pick<RunSummary, 'progress' | 'children'>): number | null {
-  if (run.progress && run.progress.total > 0) {
-    return Math.min(1, Math.max(0, run.progress.done / run.progress.total));
-  }
-  if (run.children && run.children.total > 0) {
-    const ended = run.children.total - run.children.active - run.children.needsYou;
-    return Math.min(1, Math.max(0, ended / run.children.total));
-  }
+/** When a run's page is read again, or null once nothing on it can change: the run has ended. */
+export function runPollDelay(detail: { run: { phase: Phase } }): number | null {
+  if (detail.run.phase === 'active') return RUN_POLL_ACTIVE_MS;
+  if (detail.run.phase === 'needs-you') return RUN_POLL_WAITING_MS;
   return null;
 }
 
 /**
  * Who started a run, as the page shows them: a member of the workspace; someone the members list
- * no longer holds (who left); nobody, for a run a schedule, an event, a poll or a request started.
+ * no longer holds (who left); nobody, for a run no person started (a pull request's event).
  * `members` is null while they are not known, and then a person shows without a name.
  */
 export type Starter =
