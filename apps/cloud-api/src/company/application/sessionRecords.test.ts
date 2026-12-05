@@ -441,7 +441,7 @@ describe('receiveRecordMessage under a lease', () => {
     expect(await records.pointOf('s-1')).toEqual(point);
 
     // Its runner went away: offered for takeover, and nothing it sends lands meanwhile.
-    expect(await leases.offerTakeover('s-1', 1)).toBe(true);
+    expect(await leases.offerTakeover('s-1', 1, NOW - 1200 + 90)).toBe(true);
     expect(await receiveRecordMessage(ports, under(1), batch('s-1', 3))).toBe('lease-lost');
     const taken = await leases.claim('s-1', 'runner-new', 2, NOW, SETTINGS);
     // The new runner is told where the copy stands, and prints from there.
@@ -468,7 +468,7 @@ describe('receiveRecordMessage under a lease', () => {
     const leases = await leased();
     await receiveRecordMessage(ports, under(1), batch('s-1', 0));
     await receiveRecordMessage(ports, under(1), batch('s-1', 1));
-    await leases.offerTakeover('s-1', 1);
+    await leases.offerTakeover('s-1', 1, NOW - 1200 + 90);
     // A repeat with other content is refused, and would seal what the copy holds at once.
     expect(await receiveRecordMessage(ports, under(1), batch('s-1', 1, [{ n: 'other' }]))).toBe(
       'lease-lost',

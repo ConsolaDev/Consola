@@ -1,5 +1,5 @@
 import { OFFER_HOLD_SECONDS, TAKEOVER_WITHIN_SECONDS } from '@consola/runner-protocol';
-import type { AgentRun, Harness, Repository } from '@consola/runner-protocol';
+import type { Harness, Repository } from '@consola/runner-protocol';
 import { isEnded } from './cloudSession.js';
 import type { CloudSession } from './cloudSession.js';
 
@@ -13,6 +13,10 @@ export const SHARED_POOL = 'shared';
 /** The GitHub installation and repository a session's git token is minted for. */
 export type GitPin = { installationId: number; repositoryId: number };
 
+/**
+ * A lease as every read but the claim's has it: the agent run its start was queued with is read
+ * only by the claim (`ClaimResult`), since it holds the factory's files and nothing else needs it.
+ */
 export type RunnerLease = {
   workspaceId: string;
   sessionId: string;
@@ -36,7 +40,6 @@ export type RunnerLease = {
   sandboxId: string | null;
   gitPin: GitPin | null;
   gitTokenExpiresAt: number | null;
-  agentRun: AgentRun | null;
 };
 
 export type PoolSettings = {

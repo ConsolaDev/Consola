@@ -230,7 +230,7 @@ describe('the conversation record store', () => {
     const before = await records.pointOf('s-1');
 
     // Its runner went away: the lease is offered for takeover at 2, and no runner holds it.
-    expect(await leases.offerTakeover('s-1', 1)).toBe(true);
+    expect(await leases.offerTakeover('s-1', 1, T + 90)).toBe(true);
     const keepUnder = (lease: number) =>
       records.keepBatch('acme', batch(1), copy(1), copy(2), countsOf(batch(1)), lease);
     const held = { workspaceId: 'acme', sessionId: 's-1', copy: copy(1) };
@@ -268,7 +268,7 @@ describe('the conversation record store', () => {
 
   it('checks no lease for a write with none, as the socket makes it', async () => {
     await leased('s-1', 'acme', 'runner-old');
-    await leases.offerTakeover('s-1', 1);
+    await leases.offerTakeover('s-1', 1, T + 90);
     expect(await keep(batch(0), EMPTY_CONVERSATION_RECORD_COPY, copy(1))).toBe('kept');
     const held = { workspaceId: 'acme', sessionId: 's-1', copy: copy(1) };
     expect(await records.seal(held, { ...copy(2), sealed: true }, sealing, null)).toBe('sealed');

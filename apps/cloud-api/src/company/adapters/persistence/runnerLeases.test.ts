@@ -104,8 +104,10 @@ async function held(
 
 /** A session held at 1 whose runner went away: offered for takeover at 2. */
 async function offeredForTakeover(sessionId: string, options: Queue = {}): Promise<void> {
-  await held(sessionId, 'runner-gone', options);
-  if (!(await leases.offerTakeover(sessionId, 1))) throw new Error(`${sessionId} was not offered`);
+  const lease = await held(sessionId, 'runner-gone', options);
+  if (!(await leases.offerTakeover(sessionId, 1, lease.expiresAt))) {
+    throw new Error(`${sessionId} was not offered`);
+  }
 }
 
 const query = (over: Partial<WorkQuery> = {}): WorkQuery => ({
@@ -150,7 +152,7 @@ async function leaseOf(sessionId: string, pool = SHARED_POOL): Promise<RunnerLea
 }
 
 describe('a start in line', () => {
-  it('waits unheld at 0, with its agent run as it was queued', async () => {
+  it('waits unheld at 0', async () => {
     await queued('session-1', { agentRun: AGENT_RUN, queuedAt: T - 5 });
     expect(await leases.ofPool(SHARED_POOL)).toEqual([
       {
@@ -170,7 +172,6 @@ describe('a start in line', () => {
         sandboxId: null,
         gitPin: null,
         gitTokenExpiresAt: null,
-        agentRun: AGENT_RUN,
       },
     ]);
   });
@@ -211,8 +212,26 @@ describe("a claim's compare-and-set", () => {
         queuedAt: T - 5,
       }),
       copy: EMPTY_RECORD_COPY_POINT,
+      agentRun: null,
     });
     expect(await leaseOf('session-1')).toEqual(first.kind === 'claimed' ? first.lease : null);
+  });
+
+  it('carries the agent run the start was queued with, which no other read of the lease does', async () => {
+    await queued('session-1', { agentRun: AGENT_RUN });
+    const first = await leases.claim('session-1', 'runner-a', 0, T, SETTINGS);
+    expect(first).toEqual(expect.objectContaining({ kind: 'claimed', agentRun: AGENT_RUN }));
+    // Made again, the same agent run.
+    expect(await leases.claim('session-1', 'runner-a', 0, T + 5, SETTINGS)).toEqual(first);
+    const reads = [
+      await leaseOf('session-1'),
+      await leases.heldBy('session-1', 'runner-a', 1),
+      await leases.renew('session-1', 'runner-a', 1, T + 30, 90),
+    ];
+    for (const read of reads) {
+      expect(read).toEqual(expect.objectContaining({ sessionId: 'session-1', number: 1 }));
+      expect(read).not.toHaveProperty('agentRun');
+    }
   });
 
   it('is taken for a second runner at the same number', async () => {
@@ -397,8 +416,8 @@ describe("a runner's next work", () => {
     await leases.renew('session-newer', 'runner-a', 1, T + 40, 90);
     await held('session-older');
     await leases.renew('session-older', 'runner-a', 1, T + 20, 90);
-    await leases.offerTakeover('session-newer', 1);
-    await leases.offerTakeover('session-older', 1);
+    await leases.offerTakeover('session-newer', 1, T + 130);
+    await leases.offerTakeover('session-older', 1, T + 110);
     expect(
       await leases.nextWork(query({ runnerId: 'runner-b' }), SHARED_POOL, T + 200, SETTINGS),
     ).toEqual(expect.objectContaining({ sessionId: 'session-older', takeover: true }));
@@ -602,6 +621,7 @@ describe("a workspace's cap", () => {
       kind: 'claimed',
       lease: expect.objectContaining({ number: 1, runnerId: 'runner-a', expiresAt: T + 90 }),
       copy: EMPTY_RECORD_COPY_POINT,
+      agentRun: null,
     });
     await db
       .update(runnerLeases)
@@ -695,8 +715,8 @@ describe('the lease changes a holder and the sweep make', () => {
     await held('session-1');
     await leases.renew('session-1', 'runner-a', 1, T + 30, 90);
     await leases.setSandbox('session-1', 1, 'sandbox-1');
-    expect(await leases.offerTakeover('session-1', 1)).toBe(true);
-    expect(await leases.offerTakeover('session-1', 1)).toBe(false);
+    expect(await leases.offerTakeover('session-1', 1, T + 120)).toBe(true);
+    expect(await leases.offerTakeover('session-1', 1, T + 120)).toBe(false);
     expect(await leaseOf('session-1')).toEqual(
       expect.objectContaining({
         number: 2,
@@ -712,17 +732,36 @@ describe('the lease changes a holder and the sweep make', () => {
 
   it('never offers an unheld lease for takeover', async () => {
     await queued('session-1');
-    expect(await leases.offerTakeover('session-1', 0)).toBe(false);
+    expect(await leases.offerTakeover('session-1', 0, null)).toBe(false);
     expect(await leaseOf('session-1')).toEqual(
       expect.objectContaining({ number: 0, takeover: false }),
     );
   });
 
-  it('removes a lease at its number alone', async () => {
+  it('removes a lease at its number and the expiry read', async () => {
     await held('session-1');
-    expect(await leases.remove('session-1', 0)).toBe(false);
-    expect(await leases.remove('session-1', 1)).toBe(true);
-    expect(await leaseOf('session-1')).toBeNull();
+    await queued('session-2');
+    expect(await leases.remove('session-1', 0, T + 90)).toBe(false);
+    expect(await leases.remove('session-1', 1, null)).toBe(false);
+    expect(await leases.remove('session-2', 0, T + 90)).toBe(false);
+    expect(await leases.remove('session-1', 1, T + 90)).toBe(true);
+    expect(await leases.remove('session-2', 0, null)).toBe(true);
+    expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
+  });
+
+  it('neither offers nor removes a lease renewed since its expiry was read', async () => {
+    const read = await held('session-1');
+    expect(read.expiresAt).toBe(T + 90);
+    await leases.renew('session-1', 'runner-a', 1, T + 85, 90);
+    expect(await leases.offerTakeover('session-1', 1, read.expiresAt)).toBe(false);
+    expect(await leases.remove('session-1', 1, read.expiresAt)).toBe(false);
+    expect(await leaseOf('session-1')).toEqual(
+      expect.objectContaining({ number: 1, runnerId: 'runner-a', expiresAt: T + 175 }),
+    );
+    // An unheld takeover's expiry is none: it goes at its number, which a claim moves on.
+    expect(await leases.offerTakeover('session-1', 1, T + 175)).toBe(true);
+    expect(await leases.remove('session-1', 2, T + 175)).toBe(false);
+    expect(await leases.remove('session-1', 2, null)).toBe(true);
   });
 
   it("keeps a held lease's sandbox and git pin at its number alone", async () => {

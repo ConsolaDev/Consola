@@ -27,7 +27,6 @@ const lease = (over: Partial<RunnerLease> = {}): RunnerLease => ({
   sandboxId: 'sandbox-1',
   gitPin: null,
   gitTokenExpiresAt: null,
-  agentRun: null,
   ...over,
 });
 const live = { status: 'running' } as const;

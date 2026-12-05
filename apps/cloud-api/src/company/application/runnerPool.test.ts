@@ -205,7 +205,6 @@ describe('queueStart and lookForWork', () => {
         number: 0,
         runnerId: null,
         queuedAt: NOW,
-        agentRun: AGENT_RUN,
       },
     ]);
 
@@ -217,6 +216,11 @@ describe('queueStart and lookForWork', () => {
     });
     // Offered once: the next look, within the offer's hold, finds nothing.
     expect(await lookForWork(ports, asked('runner-b'))).toBeNull();
+    // The claim carries the agent run it was queued with.
+    expect(await claimLease(ports, 's-1', { runnerId: 'runner-a', lease: 0 })).toMatchObject({
+      kind: 'claimed',
+      claimed: { lease: { number: 1 }, agentRun: AGENT_RUN },
+    });
   });
 
   it('offers nothing to a runner that runs none of its harnesses', async () => {
@@ -230,7 +234,7 @@ describe('queueStart and lookForWork', () => {
 });
 
 describe('claimLease', () => {
-  it('answers a claim made again (its answer lost on the wire) with the same lease, and another runner taken (Review Focus 1)', async () => {
+  it('answers a claim made again (its answer lost on the wire) with the same lease, and another runner taken', async () => {
     await queued('s-1');
     await lookForWork(ports, QUERY);
     const first = await claimLease(ports, 's-1', { runnerId: 'runner-a', lease: 0 });
@@ -247,6 +251,7 @@ describe('claimLease', () => {
         }),
         session: session('s-1'),
         takeover: null,
+        agentRun: null,
       },
     });
 
@@ -321,7 +326,7 @@ describe('claimLease', () => {
       batch: batch('s-1', 0),
     });
     expect(kept).toMatchObject({ type: 'record.ack', sequence: 0 });
-    expect(await leases.offerTakeover('s-1', 1)).toBe(true);
+    expect(await leases.offerTakeover('s-1', 1, NOW + 90)).toBe(true);
 
     expect(await lookForWork(ports, asked('runner-b'))).toEqual({
       kind: 'start',
@@ -340,6 +345,7 @@ describe('claimLease', () => {
           startedAt: NOW - 1200,
           copy: pointAfter(EMPTY_RECORD_COPY_POINT, batch('s-1', 0)),
         },
+        agentRun: null,
       },
     });
     // Made again, the same answer.
@@ -348,7 +354,7 @@ describe('claimLease', () => {
 
   it('never hands over a takeover with no sandbox: it answers taken, and says so', async () => {
     await held();
-    expect(await leases.offerTakeover('s-1', 1)).toBe(true);
+    expect(await leases.offerTakeover('s-1', 1, NOW + 90)).toBe(true);
     expect(await claimLease(ports, 's-1', { runnerId: 'runner-b', lease: 2 })).toEqual({
       kind: 'taken',
     });
@@ -359,7 +365,7 @@ describe('claimLease', () => {
   it('ends the claim of a takeover offered for a session the person stopped, and offers it no more', async () => {
     await held();
     expect(await leases.setSandbox('s-1', 1, 'sbx-sprocket-1')).toBe(true);
-    expect(await leases.offerTakeover('s-1', 1)).toBe(true);
+    expect(await leases.offerTakeover('s-1', 1, NOW + 90)).toBe(true);
     expect(await lookForWork(ports, asked('runner-b'))).toMatchObject({ lease: 2, takeover: true });
     expect(await sessions.update('s-1', 'starting', { status: 'stopped', endedAt: NOW })).toBe(
       true,
@@ -388,6 +394,7 @@ describe('renewHeldLease', () => {
         renewedAt: NOW + 30,
         stopAsked: false,
       }),
+      stop: false,
     });
     expect(await renewHeldLease(ports, 's-1', { runnerId: 'runner-a', lease: 0 })).toEqual({
       kind: 'lost',
@@ -395,9 +402,21 @@ describe('renewHeldLease', () => {
     expect(await renewHeldLease(ports, 's-1', { runnerId: 'runner-b', lease: 1 })).toEqual({
       kind: 'lost',
     });
-    await leases.offerTakeover('s-1', 1);
+    await leases.offerTakeover('s-1', 1, NOW + 120);
     expect(await renewHeldLease(ports, 's-1', { runnerId: 'runner-a', lease: 1 })).toEqual({
       kind: 'lost',
+    });
+  });
+
+  it('says stop for a session that ended, though nobody asked its lease to stop', async () => {
+    await held();
+    // The row ended by a change that asked no stop of the lease.
+    expect(await sessions.update('s-1', 'starting', { status: 'failed', endedAt: NOW })).toBe(true);
+    now += 30;
+    expect(await renewHeldLease(ports, 's-1', { runnerId: 'runner-a', lease: 1 })).toEqual({
+      kind: 'renewed',
+      lease: expect.objectContaining({ number: 1, stopAsked: false, expiresAt: NOW + 120 }),
+      stop: true,
     });
   });
 });
@@ -472,7 +491,7 @@ describe('applyLeasedUpdate', () => {
 
   it('is lost once the lease was offered for takeover', async () => {
     await held();
-    await leases.offerTakeover('s-1', 1);
+    await leases.offerTakeover('s-1', 1, NOW + 90);
     expect(
       await applyLeasedUpdate(ports, 's-1', {
         runnerId: 'runner-a',
@@ -530,7 +549,7 @@ describe('receiveLeasedRecord', () => {
       lease: 1,
       batch: batch('s-1', 0),
     });
-    await leases.offerTakeover('s-1', 1);
+    await leases.offerTakeover('s-1', 1, NOW + 90);
     expect(
       await receiveLeasedRecord(ports, 's-1', {
         runnerId: 'runner-a',
@@ -557,7 +576,7 @@ describe('receiveLeasedRecord', () => {
       lease: 1,
       batch: batch('s-1', 0),
     });
-    await leases.offerTakeover('s-1', 1);
+    await leases.offerTakeover('s-1', 1, NOW + 90);
     let partsRead = 0;
     const counting: PoolPorts = {
       ...ports,
@@ -679,7 +698,7 @@ describe('releaseLease', () => {
   });
 });
 
-describe("a person's stop (Review Focus 4)", () => {
+describe("a person's stop", () => {
   it('removes a waiting start’s lease, so nothing ever claims it', async () => {
     const started = await queued('s-1');
     expect(wakes).toBe(1);
@@ -706,13 +725,14 @@ describe("a person's stop (Review Focus 4)", () => {
     expect(await renewHeldLease(ports, 's-1', { runnerId: 'runner-a', lease: 1 })).toEqual({
       kind: 'renewed',
       lease: expect.objectContaining({ number: 1, stopAsked: true }),
+      stop: true,
     });
   });
 
   it('keeps a takeover offered for a stopped session from being offered again', async () => {
     await held();
     await leases.setSandbox('s-1', 1, 'sbx-sprocket-1');
-    await leases.offerTakeover('s-1', 1);
+    await leases.offerTakeover('s-1', 1, NOW + 90);
     await sessions.update('s-1', 'starting', { status: 'stopped', endedAt: NOW });
     await askToStop(ports, session('s-1'));
     expect(await lookForWork(ports, asked('runner-b'))).toBeNull();
@@ -908,7 +928,7 @@ describe('sweepPool', () => {
     await runningHeld('s-1', 'sbx-sprocket-1');
     // s-2: its runner said it stopped, then went away without sealing or letting go.
     await runningHeld('s-2', 'sbx-sprocket-2');
-    expect(await leases.offerTakeover('s-1', 1)).toBe(true);
+    expect(await leases.offerTakeover('s-1', 1, NOW + 90)).toBe(true);
     now = NOW + 30;
     expect(await sessions.update('s-1', 'running', { status: 'stopped', endedAt: now })).toBe(true);
     await askToStop(ports, session('s-1'));
@@ -1045,7 +1065,7 @@ describe('sweepPool', () => {
     ]);
   });
 
-  it('takes over or ends nothing in its first lease term after the app was away, and then only what was not renewed (Review Focus 3)', async () => {
+  it('takes over or ends nothing in its first lease term after the app was away, and then only what was not renewed', async () => {
     const ids = ['s-1', 's-2', 's-3', 's-4'];
     // s-3's runner last renewed long ago; s-1's and s-2's not long before the app went away.
     now = NOW - 700;
@@ -1174,7 +1194,35 @@ describe('sweepPool', () => {
     expect(await answeredRecord(records, 'acme', 's-1')).toEqual({ state: 'copying' });
   });
 
-  it('changes nothing before the copy’s first lease term is over, whatever it finds (R10)', async () => {
+  it('neither offers nor ends a lease renewed between the sweep’s read and its act', async () => {
+    await runningHeld('s-1', 'sbx-sprocket-1');
+    await runningHeld('s-2', null);
+    now = NOW + 90;
+    const read = await leases.ofPool(SHARED_POOL);
+    const late: PoolPorts = {
+      ...ports,
+      leases: { ...leases, ofPool: () => Promise.resolve(read) },
+    };
+    // Both runners renew after the sweep read their leases run out, and before it acts.
+    for (const id of ['s-1', 's-2']) {
+      expect(await renewHeldLease(ports, id, { runnerId: 'runner-a', lease: 1 })).toMatchObject({
+        kind: 'renewed',
+        stop: false,
+      });
+    }
+    expect(await sweepPool(late, now)).toEqual(NOTHING);
+    expect(await leases.ofPool(SHARED_POOL)).toMatchObject([
+      { sessionId: 's-1', number: 1, runnerId: 'runner-a', expiresAt: NOW + 180 },
+      { sessionId: 's-2', number: 1, runnerId: 'runner-a', expiresAt: NOW + 180 },
+    ]);
+    for (const id of ['s-1', 's-2']) {
+      expect(await sessions.find(id)).toMatchObject({ status: 'running', errorCode: null });
+      expect(await answeredRecord(records, 'acme', id)).toEqual({ state: 'copying' });
+    }
+    expect(wakes).toBe(2);
+  });
+
+  it('changes nothing before the copy’s first lease term is over, whatever it finds', async () => {
     await queued('s-1');
     await sessions.insert(session('s-2', { status: 'running' }));
     const early: PoolPorts = { ...ports, settings: { ...SETTINGS, sweepFrom: NOW + 3600 } };

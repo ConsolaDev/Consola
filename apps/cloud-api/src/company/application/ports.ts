@@ -597,9 +597,18 @@ export type QueuedStart = {
   agentRun: AgentRun | null;
 };
 
-/** What a runner's claim of a lease it was offered comes to. */
+/**
+ * What a runner's claim of a lease it was offered comes to. A claim is the one read of the agent
+ * run the start was queued with (`agentRun`, null for a person's session): no other read of a
+ * lease reads it.
+ */
 export type ClaimResult =
-  | { kind: 'claimed'; lease: RunnerLease; copy: RecordCopyPoint | null } // null: the record is sealed already
+  | {
+      kind: 'claimed';
+      lease: RunnerLease;
+      copy: RecordCopyPoint | null; // null: the record is sealed already
+      agentRun: AgentRun | null;
+    }
   | { kind: 'taken' } // another runner was first, the number moved, or its workspace has no free slot
   | { kind: 'gone' }; // no lease: the session ended and was released, or was never queued
 
@@ -661,8 +670,18 @@ export type RunnerLeaseStore = {
   /** `asked` for a held or offered-for-takeover lease; an unheld start's lease is removed (`removed`); `none` when there is none. */
   askStop(sessionId: string): Promise<'asked' | 'removed' | 'none'>;
   release(sessionId: string, runnerId: string, number: number): Promise<boolean>;
-  offerTakeover(sessionId: string, number: number): Promise<boolean>; // number + 1, unheld, takeover
-  remove(sessionId: string, number: number): Promise<boolean>;
+  /**
+   * The sweep's offer for takeover: moves a lease held at `number` that runs out at `expiresAt`,
+   * as the sweep read it, on to `number + 1`, unheld, a takeover. False when it was not held
+   * there, or a renewal moved its expiry since, and nothing changed.
+   */
+  offerTakeover(sessionId: string, number: number, expiresAt: number | null): Promise<boolean>;
+  /**
+   * The sweep's removal of a lease at `number` that runs out at `expiresAt` (none while unheld),
+   * as the sweep read it. False when the number moved, a renewal moved its expiry since, or it is
+   * gone, and nothing changed.
+   */
+  remove(sessionId: string, number: number, expiresAt: number | null): Promise<boolean>;
   ofPool(pool: string): Promise<RunnerLease[]>;
   /**
    * Every `starting` or `running` session with no lease, in every workspace and pool, oldest

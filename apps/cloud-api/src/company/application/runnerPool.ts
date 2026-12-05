@@ -68,8 +68,16 @@ export async function lookForWork(ports: PoolPorts, query: WorkQuery): Promise<R
   return ports.leases.nextWork(query, SHARED_POOL, now, ports.settings);
 }
 
-/** A lease a runner claimed, the session it runs, and for a takeover what it takes over. */
-export type Claimed = { lease: RunnerLease; session: CloudSession; takeover: Takeover | null };
+/**
+ * A lease a runner claimed, the session it runs, for a takeover what it takes over, and the agent
+ * run its start was queued with (null for a person's session), which only a claim reads.
+ */
+export type Claimed = {
+  lease: RunnerLease;
+  session: CloudSession;
+  takeover: Takeover | null;
+  agentRun: AgentRun | null;
+};
 
 export type ClaimAnswer =
   | { kind: 'claimed'; claimed: Claimed }
@@ -121,8 +129,10 @@ export async function claimLease(
   );
   if (result.kind === 'gone') return ENDED;
   if (result.kind === 'taken') return TAKEN;
-  const { lease, copy } = result;
-  if (!lease.takeover) return { kind: 'claimed', claimed: { lease, session, takeover: null } };
+  const { lease, copy, agentRun } = result;
+  if (!lease.takeover) {
+    return { kind: 'claimed', claimed: { lease, session, takeover: null, agentRun } };
+  }
   if (lease.sandboxId === null) {
     ports.report(
       `The pool handed session ${session.id}'s takeover to no runner: its lease at ${lease.number} names no sandbox, so the sweep ends it.`,
@@ -130,19 +140,22 @@ export async function claimLease(
     return TAKEN;
   }
   const takeover = { sandboxId: lease.sandboxId, startedAt: session.createdAt, copy };
-  return { kind: 'claimed', claimed: { lease, session, takeover } };
+  return { kind: 'claimed', claimed: { lease, session, takeover, agentRun } };
 }
 
 /**
  * Renews the lease its holder holds at its number, for `settings.leaseSeconds` from now: the lease
- * as it now stands, `stopAsked` saying whether a person asked to stop it. `lost` when the runner
- * does not hold it at that number (a takeover moved it on, or it was let go).
+ * as it now stands, and `stop` when its runner is to stop the session: a person asked to stop it
+ * (`stopAsked`), or the session ended or is gone, read after the renewal, whatever ended it. So a
+ * runner never keeps a sandbox for a session the app holds ended, though nothing asked its lease
+ * to stop. `lost` when the runner does not hold it at that number (a takeover moved it on, or it
+ * was let go).
  */
 export async function renewHeldLease(
   ports: PoolPorts,
   sessionId: string,
   call: LeaseCall,
-): Promise<{ kind: 'renewed'; lease: RunnerLease } | { kind: 'lost' }> {
+): Promise<{ kind: 'renewed'; lease: RunnerLease; stop: boolean } | { kind: 'lost' }> {
   const now = ports.clock.nowSeconds();
   const lease = await ports.leases.renew(
     sessionId,
@@ -151,7 +164,10 @@ export async function renewHeldLease(
     now,
     ports.settings.leaseSeconds,
   );
-  return lease === null ? LOST : { kind: 'renewed', lease };
+  if (lease === null) return LOST;
+  if (lease.stopAsked) return { kind: 'renewed', lease, stop: true };
+  const session = await ports.sessions.find(sessionId);
+  return { kind: 'renewed', lease, stop: session === null || isEnded(session.status) };
 }
 
 /**
@@ -375,31 +391,30 @@ const codeOf = (act: Act): string => (act.kind === 'end' ? act.code : act.kind);
  * to the next sweep, and this one goes on to the next item.
  *
  * 1. Every lease of the shared pool, with its session (read in one `findMany`), by `sweepStep`.
- *    `offer-takeover` is `offerTakeover` at the number read, counted only when it lands, and the
- *    polls this copy holds are woken once when any did. `end` (`runner_lost`,
+ *    `offer-takeover` is `offerTakeover` at the number and the expiry read, counted only when it
+ *    lands, and the polls this copy holds are woken once when any did. `end` (`runner_lost`,
  *    `start_waited_too_long`) and `release-ended` remove the lease first, by compare-and-set on
- *    the number read; only when that lands does `end` end the session `failed` with its code, and
- *    either seal the record `unfinished` by Consola. So two sweeps that read one lease act on it
- *    once, and a read that another sweep or a claim acted on since changes nothing. What fails
- *    after the lease went is found again by the next sweep: a live session with no lease, an
- *    unsealed record with no lease.
- * 2. Every live session with no lease (`unleasedLive`): `running` ends `failed`, `runner_lost`, at
- *    once, since a running session always had a lease (its runner let go of it, or the sweep
- *    removed it, but its end was not written); `starting` ends `failed`, `runner_unreachable`, once
- *    it was made `startWaitSeconds` ago (its start never put in line, or its lease gone without
- *    its end).
+ *    the number and the expiry read; only when that lands does `end` end the session `failed`
+ *    with its code, and either seal the record `unfinished` by Consola. So two sweeps that read one
+ *    lease act on it once, and a read that another sweep or a claim acted on since, or that its
+ *    holder renewed since (a renewal moves the expiry), changes nothing. What fails after the lease
+ *    went is picked up by steps 2 and 3 of this same sweep, or a later one: a live session with no
+ *    lease, an unsealed record with no lease. A `start_waited_too_long` whose end failed so is
+ *    ended `runner_unreachable` there, as a `starting` session with no lease is.
+ * 2. Every live session with no lease (`unleasedLive`), ended by `unleasedEnd`: `running` ends
+ *    `failed`, `runner_lost`, at once, since a running session always had a lease (its runner let
+ *    go of it, or the sweep removed it, but its end was not written); `starting` ends `failed`,
+ *    `runner_unreachable`, once it was made `startWaitSeconds` ago (its start never put in line,
+ *    or its lease gone without its end).
  * 3. Every unsealed record with no lease (`listUnleasedUnsealed`) of a session that ended, sealed
  *    `unfinished` by Consola with the session's end. A live session's is sealed with its end, once
  *    step 2 has ended it.
  * 4. The runners that did not ask for work within `RUNNER_FORGOTTEN_AFTER_SECONDS` are forgotten.
  *
- * Before `settings.sweepFrom` it changes nothing at all and answers zeros (Review Focus 3): after
- * the app was away longer than a lease, every lease has run out, and its runners get one lease
- * term to renew before anything is taken over, ended, sealed or forgotten.
- *
- * Accepted: a holder that renews in the instant between the sweep's read and its compare-and-set
- * can still lose the lease, to a takeover offer or a removal, since both compare the number alone
- * and a renewal does not move it. Its next call is `lease_lost`, and it lets go.
+ * Before `settings.sweepFrom` it changes nothing at all and answers zeros: after the app was away
+ * longer than a lease, every lease has run out, and its runners get one lease term to renew before
+ * anything is taken over, ended, sealed or forgotten, so a session whose runner is alive is never
+ * taken from it for the app's own absence.
  */
 export async function sweepPool(ports: PoolPorts, now: number): Promise<SweepCounts> {
   const counts: SweepCounts = { offered: 0, ended: 0, sealed: 0 };
@@ -455,13 +470,16 @@ async function act(
   now: number,
   counts: SweepCounts,
 ): Promise<void> {
+  // Each acts on the lease as read, its number and its expiry: one another sweep acted on, a claim
+  // moved on or its holder renewed since is left alone, and so is its session.
   if (step.kind === 'offer-takeover') {
-    if (await ports.leases.offerTakeover(lease.sessionId, lease.number)) counts.offered += 1;
+    if (await ports.leases.offerTakeover(lease.sessionId, lease.number, lease.expiresAt)) {
+      counts.offered += 1;
+    }
     return;
   }
-  // The lease goes first, at the number read: a lease another sweep removed, or that moved on (a
-  // takeover's claim), is left alone, and so is its session.
-  if (!(await ports.leases.remove(lease.sessionId, lease.number))) return;
+  // The lease goes first.
+  if (!(await ports.leases.remove(lease.sessionId, lease.number, lease.expiresAt))) return;
   let endedAt = session.endedAt;
   if (step.kind === 'end') {
     const ending = await endFailed(ports, lease.sessionId, step.code, now);

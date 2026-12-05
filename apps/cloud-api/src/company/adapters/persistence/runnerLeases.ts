@@ -28,8 +28,36 @@ import { copyPointOn } from './conversationRecords.js';
 import type { Database, Transaction } from './database.js';
 import { cloudSessions, poolRunners, runnerLeases } from './tables.js';
 
-type Row = typeof runnerLeases.$inferSelect;
 type Changes = Partial<typeof runnerLeases.$inferInsert>;
+
+/**
+ * Every column of a lease but `agent_run`, which only a claim reads: an agent run holds the
+ * factory's files, which a renewal, an update, a batch or the sweep would otherwise read and parse.
+ */
+const leaseColumns = {
+  workspaceId: runnerLeases.workspaceId,
+  sessionId: runnerLeases.sessionId,
+  pool: runnerLeases.pool,
+  harness: runnerLeases.harness,
+  number: runnerLeases.number,
+  runnerId: runnerLeases.runnerId,
+  expiresAt: runnerLeases.expiresAt,
+  renewedAt: runnerLeases.renewedAt,
+  takeover: runnerLeases.takeover,
+  queuedAt: runnerLeases.queuedAt,
+  offeredAt: runnerLeases.offeredAt,
+  stopAsked: runnerLeases.stopAsked,
+  stopToldAt: runnerLeases.stopToldAt,
+  sandboxId: runnerLeases.sandboxId,
+  gitInstallationId: runnerLeases.gitInstallationId,
+  gitRepositoryId: runnerLeases.gitRepositoryId,
+  gitTokenExpiresAt: runnerLeases.gitTokenExpiresAt,
+};
+
+/** A claim's columns: the lease's, and the agent run its start was queued with. */
+const claimColumns = { ...leaseColumns, agentRun: runnerLeases.agentRun };
+
+type Row = Omit<typeof runnerLeases.$inferSelect, 'agentRun'>;
 
 const TAKEN: ClaimResult = { kind: 'taken' };
 const GONE: ClaimResult = { kind: 'gone' };
@@ -66,8 +94,11 @@ const toLease = (row: Row): RunnerLease => ({
       ? null
       : { installationId: row.gitInstallationId, repositoryId: row.gitRepositoryId },
   gitTokenExpiresAt: row.gitTokenExpiresAt,
-  agentRun: row.agentRun === null ? null : (JSON.parse(row.agentRun) as AgentRun),
 });
+
+/** The agent run a start was queued with, as `queue` wrote it, or null for a person's session. */
+const agentRunOf = (text: string | null): AgentRun | null =>
+  text === null ? null : (JSON.parse(text) as AgentRun);
 
 /** The harnesses a runner said it runs, as `noteRunner` wrote them: those the app still knows. */
 function harnessesOf(text: string): Harness[] {
@@ -82,6 +113,13 @@ const heldAt = (sessionId: string, number: number) =>
     eq(runnerLeases.number, number),
     isNotNull(runnerLeases.runnerId),
   );
+
+/**
+ * Whether the lease runs out at `expiresAt`, as the sweep read it (`is not distinct from`: none
+ * for an unheld lease). A renewal moves it, so a sweep acting on a stale read changes nothing.
+ */
+const expiresAtIs = (expiresAt: number | null) =>
+  expiresAt === null ? isNull(runnerLeases.expiresAt) : eq(runnerLeases.expiresAt, expiresAt);
 
 /** Whether `lease` takes one of its workspace's slots (`takesSlot`), with its session joined. */
 const takesSlot = (lease: { runnerId: PgColumn; takeover: PgColumn }) =>
@@ -276,18 +314,19 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
 
     async claim(sessionId, runnerId, offered, now, settings) {
       return db.transaction(async (tx) => {
-        const claimed = (lease: Row) =>
+        const claimed = (lease: Row & { agentRun: string | null }) =>
           copyPointOn(tx, sessionId).then((copy) => ({
             kind: 'claimed' as const,
             lease: toLease(lease),
             copy,
+            agentRun: agentRunOf(lease.agentRun),
           }));
         // A claim made again by the runner that made it (its answer lost on the wire) is answered
         // the lease as it stands; any other at a number the lease left is another runner's, or
         // too late.
         const judged = async (): Promise<ClaimResult> => {
           const [current] = await tx
-            .select()
+            .select(claimColumns)
             .from(runnerLeases)
             .where(eq(runnerLeases.sessionId, sessionId));
           if (!current) return GONE;
@@ -341,7 +380,7 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
               isNull(runnerLeases.runnerId),
             ),
           )
-          .returning();
+          .returning(claimColumns);
         return lease ? claimed(lease) : judged();
       });
     },
@@ -352,14 +391,14 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
         .update(runnerLeases)
         .set({ expiresAt: now + leaseSeconds, renewedAt: now })
         .where(and(heldAt(sessionId, number), eq(runnerLeases.runnerId, runnerId)))
-        .returning();
+        .returning(leaseColumns);
       return lease ? toLease(lease) : null;
     },
 
     async heldBy(sessionId, runnerId, number) {
       if (!isNumber(number)) return null;
       const [lease] = await db
-        .select()
+        .select(leaseColumns)
         .from(runnerLeases)
         .where(and(heldAt(sessionId, number), eq(runnerLeases.runnerId, runnerId)));
       return lease ? toLease(lease) : null;
@@ -419,7 +458,7 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
       return released.length === 1;
     },
 
-    async offerTakeover(sessionId, number) {
+    async offerTakeover(sessionId, number, expiresAt) {
       if (!movesOn(number)) return false;
       // `renewed_at` stays: the sweep measures the takeover window from the last renewal.
       const offered = await db
@@ -431,23 +470,29 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
           takeover: true,
           offeredAt: null,
         })
-        .where(heldAt(sessionId, number))
+        .where(and(heldAt(sessionId, number), expiresAtIs(expiresAt)))
         .returning({ sessionId: runnerLeases.sessionId });
       return offered.length === 1;
     },
 
-    async remove(sessionId, number) {
+    async remove(sessionId, number, expiresAt) {
       if (!isNumber(number)) return false;
       const removed = await db
         .delete(runnerLeases)
-        .where(and(eq(runnerLeases.sessionId, sessionId), eq(runnerLeases.number, number)))
+        .where(
+          and(
+            eq(runnerLeases.sessionId, sessionId),
+            eq(runnerLeases.number, number),
+            expiresAtIs(expiresAt),
+          ),
+        )
         .returning({ sessionId: runnerLeases.sessionId });
       return removed.length === 1;
     },
 
     async ofPool(pool) {
       const rows = await db
-        .select()
+        .select(leaseColumns)
         .from(runnerLeases)
         .where(eq(runnerLeases.pool, pool))
         .orderBy(asc(runnerLeases.queuedAt), asc(runnerLeases.sessionId));
@@ -473,7 +518,7 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
       const waiting = new Map<string, Waiting>();
       if (sessionIds.length === 0) return waiting;
       const rows = await db
-        .select()
+        .select(leaseColumns)
         .from(runnerLeases)
         .where(inArray(runnerLeases.sessionId, [...sessionIds]));
       // Each workspace's slots are counted once, in its own pool.
