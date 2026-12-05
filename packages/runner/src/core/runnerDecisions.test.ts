@@ -10,16 +10,20 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
   AGENT_RUN_FILE,
   agentRunFilesFor,
+  apiUrlProblem,
   cellUrlProblem,
   EndedSessions,
   HostLineBuffer,
+  GIT_TOKEN_FILE,
   harnessesFromEnv,
   JsonScrubber,
+  leftoverVariables,
   lifetimeStopAfterMs,
   MAX_ENDED_SESSIONS,
   MAX_ERROR_LENGTH,
   MAX_LINE_BYTES,
   MAX_OTHER_LINE_BYTES,
+  NO_LONGER_READ,
   offerRefusal,
   Pings,
   RECONNECT_CAP_MS,
@@ -687,6 +691,57 @@ describe('offerRefusal', () => {
   });
 });
 
+describe('apiUrlProblem', () => {
+  it.each([
+    'https://api.sprocket.test',
+    'https://api.sprocket.test/',
+    'https://api.sprocket.test:8443',
+    'http://127.0.0.1:3100',
+    'http://localhost:3100',
+    'http://[::1]:3100',
+  ])('takes %s', (url) => {
+    expect(apiUrlProblem(url)).toBeNull();
+  });
+
+  it.each([
+    ['http://example.test', /loopback/],
+    ['https://api.sprocket.test/api', /no path/],
+    ['https://api.sprocket.test/?token=x', /query/],
+    ['https://api.sprocket.test/#frag', /query or a fragment/],
+    ['https://runner@api.sprocket.test', /credentials/],
+    ['not a url', /address of the cloud API/],
+    ['ftp://api.sprocket.test', /https:/],
+    ['wss://api.sprocket.test/api/runner', /no longer dials a socket/],
+    ['ws://127.0.0.1:3100/api/runner', /--api-url takes the API's address/],
+  ])('refuses %s', (url, problem) => {
+    expect(apiUrlProblem(url)).toMatch(problem);
+  });
+
+  it('never quotes an address that carries user info', () => {
+    for (const url of [
+      'https://runner:s3cret@api.sprocket.test',
+      'wss://runner:s3cret@api.sprocket.test/x',
+      'http://runner:s3cret@example.test',
+    ]) {
+      expect(apiUrlProblem(url)).not.toContain('s3cret');
+    }
+  });
+});
+
+describe('leftoverVariables', () => {
+  it('names each variable of NO_LONGER_READ that is set to something, never its value', () => {
+    expect(
+      leftoverVariables({
+        GIT_TOKEN: 'ghp_x',
+        ANTHROPIC_API_KEY: '',
+        OPENAI_API_KEY: 'k',
+        PATH: '/',
+      }),
+    ).toEqual(['GIT_TOKEN', 'OPENAI_API_KEY']);
+    expect(leftoverVariables({ CONSOLA_RUNNER_SECRET: 's' })).toEqual([]);
+  });
+});
+
 describe('sandboxEnvFor', () => {
   const start = (harness: SessionStart['harness']): SessionStart => ({
     type: 'session.start',
@@ -696,34 +751,43 @@ describe('sandboxEnvFor', () => {
     harness,
     passPublicKeyPem: '-----BEGIN PUBLIC KEY-----\nMCow\n-----END PUBLIC KEY-----\n',
   });
-  const secrets = {
-    gitToken: 'ghp_sprocket',
-    apiKeys: { claude: 'sk-ant-sprocket', codex: 'sk-openai-sprocket' },
-  };
+  const KEY = 'sk-ant-sprocket';
 
-  it('gives a claude session its variables and the Anthropic key only', () => {
-    expect(sandboxEnvFor(start('claude'), secrets, 10)).toEqual({
+  it('gives a claude session its variables, a pointer to the token file, and the Anthropic key only', () => {
+    expect(sandboxEnvFor(start('claude'), KEY, 10)).toEqual({
       CONSOLA_SESSION_ID: ID,
       CONSOLA_HARNESS: 'claude',
       CONSOLA_REPOSITORY: 'sprocket/catalog-portal',
       CONSOLA_PASS_PUBLIC_KEY: start('claude').passPublicKeyPem,
       CONSOLA_SESSION_IDLE_MINUTES: '10',
-      GIT_TOKEN: 'ghp_sprocket',
-      ANTHROPIC_API_KEY: 'sk-ant-sprocket',
+      CONSOLA_GIT_TOKEN_FILE: GIT_TOKEN_FILE,
+      ANTHROPIC_API_KEY: KEY,
     });
+    expect(GIT_TOKEN_FILE).toBe('/workspace/.consola/git-token');
   });
 
-  it('gives a codex session the OpenAI key only', () => {
-    const env = sandboxEnvFor(start('codex'), secrets, 2.5);
+  it('gives a codex session the model key under the OpenAI name only', () => {
+    const env = sandboxEnvFor(start('codex'), 'sk-openai-sprocket', 2.5);
     expect(env.OPENAI_API_KEY).toBe('sk-openai-sprocket');
     expect(env).not.toHaveProperty('ANTHROPIC_API_KEY');
     expect(env.CONSOLA_SESSION_IDLE_MINUTES).toBe('2.5');
   });
 
-  it('gives no git token when the runner has none', () => {
-    expect(
-      sandboxEnvFor(start('claude'), { ...secrets, gitToken: undefined }, 10),
-    ).not.toHaveProperty('GIT_TOKEN');
+  it('gives no key variable for an empty model key', () => {
+    expect(sandboxEnvFor(start('claude'), '', 10)).not.toHaveProperty('ANTHROPIC_API_KEY');
+  });
+
+  it('never gives a token, in any variable, for any kind of session', () => {
+    const { checkout: _checkout, ...noCheckout } = run;
+    for (const session of [
+      start('claude'),
+      { ...start('claude'), agentRun: run },
+      { ...start('claude'), agentRun: noCheckout },
+    ]) {
+      const env = sandboxEnvFor(session, KEY, 10);
+      expect(env).not.toHaveProperty('GIT_TOKEN');
+      expect(env).not.toHaveProperty('GH_TOKEN');
+    }
   });
 
   it('names the session template and its start command', () => {
@@ -739,37 +803,33 @@ describe('sandboxEnvFor', () => {
     files: [{ path: 'agents/reviewer.md', content: '# Reviewer\n' }],
   };
 
-  it('gives an agent run where its run is, the commit to check out, and the git token for gh', () => {
-    expect(sandboxEnvFor({ ...start('claude'), agentRun: run }, secrets, 10)).toEqual({
-      ...sandboxEnvFor(start('claude'), secrets, 10),
+  it('gives an agent run where its run is, the commit to check out, and the token file for gh', () => {
+    expect(sandboxEnvFor({ ...start('claude'), agentRun: run }, KEY, 10)).toEqual({
+      ...sandboxEnvFor(start('claude'), KEY, 10),
       CONSOLA_AGENT_RUN: AGENT_RUN_FILE,
       CONSOLA_CHECKOUT_REF: 'refs/pull/12/head',
       CONSOLA_CHECKOUT_SHA: 'a'.repeat(40),
-      GH_TOKEN: 'ghp_sprocket',
+      CONSOLA_GH_TOKEN_FILE: GIT_TOKEN_FILE,
     });
     expect(AGENT_RUN_FILE).toBe('/workspace/.consola/agent-run.json');
   });
 
-  it('gives an agent run with no checkout and no git token neither', () => {
+  it('gives an agent run with no checkout no checkout variables', () => {
     const { checkout: _checkout, ...noCheckout } = run;
-    const env = sandboxEnvFor(
-      { ...start('claude'), agentRun: noCheckout },
-      { ...secrets, gitToken: undefined },
-      10,
-    );
+    const env = sandboxEnvFor({ ...start('claude'), agentRun: noCheckout }, KEY, 10);
     expect(env.CONSOLA_AGENT_RUN).toBe(AGENT_RUN_FILE);
-    for (const name of ['CONSOLA_CHECKOUT_REF', 'CONSOLA_CHECKOUT_SHA', 'GH_TOKEN', 'GIT_TOKEN']) {
+    for (const name of ['CONSOLA_CHECKOUT_REF', 'CONSOLA_CHECKOUT_SHA']) {
       expect(env).not.toHaveProperty(name);
     }
   });
 
   it("gives an ordinary session none of an agent run's variables", () => {
-    const env = sandboxEnvFor(start('claude'), secrets, 10);
+    const env = sandboxEnvFor(start('claude'), KEY, 10);
     for (const name of [
       'CONSOLA_AGENT_RUN',
       'CONSOLA_CHECKOUT_REF',
       'CONSOLA_CHECKOUT_SHA',
-      'GH_TOKEN',
+      'CONSOLA_GH_TOKEN_FILE',
     ]) {
       expect(env).not.toHaveProperty(name);
     }
@@ -782,31 +842,40 @@ describe('sandboxEnvFor', () => {
     ]);
   });
 
-  it('gives a session with no repository no repository and no git token, so it can push nowhere', () => {
+  it('gives a session with no repository no repository and no token file, so it can push nowhere', () => {
     const { repository: _repository, ...withNone } = start('claude');
     const { checkout: _checkout, ...onNoCheckout } = run;
     for (const session of [withNone, { ...withNone, agentRun: onNoCheckout }]) {
-      const env = sandboxEnvFor(session, secrets, 10);
-      for (const name of ['CONSOLA_REPOSITORY', 'GIT_TOKEN', 'GH_TOKEN']) {
+      const env = sandboxEnvFor(session, KEY, 10);
+      for (const name of [
+        'CONSOLA_REPOSITORY',
+        'CONSOLA_GIT_TOKEN_FILE',
+        'CONSOLA_GH_TOKEN_FILE',
+      ]) {
         expect(env).not.toHaveProperty(name);
       }
-      // Nothing the sandbox is given holds the token, under any name.
-      expect(Object.values(env)).not.toContain(secrets.gitToken);
       expect(env.CONSOLA_HARNESS).toBe('claude');
-      expect(env.ANTHROPIC_API_KEY).toBe('sk-ant-sprocket');
+      expect(env.ANTHROPIC_API_KEY).toBe(KEY);
     }
-    expect(sandboxEnvFor({ ...withNone, agentRun: onNoCheckout }, secrets, 10)).toEqual({
+    expect(sandboxEnvFor({ ...withNone, agentRun: onNoCheckout }, KEY, 10)).toEqual({
       CONSOLA_SESSION_ID: ID,
       CONSOLA_HARNESS: 'claude',
       CONSOLA_PASS_PUBLIC_KEY: withNone.passPublicKeyPem,
       CONSOLA_SESSION_IDLE_MINUTES: '10',
-      ANTHROPIC_API_KEY: 'sk-ant-sprocket',
+      ANTHROPIC_API_KEY: KEY,
       CONSOLA_AGENT_RUN: AGENT_RUN_FILE,
     });
   });
 
-  it('lists GH_TOKEN among the secrets, so its value is scrubbed like the git token', () => {
-    expect(RUNNER_SECRET_VARIABLES).toContain('GH_TOKEN');
+  it("lists only the runner's own secrets, and the variables an earlier runner read apart", () => {
+    expect([...RUNNER_SECRET_VARIABLES]).toEqual(['CONSOLA_RUNNER_SECRET', 'E2B_API_KEY']);
+    expect([...NO_LONGER_READ]).toEqual([
+      'CONSOLA_RUNNER_REPOSITORIES',
+      'GIT_TOKEN',
+      'GH_TOKEN',
+      'ANTHROPIC_API_KEY',
+      'OPENAI_API_KEY',
+    ]);
   });
 });
 

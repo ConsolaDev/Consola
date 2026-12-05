@@ -56,6 +56,7 @@ import {
 } from '../core/runnerDecisions.ts';
 import type { RunnerOffer, SandboxSecrets } from '../core/runnerDecisions.ts';
 import { isRecordLine } from '../core/recordCopies.ts';
+import { makeSessionSecrets } from '../core/sessionSecrets.ts';
 import type { RecordCopier } from './recordCopies.ts';
 
 /**
@@ -106,6 +107,12 @@ export const SHUTDOWN_STOP_TIMEOUT = Duration.seconds(10);
 /** How many times a sandbox's stop is asked, a failed one again after a doubling backoff. */
 export const STOP_ATTEMPTS = 3;
 const STOP_RETRY_BACKOFF = Duration.millis(500);
+
+/** The runner-held git token as a sandbox's variables (`GIT_TOKEN`, and `GH_TOKEN` for an agent run). */
+const legacyTokens = (start: SessionStart, token: string | undefined): Record<string, string> =>
+  start.repository === undefined || token === undefined || token === ''
+    ? {}
+    : { GIT_TOKEN: token, ...(start.agentRun !== undefined ? { GH_TOKEN: token } : {}) };
 
 export type SandboxSessionsOptions = {
   readonly sandboxes: Sandboxes;
@@ -283,7 +290,9 @@ export const makeSandboxSessions = (
     /** A provider that renews a lifetime leases its sandboxes; any other gets the whole cap. */
     const keepAlive = options.sandboxes.keepAlive;
     const leaseSeconds = keepAlive === undefined ? null : SANDBOX_LEASE_SECONDS;
-    const log = (message: string) => options.log(scrubSecrets(message, options.secretValues));
+    // Glue until the pool runner's work loop (G4) adds each session's key and tokens at its claim.
+    const secretSet = makeSessionSecrets(options.secretValues);
+    const log = (message: string) => options.log(scrubSecrets(message, secretSet.values()));
 
     /** Returns at the shutdown's deadline, once the runner began stopping; never before. */
     const untilShutdownDeadline = Deferred.await(shutdownDeadline).pipe(
@@ -354,7 +363,7 @@ export const makeSandboxSessions = (
         if (isEnd) session.ended = true;
         if (update.title !== undefined) session.title = update.title;
         if (update.agentRun !== undefined) session.agentRun = update.agentRun;
-        const said = options.report(scrubUpdate(update, options.secretValues));
+        const said = options.report(scrubUpdate(update, secretSet.values()));
         if (!isEnd || session.ending) return said;
         return said.pipe(
           Effect.andThen(Deferred.succeed(session.stopSignal, { kind: 'ended' })),
@@ -698,7 +707,17 @@ export const makeSandboxSessions = (
           () =>
             options.sandboxes.create({
               template: options.template ?? SESSION_TEMPLATE,
-              env: sandboxEnvFor(session.start, options.secrets, options.idleMinutes),
+              env: {
+                ...sandboxEnvFor(
+                  session.start,
+                  options.secrets.apiKeys[session.start.harness] ?? '',
+                  options.idleMinutes,
+                ),
+                // Glue until the work loop (G4) writes the claim's token to `GIT_TOKEN_FILE`:
+                // the runner's own token still goes in the environment, as it did, and only for
+                // a session with a repository.
+                ...legacyTokens(session.start, options.secrets.gitToken),
+              },
               // No `publicPorts`: the sandbox's ports stay locked to the provider's credential,
               // which `ready` reports with the host's address, and the session gateway adds for
               // the browser (Linear: "10.5 A session gateway: sandboxes stay private, the
@@ -750,7 +769,7 @@ export const makeSandboxSessions = (
         }
 
         const chunks = yield* Queue.unbounded<string, Cause.Done>();
-        const stderr = new StderrTail(options.secretValues);
+        const stderr = new StderrTail(secretSet);
         const command = yield* withinCallTimeout(
           () =>
             sandbox.start({
@@ -897,7 +916,7 @@ export const makeSandboxSessions = (
             state.title === undefined &&
             state.agentRun === undefined
             ? []
-            : [scrubUpdate(state, options.secretValues), ...links];
+            : [scrubUpdate(state, secretSet.values()), ...links];
         }),
       };
     };

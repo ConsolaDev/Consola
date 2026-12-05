@@ -8,7 +8,13 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { conversationRecordHead, REDACTED, SANDBOX_PROVIDER_PORTS } from '@consola/runner-protocol';
+import {
+  conversationRecordHead,
+  isRunnerId,
+  REDACTED,
+  RUNNER_SLOTS_MAX,
+  SANDBOX_PROVIDER_PORTS,
+} from '@consola/runner-protocol';
 import { E2BProvider } from '@consola/sandbox/e2b';
 import type * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
@@ -25,7 +31,7 @@ import {
   StartFailed,
   UsageError,
 } from './bin.ts';
-import { HARNESS_API_KEYS, RUNNER_SECRET_VARIABLES, scrubSecrets } from './core/runnerDecisions.ts';
+import { NO_LONGER_READ, RUNNER_SECRET_VARIABLES, scrubSecrets } from './core/runnerDecisions.ts';
 import { MACHINE_VARIABLES, STAND_IN_HOST } from './testing/localProvider.ts';
 import { STAND_IN_RECORD_STARTED_AT, standInRecordEvents } from './testing/standInRecord.ts';
 
@@ -175,9 +181,9 @@ const RUNNER_SECRET = 'runner-secret-sprocket-0123456789abcdef';
 const RUNNER_GIT_TOKEN = 'ghp_sprocketRunnerToken0123456789';
 const RUNNER_ANTHROPIC_KEY = 'sk-ant-sprocket-runner-0123456789';
 const RUNNER_SECRETS = [RUNNER_SECRET, RUNNER_GIT_TOKEN, RUNNER_ANTHROPIC_KEY];
-const RUNNER_ENV: NodeJS.ProcessEnv = {
-  CONSOLA_RUNNER_SECRET: RUNNER_SECRET,
-  CONSOLA_RUNNER_REPOSITORIES: 'sprocket/catalog-portal',
+const RUNNER_ENV: NodeJS.ProcessEnv = { CONSOLA_RUNNER_SECRET: RUNNER_SECRET };
+/** Variables an earlier runner read, still set: named on stderr, never read, never printed. */
+const LEFTOVER_ENV: NodeJS.ProcessEnv = {
   GIT_TOKEN: RUNNER_GIT_TOKEN,
   ANTHROPIC_API_KEY: RUNNER_ANTHROPIC_KEY,
 };
@@ -238,7 +244,8 @@ const statusOf = (url: string) =>
   });
 
 describe('consola-runner', () => {
-  it(
+  // G6: rewired on the pool
+  it.skip(
     "runs a session in a local sandbox: hello, running at the host's address, then on SIGTERM stopped, exit 0 and nothing left",
     () =>
       Effect.gen(function* () {
@@ -290,7 +297,8 @@ describe('consola-runner', () => {
     TEST_TIMEOUT_MS,
   );
 
-  it(
+  // G6: rewired on the pool
+  it.skip(
     'stops, and exits 1 saying why, once another runner with its secret replaced it (4000)',
     () =>
       Effect.gen(function* () {
@@ -310,7 +318,8 @@ describe('consola-runner', () => {
     TEST_TIMEOUT_MS,
   );
 
-  it(
+  // G6: rewired on the pool
+  it.skip(
     "says the session's end on SIGTERM and exits 0 within its 15 s grace, though a sandbox never stops",
     () =>
       Effect.gen(function* () {
@@ -362,7 +371,8 @@ describe('consola-runner', () => {
     TEST_TIMEOUT_MS,
   );
 
-  it(
+  // G6: rewired on the pool
+  it.skip(
     'exits 1 past its 15 s grace, saying so, when a sandbox it asked for is never made',
     () =>
       Effect.gen(function* () {
@@ -410,7 +420,8 @@ describe('consola-runner', () => {
     TEST_TIMEOUT_MS,
   );
 
-  it(
+  // G6: rewired on the pool
+  it.skip(
     'exits 1 saying why within its 15 s grace once replaced (4000), though a sandbox never stops',
     () =>
       Effect.gen(function* () {
@@ -461,7 +472,8 @@ describe('consola-runner', () => {
     TEST_TIMEOUT_MS,
   );
 
-  it(
+  // G6: rewired on the pool
+  it.skip(
     'loads no agent code as it starts: no orchestration, harness, agent SDK, host or t3 package',
     () =>
       Effect.gen(function* () {
@@ -501,7 +513,8 @@ describe('consola-runner', () => {
     TEST_TIMEOUT_MS,
   );
 
-  it(
+  // G6: rewired on the pool
+  it.skip(
     'exits 0 on a SIGTERM that comes while it loads, as once it runs',
     () =>
       Effect.gen(function* () {
@@ -526,40 +539,72 @@ describe('consola-runner', () => {
       { CONSOLA_RUNNER_SECRET: '' },
       /consola-runner: CONSOLA_RUNNER_SECRET is not set/,
     ],
+    ['no --api-url', ['--no-api-url'], {}, /--api-url is required/],
     [
-      'a repository that is not owner/name',
-      [],
-      { CONSOLA_RUNNER_REPOSITORIES: 'sprocket/catalog-portal,sprocket/..' },
-      /consola-runner: CONSOLA_RUNNER_REPOSITORIES holds sprocket\/\.\., which is not a repository/,
-    ],
-    [
-      'ws: to a host that is not loopback',
-      ['--cell-url', 'ws://eu.cells.sprocket.test/api/runner'],
+      'a socket address, which the runner no longer dials',
+      ['--api-url', 'wss://api.sprocket.test/api/runner'],
       {},
-      /consola-runner: --cell-url may use ws: only to this machine's loopback/,
+      /--api-url takes the API's address over https:/,
     ],
     [
-      'no API key, so no harness to offer',
-      [],
-      { ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '' },
-      /consola-runner: The runner offers no harness/,
+      'http: to a host that is not loopback',
+      ['--api-url', 'http://api.sprocket.test'],
+      {},
+      /--api-url may use http: only to this machine's loopback/,
+    ],
+    [
+      'a runner id that is no id',
+      ['--runner-id', 'runner sprocket'],
+      {},
+      /--runner-id must be letters, digits/,
     ],
     ['no sandbox provider to run on', [], {}, /consola-runner: No sandbox provider is configured/],
+    [
+      'a runner not wired to the pool yet',
+      [],
+      { E2B_API_KEY: 'e2b_sprocket_0123456789' },
+      /consola-runner: The runner is not wired to the pool yet/,
+    ],
   ])(
     'refuses to start on %s: a message on stderr, exit 1, nothing on stdout, no secret said',
     (_case, extra, env, message) =>
       Effect.gen(function* () {
-        const args = [
-          ...(extra.includes('--cell-url') ? [] : ['--cell-url', 'ws://127.0.0.1:9/api/runner']),
-          '--runner-id',
-          'runner-sprocket-1',
-          ...extra,
+        const withDefaults = [
+          ...(extra.includes('--api-url') || extra.includes('--no-api-url')
+            ? []
+            : ['--api-url', 'http://127.0.0.1:9']),
+          ...extra.filter((arg) => arg !== '--no-api-url'),
         ];
-        const runner = yield* startRunner(BIN, args, { ...RUNNER_ENV, ...env });
+        const runner = yield* startRunner(BIN, withDefaults, {
+          ...RUNNER_ENV,
+          ...LEFTOVER_ENV,
+          ...env,
+        });
         expect(yield* runner.exited).toEqual({ code: 1, signal: null });
         expect(runner.printed).toEqual([]);
         expect(runner.stderr()).toMatch(message);
         for (const secret of RUNNER_SECRETS) expect(runner.stderr()).not.toContain(secret);
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'names a variable it no longer reads beside a start failure, and never its value',
+    () =>
+      Effect.gen(function* () {
+        const runner = yield* startRunner(BIN, ['--api-url', 'http://127.0.0.1:9'], {
+          ...LEFTOVER_ENV,
+          CONSOLA_RUNNER_SECRET: '',
+        });
+        expect(yield* runner.exited).toEqual({ code: 1, signal: null });
+        const said = runner.stderr();
+        for (const name of NO_LONGER_READ) {
+          if (name in LEFTOVER_ENV) expect(said).toMatch(`${name} is set but no longer read`);
+        }
+        expect(said).toMatch(/CONSOLA_RUNNER_SECRET is not set/);
+        expect(said).not.toMatch(/GH_TOKEN is set/);
+        expect(runner.printed).toEqual([]);
+        for (const secret of RUNNER_SECRETS) expect(said).not.toContain(secret);
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );
@@ -600,7 +645,8 @@ describe("consola-runner and a session's record", () => {
     }
   });
 
-  it(
+  // G6: rewired on the pool
+  it.skip(
     "copies the record its session's host prints out to the cell, seals it when the session stops, and sends what the cell did not acknowledge again after the next hello",
     () =>
       Effect.gen(function* () {
@@ -666,7 +712,8 @@ describe("consola-runner and a session's record", () => {
     TEST_TIMEOUT_MS,
   );
 
-  it(
+  // G6: rewired on the pool
+  it.skip(
     "sends nothing of a record whose head names another session's thread, and says why in its log",
     () =>
       Effect.gen(function* () {
@@ -696,25 +743,34 @@ describe("consola-runner and a session's record", () => {
 });
 
 describe('parseRunnerArgs', () => {
-  const flags = ['--cell-url', 'wss://eu.cells.sprocket.test/api/runner', '--runner-id', 'r-1'];
+  const flags = ['--api-url', 'https://api.sprocket.test', '--runner-id', 'r-1'];
   const parse = (argv: readonly string[], env: NodeJS.ProcessEnv = RUNNER_ENV) =>
     Effect.runSync(parseRunnerArgs(argv, env));
   const refusal = (argv: readonly string[], env: NodeJS.ProcessEnv = RUNNER_ENV) =>
     Effect.runSync(Effect.flip(parseRunnerArgs(argv, env)));
 
-  it('reads its flags and environment, with ten idle minutes and an eight-hour cap by default', () => {
-    expect(parse(flags)).toEqual({
-      cellUrl: 'wss://eu.cells.sprocket.test/api/runner',
+  it('reads its flags and environment, with ten slots, both harnesses, ten idle minutes and an eight-hour cap by default', () => {
+    const args = parse(flags);
+    const { secrets, ...rest } = args;
+    expect(rest).toEqual({
+      apiUrl: 'https://api.sprocket.test',
       runnerId: 'r-1',
       secret: RUNNER_SECRET,
-      offer: { repositories: ['sprocket/catalog-portal'], harnesses: ['claude'] },
-      secrets: { gitToken: RUNNER_GIT_TOKEN, apiKeys: { claude: RUNNER_ANTHROPIC_KEY } },
-      secretValues: [RUNNER_SECRET, RUNNER_GIT_TOKEN, RUNNER_ANTHROPIC_KEY],
+      slots: 10,
+      harnesses: ['claude', 'codex'],
       idleMinutes: 10,
       maxSessionMinutes: DEFAULT_MAX_SESSION_MINUTES,
       template: 'consola-session',
     });
+    expect(secrets.values()).toEqual([RUNNER_SECRET]);
     expect(DEFAULT_MAX_SESSION_MINUTES).toBe(480);
+  });
+
+  it('names itself runner-<12 hex> without --runner-id, a new one each start', () => {
+    const first = parse(flags.slice(0, 2)).runnerId;
+    expect(first).toMatch(/^runner-[0-9a-f]{12}$/);
+    expect(isRunnerId(first)).toBe(true);
+    expect(parse(flags.slice(0, 2)).runnerId).not.toBe(first);
   });
 
   it('starts sessions from the template CONSOLA_SESSION_TEMPLATE names, and refuses a name no template has', () => {
@@ -727,17 +783,28 @@ describe('parseRunnerArgs', () => {
     expect(refused.message).toContain('CONSOLA_SESSION_TEMPLATE');
   });
 
-  it('takes its minutes, both harnesses, and no git token', () => {
-    const args = parse([...flags, '--idle-minutes', '2.5', '--max-session-minutes', '30'], {
-      ...RUNNER_ENV,
-      GIT_TOKEN: '',
-      OPENAI_API_KEY: 'sk-openai-sprocket',
-    });
+  it('takes its slots, harnesses and minutes', () => {
+    const args = parse([
+      ...flags,
+      '--slots',
+      String(RUNNER_SLOTS_MAX),
+      '--harnesses',
+      'codex',
+      '--idle-minutes',
+      '2.5',
+      '--max-session-minutes',
+      '30',
+    ]);
+    expect(args.slots).toBe(RUNNER_SLOTS_MAX);
+    expect(args.harnesses).toEqual(['codex']);
     expect(args.idleMinutes).toBe(2.5);
     expect(args.maxSessionMinutes).toBe(30);
-    expect(args.offer.harnesses).toEqual(['claude', 'codex']);
-    expect(args.secrets.gitToken).toBeUndefined();
-    expect(args.secretValues).not.toContain('');
+  });
+
+  it('reads no key or token from its environment: leftovers change nothing and join no secret', () => {
+    const args = parse(flags, { ...RUNNER_ENV, ...LEFTOVER_ENV });
+    expect(args.secrets.values()).toEqual([RUNNER_SECRET]);
+    expect(args.harnesses).toEqual(['claude', 'codex']);
   });
 
   it('takes the value of every variable in RUNNER_SECRET_VARIABLES out of what it says', () => {
@@ -746,14 +813,24 @@ describe('parseRunnerArgs', () => {
     );
     const args = parse(flags, { ...RUNNER_ENV, ...values });
     for (const [name, value] of Object.entries(values)) {
-      expect(args.secretValues, name).toContain(value);
-      expect(scrubSecrets(`${name}=${value}`, args.secretValues)).toBe(`${name}=${REDACTED}`);
+      expect(args.secrets.values(), name).toContain(value);
+      expect(scrubSecrets(`${name}=${value}`, args.secrets.values())).toBe(`${name}=${REDACTED}`);
     }
   });
 
-  it('lists in RUNNER_SECRET_VARIABLES every secret variable the runner reads', () => {
-    // Every `env.NAME` (or `env['NAME']`) in the runner's own source, the harnesses' keys too.
-    const read = new Set<string>(Object.values(HARNESS_API_KEYS));
+  it('holds a session’s key and token only while the session is held', () => {
+    const { secrets } = parse(flags);
+    secrets.add('session-sprocket-1', ['sk-ant-sprocket-claim', 'ghp_sprocketClaimToken']);
+    expect(scrubSecrets('sk-ant-sprocket-claim', secrets.values())).toBe(REDACTED);
+    secrets.forget('session-sprocket-1');
+    expect(scrubSecrets('sk-ant-sprocket-claim', secrets.values())).toBe('sk-ant-sprocket-claim');
+  });
+
+  it('lists in RUNNER_SECRET_VARIABLES every secret variable the runner reads for its value', () => {
+    // Every `env.NAME` (or `env['NAME']`) in the runner's own source. The names it no longer
+    // reads (`NO_LONGER_READ`) are looked at for presence alone, in `runnerDecisions.ts` through
+    // `name in env`, so none is read by `env.NAME` anywhere.
+    const read = new Set<string>();
     for (const file of readdirSync(SRC, { recursive: true, encoding: 'utf8' })) {
       if (!file.endsWith('.ts') || file.endsWith('.test.ts') || file.startsWith('testing')) {
         continue;
@@ -766,22 +843,44 @@ describe('parseRunnerArgs', () => {
     const secretNamed = [...read].filter(
       (name) => /(SECRET|TOKEN|_KEY)$/.test(name) && !name.includes('PUBLIC'),
     );
-    expect(secretNamed).toEqual(expect.arrayContaining(['CONSOLA_RUNNER_SECRET', 'GIT_TOKEN']));
-    for (const name of secretNamed) expect(RUNNER_SECRET_VARIABLES).toContain(name);
+    expect(secretNamed).toEqual(expect.arrayContaining(['CONSOLA_RUNNER_SECRET']));
+    for (const name of secretNamed) {
+      expect(RUNNER_SECRET_VARIABLES, `${name} is read for its value`).toContain(name);
+    }
+    for (const name of NO_LONGER_READ) {
+      expect(read, `${name} is read for its value`).not.toContain(name);
+    }
   });
 
   it.each([
-    ['no --cell-url', ['--runner-id', 'r-1'], /--cell-url is required/],
-    ['no --runner-id', flags.slice(0, 2), /--runner-id is required/],
+    ['no --api-url', ['--runner-id', 'r-1'], /--api-url is required/],
     [
-      'an http address',
-      ['--cell-url', 'https://eu.cells.sprocket.test', '--runner-id', 'r-1'],
-      /wss:/,
+      'an http address to another host',
+      ['--api-url', 'http://api.sprocket.test', '--runner-id', 'r-1'],
+      /loopback/,
+    ],
+    [
+      'a socket address',
+      ['--api-url', 'wss://api.sprocket.test/api/runner'],
+      /no longer dials a socket/,
     ],
     [
       'credentials in the address',
-      ['--cell-url', 'wss://r:s3cret@eu.cells.sprocket.test', '--runner-id', 'r-1'],
+      ['--api-url', 'https://r:s3cret@api.sprocket.test', '--runner-id', 'r-1'],
       /credentials/,
+    ],
+    ['a path in the address', ['--api-url', 'https://api.sprocket.test/api'], /no path/],
+    ['a runner id that is no id', [...flags.slice(0, 2), '--runner-id', 'a b'], /--runner-id/],
+    ['no slots', [...flags, '--slots', '0'], /--slots/],
+    ['too many slots', [...flags, '--slots', String(RUNNER_SLOTS_MAX + 1)], /--slots/],
+    ['fractional slots', [...flags, '--slots', '2.5'], /--slots/],
+    ['an unknown harness', [...flags, '--harnesses', 'claude,gemini'], /gemini/],
+    ['a harness twice', [...flags, '--harnesses', 'claude,claude'], /twice/],
+    ['no harness', [...flags, '--harnesses', ''], /--harnesses/],
+    [
+      'the old --cell-url',
+      ['--cell-url', 'wss://x.test/api/runner', '--runner-id', 'r-1'],
+      /--cell-url/,
     ],
     ['an unknown flag', [...flags, '--verbose'], /--verbose/],
     ['an extra argument', [...flags, 'sprocket'], /sprocket/],
@@ -823,11 +922,11 @@ describe('productionProvider', () => {
   it('holds E2B_API_KEY among the secrets the runner scrubs', () => {
     expect(RUNNER_SECRET_VARIABLES).toContain('E2B_API_KEY');
     const args = Effect.runSync(
-      parseRunnerArgs(
-        ['--cell-url', 'wss://eu.cells.sprocket.test/api/runner', '--runner-id', 'r-1'],
-        { ...RUNNER_ENV, E2B_API_KEY: 'e2b_sprocket_0123456789' },
-      ),
+      parseRunnerArgs(['--api-url', 'https://api.sprocket.test', '--runner-id', 'r-1'], {
+        ...RUNNER_ENV,
+        E2B_API_KEY: 'e2b_sprocket_0123456789',
+      }),
     );
-    expect(args.secretValues).toContain('e2b_sprocket_0123456789');
+    expect(args.secrets.values()).toContain('e2b_sprocket_0123456789');
   });
 });

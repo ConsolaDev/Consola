@@ -26,6 +26,8 @@ import type {
   SessionStart,
   SessionUpdate,
 } from '@consola/runner-protocol';
+import { fixedSecrets } from './sessionSecrets.ts';
+import type { SecretSource } from './sessionSecrets.ts';
 
 export type ReadTemplate =
   | { readonly ok: true; readonly template: string }
@@ -91,21 +93,35 @@ export const HARNESS_API_KEYS: Readonly<Record<Harness, string>> = {
 };
 
 /**
- * Every variable of the runner's environment that holds a secret: its own secret, the git token,
- * each harness's API key, and the key of the E2B account its sandboxes run on. It is the one
- * list: the runner takes their values out of everything it logs or reports (`secretValuesOf`),
- * and never logs any of them. A new secret the runner reads joins it (`bin.test.ts` checks the
- * runner's source for one missing).
+ * Every variable of the runner's environment whose value it reads and keeps secret: its own
+ * secret and the key of the E2B account its sandboxes run on. It is the one list: the runner
+ * takes their values out of everything it logs or reports (`secretValuesOf`, which seeds
+ * `makeSessionSecrets`), and never logs any of them. A workspace's model key and a session's git
+ * tokens are not here: they come with each session's claim and are held only while it is
+ * (`SessionSecrets`). A new secret the runner reads joins it (`bin.test.ts` checks the runner's
+ * source for one missing).
  */
-export const RUNNER_SECRET_VARIABLES: readonly string[] = [
-  'CONSOLA_RUNNER_SECRET',
+export const RUNNER_SECRET_VARIABLES = ['CONSOLA_RUNNER_SECRET', 'E2B_API_KEY'] as const;
+
+/**
+ * Variables an earlier runner read and this one does not: the pool gives each session its own
+ * key and tokens with its claim. They are looked at for presence alone (`name in env`, non-empty),
+ * never for their value, so the runner can say a leftover one does nothing.
+ */
+export const NO_LONGER_READ = [
+  'CONSOLA_RUNNER_REPOSITORIES',
   'GIT_TOKEN',
-  // An agent run's sandbox gets the git token as `GH_TOKEN` too (`sandboxEnvFor`); a runner
-  // whose own environment holds one has it taken out of what it says as well.
   'GH_TOKEN',
-  ...Object.values(HARNESS_API_KEYS),
-  'E2B_API_KEY',
-];
+  'ANTHROPIC_API_KEY',
+  'OPENAI_API_KEY',
+] as const;
+
+/** Which of `NO_LONGER_READ` `env` sets to something (their values are never looked at). */
+export function leftoverVariables(env: Readonly<Record<string, string | undefined>>): string[] {
+  return NO_LONGER_READ.filter(
+    (name) => name in env && env[name] !== '' && env[name] !== undefined,
+  );
+}
 
 /** The values `env` gives `RUNNER_SECRET_VARIABLES`, the empty ones left out. */
 export function secretValuesOf(env: Readonly<Record<string, string | undefined>>): string[] {
@@ -182,6 +198,40 @@ export function cellUrlProblem(cellUrl: string): string | null {
       : `--cell-url may use ws: only to this machine's loopback (127.0.0.1, ::1 or localhost), not ${url.hostname}; use wss:.`;
   }
   return `--cell-url must use wss: (or ws: to this machine's loopback), not ${url.protocol}`;
+}
+
+/**
+ * Why `--api-url` cannot be called, or null: it is the cloud API's address over `https:`, or over
+ * `http:` only to this machine's loopback; with no user info, no path but `/`, no query and no
+ * fragment. The runner's secret travels in a header, and an address may be logged. A problem
+ * never quotes an address that carries user info, which may hold a password.
+ */
+export function apiUrlProblem(apiUrl: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(apiUrl);
+  } catch {
+    return '--api-url must be the address of the cloud API (https://…, or http://127.0.0.1:<port>).';
+  }
+  if (url.protocol === 'ws:' || url.protocol === 'wss:') {
+    return `--api-url takes the API's address over https: (or http: to loopback): the runner no longer dials a socket, so it is not ${url.protocol}//… (this was --cell-url).`;
+  }
+  if (url.username !== '' || url.password !== '') {
+    return '--api-url must not carry credentials: the runner sends its secret in a header.';
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    return `--api-url must use https: (or http: to this machine's loopback), not ${url.protocol}`;
+  }
+  if (url.protocol === 'http:' && !isLoopbackHostname(url.hostname)) {
+    return `--api-url may use http: only to this machine's loopback (127.0.0.1, ::1 or localhost), not ${url.hostname}; use https:.`;
+  }
+  if (url.pathname !== '/') {
+    return "--api-url must be the API's origin alone, with no path.";
+  }
+  if (url.search !== '' || url.hash !== '') {
+    return '--api-url must not carry a query or a fragment: the runner logs it.';
+  }
+  return null;
 }
 
 /**
@@ -483,13 +533,34 @@ export function scrubSecrets(text: string, secrets: readonly string[]): string {
  * forms are worked out once, for every value it scrubs.
  */
 export class JsonScrubber {
-  private readonly forms: readonly string[];
-  /** Each form as `JSON.stringify` writes it inside a string, escaped. */
-  private readonly inJson: readonly string[];
+  private readonly source: SecretSource;
+  private seen = -1;
+  private formsNow: readonly string[] = [];
+  private inJsonNow: readonly string[] = [];
 
-  constructor(secrets: readonly string[]) {
-    this.forms = secretForms(secrets);
-    this.inJson = this.forms.map((form) => JSON.stringify(form).slice(1, -1));
+  /** `secrets` is a fixed list, or the runner's `SessionSecrets`, which it follows as it changes. */
+  constructor(secrets: SecretSource | readonly string[]) {
+    this.source = Array.isArray(secrets) ? fixedSecrets(secrets) : (secrets as SecretSource);
+  }
+
+  /** The forms of the secrets held now, recomputed only when the set moved. */
+  private get forms(): readonly string[] {
+    this.refresh();
+    return this.formsNow;
+  }
+
+  /** Each form as `JSON.stringify` writes it inside a string, escaped. */
+  private get inJson(): readonly string[] {
+    this.refresh();
+    return this.inJsonNow;
+  }
+
+  private refresh(): void {
+    const version = this.source.version();
+    if (version === this.seen) return;
+    this.seen = version;
+    this.formsNow = secretForms(this.source.values());
+    this.inJsonNow = this.formsNow.map((form) => JSON.stringify(form).slice(1, -1));
   }
 
   /**
@@ -556,20 +627,32 @@ export const STDERR_TAIL_LENGTH = 8 * 1024;
  * Output that ends part-way through a secret has that start redacted too.
  */
 export class StderrTail {
-  private readonly forms: readonly string[];
+  private readonly source: SecretSource;
+  private seen = -1;
+  private forms: readonly string[] = [];
   /** How many characters at the end may still be the start of a secret. */
-  private readonly holdBack: number;
+  private holdBack = 0;
   /** Scrubbed, at most `STDERR_TAIL_LENGTH`. */
   private tail = '';
   /** Unscrubbed: fewer characters than the longest secret, or a whole one at its end. */
   private held = '';
 
-  constructor(secrets: readonly string[] = []) {
-    this.forms = secretForms(secrets);
+  /** `secrets` is a fixed list, or the runner's `SessionSecrets`, which it follows as it changes. */
+  constructor(secrets: SecretSource | readonly string[] = []) {
+    this.source = Array.isArray(secrets) ? fixedSecrets(secrets) : (secrets as SecretSource);
+  }
+
+  /** Works the forms out again only when the set of secrets moved. */
+  private refresh(): void {
+    const version = this.source.version();
+    if (version === this.seen) return;
+    this.seen = version;
+    this.forms = secretForms(this.source.values());
     this.holdBack = Math.max(0, ...this.forms.map((form) => form.length - 1));
   }
 
   push(chunk: string): void {
+    this.refresh();
     const raw = `${this.held}${chunk}`;
     let cut = Math.max(0, raw.length - this.holdBack);
     // A secret that is whole and crosses the cut is scrubbed with what comes before it.
@@ -597,6 +680,7 @@ export class StderrTail {
 
   /** The last line that holds text, scrubbed, then trimmed and bounded, or null when there is none. */
   lastLine(): string | null {
+    this.refresh();
     const held = withoutTrailingSecretStart(replaceForms(this.held, this.forms), this.forms);
     const lines = `${this.tail}${held}`
       .split('\n')
@@ -702,27 +786,35 @@ export function offerRefusal(
   return null;
 }
 
-/** The secrets a runner hands its sandboxes: the git token, and each harness's API key. */
+/**
+ * The secrets a runner handed its sandboxes before the pool: the git token, and each harness's API
+ * key. Only `adapters/sandboxSessions.ts` still reads it, until a session's key and tokens come
+ * with its claim (the pool runner's work loop).
+ */
 export type SandboxSecrets = {
   readonly gitToken?: string | undefined;
   readonly apiKeys: Readonly<Partial<Record<Harness, string>>>;
 };
 
+/** Where a session's git token is written in its sandbox: the template reads it, renewed, here. */
+export const GIT_TOKEN_FILE = '/workspace/.consola/git-token';
+
 /**
  * The variables a session's sandbox is created with: the session, its harness and repository, the
- * key its host checks passes with, its idle minutes, the git token, and the API key of its own
- * harness and no other. An agent run's also gets where its run is (`CONSOLA_AGENT_RUN`, the file
- * the runner writes, `agentRunFilesFor`), the commit to check out when it names one
- * (`CONSOLA_CHECKOUT_REF`, `CONSOLA_CHECKOUT_SHA`), and the git token as `GH_TOKEN`, so `gh` acts
- * as the token's user for the agent.
+ * key its host checks passes with, its idle minutes, and the model key of its own harness and no
+ * other. Never a token: with a repository it names the file the token is written to
+ * (`CONSOLA_GIT_TOKEN_FILE`, which the template's git helper reads each time, so a renewal's new
+ * token reaches it), and an agent run's `gh` reads the same file (`CONSOLA_GH_TOKEN_FILE`). An
+ * agent run's also gets where its run is (`CONSOLA_AGENT_RUN`, the file the runner writes,
+ * `agentRunFilesFor`) and the commit to check out when it names one (`CONSOLA_CHECKOUT_REF`,
+ * `CONSOLA_CHECKOUT_SHA`).
  *
  * A session with no repository gets no `CONSOLA_REPOSITORY`, so the start script clones nothing
- * and leaves its folder empty, and no git token at all, neither `GIT_TOKEN` nor `GH_TOKEN`: its
- * agents can push nowhere.
+ * and leaves its folder empty, and no token file at all: its agents can push nowhere.
  */
 export function sandboxEnvFor(
   start: SessionStart,
-  secrets: SandboxSecrets,
+  modelKey: string,
   idleMinutes: number,
 ): Record<string, string> {
   const env: Record<string, string> = {
@@ -732,14 +824,8 @@ export function sandboxEnvFor(
     CONSOLA_PASS_PUBLIC_KEY: start.passPublicKeyPem,
     CONSOLA_SESSION_IDLE_MINUTES: String(idleMinutes),
   };
-  // The token is the repository's: a session with none is given none.
-  const gitToken =
-    start.repository !== undefined && secrets.gitToken !== undefined && secrets.gitToken !== ''
-      ? secrets.gitToken
-      : null;
-  if (gitToken !== null) env.GIT_TOKEN = gitToken;
-  const apiKey = secrets.apiKeys[start.harness];
-  if (apiKey !== undefined && apiKey !== '') env[HARNESS_API_KEYS[start.harness]] = apiKey;
+  if (start.repository !== undefined) env.CONSOLA_GIT_TOKEN_FILE = GIT_TOKEN_FILE;
+  if (modelKey !== '') env[HARNESS_API_KEYS[start.harness]] = modelKey;
   const run = start.agentRun;
   if (run !== undefined) {
     env.CONSOLA_AGENT_RUN = AGENT_RUN_FILE;
@@ -747,7 +833,7 @@ export function sandboxEnvFor(
       env.CONSOLA_CHECKOUT_REF = run.checkout.ref;
       env.CONSOLA_CHECKOUT_SHA = run.checkout.sha;
     }
-    if (gitToken !== null) env.GH_TOKEN = gitToken;
+    if (start.repository !== undefined) env.CONSOLA_GH_TOKEN_FILE = GIT_TOKEN_FILE;
   }
   return env;
 }

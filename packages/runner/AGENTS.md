@@ -135,35 +135,53 @@ packages were forked. That is configuration only: no file imports t3's code.
 ## The command
 
 ```
-consola-runner --cell-url <wss://…/api/runner, or ws: to loopback> --runner-id <id>
-  [--idle-minutes <n, default 10; the session hosts'>] [--max-session-minutes <n, default 480>]
+consola-runner --api-url <https://… | http://127.0.0.1:<port>> [--runner-id <id>] [--slots <n, default 10>]
+  [--harnesses <claude,codex: the default>] [--idle-minutes <n, default 10; the session hosts'>]
+  [--max-session-minutes <n, default 480>]
 ```
 
 `src/main.ts` is the package's `consola-runner` bin, run by Node 26 straight
 from source (type stripping; no build step). It takes no command word: the
-host's `runner` is gone, and a leftover one is an unexpected argument. Keep
-`--runner-id` the same across restarts: the cell seals the records a runner
-left unsealed only for that runner's id ("Copying a session's record out",
-"Known limits").
+host's `runner` is gone, and a leftover one is an unexpected argument. A pool
+runner calls the cloud API over HTTPS (`--api-url`, the API's origin: `https:`,
+or `http:` to loopback, with no user info, path, query or fragment,
+`apiUrlProblem`; a `ws:` or `wss:` address is refused in words saying the
+runner now takes the API's address, which is what `--cell-url` was). Not wired
+to the pool yet: until the work loop and the record copy are on HTTPS
+(PR G's later tasks), `runRunner` fails at start saying so.
 
-- **Environment.** `CONSOLA_RUNNER_SECRET` (sent only in the socket's upgrade,
-  as `Authorization: Bearer`; printable characters with no space),
-  `CONSOLA_RUNNER_REPOSITORIES` (the repositories it offers, `owner/name`,
-  comma-separated), `GIT_TOKEN` (optional, for the clone), and the API keys,
-  each offering its harness (`harnessesFromEnv`): `ANTHROPIC_API_KEY` claude,
-  `OPENAI_API_KEY` codex, and `E2B_API_KEY`, the key of the E2B account its
-  sandboxes run on ("The provider"). `CONSOLA_SESSION_TEMPLATE` (optional, no
+- **Flags.** `--runner-id` is optional: the protocol's `isRunnerId`, else a
+  usage error; without it the runner calls itself `runner-<12 hex>`, made in
+  `bin.ts` from `crypto.randomUUID`. It need not stay the same across
+  restarts: the lease decides who seals a session's record, not the runner's
+  name ("Copying a session's record out"). `--slots` is a whole number from 1
+  to `RUNNER_SLOTS_MAX` (default 10). `--harnesses` is a comma-separated list
+  of known harnesses (`isHarness`), each once, at least one (default
+  `claude,codex`): the runner offers them whatever its environment holds, since
+  a session's model key comes with its claim.
+- **Environment.** `CONSOLA_RUNNER_SECRET` (the pool's secret, sent only in a
+  header; printable characters with no space) and `E2B_API_KEY`, the key of
+  the E2B account its sandboxes run on ("The provider"); these two are
+  `RUNNER_SECRET_VARIABLES`. `CONSOLA_SESSION_TEMPLATE` (optional, no
   secret; `sessionTemplateFrom`, `^[a-z0-9][a-z0-9-]{0,62}$`, a start failure
   otherwise) names the template to start sessions from instead of
   `consola-session`, and the host's `template:build` builds under the same
   name: a branch
   can build `consola-session-<branch>` while another runner keeps the real one.
+  The runner holds no workspace's credential: a model key (the workspace's, in
+  Settings › Model keys) and a git token come with each session's claim.
+- **Variables it no longer reads** (`NO_LONGER_READ`):
+  `CONSOLA_RUNNER_REPOSITORIES`, `GIT_TOKEN`, `GH_TOKEN`, `ANTHROPIC_API_KEY`
+  and `OPENAI_API_KEY`. Each is looked at for presence alone (never its
+  value), and one that is set gets a line on stderr naming it and saying it is
+  no longer read, printed as soon as the flags parse, before any start failure
+  is decided.
 - **Start failures**: `consola-runner: …` on stderr, exit 1, nothing on
-  stdout. A bad flag (with the usage), a `--cell-url` that is not `wss:` or is
-  `ws:` to a host that is not loopback, or carries user info,
-  a query or a fragment (it is logged; `cellUrlProblem`), no secret, a
-  repository `isRepository` refuses, no API key (no harness to offer), and no
-  sandbox provider (no `E2B_API_KEY`). No message quotes a secret.
+  stdout. A bad flag (with the usage), an `--api-url` that is not `https:` or
+  `http:` to loopback or carries user info, a path, a query or a fragment (it
+  is logged; `apiUrlProblem`, which never quotes an address with user info),
+  no secret, a template name that is none, and no sandbox provider (no
+  `E2B_API_KEY`). No message quotes a secret.
 - **The provider.** `runnerCommand(argv, env, providerFor)` takes the provider
   from a factory of the environment (`ProviderFor`). Production's
   (`productionProvider`) is E2B's (`new E2BProvider({ apiKey })`, from
@@ -189,8 +207,12 @@ left unsealed only for that runner's id ("Copying a session's record out",
   `@consola/runner-protocol`'s `readSessionTemplate`, as the host's
   `template:build` reads them) with `CONSOLA_SESSION_ID`, `CONSOLA_HARNESS`,
   `CONSOLA_REPOSITORY`, `CONSOLA_PASS_PUBLIC_KEY`,
-  `CONSOLA_SESSION_IDLE_MINUTES`, `GIT_TOKEN` and the API key of that harness
-  alone (`sandboxEnvFor`), and runs `consola-session-start`, its output only
+  `CONSOLA_SESSION_IDLE_MINUTES`, the model key under its harness's variable
+  alone and, with a repository, `CONSOLA_GIT_TOKEN_FILE`
+  (`/workspace/.consola/git-token`, which the template's git helper reads each
+  time; an agent run's also gets `CONSOLA_GH_TOKEN_FILE`, the same path, for
+  `gh`; `sandboxEnvFor`, which never gives a token itself: no `GIT_TOKEN`, no
+  `GH_TOKEN`), and runs `consola-session-start`, its output only
   listened to (`keepOutput: false`). It is created locked, with no
   `publicPorts`: every port the sandbox listens on (a dev server the person
   approves included) needs the provider's credential, which no browser holds.
@@ -204,8 +226,8 @@ left unsealed only for that runner's id ("Copying a session's record out",
   since nothing would stop it.
 - **A session with no repository** (a `session.start` that leaves
   `repository` out: an agent run of a factory that names none). It is checked
-  for its harness alone. Its sandbox gets no `CONSOLA_REPOSITORY`, and no git token, neither
-  `GIT_TOKEN` nor `GH_TOKEN`, whatever the runner holds (`sandboxEnvFor`), so
+  for its harness alone. Its sandbox gets no `CONSOLA_REPOSITORY` and no token file, neither
+  `CONSOLA_GIT_TOKEN_FILE` nor `CONSOLA_GH_TOKEN_FILE` (`sandboxEnvFor`), so
   its agents can push nowhere; the start script clones nothing and leaves
   `/workspace/repo` empty, where the host works. An agent run's files still go
   under `AGENT_RUN_FACTORY_DIR`. The templates built before 2026-11-27 clone
@@ -404,21 +426,27 @@ left unsealed only for that runner's id ("Copying a session's record out",
   so a socket that died without a close (a NAT that forgot it, a laptop that
   slept, a cell gone without a reset) is not written into for the minutes TCP
   takes to notice. The cell answers pings as `ws` does by default.
-- **Secrets.** It never logs its environment. Its secret variables are one
-  list, `RUNNER_SECRET_VARIABLES` (`core/runnerDecisions.ts`): the runner
-  secret, the git token (and `GH_TOKEN`, which an agent run's sandbox gets),
-  each harness's API key and `E2B_API_KEY`, and
-  `bin.test.ts` fails on a secret-named variable the runner's source reads that
-  the list lacks. Its log lines (stderr, `consola-runner: …`)
-  and every update are scrubbed of those variables' values (`secretValuesOf`,
-  `scrubSecrets`, as they are and URL-encoded, each made the protocol's
+- **Secrets.** It never logs its environment. The runner's own secret
+  variables are one list, `RUNNER_SECRET_VARIABLES` (`core/runnerDecisions.ts`):
+  `CONSOLA_RUNNER_SECRET` and `E2B_API_KEY`; `bin.test.ts` fails on a
+  secret-named variable the runner's source reads for its value that the list
+  lacks. What it scrubs is a `SessionSecrets` (`core/sessionSecrets.ts`): those
+  two from the start, and each held session's model key and git tokens, added at
+  its claim (a token a renewal rotated in too, so the old one stays scrubbed)
+  and forgotten at its release, so a key or token is taken out of every log
+  line, update and record line from the claim that brought it until the session
+  is released. Its log lines (stderr, `consola-runner: …`)
+  and every update are scrubbed of the set's values (`scrubSecrets`, as they
+  are and URL-encoded, each made the protocol's
   `REDACTED`, as the start script makes the git token), errors and
   titles before they are bounded to 1000 characters, an agent run's report
   before it is bounded to the protocol's caps (`scrubUpdate`), a
   command's stderr as it arrives, before its tail is cut (`StderrTail` holds back
   what may start a secret split across chunks), and what a record line carries
   (its head, each event, each app document's entry) before the copy holds it,
-  in every string and key (`JsonScrubber`, below). `hostUrl` is the provider's
+  in every string and key (`JsonScrubber`, below). `StderrTail` and
+  `JsonScrubber` follow the set, and work their forms out again only when its
+  `version()` moves. `hostUrl` is the provider's
   address, checked as an origin, never the sandbox's text. Stdout stays empty.
 
 ## Copying a session's record out
@@ -654,7 +682,7 @@ end to end, its sandboxes running the real host, and the stand-in with
 pnpm --filter @consola/runner test        # vp test run (Vite+), config in vite.config.ts
 pnpm --filter @consola/runner typecheck   # effect-tsgo
 node --env-file=packages/runner/.env packages/runner/src/main.ts \
-  --cell-url ws://127.0.0.1:3100/api/runner --runner-id demo-runner   # from the repo root
+  --api-url http://127.0.0.1:3100 --runner-id demo-runner   # from the repo root
 ```
 
 The runner loads `@consola/runner-protocol` and `@consola/sandbox` from their
@@ -665,8 +693,7 @@ after changing either: `pnpm exec turbo run build --filter=@consola/runner^...`
 
 Its settings live in `packages/runner/.env`, made by copying `.env.example`
 beside it, which says what every line is for: `CONSOLA_RUNNER_SECRET` (the
-API's `RUNNER_SECRET`), `CONSOLA_RUNNER_REPOSITORIES`, `E2B_API_KEY`,
-`ANTHROPIC_API_KEY` and `GIT_TOKEN`. It is never committed, and `pnpm install`
+API's `RUNNER_SECRET`), `E2B_API_KEY` and `CONSOLA_SESSION_TEMPLATE`. It is never committed, and `pnpm install`
 links a worktree's to the main checkout's. `pnpm dev:cloud:all`
 (`tools/dev-cloud.mjs`) starts the runner once the API answers, when that file
 exists and the API's `.env` sets `RUNNER_SECRET`; a runner's `.env` still at

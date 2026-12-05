@@ -252,6 +252,7 @@ describe('makeSandboxSessions', () => {
           CONSOLA_REPOSITORY: REPOSITORY,
           CONSOLA_PASS_PUBLIC_KEY: PEM,
           CONSOLA_SESSION_IDLE_MINUTES: '10',
+          CONSOLA_GIT_TOKEN_FILE: '/workspace/.consola/git-token',
           GIT_TOKEN,
           ANTHROPIC_API_KEY: ANTHROPIC_KEY,
         });
