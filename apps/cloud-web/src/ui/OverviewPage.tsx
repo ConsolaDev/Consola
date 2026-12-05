@@ -2,6 +2,7 @@ import { Lock } from 'lucide-react';
 import { regionName, regionPlace, roleName } from '../domain/workspace';
 import { Avatar } from './Avatar';
 import { CopySlug } from './CopySlug';
+import { OverviewRuns } from './OverviewRuns';
 import { RegionMap } from './RegionMap';
 import type { SectionProps } from './sections';
 import { WorkspaceIcon } from './WorkspaceIcon';
@@ -9,8 +10,9 @@ import './OverviewPage.css';
 
 /**
  * The dashboard's first page, laid out as the desktop app lays a workspace out: the workspace
- * under its icon and name, over a quiet row of its facts (its slug, which copies itself); then
- * where in the world it is, on a map; then who is looking, with their part in it.
+ * under its icon and name, over a quiet row of its facts (its slug, which copies itself); then its
+ * runs, a tile for each phase worth a glance and the newest runs, as the Runs list draws them;
+ * then where in the world it is, on a map; then who is looking, with their part in it.
  */
 export function OverviewPage({ me, workspace }: SectionProps) {
   const place = regionPlace(workspace.region);
@@ -29,6 +31,8 @@ export function OverviewPage({ me, workspace }: SectionProps) {
           </div>
         </div>
       </header>
+
+      <OverviewRuns workspace={workspace} />
 
       <section className="group" aria-labelledby="overview-region-label">
         <h2 id="overview-region-label" className="group-label">
