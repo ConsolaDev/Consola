@@ -27,6 +27,14 @@ export const CELL_FAILURE_CODES = {
   agentRunInvalid: 'agent_run_invalid',
   /** An agent of the run names an MCP server that does not resolve, so nothing ran. */
   connectionsUnresolved: 'connections_unresolved',
+  /** The runner holding a session's lease went away, and no other took it over in time. */
+  runnerLost: 'runner_lost',
+  /** A start waited in line past the longest wait, and no runner took it. */
+  startWaitedTooLong: 'start_waited_too_long',
+  /** The workspace had no model key for the session's harness when it started. */
+  noModelKey: 'no_model_key',
+  /** GitHub did not answer when the session's start needed it. */
+  githubUnavailable: 'github_unavailable',
 } as const;
 export type CellFailureCode = (typeof CELL_FAILURE_CODES)[keyof typeof CELL_FAILURE_CODES];
 

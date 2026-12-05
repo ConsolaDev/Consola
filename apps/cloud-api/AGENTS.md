@@ -1676,6 +1676,13 @@ in `company/domain/agentRun.ts`, the use cases in
   harness (`harness_not_offered`), or the plan throws or the reader refuses it
   (`agent_run_invalid`, the reason logged). A start the socket cannot send is
   `runner_unreachable`, as a person's is.
+- **The shared pool's failure codes.** `runner_lost`: the runner holding the
+  session's lease went away and no other took it over in time.
+  `start_waited_too_long`: the start waited in line past the longest wait and
+  no runner took it. `no_model_key`: the workspace had no key for the
+  session's harness. `github_unavailable`: GitHub did not answer when the start
+  needed it. The lease's rules are `domain/runnerLease.ts` (`sweepStep`,
+  `startRefusal`, `takesSlot`, `waitingOf`), pure and in whole seconds.
 - **Follow-ups** (`sendFollowUp(ports, { workspaceId, sessionId }, { key,
   text, author: { personId, label } })`, `application/followUps.ts`). The app
   hands a running agent run's orchestrator a person's message: a reply in the

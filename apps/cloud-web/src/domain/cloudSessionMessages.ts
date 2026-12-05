@@ -134,9 +134,9 @@ export const AGENT_MODEL_WORDS =
 type Failed = Pick<CloudSession, 'error' | 'errorCode' | 'repository' | 'harness'>;
 
 /**
- * A failure the API decided itself, by its code. The last five are an agent run's that the API
+ * A failure the API decided itself, by its code. The agent run's codes are for a run the API
  * could not hand to a runner when the pull request's event arrived: it was recorded failed, and
- * nothing ran.
+ * nothing ran. The last four are the shared pool's.
  */
 const FAILURE_CODE_WORDS: Readonly<Record<CellFailureCode, (session: Failed) => string>> = {
   runner_restarted: () => 'The runner restarted.',
@@ -152,6 +152,11 @@ const FAILURE_CODE_WORDS: Readonly<Record<CellFailureCode, (session: Failed) => 
     'Consola Cloud couldn’t put this run together from the factory’s files, so it never started.',
   connections_unresolved: () =>
     'An agent of this run names an MCP server that doesn’t resolve, so it never started.',
+  runner_lost: () => 'The runner running this session went away, and no other could take it over.',
+  start_waited_too_long: () => 'No runner had room for this session in time, so it never started.',
+  no_model_key: ({ harness }) =>
+    `This workspace has no ${HARNESS_NAMES[harness] ?? harness} key (Settings › Model keys), so this never started.`,
+  github_unavailable: () => 'GitHub didn’t answer when this started, so it never started.',
 };
 
 /**

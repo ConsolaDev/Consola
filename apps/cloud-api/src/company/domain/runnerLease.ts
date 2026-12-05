@@ -1,0 +1,141 @@
+import { OFFER_HOLD_SECONDS, TAKEOVER_WITHIN_SECONDS } from '@consola/runner-protocol';
+import type { AgentRun, Harness, Repository } from '@consola/runner-protocol';
+import { isEnded } from './cloudSession.js';
+import type { CloudSession } from './cloudSession.js';
+
+/**
+ * A runner lease: the right of one runner of the shared pool to run one session, and the line a
+ * start waits in before one takes it. Times are whole seconds since the epoch. See "Cloud ·
+ * Design: Shared runner pools", https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38.
+ */
+export const SHARED_POOL = 'shared';
+
+/** The GitHub installation and repository a session's git token is minted for. */
+export type GitPin = { installationId: number; repositoryId: number };
+
+export type RunnerLease = {
+  workspaceId: string;
+  sessionId: string;
+  pool: string;
+  harness: Harness;
+  number: number;
+  /** The holder; null while waiting or offered for takeover. */
+  runnerId: string | null;
+  /** When the holder's lease runs out; null while unheld. */
+  expiresAt: number | null;
+  /** The holder's last renewal (the claim's, at first). */
+  renewedAt: number | null;
+  /** Offered again after its holder's lease ran out. */
+  takeover: boolean;
+  /** The start's place in line. */
+  queuedAt: number;
+  /** The last poll it was offered to. */
+  offeredAt: number | null;
+  stopAsked: boolean;
+  stopToldAt: number | null;
+  sandboxId: string | null;
+  gitPin: GitPin | null;
+  gitTokenExpiresAt: number | null;
+  agentRun: AgentRun | null;
+};
+
+export type PoolSettings = {
+  /** `LEASE_SECONDS`, unless a test shortens it. */
+  leaseSeconds: number;
+  /** The cap on a workspace's live sessions. */
+  maxSessionsPerWorkspace: number;
+  /** The longest a start waits in line. */
+  startWaitSeconds: number;
+  /** Nothing is taken over or ended before this, so runners get one lease term after the app was down. */
+  sweepFrom: number;
+};
+
+type Live = Pick<CloudSession, 'status'>;
+
+/** Whether a lease takes one of its workspace's slots: its session is live, and it is held or offered for takeover. */
+export function takesSlot(lease: RunnerLease, session: Live): boolean {
+  return !isEnded(session.status) && (lease.runnerId !== null || lease.takeover);
+}
+
+export type SweepStep =
+  | { kind: 'none' }
+  | { kind: 'offer-takeover' }
+  | { kind: 'end'; code: 'runner_lost' | 'start_waited_too_long' }
+  | { kind: 'release-ended' };
+
+const NONE: SweepStep = { kind: 'none' };
+const RUNNER_LOST: SweepStep = { kind: 'end', code: 'runner_lost' };
+
+/** What the sweep does with one lease at `now`. */
+export function sweepStep(
+  lease: RunnerLease,
+  session: Live,
+  now: number,
+  settings: PoolSettings,
+): SweepStep {
+  if (now < settings.sweepFrom) return NONE;
+  const takeoverOver = lease.renewedAt === null || lease.renewedAt + TAKEOVER_WITHIN_SECONDS <= now;
+  if (lease.runnerId !== null) {
+    if (lease.expiresAt === null || lease.expiresAt > now) return NONE;
+    if (isEnded(session.status)) return { kind: 'release-ended' };
+    if (lease.sandboxId === null || takeoverOver) return RUNNER_LOST;
+    return { kind: 'offer-takeover' };
+  }
+  if (lease.takeover) {
+    if (isEnded(session.status)) return { kind: 'release-ended' };
+    return takeoverOver ? RUNNER_LOST : NONE;
+  }
+  if (isEnded(session.status)) return { kind: 'release-ended' };
+  if (lease.queuedAt + settings.startWaitSeconds <= now) {
+    return { kind: 'end', code: 'start_waited_too_long' };
+  }
+  return NONE;
+}
+
+export type StartFacts = {
+  runners: 'online' | 'offline';
+  /** By a runner of the pool that asked within `RUNNERS_ONLINE_WITHIN_SECONDS`. */
+  harnessesRun: Harness[];
+  harnessesWithKeys: Harness[];
+  repositories: Repository[] | 'unavailable';
+};
+
+export type StartRefusal =
+  | 'runners_offline'
+  | 'github_unavailable'
+  | 'repository_not_covered'
+  | 'no_model_key'
+  | 'harness_not_run';
+
+/** Why a start can't be offered, checked in this order, or null. A start with no repository needs none. */
+export function startRefusal(
+  facts: StartFacts,
+  start: { repository: Repository | null; harness: Harness },
+): StartRefusal | null {
+  if (facts.runners === 'offline') return 'runners_offline';
+  if (start.repository !== null) {
+    if (facts.repositories === 'unavailable') return 'github_unavailable';
+    const wanted = start.repository.toLowerCase();
+    if (!facts.repositories.some((covered) => covered.toLowerCase() === wanted)) {
+      return 'repository_not_covered';
+    }
+  }
+  if (!facts.harnessesWithKeys.includes(start.harness)) return 'no_model_key';
+  if (!facts.harnessesRun.includes(start.harness)) return 'harness_not_run';
+  return null;
+}
+
+export type Waiting = 'workspace_cap' | 'runner_room' | null;
+
+/** Why an unheld start still waits, for the page; null for anything else. */
+export function waitingOf(
+  lease: RunnerLease,
+  liveSlotsInWorkspace: number,
+  now: number,
+  settings: PoolSettings,
+): Waiting {
+  if (lease.runnerId !== null || lease.takeover) return null;
+  if (liveSlotsInWorkspace >= settings.maxSessionsPerWorkspace) return 'workspace_cap';
+  if (lease.queuedAt + OFFER_HOLD_SECONDS < now) return 'runner_room';
+  return null;
+}
