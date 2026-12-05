@@ -27,7 +27,11 @@ import type {
 } from '../../application/ports.js';
 import { runnerConnected } from '../../application/runners.js';
 import { keepSandboxLink } from '../../application/sandboxLinks.js';
-import { receiveRecordMessage, sealUnclaimedRecords } from '../../application/sessionRecords.js';
+import {
+  receiveRecordMessage,
+  sealUnclaimedRecords,
+  socketWriter,
+} from '../../application/sessionRecords.js';
 import { noRunner } from './noRunner.js';
 
 /** Where a workspace's runner opens its socket, with `Authorization: Bearer <RUNNER_SECRET>`. */
@@ -345,16 +349,17 @@ export function createRunnerSocket(deps: {
       report(`The cell dropped a ${message.type} from a runner's socket that no longer serves it.`);
       return;
     }
-    let answer: CellMessage | null;
+    let answer: CellMessage | 'lease-lost' | null;
     try {
       const runner = { workspaceId, runnerId: connection.offer.runnerId };
-      answer = await receiveRecordMessage(recordPorts, runner, message);
+      answer = await receiveRecordMessage(recordPorts, socketWriter(runner), message);
     } catch (error) {
       // Kept nothing, or nothing it can answer for: the runner sends it again.
       report(`The cell could not keep a runner's ${message.type}: ${describe(error)}`);
       return;
     }
-    if (answer === null) return;
+    // The socket's writes hold no lease, so none is ever lost: nothing to answer either way.
+    if (answer === null || answer === 'lease-lost') return;
     try {
       send(connection, answer);
     } catch {

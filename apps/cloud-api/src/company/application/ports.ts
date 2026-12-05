@@ -507,12 +507,16 @@ export type RunnerUpdatePorts = Pick<CloudSessionPorts, 'sessions' | 'clock' | '
 
 /**
  * Where the app keeps each cloud session's record as its runner copies it out
- * (`domain/sessionRecord.ts`): the copy's state (`ConversationRecordCopy`), the parts of the
- * batches it holds until the seal, then the whole record, as JSON text, never opened. A batch and
- * the copy that holds it are kept in one transaction, and so are a seal, the record it makes and
- * the copy that holds it, which drops the batches. Each write is a compare-and-set on the copy it
- * was judged against, so a write judged against a copy that moved keeps nothing. Every method
- * throws when the database does not answer.
+ * (`domain/sessionRecord.ts`): the copy's state (`ConversationRecordCopy`) and where it stands
+ * (`RecordCopyPoint`), the parts of the batches it holds until the seal, then the whole record, as
+ * JSON text, never opened. A batch and the copy that holds it are kept in one transaction, and so
+ * are a seal, the record it makes and the copy that holds it, which drops the batches. Each write
+ * is a compare-and-set on the copy it was judged against, so a write judged against a copy that
+ * moved keeps nothing (`moved`). A write under a lease (`lease`, its number, from a pool's runner)
+ * first locks the session's lease, held at that number, in its transaction, and keeps nothing when
+ * no runner holds it there (`lease-lost`), so a runner cut off by a takeover never lands a batch
+ * or a seal; with none (`null`, the runner's socket) no lease is read. Every method throws when
+ * the database does not answer.
  */
 export type ConversationRecordStore = {
   /** The copy of the session's record the app holds, or null while it holds none. */
@@ -522,23 +526,43 @@ export type ConversationRecordStore = {
   /**
    * Keeps `batch`, the next one, with `to`, the copy that holds it, in one transaction, if the
    * session's copy is still `from` (none yet, for the first batch, which makes it in the session's
-   * workspace). False when the copy moved meanwhile, and nothing was kept.
+   * workspace), and adds `counts`, the events and app documents the batch itself carries, to where
+   * the copy stands. `moved` when the copy moved meanwhile, `lease-lost` when `lease` is no longer
+   * held at that number; either way nothing was kept.
    */
   keepBatch(
     workspaceId: string,
     batch: RecordBatch,
     from: ConversationRecordCopy,
     to: ConversationRecordCopy,
-  ): Promise<boolean>;
+    counts: { events: number; appDocuments: number },
+    lease: number | null,
+  ): Promise<'kept' | 'moved' | 'lease-lost'>;
   /** The parts of the batches the copy holds, in `sequence` order. */
   partsOf(sessionId: string): Promise<ConversationRecordPart[]>;
   /**
    * Seals `held` as `to` (sealed), with what the seal made and how, and drops its batches, in one
-   * transaction, if the copy is still `held.copy`. False when it moved, and nothing changed.
+   * transaction, if the copy is still `held.copy`. `moved` when it moved, `lease-lost` when
+   * `lease` is no longer held at that number; either way nothing changed.
    */
-  seal(held: HeldCopy, to: ConversationRecordCopy, sealing: RecordSealing): Promise<boolean>;
+  seal(
+    held: HeldCopy,
+    to: ConversationRecordCopy,
+    sealing: RecordSealing,
+    lease: number | null,
+  ): Promise<'sealed' | 'moved' | 'lease-lost'>;
+  /**
+   * Where the session's copy stands, for a runner that takes it over: `EMPTY_RECORD_COPY_POINT`
+   * while the app holds none, null once it is sealed.
+   */
+  pointOf(sessionId: string): Promise<RecordCopyPoint | null>;
   /** The copies the app holds unsealed of the runner's sessions, in its workspace. */
   listUnsealed(runner: RunnerIdentity): Promise<HeldCopy[]>;
+  /**
+   * The copies the app holds unsealed of sessions with no runner lease, in every workspace: those
+   * no pool's runner will seal, for the pool's sweep.
+   */
+  listUnleasedUnsealed(): Promise<HeldCopy[]>;
   /**
    * Where the session's record stands in the workspace, and a sealed one's facts: never the
    * record itself, so a page told it holds the answer already costs no read of it.

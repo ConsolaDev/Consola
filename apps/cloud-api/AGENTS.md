@@ -2313,7 +2313,10 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
 - **The tables**, each with its `workspace_id`: `conversation_record`, one row
   per session, made with its first batch and gone with the session (a foreign
   key to `cloud_session`, cascading), holding the copy (`held`, `bytes`,
-  `sealed`) and, once sealed, who sealed it (`sealed_by`: `runner` or
+  `sealed`), the events and app documents its batches carry (`events_held`,
+  `documents_held`, which with `held` and `bytes` say where the copy stands,
+  `RecordCopyPoint`, for a runner that takes the session over: `pointOf`, and
+  a lease's claim) and, once sealed, who sealed it (`sealed_by`: `runner` or
   `consola`), why the app refused the copy if it did (`refusal`), and the
   record as the JSON text its sealer wrote (`record`, with the app documents
   it leaves out in `dropped_app_documents`), or why its parts could not be put
@@ -2331,16 +2334,29 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
   parameters), and gone with the record. Text, never `json` or `jsonb`, which
   refuse the `\u0000` escape an event can hold. Check constraints hold the
   rules on the row as a backstop.
-- **Whose.** A message counts only for a session the app holds as that
-  runner's, in its workspace (`belongsToRunner`), as an update does; any other
-  is answered `record.refused`, and no copy is touched. A session's status
-  does not matter: its record is sealed after it ends.
+- **Whose.** A message counts only for a session its writer holds
+  (`RecordWriter.holds`): on the runner's socket (`socketWriter`), one the app
+  holds as that runner's, in its workspace (`belongsToRunner`), as an update
+  does; any other is answered `record.refused`, and no copy is touched. A
+  session's status does not matter: its record is sealed after it ends.
+- **Under a lease.** A pool's runner writes under its lease's number
+  (`RecordWriter.lease`). Each write, a batch, a seal or a refusal's seal,
+  first locks the session's `runner_lease` row at that number, held by a
+  runner, `for update` in its own transaction, and keeps nothing when there is
+  none (`lease-lost`): a claim or an offer for takeover moves the number on,
+  so a runner cut off by a takeover never lands a batch or a seal, even one
+  that races the new runner's claim. The socket's writer holds no lease
+  (`null`), and reads none.
 - **Each message** (`receiveRecordMessage`) is judged by
   `judgeConversationRecordMessage` against the copy the app holds
   (`EMPTY_CONVERSATION_RECORD_COPY` before the first batch), handed the batch
   it holds at that number only for an unsealed copy below `held`:
   - `keep`: a batch is kept with the copy that holds it in one transaction, a
-    compare-and-set on the copy it was judged against, then acknowledged. A
+    compare-and-set on the copy it was judged against, then acknowledged.
+    `events_held` and `documents_held` move with it, in that transaction, by
+    what the batch itself carries, counted by the protocol's rule
+    (`pointAfter`: its part's events and app-document entries, never its
+    chunks), so a batch is counted once or not at all. A
     seal puts the record together (`sealConversationRecordParts`), keeps it
     with the sealed copy and drops the batches, in one transaction, then
     acknowledges it, so a later message below its last is acknowledged without
@@ -2373,7 +2389,8 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
 
   An answer is sent only once what it answers is kept. A write that finds the
   copy moved, or a store that fails, answers nothing: the runner sends the
-  message again.
+  message again. A write whose lease was lost answers `lease-lost`, for the
+  pool's call to refuse.
 - **The size cap** is the protocol's `CONVERSATION_RECORD_MAX_BYTES` (32 MiB,
   its batches together, as `conversationRecordBatchBytes` counts them), which
   the judge applies: the batch that would pass it is refused with its reason,
@@ -2416,8 +2433,9 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
     session runs and for a grace period after it ends (a few minutes), then
     stops and says the record was never kept (CON-195, CON-200).
 - **Tests.** `application/sessionRecords.test.ts` holds the rules on the real
-  store, the cap with full-size batches included; `conversationRecords.test.ts`
-  the store's compare-and-sets; `runnerSocket.test.ts` the socket's answers and
+  store, the cap with full-size batches included, and a takeover's old runner
+  keeping nothing; `conversationRecords.test.ts` the store's compare-and-sets,
+  its counts and its lease check; `runnerSocket.test.ts` the socket's answers and
   its `hello`; `adapters/http/cloudSessions.test.ts` and `companyApp.test.ts`
   the route, the latter end to end through a runner's socket.
 

@@ -1,5 +1,5 @@
-import { EMPTY_RECORD_COPY_POINT, isHarness, OFFER_HOLD_SECONDS } from '@consola/runner-protocol';
-import type { AgentRun, Harness, RecordCopyPoint, RunnerWork } from '@consola/runner-protocol';
+import { isHarness, OFFER_HOLD_SECONDS } from '@consola/runner-protocol';
+import type { AgentRun, Harness, RunnerWork } from '@consola/runner-protocol';
 import {
   and,
   asc,
@@ -22,8 +22,9 @@ import type { ClaimResult, RunnerLeaseStore } from '../../application/ports.js';
 import { LIVE_STATUSES } from '../../domain/cloudSession.js';
 import { waitingOf } from '../../domain/runnerLease.js';
 import type { RunnerLease, Waiting } from '../../domain/runnerLease.js';
+import { copyPointOn } from './conversationRecords.js';
 import type { Database, Transaction } from './database.js';
-import { cloudSessions, conversationRecords, poolRunners, runnerLeases } from './tables.js';
+import { cloudSessions, poolRunners, runnerLeases } from './tables.js';
 
 type Row = typeof runnerLeases.$inferSelect;
 type Changes = Partial<typeof runnerLeases.$inferInsert>;
@@ -135,28 +136,6 @@ async function liveSlotsOn(on: Database, workspaceId: string, pool: string): Pro
       ),
     );
   return row?.slots ?? 0;
-}
-
-/** Where the session's copy of its record stands, read on `tx`; null once it is sealed. */
-async function copyPointOf(tx: Transaction, sessionId: string): Promise<RecordCopyPoint | null> {
-  const [row] = await tx
-    .select({
-      held: conversationRecords.held,
-      bytes: conversationRecords.bytes,
-      events: conversationRecords.eventsHeld,
-      appDocuments: conversationRecords.documentsHeld,
-      sealed: conversationRecords.sealed,
-    })
-    .from(conversationRecords)
-    .where(eq(conversationRecords.sessionId, sessionId));
-  if (!row) return EMPTY_RECORD_COPY_POINT;
-  if (row.sealed) return null;
-  return {
-    held: row.held,
-    bytes: row.bytes,
-    events: row.events,
-    appDocuments: row.appDocuments,
-  };
 }
 
 /** The app's runner leases and pool runners, on one Drizzle database. */
@@ -296,7 +275,7 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
     async claim(sessionId, runnerId, offered, now, settings) {
       return db.transaction(async (tx) => {
         const claimed = (lease: Row) =>
-          copyPointOf(tx, sessionId).then((copy) => ({
+          copyPointOn(tx, sessionId).then((copy) => ({
             kind: 'claimed' as const,
             lease: toLease(lease),
             copy,

@@ -10,7 +10,7 @@ import {
 } from '@consola/runner-protocol';
 import type { AppDocumentGrantClaims } from '@consola/runner-protocol';
 import { applyRunnerUpdate } from '../../application/cloudSessions.js';
-import { receiveRecordMessage } from '../../application/sessionRecords.js';
+import { receiveRecordMessage, socketWriter } from '../../application/sessionRecords.js';
 import type {
   AppDocumentAddressPorts,
   CloudSessionPorts,
@@ -498,7 +498,7 @@ describe('GET /api/cloud-sessions/:id/record', () => {
       sha256: (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex'),
     };
     return (message: Parameters<typeof receiveRecordMessage>[2]) =>
-      receiveRecordMessage(ports, RUNNER, message);
+      receiveRecordMessage(ports, socketWriter(RUNNER), message);
   }
 
   const read = async (app: App, id = 'session-1') => {
@@ -839,7 +839,7 @@ describe('POST /api/cloud-sessions/:id/app-documents/:attachmentId/address', () 
       sha256: (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex'),
     };
     const send = (message: Parameters<typeof receiveRecordMessage>[2]) =>
-      receiveRecordMessage(ports, RUNNER, message);
+      receiveRecordMessage(ports, socketWriter(RUNNER), message);
     await send({
       type: 'record.batch',
       sessionId: 'session-1',
