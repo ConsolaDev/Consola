@@ -263,14 +263,15 @@ Each part is built in rings, and imports point inward only.
   are `createMcpConnections` (`mcpConnections.ts`) and the relay's
   `createRelayRuns` (`relayRuns.ts`), whose ports are in `connectionPorts.ts`
   (the `ConnectionStore`, the `BoundSealer`, the `RelayProbe`, `RelayTokens`
-  and the `RelayTokenStore`). A use case is a plain function that takes its
+  and the `RelayTokenStore`). A workspace's model keys' are `createModelKeys`
+  (`modelKeys.ts`). A use case is a plain function that takes its
   ports first.
 - `company/adapters/` implements the ports with a library, one folder each:
   - `persistence/` is Drizzle: the tables (`tables.ts`, GitHub's
     `github_installation`, `github_token_mint` and `github_event` in
     `gitHubTables.ts`, and Slack's in `slackTables.ts`, which company's
-    `schema` holds with `tables.ts`; `workspace_model_key` is in `tables.ts`,
-    its store `modelKeys.ts`), one store per port, which `stores.ts`,
+    `schema` holds with `tables.ts`; the table `workspace_model_key` is in
+    `tables.ts` and its store is `modelKeys.ts`), one store per port, which `stores.ts`,
     `gitHubStores.ts` (`createGitHubStores`) and `slackStores.ts`
     (`createSlackStores`) build, and `openWorkspace` (`teams.ts`);
   - `http/` is company's contract (`contract.ts`, GitHub's routes in
@@ -279,7 +280,9 @@ Each part is built in rings, and imports point inward only.
     and `registerGitHubRoutes`; `slack.ts`: `SLACK_ROUTES` and
     `registerSlackRoutes`; and each area's own file: `teams.ts`,
     `factories.ts`, `runs.ts`, `cloudSessions.ts`, `webSessions.ts` (a
-    person's session with a factory, from the web app), `webhooks.ts`), and the
+    person's session with a factory, from the web app), `webhooks.ts`, and
+    `modelKeys.ts`: `MODEL_KEY_ROUTES`, with its contract in
+    `modelKeysContract.ts`), and the
     caller check in front of them (`caller.ts`, below, "Who is asking"). Each
     route asks a use case and maps its answer to a status and a body;
   - `github/` is GitHub's REST API over `fetch`, and `node:crypto`: the app
@@ -2192,8 +2195,30 @@ in `adapters/persistence/tables.ts` and its store in
   (`<workspaceId>|model-key|<harness>`) as associated data. The text names its
   own key, so the table has no key column. Rotating `CONNECTION_SECRETS_KEY`
   leaves each key unreadable until it is entered again (`needs_entering`).
-- **Who sets them.** Settings › Model keys, for owners and admins; a runner's
-  claim will read them.
+- **The use cases** (`application/modelKeys.ts`, `createModelKeys`, built in
+  `compose.ts` on the one `BoundSealer`, null without `CONNECTION_SECRETS_KEY`):
+  `list` (one view per harness in `HARNESSES` order, `configured`, and
+  `canManage`), `set` and `remove`. A change checks the caller's role first
+  (`mayManageConnections`: a member is `not_allowed` and nothing is written),
+  then that a sealer exists (`not_configured`), then the key (`invalid_key`,
+  with a `ModelKeyProblem`). A stored row is `set` only while it opens: a text
+  copied from another row, a rotated key or no sealer at all reads
+  `needs_entering`. Removing a key that is not set is still ok.
+- **The routes** (`adapters/http/modelKeys.ts`, `MODEL_KEY_ROUTES`, behind
+  `requireCaller`): `GET /api/model-keys` (200 `ModelKeys`, any member),
+  `PUT /api/model-keys/{harness}` with `{ key }` (200 the key's view; 400
+  `invalid_key` with its `problem`, or `invalid_request` for a harness that is
+  not one or a body that is not `{ key }`; 403 `not_allowed`; 503
+  `keys_not_configured`) and `DELETE` of the same path (204; 400; 403; 503).
+  Every answer says `Cache-Control: no-store`. The body's schema checks shape
+  alone; the domain decides what a key may be.
+- **Who reads a key.** Only `keyFor` and `harnessesWithKeys`, which open it for
+  a workspace and harness (null, or left out, when it does not open). A runner's
+  claim and a start's facts will read them (PR E's `ModelKeyReader`); neither is
+  built yet. No answer, log line or view holds a key: a view has no field for
+  it, and `modelKeysApp.test.ts` searches every answer and every logged line for
+  one.
+- **Who sets them.** Owners and admins, in Settings › Model keys.
 
 ## The runner's socket
 
