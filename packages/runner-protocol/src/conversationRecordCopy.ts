@@ -20,7 +20,15 @@ import type {
   RecordResend,
   RecordSeal,
 } from './messages.js';
-import { read, refused, sameJson, utf8Length } from './read.js';
+import {
+  fieldProblem,
+  isRecord,
+  isWholeNumber,
+  read,
+  refused,
+  sameJson,
+  utf8Length,
+} from './read.js';
 import type { ReadResult } from './read.js';
 
 /**
@@ -112,6 +120,62 @@ export const EMPTY_CONVERSATION_RECORD_COPY: ConversationRecordCopy = {
   bytes: 0,
   sealed: false,
 };
+
+/**
+ * Where a record's copy stands at the cell: how many numbered messages it holds (`held`, so the
+ * next is numbered `held`), what its batches take, and how many record-event and
+ * record-app-document lines those batches carry. A record is always the thread's first events in
+ * order, so counts name the point without the cell opening an event.
+ */
+export type RecordCopyPoint = {
+  readonly held: number;
+  readonly bytes: number;
+  readonly events: number;
+  readonly appDocuments: number;
+};
+
+/** The point before any batch: nothing is held. */
+export const EMPTY_RECORD_COPY_POINT: RecordCopyPoint = {
+  held: 0,
+  bytes: 0,
+  events: 0,
+  appDocuments: 0,
+};
+
+const isCount = (value: unknown): value is number => isWholeNumber(value) && value >= 0;
+
+/**
+ * Reads a point, strictly: whole numbers from 0, `bytes` within the record's cap, and nothing
+ * else counted while `held` is 0, since nothing is held before the first batch.
+ */
+export function readRecordCopyPoint(json: unknown): ReadResult<RecordCopyPoint> {
+  if (!isRecord(json)) return refused('the point is not an object');
+  const fields = fieldProblem(json, ['held', 'bytes', 'events', 'appDocuments'], 'the point');
+  if (fields !== null) return refused(fields);
+  const { held, bytes, events, appDocuments } = json;
+  if (!isCount(held)) return refused('`held` is not a whole number from 0');
+  if (!isCount(bytes)) return refused('`bytes` is not a whole number from 0');
+  if (!isCount(events)) return refused('`events` is not a whole number from 0');
+  if (!isCount(appDocuments)) return refused('`appDocuments` is not a whole number from 0');
+  if (bytes > CONVERSATION_RECORD_MAX_BYTES) {
+    return refused('`bytes` is past the most a record may take');
+  }
+  if (held === 0 && (bytes > 0 || events > 0 || appDocuments > 0)) {
+    return refused('`held` is 0, so nothing else can be counted');
+  }
+  if (held > 0 && bytes === 0) return refused('`bytes` is 0, though `held` batches take some');
+  return read({ held, bytes, events, appDocuments });
+}
+
+/** The point after the cell keeps `batch`: held + 1, its bytes, and its part's events and documents. */
+export function pointAfter(point: RecordCopyPoint, batch: RecordBatch): RecordCopyPoint {
+  return {
+    held: point.held + 1,
+    bytes: point.bytes + conversationRecordBatchBytes(batch),
+    events: point.events + batch.part.events.length,
+    appDocuments: point.appDocuments + batch.part.appDocuments.length,
+  };
+}
 
 /** How the cell seals what it holds of a record it refuses: `too-large` for the cap. */
 export type RefusedRecordCutOff = Extract<ConversationRecordCutOff, 'too-large' | 'unfinished'>;

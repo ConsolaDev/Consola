@@ -3,6 +3,7 @@ import type {
   ConversationRecordStore,
   FactoryStore,
   HealthProbe,
+  ModelKeyStore,
   RunStore,
   SandboxLinkStore,
   TeamStore,
@@ -12,6 +13,7 @@ import { createConversationRecordStore } from './conversationRecords.js';
 import type { Database } from './database.js';
 import { createFactoryStore } from './factories.js';
 import { createHealthProbe } from './healthProbe.js';
+import { createModelKeyStore } from './modelKeys.js';
 import { createRunStore } from './runs.js';
 import { createSandboxLinkStore } from './sandboxLinks.js';
 import { createTeamStore } from './teams.js';
@@ -25,6 +27,7 @@ export function createDrizzleStores(db: Database): {
   cloudSessions: CloudSessionStore;
   conversationRecords: ConversationRecordStore;
   sandboxLinks: SandboxLinkStore;
+  modelKeys: ModelKeyStore;
 } {
   return {
     health: createHealthProbe(db),
@@ -34,5 +37,6 @@ export function createDrizzleStores(db: Database): {
     cloudSessions: createCloudSessionStore(db),
     conversationRecords: createConversationRecordStore(db),
     sandboxLinks: createSandboxLinkStore(db),
+    modelKeys: createModelKeyStore(db),
   };
 }
