@@ -70,6 +70,7 @@ const github: GitHubApp = {
           },
         }
       : { kind: 'code-refused' },
+  installationPermissions: async () => ({ kind: 'unavailable' }),
   installationsOf: async (code) =>
     code === 'good-code'
       ? {

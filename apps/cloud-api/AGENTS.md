@@ -372,7 +372,11 @@ Each part is built in rings, and imports point inward only.
   `REGIONS`, `eu` when unset). It is shared configuration that any adapter may
   read, so it stays a pure parser with no I/O, and imports only `shared/`,
   whose regions it checks `REGION` against. So it reads addresses (`API_HOST`,
-  `TRUSTED_PROXIES`) with Zod, not `node:net`.
+  `TRUSTED_PROXIES`) with Zod, not `node:net`. `GITHUB_API_URL` is a seam for
+  tests that run a stand-in GitHub: an `https:` origin, or `http:` on loopback
+  with `LOCAL_SANDBOXES=true`, and nothing else (no path, query or credentials,
+  and a problem never quotes it). With it set every REST call goes there;
+  `github.com` (sign-in, the install page) does not move.
 - `src/seed.ts` is the demo seed's entry (below, "Runs").
 
 ## The dependency rule
@@ -986,6 +990,13 @@ is where it goes next when the person has no installation to connect.
   `installation_repositories` delivery (any action) makes the GitHub App
   forget both (`GitHubApp.forgetInstallation`, below, "Webhooks"), so the
   next read lists what GitHub says now, with a new token.
+  What an installation has been granted is read the same way
+  (`GitHubApp.installationPermissions`: `GET /app/installations/{id}` as the
+  app, kept a minute in a map of its own, dropped by `forgetInstallation`).
+  It is `gone` for a 404, a 403 or a `suspended_at`, `unavailable` for any
+  other answer or a body Consola does not know, and neither is kept. An owner
+  accepting a new permission sends `installation` `new_permissions_accepted`,
+  which `changesInstallation` already takes.
 - `POST /api/connections/github/install`: where a Connect goes,
   `{ url, installUrl }`, both carrying one signed state (below): `url` is
   GitHub's sign-in for the app, where Connect starts, and `installUrl` the

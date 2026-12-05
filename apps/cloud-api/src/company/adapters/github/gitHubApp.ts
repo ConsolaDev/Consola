@@ -12,7 +12,7 @@ import { ConfigError } from '../../../config.js';
 import type { GitHubAppConfig } from '../../../config.js';
 
 const WEB = 'https://github.com';
-const API = 'https://api.github.com';
+const DEFAULT_API = 'https://api.github.com';
 const API_VERSION = '2022-11-28';
 /** How long any one call to GitHub may take. */
 const TIMEOUT_MS = 10_000;
@@ -92,6 +92,12 @@ const USER_TOKEN = z.union([
   z.object({ error: z.string() }),
 ]);
 
+/** An installation as GitHub reads it back: what it granted, and when it was suspended, if it was. */
+const INSTALLATION = z.object({
+  permissions: z.record(z.string(), z.string()),
+  suspended_at: z.string().nullish(),
+});
+
 const PERSON = z.object({ id: z.number().int() });
 
 const MEMBERSHIP = z.object({ state: z.string(), role: z.string() });
@@ -138,13 +144,20 @@ export function createGitHubApp(deps: {
   fetch?: Fetch;
   now?: () => number;
   log?: (line: string) => void;
+  /** GitHub's REST API origin: https://api.github.com unless `GITHUB_API_URL` says (tests only). */
+  apiUrl?: string;
 }): GitHubApp & GitHubTokenMinter {
   const { config, privateKey } = deps;
+  const API = new URL(deps.apiUrl ?? DEFAULT_API).origin;
   const call: Fetch = deps.fetch ?? ((input, init) => fetch(input, init));
   const now = deps.now ?? Date.now;
   const log = deps.log ?? ((line: string) => console.error(line));
   const installationTokens = new Map<number, { token: string; expiresAt: number }>();
   const repositoriesRead = new Map<number, { repositories: GitHubRepository[]; at: number }>();
+  const permissionsRead = new Map<
+    number,
+    { permissions: Readonly<Record<string, string>>; at: number }
+  >();
 
   function appToken(): string {
     const seconds = Math.floor(now() / 1000);
@@ -498,6 +511,34 @@ export function createGitHubApp(deps: {
       // A token minted before the change may not reach what the installation covers now.
       installationTokens.delete(installationId);
       repositoriesRead.delete(installationId);
+      permissionsRead.delete(installationId);
+    },
+
+    async installationPermissions(installationId) {
+      const what = `reading installation ${installationId}`;
+      const read = permissionsRead.get(installationId);
+      if (read && now() - read.at < REPOSITORIES_FRESH_MS) {
+        return { kind: 'ok', permissions: read.permissions };
+      }
+      permissionsRead.delete(installationId);
+      try {
+        const response = await request(what, `${API}/app/installations/${installationId}`, {
+          token: appToken(),
+        });
+        // Uninstalled is 404; suspended is 403.
+        if (response.status === 404 || response.status === 403) return { kind: 'gone' };
+        if (response.status !== 200) {
+          log(`GitHub refused ${what} (HTTP ${response.status}).`);
+          return { kind: 'unavailable' };
+        }
+        const body = await jsonOf(what, response, INSTALLATION);
+        if (body.suspended_at != null) return { kind: 'gone' };
+        permissionsRead.set(installationId, { permissions: body.permissions, at: now() });
+        return { kind: 'ok', permissions: body.permissions };
+      } catch (error) {
+        if (error instanceof Unanswered) return { kind: 'unavailable' };
+        throw error;
+      }
     },
 
     async repositoriesOf(installationId) {

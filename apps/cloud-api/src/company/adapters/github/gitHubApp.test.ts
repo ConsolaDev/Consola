@@ -618,6 +618,145 @@ describe("an installation's repositories", () => {
   });
 });
 
+describe("an installation's permissions", () => {
+  const ROUTE = 'GET https://api.github.com/app/installations/42';
+  const granted = { metadata: 'read', contents: 'write', workflows: 'write' };
+
+  it('asks GitHub, as the app, and answers what the installation granted', async () => {
+    const github = fakeGitHub({ [ROUTE]: () => Response.json({ id: 42, permissions: granted }) });
+    const { app } = appFor(github);
+    expect(await app.installationPermissions(42)).toEqual({ kind: 'ok', permissions: granted });
+    expect(github.calls).toHaveLength(1);
+    const [call] = github.calls;
+    expect(call?.method).toBe('GET');
+    expect(call?.headers.get('accept')).toBe('application/vnd.github+json');
+    expect(appTokenClaims(call?.headers.get('authorization') ?? null).iss).toBe(config.clientId);
+  });
+
+  it('answers again from what it read for a minute, and asks again once told the installation changed', async () => {
+    let asked = 0;
+    const github = fakeGitHub({
+      [ROUTE]: () => {
+        asked += 1;
+        return Response.json({ id: 42, permissions: granted });
+      },
+    });
+    let now = NOW;
+    const { app } = appFor(github, () => now);
+    await app.installationPermissions(42);
+    now += 59_999;
+    await app.installationPermissions(42);
+    expect(asked).toBe(1);
+    now += 1;
+    await app.installationPermissions(42);
+    expect(asked).toBe(2);
+    await app.installationPermissions(42);
+    expect(asked).toBe(2);
+    app.forgetInstallation(42);
+    await app.installationPermissions(42);
+    expect(asked).toBe(3);
+  });
+
+  it('is gone for an installation GitHub no longer has, one it suspended, or a suspended_at', async () => {
+    for (const status of [404, 403]) {
+      const github = fakeGitHub({ [ROUTE]: () => Response.json({}, { status }) });
+      expect(await appFor(github).app.installationPermissions(42)).toEqual({ kind: 'gone' });
+    }
+    const suspended = fakeGitHub({
+      [ROUTE]: () => Response.json({ permissions: granted, suspended_at: '2026-11-21T10:00:00Z' }),
+    });
+    expect(await appFor(suspended).app.installationPermissions(42)).toEqual({ kind: 'gone' });
+  });
+
+  it('takes a null suspended_at as not suspended', async () => {
+    const github = fakeGitHub({
+      [ROUTE]: () => Response.json({ permissions: granted, suspended_at: null }),
+    });
+    expect(await appFor(github).app.installationPermissions(42)).toEqual({
+      kind: 'ok',
+      permissions: granted,
+    });
+  });
+
+  it('keeps neither gone nor unavailable', async () => {
+    let status = 404;
+    const github = fakeGitHub({
+      [ROUTE]: () =>
+        status === 200 ? Response.json({ permissions: granted }) : Response.json({}, { status }),
+    });
+    const { app } = appFor(github);
+    expect(await app.installationPermissions(42)).toEqual({ kind: 'gone' });
+    status = 500;
+    expect(await app.installationPermissions(42)).toEqual({ kind: 'unavailable' });
+    status = 200;
+    expect(await app.installationPermissions(42)).toEqual({ kind: 'ok', permissions: granted });
+  });
+
+  it('is unavailable on another status, a body it does not know, or no answer, and never throws', async () => {
+    const other = fakeGitHub({ [ROUTE]: () => Response.json({}, { status: 500 }) });
+    const first = appFor(other);
+    expect(await first.app.installationPermissions(42)).toEqual({ kind: 'unavailable' });
+    expect(first.logged).toEqual(['GitHub refused reading installation 42 (HTTP 500).']);
+
+    for (const body of [{ id: 42 }, { permissions: { contents: 1 } }, { permissions: 'x' }]) {
+      const github = fakeGitHub({ [ROUTE]: () => Response.json(body) });
+      const { app, logged } = appFor(github);
+      expect(await app.installationPermissions(42)).toEqual({ kind: 'unavailable' });
+      expect(logged).toEqual([
+        'GitHub answered reading installation 42 with a body Consola does not know (HTTP 200).',
+      ]);
+    }
+
+    const timeout = fakeGitHub({
+      [ROUTE]: () => {
+        throw new DOMException('timed out', 'TimeoutError');
+      },
+    });
+    const { app, logged } = appFor(timeout);
+    expect(await app.installationPermissions(42)).toEqual({ kind: 'unavailable' });
+    expect(logged).toEqual(['GitHub did not answer reading installation 42 (TimeoutError).']);
+  });
+});
+
+describe("where GitHub's API is", () => {
+  it("sends every REST call to the origin it is given, with GitHub's headers", async () => {
+    const github = fakeGitHub({
+      'GET http://127.0.0.1:4010/app/installations/42': () =>
+        Response.json({ permissions: { metadata: 'read' } }),
+      'POST http://127.0.0.1:4010/app/installations/42/access_tokens': () =>
+        Response.json(
+          { token: 'ghs_stand_in', expires_at: '2026-11-22T13:00:00Z' },
+          { status: 201 },
+        ),
+    });
+    const app = createGitHubApp({
+      config,
+      privateKey,
+      fetch: github.fetch,
+      now: () => NOW,
+      log: () => {},
+      apiUrl: 'http://127.0.0.1:4010',
+    });
+    await app.installationPermissions(42);
+    await app.mintToken(42, { repositoryIds: [1], permissions: { contents: 'write' } });
+    expect(github.calls).toHaveLength(2);
+    for (const call of github.calls) {
+      expect(call.url.origin).toBe('http://127.0.0.1:4010');
+      expect(call.headers.get('accept')).toBe('application/vnd.github+json');
+      expect(call.headers.get('x-github-api-version')).toBe('2022-11-28');
+    }
+  });
+
+  it('leaves the web address alone', () => {
+    const app = createGitHubApp({
+      config,
+      privateKey,
+      apiUrl: 'http://127.0.0.1:4010',
+    });
+    expect(app.signInUrl('s')).toMatch(/^https:\/\/github\.com\/login\/oauth\/authorize/);
+  });
+});
+
 describe('minting a narrowed token', () => {
   const MINT = 'POST https://api.github.com/app/installations/41/access_tokens';
   const REVOKE = 'DELETE https://api.github.com/installation/token';

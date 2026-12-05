@@ -99,6 +99,7 @@ function fakeGitHub(
       const installation = reachable.find((each) => each.id === installationId) ?? null;
       return { kind: 'read', facts: factsOf(installation) };
     },
+    installationPermissions: async () => ({ kind: 'unavailable' }),
     async installationsOf(code) {
       asked.push(code);
       if (code !== 'good-code' || used.has(code)) return { kind: 'code-refused' };

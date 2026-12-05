@@ -132,6 +132,12 @@ export type CloudConfig = {
    * is never logged.
    */
   githubWebhookSecret: string | null;
+  /**
+   * `GITHUB_API_URL`: the origin GitHub's REST API is called at, for tests that run a stand-in
+   * GitHub. Null when unset: then `https://api.github.com`. Only the REST API moves, never
+   * `github.com` (sign-in, the install page, the code exchange).
+   */
+  githubApiUrl: string | null;
   /** Null when none of the runner's settings is set: then no runner connects, nor session starts. */
   runner: RunnerConfig | null;
   /**
@@ -729,6 +735,44 @@ function readSandboxHosts(
   };
 }
 
+/** The hosts `GITHUB_API_URL` may name over `http:`, and only with `LOCAL_SANDBOXES=true`. */
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/**
+ * `GITHUB_API_URL` (an `https:` origin, or `http:` on loopback with `LOCAL_SANDBOXES=true`; null
+ * when unset or empty), or what is wrong with it. The value is never quoted: it could hold
+ * credentials.
+ */
+function readGitHubApiUrl(
+  env: Record<string, string | undefined>,
+): { ok: true; url: string | null } | { ok: false; problem: string } {
+  const raw = (env.GITHUB_API_URL ?? '').trim();
+  if (raw === '') return { ok: true, url: null };
+  const refuse = (why: string) => ({ ok: false as const, problem: `GITHUB_API_URL: ${why}` });
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return refuse('is not an address');
+  }
+  if (url.username !== '' || url.password !== '')
+    return refuse('must hold no username or password');
+  if (url.pathname !== '/' || url.search !== '' || url.hash !== '') {
+    return refuse('must be an origin alone, with no path, query or hash');
+  }
+  if (url.protocol === 'https:') return { ok: true, url: url.origin };
+  if (url.protocol === 'http:') {
+    if (!LOOPBACK_HOSTS.has(url.hostname)) {
+      return refuse('must be https, or http on 127.0.0.1, localhost or [::1]');
+    }
+    if ((env.LOCAL_SANDBOXES ?? '').trim() !== 'true') {
+      return refuse('may be http only when LOCAL_SANDBOXES is true');
+    }
+    return { ok: true, url: url.origin };
+  }
+  return refuse('must be an https address');
+}
+
 /** Lowercase letters and digits, with single dashes between: how GitHub spells an app's slug. */
 const GITHUB_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -805,6 +849,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
   const github = readGitHubApp(env);
   const webhookSecret = readWebhookSecret(env.GITHUB_WEBHOOK_SECRET);
   const sandboxHosts = readSandboxHosts(env);
+  const githubApiUrl = readGitHubApiUrl(env);
   if (
     !result.success ||
     runnerMissing.length > 0 ||
@@ -817,7 +862,8 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     gitHubSignInMissing.length > 0 ||
     !github.ok ||
     !webhookSecret.ok ||
-    !sandboxHosts.ok
+    !sandboxHosts.ok ||
+    !githubApiUrl.ok
   ) {
     const issues = result.success ? [] : result.error.issues;
     throw new ConfigError([
@@ -833,6 +879,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
       ...(github.ok ? [] : github.problems),
       ...(webhookSecret.ok ? [] : [webhookSecret.problem]),
       ...(sandboxHosts.ok ? [] : sandboxHosts.problems),
+      ...(githubApiUrl.ok ? [] : [githubApiUrl.problem]),
     ]);
   }
   const parsed = result.data;
@@ -867,6 +914,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
         ? { clientId: gitHubSignInId.trim(), clientSecret: gitHubSignInSecret.trim() }
         : null,
     github: github.app,
+    githubApiUrl: githubApiUrl.url,
     githubWebhookSecret: webhookSecret.secret,
     runner:
       secret !== undefined &&
