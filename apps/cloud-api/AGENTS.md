@@ -2210,14 +2210,16 @@ in `adapters/persistence/tables.ts` and its store in
   `invalid_key` with its `problem`, or `invalid_request` for a harness that is
   not one or a body that is not `{ key }`; 403 `not_allowed`; 503
   `keys_not_configured`) and `DELETE` of the same path (204; 400; 403; 503).
-  Every answer says `Cache-Control: no-store`. The body's schema checks shape
+  Every answer says `Cache-Control: no-store`, the caller check's refusals
+  included (a middleware runs before it); only the front door's 403
+  `bad_origin`, which comes before any route, does not. The body's schema checks shape
   alone; the domain decides what a key may be.
 - **Who reads a key.** Only `keyFor` and `harnessesWithKeys`, which open it for
   a workspace and harness (null, or left out, when it does not open). A runner's
   claim and a start's facts will read them (PR E's `ModelKeyReader`); neither is
   built yet. No answer, log line or view holds a key: a view has no field for
-  it, and `modelKeysApp.test.ts` searches every answer and every logged line for
-  one.
+  it, and `modelKeysApp.test.ts` searches every answer and every line logged by
+  `console` (every level, for the whole file) for one.
 - **Who sets them.** Owners and admins, in Settings › Model keys.
 
 ## The runner's socket

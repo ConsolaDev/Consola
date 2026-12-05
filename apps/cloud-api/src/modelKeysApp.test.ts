@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { format } from 'node:util';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROUTES } from './compose.js';
 import { startApi } from './testing/harness.js';
 import type { Harness, Member } from './testing/harness.js';
@@ -13,7 +14,23 @@ const KEY = 'sk-ant-sprocket-0123456789';
 
 let harness: Harness;
 
+/** Every line the app logged, whatever the level, as `console` would print it. */
+let logged: string[];
+
+beforeEach(() => {
+  logged = [];
+  answered.length = 0;
+  for (const level of ['error', 'warn', 'log', 'info', 'debug'] as const) {
+    vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+      logged.push(format(...args));
+    });
+  }
+});
+
 afterEach(async () => {
+  // No answer and no logged line, in any test, holds the key.
+  for (const text of answered) expect(text).not.toContain(KEY);
+  for (const line of logged) expect(line).not.toContain(KEY);
   vi.restoreAllMocks();
   await harness.close();
 });
@@ -72,12 +89,6 @@ const put = (who: Member, name: string, body: unknown) =>
 describe('model keys routes', () => {
   it('sets, lists and removes a key, and never answers it', async () => {
     await start();
-    const logged: string[] = [];
-    for (const method of ['error', 'log', 'warn'] as const) {
-      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-        logged.push(args.map(String).join(' '));
-      });
-    }
     const owner = await harness.member('owner');
 
     const before = await ask('GET', LIST, LIST, owner);
@@ -104,9 +115,19 @@ describe('model keys routes', () => {
     const again = await ask('DELETE', ONE, '/api/model-keys/claude', owner);
     expect(again.status).toBe(204);
     expect((await ask('GET', LIST, LIST, owner)).body.keys[0].state).toBe('not_set');
+  });
 
-    for (const text of answered) expect(text).not.toContain(KEY);
-    for (const line of logged) expect(line).not.toContain(KEY);
+  it('says no-store to a request the caller check refuses', async () => {
+    await start();
+    const owner = await harness.member('owner');
+    const signedOut = await harness.app.request(LIST);
+    expect(signedOut.status).toBe(401);
+    expect(signedOut.headers.get('cache-control')).toBe('no-store');
+    const withoutWorkspace = new Headers(owner.headers);
+    withoutWorkspace.delete('x-consola-workspace');
+    const noWorkspace = await harness.app.request(LIST, { headers: withoutWorkspace });
+    expect(noWorkspace.status).toBe(400);
+    expect(noWorkspace.headers.get('cache-control')).toBe('no-store');
   });
 
   it('lets a member read and refuses their changes', async () => {
