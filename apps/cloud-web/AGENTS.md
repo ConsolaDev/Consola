@@ -83,11 +83,8 @@ The app is built in layers, and imports point inward only.
   filters (`runFilters.ts`), where the section is (`runsRoute.ts`, with where
   the Sessions section's old addresses lead, `runsHashOfOldSession`), how a run
   is said (`runWords.ts`, a request from the web app's `isWebRequest`
-  included), how a step is traced (`stepTrace.ts`), the file
-  behind a run (`runFile.ts`, shaded by the desktop's YAML tokenizer,
-  `yamlTokens.ts`), approving one (`runApproval.ts`), how a run ran as its
-  info panel says it (`runFacts.ts`: `harnessFacts`, `usageFacts`,
-  `placesOf`, `momentsOf`, `stepsFacts`, the chat's `ChatFacts` and
+  included), how a run ran as its info panel says it (`runFacts.ts`:
+  `harnessFacts`, `usageFacts`, `placesOf`, `momentsOf`, the chat's `ChatFacts` and
   `ThreadFacts`, `mergeChatFacts`, a model's name, `modelName` and
   `sameModel`, and `tokensInWords`; see "How a run ran") and the pages'
   sentences (`runMessages.ts`; see "Runs"); the cloud sessions runs'
@@ -172,9 +169,8 @@ The app is built in layers, and imports point inward only.
   `currentSettingsPageId`, `openSettingsPage`, `onSettingsPageChange`;
   `gitHubRedirect.ts`: `takeGitHubReturn`, `goToGitHub`;
   `connectionsAddress.ts`: `connectionPageReturnedTo`; `runsAddress.ts`:
-  `currentRunsHash`, `onRunsAddressChange`, `showRunsFilters`,
-  `showRunPlace`; `inviteAddress.ts`: `currentInviteToken`, `onInviteChange`,
-  `leaveInvite`; `slackAddress.ts`: `currentSlackLinkToken`,
+  `currentRunsHash`, `onRunsAddressChange`, `showRunsFilters`;
+  `inviteAddress.ts`: `currentInviteToken`, `onInviteChange`, `leaveInvite`; `slackAddress.ts`: `currentSlackLinkToken`,
   `onSlackLinkChange`, `leaveSlackLink`, `takeSlackResult`, `goToSlack`;
   `linkAddress.ts`: `currentLinkRoute`, `onLinkRouteChange`, `goToLink`), whether the
   page is in view (`pageVisibility.ts`), whether the window is narrow
@@ -209,7 +205,7 @@ The app is built in layers, and imports point inward only.
   `useWorkspaceSwitch.ts` and `useInviteAnswers.ts`), its list
   of sections `sections.tsx` with each section's page, such as
   `OverviewPage.tsx` with `OverviewRuns`, `RegionMap` and `CopySlug`, and `RunsSection.tsx`
-  with the list and a run's page (see "Runs"), which holds a request's session
+  with the list and a run's page (see "Runs"), which holds a run's session
   through `useCloudSession`, stops it with `RunStop` and shows it with
   `SessionConversation`, whose chat, `SessionChat` (with the per-session drafts
   of `composerDrafts.ts` and the starred models of `useModelFavourites.ts`),
@@ -701,66 +697,60 @@ The Runs section (`#/runs`, `ui/RunsSection.tsx`, a `wide` entry of
 (`services/runs.ts`), naming the workspace on every call as Teams and
 Factories do. The API decides
 everything: which runs a person sees (a member, those of their teams'
-factories), each run's phase (a request rolls up to `needs-you` while one of
-its automations does), the chips' counts and what the menus offer
-(`facets`). The page never derives a phase. A request is a run whose step is
-the factory's orchestrator; the automations it starts are its children.
+factories), each run's phase, the chips' counts and the factories the picker
+offers (`facets`). The page never derives a phase.
+
+What Consola runs is an agent run (below, "Agent runs"): a request whose
+`conversation` is a cloud session, its factory's orchestrator working in it,
+started by a pull request's event, a message in Slack or a person's New
+session. The steps engine, whose runs had step traces, approvals and the
+automations a request started, went on 2026-11-28, and nothing on these pages
+draws it. The API may still list runs of its shape (a request with no
+conversation, an automation run: the demo seed writes both); the page shows
+them plainly (below, "A run of an older shape").
 
 - **The address holds the place.** The list is `#/runs`, its filters after
   `?` (`runFilters.ts`: `filtersOfQuery`, `queryOfFilters`, one order for one
-  set, `background=1` for the three background triggers, an unknown value
-  dropped); a run is `#/runs/<id>` (`runsRoute.ts`), and where on its page
-  after `?`: the view (`view=file` for an automation run's file,
-  `view=automations` for a request's automations; none is the page's first,
-  its steps or its conversation), the step chosen (`step=<id>`) and the
-  automation opened (`run=<id>`, `placeOfQuery`). A run opens as a new history entry
-  (its row is a link); a filter, a view or a step chosen replaces the entry
-  (`showRunsFilters`, `showRunPlace`, which tell their listeners, since
-  `replaceState` fires no `hashchange`; the dashboard is one, so the bar and
-  the panel follow a factory picked in the list). The run's page leads back
-  to the list as the section last showed it.
+  set, an unknown value dropped, an older link's `automation`, `trigger` and
+  `background` among them); a run is `#/runs/<id>` (`runsRoute.ts`), and
+  whatever follows its `?` (a view, a step or an automation an older build
+  kept there) is let go. A run opens as a new history entry (its row is a
+  link); a filter changed replaces the entry (`showRunsFilters`, which tells
+  its listeners, since `replaceState` fires no `hashchange`; the dashboard is
+  one, so the bar and the panel follow a factory picked in the list). The
+  run's page leads back to the list as the section last showed it.
 - **Filters**: the factory picker (every factory, a team's, or one, under
   their teams: `factoriesByTeam`), My runs, a chip per phase with the API's
   count (Running, Complete, Failed, Blocked for `needs-you`, Cancelled for
-  `stopped`; several at once are any of them), Background runs, the Filter
-  menu (an automation, how runs were started) and search, which the list
-  follows once typing settles (`/` puts the keyboard there). My runs and
-  Background runs exclude each other; an automation is sent with its factory,
-  since the API matches its name in every factory otherwise.
-- **The list reads itself again** (`usePoll`): every 5 s while a run shown,
-  the opened requests' automations included, can change, every 30 s once none
-  can, never while the tab is hidden (`pageVisibility.ts`), and at once when
-  it shows again. One read at a time; a new filter starts again, and a read
-  for the old one is never shown. A refresh asks for the newest runs, as many
-  as are shown (`refreshLimit`, up to 100), and `mergeRefresh` lays them over
-  the rows, keeping any pushed past its end, so Load more goes on after them.
-  A refresh that fails keeps the rows and says when they were read.
-- **A row** is Warp's: the status (a request's with a badge counting the
-  automations it started, coloured by the one most worth a look), the title,
+  `stopped`; several at once are any of them), and search, which the list
+  follows once typing settles (`/` puts the keyboard there). Clear, at the
+  chips' end, shows while any is set.
+- **The list reads itself again** (`usePoll`): every 5 s while a run shown
+  can change, every 30 s once none can, never while the tab is hidden
+  (`pageVisibility.ts`), and at once when it shows again. One read at a time;
+  a new filter starts again, and a read for the old one is never shown. A
+  refresh asks for the newest runs, as many as are shown (`refreshLimit`, up
+  to 100), and `mergeRefresh` lays them over the rows, keeping any pushed past
+  its end, so Load more goes on after them. A refresh that fails keeps the
+  rows and says when they were read.
+- **A row** is Warp's, and a link to the run's page: the status, the title,
   the item and factory as tags, who started it (a member's picture, someone
-  who left, or a schedule, event or poll's mark: `starterOf`) and when. A
-  request's chevron opens its automations under it, read from its run's
-  answer and again with the list while they can change.
+  who left, or an event's mark: `starterOf`) and when. The Overview's Recent
+  runs are the same rows.
 - **A run's page** is the desktop's session: its header (a status chip, Stop,
   the item's link and the info panel's toggle, under the breadcrumb bar,
   which names the run under its own factory, "Consola / factory / Runs /
-  request / name", however it was opened: see "The dashboard"), the main
-  pane, and the info panel (`ui/InfoPanel.tsx`, the
-  desktop's sections, rows and folds, redrawn; `ui/RunInfoPanel.tsx`). A
-  request's sections are Request (its status, who or what started it, the
-  automation that fired, its factory and version, a link to the factory's
-  definition, the agent that takes the first turn, its item, and when it
-  started and ended), then, for an agent run, Harness and model, Usage,
-  Sandbox and Agents (below, "How a run ran"), then Automations (each live; a
-  row opens that automation in the request's Automations tab, scrolled to,
-  and a modifier-click its own page) and Budget, which an agent run with no
-  budget says in Usage instead; an automation run's are Run (linking its
-  request, with when it started and ended and where it ran), Usage (its agent
-  steps together) and Definition. It
-  reads the run again every 3 s while it or an automation it started works,
-  every 15 s while it waits on someone, and not at all once nothing can change.
-  Whether the panel shows and which sections are folded are kept in this
-  browser (`runPagePrefs.ts`).
+  name", however it was opened: see "The dashboard"), the main pane, its
+  conversation (`ui/RunPane.tsx`), and the info panel (`ui/InfoPanel.tsx`,
+  the desktop's sections, rows and folds, redrawn; `ui/RunInfoPanel.tsx`).
+  Its first section is Request (Run for a run that is no request): its
+  status, who or what started it, the automation of its team that fired, its
+  factory and version, a link to the factory's definition, the agent that
+  takes the first turn, its item, and when it started and ended; then, for an
+  agent run, Harness and model, Usage, Sandbox and Agents (below, "How a run
+  ran"). It reads the run again every 3 s while it works, every 15 s while it
+  waits on someone, and not at all once it has ended. Whether the panel shows
+  and which sections are folded are kept in this browser (`runPagePrefs.ts`).
 - **How a run ran** (`domain/runFacts.ts`, drawn by `RunInfoPanel`'s
   `InfoFacts` and `InfoFact`: a quiet name and the fact at the row's end,
   cut with an ellipsis, the whole in its `title`). Each fact comes from what
@@ -782,26 +772,20 @@ the factory's orchestrator; the automations it starts are its children.
   - **Usage**: the thread's turns (one per message it worked on), how long
     they took together, the tokens its ended turns used ("At least" when one
     did not report all of it), its context as last reported, the harness's
-    own subagents, the run's cost when one was reported, and Budget "None"
-    for a request with none. What the agents it dispatched used is in their
-    own conversations, which nothing reads: Agents says so.
+    own subagents, and the run's cost when one was reported. What the agents
+    it dispatched used is in their own conversations, which nothing reads:
+    Agents says so.
   - **Sandbox**: the repository (a link to it on GitHub), the commit a pull
     request's run checks out (a link) or "Default branch" (which commit is not
     recorded) or "Empty folder", and where it runs.
-  - **Agents**: what the runner reported of each dispatched agent (above,
+  - **Agents**: what the runner reported of each dispatched agent (below,
     "The agents it dispatched"), with the model its file asks for.
-  - **An automation run's Usage** adds up its agent steps: the models their
-    turns reported (`StepSummary.model`, a step no turn reported on saying
-    nothing), the agents that ran, their turns with retries, and the cost.
   - **Live, then ended.** The chat reads the facts from the thread it shows,
     live or from the record (`SessionChatView.facts`, kept as one object
     until it says something new, so a reply streaming changes nothing), and
     tells the page (`SessionChat`'s `onFacts`); `useCloudSession` keeps them
-    (`facts`, `mergeChatFacts`), so they stay while another tab is in front,
-    and what only a live host says (the CLI's version, the model's levels)
-    stays once the record takes the chat's place. Behind the Automations tab
-    the chat is not open, so a run whose facts were never read says to open
-    the Conversation tab (`CONVERSATION_AWAY_WORDS`).
+    (`facts`, `mergeChatFacts`), so what only a live host says (the CLI's
+    version, the model's levels) stays once the record takes the chat's place.
   - **No row jumps.** A fact still to come keeps its row with a dash ("Not
     known yet" for a screen reader); a fact that will never come is left
     out: a session that never ran has no model settings or usage, and a
@@ -810,7 +794,7 @@ the factory's orchestrator; the automations it starts are its children.
     drawn as text, and a link is made only from what reads as a GitHub
     repository and a 40-character commit (`gitHubUrl`). The facts are the
     run's page's, so a private request's reach nobody but its person.
-- **Stop** (`RunStop`, in the header) shows while the session a request's
+- **Stop** (`RunStop`, in the header) shows while the session a run's
   conversation is held in starts or runs, to whoever the API shows that
   session to: a request from Slack or an automation's, any member; one from
   the web app, its person. It asks first, in place ("Stop this run?", Keep it,
@@ -818,67 +802,14 @@ the factory's orchestrator; the automations it starts are its children.
   `cloudSessionsService.stopSession`, shows the session ended at once
   (`showStopped`) and reads the run again. A stop that failed leaves Stop
   there and says why in a line under the header (`messageForStopAnswer`).
-- **An automation run's steps are the desktop's trace** (`ui/StepTrace.tsx`,
-  its words in `domain/stepTrace.ts`, after the desktop's `StepsRunView`,
-  `StepDetailView` and `stepDetail.ts`): the steps in the file's order, each a
-  row of its status, id, kind, a line of what it did (`stepSummary`: what it
-  set or wrote, what it printed, its error, why it did not run, a running
-  command's last line) and its time and facts (`rowFacts`), opening in place.
-  A step that failed, runs or waits opens by itself and stays open; the
-  person's choice wins, and Expand all and Collapse all set every step. Open,
-  a step shows what it was asked (the prompt or action, or the command and its
-  env, as written in the factory version the run executed, and the file it is
-  in), what it is doing or did (turns against the cap, model, denied tools,
-  the attempts line; a command's result and the end of its output, kept
-  scrolled to its end while the person has not scrolled up) and what it
-  produced (the error, outputs, artifacts by name and size). A failed run's
-  note says where it broke, and the step's name opens it, scrolls to it and
-  lights it once. What a command printed is cleaned of the terminal's codes
-  (`cleanOutput`: every escape sequence, every control character but a
-  newline and a tab, and the characters that reorder text; a carriage return
-  redraws its line). Nothing opens a session or an artifact's content yet,
-  and an agent step says its conversation comes later.
-- **The file behind a run** (`ui/RunFileView.tsx`, the design mock's File
-  view, with no lines drawn between steps): when the API holds it
-  (`RunDetail.source`), Steps and File are a tablist at the trace's head.
-  File shows the automation's file at the version the run executed, shaded
-  (`yamlTokens`), numbered, with its path, `v<n> · latest` or `latest is
-  v<m>`, and Copy; in a `factory.yml` that holds others, the automation's own
-  lines are whole and the rest quieter. The steps it holds are named above
-  it, the keyboard's way to them. The chosen step's lines are lit; a click on
-  a step's lines chooses it and offers Show in steps; an open step offers
-  "View in file · lines a–b", which shows and lights its lines once. An
-  address naming a step arrives at it once, in either view.
-- **Definition** (the info panel, after Run, only for a run with a `source`):
-  the file (a link to File), the version against the latest, the trigger,
-  the mode and what it applies to (`runFile.ts`).
-- **Approving a run** (`ui/ApprovalCard.tsx`, at the top of either pane while
-  `RunDetail.approval` is set): the API's reason, what approving lets run
-  (each command, each agent with its prompt's first line; a request has
-  none), and "Anyone on <team> can approve this." Anyone on the factory's
-  owning team (the API's `mayAnswer`) gets Approve and Dismiss, which asks
-  once, in place; everyone else reads the card alone. `approveRun` sends
-  `POST /api/runs/{runId}/approval` for the version asked about; the API
-  records the first answer for that version and the run's runner acts on
-  it, so the card becomes a one-line receipt ("Approved by you · 2m ago. It
-  starts when its runner picks it up.") and the page reads the run again.
-  Every refusal (not on the team, the run gone, not waiting, answered first,
-  the version moved, the API's own states) has its own sentence
-  (`messageForApproveAnswer`) and reads the run again. This is the one thing
-  on the pages that writes.
-- **A request's pane is two tabs** (`RequestPane`, under the approval card):
-  Conversation, first and shown unless the address says otherwise, and
-  Automations with their count. Choosing one, or opening an automation,
-  replaces the address's entry (`showRunPlace`).
-- **A request's conversation is its cloud session's, once it has one.** An
-  agent run is a request whose `conversation` names its session (see
-  "A run's session", "Agent runs"). The page reads that session for itself
-  (`useCloudSession`, from `RunPage`'s `WithHeldSession`, keyed by the
-  session), whichever tab is in front, so the header's Stop and the info panel
-  follow it and a tab switch reads nothing again; its Conversation tab shows
-  it (`SessionConversation`).
+- **A run's conversation is its cloud session's.** An agent run is a request
+  whose `conversation` names its session (see "A run's session", "Agent
+  runs"). The page reads that session for itself (`useCloudSession`, from
+  `RunPage`'s `WithHeldSession`, keyed by the session), so the header's Stop
+  and the info panel follow it; its main pane shows it (`RunPane`, through
+  `SessionConversation`).
   - **One conversation.** Once the chat has a conversation to show, live or
-    read from the session's record, the tab is the chat alone
+    read from the session's record, the pane is the chat alone
     (`SessionChat`, see "A run's session"): no report above it (the orchestrator's
     result is its last message), no line of where the run came from (the
     info panel and the header say it), no warning about unpushed changes
@@ -890,18 +821,16 @@ the factory's orchestrator; the automations it starts are its children.
     shows the conversation; an ended one whose record is still read, or was
     never kept, keeps a frame of its own height under the request): the page
     is the window's height (`.run-page:has(…)`), the pane drops its gutter,
-    and the chat spans it whole, with no box of its own, so its scrollbar sits
-    at the pane's edge beside the info panel; conversation-ui centres the
-    items in the conversation's measure (`--cui-content-width`, 52rem) and the
-    composer under them, 96px wider (`--cui-composer-width`), and the tabs,
-    the approval card and a stale read's line keep the items' column above it
-    (`.run-request-pane` is 52rem wide whatever its tab shows, so the tabs
-    never move). It opens at its latest message. Nothing in the pane reaches
-    past it (`overflow-x: clip`),
-    so the info panel keeps its 300px in the window at every width. At 960px
-    and narrower, where the info panel stands above the pane, the page
-    scrolls again and the chat keeps a window's height less the header and
-    the tabs.
+    and the chat spans it whole, from the header down, with no box of its
+    own, so its scrollbar sits at the pane's edge beside the info panel;
+    conversation-ui centres the items in the conversation's measure
+    (`--cui-content-width`, 52rem) and the composer under them, 96px wider
+    (`--cui-composer-width`), and a stale read's line keeps the items' column
+    above it. It opens at its latest message. Nothing in the pane reaches past
+    it (`overflow-x: clip`), so the info panel keeps its 300px in the window
+    at every width. At 960px and narrower, where the info panel stands above
+    the pane, the page scrolls again and the chat keeps a window's height less
+    the header.
   - **Its first message is the request** (`requestFramingOf`, see "Agent
     runs").
   - **The agents it dispatched** are the info panel's Agents section, after
@@ -923,25 +852,16 @@ the factory's orchestrator; the automations it starts are its children.
     only the words stand there: the whole prompt would fill the page, then fold.
   - **Every step of loading keeps one column**: the run's loading bars, the
     words before the chat and the chat's own loading line all start at the
-    tabs' left edge (`RunPage.css`), and only the words change between steps.
-
-  A request no person started says who handed it over by its trigger
-  ("Event"). Any other request (`conversation === null`) shows the request as
-  the person gave it and says what will join it. An open question's words are
-  not in the API, so the page says when it was asked and its deadline.
-- **The automations a request started** (`ui/RequestAutomations.tsx`, the
-  Automations tab): `RunDetail.children` in the order the orchestrator
-  started them, numbered so, each a row of its status, its automation, where
-  it is (`childStateWords`: the step it is on, what it waits for, or how it
-  ended) and when it started, how long it worked and what it cost
-  (`childFactsWords`), live with the page's reads. A row opens in place onto
-  that run's own step trace (`StepTrace`, its Steps and File its own, never
-  the address's), read from `GET /api/runs/{id}` as it opens and again while
-  it can change, with "Open run" to its page; one that waits for approval
-  says to answer it there. An automation that failed, works or waits opens
-  by itself; the person's choice wins. The info panel's rows and an address
-  naming one open it, scroll to it and light it once (`reveal.ts`). No line
-  is drawn from one automation to another: no flow graph, by decision.
+    conversation's left edge (`RunPage.css`), and only the words change
+    between steps.
+- **A run of an older shape** (no `conversation`: a request no session holds,
+  or an automation run) shows what it is and nothing of how it ran: the
+  header's status, and the info panel's first section alone (Request, or Run),
+  in which a start no person or event made says "Started automatically"
+  (`triggerWords`); in the pane, a request as the person gave it, then
+  `NO_CONVERSATION_WORDS` where the conversation would be, and the run's own
+  sentence of how it ended (its error, else its summary). A status only such a
+  run has (`needs-approval`, `rejected`, `expired`) is said as the API's word.
 - **A request from Slack** (CON-144) says so wherever its item would show: its
   item is the message (`kind: 'slack'`, its permalink and first line, no
   `repo` or `number`), its `triggerDetail` says how it came (`slack_mention`,
@@ -950,7 +870,7 @@ the factory's orchestrator; the automations it starts are its children.
   finds Slack by either sign: the row's tag is Slack's mark and "Slack", the
   info panel's row "Mentioned in Slack", "Direct message in Slack" or "Reply in
   a Slack thread" with Open in Slack,
-  and the header's link opens the message. Its Conversation tab says none of
+  and the header's link opens the message. Its conversation says none of
   it again: the info panel's Sandbox section names the repository it works in
   once the session is read, or "No repository" for a factory that names none
   (CON-166), and its chat opens on what the person asked (see "Agent runs").
@@ -967,10 +887,9 @@ the factory's orchestrator; the automations it starts are its children.
   you" for a pointer and a screen reader), the info panel's row "Started in
   Consola" with "Private to you", and the request as it was sent, before the
   chat has a conversation, is "From you, privately" over its first line, the
-  prompt folded under it (`requestFramingOf`). Its Conversation tab holds its
-  session as any agent run's does. Its trigger is `manual`, so the Filter
-  menu's "By a person" and My runs hold it, and Background runs and Event
-  never do (a request from Slack stays `event`).
+  prompt folded under it (`requestFramingOf`). Its page holds its session as
+  any agent run's does. Its trigger is `manual`, so My runs holds it (a
+  request from Slack stays `event`).
 - **A session's origin is read by its kind, never assumed.** An agent run is
   started by an automation on a pull request (`kind: 'automation'`, with an
   `item`), by a request from Slack (`kind: 'slack'`: its factory, its
@@ -986,8 +905,7 @@ the factory's orchestrator; the automations it starts are its children.
 - **Type is the scale's** (`--font-size-xs` to `--font-size-xl`, the weights
   and line heights in `styles.css`), never pixels: 14px for titles, names,
   fields, buttons and chips, 12px for what supports them (meta lines, the
-  info panel's rows), 11px only for tags, the steps' model and a status's
-  count badge.
+  info panel's rows), 11px only for tags.
 - **States** are the API's, as Teams has them (`messageForRefusal`),
   with `invalid` (filters the API could not read: Clear filters) and a run
   not found (none, or one of another team's factories: the API says the
@@ -996,15 +914,15 @@ the factory's orchestrator; the automations it starts are its children.
 
 The section needs the API running (`pnpm dev:cloud`);
 `pnpm --filter @consola/cloud-api db:seed` writes demo runs into a local
-database.
+database, most of them of the older shape.
 
 ## A run's session
 
-A request's conversation is held in a cloud session: a sandbox the workspace's
+A run's conversation is held in a cloud session: a sandbox the workspace's
 runner runs, with an agent CLI working in it (`apps/cloud-api/AGENTS.md`,
 "Cloud sessions"). Its run's page is the one place the web app shows it, in
-the Conversation tab (`SessionConversation`, `SessionConversation.css`), from
-the session `useCloudSession` holds. It reaches the API through
+its main pane (`SessionConversation`, `SessionConversation.css`), from the
+session `useCloudSession` holds. It reaches the API through
 `cloudSessionsService` (`services/cloudSessions.ts`), naming the workspace as
 Runs does, and the API decides everything: who sees a session (any member an
 automation's or a Slack request's, only its person one from the web app), and
@@ -1268,7 +1186,7 @@ every status.
 - **A read that fails keeps the page only for a while** (`keepsShownOn`):
   while the API is out (`unavailable`) a session stays as last read, saying
   when. Signed out, with another workspace open, or with the session gone, the
-  tab says so instead, and its chat unmounts, live or read from the record:
+  pane says so instead, and its chat unmounts, live or read from the record:
   nobody goes on using a session the page can no longer vouch for. The rest of
   the run's page, which only reads, stays through all of these; the chat is
   with an agent that has a shell.
@@ -1289,8 +1207,8 @@ write in it as it runs, its answer in its conversation.
 
 - **It is in Runs.** The API lists each agent run as a run, a request whose
   `conversation` is its session (`apps/cloud-api/AGENTS.md`, "Agent runs"), so
-  it shows in the Runs list with every other run, and its run's Conversation
-  tab holds the session (see "Runs").
+  it shows in the Runs list with every other run, and its run's page holds
+  the session (see "Runs").
 - **What its runner reported** (`AgentRunReport`): the orchestrator's result
   (`agentRun.summary`, as text with its line breaks kept: no Markdown
   renderer) and each dispatched agent, folded, opening on its report. It
@@ -1536,18 +1454,17 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   to (its tile and name, to its definition, with the picker's chevron beside
   it), the page, and the item on it: `Consola / Overview`, `Consola / Runs`,
   `Consola / Software Factory / Runs` for Runs narrowed to one factory,
-  `Consola / Software Factory / Runs / <its request> / <run>` for a run, which
+  `Consola / Software Factory / Runs / <run>` for a run, which
   always sits under its own factory however it was opened, `Consola / Software
   Factory / Factory definition`, `Consola / Factories`, `Consola / MCPs`. It is
   a `nav` labelled Breadcrumb holding an ordered list, the slashes drawn and
   never read, and the last crumb is the page on screen (`aria-current`). Each
-  crumb is a pill that fills when pointed at; the workspace and the factory
-  hold their width, a run's request gives way first (`role: 'item'`) and the
-  page on screen keeps a few letters. What is still being read keeps a
-  crumb's room, a quiet bar, and fades in where it was once known; the bar
-  learns a run from its record and from every list and request page that
-  showed it (`runCrumbs.ts`, in the page's memory), so a run opened from the
-  list is named at once. The pages' own crumbs are gone: a run's header and the
+  crumb is a pill that fills when pointed at; the workspace, the factory and
+  Runs hold their width, and the page on screen keeps a few letters. What is
+  still being read keeps a crumb's room, a quiet bar, and fades in where it
+  was once known; the bar learns a run from its record and from every list
+  that showed it (`runCrumbs.ts`, in the page's memory), so a run opened from
+  the list is named at once. The pages' own crumbs are gone: a run's header and the
   definition's bar keep their status and controls, each page keeps one `h1`,
   visually hidden where the bar states the title.
 - **One list of sections.** `ui/sections.tsx` holds `SECTIONS`, in the
@@ -1612,9 +1529,8 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
     (`countMove`).
   - **Recent runs** are the newest `RECENT_RUNS` (6), drawn with the Runs
     list's own `RunRow`, who started each looked up as the list does, under
-    All runs (`#/runs`). A row opens its run; it opens no automations under
-    it (no `onToggle`), so a request's badge counts them and its page shows
-    them. A run a read brought slides in, and one seen ending draws its check.
+    All runs (`#/runs`). A row opens its run. A run a read brought slides in,
+    and one seen ending draws its check.
   - **States.** Before the first answer the tiles hold their numbers' place
     and the rows stand as still bones in theirs. A refusal is
     `messageForRefusal`'s, with Try again while the API is out; a refresh that
