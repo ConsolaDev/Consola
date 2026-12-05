@@ -671,6 +671,33 @@ describe("a workspace's cap", () => {
     );
   });
 
+  it("counts the cap after the workspace's lock, so a claim that waited on it sees what another start took", async () => {
+    for (const each of [1, 2, 3, 4]) await held(`sprocket-live-${each}`);
+    await queued('sprocket-last');
+    await queued('sprocket-next');
+    // sprocket-next's claim reads its lease unheld at 0 and waits on the lock while another
+    // start's claim takes the fifth slot and commits: counted before the lock, it would see four.
+    const anotherStartClaims = async (tx: Transaction) => {
+      await tx
+        .update(runnerLeases)
+        .set({ number: 1, runnerId: 'runner-a', expiresAt: T + 90, renewedAt: T })
+        .where(eq(runnerLeases.sessionId, 'sprocket-last'));
+    };
+    expect(
+      await createRunnerLeaseStore(lockWaitsOn(anotherStartClaims)).claim(
+        'sprocket-next',
+        'runner-b',
+        0,
+        T + 5,
+        SETTINGS,
+      ),
+    ).toEqual({ kind: 'taken' });
+    expect(await leaseOf('sprocket-next')).toEqual(
+      expect.objectContaining({ number: 0, runnerId: null, expiresAt: null }),
+    );
+    expect(await leases.liveSlots('sprocket', SHARED_POOL)).toBe(5);
+  });
+
   it('never refuses a claim made again, which holds its slot already', async () => {
     for (const each of [1, 2, 3, 4]) await held(`sprocket-live-${each}`);
     await queued('sprocket-last');
