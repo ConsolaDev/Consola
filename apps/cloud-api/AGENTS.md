@@ -240,7 +240,9 @@ Each part is built in rings, and imports point inward only.
   `runners.ts`; and GitHub's `listConnections`,
   `startGitHubInstall`, `finishGitHubInstall`, `readGitHubChoice`,
   `connectChosenInstallation`, `disconnectGitHub`, `receiveGitHubWebhook` and
-  `mintGitHubToken`. `ports.ts` holds the stores,
+  `mintGitHubToken`, with a session's repository and token (`coveredRepositories`,
+  `pinRepository`, `mintSessionToken` and `sessionGitTokens`, in
+  `sessionGitTokens.ts`). `ports.ts` holds the stores,
   the probes, the `MembershipReader`, the `TeamStore`, the `FactoryStore`, the
   `RunStore`, the `CloudSessionStore`, the `ConversationRecordStore` (with
   `RecordCopyPorts` and `SessionRecordPorts`), the `RunnerChannel`, the
@@ -1180,6 +1182,24 @@ installationId, purpose, repositoryIds })`, where `installationId` is the
 installation the workspace holds, by its id on GitHub, and `ports` the
 token-mint store, the GitHub App, the clock and, optionally, a log. No route mints a token, and
 nothing calls the use case yet.
+
+**A session's token** (`sessionGitTokens.ts`). A cloud session works in one
+repository, so its token is one `session` token for it. The lease pins the
+repository by its GitHub ids (`pinRepository`: the installation and the
+repository, found in the workspace's own installations' listings, in any
+case) at the first mint, so a rename on GitHub still renews. `mintSessionToken`
+asks for workflows only where the installation accepted them, and says whether
+the token has them (`workflows`). Its order: this server has the app
+(`not-configured`); the workspace holds the pinned installation, read from
+`github_installation` before GitHub is asked anything, so another workspace's
+id never reaches it (`installation-not-found`); GitHub's permissions for the
+installation (`installation-gone`, or `unavailable`); then `mintGitHubToken`,
+whose outcomes map one for one to `minted`, `refused` with its reason, or
+`unavailable`. `coveredRepositories` lists what the installations cover now:
+a listing GitHub no longer has is skipped, and one that is unavailable makes
+the whole answer unavailable, since a partial list would refuse a start it
+should not. Nothing calls them yet (Cloud · Design: Shared runner pools,
+"Credentials come with each start: the git token").
 
 **Proposed** (14.3, CON-71), not yet confirmed:
 
