@@ -5,6 +5,8 @@
  *
  *   node --env-file=packages/sandbox/.env packages/sandbox/scripts/spike-orphaned-command.ts
  *
+ * (Name `killed` or `released` after it to play that scenario alone.)
+ *
  * It plays two scenarios. In each, a child of this process (the starter, `--starter`) creates a
  * sandbox and starts three commands in it: an echo server on the Unix socket /tmp/spike.sock, an
  * HTTP server on 8080, which it exposes, and a writer that prints 64 KiB lines as fast as it can,
@@ -40,6 +42,11 @@ const MIB = 1024 * 1024;
 const HTTP_PORT = 8080;
 const CHECK_AT_SECONDS = [5, 60];
 const STARTER_TIMEOUT_MS = 240_000;
+/**
+ * How long a released starter may stay alive after releasing everything before this process
+ * kills it, and says so: a released starter is meant to end on its own.
+ */
+const RELEASED_EXIT_LIMIT_MS = 60_000;
 /** The writer, as the task gives it: 64 KiB of `a` and a newline per line, counted in /tmp/count. */
 const WRITER = String.raw`n=0; while :; do head -c 65536 /dev/zero | tr "\0" a; echo; n=$((n+1)); echo $n > /tmp/count; done`;
 /** The paths `writeFile` is asked for, neither of whose folders is there beforehand. */
@@ -342,11 +349,17 @@ async function starter(mode: Mode, origin: number): Promise<void> {
       },
       stderrOf(name),
     );
+    // Cleared once the race is decided: a timer left pending would keep the starter alive.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<string>((resolve) => {
+      timer = setTimeout(() => resolve('did not say it listened in 30 s'), 30_000);
+    });
     const outcome = await Promise.race([
       isListening.then(() => 'listening'),
       started.ended.then((how) => `ended before it listened (${how})`),
-      sleep(30_000).then(() => 'did not say it listened in 30 s'),
+      timedOut,
     ]);
+    clearTimeout(timer);
     say(`${name}: ${outcome}`);
     if (outcome !== 'listening') throw new Error(`The ${name} ${outcome}.`);
     return started;
@@ -388,14 +401,11 @@ async function starter(mode: Mode, origin: number): Promise<void> {
       await started.release();
       say(`released the ${name} (disconnect)`);
     }
-    say(`read ${bytes} bytes of the writer's output, released all three: exiting`);
+    say(`read ${bytes} bytes of the writer's output, released all three: leaving`);
     await send({ type: 'gone', bytes });
+    // Nothing more to do: the process ends on its own once nothing holds it, which is part of
+    // what the scenario asks. The parent kills it, and says so, if it never does.
     process.disconnect?.();
-    // A normal exit, unless something of the SDK's keeps this process alive.
-    setTimeout(() => {
-      say('still alive 15 s after releasing everything: process.exit(0)');
-      process.exit(0);
-    }, 15_000).unref();
   };
   const writer = await starts.start(
     'writer',
@@ -456,6 +466,9 @@ function runStarter(scenario: Scenario, origin: number, say: (text: string) => v
   return new Promise<StarterRun>((resolve, reject) => {
     let ready: Ready | null = null;
     let bytes: number | null = null;
+    let releasedAt: number | null = null;
+    let lingering: ReturnType<typeof setTimeout> | undefined;
+    let killedLingering = false;
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
       reject(new Error(`The ${scenario.label} starter did not finish in time.`));
@@ -473,17 +486,33 @@ function runStarter(scenario: Scenario, origin: number, say: (text: string) => v
         if (scenario.mode === 'die') {
           say(`the starter read ${message.bytes} bytes: SIGKILL`);
           child.kill('SIGKILL');
+        } else {
+          releasedAt = Date.now();
+          say(`the starter read ${message.bytes} bytes and released everything`);
+          lingering = setTimeout(() => {
+            killedLingering = true;
+            say(
+              `FINDING: the released starter was still alive ${RELEASED_EXIT_LIMIT_MS / 1000} s after releasing everything: SIGKILL`,
+            );
+            child.kill('SIGKILL');
+          }, RELEASED_EXIT_LIMIT_MS);
         }
       }
     });
     child.on('error', (error) => {
       clearTimeout(timer);
+      clearTimeout(lingering);
       reject(error);
     });
     child.on('exit', (code, signal) => {
       clearTimeout(timer);
+      clearTimeout(lingering);
       const endedAt = Date.now();
-      const exit = signal ?? `exit code ${String(code)}`;
+      const after =
+        releasedAt === null
+          ? ''
+          : `, ${((endedAt - releasedAt) / 1000).toFixed(1)} s after releasing${killedLingering ? ', killed by the safety kill' : ', on its own'}`;
+      const exit = `${signal ?? `exit code ${String(code)}`}${after}`;
       say(`the starter's process ended: ${exit}`);
       if (ready !== null && bytes !== null) {
         resolve({ scenario, ready, bytes, endedAt, exit });
@@ -706,7 +735,7 @@ async function stopAll(sandboxes: Sandboxes, say: (text: string) => void): Promi
   }
 }
 
-async function main(): Promise<void> {
+async function main(scenarios: readonly Scenario[]): Promise<void> {
   const origin = Date.now();
   const say = (text: string): void => {
     console.log(`${stamp(origin)} ${text}`);
@@ -729,7 +758,7 @@ async function main(): Promise<void> {
   let failed = false;
   const runs: Array<{ run: StarterRun; readings: Reading[] }> = [];
   try {
-    for (const scenario of SCENARIOS) {
+    for (const scenario of scenarios) {
       const scenarioSay = (text: string): void => {
         say(`[${scenario.label}] ${text}`);
       };
@@ -801,5 +830,14 @@ if (process.argv[2] === '--starter') {
     process.exit(1);
   });
 } else {
-  await main();
+  // The scenarios named, or both.
+  const named = process.argv.slice(2);
+  const scenarios = SCENARIOS.filter(({ label }) => named.length === 0 || named.includes(label));
+  if (named.some((label) => !SCENARIOS.some((scenario) => scenario.label === label))) {
+    console.error(
+      `Name no scenario, or some of: ${SCENARIOS.map(({ label }) => label).join(', ')}.`,
+    );
+    process.exit(2);
+  }
+  await main(scenarios);
 }
