@@ -103,6 +103,25 @@ describe('finding a factory by what is typed', () => {
     expect(factoriesNamed(factories, 'nothing')).toEqual([]);
   });
 
+  it('lists the names that start with it first, then those with a word that does', () => {
+    const named = [
+      { name: 'Code review team' },
+      { name: 'Help desk' },
+      { name: 'Decision keeper' },
+      { name: 'Demo · desk' },
+    ];
+    expect(factoriesNamed(named, 'de').map((factory) => factory.name)).toEqual([
+      'Decision keeper',
+      'Demo · desk',
+      'Help desk',
+      'Code review team',
+    ]);
+    expect(factoriesNamed(named, 'desk').map((factory) => factory.name)).toEqual([
+      'Help desk',
+      'Demo · desk',
+    ]);
+  });
+
   it("matches the picker's names alone, never a team it does not show", () => {
     expect(factoriesNamed(factories, 'engineering')).toEqual([]);
   });

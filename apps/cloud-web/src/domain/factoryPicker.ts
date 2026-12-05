@@ -89,12 +89,32 @@ function holds(text: string, query: string): boolean {
   return wanted === '' || searchable(text).includes(wanted);
 }
 
-/** The factories the picker lists for what is typed: those whose name holds it, in the API's order. */
+/**
+ * How well a name holds what is typed, best first: at its start, at the start of one of its words,
+ * or anywhere in it.
+ */
+function rankOf(name: string, wanted: string): 0 | 1 | 2 {
+  const text = searchable(name);
+  if (text.startsWith(wanted)) return 0;
+  return text.split(/[\s\p{P}]+/u).some((word) => word.startsWith(wanted)) ? 1 : 2;
+}
+
+/**
+ * The factories the picker lists for what is typed: those whose name holds it, the ones that
+ * start with it first, then those with a word that does, then the rest, each in the API's order.
+ * Nothing typed lists them all, in the API's order.
+ */
 export function factoriesNamed<Factory extends { readonly name: string }>(
   factories: readonly Factory[],
   query: string,
 ): Factory[] {
-  return factories.filter((factory) => holds(factory.name, query));
+  const wanted = searchable(query);
+  if (wanted === '') return [...factories];
+  return factories
+    .filter((factory) => holds(factory.name, query))
+    .map((factory, index) => ({ factory, index, rank: rankOf(factory.name, wanted) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map(({ factory }) => factory);
 }
 
 /**
