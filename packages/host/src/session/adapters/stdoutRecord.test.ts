@@ -10,14 +10,17 @@ import * as Effect from 'effect/Effect';
 import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
+import type { RecordLimits } from '../core/recordCopy.ts';
 import type { SessionSpec } from '../../core/sessionSpec.ts';
 import * as ThreadRuntime from '../../runtime/threadRuntime.ts';
 import {
   foldThreadStream,
   printedRecord,
+  printPoints,
   projectionJson,
   quietSequence,
   sealedPrintedRecord,
+  sealedPrintedRecordTwice,
 } from '../../testing/conversationRecord.ts';
 import { isolateMachine } from '../../testing/machine.ts';
 import {
@@ -37,6 +40,7 @@ import {
   withState,
 } from '../../testing/replay.ts';
 import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
+import type { RecordCopyPoint } from '@consola/runner-protocol';
 import { appDocumentChunks, printRecord } from './stdoutRecord.ts';
 
 /** Every test runs on a machine of its own, with fake CLIs (`../../testing/machine.ts`). */
@@ -191,6 +195,63 @@ const storedThrough = (handle: ThreadRuntime.ThreadHandle, through: number) =>
     Stream.runCollect,
     Effect.map((events): OrchestrationV2StoredEvent[] => Array.from(events)),
   );
+
+/** A whole print of the thread, as a collector holds it, and the print again from `from`. */
+const printed = (
+  session: { readonly spec: SessionSpec; readonly handle: ThreadRuntime.ThreadHandle },
+  from?: RecordCopyPoint,
+  limits?: RecordLimits,
+) =>
+  Effect.gen(function* () {
+    const out = collector();
+    const record = yield* printRecord({
+      handle: session.handle,
+      sessionId: session.spec.sessionId,
+      write: out.write,
+      ...(from === undefined ? {} : { from }),
+      ...(limits === undefined ? {} : { limits }),
+    });
+    yield* record.done;
+    return out.texts;
+  });
+
+/** What the seal makes of a record, to compare two as data. */
+const sealedFacts = (sealed: ReturnType<typeof sealedPrintedRecord>) => ({
+  cutOff: sealed.cutOff,
+  projection: projectionJson(sealed.projection),
+  appDocuments: sealed.appDocuments,
+  dropped: sealed.droppedAppDocuments,
+  documents: [...sealed.documents],
+});
+
+/**
+ * Prints the whole record, then again from each point a runner's batches could end at: the first
+ * print's lines up to the point, joined with the second, seal to the whole record.
+ */
+const sealsWholeFromEveryPoint = (session: {
+  readonly spec: SessionSpec;
+  readonly handle: ThreadRuntime.ThreadHandle;
+}) =>
+  Effect.gen(function* () {
+    const whole = yield* printed(session);
+    const wholeCopy = copiedFrom(whole);
+    const wholeSealed = sealedPrintedRecord(wholeCopy);
+    const points = printPoints(whole);
+    expect(points.length).toBeGreaterThan(2);
+    for (const { lines, point } of points) {
+      const again = yield* printed(session, point);
+      const joined = sealedPrintedRecordTwice(whole, lines, again);
+      expect(sealedFacts(joined)).toEqual(sealedFacts(wholeSealed));
+      expect(joined.cutOff).toBeNull();
+      const second = printedRecord(again);
+      expect(second.done).toEqual(wholeCopy.done);
+      // Nothing the point holds is printed again.
+      expect(second.head).toBeNull();
+      expect(second.events).toHaveLength(wholeCopy.events.length - point.events);
+      expect(second.appDocuments).toHaveLength(wholeCopy.appDocuments.length - point.appDocuments);
+    }
+    return { whole, wholeCopy, points };
+  });
 
 describe('printRecord', () => {
   it(
@@ -561,5 +622,95 @@ describe("the record's app documents", () => {
           }),
       ),
     REPLAY_TIMEOUT_MS,
+  );
+});
+
+describe('printRecord from a point', () => {
+  it(
+    'printed again from any point, the two prints seal whole',
+    () =>
+      withReplay((session) =>
+        Effect.gen(function* () {
+          yield* session.runTurn;
+          const { wholeCopy } = yield* sealsWholeFromEveryPoint(session);
+          expect(wholeCopy.done).toMatchObject({ copy: 'whole', appDocuments: 0 });
+        }),
+      ),
+    REPLAY_TIMEOUT_MS * 3,
+  );
+
+  it(
+    'prints the head from the empty point, and counts what the caps count, though it prints less',
+    () =>
+      withReplay((session) =>
+        Effect.gen(function* () {
+          yield* session.runTurn;
+          const whole = yield* printed(session);
+          const again = yield* printed(session, { held: 0, bytes: 0, events: 0, appDocuments: 0 });
+          expect(again.filter((text) => !text.startsWith('{"type":"record-done"'))).toEqual(
+            whole.filter((text) => !text.startsWith('{"type":"record-done"')),
+          );
+          // A point past the cap's room still counts the lines it holds: the cap stops it where the
+          // first print stopped.
+          const limits = {
+            lineMaxBytes: 4 * 1024 * 1024,
+            recordMaxBytes: 4000,
+            appDocumentsMaxBytes: 2000,
+          };
+          const capped = copiedFrom(yield* printed(session, undefined, limits));
+          const [head] = printPoints(whole);
+          const second = printedRecord(
+            yield* printed(session, { ...head!.point, events: 1 }, limits),
+          );
+          expect(second.done).toEqual(capped.done);
+          expect(second.events).toEqual(capped.events.slice(1));
+        }),
+      ),
+    REPLAY_TIMEOUT_MS * 2,
+  );
+
+  it(
+    'with a document, printed again from any point whole, a document is never printed again, and the rest is whole',
+    () =>
+      withAppReplay(
+        `<!doctype html><html><body>${'Sprocket é€😀 '.repeat(60_000)}</body></html>`,
+        (session) =>
+          Effect.gen(function* () {
+            const { whole, wholeCopy, points } = yield* sealsWholeFromEveryPoint(session);
+            expect(wholeCopy.appDocuments).toHaveLength(1);
+            expect(wholeCopy.appDocumentChunks.length).toBeGreaterThanOrEqual(2);
+            // From a point past the document's entry, no chunk is printed again.
+            const past = points.filter(({ point }) => point.appDocuments === 1);
+            expect(past.length).toBeGreaterThan(0);
+            for (const { point } of past) {
+              const second = printedRecord(yield* printed(session, point));
+              expect(second.appDocumentChunks).toEqual([]);
+            }
+
+            // A point that cut the document's chunks: it is left out and named, the rest is whole.
+            const cuts = printPoints(whole, { cutMidDocument: true }).filter(
+              ({ lines }) => !points.some((each) => each.lines === lines),
+            );
+            expect(cuts).toHaveLength(1);
+            const cut = cuts[0]!;
+            const again = yield* printed(session, cut.point);
+            const second = printedRecord(again);
+            expect(second.appDocuments).toEqual([]);
+            expect(second.appDocumentChunks).toEqual([]);
+            expect(second.done).toEqual(wholeCopy.done);
+            const joined = sealedPrintedRecordTwice(whole, cut.lines, again);
+            const sealedWhole = sealedPrintedRecord(wholeCopy);
+            expect(joined.cutOff).toBeNull();
+            expect(joined.appDocuments).toEqual([]);
+            expect(joined.droppedAppDocuments).toEqual([
+              { index: 0, reason: '`appDocuments[0]` has no bytes beside the record' },
+            ]);
+            expect(projectionJson(joined.projection)).toEqual(
+              projectionJson(sealedWhole.projection),
+            );
+            expect(drawnApps(joined.projection)).toHaveLength(1);
+          }),
+      ),
+    REPLAY_TIMEOUT_MS * 4,
   );
 });

@@ -33,11 +33,16 @@ import type { OrchestrationV2StoredEvent } from '@consola/conversation';
 import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
 import {
   CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES,
+  EMPTY_RECORD_COPY_POINT,
   CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES,
   conversationRecordHead,
   readConversationRecordAppDocument,
 } from '@consola/runner-protocol';
-import type { ConversationRecordAppDocument, HostLine } from '@consola/runner-protocol';
+import type {
+  ConversationRecordAppDocument,
+  HostLine,
+  RecordCopyPoint,
+} from '@consola/runner-protocol';
 import * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
@@ -52,6 +57,7 @@ import {
   copyDone,
   fellBehind,
   RECORD_LIMITS,
+  skipped,
   startedCopy,
 } from '../core/recordCopy.ts';
 import type { RecordCopy, RecordLimits } from '../core/recordCopy.ts';
@@ -176,11 +182,22 @@ export const printRecord = (options: {
    * unless given: a test's collector never holds a line.
    */
   readonly letGo?: Effect.Effect<void>;
+  /**
+   * Prints from here, as a runner that takes the session over does (the copy its cell holds is
+   * `from`'s counts): the head only when the cell holds no batch, and none of the first
+   * `from.events` events or `from.appDocuments` documents. Those are still admitted as a first
+   * print admits them, so the caps and `record-done`'s counts are the record's totals. A document
+   * among the first is never printed again, its chunks included, even when the point cut them: the
+   * cell leaves it out and names it ("Cloud · Design: Shared runner pools",
+   * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38).
+   */
+  readonly from?: RecordCopyPoint;
 }): Effect.Effect<RecordPrinter, never, Scope.Scope> =>
   Effect.gen(function* () {
     const { handle, sessionId, write } = options;
     const limits = options.limits ?? RECORD_LIMITS;
     const letGo = options.letGo ?? Effect.void;
+    const skip = skipped(options.from ?? EMPTY_RECORD_COPY_POINT);
     let copy: RecordCopy | null = null;
     let followed = false;
     // Whether an event's lines are being printed: its line in hand not yet written.
@@ -190,7 +207,10 @@ export const printRecord = (options: {
     const sent = new Set<string>();
 
     // A document's entry with no bytes after it, when it fits: the cell leaves it out and names it.
-    const printEntryAlone = (document: ConversationRecordAppDocument): Effect.Effect<void> =>
+    const printEntryAlone = (
+      document: ConversationRecordAppDocument,
+      held: boolean,
+    ): Effect.Effect<void> =>
       Effect.gen(function* () {
         if (copy === null) return;
         const entry = encodeHostLine({ type: 'record-app-document', document });
@@ -200,7 +220,7 @@ export const printRecord = (options: {
           limits,
         );
         copy = next.copy;
-        if (next.print !== 'nothing') yield* write(entry);
+        if (next.print !== 'nothing' && !held) yield* write(entry);
       });
 
     // A saved document's lines, after the event that first names it: its entry, then its bytes
@@ -210,6 +230,8 @@ export const printRecord = (options: {
         const app = appNamedBy(stored);
         if (app === undefined || entered.has(app.attachmentId) || copy === null) return;
         entered.add(app.attachmentId);
+        // Among the entries the point holds: counted as a first print counts it, never printed.
+        const held = copy.appDocuments < skip.appDocuments;
         const bytes = yield* handle.appDocument(app.attachmentId);
         const read =
           bytes === null
@@ -230,7 +252,7 @@ export const printRecord = (options: {
               : `The record of session ${sessionId} leaves app document ${app.attachmentId} out: ${read.reason}.`,
           );
           const unsaved = unsavedAppDocument(app.attachmentId);
-          if (unsaved.ok) yield* printEntryAlone(unsaved.value);
+          if (unsaved.ok) yield* printEntryAlone(unsaved.value, held);
           return;
         }
         const document: ConversationRecordAppDocument = read.value;
@@ -252,14 +274,16 @@ export const printRecord = (options: {
         );
         copy = next.copy;
         if (next.print === 'nothing') return;
-        yield* write(entry);
+        if (!held) yield* write(entry);
         if (next.print === 'entry') {
-          yield* Effect.logWarning(
-            `The record of session ${sessionId} leaves out app document ${app.attachmentId}'s bytes: they do not fit, or are not text. Its tool shows as a plain row.`,
-          );
+          if (!held) {
+            yield* Effect.logWarning(
+              `The record of session ${sessionId} leaves out app document ${app.attachmentId}'s bytes: they do not fit, or are not text. Its tool shows as a plain row.`,
+            );
+          }
           return;
         }
-        for (const chunk of chunks) yield* write(chunk);
+        if (!held) for (const chunk of chunks) yield* write(chunk);
         sent.add(document.sha256);
       });
 
@@ -277,7 +301,7 @@ export const printRecord = (options: {
             return false;
           }
           copy = startedCopy(lineBytes(head));
-          yield* write(head);
+          if (!skip.head) yield* write(head);
         }
         const text = encodeHostLine({
           type: 'record-event',
@@ -295,7 +319,7 @@ export const printRecord = (options: {
           );
           return false;
         }
-        yield* write(text);
+        if (copy.events > skip.events) yield* write(text);
         yield* printAppDocument(stored);
         return true;
       }).pipe(

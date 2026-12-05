@@ -20,6 +20,7 @@ import {
   sealConversationRecordParts,
 } from '@consola/runner-protocol';
 import type {
+  RecordCopyPoint,
   ConversationRecordAppDocument,
   ConversationRecordCutOff,
   DroppedAppDocument,
@@ -238,4 +239,70 @@ export const sealedPrintedRecord = (
     droppedAppDocuments: seal.value.droppedAppDocuments,
     documents,
   };
+};
+
+/** A point a runner's batches could end at in a print: the lines before it, and the counts. */
+export type PrintPoint = {
+  /** How many of the print's lines (record lines only) are before the point. */
+  readonly lines: number;
+  readonly point: RecordCopyPoint;
+};
+
+/**
+ * The points a runner's batches could end at in the record lines among `printed`: after the head,
+ * after each event's line, and after each document's entry with its chunks (never between them:
+ * `cutMidDocument` adds the point after each entry alone, which cuts its chunks). Each holds one
+ * batch or more, so `bytes` is positive; the host ignores it.
+ */
+export const printPoints = (
+  printed: readonly string[],
+  options: { readonly cutMidDocument?: boolean } = {},
+): PrintPoint[] => {
+  const lines = printed
+    .map((each) => (each.endsWith('\n') ? each.slice(0, -1) : each))
+    .filter(
+      (text) => text.startsWith('{"type":"record-') && !text.startsWith('{"type":"record-done"'),
+    );
+  const points: PrintPoint[] = [];
+  let bytes = 0;
+  let events = 0;
+  let appDocuments = 0;
+  lines.forEach((text, index) => {
+    bytes += Buffer.byteLength(text, 'utf8');
+    const type = (JSON.parse(text) as { type: string }).type;
+    if (type === 'record-event') events += 1;
+    if (type === 'record-app-document') appDocuments += 1;
+    const next = lines[index + 1];
+    const endsHere =
+      type === 'record-head' ||
+      type === 'record-event' ||
+      (type === 'record-app-document' && options.cutMidDocument === true) ||
+      ((type === 'record-app-document' || type === 'record-app-document-chunk') &&
+        !(next?.startsWith('{"type":"record-app-document-chunk"') ?? false));
+    if (endsHere)
+      points.push({ lines: index + 1, point: { held: 1, bytes, events, appDocuments } });
+  });
+  return points;
+};
+
+/**
+ * The record two runners seal from two prints, as the cell joins them: the first print's record
+ * lines through `lines`, then every record line of the second, which printed from the point where
+ * the first's batches ended. Throws as `sealedPrintedRecord` does.
+ */
+export const sealedPrintedRecordTwice = (
+  first: readonly string[],
+  lines: number,
+  second: readonly string[],
+) => {
+  const record = (printed: readonly string[]) =>
+    printed.filter((each) => each.startsWith('{"type":"record-'));
+  return sealedPrintedRecord(
+    printedRecord([
+      ...record(first)
+        .filter((each) => !each.startsWith('{"type":"record-done"'))
+        .slice(0, lines),
+      ...record(second),
+    ]),
+  );
 };

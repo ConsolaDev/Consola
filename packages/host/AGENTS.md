@@ -1642,6 +1642,20 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
     `record-done`'s counts are the lines printed. It waits `HOST_END_WRITE_WAIT`
     past the catch-up at most: a reader that took nothing by then is let go, and
     gets no `record-done`.
+  - **Printed again from a point.** `printRecord`'s `from` is the counts of what
+    cloud-api already holds of the record (`RecordCopyPoint`), for a runner that
+    takes the session over (`skipped`, `session/core/recordCopy.ts`). The head
+    is printed only when `held` is 0, and the first `from.events` events and
+    `from.appDocuments` documents are read, admitted and counted as a first
+    print counts them (`admitEvent`, `admitAppDocument`, `entered`, `sent`) but
+    not printed. So the caps and `record-done`'s counts are the record's
+    totals, and everything after the point is printed as the first print would
+    have. A document among the first is never printed again, its chunks
+    included, even when the point cut them: the cell leaves such a document out
+    and names it at the seal, so its tool shows as a plain row. (A later
+    document with the same bytes prints none either, as in a first print.)
+    `testing/conversationRecord.ts`'s `printPoints` and
+    `sealedPrintedRecordTwice` seal two prints joined as two runners would.
   - **On E2B the runner asks first.** E2B's stop destroys the sandbox at once,
     so the runner asks the host to finish before it: the template's
     `consola-session-finish` sends the host SIGTERM ("Signals", below), on

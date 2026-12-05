@@ -19,7 +19,7 @@ import {
   CONVERSATION_RECORD_LINE_MAX_BYTES,
   CONVERSATION_RECORD_MAX_BYTES,
 } from '@consola/runner-protocol';
-import type { HostRecordDone } from '@consola/runner-protocol';
+import type { HostRecordDone, RecordCopyPoint } from '@consola/runner-protocol';
 
 /** Why a copy stopped before the session did. */
 export type RecordCopyStop = 'fell-behind' | 'too-large';
@@ -62,6 +62,19 @@ export const RECORD_LIMITS: RecordLimits = {
   recordMaxBytes: CONVERSATION_RECORD_MAX_BYTES,
   appDocumentsMaxBytes: APP_DOCUMENTS_MAX_BYTES,
 };
+
+/**
+ * What printing from `point` leaves unprinted: the head when cloud-api holds batch 0 (the one that
+ * carries it), then the first events and documents it names. They are still counted, so the caps
+ * and `record-done` are the record's, never the second print's alone.
+ */
+export const skipped = (
+  point: RecordCopyPoint,
+): { readonly head: boolean; readonly events: number; readonly appDocuments: number } => ({
+  head: point.held > 0,
+  events: point.events,
+  appDocuments: point.appDocuments,
+});
 
 /** A copy whose head, `headBytes` long, is printed. */
 export const startedCopy = (headBytes: number): RecordCopy => ({
