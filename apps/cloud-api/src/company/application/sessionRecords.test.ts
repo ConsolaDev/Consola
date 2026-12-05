@@ -6,6 +6,8 @@ import {
   conversationRecordBatchBytes,
   conversationRecordHead,
   EMPTY_CONVERSATION_RECORD_COPY,
+  EMPTY_RECORD_COPY_POINT,
+  pointAfter,
   readCellMessage,
   readRunnerMessage,
 } from '@consola/runner-protocol';
@@ -17,6 +19,7 @@ import { createConversationRecordStore } from '../adapters/persistence/conversat
 import { answeredRecord } from '../adapters/persistence/conversationRecords.test-helpers.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import type { Database } from '../adapters/persistence/database.js';
+import { createRunnerLeaseStore } from '../adapters/persistence/runnerLeases.js';
 import {
   cloudSessions,
   conversationRecordAppDocumentContents,
@@ -24,6 +27,7 @@ import {
   conversationRecords,
 } from '../adapters/persistence/tables.js';
 import type { CloudSession, CloudSessionStatus } from '../domain/cloudSession.js';
+import { SHARED_POOL } from '../domain/runnerLease.js';
 import type { CloudSessionStore, ConversationRecordStore, RecordCopyPorts } from './ports.js';
 import { gatewayAppDocument } from './gateway.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
@@ -32,7 +36,9 @@ import {
   NOT_THE_RUNNERS_SESSION,
   receiveRecordMessage,
   sealUnclaimedRecords,
+  socketWriter,
 } from './sessionRecords.js';
+import type { RecordWriter } from './sessionRecords.js';
 
 let db: Database;
 let close: () => Promise<void>;
@@ -42,6 +48,8 @@ let lines: string[];
 let ports: RecordCopyPorts;
 
 const RUNNER = { workspaceId: 'acme', runnerId: 'runner-1' };
+/** What runner-1's socket writes as. */
+const SOCKET = socketWriter(RUNNER);
 /** 2026-11-28T10:20:00Z, in seconds. */
 const NOW = 1_795_861_200;
 
@@ -125,7 +133,7 @@ function seal(
 /** The session's record, in Acme, as the route answers it. */
 const answered = (id: string) => answeredRecord(records, 'acme', id);
 
-const receive = (message: RecordBatch | RecordSeal) => receiveRecordMessage(ports, RUNNER, message);
+const receive = (message: RecordBatch | RecordSeal) => receiveRecordMessage(ports, SOCKET, message);
 
 const hello = (over: Partial<RunnerHello> = {}): RunnerHello => ({
   type: 'hello',
@@ -326,8 +334,8 @@ describe('receiveRecordMessage', () => {
         }),
       },
     };
-    expect(await receiveRecordMessage(stale, RUNNER, batch('s-1', 1))).toBeNull();
-    expect(await receiveRecordMessage(stale, RUNNER, seal('s-1', 1))).toBeNull();
+    expect(await receiveRecordMessage(stale, SOCKET, batch('s-1', 1))).toBeNull();
+    expect(await receiveRecordMessage(stale, SOCKET, seal('s-1', 1))).toBeNull();
     expect((await records.copyOf('s-1'))?.copy).toMatchObject({ held: 2, sealed: false });
     expect(await records.partsOf('s-1')).toHaveLength(2);
   });
@@ -336,11 +344,14 @@ describe('receiveRecordMessage', () => {
     await holds('s-1', 'running');
     // A first part with no head, which the batch reader would refuse: kept by hand.
     const headless = { ...batch('s-1', 0), part: { events: [], appDocuments: [] } };
-    await records.keepBatch('acme', headless, EMPTY_CONVERSATION_RECORD_COPY, {
-      held: 1,
-      bytes: 10,
-      sealed: false,
-    });
+    await records.keepBatch(
+      'acme',
+      headless,
+      EMPTY_CONVERSATION_RECORD_COPY,
+      { held: 1, bytes: 10, sealed: false },
+      { events: 0, appDocuments: 0 },
+      null,
+    );
     expect(await receive(seal('s-1', 1))).toEqual({
       type: 'record.refused',
       sessionId: 's-1',
@@ -382,6 +393,100 @@ describe('receiveRecordMessage', () => {
     const sealed = await answered('s-1');
     if (sealed.state !== 'sealed') throw new Error(`the record is ${sealed.state}`);
     expect(sealed.record?.events).toEqual(events);
+  });
+});
+
+describe('receiveRecordMessage under a lease', () => {
+  const SETTINGS = {
+    leaseSeconds: 90,
+    maxSessionsPerWorkspace: 5,
+    startWaitSeconds: 600,
+    sweepFrom: 0,
+  };
+  /** A pool runner's writer: the session its call's path names, at the lease it holds. */
+  const under = (lease: number): RecordWriter => ({
+    holds: (session) => session.id === 's-1',
+    lease,
+  });
+  const ack = (sequence: number) => ({ type: 'record.ack', sessionId: 's-1', sequence });
+
+  /** s-1, queued in the shared pool and claimed by runner-old: its lease is held at 1. */
+  async function leased() {
+    await holds('s-1', 'running', { runnerId: null });
+    const leases = createRunnerLeaseStore(db);
+    await leases.queue({
+      workspaceId: 'acme',
+      sessionId: 's-1',
+      pool: SHARED_POOL,
+      harness: 'claude',
+      queuedAt: NOW - 1200,
+      agentRun: null,
+    });
+    const claimed = await leases.claim('s-1', 'runner-old', 0, NOW - 1200, SETTINGS);
+    expect(claimed).toMatchObject({ kind: 'claimed', lease: { number: 1 } });
+    return leases;
+  }
+
+  it("keeps nothing from a runner whose lease was taken over, and keeps the new holder's batch at the same number", async () => {
+    const leases = await leased();
+    for (const sequence of [0, 1, 2]) {
+      expect(await receiveRecordMessage(ports, under(1), batch('s-1', sequence))).toEqual(
+        ack(sequence),
+      );
+    }
+    const point = [0, 1, 2].reduce(
+      (at, sequence) => pointAfter(at, batch('s-1', sequence)),
+      EMPTY_RECORD_COPY_POINT,
+    );
+    expect(await records.pointOf('s-1')).toEqual(point);
+
+    // Its runner went away: offered for takeover, and nothing it sends lands meanwhile.
+    expect(await leases.offerTakeover('s-1', 1, NOW - 1200 + 90)).toBe(true);
+    expect(await receiveRecordMessage(ports, under(1), batch('s-1', 3))).toBe('lease-lost');
+    const taken = await leases.claim('s-1', 'runner-new', 2, NOW, SETTINGS);
+    // The new runner is told where the copy stands, and prints from there.
+    expect(taken).toMatchObject({ kind: 'claimed', lease: { number: 3 }, copy: point });
+
+    // The old runner, cut off but still alive: its batch and its seal keep nothing.
+    expect(await receiveRecordMessage(ports, under(1), batch('s-1', 3))).toBe('lease-lost');
+    expect(await receiveRecordMessage(ports, under(1), seal('s-1', 3))).toBe('lease-lost');
+    expect(await records.pointOf('s-1')).toEqual(point);
+    expect(await records.partsOf('s-1')).toHaveLength(3);
+
+    // The new holder's batch at the same number is kept, and its seal.
+    expect(await receiveRecordMessage(ports, under(3), batch('s-1', 3))).toEqual(ack(3));
+    expect(await records.pointOf('s-1')).toEqual(pointAfter(point, batch('s-1', 3)));
+    expect(await receiveRecordMessage(ports, under(3), seal('s-1', 4))).toEqual(ack(4));
+    expect(await answered('s-1')).toMatchObject({
+      state: 'sealed',
+      sealedBy: 'runner',
+      record: { events: [{ n: 0 }, { n: 1 }, { n: 2 }, { n: 3 }] },
+    });
+  });
+
+  it('seals nothing for a refusal under a lease that was lost', async () => {
+    const leases = await leased();
+    await receiveRecordMessage(ports, under(1), batch('s-1', 0));
+    await receiveRecordMessage(ports, under(1), batch('s-1', 1));
+    await leases.offerTakeover('s-1', 1, NOW - 1200 + 90);
+    // A repeat with other content is refused, and would seal what the copy holds at once.
+    expect(await receiveRecordMessage(ports, under(1), batch('s-1', 1, [{ n: 'other' }]))).toBe(
+      'lease-lost',
+    );
+    expect(await answered('s-1')).toEqual({ state: 'copying' });
+    expect(await records.partsOf('s-1')).toHaveLength(2);
+  });
+
+  it('refuses a message for a session its writer does not hold, under a lease too', async () => {
+    await leased();
+    const elsewhere: RecordWriter = { holds: () => false, lease: 1 };
+    expect(await receiveRecordMessage(ports, elsewhere, batch('s-1', 0))).toEqual({
+      type: 'record.refused',
+      sessionId: 's-1',
+      sequence: 0,
+      reason: NOT_THE_RUNNERS_SESSION,
+    });
+    expect(await records.copyOf('s-1')).toBeNull();
   });
 });
 
@@ -694,7 +799,7 @@ describe('sealUnclaimedRecords', () => {
     await receive(seal('sealed', 1));
     await receiveRecordMessage(
       ports,
-      { workspaceId: 'acme', runnerId: 'runner-2' },
+      socketWriter({ workspaceId: 'acme', runnerId: 'runner-2' }),
       batch('another-runner', 0),
     );
 

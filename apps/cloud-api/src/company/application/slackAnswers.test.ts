@@ -5,6 +5,7 @@ import type { Database } from '../adapters/persistence/database.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import { createSlackStores } from '../adapters/persistence/slackStores.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
+import { belongsToRunner } from '../domain/cloudSession.js';
 import type { Factory } from '../domain/factory.js';
 import type { InstalledSlackApp } from '../domain/slackEvents.js';
 import {
@@ -167,7 +168,7 @@ async function runnerSays(update: {
 }) {
   await applyRunnerUpdate(
     { sessions, clock: { nowSeconds: () => NOW + 60 }, sessionSecrets: null },
-    RUNNER,
+    (session) => belongsToRunner(session, RUNNER),
     { type: 'session.update', sessionId: 'session-1', ...update },
   );
   await afterTheChanges();
@@ -438,7 +439,7 @@ describe("a request's turns", () => {
     ] as const) {
       await applyRunnerUpdate(
         { sessions, clock: { nowSeconds: () => NOW + 60 }, sessionSecrets: null },
-        RUNNER,
+        (session) => belongsToRunner(session, RUNNER),
         { type: 'session.update', sessionId: 'session-1', agentRun },
       );
     }

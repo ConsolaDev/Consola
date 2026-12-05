@@ -285,8 +285,10 @@ data move, not a rewrite, and two rules keep it so, each a failing test
 (`src/rules.test.ts`, with the boundary test):
 
 - **Every company table carries its workspace id**, a not-null
-  `workspace_id`. Only the accounts tables do not, each named in the test
-  with its reason: `user`, `account`, `session`, `verification`,
+  `workspace_id`, but one: `pool_runner`, a runner of the shared pool, which
+  serves every workspace (`WORKSPACE_FREE_TABLES`, with its reason, exempt
+  from this rule alone). The accounts tables have none either, each named in
+  the test with its reason: `user`, `account`, `session`, `verification`,
   `organization` (the workspace registry, whose id is the workspace id),
   `member` and `invitation`.
 - **Company data refers to people only by id.** No company table has a
@@ -491,7 +493,7 @@ owns sign-in and sessions, and its tables are generated
 (`pnpm --filter @consola/cloud-api auth:generate`), never hand-edited.
 Workspaces are Consola's own routes (`/api/workspaces`), with every route of
 Better Auth's organisation plugin closed. A workspace is Better Auth's
-`organization` row, whose id is the `workspace_id` every company table
+`organization` row, whose id is the `workspace_id` a company table
 carries, and a person is in it through `member`. A workspace is born whole:
 its row, its owner's `member` row, its first team and the owner's place in
 that team are written in one transaction.

@@ -10,7 +10,7 @@ import {
 } from '@consola/runner-protocol';
 import type { AppDocumentGrantClaims } from '@consola/runner-protocol';
 import { applyRunnerUpdate } from '../../application/cloudSessions.js';
-import { receiveRecordMessage } from '../../application/sessionRecords.js';
+import { receiveRecordMessage, socketWriter } from '../../application/sessionRecords.js';
 import type {
   AppDocumentAddressPorts,
   CloudSessionPorts,
@@ -20,6 +20,7 @@ import type {
 } from '../../application/ports.js';
 import { fakeMembership } from '../../application/membership.test-helpers.js';
 import type { SignedInPerson } from '../../domain/caller.js';
+import { belongsToRunner } from '../../domain/cloudSession.js';
 import type { Database } from '../persistence/database.js';
 import { createCloudSessionStore } from '../persistence/cloudSessions.js';
 import { createConversationRecordStore } from '../persistence/conversationRecords.js';
@@ -406,7 +407,7 @@ describe('agent runs', () => {
     });
     await applyRunnerUpdate(
       ports,
-      { workspaceId: 'acme', runnerId: 'runner-1' },
+      (session) => belongsToRunner(session, { workspaceId: 'acme', runnerId: 'runner-1' }),
       {
         type: 'session.update',
         sessionId: 'run-1',
@@ -498,7 +499,7 @@ describe('GET /api/cloud-sessions/:id/record', () => {
       sha256: (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex'),
     };
     return (message: Parameters<typeof receiveRecordMessage>[2]) =>
-      receiveRecordMessage(ports, RUNNER, message);
+      receiveRecordMessage(ports, socketWriter(RUNNER), message);
   }
 
   const read = async (app: App, id = 'session-1') => {
@@ -763,7 +764,7 @@ describe('POST /api/cloud-sessions/:id/pass', () => {
     await post(built.app, '/api/cloud-sessions', valid);
     await applyRunnerUpdate(
       built.ports,
-      { workspaceId: 'acme', runnerId: 'runner-1' },
+      (session) => belongsToRunner(session, { workspaceId: 'acme', runnerId: 'runner-1' }),
       {
         type: 'session.update',
         sessionId: 'session-1',
@@ -839,7 +840,7 @@ describe('POST /api/cloud-sessions/:id/app-documents/:attachmentId/address', () 
       sha256: (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex'),
     };
     const send = (message: Parameters<typeof receiveRecordMessage>[2]) =>
-      receiveRecordMessage(ports, RUNNER, message);
+      receiveRecordMessage(ports, socketWriter(RUNNER), message);
     await send({
       type: 'record.batch',
       sessionId: 'session-1',

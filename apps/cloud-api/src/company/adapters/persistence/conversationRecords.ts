@@ -1,14 +1,21 @@
-import type { ConversationRecordPart, DroppedAppDocument } from '@consola/runner-protocol';
-import { and, asc, eq } from 'drizzle-orm';
+import { EMPTY_RECORD_COPY_POINT } from '@consola/runner-protocol';
+import type {
+  ConversationRecordPart,
+  DroppedAppDocument,
+  RecordCopyPoint,
+} from '@consola/runner-protocol';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { ConversationRecordStore } from '../../application/ports.js';
 import type { HeldCopy, KeptAppDocument, SessionRecord } from '../../domain/sessionRecord.js';
-import type { Database } from './database.js';
+import type { Database, Transaction } from './database.js';
+import { heldAt, isLeaseNumber } from './leaseRows.js';
 import {
   cloudSessions,
   conversationRecordAppDocumentContents,
   conversationRecordAppDocuments,
   conversationRecordBatches,
   conversationRecords,
+  runnerLeases,
 } from './tables.js';
 
 /**
@@ -70,6 +77,46 @@ const toHeld = ({ workspaceId, sessionId, held, bytes, sealed }: CopyRow): HeldC
   copy: { held, bytes, sealed },
 });
 
+/**
+ * Where the session's copy of its record stands, read on `on`: `EMPTY_RECORD_COPY_POINT` while the
+ * app holds none, null once it is sealed. What `pointOf` answers and a runner lease's claim reads.
+ */
+export async function copyPointOn(
+  on: Database,
+  sessionId: string,
+): Promise<RecordCopyPoint | null> {
+  const [row] = await on
+    .select({
+      held: conversationRecords.held,
+      bytes: conversationRecords.bytes,
+      events: conversationRecords.eventsHeld,
+      appDocuments: conversationRecords.documentsHeld,
+      sealed: conversationRecords.sealed,
+    })
+    .from(conversationRecords)
+    .where(eq(conversationRecords.sessionId, sessionId));
+  if (!row) return EMPTY_RECORD_COPY_POINT;
+  if (row.sealed) return null;
+  const { held, bytes, events, appDocuments } = row;
+  return { held, bytes, events, appDocuments };
+}
+
+/**
+ * Whether a runner holds the session's lease at `lease`, its row locked on `tx` until the write's
+ * transaction ends. A claim or an offer for takeover, each of which moves the number on, waits for
+ * the write; a write after either finds no lease held at its number, and keeps nothing.
+ */
+async function holdsLease(tx: Transaction, sessionId: string, lease: number): Promise<boolean> {
+  // A number no lease can have is lost, never sent to Postgres, which refuses it as out of range.
+  if (!isLeaseNumber(lease)) return false;
+  const [held] = await tx
+    .select({ sessionId: runnerLeases.sessionId })
+    .from(runnerLeases)
+    .where(heldAt(sessionId, lease))
+    .for('update');
+  return held !== undefined;
+}
+
 /** The app's records of its cloud sessions' conversations, on one Drizzle database. */
 export function createConversationRecordStore(db: Database): ConversationRecordStore {
   return {
@@ -96,20 +143,34 @@ export function createConversationRecordStore(db: Database): ConversationRecordS
       return { type: 'record.batch', sessionId, sequence, part };
     },
 
-    async keepBatch(workspaceId, batch, from, to) {
+    async keepBatch(workspaceId, batch, from, to, counts, lease) {
       return db.transaction(async (tx) => {
+        if (lease !== null && !(await holdsLease(tx, batch.sessionId, lease))) return 'lease-lost';
         if (from.held === 0) {
           // The first batch makes the copy; one made meanwhile is a copy that moved.
           const made = await tx
             .insert(conversationRecords)
-            .values({ workspaceId, sessionId: batch.sessionId, held: to.held, bytes: to.bytes })
+            .values({
+              workspaceId,
+              sessionId: batch.sessionId,
+              held: to.held,
+              bytes: to.bytes,
+              eventsHeld: counts.events,
+              documentsHeld: counts.appDocuments,
+            })
             .onConflictDoNothing()
             .returning({ sessionId: conversationRecords.sessionId });
-          if (made.length === 0) return false;
+          if (made.length === 0) return 'moved';
         } else {
+          // The counts move with the copy, under its compare-and-set: once for each batch kept.
           const moved = await tx
             .update(conversationRecords)
-            .set({ held: to.held, bytes: to.bytes })
+            .set({
+              held: to.held,
+              bytes: to.bytes,
+              eventsHeld: sql`${conversationRecords.eventsHeld} + ${counts.events}`,
+              documentsHeld: sql`${conversationRecords.documentsHeld} + ${counts.appDocuments}`,
+            })
             .where(
               and(
                 eq(conversationRecords.sessionId, batch.sessionId),
@@ -119,7 +180,7 @@ export function createConversationRecordStore(db: Database): ConversationRecordS
               ),
             )
             .returning({ sessionId: conversationRecords.sessionId });
-          if (moved.length === 0) return false;
+          if (moved.length === 0) return 'moved';
         }
         await tx.insert(conversationRecordBatches).values({
           workspaceId,
@@ -127,7 +188,7 @@ export function createConversationRecordStore(db: Database): ConversationRecordS
           sequence: batch.sequence,
           part: JSON.stringify(batch.part),
         });
-        return true;
+        return 'kept';
       });
     },
 
@@ -140,8 +201,9 @@ export function createConversationRecordStore(db: Database): ConversationRecordS
       return rows.map((row) => JSON.parse(row.part) as ConversationRecordPart);
     },
 
-    async seal(held, to, { sealedBy, refusal, outcome }) {
+    async seal(held, to, { sealedBy, refusal, outcome }, lease) {
       return db.transaction(async (tx) => {
+        if (lease !== null && !(await holdsLease(tx, held.sessionId, lease))) return 'lease-lost';
         const sealed = await tx
           .update(conversationRecords)
           .set({
@@ -166,7 +228,7 @@ export function createConversationRecordStore(db: Database): ConversationRecordS
             ),
           )
           .returning({ sessionId: conversationRecords.sessionId });
-        if (sealed.length === 0) return false;
+        if (sealed.length === 0) return 'moved';
         // The app documents it keeps, beside it, in the same write: each distinct document's
         // bytes once, then the entries that refer to them, in runs a statement can bind.
         if (outcome.kind === 'record') {
@@ -200,9 +262,11 @@ export function createConversationRecordStore(db: Database): ConversationRecordS
         await tx
           .delete(conversationRecordBatches)
           .where(eq(conversationRecordBatches.sessionId, held.sessionId));
-        return true;
+        return 'sealed';
       });
     },
+
+    pointOf: (sessionId) => copyPointOn(db, sessionId),
 
     async listUnsealed({ workspaceId, runnerId }) {
       const rows = await db
@@ -217,6 +281,16 @@ export function createConversationRecordStore(db: Database): ConversationRecordS
             eq(cloudSessions.runnerId, runnerId),
           ),
         )
+        .orderBy(asc(conversationRecords.sessionId));
+      return rows.map(toHeld);
+    },
+
+    async listUnleasedUnsealed() {
+      const rows = await db
+        .select(copyColumns)
+        .from(conversationRecords)
+        .leftJoin(runnerLeases, eq(runnerLeases.sessionId, conversationRecords.sessionId))
+        .where(and(eq(conversationRecords.sealed, false), isNull(runnerLeases.sessionId)))
         .orderBy(asc(conversationRecords.sessionId));
       return rows.map(toHeld);
     },

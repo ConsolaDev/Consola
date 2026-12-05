@@ -2,7 +2,6 @@ import { PASS_MAX_LIFETIME_SECONDS, passClaims } from '@consola/runner-protocol'
 import type { SessionUpdate } from '@consola/runner-protocol';
 import type { Caller } from '../domain/caller.js';
 import {
-  belongsToRunner,
   CELL_FAILURE_CODES,
   isAgentRun,
   isEnded,
@@ -17,7 +16,6 @@ import type {
   CloudSessionChanges,
   CloudSessionPorts,
   Offer,
-  RunnerIdentity,
   RunnerUpdatePorts,
   SessionGateway,
   SessionStartRequest,
@@ -217,7 +215,7 @@ async function tellRunnerToStop(
  * is left alone. So an update that loses its compare-and-set to another change finds, by its
  * third look, either a row it can change or one that has ended.
  */
-const UPDATE_ATTEMPTS = 3;
+export const UPDATE_ATTEMPTS = 3;
 
 /**
  * Ends every session of someone who is no longer in a workspace (removed, or left), there: each
@@ -279,22 +277,24 @@ function changesOf(
 }
 
 /**
- * Applies what a runner said of a session. It counts only from the runner the row names, in the
- * workspace that runner serves, and never changes an ended row. A runner's failure keeps its own
- * message in `error`, or gets the app's `runner_failed` when it gave none; a title and a host
- * address are stored as given. The write is a compare-and-set on the status it read, so a late
- * update never overwrites an end. One that loses to another change (a person's stop, the start
- * failing) reads the row again and tries once more, so a title or an address is not lost to a
- * status that moved meanwhile, and is dropped only once the row has ended.
+ * Applies what a runner said of a session. It counts only for a session the runner holds
+ * (`holds`: on the runner's socket, the runner the row names, in the workspace that runner serves,
+ * `belongsToRunner`; for a pool's runner, the session its lease holds), and never changes an ended
+ * row. A runner's failure keeps its own message in `error`, or gets the app's `runner_failed` when
+ * it gave none; a title and a host address are stored as given. The write is a compare-and-set on
+ * the status it read, so a late update never overwrites an end. One that loses to another change
+ * (a person's stop, the start failing) reads the row again and tries once more, so a title or an
+ * address is not lost to a status that moved meanwhile, and is dropped only once the row has
+ * ended.
  */
 export async function applyRunnerUpdate(
   ports: RunnerUpdatePorts,
-  runner: RunnerIdentity,
+  holds: (session: CloudSession) => boolean,
   update: SessionUpdate,
 ): Promise<void> {
   for (let attempt = 0; attempt < UPDATE_ATTEMPTS; attempt += 1) {
     const session = await ports.sessions.find(update.sessionId);
-    if (!session || !belongsToRunner(session, runner) || isEnded(session.status)) return;
+    if (!session || !holds(session) || isEnded(session.status)) return;
     const changes = changesOf(session, update, ports.clock.nowSeconds(), ports.sessionSecrets);
     if (Object.keys(changes).length === 0) return;
     if (await ports.sessions.update(session.id, session.status, changes)) return;

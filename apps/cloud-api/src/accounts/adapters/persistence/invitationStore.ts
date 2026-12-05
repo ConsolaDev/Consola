@@ -245,7 +245,9 @@ async function readOne(
 
 /**
  * The advisory-lock classes an email's reservation takes, each in a key space of its own (the
- * two-key form), so a sender's lock never stands in for a workspace's.
+ * two-key form), so a sender's lock never stands in for a workspace's. The classes in use in the
+ * app: 1 and 2, these; 3, a workspace's slots in a runner pool (company's `runnerLeases.ts`). A new
+ * one takes the next.
  */
 const SENDER_SENDS_LOCK = 1;
 const WORKSPACE_SENDS_LOCK = 2;

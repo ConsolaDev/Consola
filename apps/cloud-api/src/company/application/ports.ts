@@ -12,11 +12,15 @@ import type {
   HostHeaders,
   PassClaims,
   RecordBatch,
+  RecordCopyPoint,
+  RunnerWork,
   SandboxLinkGrantClaims,
   Repository,
+  WorkQuery,
 } from '@consola/runner-protocol';
 import type { CloudSession, CloudSessionStatus, RunnerIdentity } from '../domain/cloudSession.js';
 import type { HostAddressPolicy } from '../domain/hostAddress.js';
+import type { GitPin, PoolSettings, RunnerLease, Waiting } from '../domain/runnerLease.js';
 import type { ServerProblem } from '../domain/mcpConnections.js';
 import type {
   HeldCopy,
@@ -503,12 +507,16 @@ export type RunnerUpdatePorts = Pick<CloudSessionPorts, 'sessions' | 'clock' | '
 
 /**
  * Where the app keeps each cloud session's record as its runner copies it out
- * (`domain/sessionRecord.ts`): the copy's state (`ConversationRecordCopy`), the parts of the
- * batches it holds until the seal, then the whole record, as JSON text, never opened. A batch and
- * the copy that holds it are kept in one transaction, and so are a seal, the record it makes and
- * the copy that holds it, which drops the batches. Each write is a compare-and-set on the copy it
- * was judged against, so a write judged against a copy that moved keeps nothing. Every method
- * throws when the database does not answer.
+ * (`domain/sessionRecord.ts`): the copy's state (`ConversationRecordCopy`) and where it stands
+ * (`RecordCopyPoint`), the parts of the batches it holds until the seal, then the whole record, as
+ * JSON text, never opened. A batch and the copy that holds it are kept in one transaction, and so
+ * are a seal, the record it makes and the copy that holds it, which drops the batches. Each write
+ * is a compare-and-set on the copy it was judged against, so a write judged against a copy that
+ * moved keeps nothing (`moved`). A write under a lease (`lease`, its number, from a pool's runner)
+ * first locks the session's lease, held at that number, in its transaction, and keeps nothing when
+ * no runner holds it there (`lease-lost`), so a runner cut off by a takeover never lands a batch
+ * or a seal; with none (`null`, the runner's socket) no lease is read. Every method throws when
+ * the database does not answer.
  */
 export type ConversationRecordStore = {
   /** The copy of the session's record the app holds, or null while it holds none. */
@@ -518,23 +526,48 @@ export type ConversationRecordStore = {
   /**
    * Keeps `batch`, the next one, with `to`, the copy that holds it, in one transaction, if the
    * session's copy is still `from` (none yet, for the first batch, which makes it in the session's
-   * workspace). False when the copy moved meanwhile, and nothing was kept.
+   * workspace), and adds `counts`, the events and app documents the batch itself carries, to where
+   * the copy stands. `moved` when the copy moved meanwhile, `lease-lost` when `lease` is no longer
+   * held at that number; either way nothing was kept. Under a lease it checks the number, and that
+   * the lease is held there, not the runner: its caller checks `heldBy` first. At a held number
+   * the holder is fixed, since every claim and every offer for takeover moves the number on.
    */
   keepBatch(
     workspaceId: string,
     batch: RecordBatch,
     from: ConversationRecordCopy,
     to: ConversationRecordCopy,
-  ): Promise<boolean>;
+    counts: { events: number; appDocuments: number },
+    lease: number | null,
+  ): Promise<'kept' | 'moved' | 'lease-lost'>;
   /** The parts of the batches the copy holds, in `sequence` order. */
   partsOf(sessionId: string): Promise<ConversationRecordPart[]>;
   /**
    * Seals `held` as `to` (sealed), with what the seal made and how, and drops its batches, in one
-   * transaction, if the copy is still `held.copy`. False when it moved, and nothing changed.
+   * transaction, if the copy is still `held.copy`. `moved` when it moved, `lease-lost` when
+   * `lease` is no longer held at that number; either way nothing changed. Under a lease it checks
+   * the number, and that the lease is held there, not the runner, as `keepBatch` does.
    */
-  seal(held: HeldCopy, to: ConversationRecordCopy, sealing: RecordSealing): Promise<boolean>;
+  seal(
+    held: HeldCopy,
+    to: ConversationRecordCopy,
+    sealing: RecordSealing,
+    lease: number | null,
+  ): Promise<'sealed' | 'moved' | 'lease-lost'>;
+  /**
+   * Where the session's copy stands, for a runner that takes it over: `EMPTY_RECORD_COPY_POINT`
+   * while the app holds none, null once it is sealed.
+   */
+  pointOf(sessionId: string): Promise<RecordCopyPoint | null>;
   /** The copies the app holds unsealed of the runner's sessions, in its workspace. */
   listUnsealed(runner: RunnerIdentity): Promise<HeldCopy[]>;
+  /**
+   * The copies the app holds unsealed of sessions with no runner lease, in every workspace: those
+   * no pool's runner will seal, for the pool's sweep. A session a runner's socket serves never has
+   * a lease, so its records are listed too: the sweep runs only in pool mode, where no socket
+   * serves a session and nothing else will seal them, so sealing them there is right.
+   */
+  listUnleasedUnsealed(): Promise<HeldCopy[]>;
   /**
    * Where the session's record stands in the workspace, and a sealed one's facts: never the
    * record itself, so a page told it holds the answer already costs no read of it.
@@ -555,6 +588,201 @@ export type ConversationRecordStore = {
    * attachment id, its bytes left unread.
    */
   hasAppDocument(workspaceId: string, sessionId: string, attachmentId: string): Promise<boolean>;
+};
+
+/** A session's start, put in its pool's line to wait for a runner. */
+export type QueuedStart = {
+  workspaceId: string;
+  sessionId: string;
+  pool: string;
+  harness: Harness;
+  queuedAt: number;
+  agentRun: AgentRun | null;
+};
+
+/**
+ * What a runner's claim of a lease it was offered comes to. A claim is the one read of the agent
+ * run the start was queued with (`agentRun`, null for a person's session): no other read of a
+ * lease reads it.
+ */
+export type ClaimResult =
+  | {
+      kind: 'claimed';
+      lease: RunnerLease;
+      copy: RecordCopyPoint | null; // null: the record is sealed already
+      agentRun: AgentRun | null;
+    }
+  | { kind: 'taken' } // another runner was first, the number moved, or its workspace has no free slot
+  | { kind: 'gone' }; // no lease: the session ended and was released, or was never queued
+
+/**
+ * Where the app keeps the runner leases of its pools and the runners that last asked them for
+ * work (`domain/runnerLease.ts`; "Cloud · Design: Shared runner pools",
+ * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38). A claim,
+ * a holder's changes and the sweep's are compare-and-sets on a lease's `number` (the sweep's on the
+ * expiry it read too), which moves on with every claim and every offer for takeover, so a change
+ * made at a number the lease left changes nothing; putting a start in line, offering work and a
+ * person's stop are not. Times are whole seconds since the epoch. Every method throws when the
+ * database does not answer.
+ */
+export type RunnerLeaseStore = {
+  queue(start: QueuedStart): Promise<void>;
+  noteRunner(runner: {
+    runnerId: string;
+    pool: string;
+    harnesses: Harness[];
+    slots: number;
+    takeovers: boolean;
+    at: number;
+  }): Promise<void>;
+  onlineRunners(
+    pool: string,
+    since: number,
+  ): Promise<Array<{ runnerId: string; harnesses: Harness[]; takeovers: boolean }>>;
+  /** This runner's next work: a stop it wasn't told yet, else a takeover (only if it takes them), else the oldest start it can run within its workspace's cap (its live slots and its starts offered within `OFFER_HOLD_SECONDS`); marks it told or offered. */
+  nextWork(
+    query: WorkQuery,
+    pool: string,
+    now: number,
+    settings: PoolSettings,
+  ): Promise<RunnerWork | null>;
+  /**
+   * Compare-and-set from `offered` to `offered + 1`, held for `settings.leaseSeconds`. The same
+   * runner at `offered + 1` gets the same answer, so a claim whose answer was lost on the wire is
+   * answered the lease it took, even when that claim took the workspace's last slot while the one
+   * made again waited for it. A start's claim first takes its workspace's lock in the pool and is
+   * `taken` when the workspace has no free slot (`settings.maxSessionsPerWorkspace`), so the cap
+   * is strict; a takeover's, or a claim made again, holds its slot already. Reads the copy point
+   * in the same transaction.
+   */
+  claim(
+    sessionId: string,
+    runnerId: string,
+    offered: number,
+    now: number,
+    settings: PoolSettings,
+  ): Promise<ClaimResult>;
+  renew(
+    sessionId: string,
+    runnerId: string,
+    number: number,
+    now: number,
+    leaseSeconds: number,
+  ): Promise<RunnerLease | null>;
+  heldBy(sessionId: string, runnerId: string, number: number): Promise<RunnerLease | null>;
+  /**
+   * Keeps the sandbox the session runs in on its lease, if the lease is held at `number`. It
+   * checks the number, not the runner: its caller checks `heldBy` first. At a held number the
+   * holder is fixed, since every claim and every offer for takeover moves the number on.
+   */
+  setSandbox(sessionId: string, number: number, sandboxId: string): Promise<boolean>;
+  /**
+   * Keeps the session's git pin and when its token runs out on its lease, if the lease is held at
+   * `number`. Like `setSandbox`, it checks the number, not the runner: its caller checks `heldBy`
+   * first.
+   */
+  pinGit(sessionId: string, number: number, pin: GitPin, tokenExpiresAt: number): Promise<boolean>;
+  /** `asked` for a held or offered-for-takeover lease; an unheld start's lease is removed (`removed`); `none` when there is none. */
+  askStop(sessionId: string): Promise<'asked' | 'removed' | 'none'>;
+  release(sessionId: string, runnerId: string, number: number): Promise<boolean>;
+  /**
+   * The sweep's offer for takeover: moves a lease held at `number` that runs out at `expiresAt`,
+   * as the sweep read it, on to `number + 1`, unheld, a takeover. False when it was not held
+   * there, or a renewal moved its expiry since, and nothing changed.
+   */
+  offerTakeover(sessionId: string, number: number, expiresAt: number | null): Promise<boolean>;
+  /**
+   * The sweep's removal of a lease at `number` that runs out at `expiresAt` (none while unheld),
+   * as the sweep read it. False when the number moved, a renewal moved its expiry since, or it is
+   * gone, and nothing changed.
+   */
+  remove(sessionId: string, number: number, expiresAt: number | null): Promise<boolean>;
+  ofPool(pool: string): Promise<RunnerLease[]>;
+  /**
+   * Every `starting` or `running` session with no lease, in every workspace and pool, oldest
+   * first: in pool mode, a start not put in line yet (or never), or a session whose lease went
+   * without its end being written, for the pool's sweep. A session a runner's socket serves has no
+   * lease either, so the sweep runs only in pool mode.
+   */
+  unleasedLive(): Promise<CloudSession[]>;
+  liveSlots(workspaceId: string, pool: string): Promise<number>; // takesSlot, counted in SQL
+  waiting(
+    sessionIds: readonly string[],
+    now: number,
+    settings: PoolSettings,
+  ): Promise<ReadonlyMap<string, Waiting>>;
+  forgetRunners(askedBefore: number): Promise<number>;
+};
+
+/**
+ * A workspace's model keys, one per harness (PR B implements it). A key is a secret: never logged,
+ * answered to a person or kept in a record.
+ */
+export type ModelKeyReader = {
+  /** The workspace's key for the harness, or null when it has none. */
+  keyFor(workspaceId: string, harness: Harness): Promise<string | null>;
+  /** The harnesses the workspace has a key for. */
+  harnessesWithKeys(workspaceId: string): Promise<Harness[]>;
+};
+
+/** The repositories a workspace's GitHub installations cover, as GitHub says now (PR C). */
+export type SessionRepositories = {
+  covered(
+    workspaceId: string,
+  ): Promise<{ kind: 'ok'; repositories: Repository[] } | { kind: 'unavailable' }>;
+};
+
+/**
+ * What minting a session's git token came to: PR C's `SessionTokenOutcome`, mirrored here until
+ * PR F wires C's adapter and keeps one of the two. The token is a secret: never logged or kept.
+ */
+export type SessionTokenOutcome =
+  | { kind: 'minted'; token: string; expiresAt: number; workflows: boolean }
+  | {
+      kind: 'refused';
+      why:
+        | 'not-covered'
+        | 'installation-gone'
+        | 'refused'
+        | 'not-as-asked'
+        | 'not-configured'
+        | 'installation-not-found';
+    }
+  | { kind: 'unavailable' };
+
+/**
+ * A session's git token, narrowed to its one repository (PR C implements it): `pin` finds the
+ * installation and the repository once, when the session's lease is first claimed, and `mint`
+ * makes a token for that pin, at the claim and again before one runs out.
+ */
+export type SessionGitTokens = {
+  pin(
+    workspaceId: string,
+    repository: Repository,
+  ): Promise<{ kind: 'ok'; pin: GitPin } | { kind: 'not-covered' } | { kind: 'unavailable' }>;
+  mint(workspaceId: string, pin: GitPin): Promise<SessionTokenOutcome>;
+};
+
+/**
+ * What the shared pool's use cases need (`runnerPool.ts`; "Cloud · Design: Shared runner pools",
+ * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38): the leases,
+ * the sessions they run, their records and sandbox links, the time, the pool's settings, the
+ * sealer of a host's headers, a log that hears ids alone, how an app document's bytes are hashed,
+ * and how this copy's held polls are woken.
+ */
+export type PoolPorts = {
+  leases: RunnerLeaseStore;
+  sessions: CloudSessionStore;
+  records: ConversationRecordStore;
+  links: SandboxLinkStore;
+  clock: Clock;
+  settings: PoolSettings;
+  sessionSecrets: SessionSecrets | null;
+  report: (line: string) => void;
+  /** The SHA-256 of `bytes`, in lowercase hex: how an app document's bytes are checked. */
+  sha256: (bytes: Uint8Array) => string;
+  /** Wakes this copy's held polls at once (PR F); other copies find the change within a second. */
+  wake: () => void;
 };
 
 /**
