@@ -21,6 +21,9 @@ import type { WorkspaceMember } from '../domain/teams';
 import { RunStatusIcon, StarterMark } from './RunStatusIcon';
 import { ServiceMark } from './serviceMarks';
 
+/** No automation seen ending, for a row whose automations are never shown. */
+const NONE_ENDED: ReadonlySet<string> = new Set();
+
 /** What a request's row shows of the automations it started, once it is opened. */
 export type ChildrenView =
   | { kind: 'loading' }
@@ -35,30 +38,33 @@ export type ChildrenView =
  *
  * `arrived` washes a row in once, for a run a refresh brought; `ended` draws the check of a run
  * seen ending while the list was open.
+ *
+ * A row given no `onToggle` (the Overview's) opens nothing under it: it keeps the chevron's place,
+ * so it lines up as the list's rows do, and its status's badge still counts the automations.
  */
 export function RunRow({
   run,
   members,
   now,
-  open,
+  open = false,
   childrenView,
   arrived,
   ended,
-  endedChildren,
+  endedChildren = NONE_ENDED,
   onToggle,
 }: {
   run: RunSummary;
   members: WorkspaceMember[] | null;
   now: number;
-  open: boolean;
-  childrenView: ChildrenView | undefined;
+  open?: boolean;
+  childrenView?: ChildrenView | undefined;
   arrived: boolean;
   ended: boolean;
-  endedChildren: ReadonlySet<string>;
-  onToggle: () => void;
+  endedChildren?: ReadonlySet<string>;
+  onToggle?: () => void;
 }) {
   const childrenId = useId();
-  const opens = run.kind === 'request' && (run.children?.total ?? 0) > 0;
+  const opens = onToggle !== undefined && run.kind === 'request' && (run.children?.total ?? 0) > 0;
   const item = run.item;
   const kind = item ? itemKindOf(item) : 'other';
   const ItemIcon = kind === 'pr' ? GitPullRequest : kind === 'issue' ? CircleDot : Link2;

@@ -66,9 +66,17 @@ The app is built in layers, and imports point inward only.
   `toggledTaskBox` and `linkTarget`), how
   the panel and the address name them (`factoryNav.ts`:
   `FACTORY_PAGES`, `DEFAULT_FACTORY_PAGE`, `factoryRouteOfHash`,
-  `hashOfFactoryPage`, `factoryLanding`, the fold rules `isUnfolded` and
-  `withFold`, and a tile's colour, `factoryHue`) and their sentences
-  (`factoryMessages.ts`); a session a person starts with a factory from its
+  `hashOfFactoryPage` and a tile's colour, `factoryHue`), which factory the
+  panel shows and the picker's rules (`factoryPicker.ts`: `currentFactoryOf`,
+  where a pick leads, `destinationOfPick`, a factory's runs,
+  `hashOfFactoryRuns`, finding one by what is typed, `factoriesNamed`,
+  `factoriesMatching` and `matchIn`, a new one by that name,
+  `newFactoryNameOf`, and the one last picked as this browser keeps it,
+  `readPickedText`) and their sentences (`factoryMessages.ts`); where the
+  dashboard is (`dashboardPlace.ts`: `DashboardPlace`, `placeOf`, the factory
+  the address names, `factoryNamedBy`, and the panel's row for the page on
+  screen, `openRowsOf`) and the breadcrumb bar it shows (`crumbs.ts`: `Crumb`,
+  `crumbsOf`, `RunCrumbFacts`); a session a person starts with a factory from its
   New session page (`factorySession.ts`: `FactorySessionRefusal`,
   `FactorySessionAnswer`, `isBlankMessage`, `opensStartedSession`) and its
   sentences (`factorySessionMessages.ts`); runs
@@ -178,7 +186,8 @@ The app is built in layers, and imports point inward only.
   `shortcutModifier`, `⌘` or `Ctrl+`, the panel's shortcut as it is said,
   `panelShortcutWords` and `panelShortcutAria`, and the page's own keys,
   `onPanelShortcut` and `onEscape`), and the browser's storage, for a
-  convenience only (`foldStore.ts`: `readUnfolded`, `writeUnfolded`;
+  convenience only (`pickedFactoryStore.ts`: `readPickedFactory`,
+  `writePickedFactory`, the factory last picked in each workspace;
   `panelStore.ts`: `readPanelShown`, `writePanelShown`, whether the panel
   beside the rail is shown;
   `runPagePrefs.ts`, what this browser keeps of a run's page;
@@ -196,13 +205,13 @@ The app is built in layers, and imports point inward only.
   `SignOutButton`, and its workspace menu, `WorkspaceSwitcher`), the
   dashboard (`Dashboard.tsx` in its shell: the rail, `Rail.tsx`, with its
   sections, `railSections.tsx`, and the workspace and account menu at its
-  foot, `WorkspaceAccountMenu.tsx`; the panel's toggle and the notch the
-  sheet makes around it, `PanelToggle.tsx`; and the open rail section's
+  foot, `WorkspaceAccountMenu.tsx`; the panel's toggle,
+  `PanelToggle.tsx`; the breadcrumb bar, `Crumbs.tsx`; and the open rail section's
   panel, `SectionPanel.tsx`; with
   the switch and the invites' answers both workspace menus share,
   `useWorkspaceSwitch.ts` and `useInviteAnswers.ts`), its list
   of sections `sections.tsx` with each section's page, such as
-  `OverviewPage.tsx` with `RegionMap` and `CopySlug`, and `RunsSection.tsx`
+  `OverviewPage.tsx` with `OverviewRuns`, `RegionMap` and `CopySlug`, and `RunsSection.tsx`
   with the list and a run's page (see "Runs"), which holds a request's session
   through `useCloudSession`, stops it with `RunStop` and shows it with
   `SessionConversation`, whose chat, `SessionChat` (with the per-session drafts
@@ -212,9 +221,14 @@ The app is built in layers, and imports point inward only.
   session"), Customize's `McpsPage.tsx` with
   `McpConnections.tsx` and `McpConnectionDialog.tsx` (see "MCP connections"),
   whose loading shape it shares with Connections (`ConnectionParts.tsx`), and
-  its Factories group
-  `FactoriesNav.tsx` with `FactoryTile`, `useFactories`, `NewFactoryDialog`
-  and a factory's pages, `FactoryView.tsx` with `FactorySessionPage` (the
+  the breadcrumb bar on every page, `Crumbs.tsx`, with what it knows of each
+  run, `runCrumbs.ts`; the Agents panel's Factory group `FactoryGroup.tsx`,
+  with the picker,
+  `FactoryPicker.tsx`, `FactoryTile`, `Highlighted` (the part of a name that
+  matched), `useFactories`, the list handed to the pages that show it,
+  `factoriesContext.ts`, `NewFactoryDialog`, the Factories page,
+  `FactoriesPage.tsx`, and a factory's pages, `FactoryView.tsx` with
+  `FactorySessionPage` (the
   text it holds per factory while the person is away,
   `factorySessionDrafts.ts`, and the start on its way,
   `factorySessionStarts.ts`), `FactoryDefinitionPage` (its
@@ -407,15 +421,16 @@ The section needs the API running (`pnpm dev:cloud`).
 The workspace's factories live in the API with their files
 (`apps/cloud-api/AGENTS.md`, "Factories"), and the dashboard reaches them
 as Teams does (above, and "What a workspace holds": the workspace named on
-every call, the states the API answers). They are no section: the Agents
-panel lists them in a group of their own under its pages, each with its pages
-under it, as Warp lists its factories, drawn as the desktop app draws its
-sidebar.
+every call, the states the API answers). The Agents panel shows one factory
+at a time, after Entire's projects: a picker for the current factory, with only
+that factory's pages under it, drawn as the desktop app draws its sidebar; the
+Factories page lists them all.
 
-- **Read once, for the panel and the page alike.** `useFactories`
+- **Read once, for every place that shows them.** `useFactories`
   (`Dashboard`) reads `GET /api/factories` and `GET /api/teams` together, so
-  the panel's names and the factory page open always agree, and reads them
-  again after any create, rename or move.
+  the panel, the picker, the breadcrumb bar, the Factories page
+  (`factoriesContext.ts`) and the factory page open always agree, and reads
+  them again after any create, rename or move.
 - **The API decides who sees which factory**: owners and admins every
   factory, a member the factories of the teams they are in. The page shows
   the list exactly as it comes and never filters it; nothing on the page
@@ -425,29 +440,71 @@ sidebar.
   it is made and when it moves: exactly the teams the API lets the person
   make a factory for, or move one to. A team the list does not hold (read
   between a change and the next load) is "Another team", never an id.
-- **The panel's group** (`FactoriesNav`): the heading Factories, with +
-  for New factory; under it every factory, a row of its tile (its initial on
-  a square its id colours, `factoryHue`, so it keeps it when renamed), its
-  name and a chevron. The row opens the factory's definition and unfolds it;
-  the chevron folds or unfolds any factory, the open one included, labelled
-  "Show/Hide <name>'s sections". Arriving at a factory (its row, a link, the
-  address) unfolds it; folded, the factory open marks its own row. Which
-  factories are unfolded is kept per workspace in the browser's storage
-  (`foldStore.ts`), read defensively and only a convenience. What could not
-  be listed is one quiet line under the heading (loading, Consola Cloud
-  not answering, another workspace open, signed out), with
-  Try again where it helps; no factory is "No factories yet", with + still
-  there.
+- **The panel's group** (`FactoryGroup`), under Overview, Runs and
+  Factories, which stay whatever factory is picked: the heading Factory, with
+  + for New factory; under it the picker's trigger, the current factory's
+  tile (its initial on a square its id colours, `factoryHue`, so it keeps it
+  when renamed), its name and the up-and-down chevrons, nothing else (no
+  team: "Team / Factory" read as one name); under that only the current
+  factory's rows: New session, Runs (the Runs list narrowed to it,
+  `#/runs?factory=<id>`, `hashOfFactoryRuns`), Factory definition and
+  Settings. When another factory is picked, its tile and name come into the
+  trigger quickly where the last one's were. What could not be listed is one
+  quiet line under the heading (loading, Consola Cloud not answering, another
+  workspace open, signed out), with Try again where it helps; no factory is
+  "No factories yet", with New factory beside it and + still there.
+- **The current factory** (`currentFactoryOf`) is the one the address names
+  (`factoryNamedBy`): a factory's page, the Runs list narrowed to one
+  factory, or a run once its record (or the list that showed it) says its
+  factory; else the one the person last picked in this workspace, as this
+  browser keeps it (`pickedFactoryStore.ts`, read defensively, only a
+  convenience); else the first listed. A factory the address names becomes the
+  one last picked, so Overview, the Factories page and MCPs keep showing the
+  factory the person was just in. One the list does not hold (gone, or now
+  another team's) is passed over.
+- **The picker** (`FactoryPicker`, a Radix Popover in the app's look, wider
+  than the panel's trigger so a name is read whole, a long one on two lines
+  with all of it in the row's title) opens from the panel's trigger and from
+  the chevron beside the factory in the breadcrumb bar, lined up with the
+  factory's name there. Its search field ("Switch to…") takes the keyboard and
+  narrows the factories as it is typed (`factoriesNamed`: by name alone, the
+  names that start with it first, then those with a word that does, the part
+  that matched set in full weight, `Highlighted`), each a row of its tile and
+  its whole name, ✓ on the current one. It is a combobox over one listbox: the
+  arrows, Home and End move through the rows while the keyboard stays in the
+  field, Enter takes one, Escape and Tab close it and hand the keyboard back
+  to what opened it, and a click outside closes it. At its foot, in view
+  however long the list: All factories (the Factories page) and New factory.
+  Typing a name no factory has offers "New factory named “…”"
+  (`newFactoryNameOf`), which opens New factory with that name filled in.
+- **Picking keeps the kind of page** (`destinationOfPick`): on a factory's
+  page, the same page of the picked factory; on Runs (narrowed or not, its
+  other filters kept, as the list's own factory chip keeps them) or a run, the
+  picked factory's runs; anywhere else (Overview, Factories, MCPs) its
+  definition.
+- **The Factories page** (`FactoriesPage`, `#/factories`, the third of the
+  Agents panel's pages), after Entire's Projects page: "Search factories…" at
+  the top left (`/` puts the keyboard there, as on Runs) and New factory at
+  the right, then a row for each factory the API lists, in its order: its
+  tile, its name over its team, and quiet facts at the right that the list
+  itself says (where its files come from, its latest version and when that was
+  saved), which give way first when the column is narrow. No count of its
+  runs: that would take a read of Runs per factory. A row opens the factory's
+  definition. The search narrows the rows by a factory's name or its team's
+  (`factoriesMatching`), the part that matched marked. Its states: loading
+  (still rows), unavailable with Try again, no factory yet (what a factory is,
+  and New factory), and no match (New factory named “…”, and Clear search).
 - **A factory has three pages, and only those**, at
   `#/factories/<id>/<page>` (`factoryRouteOfHash`, `hashOfFactoryPage`), in
   the panel's order (`FACTORY_PAGES`): New session (`session`), Factory
-  definition and Settings. A page comes with its own epic; never list one
-  that does nothing. A factory with no page named, or one this build does not
-  have, opens its definition (`DEFAULT_FACTORY_PAGE`), though New session is
-  listed first: it is where a person starts something with the factory, the
-  other two what it is made of. `#/factories` alone lands, in place of itself
-  (`replaceHash`), on the first factory's definition, or Overview when there
-  is none (`factoryLanding`).
+  definition and Settings; the panel lists the factory's Runs between the
+  first two, the Runs list narrowed to it, no page of its own. A page comes
+  with its own epic; never list one that does nothing. A factory with no
+  page named, or one this build does not have, opens its definition
+  (`DEFAULT_FACTORY_PAGE`), though New session is listed first: it is where a
+  person starts something with the factory, the other two what it is made of.
+  `#/factories` alone is the Factories page, and so is an id that cannot be
+  read; every factory address made before still opens its page.
 - **A factory's page** (`FactoryView`) sets its tile and name over a row of
   its facts (its team, where its files come from), then the page; New session
   and the definition lay themselves out on the whole sheet
@@ -456,8 +513,8 @@ sidebar.
 - **New session** (`FactorySessionPage`, `FactorySession.css`) starts a
   session with the factory, for its orchestrator, with the person's first
   message (`apps/cloud-api/AGENTS.md`, "Requests from the web"), as canvas
-  option G draws it: a centred column of at most 760px whose first row sits
-  below the panel toggle's notch, the factory's tile at 40px beside its name,
+  option G draws it: a centred column of at most 760px whose first row is
+  the factory's tile at 40px beside its name,
   then a plain text area that grows with what is typed ("Message <name>…";
   Enter sends, Shift+Enter breaks the line, and Enter while an input method
   composes does neither), over a row with the "Private to you" chip (a lock;
@@ -496,9 +553,10 @@ sidebar.
   stays at the level of files; forms over a file come later, on pages beside
   it. It takes the whole width of the page's sheet
   (`factoryLayout`) and loads only when it opens (`React.lazy`), since it
-  carries the editor. A bar (the factory, "Version N, saved <when>", "by
-  you" when it was the person, `savedWords`; what Save will do,
-  `changeLine`; Add a template, Discard and Save), the banner until it is
+  carries the editor. A bar under the breadcrumb bar, which names the
+  factory and the page ("Version N, saved <when>", "by you" when it was the
+  person, `savedWords`; what Save will do, `changeLine`; Add a template,
+  Discard and Save), the banner until it is
   hidden for good in this browser, then the files beside the editor:
   - **The files** (`FactoryFileTree`) as the folder holds them
     (`fileGroups`): `factory.yml`, then `automations/`, `agents/` and
@@ -627,14 +685,16 @@ sidebar.
   are the servers the factory's agents may use and what their files ask of
   them.
 - **New factory** is a dialog over the dashboard (`NewFactoryDialog`, a
-  native modal `<dialog>` drawn as the desktop's dialogs): a name
+  native modal `<dialog>` drawn as the desktop's dialogs), opened from the
+  group's +, the picker's foot, the Factories page, or a name typed that no
+  factory has (filled in, `newFactoryDraft`), the keyboard in the name: a name
   (`checkFactoryName`, the API's rule), the team that owns it (chosen for
   the person when they are in one only) and where its files come from:
   stored by Consola, with a GitHub repository shown as coming later and never
   chosen. Every problem is said under its field (`messagesForFactoryChange`).
   Someone the API lists in no team is told to ask an owner or admin to add
   them to one. Once made, it closes, the list is read again, and the new
-  factory's definition opens.
+  factory, now the current one, opens on its definition.
 
 ## Runs
 
@@ -659,8 +719,9 @@ the factory's orchestrator; the automations it starts are its children.
   automation opened (`run=<id>`, `placeOfQuery`). A run opens as a new history entry
   (its row is a link); a filter, a view or a step chosen replaces the entry
   (`showRunsFilters`, `showRunPlace`, which tell their listeners, since
-  `replaceState` fires no `hashchange`). The run's page leads back to the
-  list as the section last showed it.
+  `replaceState` fires no `hashchange`; the dashboard is one, so the bar and
+  the panel follow a factory picked in the list). The run's page leads back
+  to the list as the section last showed it.
 - **Filters**: the factory picker (every factory, a team's, or one, under
   their teams: `factoriesByTeam`), My runs, a chip per phase with the API's
   count (Running, Complete, Failed, Blocked for `needs-you`, Cancelled for
@@ -683,9 +744,11 @@ the factory's orchestrator; the automations it starts are its children.
   who left, or a schedule, event or poll's mark: `starterOf`) and when. A
   request's chevron opens its automations under it, read from its run's
   answer and again with the list while they can change.
-- **A run's page** is the desktop's session: its header ("Runs / request /
-  name", the name in the accent, a status chip, Stop, the item's link and the
-  info panel's toggle), the main pane, and the info panel (`ui/InfoPanel.tsx`, the
+- **A run's page** is the desktop's session: its header (a status chip, Stop,
+  the item's link and the info panel's toggle, under the breadcrumb bar,
+  which names the run under its own factory, "Consola / factory / Runs /
+  request / name", however it was opened: see "The dashboard"), the main
+  pane, and the info panel (`ui/InfoPanel.tsx`, the
   desktop's sections, rows and folds, redrawn; `ui/RunInfoPanel.tsx`). A
   request's sections are Request (its status, who or what started it, the
   automation that fired, its factory and version, a link to the factory's
@@ -1383,34 +1446,37 @@ and the page sits on a sheet beside it:
   rail as the eye reads it, from the window's edge to the sheet or to the
   panel's divider, so everything in it centres there.
 - **The panel** (`SectionPanel`) beside the rail lists the open rail
-  section's pages, laid out as the desktop's sidebar: for Agents, Overview
-  and Runs, then the Factories group (see "Factories"); for
+  section's pages, laid out as the desktop's sidebar: for Agents, Overview,
+  Runs and Factories, then the Factory group, the picker and the current
+  factory's rows (see "Factories"); for
   Customize, MCPs (see "MCP connections"), where its skills, plugins
   and hooks will join as pages of their own; under a head
   row that holds the toggle's place and the section's name. A hairline parts
   it from the rail while it shows, fading at its ends (`.panel::before`, in
-  `--line`); hidden, the sheet's own edge does. The C and the toggle share the
-  head row (`--head-height`, 40px); under it the rail's sections and the
+  `--line`); hidden, the sheet's own edge does. The C, the toggle, the
+  section's name and the breadcrumb bar share the head row (`--head-height`,
+  40px), on the chrome, as Entire keeps its "Browse" and its breadcrumbs on
+  one line; under it the rail's sections and the
   panel's rows keep one rhythm (`--shell-rows-top`, `--shell-row-height`,
   `--shell-row-gap`: 2px under the head row, 30px tall, 2px apart), so a rail
   section sits level with the panel's row at its index, Agents with Overview.
 - **The toggle** (`PanelToggle`) is one button in one place, at the top just
   right of the rail, as Amp keeps its sidebar's toggle: it heads the panel
-  while the panel shows, and the sheet wraps around it while it hides. It
-  never moves or remounts, so focus, its tip and ⌘\ always find it.
-- **The page** sits on a sheet of its own (`.content`), the same gap from the
-  window's top, right and bottom, its corners rounded and its edge a hairline
-  (`--sheet-edge`, the hairline as one solid colour). While the panel hides,
-  the sheet reaches the rail and gives its top-left corner back to the chrome
-  around the toggle: the notch (`SheetNotch`, an SVG of the shape and its
-  edge, drawn over the sheet's corner and clipped to where the sheet is, so
-  its edge meets the sheet's with no seam). A page's first row makes room for
-  it with `--notch-inset` (44px while the panel hides, none while it shows),
-  added to its left padding: a run's header, the definition's bar, the Runs
-  list and the factory's waiting frame; the reading column starts under it. The sheet scrolls on its own, so
-  a page's own header sticks to its top while the chrome stays put; a page as
-  tall as the sheet takes `--page-height` (a run with its chat, a factory's
-  definition), never the window's height.
+  while the panel shows, and the breadcrumb bar makes room for it while the
+  panel hides. It never moves or remounts, so focus, its tip and ⌘\ always
+  find it.
+- **The breadcrumb bar** (`Crumbs`, below) is outside the page, on the
+  chrome in the head row, over every page: it starts just past the panel
+  while the panel shows and just past the toggle while it hides
+  (`--crumbs-start`, 44px then), moving with the panel on the one motion.
+- **The page** sits on a sheet of its own (`.content`), under the head row and
+  the same gap from the window's right and bottom, its corners rounded and
+  its edge a hairline (`--sheet-edge`, the hairline as one solid colour).
+  While the panel hides, the sheet reaches the rail, under the toggle. The page
+  scrolls on its own (`.content-scroll`), so a page's own header sticks to its
+  top while the chrome stays put; a page as tall as what scrolls takes
+  `--page-height` (a run with its chat, a factory's definition), the sheet's
+  height inside its edge, never the window's height.
 
 Sign-in, the create form and the notices stay in the narrow column (`.page`,
 `.main`), under a topbar of their own, whose workspace menu is
@@ -1419,8 +1485,8 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
 - **The rail's sections are one list.** `ui/railSections.tsx` holds
   `RAIL_SECTIONS` (`{ id, label, icon, factories?, foot? }`), their ids in
   `domain/shell.ts`'s `RAIL_SECTION_IDS`. Each page of the dashboard names
-  the rail section that lists it (`Section.rail`), and one section lists the
-  factories (`factories`). A `foot` section's button (Customize) sits at the
+  the rail section that lists it (`Section.rail`), and one section shows the
+  Factory group under its pages (`factories`). A `foot` section's button (Customize) sits at the
   rail's foot, directly above the workspace and account menu: the rail's one
   navigation runs its height and holds two lists, the top one and the foot
   one (`.rail-list-foot`, pushed down by its own margin). Agents keeps the
@@ -1437,19 +1503,20 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   in it; hiding it with the keyboard inside hands the keyboard to the toggle.
 - **Hiding and showing it is one motion** (`--shell-duration`, 240ms, and
   `--shell-ease`, the quartic ease-out, which every part uses): the panel's
-  track moves the sheet's edge, the notch (`--notch-reveal`, a registered
-  property on the notch alone) shows only where the sheet has reached and
-  only once the sheet's edge has passed its right side, so it forms as the
-  sheet arrives, the panel's rows slide 12px and fade, the pages' first rows
-  make room for the notch, and the toggle's pane fills or drains. Only the
+  track moves the sheet's edge and the breadcrumb bar, the panel's rows slide
+  12px and fade, the bar makes room for the toggle, and the toggle's pane
+  fills or drains. Only the
   track is layout; the page under it is memoised (`SheetPage`), so a heavy
   page (the definition's editor, a chat) is not rendered again. Under
   `prefers-reduced-motion` the duration is none and it lands at once.
 - **A narrow window** (760px and under, `viewport.ts`) keeps the rail and
-  gives the page the rest. The sheet keeps its notch, and the panel starts
-  hidden and opens over the page, under the toggle, which stays to close it,
-  with a shade over the page; a page chosen in it, Escape or the shade closes
-  it. None of it touches what is kept for a wide window.
+  gives the page the rest. The breadcrumb bar always makes room for the
+  toggle, and the panel starts hidden and opens over the page, under the toggle, which stays to close it,
+  with a shade over the page; a page chosen in it, a factory picked, Escape or
+  the shade closes it (the picker opens above it, and its Escape closes only
+  the picker). The bar keeps the workspace's icon without its name, and a
+  run's request steps out of it. None of it touches what is kept for a wide
+  window.
 - **The workspace and account menu** (`WorkspaceAccountMenu`) opens beside
   the rail's foot, as Notion's workspace menu holds its accounts: who the
   workspace is (its icon, name, region and the person's role); Settings…
@@ -1465,6 +1532,27 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   sign-out is on its way. There is no "Sign in with another account": with
   one session per browser it would only sign out.
 
+- **One breadcrumb bar on every page** (`Crumbs`, its crumbs from
+  `crumbsOf`), on the chrome in the head row, outside the page's sheet, level
+  with the panel's name and the toggle: the workspace (its icon and
+  name, to the dashboard's first page, Overview), the factory the page belongs
+  to (its tile and name, to its definition, with the picker's chevron beside
+  it), the page, and the item on it: `Consola / Overview`, `Consola / Runs`,
+  `Consola / Software Factory / Runs` for Runs narrowed to one factory,
+  `Consola / Software Factory / Runs / <its request> / <run>` for a run, which
+  always sits under its own factory however it was opened, `Consola / Software
+  Factory / Factory definition`, `Consola / Factories`, `Consola / MCPs`. It is
+  a `nav` labelled Breadcrumb holding an ordered list, the slashes drawn and
+  never read, and the last crumb is the page on screen (`aria-current`). Each
+  crumb is a pill that fills when pointed at; the workspace and the factory
+  hold their width, a run's request gives way first (`role: 'item'`) and the
+  page on screen keeps a few letters. What is still being read keeps a
+  crumb's room, a quiet bar, and fades in where it was once known; the bar
+  learns a run from its record and from every list and request page that
+  showed it (`runCrumbs.ts`, in the page's memory), so a run opened from the
+  list is named at once. The pages' own crumbs are gone: a run's header and the
+  definition's bar keep their status and controls, each page keeps one `h1`,
+  visually hidden where the bar states the title.
 - **One list of sections.** `ui/sections.tsx` holds `SECTIONS`, in the
   panel's order. A section is `{ id, label, icon, rail, View }` (the icon from
   the desktop's set, `lucide-react`), with `layout: 'wide'` for a page that
@@ -1480,7 +1568,8 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   changes. The first entry, Overview, is what an address naming no section
   opens.
 - **The address picks the page.** A section is `#/<id>` (`hashOfSection`),
-  and a factory's page `#/factories/<id>/<page>`, so a reload, a shared link
+  the Factories page among them (`#/factories`), and a factory's page
+  `#/factories/<id>/<page>`, so a reload, a shared link
   and the browser's back and forward land where they point. The rail and the
   panel are plain links, and `Dashboard` follows the hash (`onHashChange`). An id never
   changes once a link may hold it: the API's GitHub callback sends a person back to
@@ -1506,9 +1595,37 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   and shown at the rail's foot, in its menu and on the Overview.
 - **The Overview** sets the workspace's icon and name over a monospace row of
   its facts, its slug copying itself (`CopySlug`, through `copyText`, saying
-  so when the browser refuses); then its region on a map of dots
-  (`RegionMap`, from the hand-editable mask in `ui/worldDots.ts`), the
-  region's own lit in the accent; then the person, with their role.
+  so when the browser refuses); then its runs (`OverviewRuns`, its rules in
+  `domain/overview.ts`), from one read of `GET /api/runs` with no filter
+  through `runsService`, read again as the Runs list is
+  (`overviewPollDelay`: every 5 s while a run it lists or counts can change,
+  every 30 s once none can, never while the tab is hidden); then its region
+  on a map of dots (`RegionMap`, from the hand-editable mask in
+  `ui/worldDots.ts`), the region's own lit in the accent; then the person,
+  with their role.
+  - **The tiles** (`OVERVIEW_TILES`) are one strip, parted by hairlines:
+    Running, Needs you, Completed and Failed, each the API's count for its
+    phase, the glyph its runs wear in the list, and a link to the Runs list
+    narrowed to it (`hashOfPhase`). The counts cover every top-level run the
+    person sees, by the phase it is in now, since the workspace began, so the
+    live phases say "now" and the ended ones "all time", never "today";
+    stopped runs are left to the list. Only a live phase with runs in it
+    wears its colour (`tileIsLit`: the accent for Running, yellow for Needs
+    you), and a count a read moves rolls in from the side it came from
+    (`countMove`).
+  - **Recent runs** are the newest `RECENT_RUNS` (6), drawn with the Runs
+    list's own `RunRow`, who started each looked up as the list does, under
+    All runs (`#/runs`). A row opens its run; it opens no automations under
+    it (no `onToggle`), so a request's badge counts them and its page shows
+    them. A run a read brought slides in, and one seen ending draws its check.
+  - **States.** Before the first answer the tiles hold their numbers' place
+    and the rows stand as still bones in theirs. A refusal is
+    `messageForRefusal`'s, with Try again while the API is out; a refresh that
+    fails keeps what was read and says when. A workspace with no runs yet
+    shows one dashed place for them, with the glyph of a run still to start
+    (it turns one dash as its link is pointed at), and where the first comes
+    from (`firstRunOf`): the one factory the person sees, straight to its New
+    session, or the factories (`#/factories`), to pick one or make the first.
 - **The panel is the desktop's sidebar** (`Sidebar/styles.css`), measure for
   measure, in `.sidebar`'s own variables: rows 28px tall (`.nav-row`), the
   rows you start from 30px (`.nav-row-front`, as the desktop's Automations
@@ -1516,10 +1633,11 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   headings 11px medium in the secondary colour with 20px icon buttons
   (`.sidebar-group-*`), 14px icons in the secondary colour, 3px corners
   (Settings' 6px, as the desktop's settings button), the hover fill at 10%
-  and the open row's at 15%, focus drawn 1px inside the row, and the fold a
-  12px chevron that turns 90° in 200ms. A factory's pages sit under its name,
-  past its 18px tile, with the desktop tree's line down the tile's middle.
-  Nothing slides between rows: the open row is told by its fill alone.
+  and the open row's at 15%, and focus drawn 1px inside the row. The Factory
+  group's picker trigger is the one control drawn as a field (32px, the
+  page's surface, a hairline, its 18px tile, its name and the chevrons), with
+  the current factory's rows under it as the panel's other rows. Nothing
+  slides between rows: the open row is told by its fill alone.
 - **Styles are the desktop app's.** `styles.css` declares its tokens on
   `:root` for both schemes, with the desktop themes' own values (`--bg`
   #050505, `--bg-sidebar` #111111, `--bg-pop` #1e1e1e for menus, `--hover`
@@ -1540,21 +1658,21 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   uppercase group labels and the smallest metadata (a monospace fact row, a
   chip, the footer). Nothing is smaller. The sidebar's rows, and Settings'
   list of pages, run at the desktop sidebar's 13px (`--sidebar-font-size`).
-  The one size outside the scale is the Overview's region code, 24px. Its
-  shapes too: 3px rows, 6px controls, 12px groups drawn as
+  The one size outside the scale is the Overview's, 24px: its region code and
+  its runs' counts. Its shapes too: 3px rows, 6px controls, 12px groups drawn as
   Connections draws them (`.group`, `.group-label`, `.group-box`). A
   rail or sidebar icon is never coloured, the open one's included: it is marked by
   `--active` alone. A factory's tile is the one colour in the sidebar, as
   its initial's square (`.factory-tile`). Type is Geist for the interface
   and JetBrains Mono (the desktop's) for what a person would type, both
   bundled (`@fontsource-variable/*`), so every system shows the same type.
-  The shell's classes (`.shell`, `.rail-*`, `.panel-toggle`, `.sheet-notch`,
+  The shell's classes (`.shell`, `.rail-*`, `.panel-toggle`,
   `.panel`, `.panel-head`, `.sidebar`, `.nav-row`, `.sidebar-group`,
-  `.factory-row`, `.content`, and
+  `.factory-trigger`, `.factory-picker`, `.content`, `.crumbs`, and
   the narrow page's `.switcher-trigger` and `.workspace-menu`) sit beside the
   shared ones (`.card`, `.heading`, `.muted`, `.error`, `.button`, `.avatar`,
   `.workspace-icon`). A page's own styles go in a stylesheet beside it
-  (`ui/OverviewPage.css`, `ui/FactoryView.css`, `ui/FactorySession.css`, `ui/FactoryDefinition.css`,
+  (`ui/OverviewPage.css`, `ui/FactoriesPage.css`, `ui/FactoryView.css`, `ui/FactorySession.css`, `ui/FactoryDefinition.css`,
   `ui/NewFactoryDialog.css`,
   `ui/SourceChoice.css`, `ui/FactorySlack.css`, `ui/SlackLinkPage.css`, `ui/InvitePage.css`,
   `ui/McpConnections.css`,
@@ -1565,11 +1683,14 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   `ui/SignIn.css`),
   imported by the page.
 - **Motion plays once, or answers the person.** The map's region ripples on as
-  the page opens, the panel slides shut or open as the toggle is pressed (the
-  sheet gliding with it, the notch forming around the toggle as the sheet
-  arrives, and the toggle's pane filling or draining in step),
-  a rail section's bar stands up as it opens, a factory's chevron turns as it
-  folds, a new icon pops into its tile, the slug's icon
+  the page opens, an Overview count rolls up or down as a read moves it and a
+  run that arrives slides into its Recent runs, the panel slides shut or open
+  as the toggle is pressed (the sheet and the breadcrumb bar gliding with
+  it, and the toggle's pane filling or draining in step),
+  a rail section's bar stands up as it opens, another factory's tile and name
+  come into the picker's trigger as it is picked, a crumb still being read
+  (a run's title) fades in where the bar kept its room, a new icon pops into
+  its tile, the slug's icon
   turns to a check when copied, and the sign-in screen's C blinks its cursor
   three times as the screen opens (the rail's C blinks it when pointed at). On
   the sign-in screen, "Last used" pops

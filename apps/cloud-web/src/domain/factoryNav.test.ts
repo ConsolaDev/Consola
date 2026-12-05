@@ -1,29 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { Factory } from './factories';
-import { FACTORY_PAGE_LABELS, foldLabel } from './factoryMessages';
+import { FACTORY_PAGE_LABELS } from './factoryMessages';
 import {
   DEFAULT_FACTORY_PAGE,
+  FACTORIES_ID,
   FACTORY_HUES,
   FACTORY_PAGES,
   factoryHue,
-  factoryLanding,
   factoryRouteOfHash,
   hashOfFactoryPage,
-  isUnfolded,
-  readUnfoldedText,
-  unfoldedText,
-  withFold,
 } from './factoryNav';
 import { sectionIdOfHash } from './sections';
-
-const factory = (id: string): Factory => ({
-  id,
-  name: `Factory ${id}`,
-  teamId: 't-1',
-  source: { kind: 'stored' },
-  latestVersion: 1,
-  updatedAt: '2026-11-22T10:00:00.000Z',
-});
 
 describe("a factory's pages", () => {
   it('are a new session with it, its definition, then its settings, each with a label', () => {
@@ -51,7 +37,6 @@ describe('the address of a factory page', () => {
     for (const id of ['f-1', 'a b/c?d', '9b7c…']) {
       for (const page of FACTORY_PAGES) {
         expect(factoryRouteOfHash(hashOfFactoryPage(id, page))).toEqual({
-          kind: 'page',
           factoryId: id,
           page,
         });
@@ -67,27 +52,20 @@ describe('the address of a factory page', () => {
       '#/factories/f-1/sessions',
       '#/factories/f-1/Session',
     ]) {
-      expect(factoryRouteOfHash(hash), hash).toEqual({
-        kind: 'page',
-        factoryId: 'f-1',
-        page: 'definition',
-      });
+      expect(factoryRouteOfHash(hash), hash).toEqual({ factoryId: 'f-1', page: 'definition' });
     }
   });
 
   it('ignores what follows the page', () => {
     expect(factoryRouteOfHash('#/factories/f-1/settings/x')).toEqual({
-      kind: 'page',
       factoryId: 'f-1',
       page: 'settings',
     });
     expect(factoryRouteOfHash('#/factories/f-1/session/')).toEqual({
-      kind: 'page',
       factoryId: 'f-1',
       page: 'session',
     });
     expect(factoryRouteOfHash('#/factories/a%20b%2Fc/session?x=1')).toEqual({
-      kind: 'page',
       factoryId: 'a b/c',
       page: 'session',
     });
@@ -96,9 +74,10 @@ describe('the address of a factory page', () => {
     });
   });
 
-  it('lands for #/factories alone, or an id it cannot read', () => {
+  it('names none for #/factories alone, or an id it cannot read: that is the Factories page', () => {
     for (const hash of ['#/factories', '#/factories/', '#/factories?x', '#/factories/%E0']) {
-      expect(factoryRouteOfHash(hash), hash).toEqual({ kind: 'landing' });
+      expect(factoryRouteOfHash(hash), hash).toBeNull();
+      expect(sectionIdOfHash(hash), hash).toBe(FACTORIES_ID);
     }
   });
 
@@ -108,57 +87,8 @@ describe('the address of a factory page', () => {
     }
   });
 
-  it('names the factories where a section would be, which the dashboard lists as none', () => {
-    expect(sectionIdOfHash(hashOfFactoryPage('f-1'))).toBe('factories');
-  });
-});
-
-describe('where #/factories lands', () => {
-  it("is the first factory's definition, as the API lists them", () => {
-    expect(factoryLanding([factory('f-2'), factory('f-1')])).toBe('#/factories/f-2/definition');
-  });
-
-  it('is none without a factory, which the page sends to Overview', () => {
-    expect(factoryLanding([])).toBeNull();
-  });
-});
-
-describe('folding', () => {
-  it('shows every factory as the person left it, the open one included', () => {
-    expect(isUnfolded('f-1', ['f-1'])).toBe(true);
-    expect(isUnfolded('f-2', ['f-1', 'f-2'])).toBe(true);
-    expect(isUnfolded('f-3', ['f-2'])).toBe(false);
-    expect(isUnfolded('f-1', [])).toBe(false);
-  });
-
-  it('unfolds and folds one factory, keeping the rest', () => {
-    expect(withFold(['f-1'], 'f-2', true)).toEqual(['f-1', 'f-2']);
-    expect(withFold(['f-1', 'f-2'], 'f-2', true)).toEqual(['f-1', 'f-2']);
-    expect(withFold(['f-1', 'f-2'], 'f-1', false)).toEqual(['f-2']);
-    expect(withFold([], 'f-1', false)).toEqual([]);
-  });
-
-  it('reads back what it stores', () => {
-    expect(readUnfoldedText(unfoldedText(['f-1', 'f-2']))).toEqual(['f-1', 'f-2']);
-  });
-
-  it('reads anything else stored as nothing unfolded', () => {
-    for (const text of [null, '', 'nope', '{"f-1":true}', '42']) {
-      expect(readUnfoldedText(text), String(text)).toEqual([]);
-    }
-    expect(readUnfoldedText('["f-1", 7, null, "f-2"]')).toEqual(['f-1', 'f-2']);
-  });
-
-  it('keeps only the most recent, so storage never grows without end', () => {
-    const many = Array.from({ length: 250 }, (_, index) => `f-${index}`);
-    const kept = readUnfoldedText(unfoldedText(many));
-    expect(kept).toHaveLength(200);
-    expect(kept.at(-1)).toBe('f-249');
-  });
-
-  it("labels the chevron with the factory's name and what it does", () => {
-    expect(foldLabel('Releases', false)).toBe('Show Releases’s sections');
-    expect(foldLabel('Releases', true)).toBe('Hide Releases’s sections');
+  it('names the factories where a section would be, so a factory page is never a section', () => {
+    expect(sectionIdOfHash(hashOfFactoryPage('f-1'))).toBe(FACTORIES_ID);
   });
 });
 

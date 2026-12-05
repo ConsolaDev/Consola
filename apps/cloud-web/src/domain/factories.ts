@@ -59,12 +59,13 @@ export function checkFactoryName(
 export type FactoryDraft = { name: string; teamId: string | null };
 
 /**
- * A new factory's draft before anything is typed: no name, and the team chosen for the person
+ * A new factory's draft before anything is typed: no name, or the one the person typed where no
+ * factory matched it (the picker's "New factory named …"), and the team chosen for the person
  * when there is only one they could choose.
  */
-export function newFactoryDraft(teams: readonly Team[]): FactoryDraft {
+export function newFactoryDraft(teams: readonly Team[], name = ''): FactoryDraft {
   const [only, ...others] = teams;
-  return { name: '', teamId: only && others.length === 0 ? only.id : null };
+  return { name, teamId: only && others.length === 0 ? only.id : null };
 }
 
 /**

@@ -1,5 +1,5 @@
 import { SearchX, Zap } from 'lucide-react';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { hasFilters, NO_FILTERS, queryOfFilters } from '../domain/runFilters';
 import type { RunFilters } from '../domain/runFilters';
 import {
@@ -23,6 +23,7 @@ import type { WorkspaceMember } from '../domain/teams';
 import type { MyWorkspace } from '../domain/workspace';
 import { runsService } from '../services/runs';
 import { showRunsFilters } from '../services/runsAddress';
+import { noteRunsListed } from './runCrumbs';
 import { RunRow } from './RunRow';
 import type { ChildrenView } from './RunRow';
 import { RunsToolbar } from './RunsToolbar';
@@ -240,6 +241,17 @@ export function RunsList({
   const shown = view.kind === 'shown' && view.shown.query === query ? view.shown : null;
   const refused = view.kind === 'refused' && view.query === query ? view.answer : null;
   const narrowed = hasFilters(filters);
+
+  // The bar names a run opened from here at once, under its factory, from what the list read.
+  const listed = shown?.runs;
+  useEffect(() => {
+    if (!listed) return;
+    const children: Record<string, RunSummary[]> = {};
+    for (const [requestId, entry] of Object.entries(childrenOf)) {
+      if (entry.kind === 'shown') children[requestId] = entry.runs;
+    }
+    noteRunsListed(workspace.id, listed, children);
+  }, [workspace.id, listed, childrenOf]);
 
   return (
     <div className="runs">
