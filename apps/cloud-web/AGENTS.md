@@ -1473,7 +1473,9 @@ and the page sits on a sheet beside it:
   page's own header sticks to its top while the chrome and the bar stay put;
   a page as tall as what scrolls takes `--page-height` (a run with its chat, a
   factory's definition), the sheet's height less the bar's
-  (`--crumbs-height`), never the window's height.
+  (`--crumbs-height`), never the window's height. The bar is exactly as tall
+  as the notch (`--crumbs-height` is `--notch-height`, 32px), so while the
+  panel hides the notch's lower edge and the bar's hairline are one line.
 
 Sign-in, the create form and the notices stay in the narrow column (`.page`,
 `.main`), under a topbar of their own, whose workspace menu is
@@ -1532,8 +1534,8 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   one session per browser it would only sign out.
 
 - **One breadcrumb bar on every page** (`Crumbs`, its crumbs from
-  `crumbsOf`), the sheet's first row, laid out as a run's header was (40px, a
-  hairline under it, 16px to the first word): the workspace (its icon and
+  `crumbsOf`), the sheet's first row, as tall as the notch (32px, a hairline
+  under it that the notch's edge continues, 16px to the first word): the workspace (its icon and
   name, to the dashboard's first page, Overview), the factory the page belongs
   to (its tile and name, to its definition, with the picker's chevron beside
   it), the page, and the item on it: `Consola / Overview`, `Consola / Runs`,

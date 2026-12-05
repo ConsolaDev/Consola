@@ -1453,7 +1453,10 @@ mark.match {
    less the bar's. Its edge is `--sheet-edge`, the hairline as one solid colour, so the notch's
    edge, drawn over it, meets it without a seam. */
 .content {
-  --crumbs-height: 40px;
+  /* The bar is exactly as tall as the notch, so while the panel hides the notch's lower edge and
+     the bar's hairline are one line (`.sheet-notch`): the hairline sits where the notch's edge
+     does, half a pixel inside the notch's 32px, and runs on to the sheet's right edge. */
+  --crumbs-height: var(--notch-height);
   --page-height: calc(100dvh - 2 * var(--sheet-gap) - 2px - var(--crumbs-height));
 
   grid-area: content;
@@ -1478,9 +1481,9 @@ mark.match {
 
 /* ---- The breadcrumb bar: the sheet's first row, on every page ---- */
 
-/* Laid out as a run's header was (40px, a hairline under it, 16px to the first word), and the
-   one row that makes room for the notch while the panel hides (`--notch-inset`), as the notch
-   forms. Each crumb is a pill that fills when pointed at; the page on screen is the last, in the
+/* As tall as the notch (`--crumbs-height`), a hairline under it that the notch's own edge
+   continues while the panel hides, 16px to the first word, and the one row that makes room for
+   the notch while the panel hides (`--notch-inset`), as the notch forms. Each crumb is a pill that fills when pointed at; the page on screen is the last, in the
    text's colour. The workspace and the factory hold their width; the page and its item give way. */
 .crumbs {
   display: flex;
