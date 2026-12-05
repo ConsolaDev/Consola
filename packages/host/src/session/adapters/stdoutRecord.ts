@@ -26,6 +26,11 @@
  * printed the same bytes, a `record-app-document-chunk` line for each piece of its text
  * (`appDocumentChunks`). What fits is `admitAppDocument`'s; one whose bytes do not fit, or are not
  * text, has its entry printed alone, and the cell leaves it out and names it.
+ *
+ * A runner that takes the session over gets the record again from where its cell's copy stands
+ * (`followRecord`, `followServer.ts`): the printer before hands the copy over without ending it
+ * (`RecordPrinter.handOver`), and a printer of its own prints from the point (`from`). The
+ * session's end reaches whichever printer prints then.
  */
 import { createHash } from 'node:crypto';
 import { encodeConversationRecordEvent } from '@consola/conversation/conversationRecord';
@@ -47,8 +52,10 @@ import * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
-import type * as Scope from 'effect/Scope';
+import * as Scope from 'effect/Scope';
+import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import type { ThreadHandle } from '../../runtime/threadRuntime.ts';
 import {
@@ -160,15 +167,18 @@ export type RecordPrinter = {
    * waits for its reader `HOST_END_WRITE_WAIT` at most.
    */
   readonly done: Effect.Effect<void>;
+  /**
+   * For a takeover: stops printing without ending the copy. Its following stops (a line in hand is
+   * let finish, so let its reader go first, `HostOutput.letGo`), and from then on `done` does
+   * nothing, nor does its scope's close: the thread is not stopped and no `record-done` is
+   * printed. Another printer prints the record again, from where the new reader's cell holds it
+   * (`followRecord`). Once `done` has begun, it does nothing.
+   */
+  readonly handOver: Effect.Effect<void>;
 };
 
-/**
- * Starts printing the session's record in the caller's scope: the head with the first event (its
- * `startedAt` that event's time, the thread's creation), then every event of `handle.events()`.
- * `write` prints one line's text (its newline included) and returns once it is written, as
- * `HostOutput.write` does.
- */
-export const printRecord = (options: {
+/** What `printRecord` prints, and where. */
+export type PrintRecordOptions = {
   readonly handle: Pick<ThreadHandle, 'events' | 'stop' | 'appDocument'>;
   readonly sessionId: string;
   readonly write: (text: string) => Effect.Effect<void>;
@@ -192,7 +202,17 @@ export const printRecord = (options: {
    * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38).
    */
   readonly from?: RecordCopyPoint;
-}): Effect.Effect<RecordPrinter, never, Scope.Scope> =>
+};
+
+/**
+ * Starts printing the session's record in the caller's scope: the head with the first event (its
+ * `startedAt` that event's time, the thread's creation), then every event of `handle.events()`.
+ * `write` prints one line's text (its newline included) and returns once it is written, as
+ * `HostOutput.write` does.
+ */
+export const printRecord = (
+  options: PrintRecordOptions,
+): Effect.Effect<RecordPrinter, never, Scope.Scope> =>
   Effect.gen(function* () {
     const { handle, sessionId, write } = options;
     const limits = options.limits ?? RECORD_LIMITS;
@@ -409,5 +429,99 @@ export const printRecord = (options: {
       );
     }).pipe(Effect.uninterruptible);
     yield* Effect.addFinalizer(() => done);
-    return { done };
+    // Disarms `done` first, so neither it nor the scope's close stops the thread or prints
+    // `record-done`; then the following ends, its line in hand let finish.
+    const handOver = Effect.suspend(() => {
+      if (doneAsked) return Effect.void;
+      doneAsked = true;
+      return Fiber.interrupt(following);
+    }).pipe(Effect.asVoid, Effect.uninterruptible);
+    return { done, handOver };
+  });
+
+/**
+ * The session's record, printed by one printer at a time: from the start on the host's first
+ * reader, and again from a point on each follower that takes the session over ("Cloud · Design:
+ * Shared runner pools", https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38).
+ */
+export type FollowedRecord = {
+  /**
+   * The copy's end, on the printer printing now (`RecordPrinter.done`), whichever it is. Once; the
+   * caller's scope does it as it closes. Close every follower's way in first: a takeover after it
+   * does nothing.
+   */
+  readonly done: Effect.Effect<void>;
+  /**
+   * A takeover's half of the record: the printer printing now hands the copy over
+   * (`RecordPrinter.handOver`: no `record-done`, the thread not stopped) and its scope closes;
+   * `newReader` runs (the new reader becomes the output, and is told where the session stands);
+   * then a printer of its own, in a scope of its own, prints the record again from `from`. Let the
+   * reader before go first (`HostOutput.letGo`), so the printer's line in hand resumes. One at a
+   * time. `newReader` may be interrupted: a printer starts all the same, so the session's end
+   * always reaches one. Answers false, having done nothing, once the copy has ended.
+   */
+  readonly followFrom: (
+    from: RecordCopyPoint,
+    newReader: Effect.Effect<void>,
+  ) => Effect.Effect<boolean>;
+};
+
+/**
+ * Prints the session's record from the start (`printRecord`, with `options`), in a scope of its
+ * own, and lets a takeover print it again from a point (`FollowedRecord.followFrom`). The caller's
+ * scope ends the copy as it closes, on the printer printing then.
+ */
+export const followRecord = (
+  options: Omit<PrintRecordOptions, 'from'>,
+): Effect.Effect<FollowedRecord, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    // One takeover at a time, and none while the copy ends.
+    const turn = yield* Semaphore.make(1);
+    let ended = false;
+    let printing: { readonly printer: RecordPrinter; readonly scope: Scope.Closeable } | null =
+      null;
+    // A printer in a scope of its own, which only this closes: the caller's scope never ends a
+    // printer behind a takeover's back.
+    const start = Effect.fn('followRecord.start')(function* (from: RecordCopyPoint | undefined) {
+      const scope = yield* Scope.make();
+      const printer = yield* printRecord(from === undefined ? options : { ...options, from }).pipe(
+        Scope.provide(scope),
+      );
+      printing = { printer, scope };
+    });
+    const done = turn.withPermit(
+      Effect.gen(function* () {
+        ended = true;
+        const now = printing;
+        if (now === null) return;
+        printing = null;
+        yield* now.printer.done;
+        yield* Scope.close(now.scope, Exit.void);
+      }),
+    );
+    yield* Effect.uninterruptible(
+      Effect.gen(function* () {
+        yield* start(undefined);
+        yield* Effect.addFinalizer(() => done);
+      }),
+    );
+    const followFrom = (from: RecordCopyPoint, newReader: Effect.Effect<void>) =>
+      turn.withPermit(
+        Effect.uninterruptibleMask((restore) =>
+          Effect.gen(function* () {
+            if (ended) return false;
+            const before = printing;
+            printing = null;
+            if (before !== null) {
+              yield* before.printer.handOver;
+              yield* Scope.close(before.scope, Exit.void);
+            }
+            yield* Effect.exit(restore(newReader));
+            yield* start(from);
+            return true;
+          }),
+        ),
+      );
+    const followed: FollowedRecord = { done: Effect.uninterruptible(done), followFrom };
+    return followed;
   });

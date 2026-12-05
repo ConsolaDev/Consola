@@ -32,13 +32,20 @@ import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { DEV_PASS_SECONDS } from './adapters/devPass.ts';
 import {
   DEV_SESSION_ID,
+  FOLLOW_FROM_VARIABLE,
   folderWarning,
+  parseFollowArgs,
   parseSessionArgs,
   temporaryStateDir,
   UsageError,
 } from './bin.ts';
 import { isolateMachine } from '../testing/machine.ts';
-import { printedRecord, sealedPrintedRecord } from '../testing/conversationRecord.ts';
+import {
+  printedRecord,
+  printPoints,
+  sealedPrintedRecord,
+  sealedPrintedRecordTwice,
+} from '../testing/conversationRecord.ts';
 import { loadReplay, REPLAY_TITLE, sendMessage, statuses } from '../testing/replay.ts';
 import { signCellPass } from '../testing/cellPass.ts';
 import { connectHost } from '../testing/hostClient.ts';
@@ -977,6 +984,246 @@ describe('consola-host session', () => {
   );
 });
 
+/** A socket path in a short folder of the test's own: a Unix socket's path holds 103 bytes. */
+const followSocket = tempFolder('cf-').pipe(Effect.map((dir) => join(dir, 's', 'host.sock')));
+
+/** The point before any batch: a runner that copied nothing yet. */
+const FROM_THE_START = { held: 0, bytes: 0, events: 0, appDocuments: 0 };
+
+/** Whether a printed line is the record's `record-done`. */
+const isRecordDone = (printed: string): boolean => printed.startsWith('{"type":"record-done"');
+
+/** The record's `record-event` lines among `printed`. */
+const recordEventsOf = (printed: readonly string[]) =>
+  printed.filter((each) => each.startsWith('{"type":"record-event"'));
+
+describe('consola-host follow', () => {
+  it(
+    'a follower takes the session over from a point: where it stands, then the record from the point and every line after; stdout gets no more',
+    () =>
+      Effect.gen(function* () {
+        const { variant, messages } = yield* loadReplay('multi_turn');
+        const [first = '', second = ''] = messages;
+        const sessionId = 'session-sprocket-followed';
+        const socketPath = yield* followSocket;
+        const host = yield* startHost(
+          REPLAY_ENTRY,
+          [
+            'multi_turn',
+            'full-access',
+            'session',
+            '--dev',
+            '--session-id',
+            sessionId,
+            '--harness',
+            'claude',
+            '--port',
+            '0',
+            '--follow-socket',
+            socketPath,
+          ],
+          { CONSOLA_TEST_REPLAY_PACE_MS: '50' },
+        );
+        const ready = yield* host.next;
+        const devPass = yield* host.next;
+        const { client } = yield* connectHost(ready.port as number, devPass.pass as string);
+        const spec = { sessionId, harness: 'claude', cwd: '' } as const;
+        yield* client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](
+          sendMessage(spec, first, variant.modelSelection),
+        );
+        // The first turn, read on stdout as the first runner read it, until it settles.
+        const seen: Line[] = [];
+        const settled = () =>
+          seen.some((each) => each.type === 'title' && each.title === REPLAY_TITLE) &&
+          seen.filter((each) => each.type === 'status').at(-1)?.status === 'idle';
+        while (!settled()) seen.push(yield* host.next);
+
+        // Where the cell's copy stands: the record lines the first runner read so far.
+        const at = printPoints(host.printed).at(-1);
+        if (at === undefined) return yield* Effect.die(new Error('stdout carried no record'));
+        expect(at.point.events).toBeGreaterThan(0);
+        const follower = yield* startHost(BIN, ['follow', '--socket', socketPath], {
+          [FOLLOW_FROM_VARIABLE]: JSON.stringify(at.point),
+        });
+        // Where the session stands first, the same port, then the record from the point.
+        expect(yield* follower.next).toEqual({ type: 'ready', port: ready.port });
+        expect(yield* follower.next).toEqual({ type: 'status', status: 'idle' });
+        expect(yield* follower.next).toEqual({ type: 'title', title: REPLAY_TITLE });
+        expect(follower.printed.slice(0, 3).map((each) => parseLine(each).type)).toEqual([
+          'ready',
+          'status',
+          'title',
+        ]);
+        // It catches up with what the thread stored: what stdout carried past the point, at
+        // least, and from the point alone (the cell holds the head and the events before it).
+        const pastThePoint = recordEventsOf(host.printed).length - at.point.events;
+        yield* waitFor(
+          () => recordEventsOf(follower.printed).length >= pastThePoint,
+          'the follower to catch up',
+        );
+        expect(printedRecord(follower.printed).head).toBeNull();
+        expect(follower.printed.findIndex(isRecordText)).toBe(3);
+        const stdoutLines = host.printed.length;
+
+        // A second message's events reach the follower, and nothing reaches stdout.
+        yield* client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](
+          sendMessage(spec, second, variant.modelSelection, 2),
+        );
+        const heard: Line[] = [];
+        while (heard.filter((each) => each.type === 'status').at(-1)?.status !== 'idle') {
+          heard.push(yield* follower.next);
+        }
+        expect(heard.filter((each) => each.type === 'status')[0]).toEqual({
+          type: 'status',
+          status: 'working',
+        });
+        yield* waitFor(
+          () =>
+            recordEventsOf(follower.printed).some(
+              (each) =>
+                each.includes('"type":"assistant_message"') &&
+                each.includes('second fixture turn complete'),
+            ),
+          'the second answer in the record',
+        );
+
+        // SIGTERM: the follower gets the record's end, and both exit 0.
+        host.signal('SIGTERM');
+        expect(yield* host.exited).toEqual({ code: 0, signal: null });
+        expect(yield* follower.exited).toEqual({ code: 0, signal: null });
+        expect(follower.printed.at(-1)?.startsWith('{"type":"record-done"')).toBe(true);
+        expect(follower.stderr()).not.toMatch(/consola-host:/);
+        expectOnlyHostLines(follower.printed);
+        expect(typesOf(follower.printed).slice(0, 3)).toEqual(['ready', 'status', 'title']);
+        // stdout got nothing after the takeover: no line, so no record-done either.
+        expect(host.printed.length).toBe(stdoutLines);
+        expect(host.printed.some(isRecordDone)).toBe(false);
+        expectOnlyHostLines(host.printed);
+
+        // stdout's record through the point joined to the follower's seals whole: both turns.
+        const followed = printedRecord(follower.printed);
+        expect(followed.done).toEqual({
+          copy: 'whole',
+          events: at.point.events + followed.events.length,
+          appDocuments: 0,
+        });
+        const sealed = sealedPrintedRecordTwice(host.printed, at.lines, follower.printed);
+        expect(sealed.cutOff).toBeNull();
+        expect(sealed.projection?.runs.map((run) => run.status)).toEqual([
+          'completed',
+          'completed',
+        ]);
+        expect(sealed.projection?.thread.title).toBe(REPLAY_TITLE);
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'a follower from the start gets the whole record, and hears the idle exit: record-done, then exit',
+    () =>
+      Effect.gen(function* () {
+        const sessionId = 'session-sprocket-followed-idle';
+        const socketPath = yield* followSocket;
+        const host = yield* startHost(
+          REPLAY_ENTRY,
+          [
+            'simple',
+            'full-access',
+            'session',
+            '--dev',
+            '--session-id',
+            sessionId,
+            '--harness',
+            'claude',
+            '--port',
+            '0',
+            '--follow-socket',
+            socketPath,
+            // Three seconds with no client and no turn.
+            '--idle-minutes',
+            '0.05',
+          ],
+          // No message is sent: the replay ends with its recording unplayed.
+          { CONSOLA_TEST_REPLAY_CUT_SHORT: '1' },
+        );
+        const ready = yield* host.next;
+        const devPass = yield* host.next;
+        // A connected client holds the host up while the follower starts.
+        const follower = yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* connectHost(ready.port as number, devPass.pass as string);
+            const started = yield* startHost(BIN, ['follow', '--socket', socketPath], {
+              [FOLLOW_FROM_VARIABLE]: JSON.stringify(FROM_THE_START),
+            });
+            expect(yield* started.next).toEqual({ type: 'ready', port: ready.port });
+            expect(yield* started.next).toEqual({ type: 'status', status: 'idle' });
+            expect(yield* started.next).toMatchObject({ type: 'title' });
+            return started;
+          }),
+        );
+        // Once the client has gone, the host exits idle, and says so to the follower.
+        expect(yield* follower.next).toEqual({ type: 'exit', reason: 'idle' });
+        expect(yield* host.exited).toEqual({ code: 0, signal: null });
+        expect(yield* follower.exited).toEqual({ code: 0, signal: null });
+        expectOnlyHostLines(follower.printed);
+        expect(typesOf(follower.printed)).toEqual(['ready', 'status', 'title', 'exit']);
+        expect(recordDoneBeforeExit(follower.printed)).toBe(true);
+        expectWholeRecord(follower.printed, sessionId);
+        // stdout said ready and the pass, and nothing after the follower came.
+        expect(typesOf(host.printed)).toEqual(['ready', 'dev-pass']);
+        expect(host.printed.some(isRecordDone)).toBe(false);
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'with no session host listening it exits 1, saying so on stderr, with nothing on stdout',
+    () =>
+      Effect.gen(function* () {
+        const socketPath = yield* followSocket;
+        const follower = yield* startHost(BIN, ['follow', '--socket', socketPath], {
+          [FOLLOW_FROM_VARIABLE]: JSON.stringify(FROM_THE_START),
+        });
+        expect(yield* follower.exited).toEqual({ code: 1, signal: null });
+        expect(follower.printed).toEqual([]);
+        expect(follower.stderr()).toContain(
+          `consola-host: no session host is listening at ${socketPath}.`,
+        );
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'refuses a point it cannot read before it connects: exit 1, the variable named, its value never shown',
+    () =>
+      Effect.gen(function* () {
+        const folder = yield* tempFolder('cf-');
+        const socketPath = join(folder, 'host.sock');
+        // Something listens there, and counts who connects.
+        let connections = 0;
+        yield* Effect.acquireRelease(
+          Effect.callback<Server>((resume) => {
+            const server = createServer((socket) => {
+              connections += 1;
+              socket.destroy();
+            }).listen(socketPath, () => resume(Effect.succeed(server)));
+          }),
+          (server) => Effect.sync(() => server.close()),
+        );
+        const follower = yield* startHost(BIN, ['follow', '--socket', socketPath], {
+          [FOLLOW_FROM_VARIABLE]:
+            '{"held":"sprocket-marker","bytes":0,"events":0,"appDocuments":0}',
+        });
+        expect(yield* follower.exited).toEqual({ code: 1, signal: null });
+        expect(follower.printed).toEqual([]);
+        expect(follower.stderr()).toContain(`consola-host: ${FOLLOW_FROM_VARIABLE} is not`);
+        expect(follower.stderr()).not.toContain('sprocket-marker');
+        expect(connections).toBe(0);
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
+});
+
 describe('temporaryStateDir', () => {
   it('is a folder of its own while the session runs, and is gone once it stops', () =>
     Effect.gen(function* () {
@@ -1088,5 +1335,87 @@ describe('parseSessionArgs', () => {
     const error = refusal(argv);
     expect(error).toBeInstanceOf(UsageError);
     expect(error.message).toMatch(message);
+  });
+});
+
+describe('parseSessionArgs --follow-socket', () => {
+  const required = [
+    'session',
+    '--session-id',
+    'session-sprocket-1',
+    '--harness',
+    'claude',
+    '--cwd',
+    '/srv/acme',
+    '--pass-public-key',
+    '/etc/consola/cell.pem',
+  ];
+
+  it('takes the socket a follower reaches the session at, resolved', () => {
+    expect(
+      Effect.runSync(parseSessionArgs([...required, '--follow-socket', 'consola/host.sock'])),
+    ).toMatchObject({ followSocket: join(process.cwd(), 'consola', 'host.sock') });
+    expect(Effect.runSync(parseSessionArgs(required))).not.toHaveProperty('followSocket');
+  });
+
+  it('refuses an empty one', () => {
+    const error = Effect.runSync(
+      Effect.flip(parseSessionArgs([...required, '--follow-socket', ''])),
+    );
+    expect(error).toBeInstanceOf(UsageError);
+    expect(error.message).toMatch(/--follow-socket/);
+  });
+});
+
+describe('parseFollowArgs', () => {
+  const point = { held: 2, bytes: 4096, events: 7, appDocuments: 1 };
+  const env = { [FOLLOW_FROM_VARIABLE]: JSON.stringify(point) };
+  const parse = (argv: readonly string[], given: NodeJS.ProcessEnv = env) =>
+    Effect.runSync(parseFollowArgs(argv, given));
+  const refusal = (argv: readonly string[], given: NodeJS.ProcessEnv = env) =>
+    Effect.runSync(Effect.flip(parseFollowArgs(argv, given)));
+
+  it('reads the socket and the point the record is printed again from', () => {
+    expect(parse(['follow', '--socket', '/workspace/.consola/host.sock'])).toEqual({
+      socketPath: '/workspace/.consola/host.sock',
+      from: point,
+    });
+    expect(parse(['follow', '--socket', 'host.sock']).socketPath).toBe(
+      join(process.cwd(), 'host.sock'),
+    );
+  });
+
+  it.each([
+    ['no socket', ['follow'], env, /--socket/],
+    ['an empty socket', ['follow', '--socket', ''], env, /--socket/],
+    ['an extra argument', ['follow', '--socket', '/s', 'sprocket'], env, /sprocket/],
+    ['a flag of the session command', ['follow', '--socket', '/s', '--dev'], env, /--dev/],
+    ['no point', ['follow', '--socket', '/s'], {}, /CONSOLA_FOLLOW_FROM is required/],
+    [
+      'a point that is not JSON',
+      ['follow', '--socket', '/s'],
+      { [FOLLOW_FROM_VARIABLE]: 'sprocket-marker' },
+      /CONSOLA_FOLLOW_FROM is not JSON/,
+    ],
+    [
+      'a point the protocol refuses',
+      ['follow', '--socket', '/s'],
+      { [FOLLOW_FROM_VARIABLE]: '{"held":0,"bytes":0,"events":3,"appDocuments":0}' },
+      /CONSOLA_FOLLOW_FROM is not/,
+    ],
+    [
+      'a point with a field of its own',
+      ['follow', '--socket', '/s'],
+      {
+        [FOLLOW_FROM_VARIABLE]:
+          '{"held":0,"bytes":0,"events":0,"appDocuments":0,"sprocket-marker":1}',
+      },
+      /CONSOLA_FOLLOW_FROM is not/,
+    ],
+  ])('refuses %s, never showing the value', (_case, argv, given, message) => {
+    const error = refusal(argv, given);
+    expect(error).toBeInstanceOf(UsageError);
+    expect(error.message).toMatch(message);
+    expect(error.message).not.toContain('sprocket-marker');
   });
 });

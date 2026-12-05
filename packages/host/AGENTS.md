@@ -74,9 +74,12 @@ and `runtime`, `session/adapters` all three; the pure ring is held to what
   signature (`passVerifier.ts`), the socket's tickets (`socketTickets.ts`), the
   dev pass (`devPass.ts`), the lines on stdout (`stdoutEvents.ts`) and the
   session's record among them (`stdoutRecord.ts`, "The record"), the one output
-  they all go through (`hostOutput.ts`, "A reader that goes away"), Consola's MCP
-  server at `/mcp` (the core's `adapters/mcpHttp.ts`) and an agent run's
-  follow-ups (`followUpHttp.ts`).
+  they all go through (`hostOutput.ts`, "A reader that goes away"), what has
+  been said of the session for a new reader (`sessionLines.ts`) and the follow
+  socket a runner that takes the session over reads them on again
+  (`followServer.ts`, "Following the session again"), Consola's MCP server at
+  `/mcp` (the core's `adapters/mcpHttp.ts`) and an agent run's follow-ups
+  (`followUpHttp.ts`).
 - `session/main.ts` is the session host's entry: the package's `consola-host`
   bin and the entry its bundle is built from ("The bundle and the session
   template"). It listens for SIGTERM and SIGINT, then imports `bin.ts` beside it
@@ -1498,6 +1501,9 @@ consola-host session --session-id <id> --harness <claude|codex|opencode|pi|acp> 
   --pass-public-key <Ed25519 public key, SPKI PEM file> | --dev
   [--idle-minutes <n, default 10; fractions allowed>] [--state-dir <dir>]
   [--agent-run <JSON file: an AgentRun; never with --dev>]
+  [--follow-socket <path: a Unix socket a runner that takes the session over follows it on>]
+
+CONSOLA_FOLLOW_FROM=<RecordCopyPoint as JSON> consola-host follow --socket <path>
 ```
 
 The runner (`@consola/runner`, "The runner") starts it in a sandbox and reads its stdout. It
@@ -1551,7 +1557,7 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
     pipe nobody drained held the idle exit for good.
   - A follower can take stdout's place (`HostOutput.switchTo`, a `LineSink`):
     the reader before it is let go (its line in hand resumes, and is closed),
-    and every later line goes to the new one.
+    and every later line goes to the new one ("Following the session again").
 - **The folder warning.** One line on stderr as it starts, once `--cwd` is known to be a folder
   and before any CLI runs: `consola-host: warning: turns in <cwd> load its project settings and
   hooks with no trust prompt (…), and t3 writes checkpoint refs (…) into its git repository.`
@@ -1580,8 +1586,9 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   `JSON.stringify({ type, … })`, `type` first, as the runner reads a record
   line up to its cap only when it starts `{"type":"record-`. As the session
   stops, however it stops (`record.done` before the `exit` line of an idle
-  exit, the printer's scope finalizer for a signal or a failure, which runs
-  before the thread closes), it stops the thread first (`ThreadHandle.stop`:
+  exit, the record's scope finalizer for a signal or a failure, which runs
+  before the thread closes, each on the printer printing then: stdout's, or the
+  last follower's, `followRecord`), it stops the thread first (`ThreadHandle.stop`:
   no command a client sends reaches it from then on, and t3's shutdown stores
   what it stores as it ends a run), prints what the thread stored to its end,
   the last sequence the stop read, and then `record-done` with the copy and how
@@ -1655,7 +1662,8 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
     and names it at the seal, so its tool shows as a plain row. (A later
     document with the same bytes prints none either, as in a first print.)
     `testing/conversationRecord.ts`'s `printPoints` and
-    `sealedPrintedRecordTwice` seal two prints joined as two runners would.
+    `sealedPrintedRecordTwice` seal two prints joined as two runners would. A
+    follower's takeover prints it so ("Following the session again").
   - **On E2B the runner asks first.** E2B's stop destroys the sandbox at once,
     so the runner asks the host to finish before it: the template's
     `consola-session-finish` sends the host SIGTERM ("Signals", below), on
@@ -1680,8 +1688,8 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   running, the host exits once the idle minutes pass, and the request, the
   thread and its history (t3's in-memory SQLite) go with it.
 - **Signals.** SIGTERM and SIGINT interrupt the program: its scope closes
-  (`record-done` first, then the server, the thread, the provider session and
-  the CLI it runs), then the process exits 0 (1, with a message, if that takes over 15 seconds). That
+  (the follow socket first, then `record-done`, then the server, the thread,
+  the provider session and the CLI it runs), then the process exits 0 (1, with a message, if that takes over 15 seconds). That
   holds from the first moment: loading the program takes seconds, and the bin
   (`session/main.ts`) listens for both before it loads anything, so a signal that
   comes meanwhile never ends the process by the signal. Node hands it over
@@ -1700,9 +1708,10 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   last line on stderr, which the runner reports as the session's `failed`
   error (`session/bin.test.ts`, with `CONSOLA_TEST_EVENT_STREAM=ends`).
 - **Start failures** (a bad flag, a key file that cannot be read or is not an
-  Ed25519 public key, `--cwd` not a folder, a port taken): a message on stderr
-  (`consola-host: …`, with the usage for a bad flag), exit 1, nothing on
-  stdout. The key is read and checked before any CLI starts.
+  Ed25519 public key, `--cwd` not a folder, a port taken, a `--follow-socket`
+  it cannot listen on): a message on stderr (`consola-host: …`, with the usage
+  for a bad flag), exit 1, nothing on stdout. The key and the follow socket's
+  path are checked before any CLI starts.
 - **`--dev`** stands in for the cell: an Ed25519 key pair made in memory
   (`session/adapters/devPass.ts`), whose private key is never returned, printed or
   written, and one pass signed with it as the cell signs one (EdDSA, `typ`
@@ -1774,6 +1783,92 @@ gone. The replay's document starts with a byte order mark, which the seal's
 hash check keeps. `session/core/recordCopy.test.ts` holds `admitAppDocument`'s
 rules, and `runtime/savedAppDocument.test.ts` the reader's (no link followed,
 nothing past the cap).
+
+### Following the session again
+
+A runner that takes a session over (the shared runner pools, "Cloud · Design:
+Shared runner pools",
+https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38)
+reads the session's lines again from inside the sandbox, in stdout's place
+(`session/adapters/followServer.ts`).
+
+- **The flag.** `--follow-socket <path>`: the host listens there on a Unix
+  socket, made in a `0700` folder (`prepareSocketPath`) and sealed `0600`
+  (`sealSocket`) before it reads a request, as the machine host's socket is.
+  Its path is checked before any CLI starts (a start failure, above), and the
+  socket listens once the record prints. Without the flag nothing listens, and
+  stdout is as before. Cloud sessions are to use `/workspace/.consola/host.sock`;
+  the session template does not pass the flag yet.
+- **The request.** A follower connects and writes one line, a
+  `HostFollowRequest` (`{"type":"follow","from":<RecordCopyPoint>}`), read with
+  the protocol's `readHostFollowRequest`: at most `FOLLOW_REQUEST_MAX_BYTES`
+  (4 KiB), within `FOLLOW_REQUEST_WAIT` (5 s). A line that is late, too long,
+  not UTF-8 JSON or not a follow request closes the socket, and stdout keeps
+  the lines. The host never logs what a follower sent. What it sends after its
+  line is read as nothing. At most 16 connections at once.
+- **What a follower gets, in order.** The host lets the reader before go
+  (stdout, or the last follower, whose socket it closes): a line in hand to it
+  resumes, and nothing more goes there. Then, with no line said meanwhile, the
+  record's printer hands the copy over without ending it
+  (`RecordPrinter.handOver`: the thread is not stopped, no `record-done`), the
+  socket becomes the output (`HostOutput.switchTo`), and it is told where the
+  session stands (`linesForNewReader`, `sessionLines.ts`): `ready` with the
+  port, `status`, `title`, the last `agent-run` report if any, and a
+  `sandbox-link` per port asked, so the new runner exposes them again. Then a
+  printer of its own prints the record from the request's point
+  (`followRecord`, `printRecord`'s `from`), and every line after reaches it,
+  until `record-done` and, on an idle exit, `exit`. A signal prints no `exit`
+  line, as on stdout: the follower's last line is `record-done`. Its socket
+  closes as the host ends.
+- **One follower at a time** holds the output. A second one takes it over the
+  same way, and the first one's socket is closed. Each line of the session's
+  (`ready`, `status`, `title`, `agent-run`, `sandbox-link`) is said through one
+  speaker (`makeSessionSpeaker`), which keeps what was said and writes the
+  line as one step, under a lock a takeover holds through the switch and what
+  it tells the new reader, so no line is lost, said twice or told out of
+  order. A takeover lets the reader before go before it takes the lock, so a
+  line in hand to a reader that takes nothing never holds it up.
+- **The session's end reaches the follower.** Before the record's end the host
+  stops taking followers (the follow socket closes and is removed; a
+  connection that has not taken over is closed), so no takeover comes during
+  it. The follower that holds the output keeps it: `record-done`, and the idle
+  exit's `exit`, reach it, from the printer printing then.
+- **The follower is untrusted.** Anything in the sandbox can connect, the agent
+  included. The socket gives nothing the agent could not read there already:
+  the record is its own conversation. Its lines stay untrusted for whoever
+  reads them, as stdout's are ("Anything that runs in the sandbox can print
+  the same lines", `HostLine`). A follower that misbehaves neither ends nor
+  stalls the host: one that reads nothing is a reader that takes nothing ("A
+  reader that goes away"), until the next follower or the session's end lets
+  it go, and one that closes is gone.
+- **`consola-host follow --socket <path>`** is the runner's end
+  (`followSessionHost`). It reads its point from `CONSOLA_FOLLOW_FROM`, a
+  `RecordCopyPoint` as JSON, and refuses one that is missing, not JSON or that
+  `readRecordCopyPoint` refuses, before it connects: a message on stderr that
+  names the variable, never its value, the usage, exit 1. It writes the
+  request, copies every byte it reads to stdout and nothing else, and exits 0
+  once the host closes the socket and stdout has taken all of it. With nothing
+  listening at the path it prints `consola-host: no session host is listening
+  at <path>.` on stderr and exits 1. It loads the session host's program, so it
+  starts in seconds.
+
+Tests: `session/adapters/followServer.test.ts` (over a fake record: the state
+lines first, in order, then the record, stdout let go; a late request, and
+each line that is no request, closed with stdout keeping the lines; a second
+follower closing the first; a follower that reads nothing let go by the next,
+who is told every line said meanwhile; one that goes away; the listener's
+close leaving the follower its socket; `followSessionHost`'s copy and its
+refusal with nothing listening), `session/adapters/stdoutRecord.test.ts`
+(`followRecord`: the printer before ends nothing, the next prints from the
+point, the end reaches it, and nothing follows the end) and `session/bin.test.ts`
+(over the `multi_turn` replay, paced: a follower takes the session over from a
+point after the first turn, gets `ready` on the same port, `status` and `title`,
+then the record from the point; stdout gets nothing more; the second turn
+reaches the follower; on SIGTERM its last line is `record-done`, both exit 0,
+and stdout's record through the point joined to the follower's seals whole;
+over `simple`, a follower from the start hears the idle exit, `record-done`
+then `exit`; `follow` with no host exits 1, and with a point it refuses, before
+connecting).
 
 ## Agent runs
 

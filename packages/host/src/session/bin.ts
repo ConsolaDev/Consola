@@ -6,14 +6,23 @@
  *     [--port <n, default 7420>] [--bind <addr, default 127.0.0.1>]
  *     --pass-public-key <PEM file> | --dev
  *     [--idle-minutes <n, default 10>] [--state-dir <dir>]
- *     [--agent-run <JSON file>]
+ *     [--agent-run <JSON file>] [--follow-socket <path>]
  *
  * It prints JSON lines on stdout and nothing else (`HostLine`,
  * `adapters/stdoutEvents.ts`, and the session's record, `adapters/stdoutRecord.ts`), all through
  * one output (`adapters/hostOutput.ts`), which a reader that goes away never holds up: the runner
  * (`@consola/runner`) starts it in a sandbox and reads them. t3's logs and every error go to stderr. It exits 0 after
  * `{"type":"exit","reason":"idle"}`, or on SIGTERM or SIGINT once the session has stopped; 1, with
- * a message on stderr and nothing on stdout, when it cannot start.
+ * a message on stderr and nothing on stdout, when it cannot start. With `--follow-socket`, a
+ * runner that takes the session over gets its lines there in stdout's place
+ * (`adapters/followServer.ts`).
+ *
+ *   CONSOLA_FOLLOW_FROM=<RecordCopyPoint as JSON> consola-host follow --socket <path>
+ *
+ * `consola-host follow` is that runner's end: it asks the session host at `<path>` for the lines
+ * again, from the point where the cell's copy of the record stands, and copies what it gets to
+ * stdout until the host closes the socket (exit 0); 1, with a message on stderr and nothing on
+ * stdout, when nothing listens there or its point is refused.
  *
  * This is the session host's wiring, where the shared core (`src/core/`, `src/runtime/`,
  * `src/adapters/`) and the session program's rings (`core/`, `runtime/` and `adapters/` beside it)
@@ -38,21 +47,21 @@ import * as Fiber from 'effect/Fiber';
 import type * as Layer from 'effect/Layer';
 import * as Logger from 'effect/Logger';
 import * as Schema from 'effect/Schema';
-import { readAgentRun } from '@consola/runner-protocol';
-import type { AgentRun, HostLine } from '@consola/runner-protocol';
+import * as Scope from 'effect/Scope';
+import { readAgentRun, readRecordCopyPoint } from '@consola/runner-protocol';
+import type { AgentRun, RecordCopyPoint } from '@consola/runner-protocol';
 import { makeDevAccess } from './adapters/devPass.ts';
 import type { DevAccess } from './adapters/devPass.ts';
+import { FollowFailed, followSessionHost, listenForFollowers } from './adapters/followServer.ts';
 import { HOST_END_WRITE_WAIT, makeHostOutput, stdoutSink } from './adapters/hostOutput.ts';
 import { PassKeyInvalid, parsePassKey } from './adapters/passVerifier.ts';
+import { makeSessionSpeaker } from './adapters/sessionLines.ts';
 import { listenSessionHost } from './adapters/sessionServer.ts';
+import { prepareSocketPath } from '../adapters/socketPath.ts';
+import type { SocketPathRefused } from '../adapters/socketPath.ts';
 import type { HostListening } from '../adapters/rpcServer.ts';
-import {
-  currentStatus,
-  reportAgentRun,
-  reportSession,
-  writeHostLine,
-} from './adapters/stdoutEvents.ts';
-import { printRecord } from './adapters/stdoutRecord.ts';
+import { currentStatus, reportAgentRun, reportSession } from './adapters/stdoutEvents.ts';
+import { followRecord } from './adapters/stdoutRecord.ts';
 import { isLoopback } from './core/bind.ts';
 import { isIdle } from './core/idle.ts';
 import type { SessionHostSpec } from './core/sessionHostSpec.ts';
@@ -80,12 +89,18 @@ const HARNESSES: ReadonlyArray<SessionSpec['harness']> = [
   'acp',
 ];
 
+/** The variable `consola-host follow` reads its point from: a `RecordCopyPoint` as JSON. */
+export const FOLLOW_FROM_VARIABLE = 'CONSOLA_FOLLOW_FROM';
+
 const USAGE = `Usage:
   consola-host session --session-id <id> --harness <${HARNESSES.join('|')}> --cwd <dir>
     [--port <n, default ${DEFAULT_PORT}; 0 for any free port>] [--bind <address, default ${DEFAULT_BIND}>]
     --pass-public-key <Ed25519 public key, SPKI PEM file> | --dev
     [--idle-minutes <n, default ${DEFAULT_IDLE_MINUTES}>] [--state-dir <dir, default a temporary one>]
     [--agent-run <JSON file: an agent run, which the host starts itself; never with --dev>]
+    [--follow-socket <path: a Unix socket where a runner that takes the session over follows it>]
+
+  ${FOLLOW_FROM_VARIABLE}=<where the record's copy stands, as JSON> consola-host follow --socket <path>
 
   --dev makes a key pair in memory, ignores --pass-public-key, defaults --session-id to
   ${DEV_SESSION_ID}, and prints a pass for the session after "ready".`;
@@ -123,6 +138,8 @@ export type SessionArgs = {
   readonly stateDir: string | null;
   /** `--agent-run`: the JSON file of an agent run (`AgentRun`), read as the session starts. */
   readonly agentRunFile?: string;
+  /** `--follow-socket`: where a runner that takes the session over follows it. */
+  readonly followSocket?: string;
 };
 
 /** Why `--agent-run` never runs with `--dev`, on the person's own machine. */
@@ -153,6 +170,7 @@ export const parseSessionArgs = (argv: readonly string[]): Effect.Effect<Session
             'state-dir': { type: 'string' },
             dev: { type: 'boolean' },
             'agent-run': { type: 'string' },
+            'follow-socket': { type: 'string' },
           },
         }),
       catch: (error) =>
@@ -162,8 +180,8 @@ export const parseSessionArgs = (argv: readonly string[]): Effect.Effect<Session
     if (command !== 'session') {
       return yield* refuse(
         command === undefined
-          ? 'Name the command: consola-host session.'
-          : `Unknown command ${command}; the command is session.`,
+          ? 'Name the command: consola-host session (or follow).'
+          : `Unknown command ${command}; the commands are session and follow.`,
       );
     }
     if (extra.length > 0) return yield* refuse(`Unexpected argument ${extra.join(' ')}.`);
@@ -202,6 +220,8 @@ export const parseSessionArgs = (argv: readonly string[]): Effect.Effect<Session
     const agentRunFile = values['agent-run'];
     if (agentRunFile !== undefined && dev) return yield* refuse(AGENT_RUN_NEEDS_SANDBOX);
     if (agentRunFile === '') return yield* refuse('--agent-run must name a file.');
+    const followSocket = values['follow-socket'];
+    if (followSocket === '') return yield* refuse('--follow-socket must name a socket.');
 
     const args: SessionArgs = {
       spec: { sessionId, harness, cwd: resolve(values.cwd) },
@@ -212,6 +232,73 @@ export const parseSessionArgs = (argv: readonly string[]): Effect.Effect<Session
       stateDir: values['state-dir'] === undefined ? null : resolve(values['state-dir']),
       ...(agentRunFile === undefined ? {} : { agentRunFile: resolve(agentRunFile) }),
     };
+    if (followSocket === undefined) return args;
+    const following: SessionArgs = { ...args, followSocket: resolve(followSocket) };
+    return following;
+  });
+
+/** `text` parsed as JSON, or why not. */
+const parsedJson = (
+  text: string,
+): { readonly ok: true; readonly value: unknown } | { readonly ok: false } => {
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    return { ok: false };
+  }
+};
+
+/** What `consola-host follow` was asked to follow. */
+export type FollowArgs = {
+  readonly socketPath: string;
+  /** Where the cell's copy of the record stands: the host prints it again from here. */
+  readonly from: RecordCopyPoint;
+};
+
+/**
+ * Reads `follow` and its flag (`argv` without node and the script), and its point from
+ * `CONSOLA_FOLLOW_FROM` in `env`, read with the protocol's `readRecordCopyPoint`. A refusal names
+ * the variable, never what it held.
+ */
+export const parseFollowArgs = (
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): Effect.Effect<FollowArgs, UsageError> =>
+  Effect.gen(function* () {
+    const refuse = (problem: string) => Effect.fail(new UsageError({ problem }));
+    const parsed = yield* Effect.try({
+      try: () =>
+        parseArgs({
+          args: [...argv],
+          strict: true,
+          allowPositionals: true,
+          options: { socket: { type: 'string' } },
+        }),
+      catch: (error) =>
+        new UsageError({ problem: error instanceof Error ? error.message : String(error) }),
+    });
+    const [command, ...extra] = parsed.positionals;
+    if (command !== 'follow') return yield* refuse('Name the command: consola-host follow.');
+    if (extra.length > 0) return yield* refuse(`Unexpected argument ${extra.join(' ')}.`);
+    const socket = parsed.values.socket;
+    if (socket === undefined || socket === '') {
+      return yield* refuse("--socket is required: the session host's follow socket.");
+    }
+    const text = env[FOLLOW_FROM_VARIABLE];
+    if (text === undefined || text === '') {
+      return yield* refuse(
+        `${FOLLOW_FROM_VARIABLE} is required: where the cell's copy of the record stands, as JSON.`,
+      );
+    }
+    const json = parsedJson(text);
+    if (!json.ok) return yield* refuse(`${FOLLOW_FROM_VARIABLE} is not JSON.`);
+    const point = readRecordCopyPoint(json.value);
+    if (!point.ok) {
+      return yield* refuse(
+        `${FOLLOW_FROM_VARIABLE} is not where a record's copy stands (held, bytes, events and appDocuments).`,
+      );
+    }
+    const args: FollowArgs = { socketPath: resolve(socket), from: point.value };
     return args;
   });
 
@@ -230,17 +317,6 @@ const readPassKey = (file: string): Effect.Effect<Access, StartFailed | PassKeyI
     Effect.tap(parsePassKey),
     Effect.map((publicKeyPem) => ({ publicKeyPem, devPass: null })),
   );
-
-/** `text` parsed as JSON, or why not. */
-const parsedJson = (
-  text: string,
-): { readonly ok: true; readonly value: unknown } | { readonly ok: false } => {
-  try {
-    return { ok: true, value: JSON.parse(text) };
-  } catch {
-    return { ok: false };
-  }
-};
 
 /**
  * An agent run's file (`--agent-run`), read with the protocol's `readAgentRun` before any CLI
@@ -286,6 +362,12 @@ const folderMustExist = (cwd: string): Effect.Effect<void, StartFailed> =>
       ? Effect.void
       : Effect.fail(new StartFailed({ problem: `--cwd ${cwd} is not a folder.` })),
   );
+
+/** The follow socket's path could not be listened on: a start failure, saying why. */
+const followSocketRefused =
+  (path: string) =>
+  (refused: SocketPathRefused): StartFailed =>
+    new StartFailed({ problem: `Cannot listen for followers at ${path}: ${refused.reason}` });
 
 /** The innermost message of an error and the errors that caused it (`EADDRINUSE`, say). */
 const innermostMessage = (error: unknown): string => {
@@ -387,9 +469,12 @@ export const runSession = (
   StartFailed | PassKeyInvalid | ThreadRuntime.ThreadRuntimeError | ThreadRuntime.ThreadStreamEnded
 > =>
   Effect.gen(function* () {
-    // Where every line goes: stdout, whose broken pipe never ends the process.
+    // Where every line goes: stdout, whose broken pipe never ends the process, or a follower in
+    // its place. Each line of the session's is said through the speaker, which keeps what was
+    // said for a follower.
     const output = yield* makeHostOutput(stdoutSink());
-    const say = (line: HostLine) => writeHostLine(output, line);
+    const speaker = yield* makeSessionSpeaker(output);
+    const say = speaker.say;
     const cellKey =
       args.access.type === 'key' ? yield* readPassKey(args.access.publicKeyFile) : null;
     const spec: SessionHostSpec =
@@ -397,6 +482,14 @@ export const runSession = (
         ? args.spec
         : { ...args.spec, agentRun: yield* readAgentRunFile(args.agentRunFile) };
     yield* folderMustExist(spec.cwd);
+    // The follow socket's path is checked before any CLI starts: one the host cannot listen on
+    // is a start failure.
+    const followSocket = args.followSocket;
+    if (followSocket !== undefined) {
+      yield* prepareSocketPath(followSocket).pipe(
+        Effect.mapError(followSocketRefused(followSocket)),
+      );
+    }
     yield* Effect.sync(() => process.stderr.write(`${folderWarning(spec.cwd)}\n`));
     const stateDir = args.stateDir ?? (yield* temporaryStateDir);
     // A session a cell started (a runner reads its lines) gives sandbox links: the agent's ask is
@@ -438,7 +531,7 @@ export const runSession = (
 
     // What `ready` says, read before it is written: a retitle after it is the report's to say.
     const said = { status: 'idle' as const, title: handle.snapshot().thread.title };
-    yield* say({ type: 'ready', port: listening.port });
+    yield* speaker.sayReady(listening.port, said);
     if (access.devPass !== null) {
       yield* say({
         type: 'dev-pass',
@@ -447,13 +540,26 @@ export const runSession = (
       });
     }
     // The session's record, for the runner to copy out: its `record-done` is printed as the
-    // session stops, however it stops (this scope's close does it, before the thread closes).
-    const record = yield* printRecord({
+    // session stops, however it stops (this scope's close does it, before the thread closes), by
+    // the printer printing then: stdout's, or the last follower's.
+    const record = yield* followRecord({
       handle,
       sessionId: args.spec.sessionId,
       write: output.write,
       letGo: output.letGo,
     });
+    // Followers, in a scope of their own, closed before the record's end however the session
+    // ends: no takeover comes during it. A child of this scope, made after the record, so on a
+    // signal or a failure it closes first.
+    const followers = yield* Scope.fork(yield* Scope.Scope);
+    if (followSocket !== undefined) {
+      yield* listenForFollowers({
+        socketPath: followSocket,
+        speaker,
+        output,
+        followFrom: record.followFrom,
+      }).pipe(Scope.provide(followers), Effect.mapError(followSocketRefused(followSocket)));
+    }
     const reporting = yield* reportSession(handle, say, said).pipe(Effect.forkScoped);
     // An agent run: its report as it changes, and its prompt, which the host sends itself (past
     // the client command policy, `src/core/commandPolicy.ts`, which governs RPC clients alone).
@@ -471,6 +577,8 @@ export const runSession = (
     yield* Effect.raceFirst(untilIdle(handle, listening, args.idleMinutes), handle.ended);
     yield* Fiber.interrupt(reporting);
     if (reportingRun !== null) yield* Fiber.interrupt(reportingRun);
+    // No follower takes over from here: the record's end and the exit line go to the reader now.
+    yield* Scope.close(followers, Exit.void);
     yield* record.done;
     // A reader that takes nothing holds the exit up this long at most; one let go, not at all.
     yield* say({ type: 'exit', reason: 'idle' }).pipe(
@@ -483,7 +591,20 @@ export const runSession = (
     Effect.scoped,
   );
 
-/** `consola-host session …`: `argv` parsed, then the session run over `runtimeFor`. */
+/**
+ * `consola-host follow …`: `argv` and `CONSOLA_FOLLOW_FROM` read, then the session host's lines
+ * followed from that point (`followSessionHost`), copied to stdout.
+ */
+export const followCommand = (
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): Effect.Effect<void, UsageError | FollowFailed> =>
+  parseFollowArgs(argv, env).pipe(Effect.flatMap((args) => followSessionHost(args)));
+
+/**
+ * The host's command, by its word: `consola-host follow …` (`followCommand`), else
+ * `consola-host session …`: `argv` parsed, then the session run over `runtimeFor`.
+ */
 export const sessionCommand = (
   argv: readonly string[],
   runtimeFor: RuntimeFor,
@@ -492,10 +613,14 @@ export const sessionCommand = (
   void,
   | UsageError
   | StartFailed
+  | FollowFailed
   | PassKeyInvalid
   | ThreadRuntime.ThreadRuntimeError
   | ThreadRuntime.ThreadStreamEnded
-> => parseSessionArgs(argv).pipe(Effect.flatMap((args) => runSession(args, runtimeFor, options)));
+> =>
+  argv[0] === 'follow'
+    ? followCommand(argv)
+    : parseSessionArgs(argv).pipe(Effect.flatMap((args) => runSession(args, runtimeFor, options)));
 
 /** How long the session may take to stop after a signal before the host gives up. */
 const SHUTDOWN_GRACE = Duration.seconds(15);
@@ -506,6 +631,7 @@ const describeFailure = (cause: Cause.Cause<unknown>): string => {
   if (Schema.is(UsageError)(error)) return `${error.message}\n\n${USAGE}`;
   if (
     Schema.is(StartFailed)(error) ||
+    Schema.is(FollowFailed)(error) ||
     Schema.is(PassKeyInvalid)(error) ||
     Schema.is(ThreadRuntime.ThreadStreamEnded)(error)
   ) {

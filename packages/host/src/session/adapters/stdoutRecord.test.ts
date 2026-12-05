@@ -7,6 +7,7 @@ import { projectThreadProjectionForWire } from '@consola/orchestration/orchestra
 import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Option from 'effect/Option';
 import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
@@ -41,7 +42,7 @@ import {
 } from '../../testing/replay.ts';
 import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
 import type { RecordCopyPoint } from '@consola/runner-protocol';
-import { appDocumentChunks, printRecord } from './stdoutRecord.ts';
+import { appDocumentChunks, followRecord, printRecord } from './stdoutRecord.ts';
 
 /** Every test runs on a machine of its own, with fake CLIs (`../../testing/machine.ts`). */
 isolateMachine();
@@ -712,5 +713,73 @@ describe('printRecord from a point', () => {
           }),
       ),
     REPLAY_TIMEOUT_MS * 4,
+  );
+});
+
+describe('followRecord', () => {
+  it(
+    'a takeover hands the copy over: the printer before stops nothing and ends nothing, the next prints from the point, and the end reaches it',
+    () =>
+      withReplay((session) =>
+        Effect.gen(function* () {
+          const through = yield* session.runTurn;
+          // Where each line goes now: the first reader, then the one that takes it over.
+          const first = collector();
+          const second = collector();
+          let reader = first;
+          const record = yield* followRecord({
+            handle: session.handle,
+            sessionId: session.spec.sessionId,
+            write: (text) => reader.write(text),
+          });
+          const stored = yield* storedThrough(session.handle, through);
+          yield* Effect.gen(function* () {
+            while (printedRecord(first.texts).events.length < stored.length) {
+              yield* Effect.sleep(Duration.millis(10));
+            }
+          }).pipe(Effect.timeout(Duration.seconds(30)), Effect.orDie);
+          const points = printPoints(first.texts);
+          const at = points[Math.floor(points.length / 2)]!;
+
+          const took = yield* record.followFrom(
+            at.point,
+            Effect.sync(() => {
+              reader = second;
+            }),
+          );
+          expect(took).toBe(true);
+          // The printer before ended nothing: no record-done, and the thread still takes commands.
+          expect(first.texts.some((text) => text.startsWith('{"type":"record-done"'))).toBe(false);
+          expect(
+            Option.isNone(yield* Effect.timeoutOption(session.handle.closed, '50 millis')),
+          ).toBe(true);
+          const firstAtTakeover = first.texts.length;
+
+          // The session's end reaches the printer printing now.
+          yield* record.done;
+          expect(first.texts).toHaveLength(firstAtTakeover);
+          const followed = printedRecord(second.texts);
+          expect(followed.head).toBeNull();
+          expect(followed.done).toMatchObject({ copy: 'whole', appDocuments: 0 });
+          const whole = copiedFrom(yield* printed(session));
+          expect(followed.done).toEqual(whole.done);
+          const joined = sealedPrintedRecordTwice(first.texts, at.lines, second.texts);
+          expect(sealedFacts(joined)).toEqual(sealedFacts(sealedPrintedRecord(whole)));
+
+          // After the end, nothing more: a takeover does nothing, and the end again neither.
+          const afterwards = yield* record.followFrom(
+            at.point,
+            Effect.sync(() => {
+              reader = first;
+            }),
+          );
+          expect(afterwards).toBe(false);
+          expect(reader).toBe(second);
+          const secondAtEnd = second.texts.length;
+          yield* record.done;
+          expect(second.texts).toHaveLength(secondAtEnd);
+        }),
+      ),
+    REPLAY_TIMEOUT_MS * 2,
   );
 });
