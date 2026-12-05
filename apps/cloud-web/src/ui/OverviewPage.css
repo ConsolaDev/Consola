@@ -230,7 +230,7 @@
   margin-left: auto;
   color: var(--text-3);
   opacity: 0;
-  transform: translate(-2px, 2px);
+  transform: translateX(-3px);
   transition:
     opacity 120ms ease,
     transform var(--shell-duration) var(--shell-ease);

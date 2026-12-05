@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   countMove,
@@ -198,7 +198,7 @@ function Tile({ tile, count }: { tile: OverviewTile; count: number | null }) {
           <StatusGlyph look={tile.look} size={14} />
         </span>
         {tile.label}
-        <ArrowUpRight className="overview-stat-go" size={14} aria-hidden="true" />
+        <ChevronRight className="overview-stat-go" size={14} aria-hidden="true" />
       </span>
       <span className="overview-stat-figure">
         {count === null ? (
