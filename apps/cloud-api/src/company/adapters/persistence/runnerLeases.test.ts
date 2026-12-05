@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CloudSessionStore, RunnerLeaseStore } from '../../application/ports.js';
 import type { CloudSession, CloudSessionStatus } from '../../domain/cloudSession.js';
-import { SHARED_POOL } from '../../domain/runnerLease.js';
+import { SHARED_POOL, sweepStep } from '../../domain/runnerLease.js';
 import type { PoolSettings, RunnerLease } from '../../domain/runnerLease.js';
 import { createCloudSessionStore } from './cloudSessions.js';
 import type { Database, Transaction } from './database.js';
@@ -328,11 +328,53 @@ describe("a claim's compare-and-set", () => {
           number: 3,
           runnerId: 'runner-b',
           expiresAt: T + 190,
-          renewedAt: T + 100,
+          // The old holder's last renewal: a takeover's claim is no renewal.
+          renewedAt: T,
           takeover: true,
         }),
       }),
     );
+    // The new holder's first renewal is.
+    expect(await leases.renew('session-1', 'runner-b', 3, T + 130, 90)).toEqual(
+      expect.objectContaining({ expiresAt: T + 220, renewedAt: T + 130 }),
+    );
+  });
+
+  it('of a takeover never renewed leaves the takeover window where the old holder left it, so the sweep ends it runner_lost 600 s after', async () => {
+    // runner-gone claimed at T, in a sandbox, and never renewed: its lease ran out at T + 90.
+    await held('session-1', 'runner-gone');
+    expect(await leases.setSandbox('session-1', 1, 'sbx-sprocket-1')).toBe(true);
+    const live = { status: 'running' } as const;
+    const swept = async (at: number) => {
+      const lease = await leaseOf('session-1');
+      if (lease === null) throw new Error('session-1 has no lease');
+      return { lease, step: sweepStep(lease, live, at, SETTINGS) };
+    };
+
+    // Each takeover is claimed, say while GitHub does not answer, and its claim never renewed: its
+    // lease runs out, and the sweep offers it again.
+    let number = 1;
+    for (const [runnerId, claimedAt] of [
+      ['runner-b', T + 100],
+      ['runner-c', T + 300],
+      ['runner-d', T + 500],
+    ] as const) {
+      const ran = await swept(claimedAt - 10);
+      expect(ran.step).toEqual({ kind: 'offer-takeover' });
+      expect(await leases.offerTakeover('session-1', number, ran.lease.expiresAt)).toBe(true);
+      number += 1;
+      expect(await leases.claim('session-1', runnerId, number, claimedAt, SETTINGS)).toEqual(
+        expect.objectContaining({
+          kind: 'claimed',
+          lease: expect.objectContaining({ runnerId, renewedAt: T, takeover: true }),
+        }),
+      );
+      number += 1;
+    }
+
+    // runner-d's lease ran out at T + 590: still offered, until 600 s after runner-gone's claim.
+    expect((await swept(T + 599)).step).toEqual({ kind: 'offer-takeover' });
+    expect((await swept(T + 600)).step).toEqual({ kind: 'end', code: 'runner_lost' });
   });
 });
 

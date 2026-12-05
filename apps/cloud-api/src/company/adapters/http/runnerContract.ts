@@ -140,8 +140,15 @@ export const getRunnerWork = createRoute({
   responses: {
     200: json(RunnerWork, 'Work for the runner.'),
     204: {
-      description: `No work within ${WORK_POLL_SECONDS} seconds: the runner asks again.`,
-      headers: noStore,
+      description: `No work within ${WORK_POLL_SECONDS} seconds: the runner asks again. Answered at once, with \`Connection: close\`, while this copy of the app shuts down.`,
+      headers: {
+        ...noStore,
+        Connection: {
+          schema: { type: 'string' as const, enum: ['close'] },
+          description:
+            'Sent only while this copy of the app shuts down: the connection ends with the answer, and the runner asks again on a new one.',
+        },
+      },
     },
     400: invalid,
     401: refused,

@@ -1,3 +1,8 @@
+import { once } from 'node:events';
+import { Agent, request } from 'node:http';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { serve } from '@hono/node-server';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { WORK_POLL_SECONDS, workQueryParams } from '@consola/runner-protocol';
 import type { RunnerWork } from '@consola/runner-protocol';
@@ -8,14 +13,17 @@ import { createPollWaits, registerRunnerRoutes } from './runner.js';
 import type { PollWaits } from './runner.js';
 
 // The long poll on its own, over a pool whose store is stood in for and the machine's timers
-// faked: how long a poll is held, what wakes it, and what ends it. The routes' other answers are
-// `runnerPoolApp.test.ts`'s, on the composed app.
+// faked: how long a poll is held, what wakes it, and what ends it (a copy that shuts down on a
+// port, with the machine's timers). The routes' other answers are `runnerPoolApp.test.ts`'s, on
+// the composed app.
 
 const SECRET = 'sprocket-pool-runner-secret-0123456789abcdef';
 const PATH = `/api/runner/work?${new URLSearchParams(
   workQueryParams({ runnerId: 'runner-a', slots: 1, harnesses: ['claude'], takeovers: false }),
 ).toString()}`;
 const WORK: RunnerWork = { kind: 'start', sessionId: 's-1', lease: 0, takeover: false };
+/** What a failing store throws: a database's error can quote what it was writing, a secret too. */
+const LEAKY = 'the database refused the write: ghs_sprocketMadeUpToken0123456789';
 
 let app: OpenAPIHono;
 let waits: PollWaits;
@@ -37,9 +45,20 @@ beforeEach(() => {
       if (next === 'fails') throw new Error('the database did not answer');
       return next;
     },
+    // A session's routes meet a store that fails.
+    claim: async () => {
+      throw new Error(LEAKY);
+    },
+    heldBy: async () => {
+      throw new Error(LEAKY);
+    },
   } as unknown as RunnerLeaseStore;
+  const sessions = {
+    find: async (id: string) => ({ id, workspaceId: 'sprocket', status: 'starting' }),
+  };
   const pool = {
     leases,
+    sessions,
     clock: { nowSeconds: () => Math.floor(Date.now() / 1000) },
     settings: { leaseSeconds: 90, maxSessionsPerWorkspace: 5, startWaitSeconds: 900, sweepFrom: 0 },
     report: (line: string) => lines.push(line),
@@ -138,5 +157,116 @@ describe('the long poll', () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain('runner-a');
     expect(lines[0]).not.toContain('database');
+  });
+
+  it('ends a kept-alive connection with every 204 once the copy closes, so its server can close', async () => {
+    // On a port, with the machine's own timers: a runner that asks again at once after every 204,
+    // on one kept-alive connection, as `main.ts`'s `stop()` meets it.
+    vi.useRealTimers();
+    const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 }) as Server;
+    await once(server, 'listening');
+    const { port } = server.address() as AddressInfo;
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    const closings: Array<string | undefined> = [];
+    const pollOnce = () =>
+      new Promise<void>((resolve, reject) => {
+        const asked = request(
+          {
+            host: '127.0.0.1',
+            port,
+            path: PATH,
+            agent,
+            headers: { authorization: `Bearer ${SECRET}` },
+          },
+          (response) => {
+            closings.push(response.headers.connection);
+            response.resume();
+            response.on('end', () => resolve());
+          },
+        );
+        asked.on('error', reject);
+        asked.end();
+      });
+    let polling = true;
+    /** How the runner's asking ended: refused once nothing listens, or stopped by the test. */
+    const runner = (async () => {
+      while (polling) {
+        try {
+          await pollOnce();
+        } catch {
+          return 'refused';
+        }
+      }
+      return 'stopped';
+    })();
+    let closed = false;
+    try {
+      await vi.waitFor(() => expect(looks).toBeGreaterThan(0), { timeout: 5000, interval: 10 });
+      // As `stop()` does it: the held polls are answered, then the server stops listening.
+      waits.closeAll();
+      closed = await Promise.race([
+        new Promise<boolean>((resolve) => server.close(() => resolve(true))),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 3000)),
+      ]);
+    } finally {
+      // A server that did not close is made to, so the test ends; one that did is left as it is.
+      if (!closed) {
+        polling = false;
+        agent.destroy();
+        server.closeAllConnections();
+      }
+    }
+    expect(closed).toBe(true);
+    // Its next ask found nothing listening; every answer it had ended its connection.
+    expect(await runner).toBe('refused');
+    agent.destroy();
+    expect(closings.length).toBeGreaterThan(0);
+    expect(closings.every((connection) => connection === 'close')).toBe(true);
+  });
+});
+
+describe("a session's routes", () => {
+  it('answer 503 unavailable when the store fails, and log the route and the session alone', async () => {
+    const printed: string[] = [];
+    for (const level of ['error', 'warn', 'log', 'info', 'debug'] as const) {
+      vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+        printed.push(args.map(String).join(' '));
+      });
+    }
+    try {
+      for (const [call, body] of [
+        ['claim', { runnerId: 'runner-a', lease: 0 }],
+        [
+          'update',
+          {
+            runnerId: 'runner-a',
+            lease: 1,
+            update: { type: 'session.update', sessionId: 's-1', status: 'running' },
+          },
+        ],
+      ] as const) {
+        const response = await app.request(`/api/runner/sessions/s-1/${call}`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${SECRET}`, 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        expect([call, response.status, await response.json()]).toEqual([
+          call,
+          503,
+          { error: 'unavailable' },
+        ]);
+        expect(response.headers.get('cache-control')).toBe('no-store');
+      }
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('claim');
+    expect(lines[1]).toContain('update');
+    for (const line of [...lines, ...printed]) {
+      expect(line).not.toContain('ghs_sprocket');
+      expect(line).not.toContain('refused the write');
+    }
+    for (const line of lines) expect(line).toContain('session s-1');
   });
 });

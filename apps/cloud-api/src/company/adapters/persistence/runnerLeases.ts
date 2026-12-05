@@ -352,14 +352,17 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
           if (taken >= settings.maxSessionsPerWorkspace) return judged();
         }
         // The number moves on with every claim and every offer for takeover, so the compare-and-set
-        // on it alone also holds what was judged above (workspace, pool and `takeover`).
+        // on it alone also holds what was judged above (workspace, pool and `takeover`). A start's
+        // claim counts as its first renewal (the claim's half-term rule for its credentials reads
+        // it); a takeover's keeps the old holder's last one, so a takeover claimed and never renewed
+        // (its credentials never came, say) never starts the takeover window over.
         const [lease] = await tx
           .update(runnerLeases)
           .set({
             number: offered + 1,
             runnerId,
             expiresAt: now + settings.leaseSeconds,
-            renewedAt: now,
+            ...(waiting.takeover ? {} : { renewedAt: now }),
           })
           .where(
             and(

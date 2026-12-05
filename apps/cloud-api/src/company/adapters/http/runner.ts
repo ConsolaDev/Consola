@@ -6,6 +6,7 @@ import {
   readSealCall,
   readUpdateCall,
   readWorkQuery,
+  RUNNER_SOCKET_FRAME_LIMIT_BYTES,
   WORK_POLL_SECONDS,
 } from '@consola/runner-protocol';
 import type { RecordAnswer, RunnerWork } from '@consola/runner-protocol';
@@ -55,8 +56,14 @@ export const RUNNER_ROUTES = [
   postRunnerRelease,
 ];
 
-/** The most of a call's body the app reads, in bytes, but a record's batch: a lease and a report. */
+/** The most of a claim's, a renewal's, a seal's or a release's body the app reads, in bytes. */
 export const RUNNER_BODY_MAX_BYTES = 64 * 1024;
+
+/**
+ * The most of an update's body the app reads, in bytes: what the runner's socket took in one frame
+ * for a `session.update`. An agent run's report alone can run past 80,000 characters.
+ */
+export const RUNNER_UPDATE_BODY_MAX_BYTES = RUNNER_SOCKET_FRAME_LIMIT_BYTES;
 
 /** The most of a record's batch the app reads, in bytes: the largest batch, and its call around it. */
 export const RUNNER_RECORD_BODY_MAX_BYTES = CONVERSATION_RECORD_BATCH_MAX_BYTES + 64 * 1024;
@@ -68,6 +75,9 @@ const REASON_MAX = 200;
 const LOOK_EVERY_MS = 1000;
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
+
+/** A 204 once this copy shuts down (`PollWaits.closed`): the connection ends with it. */
+const CLOSING = { ...NO_STORE, Connection: 'close' } as const;
 
 /**
  * How this copy's held polls wait for a change: `wake` looks again at once, on every change this
@@ -187,7 +197,9 @@ export function registerRunnerRoutes(app: OpenAPIHono, deps: RunnerRouteDeps): v
       if (left <= 0) break;
       await pool.waits.waitForChange(Math.min(LOOK_EVERY_MS, left), signal);
     }
-    return c.body(null, 204, NO_STORE);
+    // A copy that shuts down ends the connection with its 204, or a runner that asks again at once
+    // on a kept-alive connection would hold the server open for good.
+    return c.body(null, 204, pool.waits.closed() ? CLOSING : NO_STORE);
   });
 
   app.openapi({ ...postRunnerClaim, middleware: leaseCall }, async (c) => {
@@ -234,22 +246,25 @@ export function registerRunnerRoutes(app: OpenAPIHono, deps: RunnerRouteDeps): v
     }
   });
 
-  app.openapi({ ...postRunnerUpdate, middleware: leaseCall }, async (c) => {
-    if (pool === null) return unavailable(c);
-    const { sessionId } = c.req.valid('param');
-    const call = readUpdateCall(c.req.valid('json'), sessionId);
-    if (!call.ok) {
-      refusedBecause('update', call.reason);
-      return invalid(c);
-    }
-    try {
-      if ((await applyLeasedUpdate(pool, sessionId, call.value)) === 'lost') return lost(c);
-      return c.body(null, 204, NO_STORE);
-    } catch {
-      failedOn('update', named(sessionId));
-      return unavailable(c);
-    }
-  });
+  app.openapi(
+    { ...postRunnerUpdate, middleware: [admitted, limited(RUNNER_UPDATE_BODY_MAX_BYTES)] },
+    async (c) => {
+      if (pool === null) return unavailable(c);
+      const { sessionId } = c.req.valid('param');
+      const call = readUpdateCall(c.req.valid('json'), sessionId);
+      if (!call.ok) {
+        refusedBecause('update', call.reason);
+        return invalid(c);
+      }
+      try {
+        if ((await applyLeasedUpdate(pool, sessionId, call.value)) === 'lost') return lost(c);
+        return c.body(null, 204, NO_STORE);
+      } catch {
+        failedOn('update', named(sessionId));
+        return unavailable(c);
+      }
+    },
+  );
 
   /** What a batch's or a seal's answer is: the cell's answer, lost, or nothing kept (send again). */
   const recordAnswered = (c: Context, answer: RecordAnswer | 'lost' | null) => {

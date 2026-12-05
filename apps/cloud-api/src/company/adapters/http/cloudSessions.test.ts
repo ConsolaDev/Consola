@@ -1007,6 +1007,35 @@ describe('through the session pool', () => {
     });
   });
 
+  it('answers a start it recorded and queued 201 with waiting null when the pool cannot say why it waits, logging the ids alone', async () => {
+    const { app, ports, pool, queued } = onPool();
+    const lines: string[] = [];
+    ports.report = (line) => lines.push(line);
+    pool.waiting.mockRejectedValue(new Error('the database went away: password=hunter2'));
+    const started = await post(app, '/api/cloud-sessions', valid);
+    expect(started.status).toBe(201);
+    expect(await answerOf(postCloudSession, started)).toMatchObject({
+      id: 'session-1',
+      status: 'starting',
+      waiting: null,
+    });
+    expect(queued).toHaveLength(1);
+    const listed = await app.request('/api/cloud-sessions');
+    expect(listed.status).toBe(200);
+    expect(await answerOf(listCloudSessions, listed)).toEqual([
+      expect.objectContaining({ id: 'session-1', waiting: null }),
+    ]);
+    const read = await app.request('/api/cloud-sessions/session-1');
+    expect(read.status).toBe(200);
+    expect(await answerOf(getCloudSession, read)).toMatchObject({ waiting: null });
+    expect(lines).toHaveLength(3);
+    for (const line of lines) {
+      expect(line).toContain('session-1');
+      expect(line).not.toContain('database went away');
+      expect(line).not.toContain('hunter2');
+    }
+  });
+
   it('says nothing waits on the runner’s socket', async () => {
     const { app } = build();
     const started = await post(app, '/api/cloud-sessions', valid);

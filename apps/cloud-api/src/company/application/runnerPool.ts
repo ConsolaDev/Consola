@@ -415,32 +415,46 @@ const codeOf = (act: Act): string => (act.kind === 'end' ? act.code : act.kind);
  * longer than a lease, every lease has run out, and its runners get one lease term to renew before
  * anything is taken over, ended, sealed or forgotten, so a session whose runner is alive is never
  * taken from it for the app's own absence. It still reads the three lists, and `readsFailed` says
- * whether any read failed (`createPoolSweeper` moves `sweepFrom` on when one did).
+ * whether any read failed (`createPoolSweeper` moves `sweepFrom` on when one did, and when every act
+ * a sweep tried threw, `actsFailed`).
  */
 export async function sweepPool(ports: PoolPorts, now: number): Promise<SweepCounts> {
-  const { readsFailed: _readsFailed, ...counts } = await sweepPoolReading(ports, now);
+  const {
+    readsFailed: _readsFailed,
+    actsFailed: _actsFailed,
+    ...counts
+  } = await sweepPoolReading(ports, now);
   return counts;
 }
 
-/** What `sweepPoolReading` did, and whether every read it made succeeded. */
-export type SweepReport = SweepCounts & { readsFailed: boolean };
+/**
+ * What `sweepPoolReading` did; whether any read it made failed; and whether every act it tried on
+ * an item (steps 1 to 3) threw, at least one tried. A compare-and-set that did not land is no
+ * throw, and forgetting runners is no act on an item.
+ */
+export type SweepReport = SweepCounts & { readsFailed: boolean; actsFailed: boolean };
 
-/** `sweepPool`, with whether any of its reads failed. */
+/** The acts on items a sweep tried, and how many of them threw. */
+type Tries = { tried: number; threw: number };
+
+/** `sweepPool`, with whether any of its reads failed, and whether every act it tried threw. */
 export async function sweepPoolReading(ports: PoolPorts, now: number): Promise<SweepReport> {
   const counts: SweepCounts = { offered: 0, ended: 0, sealed: 0 };
   if (now < ports.settings.sweepFrom) {
-    return { ...counts, readsFailed: !(await readsSucceed(ports)) };
+    return { ...counts, readsFailed: !(await readsSucceed(ports)), actsFailed: false };
   }
-  let readsFailed = !(await sweepLeases(ports, now, counts));
+  const tries: Tries = { tried: 0, threw: 0 };
+  let readsFailed = !(await sweepLeases(ports, now, counts, tries));
   if (counts.offered > 0) ports.wake();
-  readsFailed = !(await endUnleasedLive(ports, now, counts)) || readsFailed;
-  readsFailed = !(await sealUnleasedRecords(ports, now, counts)) || readsFailed;
+  readsFailed = !(await endUnleasedLive(ports, now, counts, tries)) || readsFailed;
+  readsFailed = !(await sealUnleasedRecords(ports, now, counts, tries)) || readsFailed;
   try {
     await ports.leases.forgetRunners(now - RUNNER_FORGOTTEN_AFTER_SECONDS);
   } catch {
     ports.report("The pool's sweep could not forget the runners not seen for an hour.");
   }
-  return { ...counts, readsFailed };
+  const actsFailed = tries.tried > 0 && tries.threw === tries.tried;
+  return { ...counts, readsFailed, actsFailed };
 }
 
 /** The sweep's three reads, with nothing acted on: do they all answer? */
@@ -465,11 +479,14 @@ export type PoolSweeper = {
 
 /**
  * The shared pool's sweep with its grace term. It starts with `settings.sweepFrom`, and moves it to
- * `now + settings.leaseSeconds` (never back) when a sweep's reads failed, or when more than a lease
- * term passed since the last sweep whose reads all succeeded: in both the app could not have served
- * its runners' renewals, so they get a lease term to renew before anything is taken over or ended.
- * The gap is checked before the sweep acts. Its state is in the closure, `now` is the caller's, and
- * it sets no timer: the composition calls `sweep` every few seconds.
+ * `now + settings.leaseSeconds` (never back) when a sweep's reads failed, when every act a sweep
+ * tried threw (at least one tried: one failing item among others that land moves nothing, so one
+ * bad row never halts the pool), or when more than a lease term passed since the last good sweep
+ * ended: in each the app could not have served its runners' renewals, so they get a lease term to
+ * renew before anything is taken over or ended. The gap is checked before the sweep acts, and is
+ * counted from when the last good sweep ended (`ports.clock`, never before its `now`), so a sweep
+ * slower than a lease term is no gap. Its state is in the closure, `now` is the caller's, and it
+ * sets no timer: the composition calls `sweep` every few seconds.
  */
 export function createPoolSweeper(ports: PoolPorts): PoolSweeper {
   let sweepFrom = ports.settings.sweepFrom;
@@ -481,12 +498,12 @@ export function createPoolSweeper(ports: PoolPorts): PoolSweeper {
       if (lastGood !== null && now - lastGood > leaseSeconds) {
         sweepFrom = Math.max(sweepFrom, now + leaseSeconds);
       }
-      const { readsFailed, ...counts } = await sweepPoolReading(
+      const { readsFailed, actsFailed, ...counts } = await sweepPoolReading(
         { ...ports, settings: { ...ports.settings, sweepFrom } },
         now,
       );
-      if (readsFailed) sweepFrom = Math.max(sweepFrom, now + leaseSeconds);
-      else lastGood = now;
+      if (readsFailed || actsFailed) sweepFrom = Math.max(sweepFrom, now + leaseSeconds);
+      else lastGood = Math.max(now, ports.clock.nowSeconds());
       return counts;
     },
   };
@@ -496,7 +513,12 @@ const byId = (sessions: readonly CloudSession[]): ReadonlyMap<string, CloudSessi
   new Map(sessions.map((session) => [session.id, session]));
 
 /** Step 1 of `sweepPool`: what `sweepStep` says of each lease of the shared pool. */
-async function sweepLeases(ports: PoolPorts, now: number, counts: SweepCounts): Promise<boolean> {
+async function sweepLeases(
+  ports: PoolPorts,
+  now: number,
+  counts: SweepCounts,
+  tries: Tries,
+): Promise<boolean> {
   let leases: RunnerLease[];
   let sessions: ReadonlyMap<string, CloudSession>;
   try {
@@ -512,9 +534,11 @@ async function sweepLeases(ports: PoolPorts, now: number, counts: SweepCounts): 
     if (session === undefined) continue;
     const step = sweepStep(lease, session, now, ports.settings);
     if (step.kind === 'none') continue;
+    tries.tried += 1;
     try {
       await act(ports, lease, session, step, now, counts);
     } catch {
+      tries.threw += 1;
       ports.report(
         `The pool's sweep failed on session ${lease.sessionId}'s lease at ${lease.number} (${codeOf(step)}): a later step or sweep picks it up.`,
       );
@@ -559,6 +583,7 @@ async function endUnleasedLive(
   ports: PoolPorts,
   now: number,
   counts: SweepCounts,
+  tries: Tries,
 ): Promise<boolean> {
   let live: CloudSession[];
   try {
@@ -572,10 +597,12 @@ async function endUnleasedLive(
   for (const session of live) {
     const code = unleasedEnd(session, now, ports.settings);
     if (code === null) continue;
+    tries.tried += 1;
     try {
       const ending = await endFailed(ports, session.id, code, now);
       if (ending?.endedHere) counts.ended += 1;
     } catch {
+      tries.threw += 1;
       ports.report(
         `The pool's sweep could not end session ${session.id}, which no lease holds (${code}): the next sweep tries again.`,
       );
@@ -589,6 +616,7 @@ async function sealUnleasedRecords(
   ports: PoolPorts,
   now: number,
   counts: SweepCounts,
+  tries: Tries,
 ): Promise<boolean> {
   let unsealed: HeldCopy[];
   let sessions: ReadonlyMap<string, CloudSession>;
@@ -605,9 +633,11 @@ async function sealUnleasedRecords(
     // A record goes with its session; a live one's waits for step 2 to end it, and its end.
     const session = sessions.get(held.sessionId);
     if (session === undefined || !isEnded(session.status)) continue;
+    tries.tried += 1;
     try {
       if ((await sealUnfinished(ports, held, session.endedAt ?? now)) !== null) counts.sealed += 1;
     } catch {
+      tries.threw += 1;
       ports.report(
         `The pool's sweep could not seal session ${held.sessionId}'s record, which no lease holds (unfinished): the next sweep tries again.`,
       );

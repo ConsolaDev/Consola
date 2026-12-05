@@ -1356,6 +1356,79 @@ describe('sweepPool', () => {
       expect(await sweeper.sweep(NOW + 90)).toEqual({ offered: 1, ended: 0, sealed: 0 });
     });
 
+    it('counts the gap from when the last good sweep ended, so a sweep slower than a lease term is none', async () => {
+      now = NOW - 100;
+      await runningHeld('s-1', 'sbx-sprocket-1');
+      // A read of the pool's leases that takes 200 seconds while `slow` is set.
+      let slow = false;
+      const slowly: PoolPorts = {
+        ...ports,
+        leases: {
+          ...leases,
+          ofPool: async (pool) => {
+            const read = await leases.ofPool(pool);
+            if (slow) now += 200;
+            return read;
+          },
+        },
+      };
+      const sweeper = createPoolSweeper(slowly);
+      slow = true;
+      now = NOW - 50;
+      expect(await sweeper.sweep(now)).toEqual(NOTHING);
+      expect(now).toBe(NOW + 150);
+      slow = false;
+      // Five seconds after that sweep ended, 205 after it began: the lease that ran out at NOW - 10
+      // is offered, with no grace.
+      now = NOW + 155;
+      expect(await sweeper.sweep(now)).toEqual({ offered: 1, ended: 0, sealed: 0 });
+      expect(sweeper.graceUntil()).toBe(0);
+    });
+
+    /** The pool's store, with `offerTakeover` failing for the sessions `failing` names. */
+    const offersFailFor = (failing: ReadonlySet<string>): PoolPorts => ({
+      ...ports,
+      leases: {
+        ...leases,
+        offerTakeover: (sessionId, number, expiresAt) =>
+          failing.has(sessionId)
+            ? Promise.reject(new Error('the database refused the write: password=hunter2'))
+            : leases.offerTakeover(sessionId, number, expiresAt),
+      },
+    });
+
+    it('pushes the grace a lease term on when every act a sweep tried failed', async () => {
+      now = NOW - 100;
+      await runningHeld('s-1', 'sbx-sprocket-1');
+      await runningHeld('s-2', 'sbx-sprocket-2');
+      const sweeper = createPoolSweeper(offersFailFor(new Set(['s-1', 's-2'])));
+      // Both leases ran out at NOW - 10: both offers are tried, and both fail.
+      now = NOW;
+      expect(await sweeper.sweep(now)).toEqual(NOTHING);
+      expect(sweeper.graceUntil()).toBe(NOW + 90);
+      for (const line of lines) {
+        expect(line).not.toContain('hunter2');
+        expect(line).not.toContain('refused the write');
+      }
+    });
+
+    it('moves no grace for one failing act among others that land, nor for a sweep that tried none', async () => {
+      now = NOW - 100;
+      await runningHeld('s-1', 'sbx-sprocket-1');
+      await runningHeld('s-2', 'sbx-sprocket-2');
+      const sweeper = createPoolSweeper(offersFailFor(new Set(['s-1'])));
+      now = NOW - 50;
+      expect(await sweeper.sweep(now)).toEqual(NOTHING);
+      expect(sweeper.graceUntil()).toBe(0);
+      now = NOW;
+      expect(await sweeper.sweep(now)).toEqual({ offered: 1, ended: 0, sealed: 0 });
+      expect(sweeper.graceUntil()).toBe(0);
+      expect(await leases.ofPool(SHARED_POOL)).toMatchObject([
+        { sessionId: 's-1', number: 1, runnerId: 'runner-a' },
+        { sessionId: 's-2', number: 2, runnerId: null, takeover: true },
+      ]);
+    });
+
     it('acts as sweepPool does when its sweeps keep the cadence', async () => {
       now = NOW - 100;
       await runningHeld('s-1', 'sbx-sprocket-1');

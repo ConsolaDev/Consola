@@ -8485,11 +8485,13 @@ export interface paths {
                         "application/json": components["schemas"]["RunnerWork"];
                     };
                 };
-                /** @description No work within 25 seconds: the runner asks again. */
+                /** @description No work within 25 seconds: the runner asks again. Answered at once, with `Connection: close`, while this copy of the app shuts down. */
                 204: {
                     headers: {
                         /** @description Never kept by a cache. */
                         "Cache-Control"?: "no-store";
+                        /** @description Sent only while this copy of the app shuts down: the connection ends with the answer, and the runner asks again on a new one. */
+                        Connection?: "close";
                         [name: string]: unknown;
                     };
                     content?: never;

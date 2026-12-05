@@ -54,17 +54,25 @@ export type ShownSession = CloudSession & { waiting: Waiting };
 /**
  * The sessions as a person's page reads them (`ShownSession`). The pool is asked why a start
  * waits only for those still `starting`, and only for sessions the caller already reads as theirs
- * to see: it checks no workspace.
+ * to see: it checks no workspace. `waiting` only advises, so when the pool cannot say, those
+ * sessions answer `waiting: null` and a line names their ids alone, never what was thrown: a start
+ * recorded and queued never fails for it.
  */
 export async function shownSessions(
-  ports: Pick<CloudSessionPorts, 'pool' | 'gateway'>,
+  ports: Pick<CloudSessionPorts, 'pool' | 'gateway' | 'report'>,
   sessions: readonly CloudSession[],
 ): Promise<ShownSession[]> {
-  const starting = sessions.filter((session) => session.status === 'starting');
-  const waiting =
-    starting.length === 0
-      ? new Map<string, Waiting>()
-      : await ports.pool.waiting(starting.map((session) => session.id));
+  const starting = sessions.filter((session) => session.status === 'starting').map(({ id }) => id);
+  let waiting: ReadonlyMap<string, Waiting> = new Map();
+  if (starting.length > 0) {
+    try {
+      waiting = await ports.pool.waiting(starting);
+    } catch {
+      ports.report(
+        `The pool could not say why sessions ${starting.join(', ')} wait: they answer waiting null.`,
+      );
+    }
+  }
   return sessions.map((session) => ({
     ...shownSession(session, ports.gateway),
     waiting: session.status === 'starting' ? (waiting.get(session.id) ?? null) : null,
@@ -73,7 +81,7 @@ export async function shownSessions(
 
 /** One session as a person's page reads it (`shownSessions`). */
 export async function shownOne(
-  ports: Pick<CloudSessionPorts, 'pool' | 'gateway'>,
+  ports: Pick<CloudSessionPorts, 'pool' | 'gateway' | 'report'>,
   session: CloudSession,
 ): Promise<ShownSession> {
   const [shown] = await shownSessions(ports, [session]);

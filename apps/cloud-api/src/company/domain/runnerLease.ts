@@ -33,7 +33,11 @@ export type RunnerLease = {
   runnerId: string | null;
   /** When the holder's lease runs out; null while unheld. */
   expiresAt: number | null;
-  /** The holder's last renewal (the claim's, at first). */
+  /**
+   * The last renewal by a holder. A start's claim counts as its first; a takeover's claim keeps the
+   * old holder's last, so the takeover window (`TAKEOVER_WITHIN_SECONDS`) runs from it until the
+   * new holder renews.
+   */
   renewedAt: number | null;
   /** Offered again after its holder's lease ran out. */
   takeover: boolean;

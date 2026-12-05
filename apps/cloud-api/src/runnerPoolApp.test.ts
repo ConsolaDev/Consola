@@ -15,6 +15,7 @@ import {
   readRenewal,
   readRunnerWork,
   readSessionClaim,
+  RUNNER_SOCKET_FRAME_LIMIT_BYTES,
   workQueryParams,
 } from '@consola/runner-protocol';
 import type {
@@ -44,6 +45,7 @@ import {
   RUNNER_BODY_MAX_BYTES,
   RUNNER_RECORD_BODY_MAX_BYTES,
   RUNNER_ROUTES,
+  RUNNER_UPDATE_BODY_MAX_BYTES,
 } from './company/adapters/http/runner.js';
 import {
   getRunnerWork,
@@ -627,7 +629,7 @@ describe("the runner's routes refuse", () => {
     for (const [route, path, limit] of [
       [postRunnerClaim, sessionPath('s-1', 'claim'), RUNNER_BODY_MAX_BYTES],
       [postRunnerRenew, sessionPath('s-1', 'renew'), RUNNER_BODY_MAX_BYTES],
-      [postRunnerUpdate, sessionPath('s-1', 'update'), RUNNER_BODY_MAX_BYTES],
+      [postRunnerUpdate, sessionPath('s-1', 'update'), RUNNER_UPDATE_BODY_MAX_BYTES],
       [postRunnerRecordBatch, sessionPath('s-1', 'record/batches'), RUNNER_RECORD_BODY_MAX_BYTES],
       [postRunnerRecordSeal, sessionPath('s-1', 'record/seal'), RUNNER_BODY_MAX_BYTES],
       [postRunnerRelease, sessionPath('s-1', 'release'), RUNNER_BODY_MAX_BYTES],
@@ -642,6 +644,33 @@ describe("the runner's routes refuse", () => {
     }
     // A batch may be a record's whole batch: far over what a lease call may be.
     expect(RUNNER_RECORD_BODY_MAX_BYTES).toBeGreaterThan(4 * 1024 * 1024);
+    // An update, what the runner's socket took in one frame.
+    expect(RUNNER_UPDATE_BODY_MAX_BYTES).toBe(RUNNER_SOCKET_FRAME_LIMIT_BYTES);
+  });
+
+  it('no update as large as an agent run’s report: it is read whole, and answered by the lease', async () => {
+    // The host's largest report: its summary at 16,000 characters and 32 dispatched agents at
+    // 2,000 each, in characters UTF-8 writes in three bytes. Far over a lease call's 64 KiB.
+    const text = (length: number) => '—'.repeat(length);
+    const agentRun = {
+      state: 'done',
+      summary: text(16_000),
+      agents: Array.from({ length: 32 }, (_, index) => ({
+        id: `conversation-${index}`,
+        agent: 'reviewer',
+        status: 'done',
+        summary: text(2_000),
+      })),
+    };
+    const body = {
+      runnerId: 'runner-a',
+      lease: 1,
+      update: { type: 'session.update', sessionId: 's-1', agentRun },
+    };
+    expect(Buffer.byteLength(JSON.stringify(body))).toBeGreaterThan(RUNNER_BODY_MAX_BYTES * 3);
+    const answer = await asRunner(postRunnerUpdate, sessionPath('s-1', 'update'), { body });
+    // Read whole: no runner holds s-1, so the lease refuses it.
+    expect([answer.status, answer.body]).toEqual([409, { error: 'lease_lost' }]);
   });
 
   it('a query or a body the protocol does not read with 400, logging why on one line', async () => {

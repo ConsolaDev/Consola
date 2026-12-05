@@ -1670,7 +1670,10 @@ which it hands them in pool mode. With no runner configured they get
   `waitingOf`); null for every other session, and always on the runner's
   socket. The pool is asked only for the `starting` sessions the caller
   already read as theirs to see (`findSeen`, `listOwn`, or the one they just
-  started), since it checks no workspace (`shownSessions`).
+  started), since it checks no workspace (`shownSessions`). `waiting` only
+  advises: when the pool cannot say (its store failed), those sessions answer
+  null and a line names their ids alone, never the error, so a start that was
+  recorded and queued never answers 500 for it.
 - **Statuses** (`nextStatus`): `starting` goes to `running` or `failed`, and
   `running` to `stopped` or `failed`. An ended session never moves again, and
   an ended row ignores every update. A person's stop is the one other way to
@@ -2520,8 +2523,10 @@ number is, which the records' store shares.
   after the session ended, keyed by its session (a foreign key to
   `cloud_session`, cascading), with its `workspace_id`: its pool and harness,
   its `number`, its holder (`runner_id` with `expires_at`, both or neither)
-  and last renewal (`renewed_at`), whether it is a takeover (`takeover`), its
-  place in line (`queued_at`) and last offer (`offered_at`), a person's stop
+  and a holder's last renewal (`renewed_at`: a start's claim, then each
+  renewal; a takeover's claim leaves it), whether it is a takeover
+  (`takeover`), its place in line (`queued_at`) and last offer
+  (`offered_at`), a person's stop
   (`stop_asked`, and when its holder was told, `stop_told_at`), the sandbox it
   runs in, its git pin, and the agent run it starts as JSON text
   (`agent_run`), which only a claim reads: it holds the factory's files, which
@@ -2594,7 +2599,10 @@ number is, which the records' store shares.
      SHA-256 hashes in constant time each time), else 401 `runner_refused`
      with `WWW-Authenticate: Bearer`, before anything else is read. With no
      pool (socket mode, or no runner configured) every call is 401;
-  2. the body's size (`RUNNER_BODY_MAX_BYTES`, 64 KiB, a batch
+  2. the body's size (`RUNNER_BODY_MAX_BYTES`, 64 KiB, for a claim, a
+     renewal, a seal and a release; an update `RUNNER_UPDATE_BODY_MAX_BYTES`,
+     the 4 MiB the runner's socket took in one frame, since an agent run's
+     report alone can pass 80,000 characters; a batch
      `RUNNER_RECORD_BODY_MAX_BYTES`, the protocol's largest batch and 64 KiB),
      else 413 `too_large` before it is read;
   3. JSON, as every route takes it (the front door: 400 `invalid_request` for
@@ -2649,15 +2657,16 @@ number is, which the records' store shares.
   within `RUNNERS_ONLINE_WITHIN_SECONDS` (60). A start waits in line at most
   `SHARED_POOL_START_WAIT_MINUTES` (15), then ends `start_waited_too_long`. A
   held lease that ran out is offered for takeover until
-  `TAKEOVER_WITHIN_SECONDS` (600) after its last renewal, then its session
-  ends `runner_lost` (at once, with no sandbox to take over). A start's claim
+  `TAKEOVER_WITHIN_SECONDS` (600) after a holder last renewed it (a
+  takeover's claim is no renewal), then its session ends `runner_lost` (at
+  once, with no sandbox to take over). A start's claim
   whose GitHub does not answer is 503 for half a lease term after the claim,
   then the start ends `github_unavailable`. A renewal brings a fresh git token
   once the last has less than `GIT_TOKEN_REFRESH_SECONDS` (15 minutes) left.
   The sweep runs every `min(SWEEP_SECONDS, leaseSeconds / 3)` (5 by default),
   acts on nothing for a lease term after the app starts (`sweepFrom`), nor for
-  a lease term after a gap longer than a lease or a sweep whose reads failed,
-  and forgets a runner that has not asked for an hour
+  a lease term after a gap longer than a lease, a sweep whose reads failed or
+  one whose every act threw, and forgets a runner that has not asked for an hour
   (`RUNNER_FORGOTTEN_AFTER_SECONDS`).
 - **The long poll** looks for work at once (`lookForWork`), then again on
   every change this copy makes (`PollWaits.wake`) and at least every second
@@ -2667,7 +2676,10 @@ number is, which the records' store shares.
   within a second, finds the change. A poll whose runner went away (the
   request's abort signal) stops looking. A look that fails is 503, whenever it
   fails, the first or a later one. `closeAll` has every held poll, and every
-  one after, answer 204 at once, for a copy that shuts down.
+  one after, answer 204 at once, for a copy that shuts down, each with
+  `Connection: close`: a runner that asks again at once on a kept-alive
+  connection would otherwise hold the server open, and `server.close()` would
+  never finish.
 - **The claim** (`claimSession`, `application/runnerClaims.ts`) is
   `claimLease`, then the workspace's model key for the session's harness
   (`keyFor`, by the lease's workspace), then, for a session with a repository,
@@ -2686,7 +2698,10 @@ number is, which the records' store shares.
   (`renewedAt`, which a claim made again leaves as it was); then the start ends
   `github_unavailable` the same way, so the person reads why, never
   `runner_lost`. A takeover's claim keeps answering 503: its lease runs out,
-  and the sweep offers it again or ends it.
+  and the sweep offers it again or ends it. A takeover's claim leaves
+  `renewedAt` at the last renewal of the runner it takes over from, so the
+  takeover window counts from there however often the session is claimed and
+  never renewed, until its new holder renews it.
 - **The renewal** (`renewSession`) is `renewHeldLease` (its `stop`), and, for
   a session that goes on with a pinned repository whose last token has less
   than `GIT_TOKEN_REFRESH_SECONDS` (15 minutes) left, a fresh token, kept on
@@ -2715,11 +2730,16 @@ number is, which the records' store shares.
   - **The grace moves on with an outage** (`createPoolSweeper`, the one the
     timer calls, never `sweepPool` alone). It starts at `settings.sweepFrom`,
     and `sweepFrom` becomes `now + leaseSeconds` (never earlier) when a sweep's
-    read fails, or when more than a lease term passed since the last sweep whose
-    reads all succeeded: the app could not have served renewals, so a database
-    outage longer than a lease takes nothing over when it ends. The gap is
-    checked before the sweep acts. The sweeper holds its state in a closure,
-    takes `now` from its caller and sets no timer.
+    read fails, when every act on an item a sweep tried threw (at least one
+    tried; a compare-and-set that did not land is no throw, and one failing
+    item among others that land moves nothing, so one bad row never halts the
+    pool), or when more than a lease term passed since the last good sweep
+    ended: the app could not have served renewals, so a database outage longer
+    than a lease takes nothing over when it ends. The gap is checked before the
+    sweep acts, and counted from when the last good sweep ended (its clock,
+    never before its `now`), so a sweep slower than a lease term is no gap. The
+    sweeper holds its state in a closure, takes `now` from its caller and sets
+    no timer.
   - **Each lease, by `sweepStep`.** A held lease that ran out is offered for
     takeover (`offerTakeover`, the polls woken once). With no sandbox, or
     `TAKEOVER_WITHIN_SECONDS` (10 minutes) after its last renewal, it ends its
