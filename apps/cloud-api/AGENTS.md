@@ -101,9 +101,22 @@ Every table has `workspace_id text not null`, except the accounts tables.
 | `organization` | the workspace registry: its id is the workspace id |
 | `member`, `invitation` | Better Auth's membership, keyed by `organization_id` |
 
+One company table belongs to no workspace, and so has none either.
+`WORKSPACE_FREE_TABLES` names it, with its reason:
+
+| Table | Why it has no `workspace_id` |
+| --- | --- |
+| `pool_runner` | a runner of a pool, as its long poll last said: the shared pool serves every workspace, so its runners belong to none ("Cloud · Design: Shared runner pools", "Pools and routing", https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38) |
+
+Such a table is exempt from this rule alone. It is no accounts table: the
+next rule holds for it (no foreign key into accounts, no email, no person's
+name), and a key into it is no key into accounts. A table either list names
+must exist, or the test fails.
+
 Any other table without the column fails the test. So a new table is either
-a company table, and carries `workspace_id`, or an accounts table, added to
-`ACCOUNT_TABLES` with its reason.
+a company table, and carries `workspace_id`, an accounts table, added to
+`ACCOUNT_TABLES` with its reason, or, rarely, a company table that belongs to
+no workspace, added to `WORKSPACE_FREE_TABLES` with its reason.
 
 ### Company data refers to people only by id
 
@@ -243,7 +256,9 @@ Each part is built in rings, and imports point inward only.
   `mintGitHubToken`. `ports.ts` holds the stores,
   the probes, the `MembershipReader`, the `TeamStore`, the `FactoryStore`, the
   `RunStore`, the `CloudSessionStore`, the `ConversationRecordStore` (with
-  `RecordCopyPorts` and `SessionRecordPorts`), the `RunnerChannel`, the
+  `RecordCopyPorts` and `SessionRecordPorts`), the `RunnerLeaseStore` (the
+  shared pool's leases and runners, with `QueuedStart` and `ClaimResult`),
+  the `RunnerChannel`, the
   `PassSigner`, the `HostChannel`, `Ids`, the `Clock`, the `AgentRunPorts` and the
   `FollowUpPorts`; `gitHubPorts.ts` holds GitHub's:
   the GitHub App, the Connect state's signer and the choice's
@@ -269,7 +284,12 @@ Each part is built in rings, and imports point inward only.
     `gitHubTables.ts`, and Slack's in `slackTables.ts`, which company's
     `schema` holds with `tables.ts`), one store per port, which `stores.ts`,
     `gitHubStores.ts` (`createGitHubStores`) and `slackStores.ts`
-    (`createSlackStores`) build, and `openWorkspace` (`teams.ts`);
+    (`createSlackStores`) build, and `openWorkspace` (`teams.ts`). The
+    shared pool's `runner_lease` and `pool_runner` are in `tables.ts`, and
+    their store is `runnerLeases.ts` (`createRunnerLeaseStore`): a claim is a
+    compare-and-set on the lease's number, and a runner is offered work by
+    one statement per kind of work that picks its lease `for update skip
+    locked`, so two copies of the app never offer one lease at once;
   - `http/` is company's contract (`contract.ts`, GitHub's routes in
     `gitHubContract.ts`, Slack's in `slackContract.ts`), the routes (`app.ts`:
     `COMPANY_ROUTES` and `registerCompanyRoutes`; `gitHub.ts`: `GITHUB_ROUTES`

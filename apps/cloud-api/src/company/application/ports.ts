@@ -12,11 +12,15 @@ import type {
   HostHeaders,
   PassClaims,
   RecordBatch,
+  RecordCopyPoint,
+  RunnerWork,
   SandboxLinkGrantClaims,
   Repository,
+  WorkQuery,
 } from '@consola/runner-protocol';
 import type { CloudSession, CloudSessionStatus, RunnerIdentity } from '../domain/cloudSession.js';
 import type { HostAddressPolicy } from '../domain/hostAddress.js';
+import type { GitPin, PoolSettings, RunnerLease, Waiting } from '../domain/runnerLease.js';
 import type { ServerProblem } from '../domain/mcpConnections.js';
 import type {
   HeldCopy,
@@ -555,6 +559,84 @@ export type ConversationRecordStore = {
    * attachment id, its bytes left unread.
    */
   hasAppDocument(workspaceId: string, sessionId: string, attachmentId: string): Promise<boolean>;
+};
+
+/** A session's start, put in its pool's line to wait for a runner. */
+export type QueuedStart = {
+  workspaceId: string;
+  sessionId: string;
+  pool: string;
+  harness: Harness;
+  queuedAt: number;
+  agentRun: AgentRun | null;
+};
+
+/** What a runner's claim of a lease it was offered comes to. */
+export type ClaimResult =
+  | { kind: 'claimed'; lease: RunnerLease; copy: RecordCopyPoint | null } // null: the record is sealed already
+  | { kind: 'taken' } // another runner was first, or the number moved
+  | { kind: 'gone' }; // no lease: the session ended and was released, or was never queued
+
+/**
+ * Where the app keeps the runner leases of its pools and the runners that last asked them for
+ * work (`domain/runnerLease.ts`; "Cloud · Design: Shared runner pools",
+ * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38). A lease's
+ * changes are compare-and-sets on its `number`, which moves on with every claim and every offer
+ * for takeover, so a change made at a number the lease left changes nothing. Times are whole
+ * seconds since the epoch. Every method throws when the database does not answer.
+ */
+export type RunnerLeaseStore = {
+  queue(start: QueuedStart): Promise<void>;
+  noteRunner(runner: {
+    runnerId: string;
+    pool: string;
+    harnesses: Harness[];
+    slots: number;
+    takeovers: boolean;
+    at: number;
+  }): Promise<void>;
+  onlineRunners(
+    pool: string,
+    since: number,
+  ): Promise<Array<{ runnerId: string; harnesses: Harness[]; takeovers: boolean }>>;
+  /** This runner's next work: a stop it wasn't told yet, else a takeover (only if it takes them), else the oldest start it can run within its workspace's cap; marks it told or offered. */
+  nextWork(
+    query: WorkQuery,
+    pool: string,
+    now: number,
+    settings: PoolSettings,
+  ): Promise<RunnerWork | null>;
+  /** Compare-and-set from `offered` to `offered + 1`; the same runner at `offered + 1` gets the same answer (Review Focus 1). Reads the copy point in the same transaction. */
+  claim(
+    sessionId: string,
+    runnerId: string,
+    offered: number,
+    now: number,
+    leaseSeconds: number,
+  ): Promise<ClaimResult>;
+  renew(
+    sessionId: string,
+    runnerId: string,
+    number: number,
+    now: number,
+    leaseSeconds: number,
+  ): Promise<RunnerLease | null>;
+  heldBy(sessionId: string, runnerId: string, number: number): Promise<RunnerLease | null>;
+  setSandbox(sessionId: string, number: number, sandboxId: string): Promise<boolean>;
+  pinGit(sessionId: string, number: number, pin: GitPin, tokenExpiresAt: number): Promise<boolean>;
+  /** `asked` for a held or offered-for-takeover lease; an unheld start's lease is removed (`removed`); `none` when there is none. */
+  askStop(sessionId: string): Promise<'asked' | 'removed' | 'none'>;
+  release(sessionId: string, runnerId: string, number: number): Promise<boolean>;
+  offerTakeover(sessionId: string, number: number): Promise<boolean>; // number + 1, unheld, takeover
+  remove(sessionId: string, number: number): Promise<boolean>;
+  ofPool(pool: string): Promise<RunnerLease[]>;
+  liveSlots(workspaceId: string, pool: string): Promise<number>; // takesSlot, counted in SQL
+  waiting(
+    sessionIds: readonly string[],
+    now: number,
+    settings: PoolSettings,
+  ): Promise<ReadonlyMap<string, Waiting>>;
+  forgetRunners(askedBefore: number): Promise<number>;
 };
 
 /**

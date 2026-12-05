@@ -288,7 +288,9 @@ data move, not a rewrite, and two rules keep it so, each a failing test
   `workspace_id`. Only the accounts tables do not, each named in the test
   with its reason: `user`, `account`, `session`, `verification`,
   `organization` (the workspace registry, whose id is the workspace id),
-  `member` and `invitation`.
+  `member` and `invitation`; and `pool_runner`, a runner of the shared pool,
+  which serves every workspace (`WORKSPACE_FREE_TABLES`, exempt from this
+  rule alone).
 - **Company data refers to people only by id.** No company table has a
   foreign key into an accounts table, no company column holds an email or a
   person's name, and no company file imports accounts' files or Better Auth,
