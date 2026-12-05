@@ -399,7 +399,8 @@ Each part is built in rings, and imports point inward only.
 - `src/startupError.ts` words a failure to start, with every secret the
   configuration holds hidden: `BETTER_AUTH_SECRET`, the Google and GitHub
   client secrets, the webhook secret, the database's address and any password
-  in it, `RUNNER_SECRET`, `PASS_PRIVATE_KEY`, `CONNECTION_SECRETS_KEY`,
+  in it, `RUNNER_SECRET`, `RUNNER_SECRET_PREVIOUS`, `PASS_PRIVATE_KEY`,
+  `CONNECTION_SECRETS_KEY`,
   `SESSION_SECRETS_KEY`, `GATEWAY_SECRET` and `RELAY_SECRET`.
 - `src/config.ts` parses the environment, `REGION` included (one of
   `REGIONS`, `eu` when unset). It is shared configuration that any adapter may
@@ -2319,9 +2320,11 @@ app, so the app never has to reach it (`company/adapters/runner/runnerSocket.ts`
 Read `packages/runner-protocol/AGENTS.md` first: the messages are its, and it
 calls this side of the socket the cell.
 
-- **Configuration.** `RUNNER_SECRET`, `RUNNER_WORKSPACE_ID`,
-  `PASS_PRIVATE_KEY` and `SESSION_SECRETS_KEY` go together: all four, or
-  none, or the app refuses to start, naming each one missing. The session
+- **Configuration.** `RUNNER_SECRET`, `PASS_PRIVATE_KEY` and
+  `SESSION_SECRETS_KEY` go together: all three, or none, or the app refuses to
+  start, naming each one missing. `RUNNER_WORKSPACE_ID` picks the mode
+  (`RunnerConfig.mode`): set is this socket, for that workspace; unset is the
+  shared pool ("The runner pool"). The socket compares `secrets[0]` alone. The session
   secrets key seals what a session's host needs to be reached (below, "The
   session gateway"), which only a runner reports. With none, every runner is refused and the
   session routes answer 503 `no_runner`. `config.ts` checks that the secret is
@@ -2411,15 +2414,27 @@ is how Consola's own runners serve every workspace, in place of a runner per
 workspace on its socket. A runner asks for work by long poll. A session's start
 waits in line as its lease, and the runner that claims the lease holds it,
 renewing it, while it runs the session. A lease that runs out is offered to
-another runner, which takes over the session's sandbox. Nothing composes it
-yet: PR F adds its routes, its timer and pool mode, and the runner's socket
-(above) serves as before until PR I. The rules are `domain/runnerLease.ts`
+another runner, which takes over the session's sandbox. Its settings are read
+(`RunnerConfig.mode`, `PoolConfig`), and nothing composes it yet: until the
+pool's routes and timer land, a pool mode composes no runner socket and a start
+answers `no_runner`, and the runner's socket (above) serves as before in socket
+mode. The rules are `domain/runnerLease.ts`
 (`sweepStep`, `unleasedEnd`, `startRefusal`, `takesSlot`, `waitingOf`), pure
 and in whole seconds; the use cases `application/runnerPool.ts`; the store
 `adapters/persistence/runnerLeases.ts`, with `leaseRows.ts`, the bounds of a
 lease's number and what holding it at a number is, which the records' store
 shares.
 
+- **Configuration.** The pool is the mode `RUNNER_WORKSPACE_ID` leaves
+  unset. It reads `RUNNER_SECRET` and, while it is rotated out,
+  `RUNNER_SECRET_PREVIOUS` (`RunnerConfig.secrets`, the current one first; never
+  equal to each other or to `GATEWAY_SECRET` or `RELAY_SECRET`), then
+  `SHARED_POOL_MAX_SESSIONS` (1 to 100, default 5), `SHARED_POOL_START_WAIT_MINUTES`
+  (1 to 120, default 15, held as `startWaitSeconds`) and `RUNNER_LEASE_SECONDS`
+  (6 to 600, default 90), as `PoolConfig`. It needs `CONNECTION_SECRETS_KEY`,
+  since every claim opens a sealed model key. Each of those four set beside
+  `RUNNER_WORKSPACE_ID` is a `ConfigError`, so a setting is never silently
+  unused. No message quotes a secret.
 - **The tables.** `runner_lease`, one row per session from its start's place
   in line until its runner releases it or the sweep removes it, which may be
   after the session ended, keyed by its session (a foreign key to

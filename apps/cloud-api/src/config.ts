@@ -14,15 +14,31 @@ export type GitHubAppConfig = {
   privateKeyPath: string;
 };
 
+/** What the shared pool is held to (`SHARED_POOL_*`, `RUNNER_LEASE_SECONDS`). */
+export type PoolConfig = {
+  /** `SHARED_POOL_MAX_SESSIONS`: how many sessions of one workspace the pool runs at once. */
+  maxSessionsPerWorkspace: number;
+  /** `SHARED_POOL_START_WAIT_MINUTES`, in seconds: how long a session may wait for a runner. */
+  startWaitSeconds: number;
+  /** `RUNNER_LEASE_SECONDS`: how long a runner holds a session without renewing it. */
+  leaseSeconds: number;
+};
+
 /**
- * The workspace's runner and the key its sessions' passes are signed with: the POC's stand-in for
- * enrolling runners (epic 13). Neither the secret nor the key is ever logged.
+ * The runners' secrets and the key its sessions' passes are signed with. Neither a secret nor a
+ * key is ever logged.
  */
 export type RunnerConfig = {
-  /** `RUNNER_SECRET`: what the runner presents to open its socket. */
-  secret: string;
-  /** `RUNNER_WORKSPACE_ID`: the one workspace the runner serves. */
-  workspaceId: string;
+  /**
+   * `RUNNER_SECRET` first, then `RUNNER_SECRET_PREVIOUS` while it is rotated out: the pool's
+   * tokens. The runner's socket compares the first alone.
+   */
+  secrets: readonly [string, ...string[]];
+  /**
+   * While the socket remains: `RUNNER_WORKSPACE_ID` set is the old socket, for that one
+   * workspace; unset is the shared pool.
+   */
+  mode: { kind: 'socket'; workspaceId: string } | { kind: 'pool'; pool: PoolConfig };
   /**
    * `PASS_PRIVATE_KEY`, the JSON object it holds. This parser checks no more than that, since it
    * may use no cryptography; `company/adapters/token` refuses one that is not an Ed25519 private
@@ -218,16 +234,25 @@ const SECRETS_KEY = /^[A-Za-z0-9+/]{43}=$/;
 const MAKE_A_SECRETS_KEY = '`pnpm --filter @consola/cloud-api secrets-key:generate` makes one';
 
 /**
- * The runner's four settings, which go together: a runner needs the pass key, and its sessions'
+ * The runner's three settings, which go together: a runner needs the pass key, and its sessions'
  * hosts the key that seals what reaches them; neither key means anything without a runner.
  */
-const RUNNER_SETTINGS = [
-  'RUNNER_SECRET',
-  'RUNNER_WORKSPACE_ID',
-  'PASS_PRIVATE_KEY',
-  'SESSION_SECRETS_KEY',
-] as const;
+const RUNNER_SETTINGS = ['RUNNER_SECRET', 'PASS_PRIVATE_KEY', 'SESSION_SECRETS_KEY'] as const;
 type RunnerSetting = (typeof RUNNER_SETTINGS)[number];
+
+/**
+ * What only the shared pool reads, so `RUNNER_WORKSPACE_ID` (the runner's socket) refuses each,
+ * rather than leave it silently unused.
+ */
+const POOL_ONLY_SETTINGS = [
+  'RUNNER_SECRET_PREVIOUS',
+  'SHARED_POOL_MAX_SESSIONS',
+  'SHARED_POOL_START_WAIT_MINUTES',
+  'RUNNER_LEASE_SECONDS',
+] as const;
+const DEFAULT_POOL_MAX_SESSIONS = 5;
+const DEFAULT_POOL_START_WAIT_MINUTES = 15;
+const DEFAULT_LEASE_SECONDS = 90;
 
 /** The gateway's two settings, which go together. */
 const GATEWAY_SETTINGS = ['GATEWAY_SECRET', 'SESSION_GATEWAY_URL'] as const;
@@ -357,7 +382,33 @@ function togetherProblems<Name extends string>(
 
 /** One problem for each runner setting missing beside one that is set; none when all or none are. */
 function runnerSettingProblems(values: Record<RunnerSetting, string | undefined>): string[] {
-  return togetherProblems(RUNNER_SETTINGS, values, 'a runner needs all four, or none');
+  return togetherProblems(RUNNER_SETTINGS, values, 'a runner needs all three, or none');
+}
+
+/**
+ * The problems of the runner's mode: a pool-only setting beside `RUNNER_WORKSPACE_ID`, a previous
+ * secret with no current one, and (in pool mode, with a runner) no `CONNECTION_SECRETS_KEY`, which
+ * opens each claim's sealed model key. Never quotes a value.
+ */
+function runnerModeProblems(input: Record<string, string | undefined>): string[] {
+  if (input.RUNNER_WORKSPACE_ID !== undefined) {
+    return POOL_ONLY_SETTINGS.filter((name) => input[name] !== undefined).map(
+      (name) => `${name}: only the shared pool reads it, and RUNNER_WORKSPACE_ID is set: unset one`,
+    );
+  }
+  const problems: string[] = [];
+  if (input.RUNNER_SECRET_PREVIOUS !== undefined && input.RUNNER_SECRET === undefined) {
+    problems.push(
+      'RUNNER_SECRET_PREVIOUS: is required beside RUNNER_SECRET: it is the one rotated out',
+    );
+  }
+  const runnerSet = RUNNER_SETTINGS.every((name) => input[name] !== undefined);
+  if (runnerSet && input.CONNECTION_SECRETS_KEY === undefined) {
+    problems.push(
+      "CONNECTION_SECRETS_KEY: is required by the shared pool (RUNNER_WORKSPACE_ID is unset): each claim opens its workspace's sealed model key",
+    );
+  }
+  return problems;
 }
 
 /** One problem for each gateway setting missing beside the other; none when both or none are. */
@@ -439,9 +490,24 @@ function relaySettingProblems(values: Record<RelaySetting, string | undefined>):
 function relaySecretProblems(input: Record<string, string | undefined>): string[] {
   const relay = input.RELAY_SECRET;
   if (relay === undefined) return [];
-  return (['GATEWAY_SECRET', 'RUNNER_SECRET'] as const)
+  return (['GATEWAY_SECRET', 'RUNNER_SECRET', 'RUNNER_SECRET_PREVIOUS'] as const)
     .filter((name) => input[name] === relay)
     .map((name) => `RELAY_SECRET: must not be the same value as ${name}: make one for each`);
+}
+
+/**
+ * One problem when `RUNNER_SECRET_PREVIOUS` is the value of `RUNNER_SECRET` (the rotation would
+ * change nothing) or of the gateway's or the relay's secret (a caller of theirs would be a
+ * runner). Never quotes a value.
+ */
+function previousSecretProblems(input: Record<string, string | undefined>): string[] {
+  const previous = input.RUNNER_SECRET_PREVIOUS;
+  if (previous === undefined) return [];
+  return (['RUNNER_SECRET', 'GATEWAY_SECRET', 'RELAY_SECRET'] as const)
+    .filter((name) => input[name] === previous)
+    .map(
+      (name) => `RUNNER_SECRET_PREVIOUS: must not be the same value as ${name}: make one for each`,
+    );
 }
 
 /** One problem for each email setting missing beside the other; none when both or none are. */
@@ -538,7 +604,34 @@ const rawEnv = z.object({
       'must be printable ASCII with no spaces, since a runner sends it in a header',
     )
     .optional(),
+  // No message quotes the value: it is a secret.
+  RUNNER_SECRET_PREVIOUS: z
+    .string()
+    .min(MIN_RUNNER_SECRET_LENGTH, `must be at least 32 characters (${MAKE_A_SECRET})`)
+    .regex(
+      HEADER_SAFE,
+      'must be printable ASCII with no spaces, since a runner sends it in a header',
+    )
+    .optional(),
   RUNNER_WORKSPACE_ID: z.string().optional(),
+  SHARED_POOL_MAX_SESSIONS: z.coerce
+    .number({ error: 'must be a whole number' })
+    .int('must be a whole number')
+    .min(1, 'must be between 1 and 100')
+    .max(100, 'must be between 1 and 100')
+    .optional(),
+  SHARED_POOL_START_WAIT_MINUTES: z.coerce
+    .number({ error: 'must be a whole number' })
+    .int('must be a whole number')
+    .min(1, 'must be between 1 and 120')
+    .max(120, 'must be between 1 and 120')
+    .optional(),
+  RUNNER_LEASE_SECONDS: z.coerce
+    .number({ error: 'must be a whole number' })
+    .int('must be a whole number')
+    .min(6, 'must be between 6 and 600')
+    .max(600, 'must be between 6 and 600')
+    .optional(),
   PASS_PRIVATE_KEY: z
     .string()
     .transform((value, context) => {
@@ -658,6 +751,8 @@ const OPTIONAL = [
   'TRUSTED_PROXIES',
   'PORT',
   ...RUNNER_SETTINGS,
+  'RUNNER_WORKSPACE_ID',
+  ...POOL_ONLY_SETTINGS,
   ...GATEWAY_SETTINGS,
   ...RELAY_SETTINGS,
   ...EMAIL_SETTINGS,
@@ -825,7 +920,6 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
   const result = rawEnv.safeParse(input);
   const runnerMissing = runnerSettingProblems({
     RUNNER_SECRET: input.RUNNER_SECRET,
-    RUNNER_WORKSPACE_ID: input.RUNNER_WORKSPACE_ID,
     PASS_PRIVATE_KEY: input.PASS_PRIVATE_KEY,
     SESSION_SECRETS_KEY: input.SESSION_SECRETS_KEY,
   });
@@ -839,6 +933,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     RELAY_INTERNAL_URL: input.RELAY_INTERNAL_URL,
   });
   const relayShared = relaySecretProblems(input);
+  const runnerMode = [...runnerModeProblems(input), ...previousSecretProblems(input)];
   const appDocumentsWrong = appDocumentsProblems(input);
   const sandboxLinksWrong = sandboxLinksProblems(input);
   const emailMissing = emailSettingProblems({
@@ -859,6 +954,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     gatewayMissing.length > 0 ||
     relayMissing.length > 0 ||
     relayShared.length > 0 ||
+    runnerMode.length > 0 ||
     appDocumentsWrong.length > 0 ||
     sandboxLinksWrong.length > 0 ||
     emailMissing.length > 0 ||
@@ -875,6 +971,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
       ...gatewayMissing,
       ...relayMissing,
       ...relayShared,
+      ...runnerMode,
       ...appDocumentsWrong,
       ...sandboxLinksWrong,
       ...emailMissing,
@@ -888,6 +985,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
   const parsed = result.data;
   const {
     RUNNER_SECRET: secret,
+    RUNNER_SECRET_PREVIOUS: previousSecret,
     RUNNER_WORKSPACE_ID: workspaceId,
     PASS_PRIVATE_KEY: passPrivateKey,
     SESSION_SECRETS_KEY: sessionSecretsKey,
@@ -920,11 +1018,26 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     githubApiUrl: githubApiUrl.url,
     githubWebhookSecret: webhookSecret.secret,
     runner:
-      secret !== undefined &&
-      workspaceId !== undefined &&
-      passPrivateKey !== undefined &&
-      sessionSecretsKey !== undefined
-        ? { secret, workspaceId, passPrivateKey, sessionSecretsKey }
+      secret !== undefined && passPrivateKey !== undefined && sessionSecretsKey !== undefined
+        ? {
+            secrets: previousSecret === undefined ? [secret] : [secret, previousSecret],
+            passPrivateKey,
+            sessionSecretsKey,
+            mode:
+              workspaceId !== undefined
+                ? { kind: 'socket', workspaceId }
+                : {
+                    kind: 'pool',
+                    pool: {
+                      maxSessionsPerWorkspace:
+                        parsed.SHARED_POOL_MAX_SESSIONS ?? DEFAULT_POOL_MAX_SESSIONS,
+                      startWaitSeconds:
+                        (parsed.SHARED_POOL_START_WAIT_MINUTES ?? DEFAULT_POOL_START_WAIT_MINUTES) *
+                        60,
+                      leaseSeconds: parsed.RUNNER_LEASE_SECONDS ?? DEFAULT_LEASE_SECONDS,
+                    },
+                  },
+          }
         : null,
     gateway:
       gatewaySecret !== undefined && addressTemplate !== undefined

@@ -58,11 +58,13 @@ const server = serve({ fetch: api.app.fetch, hostname: config.host, port: config
       : `GitHub webhooks on ${GITHUB_WEBHOOK_PATH}. Bring them here through a tunnel with ` +
           '`pnpm --filter @consola/cloud-api webhooks:tunnel`.',
   );
-  if (config.runner === null) {
-    console.log(
-      'No runner is configured: RUNNER_SECRET, RUNNER_WORKSPACE_ID, PASS_PRIVATE_KEY and SESSION_SECRETS_KEY are unset.',
-    );
-  }
+  console.log(
+    config.runner === null
+      ? 'No runner is configured: RUNNER_SECRET, PASS_PRIVATE_KEY and SESSION_SECRETS_KEY are unset.'
+      : config.runner.mode.kind === 'socket'
+        ? `Runners: the runner's socket, for workspace ${config.runner.mode.workspaceId} (RUNNER_WORKSPACE_ID).`
+        : 'Runners: the shared pool (RUNNER_WORKSPACE_ID is unset).',
+  );
   console.log(
     config.gateway === null
       ? "No session gateway is configured (GATEWAY_SECRET, SESSION_GATEWAY_URL): a pass names a session's host where its runner reported it."

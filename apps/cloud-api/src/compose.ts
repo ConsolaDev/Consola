@@ -244,10 +244,11 @@ export async function composeApi(
   const { gateway } = config;
   const runner = createRunnerSocket({
     settings:
-      config.runner && passKey
+      // Until the pool is composed, only the runner's socket has a runner to serve.
+      config.runner?.mode.kind === 'socket' && passKey
         ? {
-            secret: config.runner.secret,
-            workspaceId: config.runner.workspaceId,
+            secret: config.runner.secrets[0],
+            workspaceId: config.runner.mode.workspaceId,
             passPublicKeyPem: passKey.publicKeyPem,
           }
         : null,
