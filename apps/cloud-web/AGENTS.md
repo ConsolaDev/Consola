@@ -1748,6 +1748,11 @@ the server refuses anyone else whatever the page shows.
   `unavailable`. Both still show, so they can be disconnected. The page
   counts an installation's repositories and never lists them: their names
   are GitHub's to show, behind "Choose repositories".
+- While an account's owner has not accepted Consola's Workflows permission
+  (`workflows: 'pending'`), its row says agents can't change workflow files
+  there until they accept it on GitHub (`WORKFLOWS_PENDING_WORDS`, through
+  `workflowsNote`), to every member. Nothing is said once it is `accepted`,
+  when GitHub did not say (`unknown`), or for an installation that is `gone`.
 - **GitHub is read again as the page comes back into view**
   (`onPageVisibilityChange`), most often after the person changed an
   installation's repositories in GitHub's tab, but not within

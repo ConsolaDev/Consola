@@ -998,7 +998,14 @@ is where it goes next when the person has no installation to connect.
   It is `gone` for a 404, a 403 or a `suspended_at`, `unavailable` for any
   other answer or a body Consola does not know, and neither is kept. An owner
   accepting a new permission sends `installation` `new_permissions_accepted`,
-  which `changesInstallation` already takes.
+  which `changesInstallation` already takes. Connections reads it beside the
+  repositories, and each installation says whether its owner accepted
+  Consola's Workflows permission (`workflows`, `workflowsAcceptance`):
+  `accepted` where GitHub lists `workflows` at `write`, by the rule a
+  session's token asks for it by (`grants`), so the page and the mint never
+  disagree; `pending` where it does not, so session tokens are minted without
+  it; `unknown` where the permissions were not read (`gone`, `unavailable`,
+  or no app on this server).
 - `POST /api/connections/github/install`: where a Connect goes,
   `{ url, installUrl }`, both carrying one signed state (below): `url` is
   GitHub's sign-in for the app, where Connect starts, and `installUrl` the

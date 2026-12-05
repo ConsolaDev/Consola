@@ -64,6 +64,14 @@ export const GitHubConnection = z
       description: 'Where on GitHub its repositories are chosen, and it is uninstalled.',
     }),
     repositories: GitHubRepositories,
+    workflows: z.enum(['accepted', 'pending', 'unknown']).openapi({
+      description:
+        'Whether the owner of its account accepted Consola’s Workflows permission on GitHub: ' +
+        '`accepted`, so a session’s token may change workflow files; `pending`, not accepted ' +
+        'yet, so session tokens are minted without it; `unknown` when GitHub did not say (it ' +
+        'did not answer, no longer has the installation, or the app is not configured here). ' +
+        'Asked of GitHub, and kept a minute.',
+    }),
   })
   .openapi('GitHubConnection', { description: 'A GitHub App installation the workspace holds.' });
 

@@ -225,6 +225,7 @@ describe("GitHub's routes", () => {
             connectedAt: new Date(now * 1000).toISOString(),
             settingsUrl: 'https://github.com/organizations/sprocket/settings/installations/41',
             repositories: { kind: 'listed', repositories: [] },
+            workflows: 'unknown',
           },
         ],
       },

@@ -9,6 +9,8 @@ import {
   messageForChoiceFailure,
   messageForGitHubResult,
   repositoryCount,
+  workflowsNote,
+  WORKFLOWS_PENDING_WORDS,
 } from './connectionMessages';
 import {
   accountKind,
@@ -243,6 +245,7 @@ describe('the installation a Connect just added', () => {
     connectedAt,
     settingsUrl: `https://github.com/settings/installations/${id}`,
     repositories: { kind: 'listed', repositories: [] },
+    workflows: 'accepted',
   });
 
   it('is the newest one, when it is recent', () => {
@@ -334,5 +337,38 @@ describe("an installation's account", () => {
   it('is an organization or a personal account', () => {
     expect(accountKind({ id: 1, login: 'sprocket', type: 'Organization' })).toBe('Organization');
     expect(accountKind({ id: 2, login: 'dana', type: 'User' })).toBe('Personal account');
+  });
+});
+
+describe("an account's row on whether agents may change workflow files", () => {
+  const account = (
+    workflows: GitHubConnection['workflows'],
+    repositories: GitHubConnection['repositories'] = { kind: 'listed', repositories: [] },
+  ): GitHubConnection => ({
+    id: 41,
+    account: { id: 9001, login: 'sprocket', type: 'Organization' },
+    connectedAt: '2026-12-01T10:00:00Z',
+    settingsUrl: 'https://github.com/organizations/sprocket/settings/installations/41',
+    repositories,
+    workflows,
+  });
+
+  it('says what to do while the owner has not accepted the Workflows permission', () => {
+    expect(WORKFLOWS_PENDING_WORDS).toBe(
+      'Agents can’t change workflow files in this account’s repositories yet. Accept Consola’s new permission on GitHub (Configure) to let them.',
+    );
+    expect(workflowsNote(account('pending'))).toBe(WORKFLOWS_PENDING_WORDS);
+    expect(workflowsNote(account('pending', { kind: 'unavailable' }))).toBe(
+      WORKFLOWS_PENDING_WORDS,
+    );
+  });
+
+  it('says nothing once it is accepted, or when GitHub did not say', () => {
+    expect(workflowsNote(account('accepted'))).toBeNull();
+    expect(workflowsNote(account('unknown'))).toBeNull();
+  });
+
+  it('says nothing of an installation GitHub no longer has, which only Disconnect helps', () => {
+    expect(workflowsNote(account('pending', { kind: 'gone' }))).toBeNull();
   });
 });
