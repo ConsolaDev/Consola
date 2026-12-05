@@ -26,6 +26,7 @@ import type { RunnerLease, Waiting } from '../../domain/runnerLease.js';
 import { toSession } from './cloudSessions.js';
 import { copyPointOn } from './conversationRecords.js';
 import type { Database, Transaction } from './database.js';
+import { heldAt, isLeaseNumber, LEASE_NUMBER_MAX } from './leaseRows.js';
 import { cloudSessions, poolRunners, runnerLeases } from './tables.js';
 
 type Changes = Partial<typeof runnerLeases.$inferInsert>;
@@ -62,15 +63,8 @@ type Row = Omit<typeof runnerLeases.$inferSelect, 'agentRun'>;
 const TAKEN: ClaimResult = { kind: 'taken' };
 const GONE: ClaimResult = { kind: 'gone' };
 
-/**
- * The most a lease's `number`, an `integer`, holds. A number past it names no lease, and is
- * answered so rather than sent to Postgres, which refuses it as out of range.
- */
-const NUMBER_MAX = 2_147_483_647;
-const isNumber = (value: number): boolean =>
-  Number.isInteger(value) && value >= 0 && value <= NUMBER_MAX;
 /** A number a lease can move on from by one. */
-const movesOn = (value: number): boolean => isNumber(value) && value < NUMBER_MAX;
+const movesOn = (value: number): boolean => isLeaseNumber(value) && value < LEASE_NUMBER_MAX;
 
 // The columns are text this adapter wrote itself, from values the domain and the protocol name.
 const toLease = (row: Row): RunnerLease => ({
@@ -105,14 +99,6 @@ function harnessesOf(text: string): Harness[] {
   const said: unknown = JSON.parse(text);
   return Array.isArray(said) ? said.filter(isHarness) : [];
 }
-
-/** The lease at `number`, held: a holder's change is made only there. */
-const heldAt = (sessionId: string, number: number) =>
-  and(
-    eq(runnerLeases.sessionId, sessionId),
-    eq(runnerLeases.number, number),
-    isNotNull(runnerLeases.runnerId),
-  );
 
 /**
  * Whether the lease runs out at `expiresAt`, as the sweep read it (`is not distinct from`: none
@@ -151,6 +137,8 @@ const notOfferedWithin = (now: number) =>
  * The advisory-lock class of a workspace's slots in a pool (the two-key form, so a key space of
  * its own), keyed by the hash of the workspace and the pool. Every claim of a start takes it
  * before it counts the slots taken, so two claims never both take a workspace's last slot.
+ * The classes in use in the app: 1 and 2, an invite email's sender and workspace (accounts'
+ * `invitationStore.ts`); 3, this. A new one takes the next.
  */
 const WORKSPACE_SLOTS_LOCK = 3;
 
@@ -386,7 +374,7 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
     },
 
     async renew(sessionId, runnerId, number, now, leaseSeconds) {
-      if (!isNumber(number)) return null;
+      if (!isLeaseNumber(number)) return null;
       const [lease] = await db
         .update(runnerLeases)
         .set({ expiresAt: now + leaseSeconds, renewedAt: now })
@@ -396,7 +384,7 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
     },
 
     async heldBy(sessionId, runnerId, number) {
-      if (!isNumber(number)) return null;
+      if (!isLeaseNumber(number)) return null;
       const [lease] = await db
         .select(leaseColumns)
         .from(runnerLeases)
@@ -405,7 +393,7 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
     },
 
     async setSandbox(sessionId, number, sandboxId) {
-      if (!isNumber(number)) return false;
+      if (!isLeaseNumber(number)) return false;
       const set = await db
         .update(runnerLeases)
         .set({ sandboxId })
@@ -415,7 +403,7 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
     },
 
     async pinGit(sessionId, number, pin, tokenExpiresAt) {
-      if (!isNumber(number)) return false;
+      if (!isLeaseNumber(number)) return false;
       const pinned = await db
         .update(runnerLeases)
         .set({
@@ -450,7 +438,7 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
     },
 
     async release(sessionId, runnerId, number) {
-      if (!isNumber(number)) return false;
+      if (!isLeaseNumber(number)) return false;
       const released = await db
         .delete(runnerLeases)
         .where(and(heldAt(sessionId, number), eq(runnerLeases.runnerId, runnerId)))
@@ -476,7 +464,7 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
     },
 
     async remove(sessionId, number, expiresAt) {
-      if (!isNumber(number)) return false;
+      if (!isLeaseNumber(number)) return false;
       const removed = await db
         .delete(runnerLeases)
         .where(

@@ -4,10 +4,11 @@ import type {
   DroppedAppDocument,
   RecordCopyPoint,
 } from '@consola/runner-protocol';
-import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { ConversationRecordStore } from '../../application/ports.js';
 import type { HeldCopy, KeptAppDocument, SessionRecord } from '../../domain/sessionRecord.js';
 import type { Database, Transaction } from './database.js';
+import { heldAt, isLeaseNumber } from './leaseRows.js';
 import {
   cloudSessions,
   conversationRecordAppDocumentContents,
@@ -101,28 +102,17 @@ export async function copyPointOn(
 }
 
 /**
- * The most a lease's `number`, an `integer`, holds. A number past it names no lease, and is lost
- * rather than sent to Postgres, which refuses it as out of range.
- */
-const LEASE_NUMBER_MAX = 2_147_483_647;
-
-/**
  * Whether a runner holds the session's lease at `lease`, its row locked on `tx` until the write's
  * transaction ends. A claim or an offer for takeover, each of which moves the number on, waits for
  * the write; a write after either finds no lease held at its number, and keeps nothing.
  */
 async function holdsLease(tx: Transaction, sessionId: string, lease: number): Promise<boolean> {
-  if (!Number.isInteger(lease) || lease < 0 || lease > LEASE_NUMBER_MAX) return false;
+  // A number no lease can have is lost, never sent to Postgres, which refuses it as out of range.
+  if (!isLeaseNumber(lease)) return false;
   const [held] = await tx
     .select({ sessionId: runnerLeases.sessionId })
     .from(runnerLeases)
-    .where(
-      and(
-        eq(runnerLeases.sessionId, sessionId),
-        eq(runnerLeases.number, lease),
-        isNotNull(runnerLeases.runnerId),
-      ),
-    )
+    .where(heldAt(sessionId, lease))
     .for('update');
   return held !== undefined;
 }

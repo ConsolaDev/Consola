@@ -1,7 +1,15 @@
 import { OFFER_HOLD_SECONDS, TAKEOVER_WITHIN_SECONDS } from '@consola/runner-protocol';
 import { describe, expect, it } from 'vitest';
+import type { CloudSession } from './cloudSession.js';
 import type { PoolSettings, RunnerLease, StartFacts } from './runnerLease.js';
-import { SHARED_POOL, startRefusal, sweepStep, takesSlot, waitingOf } from './runnerLease.js';
+import {
+  SHARED_POOL,
+  startRefusal,
+  sweepStep,
+  takesSlot,
+  unleasedEnd,
+  waitingOf,
+} from './runnerLease.js';
 
 const settings: PoolSettings = {
   leaseSeconds: 90,
@@ -40,16 +48,31 @@ describe('sweepStep', () => {
     renewedAt: 5000,
     sandboxId: 'sandbox-1',
   };
-  const cases: [
-    string,
-    RunnerLease,
-    Pick<RunnerLease, never> & { status: 'running' | 'stopped' },
-    number,
-    unknown,
-  ][] = [
+  const cases: Array<[string, RunnerLease, Pick<CloudSession, 'status'>, number, unknown]> = [
     [
       'before sweepFrom a run-out lease is none',
       lease({ expiresAt: 900 }),
+      live,
+      999,
+      { kind: 'none' },
+    ],
+    [
+      'at sweepFrom a run-out lease is acted on',
+      lease({ expiresAt: 950, renewedAt: 860 }),
+      live,
+      1000,
+      { kind: 'offer-takeover' },
+    ],
+    [
+      'a held lease that runs out now has run out',
+      lease({ expiresAt: 1200, renewedAt: 1110 }),
+      live,
+      1200,
+      { kind: 'offer-takeover' },
+    ],
+    [
+      'before sweepFrom an unheld takeover past the window is none',
+      lease({ ...unheldTakeover, renewedAt: 100 }),
       live,
       999,
       { kind: 'none' },
@@ -178,6 +201,15 @@ describe('startRefusal', () => {
       startRefusal(facts({ repositories: [] }), { repository: null, harness: 'claude' }),
     ).toBeNull();
   });
+  it('checks GitHub and the repository before the model key', () => {
+    const noKeys = { harnessesWithKeys: [], harnessesRun: [] };
+    expect(startRefusal(facts({ ...noKeys, repositories: 'unavailable' }), start)).toBe(
+      'github_unavailable',
+    );
+    expect(startRefusal(facts({ ...noKeys, repositories: [] }), start)).toBe(
+      'repository_not_covered',
+    );
+  });
   it('checks the model key before the harness being run', () => {
     expect(startRefusal(facts({ harnessesWithKeys: [], harnessesRun: [] }), start)).toBe(
       'no_model_key',
@@ -207,6 +239,11 @@ describe('waitingOf', () => {
     expect(waitingOf(start(1000), 5, 1001, settings)).toBe('workspace_cap');
     expect(waitingOf(start(1000), 6, 1001, settings)).toBe('workspace_cap');
   });
+  it('is workspace_cap for a start queued long ago at the cap, never runner_room', () => {
+    expect(waitingOf(start(1000), 5, 1000 + OFFER_HOLD_SECONDS + 1, settings)).toBe(
+      'workspace_cap',
+    );
+  });
   it('is runner_room once queued past the offer hold', () => {
     expect(waitingOf(start(1000), 4, 1000 + OFFER_HOLD_SECONDS + 1, settings)).toBe('runner_room');
   });
@@ -216,5 +253,25 @@ describe('waitingOf', () => {
   it('is null for anything but an unheld start', () => {
     expect(waitingOf(lease(), 9, 5000, settings)).toBeNull();
     expect(waitingOf(lease({ runnerId: null, takeover: true }), 9, 5000, settings)).toBeNull();
+  });
+});
+
+describe('unleasedEnd', () => {
+  const unleased = (status: CloudSession['status'], createdAt: number) => ({ status, createdAt });
+  it('ends a running session runner_lost at once', () => {
+    expect(unleasedEnd(unleased('running', 1999), 2000, settings)).toBe('runner_lost');
+  });
+  it('leaves a starting session younger than the longest wait', () => {
+    expect(unleasedEnd(unleased('starting', 1101), 2000, settings)).toBeNull();
+  });
+  it('ends a starting session runner_unreachable once it was made the longest wait ago', () => {
+    expect(unleasedEnd(unleased('starting', 1100), 2000, settings)).toBe('runner_unreachable');
+    expect(unleasedEnd(unleased('starting', 100), 2000, settings)).toBe('runner_unreachable');
+  });
+  it('ends nothing before sweepFrom, nor a session that ended', () => {
+    expect(unleasedEnd(unleased('running', 100), 999, settings)).toBeNull();
+    expect(unleasedEnd(unleased('starting', 0), 999, settings)).toBeNull();
+    expect(unleasedEnd(unleased('stopped', 100), 2000, settings)).toBeNull();
+    expect(unleasedEnd(unleased('failed', 100), 2000, settings)).toBeNull();
   });
 });

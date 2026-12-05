@@ -12,8 +12,8 @@ import type {
 } from '@consola/runner-protocol';
 import { CELL_FAILURE_CODES, isEnded, transition } from '../domain/cloudSession.js';
 import type { CellFailureCode, CloudSession } from '../domain/cloudSession.js';
-import { SHARED_POOL, sweepStep } from '../domain/runnerLease.js';
-import type { PoolSettings, RunnerLease, StartFacts, SweepStep } from '../domain/runnerLease.js';
+import { SHARED_POOL, sweepStep, unleasedEnd } from '../domain/runnerLease.js';
+import type { RunnerLease, StartFacts, SweepStep } from '../domain/runnerLease.js';
 import type { HeldCopy } from '../domain/sessionRecord.js';
 import { applyRunnerUpdate, UPDATE_ATTEMPTS } from './cloudSessions.js';
 import type { ModelKeyReader, PoolPorts, SessionRepositories } from './ports.js';
@@ -455,7 +455,7 @@ async function sweepLeases(ports: PoolPorts, now: number, counts: SweepCounts): 
       await act(ports, lease, session, step, now, counts);
     } catch {
       ports.report(
-        `The pool's sweep failed on session ${lease.sessionId}'s lease at ${lease.number} (${codeOf(step)}): the next sweep picks it up.`,
+        `The pool's sweep failed on session ${lease.sessionId}'s lease at ${lease.number} (${codeOf(step)}): a later step or sweep picks it up.`,
       );
     }
   }
@@ -490,19 +490,6 @@ async function act(
   if ((await sealHeldUnsealed(ports, lease.sessionId, endedAt ?? now)) === 'sealed') {
     counts.sealed += 1;
   }
-}
-
-/** The code a live session with no lease ends with at `now`, or null while it may still be queued. */
-function unleasedEnd(
-  session: CloudSession,
-  now: number,
-  settings: PoolSettings,
-): CellFailureCode | null {
-  if (session.status === 'running') return CELL_FAILURE_CODES.runnerLost;
-  if (session.createdAt + settings.startWaitSeconds <= now) {
-    return CELL_FAILURE_CODES.runnerUnreachable;
-  }
-  return null;
 }
 
 /** Step 2 of `sweepPool`: every live session with no lease, ended by `unleasedEnd`. */

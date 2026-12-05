@@ -1,6 +1,6 @@
 import { OFFER_HOLD_SECONDS, TAKEOVER_WITHIN_SECONDS } from '@consola/runner-protocol';
 import type { Harness, Repository } from '@consola/runner-protocol';
-import { isEnded } from './cloudSession.js';
+import { CELL_FAILURE_CODES, isEnded } from './cloudSession.js';
 import type { CloudSession } from './cloudSession.js';
 
 /**
@@ -93,6 +93,25 @@ export function sweepStep(
     return { kind: 'end', code: 'start_waited_too_long' };
   }
   return NONE;
+}
+
+/**
+ * The code the sweep ends a live session with no lease with at `now`, or null while it may still
+ * be put in line (or before `sweepFrom`, or for a session that ended). A `running` one always had a
+ * lease, so it ends `runner_lost` at once; a `starting` one `runner_unreachable` once it was made
+ * `startWaitSeconds` ago (its start never put in line, or its lease gone without its end).
+ */
+export function unleasedEnd(
+  session: Pick<CloudSession, 'status' | 'createdAt'>,
+  now: number,
+  settings: PoolSettings,
+): 'runner_lost' | 'runner_unreachable' | null {
+  if (now < settings.sweepFrom || isEnded(session.status)) return null;
+  if (session.status === 'running') return CELL_FAILURE_CODES.runnerLost;
+  if (session.createdAt + settings.startWaitSeconds <= now) {
+    return CELL_FAILURE_CODES.runnerUnreachable;
+  }
+  return null;
 }
 
 export type StartFacts = {

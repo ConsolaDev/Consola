@@ -681,6 +681,37 @@ describe('releaseLease', () => {
     expect(await leases.ofPool(SHARED_POOL)).toMatchObject([{ number: 1, runnerId: 'runner-a' }]);
   });
 
+  it('seals the record even when the end cannot be written, each on its own', async () => {
+    await held();
+    await receiveLeasedRecord(ports, 's-1', {
+      runnerId: 'runner-a',
+      lease: 1,
+      batch: batch('s-1', 0),
+    });
+    now += 60;
+    const failing: PoolPorts = {
+      ...ports,
+      sessions: {
+        ...sessions,
+        update: () => Promise.reject(new Error('the database went away')),
+      },
+    };
+    expect(await releaseLease(failing, 's-1', { runnerId: 'runner-a', lease: 1 })).toBe('released');
+    expect(await sessions.find('s-1')).toMatchObject({ status: 'starting', errorCode: null });
+    expect(await answeredRecord(records, 'acme', 's-1')).toMatchObject({
+      state: 'sealed',
+      sealedBy: 'consola',
+      record: {
+        events: [{ n: 0 }],
+        cutOff: 'unfinished',
+        endedAt: new Date((NOW + 60) * 1000).toISOString(),
+      },
+    });
+    expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('s-1');
+  });
+
   it('lets go of the lease even when the end cannot be written, and says so', async () => {
     await held();
     const failing: PoolPorts = {
@@ -1223,12 +1254,18 @@ describe('sweepPool', () => {
   });
 
   it('changes nothing before the copy’s first lease term is over, whatever it finds', async () => {
+    // A start past the longest wait, a running session with no lease, an ended session's unsealed
+    // record with no lease, and a starting session with no lease past the longest wait.
     await queued('s-1');
     await sessions.insert(session('s-2', { status: 'running' }));
+    await unleasedWithRecord('s-3', { status: 'stopped', endedAt: NOW - 30 });
+    await sessions.insert(session('s-4'));
     const early: PoolPorts = { ...ports, settings: { ...SETTINGS, sweepFrom: NOW + 3600 } };
     now = NOW + 3599;
     expect(await sweepPool(early, now)).toEqual(NOTHING);
     expect(await leases.ofPool(SHARED_POOL)).toMatchObject([{ sessionId: 's-1', number: 0 }]);
     expect(await sessions.find('s-2')).toMatchObject({ status: 'running' });
+    expect(await answeredRecord(records, 'acme', 's-3')).toEqual({ state: 'copying' });
+    expect(await sessions.find('s-4')).toEqual(session('s-4'));
   });
 });

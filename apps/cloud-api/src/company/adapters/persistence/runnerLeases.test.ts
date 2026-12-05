@@ -411,6 +411,32 @@ describe("a runner's next work", () => {
     );
   });
 
+  it('is a stop, then a takeover, then a start, one each look', async () => {
+    await held('session-held');
+    await offeredForTakeover('session-orphan');
+    // Queued before the takeover's session: the order is by kind, never by place in line.
+    await queued('session-waiting', { queuedAt: T - 500 });
+    expect(await leases.askStop('session-held')).toBe('asked');
+    expect(await leases.nextWork(query(), SHARED_POOL, T + 1, SETTINGS)).toEqual({
+      kind: 'stop',
+      sessionId: 'session-held',
+      lease: 1,
+    });
+    expect(await leases.nextWork(query(), SHARED_POOL, T + 2, SETTINGS)).toEqual({
+      kind: 'start',
+      sessionId: 'session-orphan',
+      lease: 2,
+      takeover: true,
+    });
+    expect(await leases.nextWork(query(), SHARED_POOL, T + 3, SETTINGS)).toEqual({
+      kind: 'start',
+      sessionId: 'session-waiting',
+      lease: 0,
+      takeover: false,
+    });
+    expect(await leases.nextWork(query(), SHARED_POOL, T + 4, SETTINGS)).toBeNull();
+  });
+
   it('takes over the one whose runner renewed longest ago first', async () => {
     await held('session-newer');
     await leases.renew('session-newer', 'runner-a', 1, T + 40, 90);
