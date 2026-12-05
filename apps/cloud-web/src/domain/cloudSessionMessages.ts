@@ -156,9 +156,9 @@ const FAILURE_CODE_WORDS: Readonly<Record<CellFailureCode, (session: Failed) => 
   runner_unavailable: () =>
     'No runner was connected when the pull request’s event arrived, so this run never started.',
   repository_not_offered: ({ repository }) =>
-    `The connected runner doesn’t offer ${repository ?? 'its repository'}, so this run never started.`,
+    `Consola can’t work on ${repository ?? 'its repository'}: neither this workspace’s runner nor its GitHub connection offers it.`,
   harness_not_offered: ({ harness }) =>
-    `The connected runner has no API key for ${HARNESS_NAMES[harness] ?? harness}, so this run never started.`,
+    `No runner ran ${HARNESS_NAMES[harness] ?? harness} at the time, so this never started.`,
   agent_run_invalid: () =>
     'Consola Cloud couldn’t put this run together from the factory’s files, so it never started.',
   connections_unresolved: () =>

@@ -98,7 +98,7 @@ describe('a session’s repository', () => {
       errorCode: 'repository_not_offered' as const,
     };
     expect(failedWords(failed)).toBe(
-      'The connected runner doesn’t offer its repository, so this run never started.',
+      'Consola can’t work on its repository: neither this workspace’s runner nor its GitHub connection offers it.',
     );
     expect(failedWords(failed)).not.toContain('null');
   });
@@ -463,12 +463,9 @@ describe('an agent run', () => {
     ],
     [
       'repository_not_offered',
-      'The connected runner doesn’t offer sprocket/catalog-portal, so this run never started.',
+      'Consola can’t work on sprocket/catalog-portal: neither this workspace’s runner nor its GitHub connection offers it.',
     ],
-    [
-      'harness_not_offered',
-      'The connected runner has no API key for Claude Code, so this run never started.',
-    ],
+    ['harness_not_offered', 'No runner ran Claude Code at the time, so this never started.'],
     [
       'agent_run_invalid',
       'Consola Cloud couldn’t put this run together from the factory’s files, so it never started.',

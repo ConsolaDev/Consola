@@ -630,8 +630,8 @@ describe('starting a request from Slack', () => {
     });
     expect(postedInThreads().map(([, , text]) => text)).toEqual([
       'No runner was connected for this workspace, so nothing ran.',
-      'The runner does not offer this repository, so nothing ran.',
-      "The runner does not offer the first agent's harness, so nothing ran.",
+      "Consola cannot work on this repository: neither the workspace's runner nor its GitHub connection offers it.",
+      "No runner ran the first agent's harness at the time, so nothing ran.",
     ]);
     expect(starts).toEqual([]);
   });

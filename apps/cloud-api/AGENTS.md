@@ -1809,9 +1809,11 @@ in `company/domain/agentRun.ts`, the use cases in
   `github_unavailable`, the repository not listed `repository_not_offered`
   (compared in any case), no model key for the harness `no_model_key`, the
   harness not run `harness_not_offered`. So is a plan that throws or a start
-  the reader refuses (`agent_run_invalid`, the reason logged). A start the
-  pool cannot take is `runner_unreachable` (`queueOnPool`), as a person's
-  is.
+  the reader refuses (`agent_run_invalid`, the reason logged). A start whose
+  facts cannot be read (the pool's store failed) is recorded
+  `runner_unavailable`, the line logged naming the run alone, never what was
+  thrown. A start the pool cannot take is `runner_unreachable`
+  (`queueOnPool`), as a person's is.
 - **Follow-ups** (`sendFollowUp(ports, { workspaceId, sessionId }, { key,
   text, author: { personId, label } })`, `application/followUps.ts`). The app
   hands a running agent run's orchestrator a person's message: a reply in the
@@ -2055,8 +2057,10 @@ thread"). Slack is on only with
   not give (a refusal, no answer, or past the pages) is logged by ids and its
   code (`thread_too_long`), and the request starts without it. A factory
   that lists no repository (CON-166) starts its request with none: the
-  session's `repository` is null, the runner's offer of repositories is not
-  asked, the `session.start` leaves `repository` out, and the runner starts
+  session's `repository` is null, the start's check uses no repository of its
+  facts (they still list the runner's offer on its socket, or GitHub's in the
+  shared pool, and GitHub not answering refuses nothing), the
+  `session.start` leaves `repository` out, and the runner starts
   the sandbox in an empty folder with no git token (`packages/runner/AGENTS.md`,
   "A session with no repository"); the prompt says so. Then, in
   this order: the cloud session (an agent run, `personId` null, title

@@ -470,15 +470,17 @@ ran. Seeding again records nothing new.
 ## The runner and session passes
 
 A workspace's runner (`consola-runner`, `packages/runner`) connects out to the API, and the
-API hands it the cloud sessions people start. For the proof of concept one
-runner serves one workspace, admitted by a shared secret; enrolling runners
-comes later. Three variables in `.env`, all three or none, and a fourth that
-picks how runners are served:
+API hands it the cloud sessions people start. Today `consola-runner` dials only
+the runner's socket, where one runner serves one workspace, admitted by a
+shared secret. Keep `RUNNER_WORKSPACE_ID` set to run it until the runner speaks
+the shared pool's HTTPS calls: unset, the API serves the shared pool, which no
+runner of this repository can reach yet, so no session starts. Three variables
+in `.env`, all three or none, and a fourth that picks how runners are served:
 
 | Variable | What it is |
 | --- | --- |
 | `RUNNER_SECRET` | What the runner presents, at least 32 printable characters with no spaces: `openssl rand -base64 32`. The runner's `CONSOLA_RUNNER_SECRET` (`packages/runner/.env`) holds the same value. |
-| `RUNNER_WORKSPACE_ID` | Optional. Set, the runner's socket serves that one workspace, by its id (find it signed in, at `http://localhost:5175/api/workspaces`, each workspace's `id`). Unset, the shared pool serves every workspace. |
+| `RUNNER_WORKSPACE_ID` | Set it to run `consola-runner`: the runner's socket serves that one workspace, by its id (find it signed in, at `http://localhost:5175/api/workspaces`, each workspace's `id`). Unset, the shared pool serves every workspace over HTTPS, which `consola-runner` does not speak yet. |
 | `PASS_PRIVATE_KEY` | The API's own Ed25519 private key, as a JSON Web Key on one line, which signs session passes: `pnpm --filter @consola/cloud-api pass-key:generate`. Keep it in `.env` only: anyone who has it can sign passes every session host accepts. |
 | `SESSION_SECRETS_KEY` | 32 random bytes in base64 (`pnpm --filter @consola/cloud-api secrets-key:generate`, a key of its own, never `CONNECTION_SECRETS_KEY`'s), which seals what a session's host needs to be reached: a locked sandbox's credential, which the runner reports. Changing it costs nothing lasting: each runner reports its sessions' hosts again once it reconnects. |
 

@@ -48,9 +48,9 @@ export function factorySessionRefusalWords(
     case 'agent_run_invalid':
       return `${factoryName}’s files couldn’t be turned into a session, so nothing started. Check its definition.`;
     case 'repository_not_offered':
-      return `The runner doesn’t offer ${factoryName}’s repository, so nothing started.`;
+      return `Consola can’t start on ${factoryName}’s repository: neither this workspace’s runner nor its GitHub connection offers it.`;
     case 'harness_not_offered':
-      return `The runner has no API key for the harness ${factoryName}’s orchestrator runs on, so nothing started.`;
+      return `No runner runs the harness ${factoryName}’s orchestrator runs on right now, so this can’t start.`;
     case 'no_model_key':
       return `This workspace has no ${HARNESS_NAMES[refusal.harness] ?? refusal.harness} key. An owner or admin can add one in Settings › Model keys.`;
     case 'no_runner':

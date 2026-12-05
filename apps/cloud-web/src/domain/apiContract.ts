@@ -3587,7 +3587,7 @@ export interface paths {
         };
         put?: never;
         /**
-         * Start a cloud session on the workspace’s runner
+         * Start a cloud session on a runner: the workspace’s own, or one of the shared pool
          * @description Nothing is recorded or sent unless a runner is online, the repository is one a session may start on, the workspace has a model key for the harness, and a runner runs it. The session starts as `starting`, and says why it still waits (`waiting`); its runner moves it on.
          */
         post: {
@@ -3946,7 +3946,7 @@ export interface paths {
         put?: never;
         /**
          * Stop one of the caller’s own cloud sessions, or one of the workspace’s agent runs
-         * @description The session ends at once, whether or not its runner is connected; the runner is told when it is. Stopping an ended session changes nothing.
+         * @description The session ends at once, whether or not a runner holds it or can be told. The runner that holds it is told: on the runner’s socket when it is connected, in the shared pool on its next poll or renewal; a start still in line leaves the line. Stopping an ended session changes nothing.
          */
         post: {
             parameters: {

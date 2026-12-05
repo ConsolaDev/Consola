@@ -15,7 +15,9 @@ import type { AgentRunPorts, CloudSessionPorts, TeamStore } from './ports.js';
  * writing its first message, and the factory's orchestrator takes it, as it takes a request from
  * Slack. The session is the person's (`personId`), and so is its run: nobody else sees either
  * (`isSeenBy`, `isPrivateRun`). The trust is a Slack request's: the orchestrator runs with full
- * access in its sandbox, with the runner's git token when the factory names a repository.
+ * access in its sandbox, with a git token when the factory names a repository (on the runner's
+ * socket, the runner's own; in the shared pool, the session's own token, narrowed to that
+ * repository, from its claim).
  */
 
 /** What starting a person's session with a factory needs. */
