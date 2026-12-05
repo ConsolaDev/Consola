@@ -24,6 +24,8 @@ import {
   unique,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import { HARNESSES } from '@consola/runner-protocol';
+import type { Harness } from '@consola/runner-protocol';
 import type { CellFailureCode, CloudSessionStatus } from '../../domain/cloudSession.js';
 import type { FactorySource } from '../../domain/factory.js';
 import { SANDBOX_LINK_SCOPES } from '../../domain/sandboxLink.js';
@@ -461,5 +463,26 @@ export const conversationRecordBatches = pgTable(
       columns: [table.workspaceId, table.sessionId],
       foreignColumns: [conversationRecords.workspaceId, conversationRecords.sessionId],
     }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * A workspace's model key for a harness: the API key its runners hand that harness's CLI, one per
+ * harness. `sealed` is the v2 bound sealer's text (`<workspaceId>|model-key|<harness>`, under
+ * `CONNECTION_SECRETS_KEY`), which names its own key, so there is no key id column. `set_by` is a
+ * person's id and names no accounts table (rule 2); `set_at` is epoch seconds.
+ */
+export const workspaceModelKeys = pgTable(
+  'workspace_model_key',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    harness: text('harness').$type<Harness>().notNull(),
+    sealed: text('sealed').$type<Sealed>().notNull(),
+    setBy: text('set_by').notNull(),
+    setAt: bigint('set_at', { mode: 'number' }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.harness] }),
+    check('workspace_model_key_harness_check', oneOf(table.harness, HARNESSES)),
   ],
 );

@@ -198,6 +198,8 @@ Each part is built in rings, and imports point inward only.
   their records (`sessionRecord.ts`: `SessionRecord`, `consolaEnd`,
   `sealedRecordTag`) and their sandbox links (`sandboxLink.ts`:
   `mayOpenSandboxLink`, `mayShareSandboxLink`, `sandboxLinkView`),
+  a workspace's model keys (`modelKeys.ts`: `checkModelKey`,
+  `modelKeyBinding`, `ModelKeyView`),
   agent runs (`agentRun.ts`, with `startOfPlan`, how every start a plan
   makes is read back), text cut to one line (`oneLine.ts`: `cutTo`,
   `oneLineOf`, `firstLineOf`), requests from the web (`webRequests.ts`:
@@ -262,12 +264,14 @@ Each part is built in rings, and imports point inward only.
   are `createMcpConnections` (`mcpConnections.ts`) and the relay's
   `createRelayRuns` (`relayRuns.ts`), whose ports are in `connectionPorts.ts`
   (the `ConnectionStore`, the `BoundSealer`, the `RelayProbe`, `RelayTokens`
-  and the `RelayTokenStore`). A use case is a plain function that takes its
+  and the `RelayTokenStore`). A workspace's model keys' are `createModelKeys`
+  (`modelKeys.ts`). A use case is a plain function that takes its
   ports first.
 - `company/adapters/` implements the ports with a library, one folder each:
-  - `persistence/` is Drizzle: the tables (`tables.ts`, GitHub's
+  - `persistence/` is Drizzle: the tables (`tables.ts`, which also holds
+    `workspace_model_key`, whose store is `modelKeys.ts`; GitHub's
     `github_installation`, `github_token_mint` and `github_event` in
-    `gitHubTables.ts`, and Slack's in `slackTables.ts`, which company's
+    `gitHubTables.ts`; and Slack's in `slackTables.ts`, which company's
     `schema` holds with `tables.ts`), one store per port, which `stores.ts`,
     `gitHubStores.ts` (`createGitHubStores`) and `slackStores.ts`
     (`createSlackStores`) build, and `openWorkspace` (`teams.ts`);
@@ -277,7 +281,9 @@ Each part is built in rings, and imports point inward only.
     and `registerGitHubRoutes`; `slack.ts`: `SLACK_ROUTES` and
     `registerSlackRoutes`; and each area's own file: `teams.ts`,
     `factories.ts`, `runs.ts`, `cloudSessions.ts`, `webSessions.ts` (a
-    person's session with a factory, from the web app), `webhooks.ts`), and the
+    person's session with a factory, from the web app), `webhooks.ts`, and
+    `modelKeys.ts`: `MODEL_KEY_ROUTES`, with its contract in
+    `modelKeysContract.ts`), and the
     caller check in front of them (`caller.ts`, below, "Who is asking"). Each
     route asks a use case and maps its answer to a status and a body;
   - `github/` is GitHub's REST API over `fetch`, and `node:crypto`: the app
@@ -1356,7 +1362,7 @@ conversation is a cloud session the app started for it, by a pull request's
 event, a mention of or direct message to the factory's Slack bot, or a
 person's New session in the web app. The steps engine, whose runs had steps,
 approvals and the automation runs a request started, went on 2026-11-28, and
-migration `0012_runs_without_steps` took what was left of it (below). The
+migration `0013_runs_without_steps` took what was left of it (below). The
 rules are in `domain/run.ts`, the use cases in `application/runs.ts`, the
 store in `adapters/persistence/runs.ts` and the routes in
 `adapters/http/runs.ts`, all under `company/`.
@@ -1433,7 +1439,7 @@ store in `adapters/persistence/runs.ts` and the routes in
   such model, and only the run's conversation says which model answered).
   Empty when that version holds no team.
 - **What the steps engine left** went with migration
-  `0012_runs_without_steps`: the `run_approval` table and the approval route,
+  `0013_runs_without_steps`: the `run_approval` table and the approval route,
   the columns only the engine wrote (`kind`, `automation`, `parent_run_id`,
   `parent_move`, `waiting_on`, `steps`, a request's budget, spend and question
   in `request`), and the runs no agent run is (automation runs, requests no
@@ -2134,6 +2140,57 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
   that names no server is in neither map). The agent-run and Slack-request use
   cases take `serversForRun` as a port (`AgentRunPorts`), never the use cases
   themselves; `compose.ts` passes it.
+
+## Model keys
+
+A workspace's model keys: the API key its runners hand a harness's CLI, one per
+harness (`claude`, `codex`), so its sessions bill the workspace and not a person.
+The design is "Cloud · Design: Shared runner pools",
+https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38.
+The rules are in `company/domain/modelKeys.ts`, the table `workspace_model_key`
+in `adapters/persistence/tables.ts` and its store in
+`adapters/persistence/modelKeys.ts` (`ModelKeyStore`, in `ports.ts`).
+
+- **What is kept.** One row per workspace and harness (`workspace_id`,
+  `harness`, the primary key, a check that the harness is one of `HARNESSES`),
+  with the key sealed, `set_by` (a person's id, with no foreign key: rule 2)
+  and `set_at` (epoch seconds). No view, answer or report line holds the key
+  or its sealed text; a page reads only `ModelKeyView` (`set`, `not_set` or
+  `needs_entering`, and when).
+- **The key is sealed for its row** (`createBoundSealer`, sealing v2) under
+  `CONNECTION_SECRETS_KEY`, with the binding `modelKeyBinding`
+  (`<workspaceId>|model-key|<harness>`) as associated data. The text names its
+  own key, so the table has no key column. Rotating `CONNECTION_SECRETS_KEY`
+  leaves each key unreadable until it is entered again (`needs_entering`).
+- **The use cases** (`application/modelKeys.ts`, `createModelKeys`, built in
+  `compose.ts` on the one `BoundSealer`, null without `CONNECTION_SECRETS_KEY`):
+  `list` (one view per harness in `HARNESSES` order, `configured`, and
+  `canManage`), `set` and `remove`. A change checks the caller's role first
+  (`mayManageConnections`: a member is `not_allowed` and nothing is written),
+  then that a sealer exists (`not_configured`), then the key (`invalid_key`,
+  with a `ModelKeyProblem`). A stored row is `set` only while it opens: a text
+  copied from another row, a rotated key or no sealer at all reads
+  `needs_entering`. Removing a key that is not set is still ok.
+- **The routes** (`adapters/http/modelKeys.ts`, `MODEL_KEY_ROUTES`, behind
+  `requireCaller`): `GET /api/model-keys` (200 `ModelKeys`, any member),
+  `PUT /api/model-keys/{harness}` with `{ key }` (200 the key's view; 400
+  `invalid_key` with its `problem`, or `invalid_request` for a harness that is
+  not one or a body that is not `{ key }`; 403 `not_allowed`; 503
+  `keys_not_configured`) and `DELETE` of the same path (204; 400; 403; 503).
+  Every answer says `Cache-Control: no-store`, the caller check's refusals
+  included (a middleware runs before it); only the front door's 403
+  `bad_origin`, which comes before any route, does not. The body's schema
+  checks shape alone; the domain decides what a key may be.
+- **Who reads a key.** Only `keyFor` and `harnessesWithKeys`, which open it
+  for a workspace and harness (null, or left out, when it does not open). The
+  runner's claim and a start's facts will read them, as the design "Cloud ·
+  Design: Shared runner pools" (above) says; neither is built yet, so nothing
+  reads a key today. They trust the workspace id they are given: it must come
+  from the app's own records (a session's or a lease's row), never from a
+  runner's message. No answer, log line or view holds a key: a view has no
+  field for it, and `modelKeysApp.test.ts` searches every answer and every
+  line logged by `console` (every level, for the whole file) for one.
+- **Who sets them.** Owners and admins, in Settings › Model keys.
 
 ## The runner's socket
 

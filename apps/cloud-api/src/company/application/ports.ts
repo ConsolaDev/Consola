@@ -603,3 +603,24 @@ export type AgentRunPorts = Pick<CloudSessionPorts, 'sessions' | 'runners' | 'id
   runs: RunStore;
   report: (line: string) => void;
 };
+
+/** A workspace's model key for one harness: the key sealed, never in the clear. */
+export type ModelKeyRow = {
+  workspaceId: string;
+  harness: Harness;
+  sealed: Sealed;
+  /** The person's id who entered it, with no foreign key (rule 2). */
+  setBy: string;
+  /** Epoch seconds. */
+  setAt: number;
+};
+
+/** A workspace's model keys, one per harness. */
+export type ModelKeyStore = {
+  list(workspaceId: string): Promise<ModelKeyRow[]>;
+  get(workspaceId: string, harness: Harness): Promise<ModelKeyRow | null>;
+  /** Inserts the key, or replaces the harness's. */
+  set(row: ModelKeyRow): Promise<void>;
+  /** Whether there was a key to remove. */
+  remove(workspaceId: string, harness: Harness): Promise<boolean>;
+};

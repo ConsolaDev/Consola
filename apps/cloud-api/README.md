@@ -432,7 +432,7 @@ theirs alone.
 | `GET /api/runs` | the runs the caller sees, newest first, with the counts per phase and the factories and teams the filters offer; filters `phase` (repeatable), `factoryId`, `teamId`, `mine`, `q`; pages by `cursor` and `limit` |
 | `GET /api/runs/{runId}` | one run: the agent that takes its first turn, its request, the session holding its conversation, and its team's agents as the version it started from defines them |
 
-The table is `run`. Migration `0012_runs_without_steps` dropped what the
+The table is `run`. Migration `0013_runs_without_steps` dropped what the
 steps engine left (its approvals, steps and the automation runs a request
 started); every agent run stayed.
 
