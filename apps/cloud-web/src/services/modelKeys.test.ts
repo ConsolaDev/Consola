@@ -59,6 +59,26 @@ describe('load', () => {
     expect(seen[0]?.workspace).toBe('ws-sprocket');
   });
 
+  it('skips an entry of a harness or state it does not know, and keeps the rest', async () => {
+    const newer = {
+      ...list,
+      keys: [
+        ...list.keys,
+        { harness: 'gemini', state: 'set', setAt: 1 },
+        { harness: 'claude', state: 'revoked', setAt: null },
+      ],
+    };
+    const { service } = harness({ 'GET /api/model-keys': { status: 200, body: newer } });
+    expect(await service.load(SPROCKET)).toEqual({ kind: 'loaded', keys: list });
+    const bad = harness({
+      'GET /api/model-keys': {
+        status: 200,
+        body: { ...list, keys: [{ harness: 'claude', state: 'set', setAt: 'x' }] },
+      },
+    });
+    expect(await bad.service.load(SPROCKET)).toEqual({ kind: 'unavailable' });
+  });
+
   it('is unavailable for an answer it does not expect, and for a failed call', async () => {
     const odd = harness({ 'GET /api/model-keys': { status: 200, body: { keys: 'none' } } });
     expect(await odd.service.load(SPROCKET)).toEqual({ kind: 'unavailable' });

@@ -95,13 +95,20 @@ export function createModelKeys(ports: ModelKeyPorts) {
       return { kind: 'ok' };
     },
 
-    /** The workspace's key for the harness, opened, or null: none set, or one that no longer opens. */
+    /**
+     * The workspace's key for the harness, opened, or null: none set, or one that no longer opens.
+     * It trusts `workspaceId`, which must come from the app's own records (a session's or a
+     * lease's row), never from a runner's message.
+     */
     async keyFor(workspaceId: string, harness: Harness): Promise<string | null> {
       const row = await store.get(workspaceId, harness);
       return row === null ? null : open(row);
     },
 
-    /** The harnesses the workspace has a key for that opens. */
+    /**
+     * The harnesses the workspace has a key for that opens. Like `keyFor`, it trusts
+     * `workspaceId`: from the app's own records, never from a runner's message.
+     */
     async harnessesWithKeys(workspaceId: string): Promise<Harness[]> {
       const rows = await store.list(workspaceId);
       return HARNESSES.filter((harness) => {

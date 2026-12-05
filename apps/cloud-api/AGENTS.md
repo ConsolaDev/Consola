@@ -267,11 +267,11 @@ Each part is built in rings, and imports point inward only.
   (`modelKeys.ts`). A use case is a plain function that takes its
   ports first.
 - `company/adapters/` implements the ports with a library, one folder each:
-  - `persistence/` is Drizzle: the tables (`tables.ts`, GitHub's
+  - `persistence/` is Drizzle: the tables (`tables.ts`, which also holds
+    `workspace_model_key`, whose store is `modelKeys.ts`; GitHub's
     `github_installation`, `github_token_mint` and `github_event` in
-    `gitHubTables.ts`, and Slack's in `slackTables.ts`, which company's
-    `schema` holds with `tables.ts`; the table `workspace_model_key` is in
-    `tables.ts` and its store is `modelKeys.ts`), one store per port, which `stores.ts`,
+    `gitHubTables.ts`; and Slack's in `slackTables.ts`, which company's
+    `schema` holds with `tables.ts`), one store per port, which `stores.ts`,
     `gitHubStores.ts` (`createGitHubStores`) and `slackStores.ts`
     (`createSlackStores`) build, and `openWorkspace` (`teams.ts`);
   - `http/` is company's contract (`contract.ts`, GitHub's routes in
@@ -2212,14 +2212,17 @@ in `adapters/persistence/tables.ts` and its store in
   `keys_not_configured`) and `DELETE` of the same path (204; 400; 403; 503).
   Every answer says `Cache-Control: no-store`, the caller check's refusals
   included (a middleware runs before it); only the front door's 403
-  `bad_origin`, which comes before any route, does not. The body's schema checks shape
-  alone; the domain decides what a key may be.
-- **Who reads a key.** Only `keyFor` and `harnessesWithKeys`, which open it for
-  a workspace and harness (null, or left out, when it does not open). A runner's
-  claim and a start's facts will read them (PR E's `ModelKeyReader`); neither is
-  built yet. No answer, log line or view holds a key: a view has no field for
-  it, and `modelKeysApp.test.ts` searches every answer and every line logged by
-  `console` (every level, for the whole file) for one.
+  `bad_origin`, which comes before any route, does not. The body's schema
+  checks shape alone; the domain decides what a key may be.
+- **Who reads a key.** Only `keyFor` and `harnessesWithKeys`, which open it
+  for a workspace and harness (null, or left out, when it does not open). The
+  runner's claim and a start's facts will read them, as the design "Cloud ·
+  Design: Shared runner pools" (above) says; neither is built yet, so nothing
+  reads a key today. They trust the workspace id they are given: it must come
+  from the app's own records (a session's or a lease's row), never from a
+  runner's message. No answer, log line or view holds a key: a view has no
+  field for it, and `modelKeysApp.test.ts` searches every answer and every
+  line logged by `console` (every level, for the whole file) for one.
 - **Who sets them.** Owners and admins, in Settings › Model keys.
 
 ## The runner's socket

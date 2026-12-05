@@ -26,10 +26,10 @@ const NOT_CONFIGURED = { error: 'keys_not_configured' } as const;
 /**
  * Registers model keys' routes on `app`. Each takes `requireCaller` as route middleware, so the
  * role is the caller's at this request, asks a use case and maps its answer to a status and a
- * body. Every answer says `Cache-Control: no-store`, the caller check's refusals too (a middleware
- * sets it before the check runs); only the front door's 403 `bad_origin`, which comes before any
- * route, does not. A key reaches a use case from a body and
- * never leaves one: no schema of an answer has a field for it.
+ * body. Every answer says `Cache-Control: no-store`, the caller check's refusals too (a
+ * middleware sets it before the check runs); only the front door's 403 `bad_origin`, which comes
+ * before any route, does not. A key reaches a use case from a body and never leaves one: no
+ * schema of an answer has a field for it.
  */
 export function registerModelKeyRoutes(app: OpenAPIHono, deps: ModelKeyRouteDeps): void {
   const { whoIsAsking, membership, modelKeys } = deps;

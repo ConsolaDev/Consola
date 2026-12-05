@@ -148,7 +148,7 @@ function HarnessKey({
         <p className="settings-option-label" id={`${id}-label`}>
           {words.words}
         </p>
-        <p className="settings-option-description">
+        <p className="settings-option-description" id={`${id}-state`} aria-live="polite">
           {MODEL_KEY_STATE_WORDS[state](words.label, enteredAt(view?.setAt ?? null))}
         </p>
       </div>
@@ -180,7 +180,7 @@ function HarnessKey({
               // Read-only, never disabled: a disabled field drops the keyboard.
               readOnly={pending}
               aria-invalid={problem !== null}
-              aria-describedby={problem === null ? undefined : `${id}-problem`}
+              aria-describedby={problem === null ? `${id}-state` : `${id}-state ${id}-problem`}
               onChange={(event) => setKey(event.target.value)}
             />
             {problem !== null && (

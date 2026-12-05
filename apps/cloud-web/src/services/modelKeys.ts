@@ -33,23 +33,45 @@ function problemOf(error: unknown): ModelKeyProblem | null {
     : null;
 }
 
+function isKnownHarness(value: unknown): boolean {
+  return value === 'claude' || value === 'codex';
+}
+
+function isKnownState(value: unknown): boolean {
+  return value === 'set' || value === 'not_set' || value === 'needs_entering';
+}
+
 function isKeyView(value: unknown): value is ModelKeyView {
   return (
     isObject(value) &&
-    (value.harness === 'claude' || value.harness === 'codex') &&
-    (value.state === 'set' || value.state === 'not_set' || value.state === 'needs_entering') &&
+    isKnownHarness(value.harness) &&
+    isKnownState(value.state) &&
     (value.setAt === null || typeof value.setAt === 'number')
   );
 }
 
-function isModelKeys(value: unknown): value is ModelKeys {
-  return (
-    isObject(value) &&
-    typeof value.configured === 'boolean' &&
-    typeof value.canManage === 'boolean' &&
-    Array.isArray(value.keys) &&
-    value.keys.every(isKeyView)
-  );
+/**
+ * The list as the page reads it. The web app and the API deploy apart, so an entry may name a
+ * harness or a state this build does not know: it is skipped, and the rest are read. An entry
+ * that names known ones but is malformed, and an answer of the wrong shape, are still refused.
+ */
+function modelKeysOf(value: unknown): ModelKeys | null {
+  if (
+    !isObject(value) ||
+    typeof value.configured !== 'boolean' ||
+    typeof value.canManage !== 'boolean' ||
+    !Array.isArray(value.keys)
+  ) {
+    return null;
+  }
+  const keys: ModelKeyView[] = [];
+  for (const entry of value.keys as unknown[]) {
+    if (!isObject(entry)) return null;
+    if (!isKnownHarness(entry.harness) || !isKnownState(entry.state)) continue;
+    if (!isKeyView(entry)) return null;
+    keys.push(entry);
+  }
+  return { configured: value.configured, canManage: value.canManage, keys };
 }
 
 /** The answers the two changing routes share, or null for one a call reads itself. */
@@ -88,10 +110,8 @@ export function createModelKeysService(options: ApiOptions = {}): ModelKeysServi
       try {
         const answer = await onWorkspace(workspace.id, (api) => api.GET('/api/model-keys'));
         if ('kind' in answer) return answer;
-        if (answer.response.status === 200 && isModelKeys(answer.data)) {
-          return { kind: 'loaded', keys: answer.data };
-        }
-        return UNAVAILABLE;
+        const keys = answer.response.status === 200 ? modelKeysOf(answer.data) : null;
+        return keys === null ? UNAVAILABLE : { kind: 'loaded', keys };
       } catch {
         return UNAVAILABLE;
       }

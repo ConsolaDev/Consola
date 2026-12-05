@@ -37,7 +37,7 @@ describe('checkModelKey', () => {
     expect(checkModelKey('a b c d e f g h')).toEqual({ ok: false, problem: 'not_text' });
     expect(checkModelKey('sk-ant-0123456é')).toEqual({ ok: false, problem: 'not_text' });
     expect(checkModelKey('sk-ant-01234\n56789')).toEqual({ ok: false, problem: 'not_text' });
-    expect(checkModelKey(12345678)).toEqual({ ok: false, problem: 'not_text' });
+    expect(checkModelKey(12_345_678)).toEqual({ ok: false, problem: 'not_text' });
     expect(checkModelKey(null)).toEqual({ ok: false, problem: 'not_text' });
   });
 });
