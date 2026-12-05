@@ -15,7 +15,7 @@ import {
   usageFacts,
 } from './runFacts';
 import type { ChatFacts, Facts, HostModel, RunFactsInput, ThreadFacts } from './runFacts';
-import type { RunAgent, RunDetail, RunSummary } from './runs';
+import type { RunAgent, RunSummary } from './runs';
 
 const NOW = Date.parse('2026-12-02T10:05:00.000Z');
 const SHA = '0123456789abcdef0123456789abcdef01234567';
