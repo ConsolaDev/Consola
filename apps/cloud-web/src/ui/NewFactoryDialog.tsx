@@ -19,7 +19,8 @@ import { SourceChoice } from './SourceChoice';
 import './NewFactoryDialog.css';
 
 /**
- * New factory, a modal dialog over the dashboard, opened from the Factories group's +: a name, the team
+ * New factory, a modal dialog over the dashboard, opened from the Factory group's +, the picker,
+ * or the Factories page: a name (the one typed where no factory had it, `initialName`), the team
  * that owns it, and where its files come from. The teams offered are the ones the API lists for
  * the person, exactly the teams it lets them make a factory for; someone it lists in no team is
  * told to ask to be added to one. Its files are stored by Consola; a GitHub repository is shown
@@ -33,19 +34,22 @@ import './NewFactoryDialog.css';
 export function NewFactoryDialog({
   teams,
   workspace,
+  initialName = '',
   onCreated,
   onStale,
   onClose,
 }: {
   teams: Team[];
   workspace: MyWorkspace;
+  /** The name it starts with: what the person typed where no factory had it, or none. */
+  initialName?: string;
   onCreated: (factory: Factory) => Promise<void>;
   onStale: () => Promise<void>;
   onClose: () => void;
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  const [draft, setDraft] = useState<FactoryDraft>(() => newFactoryDraft(teams));
+  const [draft, setDraft] = useState<FactoryDraft>(() => newFactoryDraft(teams, initialName));
   const [tried, setTried] = useState(false);
   const [messages, setMessages] = useState<FactoryFormMessages>({});
   const [pending, setPending] = useState(false);
@@ -53,11 +57,17 @@ export function NewFactoryDialog({
   const teamSelect = useRef<HTMLSelectElement>(null);
 
   // A modal dialog, so the dashboard behind it is inert; it opens on the person's own click, so
-  // the keyboard starts in it.
+  // the keyboard starts in it, in the name (a modal dialog would hand it to its first button), at
+  // the end of a name already typed.
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
     if (!element.open) element.showModal();
+    const name = nameInput.current;
+    if (name) {
+      name.focus();
+      name.setSelectionRange(name.value.length, name.value.length);
+    }
     return () => element.close();
   }, []);
 
@@ -159,8 +169,6 @@ export function NewFactoryDialog({
               aria-describedby={described(!!messages.name && `${id}-name-error`)}
               disabled={pending}
               onChange={(event) => change({ ...draft, name: event.target.value })}
-              // The dialog opens on the person's own click, so the field takes the keyboard.
-              autoFocus
             />
             {messages.name && (
               <p id={`${id}-name-error`} className="error">

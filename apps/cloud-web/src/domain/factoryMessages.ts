@@ -22,7 +22,7 @@ export const FACTORIES_INTRO =
 export const FACTORIES_ACCESS_NOTE =
   'Owners and admins see every factory. Everyone else sees their teams’ factories.';
 
-/** Said under the sidebar's Factories heading when the person sees none. */
+/** Said in the panel's Factory group when the person sees none. */
 export const NO_FACTORIES = 'No factories yet';
 
 /** Said where a factory would be made, to someone the API lists in no team. */
@@ -134,19 +134,56 @@ export function messagesForFactoryChange(change: FactoryChange): FactoryFormMess
   }
 }
 
-/** Each page of a factory, as the sidebar lists it and the page's title names it. */
+/** Each page of a factory, as the panel lists it and the breadcrumb bar names it. */
 export const FACTORY_PAGE_LABELS: Record<FactoryPageId, string> = {
   session: 'New session',
   definition: 'Factory definition',
   settings: 'Settings',
 };
 
-/** The chevron that shows or hides a factory's sections (its pages) in the sidebar. */
-export function foldLabel(factoryName: string, unfolded: boolean): string {
-  return unfolded ? `Hide ${factoryName}’s sections` : `Show ${factoryName}’s sections`;
+/** The current factory's runs, as the panel lists them under the picker. */
+export const FACTORY_RUNS_LABEL = 'Runs';
+
+/** What opens the picker, beside the factory's name in the panel and in the bar. */
+export const SWITCH_FACTORY = 'Switch factory';
+
+/** The picker's trigger in the panel, named for a screen reader: the factory, then what it does. */
+export function pickerTriggerLabel(factoryName: string): string {
+  return `${factoryName}, ${SWITCH_FACTORY.toLowerCase()}`;
 }
 
-/** The sidebar's one line for factories it could not list, short beside the page's sentences. */
+/** The picker's search field: where the keyboard lands as it opens. */
+export const PICKER_PLACEHOLDER = 'Switch to…';
+export const PICKER_SEARCH_LABEL = 'Find a factory';
+
+/** The picker's foot, and the Factories page's button. */
+export const ALL_FACTORIES = 'All factories';
+export const NEW_FACTORY = 'New factory';
+
+/** What the picker and the Factories page offer when nothing matches what was typed. */
+export function newFactoryNamed(name: string): string {
+  return `New factory named “${name}”`;
+}
+
+/** Said where the picker's or the Factories page's search matches no factory. */
+export function noFactoryMatches(query: string): string {
+  return `No factory matches “${query.trim()}”.`;
+}
+
+/** The Factories page's search. */
+export const SEARCH_FACTORIES = 'Search factories…';
+
+/** The Factories page with no factory to list: what fills it. */
+export const NO_FACTORIES_TITLE = 'No factories yet';
+export const NO_FACTORIES_WORDS =
+  'A factory holds the automations, agents and skills a team runs. Make the first one, and its team can start sessions with it.';
+
+/** A factory's latest version, as the Factories page lists it. */
+export function versionWords(version: number): string {
+  return `Version ${version}`;
+}
+
+/** The panel's one line for factories it could not list, short beside the page's sentences. */
 export function sidebarLineForFactoriesState(
   state: Exclude<FactoriesState, { kind: 'listed' }>,
 ): string {
@@ -275,7 +312,7 @@ export function changeLine(summary: ChangeSummary): string {
   return parts.join(' · ');
 }
 
-/** What the sidebar's dot on a factory's definition means. */
+/** What the panel's dot on a factory's definition means. */
 export const UNSAVED_EDITS = 'Unsaved changes';
 
 /** Said where a factory's definition would be, when the page's code could not be loaded. */

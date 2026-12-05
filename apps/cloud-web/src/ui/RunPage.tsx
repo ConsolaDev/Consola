@@ -1,11 +1,11 @@
 import { ExternalLink, List } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { RUN_NOT_FOUND } from '../domain/crumbs';
 import { NO_FILTERS, withFactory } from '../domain/runFilters';
 import { messageForRunAnswer, runRefreshFailedWords } from '../domain/runMessages';
 import { RUN_POLL_WAITING_MS, runPollDelay, safeItemUrl } from '../domain/runs';
 import type { RunAnswer, RunDetail } from '../domain/runs';
-import { hashOfRun } from '../domain/runsRoute';
 import type { RunPlace } from '../domain/runsRoute';
 import { itemKindOf, itemLabel, itemLinkWords, lookOf, statusWords } from '../domain/runWords';
 import type { WorkspaceMember } from '../domain/teams';
@@ -18,6 +18,7 @@ import { ApprovalCard } from './ApprovalCard';
 import { RunInfoPanel } from './RunInfoPanel';
 import type { RunInfoSectionId } from './RunInfoPanel';
 import { RequestPane, StepsPane } from './RunPanes';
+import { noteRunMissing, noteRunRead } from './runCrumbs';
 import { RunStop } from './RunStop';
 import { StatusGlyph } from './RunStatusIcon';
 import { useCloudSession } from './useCloudSession';
@@ -31,8 +32,10 @@ type PageView =
   | { kind: 'refused'; answer: Exclude<RunAnswer, { kind: 'found' }> };
 
 /**
- * One run, laid out as the desktop lays out a session: its header (the way back to the list, the
- * run's name, its status, and its controls), then its main pane beside the info panel. A request's
+ * One run, laid out as the desktop lays out a session: its header (its status and its controls,
+ * under the breadcrumb bar, which names it and where it sits), then its main pane beside the info
+ * panel. What its record says of it (its factory, title and request) goes to the bar
+ * (`runCrumbs.ts`). A request's
  * pane is its conversation with the orchestrator; an automation run's is its steps. While the
  * session a request's conversation is held in starts or runs, the header has Stop (`RunStop`).
  *
@@ -78,6 +81,7 @@ export function RunPage({
     if (!current()) return null;
     if (answer.kind === 'found') {
       setView({ kind: 'shown', detail: answer.detail, failedAt: null });
+      noteRunRead(workspace.id, answer.detail);
       return runPollDelay(answer.detail);
     }
     const previous = shownView.current;
@@ -87,6 +91,7 @@ export function RunPage({
       return RUN_POLL_WAITING_MS;
     }
     setView({ kind: 'refused', answer });
+    noteRunMissing(workspace.id, runId);
     return null;
   });
 
@@ -131,26 +136,10 @@ export function RunPage({
       {(held) => (
         <div className="run-page">
           <header className="run-header">
-            <h1 className="run-crumbs">
-              <a className="run-crumb" href={listHash}>
-                Runs
-              </a>
-              <span className="run-crumb-sep" aria-hidden="true">
-                /
-              </span>
-              {detail?.parent && (
-                <>
-                  <a className="run-crumb run-crumb-parent" href={hashOfRun(detail.parent.id)}>
-                    {detail.parent.title}
-                  </a>
-                  <span className="run-crumb-sep" aria-hidden="true">
-                    /
-                  </span>
-                </>
-              )}
-              <span className="run-crumb-name">
-                {run ? run.title : view.kind === 'refused' ? 'Not found' : ''}
-              </span>
+            {/* The breadcrumb bar above says where the run is and names it; its title is the
+                page's one heading all the same. */}
+            <h1 className="sr-only">
+              {run ? run.title : view.kind === 'refused' ? RUN_NOT_FOUND : 'Loading the run…'}
             </h1>
             {run && look && (
               <span className="run-state" data-look={look}>

@@ -1,7 +1,7 @@
 /* A factory's New session page (`FactorySessionPage`), a wide page that lays itself out: a centred
-   column of at most 760px, the factory's tile and name over the box a session starts from. Its
-   first row sits below the panel toggle's notch (`--notch-height`), so it needs no
-   `--notch-inset`. Every class here is `factory-session`. */
+   column of at most 760px, the factory's tile and name over the box a session starts from, under
+   the breadcrumb bar, which makes room for the panel toggle's notch. Every class here is
+   `factory-session`. */
 
 .factory-session {
   display: flex;
@@ -11,7 +11,7 @@
   width: 100%;
   max-width: 760px;
   margin: 0 auto;
-  padding: max(calc(var(--notch-height, 32px) + 16px), clamp(40px, 14vh, 140px)) 20px 40px;
+  padding: clamp(40px, 14vh, 140px) 20px 40px;
 }
 
 .factory-session-identity {

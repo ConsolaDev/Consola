@@ -378,8 +378,8 @@ code {
    gap, so a rail section sits level with the panel's row at its index, Agents with Overview.
 
    Hiding or showing the panel is one motion (`--shell-motion`, one curve): the panel's track
-   and the notch's reveal move the sheet's edge, the panel's rows slide and fade, the pages'
-   headers make room for the notch, and the toggle's pane fills or drains, all on it. */
+   and the notch's reveal move the sheet's edge, the panel's rows slide and fade, the breadcrumb
+   bar makes room for the notch, and the toggle's pane fills or drains, all on it. */
 .shell {
   --rail-width: 52px;
   --panel-width: 240px;
@@ -399,7 +399,7 @@ code {
   /* The toggle, a 28px square in the head row, 8px in from the rail's column. */
   --toggle-size: 28px;
   --toggle-left: calc(var(--rail-column) + 8px);
-  /* How far the notch reaches into the sheet's top row, which a page's first row adds to its
+  /* How far the notch reaches into the sheet's top row, which the breadcrumb bar adds to its
      left padding (`--notch-inset`): none while the panel shows. `.sheet-notch` draws it at
      this size: 44px wide, 32px tall. */
   --notch-width: 44px;
@@ -1091,106 +1091,83 @@ code {
   outline-offset: 1px;
 }
 
-/* ---- A factory: its row and chevron, its pages under it ---- */
+/* ---- The Factory group: the picker's trigger, and the current factory's rows ---- */
 
-.factory-row {
-  position: relative;
+/* The current factory as a control (Entire's picker): its tile and name on the page's own
+   surface, framed by a hairline, the chevrons that say it opens at its end. It holds the row
+   rhythm's width, so the rows under it line up with it. */
+.factory-trigger {
   display: flex;
   align-items: center;
-}
-
-/* The chevron sits inside the row's right end, so the row's fill runs under it, and stays
-   while the pointer is on the chevron. */
-.factory-row-link {
-  padding-right: calc(var(--sidebar-row-padding-x) + 20px);
-}
-
-.factory-row:hover > .factory-row-link {
-  background: var(--hover);
-}
-
-.factory-row-name {
-  font-weight: var(--font-weight-medium);
-}
-
-/* The desktop's tree toggle: a 16px column, 20px tall, tertiary until pointed at. */
-.factory-row-toggle {
-  position: absolute;
-  top: 50%;
-  right: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-3);
-  transform: translateY(-50%);
-  cursor: pointer;
-}
-
-button.factory-row-toggle:hover {
-  background: var(--hover);
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  margin: 2px 0 6px;
+  padding: 0 6px 0 7px;
+  box-sizing: border-box;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg);
   color: var(--text);
+  font: inherit;
+  font-size: var(--sidebar-font-size);
+  font-weight: var(--font-weight-medium);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms var(--ease-out-quart);
 }
 
-.factory-row-toggle:focus-visible {
+.factory-trigger:hover,
+.factory-trigger[data-state="open"] {
+  border-color: color-mix(in srgb, var(--text) 30%, transparent);
+}
+
+.factory-trigger:focus-visible {
   outline: 1px solid var(--focus-ring);
   outline-offset: -1px;
 }
 
-/* The factory open, folded: its own row is marked, since its page's row is hidden. */
-.factory-row-link[data-open] {
-  background: var(--active);
-}
-
-/* The desktop's fold: one chevron that turns, rather than two that swap. */
-.fold-chevron {
-  flex: none;
-  transform: rotate(-90deg);
-  transition: transform 200ms var(--ease-out-quart);
-}
-
-.fold-chevron[data-open] {
-  transform: none;
-}
-
-/* A factory's pages: indented so their icons sit under its name, with the desktop tree's line
-   down the tile's middle tying them to it. */
-.factory-pages {
-  position: relative;
+.factory-trigger-face {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 2px 0 0;
-  padding: 0;
-  list-style: none;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
-.factory-pages::before {
-  content: "";
-  position: absolute;
-  top: 2px;
-  bottom: 2px;
-  left: calc(var(--sidebar-row-padding-x) + var(--sidebar-tile-size) / 2);
-  width: 1px;
-  background: var(--line);
-  pointer-events: none;
+/* Another factory picked: its tile and name come in where the last one was, on the shell's
+   curve, quickly enough never to hold up the rows under it. */
+.factory-trigger-face[data-swapped] {
+  animation: factory-swap calc(var(--shell-duration) * 0.75) var(--shell-ease);
 }
 
-.factory-page-link {
-  padding-left: calc(
-    var(--sidebar-row-padding-x) +
-    var(--sidebar-tile-size) +
-    var(--sidebar-tile-gap)
-  );
+@keyframes factory-swap {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
 }
 
-/* Unsaved edits left on a factory's definition: a quiet dot at the row's end, as an editor's tab
-   shows one, kept clear of the fold's chevron on the factory's own row. */
+.factory-trigger-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.factory-trigger-chevron {
+  flex: none;
+  color: var(--text-3);
+}
+
+.factory-trigger:hover .factory-trigger-chevron,
+.factory-trigger[data-state="open"] .factory-trigger-chevron {
+  color: var(--text-2);
+}
+
+/* Unsaved edits left on a factory's definition: a quiet dot at its row's end, as an editor's tab
+   shows one. */
 .nav-unsaved {
   flex: none;
   width: 6px;
@@ -1201,8 +1178,145 @@ button.factory-row-toggle:hover {
   background: var(--text-2);
 }
 
-.factory-row-link .nav-unsaved {
-  margin-right: 18px;
+/* ---- The factory picker: a search over the factories, opened from the panel or the bar ---- */
+
+/* Wider than the panel's trigger, so a name is read whole; above the narrow window's panel. */
+.factory-picker {
+  z-index: 40;
+  box-sizing: border-box;
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-pop);
+  box-shadow: var(--float-shadow);
+  font-size: var(--font-size-md);
+}
+
+.picker-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-3);
+}
+
+.picker-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-md);
+}
+
+/* The caret says the keyboard is here; the field is the popover's head, not a box of its own. */
+.picker-search-input:focus-visible {
+  outline: none;
+}
+
+.picker-search-input::placeholder {
+  color: var(--text-3);
+}
+
+.picker-empty {
+  margin: 0;
+  padding: 10px 12px 2px;
+  overflow-wrap: anywhere;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+}
+
+/* The factories scroll; the foot (All factories, New factory) stays in view under them. */
+.picker-list {
+  display: flex;
+  flex-direction: column;
+  max-height: min(400px, 64vh);
+}
+
+.picker-found {
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: 4px;
+  overflow-y: auto;
+}
+
+.picker-foot {
+  flex: none;
+  padding: 4px;
+}
+
+.picker-found + .picker-foot {
+  border-top: 1px solid var(--line);
+}
+
+/* A row as the desktop's menus draw one: the keyboard's place and the pointer's are one fill. */
+.picker-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 5px 8px;
+  box-sizing: border-box;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+}
+
+.picker-option[data-active] {
+  background: var(--hover);
+}
+
+/* A name is read whole on one line, or two for the longest, and its row's title holds all of it. */
+.picker-option-name {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: var(--line-height-tight);
+  overflow-wrap: anywhere;
+}
+
+.picker-option-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--text-2);
+}
+
+.picker-option-check {
+  flex: none;
+  color: var(--text);
+}
+
+.picker-option-quiet {
+  color: var(--text-2);
+}
+
+.picker-option-quiet[data-active] {
+  color: var(--text);
+}
+
+/* What was typed, found in a name: set in the text's full weight, as the definition's file filter
+   sets it. */
+mark.match {
+  background: none;
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
 }
 
 /* ---- The narrow page's workspace menu, after the desktop's (`Layout/WorkspaceMenu.tsx`) ---- */
@@ -1333,12 +1447,14 @@ button.factory-row-toggle:hover {
 
 /* ---- The open section, on its sheet ---- */
 
-/* The sheet scrolls on its own, so a page's own header sticks to its top and the chrome stays
-   put. A page as tall as the sheet takes `--page-height`, the sheet's height inside its edge.
-   Its edge is `--sheet-edge`, the hairline as one solid colour, so the notch's edge, drawn over
-   it, meets it without a seam. A page's first row makes room for the notch (`--notch-inset`). */
+/* The sheet: the breadcrumb bar as its first row, then the page, which scrolls on its own under
+   it, so a page's own header sticks to the top of what scrolls and the chrome and the bar stay
+   put. A page as tall as what scrolls takes `--page-height`, the sheet's height inside its edge
+   less the bar's. Its edge is `--sheet-edge`, the hairline as one solid colour, so the notch's
+   edge, drawn over it, meets it without a seam. */
 .content {
-  --page-height: calc(100dvh - 2 * var(--sheet-gap) - 2px);
+  --crumbs-height: 40px;
+  --page-height: calc(100dvh - 2 * var(--sheet-gap) - 2px - var(--crumbs-height));
 
   grid-area: content;
   display: flex;
@@ -1346,10 +1462,184 @@ button.factory-row-toggle:hover {
   min-width: 0;
   min-height: 0;
   margin: var(--sheet-gap) var(--sheet-gap) var(--sheet-gap) 0;
-  overflow: auto;
+  overflow: hidden;
   border: 1px solid var(--sheet-edge);
   border-radius: var(--sheet-radius);
   background: var(--bg);
+}
+
+.content-scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* ---- The breadcrumb bar: the sheet's first row, on every page ---- */
+
+/* Laid out as a run's header was (40px, a hairline under it, 16px to the first word), and the
+   one row that makes room for the notch while the panel hides (`--notch-inset`), as the notch
+   forms. Each crumb is a pill that fills when pointed at; the page on screen is the last, in the
+   text's colour. The workspace and the factory hold their width; the page and its item give way. */
+.crumbs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--crumbs-height);
+  min-width: 0;
+  padding: 0 10px;
+  padding-left: calc(10px + var(--notch-inset));
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--line);
+  transition: padding-left var(--shell-motion);
+}
+
+.crumbs-list {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--sidebar-font-size);
+}
+
+.crumbs-item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+}
+
+/* An item on the way (a run's request) gives way before the page on screen does, and never takes
+   more than its share; a page on the way (Runs) keeps its width, and the page on screen a few
+   letters whatever happens. */
+.crumbs-item[data-role="item"] {
+  flex: 0 4 auto;
+  min-width: 5ch;
+  max-width: 36ch;
+}
+
+.crumbs-item[data-kind="here"] {
+  flex: 0 1 auto;
+  min-width: 6ch;
+}
+
+/* The slash between crumbs is drawn, never read: a screen reader hears the list. */
+.crumbs-item + .crumbs-item::before {
+  content: "/" / "";
+  flex: none;
+  padding: 0 2px;
+  color: var(--text-3);
+  user-select: none;
+}
+
+.crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background 140ms var(--ease-out-quart),
+    color 140ms var(--ease-out-quart);
+}
+
+a.crumb:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+a.crumb:focus-visible,
+.crumb-switch:focus-visible {
+  outline: 1px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+
+.crumb-here {
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
+}
+
+.crumb-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The factory and the picker's chevron beside it: one crumb, two places to press. The picker
+   lines up with the whole pair (`.crumb-anchor`, a box over it that takes no pointer). */
+.crumb-pair {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.crumb-anchor {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.crumb-pair > .crumb {
+  padding-right: 3px;
+}
+
+.crumb-switch {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  transition:
+    background 140ms var(--ease-out-quart),
+    color 140ms var(--ease-out-quart);
+}
+
+.crumb-switch:hover,
+.crumb-switch[data-state="open"] {
+  background: var(--hover);
+  color: var(--text);
+}
+
+/* A crumb still being read keeps its room: a quiet bar, still, never shimmering. */
+.crumb-pending-bar {
+  display: block;
+  width: 96px;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--hover);
+}
+
+.crumbs-item[data-kind="here"] .crumb-pending-bar {
+  width: 160px;
+}
+
+/* What was being read arrives where its room was kept: it fades in, and nothing after it moves. */
+.crumbs-item[data-settled] > * {
+  animation: crumb-settle calc(var(--shell-duration) * 0.75) var(--shell-ease);
+}
+
+@keyframes crumb-settle {
+  from {
+    opacity: 0;
+  }
 }
 
 .content-inner {
@@ -1457,9 +1747,15 @@ button.factory-row-toggle:hover {
     animation: shade-in calc(var(--shell-duration) * 0.75) var(--shell-ease);
   }
 
-  /* The reading column starts under the notch. */
   .content-inner {
-    padding-block: calc(var(--notch-height) + 8px) 36px;
+    padding-block: 24px 36px;
+  }
+
+  /* The workspace is its icon alone, and a run's request steps out (its run's page links it), so
+     the page on screen keeps its room. */
+  .crumb-workspace > .crumb-label,
+  .crumbs-item[data-role="item"] {
+    display: none;
   }
 }
 
@@ -1688,7 +1984,10 @@ button.factory-row-toggle:hover {
   }
 
   .nav-row,
-  .fold-chevron,
+  .crumb,
+  .crumb-switch,
+  .crumbs,
+  .factory-trigger,
   .shell,
   .panel,
   .panel[data-shown],
@@ -1701,7 +2000,9 @@ button.factory-row-toggle:hover {
   }
 
   .rail-notice,
-  .panel-shade {
+  .panel-shade,
+  .factory-trigger-face[data-swapped],
+  .crumbs-item[data-settled] > * {
     animation: none;
   }
 

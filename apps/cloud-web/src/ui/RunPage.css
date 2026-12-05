@@ -1,5 +1,5 @@
 /* A run's page, laid out as the desktop lays out a session: its header (the desktop's
-   `.workspace-view-header`: "Runs / name" with the name in the accent, a status chip, 24px
+   `.workspace-view-header`, under the breadcrumb bar that names the run: a status chip, 24px
    controls at its end), then the main pane beside the info panel, which keeps its place while
    the pane scrolls. A request's pane is a conversation's column; an automation run's is its
    steps, hung from one thread. */
@@ -21,63 +21,9 @@
   min-width: 0;
   min-height: 40px;
   padding: 6px 16px;
-  /* Room for the shell's notch while the panel hides (`--notch-inset`), made as it forms. */
-  padding-left: calc(16px + var(--notch-inset, 0px));
   box-sizing: border-box;
   border-bottom: 1px solid var(--line);
   background: var(--bg);
-  transition: padding-left var(--shell-motion, 0s);
-}
-
-/* The name gives way first, then the parent's; the way back and the status stay whole. */
-.run-crumbs {
-  display: flex;
-  flex: 1000 0 0%;
-  align-items: center;
-  min-width: 48px;
-  max-width: max-content;
-  margin: 0;
-  font-size: var(--font-size-md);
-  font-weight: var(--font-weight-medium);
-  white-space: nowrap;
-}
-
-.run-crumb {
-  flex: none;
-  color: var(--text-2);
-  text-decoration: none;
-}
-
-.run-crumb:hover {
-  color: var(--text);
-}
-
-.run-crumb:focus-visible {
-  border-radius: var(--radius-sm);
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.run-crumb-parent {
-  flex: 0 1 auto;
-  min-width: 3ch;
-  max-width: 32ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.run-crumb-sep {
-  flex: none;
-  margin: 0 8px;
-  color: var(--text-3);
-  font-weight: var(--font-weight-normal);
-}
-
-.run-crumb-name {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--cyan-text);
-  text-overflow: ellipsis;
 }
 
 /* Where the run stands, as a chip tinted by its status. */
@@ -757,14 +703,6 @@
     flex: 0 1 auto;
     flex-wrap: wrap;
     justify-content: flex-end;
-  }
-
-  .run-crumb-parent {
-    display: none;
-  }
-
-  .run-crumb-parent + .run-crumb-sep {
-    display: none;
   }
 
   .run-message-text,

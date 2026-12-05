@@ -1,5 +1,6 @@
 import {
   memo,
+  useCallback,
   useEffect,
   useEffectEvent,
   useId,
@@ -7,26 +8,36 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { crumbsOf } from '../domain/crumbs';
+import { factoryNamedBy, openRowsOf, placeOf } from '../domain/dashboardPlace';
+import type { NamedFactory } from '../domain/dashboardPlace';
 import { FACTORY_PAGE_LABELS } from '../domain/factoryMessages';
-import { factoryLanding, factoryRouteOfHash, hashOfFactoryPage } from '../domain/factoryNav';
+import { FACTORIES_ID, factoryRouteOfHash, hashOfFactoryPage } from '../domain/factoryNav';
+import type { FactoryPageId } from '../domain/factoryNav';
+import { currentFactoryOf, destinationOfPick } from '../domain/factoryPicker';
 import { runsHashOfOldSession } from '../domain/runsRoute';
 import { chooseSection, hashOfSection, sectionIdOfHash } from '../domain/sections';
 import { SETTINGS_SECTION_ID } from '../domain/settings';
 import { pagesOf, panelToggleWords, railSectionOf } from '../domain/shell';
 import type { FactoriesState } from '../domain/factories';
-import type { FactoryPageId } from '../domain/factoryNav';
 import type { MyInvitation } from '../domain/invites';
 import type { MyWorkspace } from '../domain/workspace';
-import { currentHash, onHashChange, openHash, replaceHash } from '../services/address';
+import { currentHash, openHash, replaceHash } from '../services/address';
 import { onEscape, onPanelShortcut } from '../services/keyboard';
 import { readPanelShown, writePanelShown } from '../services/panelStore';
+import { readPickedFactory, writePickedFactory } from '../services/pickedFactoryStore';
+import { onRunsAddressChange } from '../services/runsAddress';
 import { isNarrowWindow, onNarrowWindowChange } from '../services/viewport';
-import { FactoriesNav } from './FactoriesNav';
+import { Crumbs } from './Crumbs';
+import { FactoriesContext } from './factoriesContext';
+import type { HeldFactories } from './factoriesContext';
+import { FactoryGroup } from './FactoryGroup';
 import { FactoryView, factoryLayout } from './FactoryView';
 import { NewFactoryDialog } from './NewFactoryDialog';
 import { PanelToggle, SheetNotch } from './PanelToggle';
 import { Rail } from './Rail';
 import { RAIL_SECTIONS } from './railSections';
+import { useRunKnown } from './runCrumbs';
 import { SectionPanel } from './SectionPanel';
 import { SECTIONS } from './sections';
 import type { Section, SectionProps } from './sections';
@@ -34,9 +45,13 @@ import { SettingsDialog } from './SettingsDialog';
 import { useFactories } from './useFactories';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 
-/** The address's hash, kept in step with it. */
+/**
+ * The address's hash, kept in step with it: a link followed, back and forward, and what the Runs
+ * section writes in place (its filters, a run's view), which fires no `hashchange`
+ * (`runsAddress.ts`), so the bar and the panel follow a factory picked in the list too.
+ */
 function useHash(): string {
-  return useSyncExternalStore(onHashChange, currentHash);
+  return useSyncExternalStore(onRunsAddressChange, currentHash);
 }
 
 /** Whether the window is narrow, kept in step with it. */
@@ -45,30 +60,59 @@ function useNarrowWindow(): boolean {
 }
 
 /**
+ * The factory last picked in the workspace, as this browser keeps it (`pickedFactoryStore`), and
+ * what keeps another: read again for each workspace, written only when it changes.
+ */
+function usePickedFactory(workspaceId: string): [string | null, (factoryId: string) => void] {
+  const [kept, setKept] = useState(() => ({ workspaceId, id: readPickedFactory(workspaceId) }));
+  const id = kept.workspaceId === workspaceId ? kept.id : readPickedFactory(workspaceId);
+  const keep = useCallback(
+    (factoryId: string) => {
+      setKept((before) =>
+        before.workspaceId === workspaceId && before.id === factoryId
+          ? before
+          : { workspaceId, id: factoryId },
+      );
+      if (readPickedFactory(workspaceId) !== factoryId) writePickedFactory(workspaceId, factoryId);
+    },
+    [workspaceId],
+  );
+  return [id, keep];
+}
+
+/**
  * The open workspace's pages, in the shell: the rail down the window's left edge (`Rail`), the
  * open rail section's panel beside it (`SectionPanel`), the panel's toggle in one place at the
  * top just right of the rail (`PanelToggle`), and the page the address names on a sheet of its
- * own beside the panel, which wraps around the toggle while the panel hides (`SheetNotch`).
+ * own beside the panel, which wraps around the toggle while the panel hides (`SheetNotch`). The
+ * sheet's first row is the breadcrumb bar (`Crumbs`, `crumbsOf`), on every page; the page
+ * scrolls under it.
  *
  * The rail holds the sections (`RAIL_SECTIONS`): Agents under Consola's C, and Customize at its
  * foot, over the workspace's tile and the person's picture, which open the workspace and account
  * menu (`WorkspaceAccountMenu`: Settings, Members, switching workspaces, invites, a new workspace,
- * Sign out). The Agents panel lists Overview and Runs (`SECTIONS`), then the Factories
- * group, every factory the person sees with its pages under it (`FactoriesNav`,
- * `#/factories/<id>/<page>`); the Customize panel lists MCPs. Every row is a link and the address
- * picks the page, so a reload, a shared link and the browser's back and forward all land where
- * they point. The address names pages, never a rail section: the page says which section is open
+ * Sign out). The Agents panel lists Overview, Runs and Factories (`SECTIONS`), then the Factory
+ * group: the picker's trigger for the current factory and only that factory's rows under it
+ * (`FactoryGroup`); the Customize panel lists MCPs. Every row is a link and the address picks the
+ * page, so a reload, a shared link and the browser's back and forward all land where they point.
+ * The address names pages, never a rail section: the page says which section is open
  * (`railSectionOf`). `workspaces` is null when they could not be listed.
+ *
+ * The current factory is the one the address names (a factory's page, Runs narrowed to one, or a
+ * run once its record says its factory, `runCrumbs.ts`), else the one last picked in the
+ * workspace, as this browser keeps it, else the first listed (`currentFactoryOf`). A factory the
+ * address names becomes the one last picked. Picking another, in the panel or the bar, keeps the
+ * kind of page (`destinationOfPick`).
  *
  * The panel shows unless the person hid it, with its toggle or ⌘\ (Ctrl+\), and this
  * browser remembers which (`panelStore`). On a narrow window it never takes the page's room: it
  * starts hidden and opens over the page, and a page chosen in it, Escape or the shade over the
  * page closes it again, without touching what is remembered for a wide window.
  *
- * The factories are read once here (`useFactories`) for the panel and a factory's page alike, so
- * the two always agree, and read again after any create, rename or move. `#/factories` alone
- * lands on the first factory's definition, or Overview when there is none. New factory is a
- * dialog over the dashboard, opened from the group's +.
+ * The factories are read once here (`useFactories`) for the panel, the bar, the Factories page
+ * (`FactoriesContext`) and a factory's page alike, so they always agree, and read again after any
+ * create, rename or move. New factory is a dialog over the dashboard, opened from the group's +,
+ * the picker, the Factories page, or a name typed that no factory has.
  *
  * A page is keyed by the workspace too, so switching workspaces starts it again rather than
  * showing what it loaded for the last one.
@@ -105,29 +149,49 @@ export function Dashboard({
   const shown = settingsOpen ? behind.current : hash;
   const factoryRoute = factoryRouteOfHash(shown);
   const section = chooseSection(SECTIONS, factoryRoute ? null : sectionIdOfHash(shown));
+  const place = placeOf(shown, section.id);
   const rail = railSectionOf(
     RAIL_SECTIONS,
     factoryRoute ? { kind: 'factory' } : { kind: 'page', rail: section.rail },
   );
   const factories = useFactories(workspace.id);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<{ name: string } | null>(null);
   const listed = factories.state?.kind === 'listed' ? factories.state : null;
 
-  // `#/factories` alone names no page: it lands on the first factory, or the first section,
-  // once the factories are read, in place of the address that named it.
-  const landing = factoryRoute?.kind === 'landing' && !settingsOpen;
-  const state = factories.state;
+  // Which factory is current, and the rows and crumbs that follow from it.
+  const run = useRunKnown(workspace.id, place.kind === 'run' ? place.runId : null);
+  const runFactoryId = typeof run === 'object' ? run.factory.id : null;
+  const named = factoryNamedBy(place, runFactoryId);
+  const [picked, keepPicked] = usePickedFactory(workspace.id);
+  const current = listed ? currentFactoryOf(listed.factories, named, picked) : null;
+  const namedListed = named !== null && listed?.factories.some((factory) => factory.id === named);
   useEffect(() => {
-    if (!landing || state === null) return;
-    const first = state.kind === 'listed' ? factoryLanding(state.factories) : null;
-    replaceHash(first ?? hashOfSection(SECTIONS[0].id));
-  }, [landing, state]);
+    if (namedListed && named !== null) keepPicked(named);
+  }, [namedListed, named, keepPicked]);
+  const open = openRowsOf(place, current?.id ?? null, runFactoryId);
+  const crumbs = crumbsOf({
+    place,
+    sectionLabel: section.label,
+    home: hashOfSection(SECTIONS[0].id),
+    factories: listed ? listed.factories : factories.state === null ? 'loading' : 'unread',
+    run,
+  });
 
-  const openFactory = factoryRoute?.kind === 'page' ? factoryRoute : null;
+  const create = (name?: string) => setCreating({ name: name ?? '' });
+  const pickFactory = (factory: NamedFactory) => {
+    keepPicked(factory.id);
+    openHash(destinationOfPick(place, factory.id));
+  };
+  const showAllFactories = () => openHash(hashOfSection(FACTORIES_ID));
+  const held: HeldFactories = { state: factories.state, reload: factories.reload, create };
+
+  const openFactory = factoryRoute;
   const openName = listed?.factories.find((factory) => factory.id === openFactory?.factoryId)?.name;
   const label = openFactory
     ? `${openName ?? 'Factory'} · ${FACTORY_PAGE_LABELS[openFactory.page]}`
-    : section.label;
+    : typeof run === 'object' && place.kind === 'run'
+      ? run.title
+      : section.label;
 
   // The panel: kept shown or hidden on a wide window; on a narrow one, open over the page only
   // from the moment it was asked for until the address moves on.
@@ -185,18 +249,19 @@ export function Dashboard({
         id={panelId}
         rail={rail}
         pages={pagesOf(SECTIONS, rail.id)}
-        current={!factoryRoute && !settingsOpen ? section.id : null}
+        current={settingsOpen ? null : open.section}
         shown={panelShown}
         panelRef={panel}
       >
         {rail.factories && (
-          <FactoriesNav
-            key={workspace.id}
-            workspace={workspace}
+          <FactoryGroup
+            workspaceId={workspace.id}
             state={factories.state}
-            open={openFactory}
-            current={!settingsOpen}
-            onNew={() => setCreating(true)}
+            current={current}
+            open={settingsOpen ? null : open.factory}
+            onPick={pickFactory}
+            onAll={showAllFactories}
+            onNew={create}
             onRetry={() => void factories.reload()}
           />
         )}
@@ -212,28 +277,36 @@ export function Dashboard({
       )}
       <SheetNotch />
       <div className="content">
-        <main
-          className="content-inner"
-          data-layout={openFactory ? factoryLayout(openFactory.page) : section.layout}
-        >
-          <SheetPage
-            me={me}
-            workspace={workspace}
-            onWorkspaceChanged={onSwitched}
-            section={section}
-            factoryId={openFactory?.factoryId ?? null}
-            factoryPage={openFactory?.page ?? null}
-            opening={
-              moved !== null
-                ? 'Opening Runs…'
-                : factoryRoute?.kind === 'landing'
-                  ? 'Opening your factories…'
-                  : null
-            }
-            factories={factories.state}
-            onFactoriesChanged={factories.reload}
-          />
-        </main>
+        <Crumbs
+          key={shown}
+          crumbs={crumbs}
+          workspace={workspace}
+          factories={listed?.factories ?? null}
+          current={current}
+          onPick={pickFactory}
+          onAll={showAllFactories}
+          onNew={create}
+        />
+        <div className="content-scroll">
+          <main
+            className="content-inner"
+            data-layout={openFactory ? factoryLayout(openFactory.page) : section.layout}
+          >
+            <FactoriesContext value={held}>
+              <SheetPage
+                me={me}
+                workspace={workspace}
+                onWorkspaceChanged={onSwitched}
+                section={section}
+                factoryId={openFactory?.factoryId ?? null}
+                factoryPage={openFactory?.page ?? null}
+                opening={moved !== null ? 'Opening Runs…' : null}
+                factories={factories.state}
+                onFactoriesChanged={factories.reload}
+              />
+            </FactoriesContext>
+          </main>
+        </div>
       </div>
       {settingsOpen && (
         <SettingsDialog
@@ -253,11 +326,13 @@ export function Dashboard({
           key={workspace.id}
           teams={listed.teams}
           workspace={workspace}
+          initialName={creating.name}
           onStale={factories.reload}
-          onClose={() => setCreating(false)}
+          onClose={() => setCreating(null)}
           onCreated={async (factory) => {
             await factories.reload();
-            setCreating(false);
+            setCreating(null);
+            keepPicked(factory.id);
             openHash(hashOfFactoryPage(factory.id));
           }}
         />

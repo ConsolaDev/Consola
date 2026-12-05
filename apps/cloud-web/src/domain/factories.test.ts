@@ -91,6 +91,10 @@ describe('a new factory', () => {
     expect(newFactoryDraft([])).toEqual({ name: '', teamId: null });
   });
 
+  it('starts from the name typed where no factory matched it, when there is one', () => {
+    expect(newFactoryDraft([general], 'Releases')).toEqual({ name: 'Releases', teamId: 't-1' });
+  });
+
   it('is a good name and one of the teams the API lists for the person', () => {
     expect(checkNewFactory({ name: ' Releases ', teamId: 't-2' }, [general, platform])).toEqual({
       ok: true,

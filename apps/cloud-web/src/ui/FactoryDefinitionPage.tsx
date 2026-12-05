@@ -90,7 +90,6 @@ import { readMarkdownView, writeMarkdownView } from '../services/markdownView';
 import { CodeEditor } from './CodeEditor';
 import { EditorTabs } from './EditorTabs';
 import { FactoryFileTree } from './FactoryFileTree';
-import { FactoryTile } from './FactoryTile';
 import { keepDefinition, keptDefinition } from './factoryDrafts';
 import { MarkdownViewToggle } from './MarkdownViewToggle';
 import { ProblemsPanel } from './ProblemsPanel';
@@ -955,17 +954,15 @@ function TemplatesStrip({
   );
 }
 
-/** The page's bar: the factory, then what the page puts at its end. */
+/**
+ * The page's bar: what the page puts at its end (the version, Save). The breadcrumb bar above it
+ * names the factory and the page, which is still the page's one heading, for a screen reader.
+ */
 function DefinitionBar({ factory, children }: { factory: Factory; children?: ReactNode }) {
   return (
     <header className="definition-bar">
-      <h1 className="definition-crumbs">
-        <FactoryTile factory={factory} size={20} />
-        <span className="definition-crumb-factory">{factory.name}</span>
-        <span className="definition-crumb-sep" aria-hidden="true">
-          /
-        </span>
-        <span className="definition-crumb-page">{FACTORY_PAGE_LABELS.definition}</span>
+      <h1 className="sr-only">
+        {factory.name}: {FACTORY_PAGE_LABELS.definition}
       </h1>
       {children && <div className="definition-tools">{children}</div>}
     </header>
