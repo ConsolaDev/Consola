@@ -2201,9 +2201,10 @@ own the same way.
 - **The template**, `sandbox-template/`: a `Dockerfile` in the format
   `@consola/sandbox/e2b` builds (one stage; `packages/sandbox/AGENTS.md`,
   "Templates") holding Node 26.13.1, git, `gh`, the Claude Code and Codex CLIs at
-  pinned versions, the session host's bundle (`dist/session/`'s two files) in
+  pinned versions (`gh` in `/usr/local/lib/gh/`, behind a wrapper at
+  `/usr/local/bin/gh`), the session host's bundle (`dist/session/`'s two files) in
   `/opt/consola`, and
-  `consola-session-start`. No version goes in an `ARG`, which E2B keeps as a
+  `consola-session-start`, `-finish` and `-follow`. No version goes in an `ARG`, which E2B keeps as a
   variable of every command the sandbox runs, and it writes no t3 settings: a
   `launchArgs` there would override the host's approval mode ("The host never
   moves a thread's access mode"). `pnpm --filter @consola/host template:build`
@@ -2217,13 +2218,18 @@ own the same way.
   nothing and makes `/workspace/repo` empty, and refuses a
   `CONSOLA_CHECKOUT_REF` (on stderr, exit 1); otherwise it clones `https://github.com/$CONSOLA_REPOSITORY.git` into
   `/workspace/repo` (the whole URL, so an owner starting with `-` is no option)
-  with a credential helper for github.com that answers with `$GIT_TOKEN` as the
-  environment holds it, so the token is never in a URL, on a command line, in
-  `.git/config` or in git's error text; the repository keeps that helper (an
+  with a credential helper for github.com that answers with the first line,
+  trimmed, of the file `$CONSOLA_GIT_TOKEN_FILE` names when it is readable and
+  not empty (read afresh at every call: the runner replaces
+  `/workspace/.consola/git-token` before its hour runs out, which a running
+  process's environment could not show), else with `$GIT_TOKEN` as the
+  environment holds it, else with nothing, so the token is never in a URL, on a
+  command line, in `.git/config` or in git's error text; the repository keeps that helper (an
   empty one first, so no helper of the machine's is asked or stores the token),
   `user.name` `Consola session` and `user.email` `session@consola.invalid`. A
   failed clone prints one `clone-failed` line (`StartScriptLine`), git's words
-  with the token, as it is and URL-encoded, taken out by `node -e`, and exits 1.
+  with the token (the file's and `$GIT_TOKEN`, each as it is and URL-encoded)
+  taken out by `node -e`, and exits 1.
   With `CONSOLA_CHECKOUT_REF` (an agent run's) it then fetches that ref, checks
   `CONSOLA_CHECKOUT_SHA` out detached and requires `HEAD` to be it, a failure
   printing the same one line. It writes `$CONSOLA_PASS_PUBLIC_KEY` to `/workspace/.consola/pass-public-key.pem`,
@@ -2231,7 +2237,8 @@ own the same way.
   stdin: Codex reads no API key from its environment, where Claude Code reads
   `ANTHROPIC_API_KEY`), and then `exec`s `node /opt/consola/consola-host.mjs
   session … --cwd /workspace/repo --bind 0.0.0.0 --port 7420 --pass-public-key
-  … --idle-minutes ${CONSOLA_SESSION_IDLE_MINUTES:-10}`, with `--agent-run
+  … --idle-minutes ${CONSOLA_SESSION_IDLE_MINUTES:-10} --follow-socket
+  /workspace/.consola/host.sock`, with `--agent-run
   "$CONSOLA_AGENT_RUN"` added for an agent run (the file must be there), having
   written its pid (`exec` keeps it, so it is the host's) to
   `/workspace/.consola/host.pid`. Bound past loopback,
@@ -2244,6 +2251,18 @@ own the same way.
   file, or a pid that is no positive whole number (`0` would signal its own
   process group) or no process, it signals nothing and exits 1. A template built before it has no such script, and its stops seal
   `unfinished`. `scripts/build-template.ts` stages it with the start script.
+- **The follow script**, `consola-session-follow` (POSIX `sh`): `exec node
+  /opt/consola/consola-host.mjs follow --socket
+  "${CONSOLA_WORKSPACE:-/workspace}/.consola/host.sock"`, which a runner that
+  takes a session over runs ("Following the session again"). Stdout is the
+  runner's. A template built before it has none (exit 127), cannot be taken
+  over, and its sessions are sealed instead.
+- **The `gh` wrapper**, `/usr/local/bin/gh` (POSIX `sh`), over the real `gh` in
+  `/usr/local/lib/gh/gh`, which it runs by that absolute path, never itself.
+  With `GH_TOKEN` unset or empty and `$CONSOLA_GH_TOKEN_FILE` a readable file,
+  it exports `GH_TOKEN` from the file's first line, trimmed, for that call
+  alone; the token is never an argument. Only an agent run's sandbox gets that
+  variable.
 - **Tests** (`src/session/bundle.test.ts`) build the bundle, read its metafile (only
   Node's modules imported, no module of Cursor's harness's Node side or its SDK,
   Claude's SDK in,

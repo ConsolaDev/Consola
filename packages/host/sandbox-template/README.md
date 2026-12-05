@@ -17,7 +17,7 @@ or released (root `AGENTS.md`, "Licensing").
 | --- | --- | --- |
 | Node | 26.13.1 | nodejs.org's `linux-x64` build, checked against its SHA-256, unpacked whole |
 | git | the base image's distribution's | `apt` |
-| GitHub's CLI (`gh`) | 2.105.0 | its `linux_amd64` release, checked against its SHA-256 |
+| GitHub's CLI (`gh`) | 2.105.0 | its `linux_amd64` release, checked against its SHA-256, in `/usr/local/lib/gh/`, behind a wrapper at `/usr/local/bin/gh` |
 | Claude Code (`claude`) | 2.1.330 | npm, `@anthropic-ai/claude-code` |
 | Codex (`codex`) | 0.171.0 | npm, `@openai/codex` |
 | `@ff-labs/fff-node`, with `@ff-labs/fff-bin-linux-x64-gnu` | 0.11.0 | npm, in `/opt/consola/node_modules`, with t3's patch |
@@ -38,8 +38,12 @@ or released (root `AGENTS.md`, "Licensing").
   (`patches/@ff-labs__fff-node@0.11.0.patch`: its async search methods, and its
   CommonJS entry pointed at them), applied with `git apply`.
 - **The start script**, `consola-session-start` (on the `PATH`), which the
-  runner runs (below), and **the finish script**, `consola-session-finish`
-  beside it, which the runner runs before it stops the sandbox (below).
+  runner runs (below), **the finish script**, `consola-session-finish` beside
+  it, which the runner runs before it stops the sandbox (below), and **the
+  follow script**, `consola-session-follow`, which a runner that takes a
+  session over runs (below).
+- **The `gh` wrapper**, `/usr/local/bin/gh`, over the real `gh` in
+  `/usr/local/lib/gh/gh` (below).
 - **`/workspace`**, the session's folder, owned by `user`, the user E2B runs
   commands as.
 
@@ -86,13 +90,20 @@ canary passes on the new version.
 (`sandboxEnvFor`) and:
 
 1. clones `https://github.com/$CONSOLA_REPOSITORY.git` into `/workspace/repo`.
-   git asks a credential helper for github.com, which answers with `$GIT_TOKEN`
-   as the environment holds it; the token is never in the URL (where it would
-   reach the process list, `.git/config` and git's error text), on a command
-   line or in a file. The repository keeps that helper (no other is asked), and
+   git asks a credential helper for github.com, which answers with the first
+   line, trimmed, of the file `$CONSOLA_GIT_TOKEN_FILE` names when that is
+   readable and not empty, read afresh at every call, else with `$GIT_TOKEN`
+   as the environment holds it, else with nothing. The token is never in the
+   URL (where it would reach the process list, `.git/config` and git's error
+   text) or on a command line; it reaches git on the helper's stdout alone.
+   The token is no longer written nowhere: with a runner that can hand a
+   session over to another, it is one file, `/workspace/.consola/git-token`,
+   which the runner replaces (through a temporary file and `mv`) before its
+   hour runs out, since a running process cannot see its environment change.
+   The agent could read the environment before, and can read the file now. The repository keeps that helper (no other is asked), and
    `user.name` `Consola session`, `user.email` `session@consola.invalid`.
 2. On a failed clone, prints one line on stdout, `{"type":"exit","reason":"clone-failed","message":"…"}`,
-   git's words with the token (as it is and URL-encoded) taken out, and exits
+   git's words with the token (the file's and `$GIT_TOKEN`, each as it is and URL-encoded) taken out, and exits
    1. The runner says the session `failed` with that message.
    For an agent run on a commit (`CONSOLA_CHECKOUT_REF`, `CONSOLA_CHECKOUT_SHA`),
    it then fetches that ref through the same helper and checks the commit out
@@ -114,12 +125,15 @@ canary passes on the new version.
 6. Becomes the host: `exec node /opt/consola/consola-host.mjs session
    --session-id … --harness … --cwd /workspace/repo --bind 0.0.0.0 --port 7420
    --pass-public-key /workspace/.consola/pass-public-key.pem --idle-minutes
-   ${CONSOLA_SESSION_IDLE_MINUTES:-10}`, and for an agent run `--agent-run
+   ${CONSOLA_SESSION_IDLE_MINUTES:-10} --follow-socket
+   /workspace/.consola/host.sock`, and for an agent run `--agent-run
    "$CONSOLA_AGENT_RUN"` (the run the runner wrote at
    `/workspace/.consola/agent-run.json`, its factory files under
    `/workspace/factory`). Its first stdout line is `ready`
    (stderr carries the folder warning first). An agent run's sandbox with a
-   repository also has `GH_TOKEN`, the git token, which `gh` reads as it is.
+   repository also has `GH_TOKEN`, the git token, which `gh` reads as it is,
+   or, from a runner that can hand a session over, `CONSOLA_GH_TOKEN_FILE`
+   (below).
 
 Stdout is the runner's: the script prints nothing else there. Its tests are
 `src/session/bundle.test.ts`.
@@ -139,6 +153,31 @@ before it has no such script (the runner's command exits 127), and every stop
 there seals `unfinished`, as before: rebuild the template. Its tests are in
 `src/session/bundle.test.ts` too.
 
+## The follow script
+
+`consola-session-follow` is what a runner that takes a session over runs in
+the sandbox: `exec node /opt/consola/consola-host.mjs follow --socket
+/workspace/.consola/host.sock`, the host's `follow` command
+(`packages/host/AGENTS.md`, "Following the session again"). It copies the
+lines the host prints, from the point `CONSOLA_FOLLOW_FROM` names, to its
+stdout (the runner's), exits 0 when the socket closes and 1 when nothing
+listens. A template built before it has no such script (the runner's command
+exits 127) and cannot be taken over: its sessions are sealed instead, as
+before. Rebuild the template before takeover runs on E2B
+(`pnpm --filter @consola/host template:build`, below), which is the person's
+step; the id recorded below is the last build's, and stays as it is until then.
+
+## The `gh` wrapper
+
+GitHub's CLI reads `GH_TOKEN` from its environment, which a running process
+cannot see change. The template installs `gh` under `/usr/local/lib/gh/` and a
+wrapper at `/usr/local/bin/gh`: when `GH_TOKEN` is unset or empty and
+`$CONSOLA_GH_TOKEN_FILE` names a readable file, it exports `GH_TOKEN` from that
+file's first line, trimmed, for that call alone, then `exec`s
+`/usr/local/lib/gh/gh` with the same arguments; otherwise it runs it unchanged.
+The token is never an argument. Only an agent run's sandbox gets
+`CONSOLA_GH_TOKEN_FILE`.
+
 ## Building it
 
 On Consola's E2B account, under the name the runner creates sandboxes from
@@ -153,8 +192,8 @@ pnpm --filter @consola/host template:build
 ```
 
 `template:build` bundles the session host, stages this folder in
-`packages/host/dist/sandbox-template/` with the two bundled files and the
-fff-node patch, and builds it with `@consola/sandbox/e2b`'s builder
+`packages/host/dist/sandbox-template/` (its Dockerfile, its three scripts and
+the `gh` wrapper) with the two bundled files and the fff-node patch, and builds it with `@consola/sandbox/e2b`'s builder
 (`scripts/build-template.ts`). The key is
 `E2B_API_KEY`, from the environment, or else from `packages/sandbox/.env`; it is
 never an argument and never printed. The build prints the template's id.
