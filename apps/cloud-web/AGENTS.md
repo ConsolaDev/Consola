@@ -1806,8 +1806,10 @@ domain types and never throws.
 - **The key goes out once and is never kept.** It is typed into the field,
   sent in the body of one `PUT /api/model-keys/{harness}` (never an address or
   a header), and the field is cleared as the request leaves, whatever the answer
-  is. The page then loads the states again and the keyboard stays on the
-  field. No answer holds a key, and the page puts it in no store, storage,
+  is. The field is read-only, never disabled, while the request is on its way,
+  so the keyboard stays on it after Save and after Remove, whatever the answer;
+  the page then loads the states again. The page is keyed by the workspace, so
+  a switch drops the list read and any key typed for the other workspace. No answer holds a key, and the page puts it in no store, storage,
   address or log. A key the API refuses (`invalid_key`) is said under the field
   by its problem (`MODEL_KEY_PROBLEM_WORDS`: empty, too short, too long, not
   text).

@@ -40,7 +40,11 @@ function failureWords(failure: ModelKeyFailure): string {
  * no store, address or storage.
  */
 export function ModelKeysPage({ workspace }: SectionProps) {
-  const workspaceId = workspace.id;
+  // Keyed by the workspace, so a switch drops what was read and any key typed for the other one.
+  return <ModelKeysView key={workspace.id} workspaceId={workspace.id} />;
+}
+
+function ModelKeysView({ workspaceId }: { workspaceId: string }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const latest = useRef(0);
 
@@ -117,9 +121,10 @@ function HarnessKey({
   async function save() {
     setPending(true);
     setProblem(null);
-    const answer = await modelKeysService.set({ id: workspaceId }, harness, key);
-    // The key leaves the page with the request, whatever the answer.
+    // The key leaves the field as the request does, whatever the answer.
+    const sent = key;
     setKey('');
+    const answer = await modelKeysService.set({ id: workspaceId }, harness, sent);
     if (answer.kind === 'saved') await onChanged();
     else if (answer.kind === 'invalid') setProblem(MODEL_KEY_PROBLEM_WORDS[answer.problem]);
     else setProblem(failureWords(answer));
@@ -172,7 +177,8 @@ function HarnessKey({
               data-bwignore
               spellCheck={false}
               value={key}
-              disabled={pending}
+              // Read-only, never disabled: a disabled field drops the keyboard.
+              readOnly={pending}
               aria-invalid={problem !== null}
               aria-describedby={problem === null ? undefined : `${id}-problem`}
               onChange={(event) => setKey(event.target.value)}
