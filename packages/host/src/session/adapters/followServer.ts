@@ -17,11 +17,12 @@
  * The socket's reader is untrusted: anything in the sandbox can connect, the agent included. It
  * gets nothing the agent could not read there already (the record is the agent's own
  * conversation), its lines stay untrusted for whoever reads them, and a follower that misbehaves
- * neither ends nor stalls the host. A request is one line of at most `FOLLOW_REQUEST_MAX_BYTES`,
- * within `FOLLOW_REQUEST_WAIT`, read with the protocol's `readHostFollowRequest`; anything else
- * closes the socket, and what it sent is never logged. A follower that took the output and reads
- * nothing holds up only the lines in hand, as stdout would (`hostOutput.ts`), until the next
- * follower or the session's end lets it go; one that goes away is gone.
+ * never ends the host. A request is one line of at most `FOLLOW_REQUEST_MAX_BYTES`, within
+ * `FOLLOW_REQUEST_WAIT`, read with the protocol's `readHostFollowRequest`; anything else closes
+ * the socket, and what it sent is never logged. A follower that took the output and reads nothing
+ * holds up the lines written meanwhile, as an undrained stdout would (`hostOutput.ts`), until the
+ * next follower or the session's end lets it go; one that goes away is gone. Whoever connects last
+ * holds the lines, the agent included (packages/host/AGENTS.md, "Following the session again").
  */
 import { connect, createServer } from 'node:net';
 import type { Server, Socket } from 'node:net';
@@ -34,6 +35,7 @@ import * as FiberSet from 'effect/FiberSet';
 import * as Schema from 'effect/Schema';
 import type * as Scope from 'effect/Scope';
 import { prepareSocketPath, sealSocket, SocketPathRefused } from '../../adapters/socketPath.ts';
+import { errorCode } from './hostOutput.ts';
 import type { HostOutput, LineSink } from './hostOutput.ts';
 import { linesForNewReader } from './sessionLines.ts';
 import type { SessionSpeaker } from './sessionLines.ts';
@@ -54,12 +56,12 @@ const FOLLOW_CONNECTIONS_MAX = 16;
  * that went away resolves at once), and `close` ends it at once, dropping what it has not taken.
  */
 export const socketSink = (socket: Socket): LineSink => {
-  const gone = Deferred.makeUnsafe<void>();
+  const gone = Deferred.makeUnsafe<string | undefined>();
   let isGone = false;
-  const markGone = () => {
+  const markGone = (error?: unknown) => {
     if (isGone) return;
     isGone = true;
-    Deferred.doneUnsafe(gone, Effect.void);
+    Deferred.doneUnsafe(gone, Effect.succeed(errorCode(error)));
   };
   socket.on('error', markGone);
   socket.on('close', markGone);
@@ -78,11 +80,11 @@ export const socketSink = (socket: Socket): LineSink => {
       }
       try {
         socket.write(text, (error) => {
-          if (error !== null && error !== undefined) markGone();
+          if (error !== null && error !== undefined) markGone(error);
           once();
         });
-      } catch {
-        markGone();
+      } catch (error) {
+        markGone(error);
         once();
       }
     },
@@ -244,7 +246,15 @@ export const listenForFollowers = (options: {
         server.once('error', refused);
         server.listen(socketPath, () => {
           server.off('error', refused);
-          server.on('error', () => {});
+          // A connection it could not take (EMFILE, say) is logged by its code alone, never with
+          // anything a follower sent, and never ends the host.
+          server.on('error', (error) => {
+            runFork(
+              Effect.logWarning(
+                `The follow socket could not take a connection: ${errorCode(error) ?? 'an error with no code'}.`,
+              ),
+            );
+          });
           resume(Effect.succeed(server));
         });
       }),

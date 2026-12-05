@@ -891,7 +891,7 @@ describe('consola-session-start', () => {
   );
 
   it(
-    "clones with the token file's token, and takes it out of a failed clone's message",
+    "takes the token file's token out of a failed clone's message: no output and no git argument holds it, as it is or URL-encoded",
     () => {
       const scripted = scriptMachine();
       const tokenFile = join(scripted.root, 'git-token');
@@ -1359,10 +1359,12 @@ describe('the gh wrapper', () => {
     mkdirSync(wrapperDir);
     mkdirSync(realDir, { recursive: true });
     const seen = join(root, 'seen');
-    // The stand-in prints its arguments and GH_TOKEN to a file, so no token reaches a test failure.
+    const seenToken = join(root, 'seen-token');
+    // The stand-in prints its arguments and GH_TOKEN to a file, so no token reaches a test failure,
+    // and the variable the wrapper reads the file into, `token`, to another.
     writeFileSync(
       join(realDir, 'gh'),
-      `#!/bin/sh\nfor arg in "$@"; do printf 'arg:%s\\n' "$arg"; done > '${seen}'\nprintf 'token:%s\\n' "\${GH_TOKEN-unset}" >> '${seen}'\n`,
+      `#!/bin/sh\nfor arg in "$@"; do printf 'arg:%s\\n' "$arg"; done > '${seen}'\nprintf 'token:%s\\n' "\${GH_TOKEN-unset}" >> '${seen}'\nprintf '%s\\n' "\${token-unset}" > '${seenToken}'\n`,
     );
     chmodSync(join(realDir, 'gh'), 0o755);
     const wrapper = join(wrapperDir, 'gh');
@@ -1376,7 +1378,11 @@ describe('the gh wrapper', () => {
         encoding: 'utf8',
         env: { PATH: `${wrapperDir}:/usr/bin:/bin`, ...env },
       });
-      return { ran, seen: existsSync(seen) ? readFileSync(seen, 'utf8') : '' };
+      return {
+        ran,
+        seen: existsSync(seen) ? readFileSync(seen, 'utf8') : '',
+        token: existsSync(seenToken) ? readFileSync(seenToken, 'utf8') : '',
+      };
     };
     return { root, run };
   };
@@ -1411,6 +1417,17 @@ describe('the gh wrapper', () => {
     expect(run({ CONSOLA_GH_TOKEN_FILE: join(root, 'missing') }, []).seen).toBe('token:unset\n');
     writeFileSync(file, '  \n');
     expect(run({ CONSOLA_GH_TOKEN_FILE: file }, []).seen).toBe('token:unset\n');
+  });
+
+  it('never hands the token on in a `token` the caller exported', () => {
+    const { root, run } = installed();
+    const file = join(root, 'gh-token');
+    writeFileSync(file, `${TOKEN}\n`);
+    const ran = run({ CONSOLA_GH_TOKEN_FILE: file, token: 'sprocket-caller' }, []);
+    expect(ran.seen).toBe(`token:${TOKEN}\n`);
+    expect(ran.token).toBe('unset\n');
+    // With no file to read, the caller's own goes on as it was.
+    expect(run({ token: 'sprocket-caller' }, []).token).toBe('sprocket-caller\n');
   });
 
   it('execs the real gh by the path the template installs it at, never itself', () => {

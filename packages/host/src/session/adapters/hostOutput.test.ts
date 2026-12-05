@@ -3,6 +3,7 @@ import { Writable } from 'node:stream';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
+import * as Logger from 'effect/Logger';
 import * as Option from 'effect/Option';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { makeHostOutput, stdoutSink } from './hostOutput.ts';
@@ -146,6 +147,26 @@ describe('stdoutSink', () => {
       yield* Effect.sleep(Duration.millis(20));
       expect(writes()).toBe(1);
       expect(stream.destroyed).toBe(true);
+    }).pipe(Effect.runPromise));
+
+  it('says which error took the reader away, by its code alone: an EIO reads as no EPIPE', () =>
+    Effect.gen(function* () {
+      const logged: string[] = [];
+      const capture = Logger.make(({ message }) => {
+        logged.push((Array.isArray(message) ? message : [message]).map(String).join(' '));
+      });
+      yield* Effect.gen(function* () {
+        const { stream } = undrainedStream();
+        const output = yield* makeHostOutput(stdoutSink(stream));
+        const inHand = yield* output.write(READY).pipe(Effect.forkChild);
+        expect(yield* stillWaiting(inHand)).toBe(true);
+        stream.emit('error', Object.assign(new Error('read EIO sprocket-detail'), { code: 'EIO' }));
+        yield* Fiber.join(inHand);
+        while (logged.length === 0) yield* Effect.sleep(Duration.millis(5));
+      }).pipe(Effect.provide(Logger.layer([capture])), Effect.timeout(Duration.seconds(5)));
+      expect(logged).toEqual([
+        "The host's lines have no reader any more (it went away: EIO): each line after it is dropped.",
+      ]);
     }).pipe(Effect.runPromise));
 
   it('a stream whose write throws is gone: the write resumes, nothing throws, and no line after it is tried', () =>

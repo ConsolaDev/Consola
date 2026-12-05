@@ -16,5 +16,8 @@ if [ -z "${GH_TOKEN-}" ] && [ -n "${CONSOLA_GH_TOKEN_FILE-}" ] && [ -r "$CONSOLA
     GH_TOKEN="$token"
     export GH_TOKEN
   fi
+  # A caller that exported `token` made this one exported too: unset, the real
+  # gh never gets the token under that name.
+  unset token
 fi
 exec /usr/local/lib/gh/gh "$@"
