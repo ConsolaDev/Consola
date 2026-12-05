@@ -31,7 +31,6 @@ import type { WorkQuery } from './pool.js';
 const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
 const SECRET = 'secret-ish-value';
-('secret-ish-value');
 
 describe('the pool timing', () => {
   it('holds the agreed values', () => {
@@ -323,21 +322,21 @@ describe('readRecordAnswer', () => {
 describe('isModelKey', () => {
   it('takes visible ASCII of the agreed length', () => {
     expect([MODEL_KEY_MIN, MODEL_KEY_MAX]).toEqual([8, 512]);
-    expect(isModelKey('sk-test-0123456789')).toBe(true);
+    expect(isModelKey('sk-test-012_345_6789')).toBe(true);
     expect(isModelKey('a'.repeat(MODEL_KEY_MIN))).toBe(true);
     expect(isModelKey('a'.repeat(MODEL_KEY_MAX))).toBe(true);
     expect(isModelKey('a'.repeat(MODEL_KEY_MIN - 1))).toBe(false);
     expect(isModelKey('a'.repeat(MODEL_KEY_MAX + 1))).toBe(false);
-    expect(isModelKey('sk-test 0123456789')).toBe(false);
-    expect(isModelKey('sk-test-0123456789\n')).toBe(false);
-    expect(isModelKey('sk-test-012345678é')).toBe(false);
-    expect(isModelKey(12345678)).toBe(false);
+    expect(isModelKey('sk-test 012_345_6789')).toBe(false);
+    expect(isModelKey('sk-test-012_345_6789\n')).toBe(false);
+    expect(isModelKey('sk-test-012_345_678é')).toBe(false);
+    expect(isModelKey(12_345_678)).toBe(false);
   });
 });
 
 describe('the claim', () => {
   const SESSION = 'session-sprocket-catalog-portal';
-  const KEY = 'sk-test-0123456789';
+  const KEY = 'sk-test-012_345_6789';
   const TOKEN = 'ghs_test-token-0123';
   const start = {
     type: 'session.start',
@@ -384,8 +383,8 @@ describe('the claim', () => {
     ['a start that is a stop', { ...claim, start: { type: 'session.stop', sessionId: SESSION } }],
     ['a start with an unknown field', { ...claim, start: { ...start, extra: 1 } }],
     ['a key of 7 characters', { ...claim, modelKey: 'sk-1234' }],
-    ['a key with a space', { ...claim, modelKey: 'sk-test 0123456789' }],
-    ['a key that is no string', { ...claim, modelKey: 12345678 }],
+    ['a key with a space', { ...claim, modelKey: 'sk-test 012_345_6789' }],
+    ['a key that is no string', { ...claim, modelKey: 12_345_678 }],
     ['a fractional expiry', { ...claim, leaseExpiresAt: 1.5 }],
     ['an expiry of 0', { ...claim, leaseExpiresAt: 0 }],
     ['a negative lease', { ...claim, lease: -1 }],
@@ -446,8 +445,8 @@ describe('the claim', () => {
     );
     expect(stop).toEqual({ ok: false, reason: '`start` is not a session start' });
     const bad = readSessionClaim(wire({ ...claim, start: { ...start, harness: 'x' } }), SESSION);
-    if (!bad.ok) expect(bad.reason).toMatch(/^`start` is not a session start: /);
     expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.reason).toMatch(/^`start` is not a session start: /);
     const point = readSessionClaim(
       wire({
         ...claim,
@@ -462,6 +461,7 @@ describe('the claim', () => {
     expect(point.ok).toBe(false);
     if (!point.ok) expect(point.reason).toMatch(/^`takeover.copy`/);
     const mismatch = readSessionClaim(wire({ ...claim, gitToken: null }), SESSION);
+    expect(mismatch.ok).toBe(false);
     if (!mismatch.ok) expect(mismatch.reason).toContain('gitToken');
     const mismatch2 = readSessionClaim(
       wire({ ...claimNoRepository, gitToken: claim.gitToken }),
