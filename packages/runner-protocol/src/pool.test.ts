@@ -105,6 +105,11 @@ describe('readWorkQuery', () => {
     expect(result.ok).toBe(false);
   });
 
+  it('refuses a query that is no object', () => {
+    expect(readWorkQuery(null as never).ok).toBe(false);
+    expect(readWorkQuery(undefined as never).ok).toBe(false);
+  });
+
   it('refuses a parameter named __proto__, which is not dropped', () => {
     const withProto = JSON.parse(
       '{"__proto__":"x","runnerId":"runner-1","slots":"3","harnesses":"claude"}',
@@ -152,6 +157,8 @@ describe('readRunnerWork', () => {
     ['an unknown kind', { kind: 'pause', sessionId: 's1', lease: 3 }],
     ['an empty session id', { kind: 'stop', sessionId: '', lease: 3 }],
     ['a padded session id', { kind: 'stop', sessionId: ' s1', lease: 3 }],
+    ['a session id with a NUL', { kind: 'stop', sessionId: 's\u00001', lease: 3 }],
+    ['a session id with a lone surrogate', { kind: 'stop', sessionId: 's\ud800', lease: 3 }],
     ['a long session id', { kind: 'stop', sessionId: 'a'.repeat(257), lease: 3 }],
     ['a negative lease', { kind: 'stop', sessionId: 's1', lease: -1 }],
     [
@@ -181,6 +188,10 @@ describe('the lease calls', () => {
   };
   const seal = { type: 'record.seal', sessionId: SESSION, sequence: 1, end };
   const lease = { runnerId: 'runner-1', lease: 2 };
+
+  it('refuses a lease call that is no object', () => {
+    for (const body of [null, [], 'x', 1]) expect(readLeaseCall(body).ok).toBe(false);
+  });
 
   it('reads a lease call', () => {
     expect(readLeaseCall(wire(lease))).toEqual({ ok: true, value: lease });
@@ -266,6 +277,12 @@ describe('the lease calls', () => {
     expect(readSealCall(wire({ ...lease, lease: 1.5, seal }), SESSION).ok).toBe(false);
   });
 
+  it('carries the reason of a seal the message reader refuses', () => {
+    const result = readSealCall(wire({ ...lease, seal: { ...seal, sequence: 0 } }), SESSION);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toMatch(/^`seal` is not a record seal: /);
+  });
+
   it('never puts a value it was given in a reason', () => {
     const results = [
       readLeaseCall(wire({ runnerId: SECRET + ' ', lease: 1 })),
@@ -322,21 +339,21 @@ describe('readRecordAnswer', () => {
 describe('isModelKey', () => {
   it('takes visible ASCII of the agreed length', () => {
     expect([MODEL_KEY_MIN, MODEL_KEY_MAX]).toEqual([8, 512]);
-    expect(isModelKey('sk-test-012_345_6789')).toBe(true);
+    expect(isModelKey('sk-test-0123456789')).toBe(true);
     expect(isModelKey('a'.repeat(MODEL_KEY_MIN))).toBe(true);
     expect(isModelKey('a'.repeat(MODEL_KEY_MAX))).toBe(true);
     expect(isModelKey('a'.repeat(MODEL_KEY_MIN - 1))).toBe(false);
     expect(isModelKey('a'.repeat(MODEL_KEY_MAX + 1))).toBe(false);
-    expect(isModelKey('sk-test 012_345_6789')).toBe(false);
-    expect(isModelKey('sk-test-012_345_6789\n')).toBe(false);
-    expect(isModelKey('sk-test-012_345_678é')).toBe(false);
+    expect(isModelKey('sk-test 0123456789')).toBe(false);
+    expect(isModelKey('sk-test-0123456789\n')).toBe(false);
+    expect(isModelKey('sk-test-012345678é')).toBe(false);
     expect(isModelKey(12_345_678)).toBe(false);
   });
 });
 
 describe('the claim', () => {
   const SESSION = 'session-sprocket-catalog-portal';
-  const KEY = 'sk-test-012_345_6789';
+  const KEY = 'sk-test-0123456789';
   const TOKEN = 'ghs_test-token-0123';
   const start = {
     type: 'session.start',
@@ -383,7 +400,7 @@ describe('the claim', () => {
     ['a start that is a stop', { ...claim, start: { type: 'session.stop', sessionId: SESSION } }],
     ['a start with an unknown field', { ...claim, start: { ...start, extra: 1 } }],
     ['a key of 7 characters', { ...claim, modelKey: 'sk-1234' }],
-    ['a key with a space', { ...claim, modelKey: 'sk-test 012_345_6789' }],
+    ['a key with a space', { ...claim, modelKey: 'sk-test 0123456789' }],
     ['a key that is no string', { ...claim, modelKey: 12_345_678 }],
     ['a fractional expiry', { ...claim, leaseExpiresAt: 1.5 }],
     ['an expiry of 0', { ...claim, leaseExpiresAt: 0 }],
@@ -416,6 +433,7 @@ describe('the claim', () => {
       'a takeover with an extra field',
       { ...claim, takeover: { sandboxId: 'sbx-1', startedAt: 1, copy: null, extra: 1 } },
     ],
+    ['a takeover that is no object', { ...claim, takeover: 1 }],
     ['an extra field', { ...claim, extra: 1 }],
   ])('refuses %s', (_name, value) => {
     expect(readSessionClaim(wire(value), SESSION).ok).toBe(false);

@@ -19,7 +19,7 @@ import {
   readRecordCopyPoint,
   sealConversationRecordParts,
 } from './conversationRecordCopy.js';
-import type { ConversationRecordCopy } from './conversationRecordCopy.js';
+import type { ConversationRecordCopy, RecordCopyPoint } from './conversationRecordCopy.js';
 import { readHostLine } from './hostLine.js';
 import type { HostLine, HostRecordDone } from './hostLine.js';
 import {
@@ -546,12 +546,27 @@ describe('where a copy stands', () => {
       events: 2,
       appDocuments: 0,
     });
-    const two = pointAfter(one, batch(1, { events: [event(5)], appDocuments: [document(1)] }));
+    const second = batch(1, { events: [event(5)], appDocuments: [document(1)] });
+    const two = pointAfter(one, second);
     expect(two.held).toBe(2);
     expect(two.events).toBe(3);
     expect(two.appDocuments).toBe(1);
-    expect(two.bytes).toBeGreaterThan(one.bytes);
+    expect(two.bytes).toBe(one.bytes + conversationRecordBatchBytes(second));
     expect(one).toEqual(pointAfter(EMPTY_RECORD_COPY_POINT, first));
+  });
+
+  it('moves as the judge of the cell keeps the same batches', () => {
+    let copy = EMPTY_CONVERSATION_RECORD_COPY;
+    let point: RecordCopyPoint = EMPTY_RECORD_COPY_POINT;
+    for (const next of [first, batch1, batch2]) {
+      const step = judgeConversationRecordMessage(copy, next, null);
+      if (step.kind !== 'keep') throw new Error(JSON.stringify(step));
+      copy = step.copy;
+      point = pointAfter(point, next);
+      expect(copy.held).toBe(point.held);
+      expect(copy.bytes).toBe(point.bytes);
+    }
+    expect(point.held).toBe(3);
   });
 
   it('reads a point', () => {
@@ -565,6 +580,7 @@ describe('where a copy stands', () => {
   it.each([
     ['nothing held with an event', { held: 0, bytes: 0, events: 1, appDocuments: 0 }],
     ['nothing held with bytes', { held: 0, bytes: 1, events: 0, appDocuments: 0 }],
+    ['batches held that take no bytes', { held: 1, bytes: 0, events: 0, appDocuments: 0 }],
     ['nothing held with a document', { held: 0, bytes: 0, events: 0, appDocuments: 1 }],
     [
       'bytes past the cap',

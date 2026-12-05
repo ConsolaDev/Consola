@@ -128,10 +128,10 @@ export const EMPTY_CONVERSATION_RECORD_COPY: ConversationRecordCopy = {
  * order, so counts name the point without the cell opening an event.
  */
 export type RecordCopyPoint = {
-  held: number;
-  bytes: number;
-  events: number;
-  appDocuments: number;
+  readonly held: number;
+  readonly bytes: number;
+  readonly events: number;
+  readonly appDocuments: number;
 };
 
 /** The point before any batch: nothing is held. */
@@ -163,6 +163,7 @@ export function readRecordCopyPoint(json: unknown): ReadResult<RecordCopyPoint> 
   if (held === 0 && (bytes > 0 || events > 0 || appDocuments > 0)) {
     return refused('`held` is 0, so nothing else can be counted');
   }
+  if (held > 0 && bytes === 0) return refused('`bytes` is 0, though `held` batches take some');
   return read({ held, bytes, events, appDocuments });
 }
 

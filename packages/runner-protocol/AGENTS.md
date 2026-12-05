@@ -69,9 +69,9 @@ each other, written once so that no side keeps its own copy:
   cell judges each numbered message by ("Copying a record out", below).
 - what a pool's runner and the cloud app say over HTTPS (`src/pool.ts`; "The
   pool's calls", below): the runner's long poll for work, its lease, update,
-  batch and seal calls, and the answers, among them the claim of a session's
-  start, the lease's renewal and the host's follow request, with where a
-  record's copy stands (`RecordCopyPoint`). Each reader is strict, and a call
+  batch and seal calls, and the cloud app's answers, among them the claim of a
+  session's start and the lease's renewal, with the runner's follow request to
+  a session's host and where a record's copy stands (`RecordCopyPoint`). Each reader is strict, and a call
   about a session speaks only of the session its path names.
 - what desktop main and the machine host say about a folder's own settings
   before a session opens in it (`src/folderQuestion.ts`: `FolderAnswer`,
@@ -615,11 +615,17 @@ the document never comes whole and is left out too.
 always the thread's first events in order, so counts name the point without
 the cell opening an event: a host told to print again from a point skips that
 many events and documents. `pointAfter` moves a point by a batch the cell
-keeps (`held` + 1, the batch's bytes, its part's events and documents; chunks
-are not counted, as `record-done` counts none), and `readRecordCopyPoint`
-reads one strictly: whole numbers from 0, `bytes` within
+keeps (`held` + 1, the batch's bytes, its part's events and documents), and
+`readRecordCopyPoint` reads one strictly: whole numbers from 0, `bytes` within
 `CONVERSATION_RECORD_MAX_BYTES`, and `held: 0` means nothing else is held, so
-any other count above 0 is refused.
+any other count above 0 is refused, as is a held batch that takes no bytes.
+Chunks are not counted, because a point is where a takeover's host prints
+from, and a document's chunks are never printed again: printing them again
+could carry a secret split across two chunks, which only the runner that read
+the chunk before could have caught. So a document whose entry the cell holds
+but whose chunks did not all come before the takeover never comes whole: the
+seal leaves it out and names it, as any document whose bytes did not come
+whole, and its tool shows as a plain row.
 
 **The order the sides deploy in.** The side that reads goes first: the cloud
 app (which reads batches and seals), then the runner (which reads the host's
@@ -642,7 +648,8 @@ parameter, never what it held.
   `readBatchCall`, `readSealCall`). The runner reads what the cloud app answers:
   the work (`readRunnerWork`) and the answer to a batch or a seal
   (`readRecordAnswer`).
-- **The claim, the renewal and the host's follow request** are answers.
+- **The claim and the renewal** are the cloud app's answers, and **the host's
+  follow request** is the runner's request to a session's host.
   The runner reads the claim (`readSessionClaim`, given the session the route's
   path names): the new `lease` and when it runs out (`leaseExpiresAt`), the
   `start` whole (read as `readCellMessage` reads a `session.start`, and for
@@ -671,7 +678,7 @@ parameter, never what it held.
   on the socket. The reader takes the session the route's path names (trusted,
   never validated) and refuses a message that is not the expected type or that
   speaks of another session, so **a call about a session can speak only of the
-  session its path names**. A runner's answer is read the same way
+  session its path names**. The cloud app's answer, which the runner reads, is read the same way
   (`readRecordAnswer` takes `record.ack`, `record.resend` and `record.refused`
   for that session alone).
 - **The timing** is shared so that both sides agree: `LEASE_SECONDS` (90) is how
@@ -683,9 +690,13 @@ parameter, never what it held.
   session can be taken over, the sandbox's own lease; and `OFFER_HOLD_SECONDS`
   (10) is how long an offered start waits for that runner's claim before it is
   offered to another.
-- **The order the sides deploy in** is the one "Changing the protocol" gives:
-  the side that reads goes first, so the cloud app, then the runner. The host
-  reads the follow request, so the host goes before the runner that sends it.
+- **The order the sides deploy in** goes by direction, since a reader refuses
+  a field it does not know, so a new field reaches readers before senders. For
+  what the cloud app reads (the work query and the lease, update, batch and
+  seal calls) the cloud app goes first. For what the runner reads (the work,
+  the claim, the renewal and a record's answer) the runner goes first. For the
+  follow request, which the host reads, the host (its session template) goes
+  before the runner that sends it.
 
 ## A folder's own settings
 

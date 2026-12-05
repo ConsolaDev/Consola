@@ -13,7 +13,7 @@ import type {
   SessionStart,
   SessionUpdate,
 } from './messages.js';
-import { fieldProblem, isRecord, isWholeNumber, read, refused } from './read.js';
+import { fieldProblem, isRecord, isStorableText, isWholeNumber, read, refused } from './read.js';
 import type { ReadResult } from './read.js';
 
 /*
@@ -54,7 +54,8 @@ const isWorkSessionId = (value: unknown): value is string =>
   typeof value === 'string' &&
   value.length > 0 &&
   value.length <= CONVERSATION_RECORD_ID_MAX &&
-  value.trim() === value;
+  value.trim() === value &&
+  isStorableText(value);
 
 /** A lease number: a whole number from 0. */
 const isLease = (value: unknown): value is number => isWholeNumber(value) && value >= 0;
@@ -77,6 +78,7 @@ export function readWorkQuery(
   params: Readonly<Record<string, string | undefined>>,
 ): ReadResult<WorkQuery> {
   // No prototype, so a parameter named `__proto__` is kept as the own key it is and then refused.
+  if (!isRecord(params)) return refused('the query is not an object');
   const present: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined) present[key] = value;
@@ -249,6 +251,12 @@ export type RecordAnswer = RecordAck | RecordResend | RecordRefusal;
 
 /** Reads an answer to a batch or a seal, for the session the call was about. */
 export function readRecordAnswer(json: unknown, sessionId: string): ReadResult<RecordAnswer> {
+  if (
+    !isRecord(json) ||
+    (json.type !== 'record.ack' && json.type !== 'record.resend' && json.type !== 'record.refused')
+  ) {
+    return refused('`type` is not a record answer');
+  }
   const message = readCellMessage(json);
   if (!message.ok) return message;
   const answer = message.value;
