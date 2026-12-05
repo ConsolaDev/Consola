@@ -1,8 +1,7 @@
 /* The Runs list, after Warp's: a title with the search beside it, a row of pill chips (the
    desktop's filter chips: an accent tint once pressed), then the runs, one hairline apart, each a
-   44px row of status, title and its facts. A request opens to the automations it started,
-   hung from a thread under its status. Motion answers what happened: a run that arrives washes
-   in, one that ends draws its check, a request's chevron turns as it opens. */
+   44px row of status, title and its facts. Motion answers what happened: a run that arrives
+   washes in, one that ends draws its check. */
 
 .runs {
   display: flex;
@@ -130,7 +129,7 @@
   color: var(--text);
 }
 
-/* Pressed, or a menu's chip with something picked in it. */
+/* Pressed, or the picker with a factory or team picked in it. */
 .runs-chip[aria-pressed="true"],
 .runs-chip[data-active] {
   border-color: transparent;
@@ -197,10 +196,6 @@
   align-items: center;
   gap: 4px;
   margin-left: auto;
-}
-
-.runs-filter {
-  padding-left: 9px;
 }
 
 .runs-clear {
@@ -344,11 +339,11 @@
 
 .runs-skeleton-row {
   display: grid;
-  grid-template-columns: 22px 20px minmax(0, 1fr) 120px;
+  grid-template-columns: 20px minmax(0, 1fr) 120px;
   align-items: center;
   gap: 10px;
   height: 44px;
-  padding-right: 8px;
+  padding: 0 8px;
 }
 
 .runs-skeleton-row + .runs-skeleton-row {
@@ -356,7 +351,6 @@
 }
 
 .runs-skeleton-dot {
-  grid-column: 2;
   width: 16px;
   height: 16px;
   border-radius: 50%;
@@ -375,8 +369,7 @@
 
 /* ---- The rows ---- */
 
-.runs-list,
-.runs-children-list {
+.runs-list {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -388,18 +381,11 @@
 
 .runs-row {
   position: relative;
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr);
-  align-items: center;
   border-radius: var(--radius-md);
 }
 
 .runs-row:hover {
   background: var(--row-hover-solid);
-}
-
-.runs-row:hover .run-status {
-  --badge-ring: var(--row-hover-solid);
 }
 
 /* A run a refresh brought washes in once, in the accent, and settles to the list's colour. */
@@ -413,42 +399,6 @@
   }
 }
 
-.runs-disclosure {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--text-3);
-  cursor: pointer;
-}
-
-span.runs-disclosure {
-  cursor: default;
-}
-
-button.runs-disclosure:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-button.runs-disclosure:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-}
-
-.runs-disclosure > svg {
-  transition: transform 150ms var(--ease-out-quart);
-}
-
-.runs-disclosure[aria-expanded="true"] > svg {
-  transform: rotate(90deg);
-}
-
 .runs-row-link {
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr) auto;
@@ -456,7 +406,7 @@ button.runs-disclosure:focus-visible {
   gap: 10px;
   min-width: 0;
   height: 44px;
-  padding: 0 8px 0 4px;
+  padding: 0 8px;
   border-radius: var(--radius-md);
   color: var(--text);
   text-decoration: none;
@@ -517,67 +467,6 @@ button.runs-disclosure:focus-visible {
   text-align: right;
 }
 
-/* ---- A request's automations, hung from a thread under its status ---- */
-
-.runs-children {
-  margin: -2px 0 8px 35px;
-  padding: 2px 0 2px 13px;
-  border-left: 1px solid var(--line-strong);
-}
-
-.runs-children-note {
-  margin: 0;
-  padding: 6px 8px;
-  color: var(--text-3);
-  font-size: var(--font-size-sm);
-}
-
-.runs-child {
-  display: grid;
-  grid-template-columns: 20px auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 8px 0 4px;
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  font-size: var(--font-size-md);
-  text-decoration: none;
-}
-
-.runs-child:hover {
-  background: var(--row-hover-solid);
-}
-
-.runs-child:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-}
-
-.runs-child-name {
-  font-weight: var(--font-weight-medium);
-  white-space: nowrap;
-}
-
-.runs-child-where {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-3);
-  font-size: var(--font-size-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.runs-child-where[data-tone="error"] {
-  color: var(--danger);
-}
-
-.runs-child-time {
-  color: var(--text-3);
-  font-size: var(--font-size-sm);
-  font-variant-numeric: tabular-nums;
-}
-
 /* ---- Load more ---- */
 
 .runs-more {
@@ -624,8 +513,7 @@ button.runs-disclosure:focus-visible {
     animation: none;
   }
 
-  .runs-chip,
-  .runs-disclosure > svg {
+  .runs-chip {
     transition: none;
   }
 }

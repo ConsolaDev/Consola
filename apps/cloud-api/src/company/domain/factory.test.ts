@@ -1,7 +1,6 @@
 import { CODE_REVIEW_TEAM_FILES, MAX_FACTORY_TEXT_BYTES } from '@consola/factory-spec';
 import { describe, expect, it } from 'vitest';
 import {
-  automationsOf,
   checkFactoryFiles,
   checkFactoryName,
   FACTORY_BYTES_MAX,
@@ -13,29 +12,27 @@ import {
 import type { Factory, FactoryFile } from './factory.js';
 import type { Team } from './team.js';
 
-// A small factory, in the format `packages/factory-spec` defines: an automation in factory.yml,
-// one in a file of its own, the agent its step names and the skill that agent names.
-const FACTORY_YML = `version: 1
-automations:
-  - name: morning-summary
-    on: { cron: "0 9 * * 1-5" }
-    scope: ops-notes
-    mode: notify
-    run: { prompt: "Summarise yesterday's alerts in five lines." }
-`;
-const TRIAGE = `on: manual
-scope: ops-notes
-mode: confirm
-steps:
-  - id: investigate
-    agent: investigator
+// A small agent team, in the layout `packages/factory-spec` reads: the repository it works in, an
+// orchestrator and an agent it dispatches, an automation that hands it pull requests, and a skill.
+const FACTORY_YML = 'version: 1\nrepos: [sprocket/catalog-portal]\n';
+const ORCHESTRATOR = `---
+description: Leads the factory and dispatches the investigator.
+agentType: ORCHESTRATOR
+---
+You lead this factory. Dispatch the investigator for each alert, and post what it found.
 `;
 const INVESTIGATOR = `---
 description: Investigates production alerts.
-harness: claude-work
-skills: [incident-triage]
 ---
 You investigate production alerts and end with cause, impact and the next action.
+`;
+const TRIAGE = `---
+agent: orchestrator
+triggers:
+  - provider: github
+    event: pull_request_opened
+---
+A pull request was opened: check it against the alerts of the last day.
 `;
 const SKILL = `---
 name: incident-triage
@@ -48,10 +45,32 @@ const file = (path: string, content: string): FactoryFile => ({ path, content })
 
 const VALID: FactoryFile[] = [
   file('factory.yml', FACTORY_YML),
-  file('automations/triage.yaml', TRIAGE),
-  file('agents/investigator.md', INVESTIGATOR),
+  file('agents/orchestrator/agent.md', ORCHESTRATOR),
+  file('agents/investigator/agent.md', INVESTIGATOR),
+  file('automations/triage/automation.md', TRIAGE),
   file('skills/incident-triage/SKILL.md', SKILL),
   file('skills/incident-triage/refs/queries.md', 'Use rate() over five minutes.\n'),
+];
+
+// The same factory in the steps design's files, which a factory no longer holds.
+const STEPS_YML = `version: 1
+automations:
+  - name: morning-summary
+    on: { cron: "0 9 * * 1-5" }
+    scope: ops-notes
+    mode: notify
+    run: { prompt: "Summarise yesterday's alerts in five lines." }
+`;
+const STEPS: FactoryFile[] = [
+  file('factory.yml', STEPS_YML),
+  file(
+    'automations/triage.yaml',
+    'on: manual\nscope: ops-notes\nmode: confirm\nsteps:\n  - id: investigate\n    agent: investigator\n',
+  ),
+  file(
+    'agents/investigator.md',
+    '---\ndescription: Investigates production alerts.\n---\nYou investigate.\n',
+  ),
 ];
 
 describe('checkFactoryName', () => {
@@ -70,17 +89,39 @@ describe('checkFactoryName', () => {
 });
 
 describe('checkFactoryFiles', () => {
-  it('takes files that keep the factory schema', () => {
-    expect(checkFactoryFiles(VALID)).toEqual({ ok: true, notices: [] });
+  it('takes an agent team', () => {
+    expect(checkFactoryFiles(VALID)).toEqual({ ok: true });
+    expect(checkFactoryFiles(CODE_REVIEW_TEAM_FILES)).toEqual({ ok: true });
   });
 
-  it("takes an agent team beside the steps design's files, and the team alone", () => {
-    expect(checkFactoryFiles([...VALID, ...CODE_REVIEW_TEAM_FILES])).toEqual({
-      ok: true,
-      notices: [],
+  it('takes a factory with no team yet: no files, or factory.yml alone', () => {
+    expect(checkFactoryFiles([])).toEqual({ ok: true });
+    expect(checkFactoryFiles([file('factory.yml', FACTORY_YML)])).toEqual({ ok: true });
+  });
+
+  it("refuses the steps design's files, each saying where the team keeps the same, in path order", () => {
+    const check = checkFactoryFiles(STEPS);
+    expect(check).toEqual({
+      ok: false,
+      issues: [
+        expect.objectContaining({
+          file: 'agents/investigator.md',
+          message:
+            '`agents/investigator.md` is in the old steps format, which factories no longer run. An agent is a folder now: `agents/investigator/agent.md`.',
+        }),
+        expect.objectContaining({
+          file: 'automations/triage.yaml',
+          message:
+            '`automations/triage.yaml` is in the old steps format, which factories no longer run. An automation is a folder now: `automations/triage/automation.md`.',
+        }),
+        expect.objectContaining({
+          file: 'factory.yml',
+          line: 2,
+          message:
+            '`automations:` is in the old steps format, which factories no longer run. An automation is a file of its own now: `automations/<name>/automation.md`.',
+        }),
+      ],
     });
-    expect(checkFactoryFiles(CODE_REVIEW_TEAM_FILES)).toEqual({ ok: true, notices: [] });
-    expect(automationsOf([...VALID, ...CODE_REVIEW_TEAM_FILES])).toEqual(automationsOf(VALID));
   });
 
   it("refuses a team's problems, each naming its file", () => {
@@ -94,83 +135,43 @@ describe('checkFactoryFiles', () => {
     );
   });
 
-  it("still refuses a stray in an agent's folder when the set holds no team", () => {
-    const check = checkFactoryFiles([...VALID, file('agents/reviewer/notes.md', 'Notes.\n')]);
-    expect(check.ok).toBe(false);
-    expect(check.ok ? [] : check.issues).toContainEqual(
-      expect.objectContaining({ file: 'agents/reviewer/notes.md' }),
-    );
-  });
-
-  it('takes no files at all: a blank factory', () => {
-    expect(checkFactoryFiles([])).toEqual({ ok: true, notices: [] });
-  });
-
-  it("refuses files that fail the schema, with factory-spec's issues, each naming its file", () => {
+  it("refuses factory.yml's problems on their lines", () => {
     const check = checkFactoryFiles([
-      file('factory.yml', 'version: 1\nautomations:\n  - name: x\n    bogus: 1\n'),
-      file('agents/investigator.md', '---\ncolour: blue\n---\nYou investigate.\n'),
+      ...VALID.filter((f) => f.path !== 'factory.yml'),
+      file('factory.yml', 'version: 1\nrepos: [sprocket/catalog-portal]\nbogus: 1\n'),
     ]);
-    expect(check.ok).toBe(false);
-    const issues = check.ok ? [] : check.issues;
-    expect(issues.length).toBeGreaterThan(1);
-    expect(issues).toContainEqual(
-      expect.objectContaining({
-        file: 'factory.yml',
-        line: 4,
-        message: 'Unrecognized key: "bogus"',
-      }),
-    );
-    expect(issues).toContainEqual(
-      expect.objectContaining({
-        file: 'agents/investigator.md',
-        line: 2,
-        message: 'Unrecognized key in an agent file: `colour`.',
-      }),
-    );
-  });
-
-  it('checks the references across files: a step names an agent the factory has', () => {
-    const check = checkFactoryFiles(VALID.filter((f) => f.path !== 'agents/investigator.md'));
     expect(check).toEqual({
       ok: false,
       issues: [
         expect.objectContaining({
-          file: 'automations/triage.yaml',
-          message: '`investigator` is not an agent here: there is no agents/investigator.md.',
+          file: 'factory.yml',
+          line: 3,
+          message: 'Unknown key `bogus` in factory.yml: it takes `version` and `repos`.',
         }),
       ],
     });
   });
 
-  it('refuses a file that is no part of a factory, as the folder does', () => {
-    const check = checkFactoryFiles([...VALID, file('automations/triage.yml', TRIAGE)]);
-    expect(check).toEqual({
-      ok: false,
-      issues: [
-        expect.objectContaining({
-          file: 'automations/triage.yml',
-          message:
-            '`automations/triage.yml` is not an automation: automation files are `automations/<name>.yaml`.',
-        }),
-      ],
-    });
+  it('refuses a file a factory does not read, a later folder and one beside an agent.md included', () => {
+    const check = checkFactoryFiles([
+      ...VALID,
+      file('agents/investigator/notes.md', 'Notes.\n'),
+      file('evals/accuracy.yaml', 'cases: []\n'),
+      file('automations/triage.yml', 'x: 1\n'),
+    ]);
+    expect(check.ok ? [] : check.issues.map((issue) => issue.file)).toEqual([
+      'agents/investigator/notes.md',
+      'automations/triage.yml',
+      'evals/accuracy.yaml',
+    ]);
   });
 
   it("refuses a file whose name is an object's own key, rather than losing it", () => {
-    const check = checkFactoryFiles([file('agents/__proto__.md', INVESTIGATOR)]);
+    const check = checkFactoryFiles([file('agents/__proto__/agent.md', INVESTIGATOR)]);
     expect(check.ok).toBe(false);
     expect(check.ok ? [] : check.issues.map((issue) => issue.file)).toEqual([
-      'agents/__proto__.md',
+      'agents/__proto__/agent.md',
     ]);
-  });
-
-  it("keeps a later slice's folder, with factory-spec's notice that it has no effect yet", () => {
-    const check = checkFactoryFiles([...VALID, file('evals/accuracy.yaml', 'cases: []\n')]);
-    expect(check).toEqual({
-      ok: true,
-      notices: [{ message: expect.stringContaining('`evals/`') }],
-    });
   });
 
   it.each([
@@ -203,20 +204,20 @@ describe('checkFactoryFiles', () => {
 
   it('refuses text the app cannot store as it was sent', () => {
     const check = checkFactoryFiles([
-      file('agents/a.md', 'a\u0000b'),
-      file('agents/b.md', 'a\ud800b'),
+      file('agents/a/agent.md', 'a\u0000b'),
+      file('agents/b/agent.md', 'a\ud800b'),
     ]);
     expect(check.ok ? [] : check.issues.map((issue) => issue.file)).toEqual([
-      'agents/a.md',
-      'agents/b.md',
+      'agents/a/agent.md',
+      'agents/b/agent.md',
     ]);
   });
 
   it('refuses a file over the size a factory file may be', () => {
     const big = 'a'.repeat(MAX_FACTORY_TEXT_BYTES + 1);
-    expect(checkFactoryFiles([file('agents/big.md', big)])).toEqual({
+    expect(checkFactoryFiles([file('agents/big/agent.md', big)])).toEqual({
       ok: false,
-      issues: [expect.objectContaining({ file: 'agents/big.md' })],
+      issues: [expect.objectContaining({ file: 'agents/big/agent.md' })],
     });
   });
 
@@ -241,7 +242,7 @@ describe('checkFactoryFiles', () => {
 
   it('names the problems with the set first, and checks the schema once they are fixed', () => {
     const check = checkFactoryFiles([
-      file('agents/investigator.md', 'not an agent'),
+      file('agents/investigator/agent.md', 'not an agent'),
       file('/factory.yml', FACTORY_YML),
     ]);
     expect(check.ok ? [] : check.issues.map((issue) => issue.file)).toEqual(['/factory.yml']);

@@ -1,35 +1,30 @@
 import { DropdownMenu } from '@radix-ui/themes';
-import { ChevronDown, Factory, ListFilter, Search, X } from 'lucide-react';
+import { ChevronDown, Factory, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
-  automationsOffered,
   factoriesByTeam,
   hasFilters,
-  isBackground,
   NO_FILTERS,
   SEARCH_MAX,
-  toggleBackground,
   toggleMine,
   togglePhase,
-  toggleTrigger,
-  withAutomation,
   withFactory,
   withSearch,
   withTeam,
 } from '../domain/runFilters';
 import type { RunFilters } from '../domain/runFilters';
-import { PHASES, RUN_TRIGGERS } from '../domain/runs';
+import { PHASES } from '../domain/runs';
 import type { PhaseCounts, RunFacets } from '../domain/runs';
-import { PHASE_HINTS, PHASE_LABELS, triggerWords } from '../domain/runWords';
+import { PHASE_HINTS, PHASE_LABELS } from '../domain/runWords';
 
 /** How long the search waits after a key before the list follows it. */
 const SEARCH_SETTLE_MS = 250;
 
 /**
  * The list's title and search, then a row of chips as Warp's Runs list has them: the factory
- * picker, My runs, a chip per phase with its count, Background runs, and a Filter menu for the
- * automation and the trigger. Every change goes to `onChange`, which puts it in the address.
+ * picker, My runs and a chip per phase with its count. Every change goes to `onChange`, which puts
+ * it in the address.
  *
  * `counts` and `facets` are the API's last answer, kept while a new one loads, so the row does
  * not jump as filters change; null before the first.
@@ -73,22 +68,14 @@ export function RunsToolbar({
             </Chip>
           );
         })}
-        <Chip
-          pressed={isBackground(filters)}
-          title="Runs a schedule, an event or a poll started"
-          onPress={() => onChange(toggleBackground(filters))}
-        >
-          Background runs
-        </Chip>
-        <span className="runs-chips-end">
-          <FilterMenu filters={filters} facets={facets} onChange={onChange} />
-          {hasFilters(filters) && (
+        {hasFilters(filters) && (
+          <span className="runs-chips-end">
             <button type="button" className="runs-clear" onClick={() => onChange(NO_FILTERS)}>
               <X size={12} aria-hidden="true" />
               Clear
             </button>
-          )}
-        </span>
+          </span>
+        )}
       </fieldset>
     </>
   );
@@ -262,100 +249,6 @@ function FactoryPicker({
             </DropdownMenu.Group>
           ))}
         </DropdownMenu.RadioGroup>
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
-  );
-}
-
-/** The rest of the filters: the automation, and how runs were started. */
-function FilterMenu({
-  filters,
-  facets,
-  onChange,
-}: {
-  filters: RunFilters;
-  facets: RunFacets | null;
-  onChange: (next: RunFilters) => void;
-}) {
-  const automations = facets ? automationsOffered(facets, filters) : [];
-  const factoryName = (id: string) => facets?.factories.find((f) => f.id === id)?.name ?? null;
-  const picked = (filters.automation ? 1 : 0) + filters.triggers.length;
-  const background = isBackground(filters);
-  const automationKey = (automation: { factoryId: string; name: string }) =>
-    `${automation.factoryId}/${automation.name}`;
-  const automationValue =
-    filters.automation === null
-      ? ''
-      : automationKey({ factoryId: filters.factoryId ?? '', name: filters.automation });
-
-  return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger>
-        <button
-          type="button"
-          className="runs-chip runs-filter"
-          data-active={picked > 0 || undefined}
-        >
-          <ListFilter size={13} aria-hidden="true" />
-          Filter
-          {picked > 0 && !background && <span className="runs-chip-count">{picked}</span>}
-        </button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" size="1" className="runs-menu">
-        <DropdownMenu.Sub>
-          <DropdownMenu.SubTrigger>
-            Automation
-            {filters.automation && <span className="runs-menu-hint">{filters.automation}</span>}
-          </DropdownMenu.SubTrigger>
-          <DropdownMenu.SubContent className="runs-menu">
-            <DropdownMenu.RadioGroup value={automationValue}>
-              <DropdownMenu.RadioItem
-                value=""
-                onSelect={() => onChange(withAutomation(filters, null))}
-              >
-                Any automation
-              </DropdownMenu.RadioItem>
-              {automations.length > 0 && <DropdownMenu.Separator />}
-              {automations.map((automation) => (
-                <DropdownMenu.RadioItem
-                  key={automationKey(automation)}
-                  value={automationKey(automation)}
-                  onSelect={() => onChange(withAutomation(filters, automation))}
-                >
-                  <span className="runs-menu-name">{automation.name}</span>
-                  {filters.factoryId === null && (
-                    <span className="runs-menu-hint">{factoryName(automation.factoryId)}</span>
-                  )}
-                </DropdownMenu.RadioItem>
-              ))}
-            </DropdownMenu.RadioGroup>
-            {facets && automations.length === 0 && (
-              <p className="runs-menu-note">No automation has run here yet.</p>
-            )}
-          </DropdownMenu.SubContent>
-        </DropdownMenu.Sub>
-        <DropdownMenu.Sub>
-          <DropdownMenu.SubTrigger>
-            Started by
-            {filters.triggers.length > 0 && (
-              <span className="runs-menu-hint">
-                {background ? 'Background' : filters.triggers.map(triggerWords).join(', ')}
-              </span>
-            )}
-          </DropdownMenu.SubTrigger>
-          <DropdownMenu.SubContent className="runs-menu">
-            {RUN_TRIGGERS.map((trigger) => (
-              <DropdownMenu.CheckboxItem
-                key={trigger}
-                checked={filters.triggers.includes(trigger)}
-                onSelect={(event) => event.preventDefault()}
-                onCheckedChange={() => onChange(toggleTrigger(filters, trigger))}
-              >
-                {triggerWords(trigger)}
-              </DropdownMenu.CheckboxItem>
-            ))}
-          </DropdownMenu.SubContent>
-        </DropdownMenu.Sub>
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   );

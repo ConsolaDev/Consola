@@ -116,7 +116,7 @@ describe('the definition’s sentences', () => {
     const inSkill = { type: 'new-in-skill', skill: 'triage' } as const;
     const hint = nameSentence(agent, { ok: false, problem: 'empty', path: null });
     expect(hint).toEqual({ text: NAME_HINT, refused: false });
-    expect(nameSentence(agent, { ok: true, path: 'agents/a.md' })).toEqual(hint);
+    expect(nameSentence(agent, { ok: true, path: 'agents/a/agent.md' })).toEqual(hint);
     expect(nameSentence(inSkill, { ok: true, path: 'skills/triage/a.md' })).toEqual({
       text: SKILL_FILE_HINT,
       refused: false,
@@ -124,24 +124,27 @@ describe('the definition’s sentences', () => {
     const rule = nameSentence(agent, { ok: false, problem: 'rule', path: null });
     expect(rule.refused).toBe(true);
     expect(rule.text).not.toBe(NAME_HINT);
-    expect(nameSentence(agent, { ok: false, problem: 'taken', path: 'agents/a.md' }).text).toBe(
-      'There’s already a file at agents/a.md.',
+    expect(
+      nameSentence(agent, { ok: false, problem: 'taken', path: 'agents/a/agent.md' }).text,
+    ).toBe('There’s already a file at agents/a/agent.md.');
+    expect(nameSentence(agent, { ok: false, problem: 'taken', path: 'agents/a/' }).text).toBe(
+      'There’s already an agent at agents/a/.',
     );
+    expect(
+      nameSentence(
+        { type: 'new', kind: 'automation' },
+        { ok: false, problem: 'taken', path: 'automations/nightly/' },
+      ).text,
+    ).toBe('There’s already an automation at automations/nightly/.');
     expect(
       nameSentence(
         { type: 'new', kind: 'skill' },
         { ok: false, problem: 'taken', path: 'skills/triage/' },
       ).text,
     ).toBe('There’s already a skill at skills/triage/.');
-    expect(nameSentence(agent, { ok: false, problem: 'removed', path: 'agents/a.md' }).text).toBe(
-      'agents/a.md is under Removed on save. Restore it, or choose another name.',
-    );
     expect(
-      nameSentence(
-        { type: 'new', kind: 'automation' },
-        { ok: false, problem: 'defined', path: 'automations/weekly.yaml' },
-      ).text,
-    ).toBe('factory.yml already defines an automation named weekly.');
+      nameSentence(agent, { ok: false, problem: 'removed', path: 'agents/a/agent.md' }).text,
+    ).toBe('agents/a/agent.md is under Removed on save. Restore it, or choose another name.');
     expect(nameSentence(inSkill, { ok: false, problem: 'path', path: null }).refused).toBe(true);
     expect(nameSentence(inSkill, { ok: false, problem: 'long', path: null }).text).toMatch(/256/);
   });
@@ -151,8 +154,8 @@ describe('the definition’s sentences', () => {
     expect(namingLabel({ type: 'new-in-skill', skill: 'triage' })).toBe(
       'Path of the new file in triage',
     );
-    expect(namingLabel({ type: 'rename', path: 'agents/reviewer.md' })).toBe(
-      'New name for agents/reviewer.md',
+    expect(namingLabel({ type: 'rename', path: 'agents/reviewer/agent.md' })).toBe(
+      'New name for agents/reviewer/agent.md',
     );
     expect(namingLabel({ type: 'rename-skill', skill: 'triage' })).toBe(
       'New name for the skill triage',

@@ -33,9 +33,10 @@ const FOLDER_KINDS: Record<string, NewKind> = {
 };
 
 /**
- * A factory's files as its folder holds them (`fileGroups`): `factory.yml`, then `automations/`,
- * `agents/` and `skills/`, which always show, empty or not, so the tree teaches the format; a
- * skill's files sit under the skill. A filter narrows them by path as the person types, and then
+ * A factory's files as its folder holds them (`fileGroups`): `factory.yml`, then `agents/`,
+ * `automations/` and `skills/`, which always show, empty or not, so the tree teaches an agent
+ * team's layout; an agent or automation is a row by its folder's name, and a skill's files sit
+ * under the skill. A filter narrows them by path as the person types, and then
  * a folder with no match hides.
  *
  * The tree is where files are made and kept. The + at its top offers each kind (and
@@ -170,6 +171,7 @@ export const FactoryFileTree = forwardRef<
           mark={marks.get(file.path)}
           count={counts.get(file.path) ?? 0}
           actions={rowActions(file.path)}
+          leadsWithFolder={isOwnFile(file.path)}
           onOpen={onOpen}
         />
       </li>
@@ -461,6 +463,12 @@ function FileGroup({
   );
 }
 
+/** An agent's or automation's own file: its row leads with its folder's name, the one that tells it apart. */
+function isOwnFile(path: string): boolean {
+  const kind = kindOfPath(path);
+  return kind === 'agent' || kind === 'automation';
+}
+
 function FileItem({
   path,
   name,
@@ -469,6 +477,7 @@ function FileItem({
   mark,
   count,
   actions,
+  leadsWithFolder,
   onOpen,
 }: {
   path: string;
@@ -478,6 +487,7 @@ function FileItem({
   mark: FileMark | undefined;
   count: number;
   actions: readonly Action[];
+  leadsWithFolder: boolean;
   onOpen: (path: string) => void;
 }) {
   const renamedFrom = mark?.renamedFrom ?? null;
@@ -506,7 +516,7 @@ function FileItem({
           onKeyDown={onKeyDown}
         >
           <span className="file-tree-name">
-            <Matched text={name} needle={needle} />
+            <Matched text={name} needle={needle} leadsWithFolder={leadsWithFolder} />
           </span>
           {mark?.isNew && (
             <span className="file-mark" data-mark="new" aria-hidden="true">
@@ -600,7 +610,7 @@ function NamingRow({
             if (naming.text === '' || naming.text === start) onLeave();
           }}
         />
-        {after && <span className="file-tree-naming-fixed">{after}</span>}
+        {after && <span className="file-tree-naming-fixed file-tree-naming-after">{after}</span>}
       </div>
       <p
         id={sentenceId}
@@ -656,10 +666,20 @@ function RemovedGroup({
 
 /**
  * A name with the filter's match set in the text's full weight. A name inside a folder of its
- * folder (an agent team's `orchestrator/agent.md`, a skill's `code-review/SKILL.md`) sets that inner
- * folder quieter, and it is the folder that gives way when the row is narrow, never the file.
+ * folder (a skill's `refs/queries.md`) sets that inner folder quieter, and it is the folder that
+ * gives way when the row is narrow, never the file. An agent's or automation's own file
+ * (`orchestrator/agent.md`, `leadsWithFolder`) is the other way round: every agent's file is an
+ * `agent.md`, so its folder's name leads, and the file's name is the quieter part that gives way.
  */
-function Matched({ text, needle }: { text: string; needle: string }) {
+function Matched({
+  text,
+  needle,
+  leadsWithFolder = false,
+}: {
+  text: string;
+  needle: string;
+  leadsWithFolder?: boolean;
+}) {
   const at = needle === '' ? -1 : text.toLowerCase().indexOf(needle);
   const part = (from: number, to: number): ReactNode => {
     if (at === -1 || at >= to || at + needle.length <= from) return text.slice(from, to);
@@ -675,6 +695,14 @@ function Matched({ text, needle }: { text: string; needle: string }) {
   };
   const slash = text.lastIndexOf('/');
   if (slash === -1) return <>{part(0, text.length)}</>;
+  if (leadsWithFolder) {
+    return (
+      <span className="file-tree-nested-name">
+        <span className="file-tree-lead">{part(0, slash)}</span>
+        <span className="file-tree-own">{part(slash, text.length)}</span>
+      </span>
+    );
+  }
   return (
     <span className="file-tree-nested-name">
       <span className="file-tree-dir">{part(0, slash + 1)}</span>

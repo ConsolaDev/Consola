@@ -69,7 +69,6 @@ function CrumbItem({
     <li
       className="crumbs-item"
       data-kind={crumb.kind}
-      data-role={crumb.kind === 'link' ? crumb.role : undefined}
       data-settled={(waited && !pending) || undefined}
     >
       <CrumbBody crumb={crumb} workspace={workspace} picker={picker} />

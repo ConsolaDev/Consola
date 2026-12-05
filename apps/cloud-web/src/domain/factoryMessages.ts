@@ -202,12 +202,12 @@ export const LOADING_FACTORIES = 'Loading…';
 /** Said where a factory's definition has no files yet, and what fills it. */
 export const NO_FILES = 'No files yet.';
 export const NO_FILES_HINT =
-  'Start with an automation, an agent or factory.yml. Nothing is kept until you save.';
+  'Start with an agent: the first one leads the factory, and its automations hand it their events. Nothing is kept until you save.';
 
 /** What the New menu and each folder's + offer. */
 export const NEW_LABELS: Record<NewKind, string> = {
-  automation: 'New automation',
   agent: 'New agent',
+  automation: 'New automation',
   skill: 'New skill',
 };
 
@@ -261,6 +261,13 @@ export function namingLabel(target: NamingTarget): string {
 export const NAME_HINT = 'Lowercase letters, numbers and dashes.';
 export const SKILL_FILE_HINT = 'A path inside the skill, such as refs/queries.md.';
 
+/** What a folder is, by its tree, said where a new name would take it: `agents/x/` is an agent. */
+function folderKind(folder: string): string {
+  if (folder.startsWith('agents/')) return 'an agent';
+  if (folder.startsWith('automations/')) return 'an automation';
+  return 'a skill';
+}
+
 /**
  * The one sentence under a naming field: what a name needs, or why the one typed cannot be made.
  * A refused name's sentence differs from the hint, so a screen reader hears it change.
@@ -279,7 +286,7 @@ export function nameSentence(
   switch (check.problem) {
     case 'rule':
       return refused(
-        'Use only lowercase letters, numbers and dashes, starting with a letter or number, up to 64 characters.',
+        'Use only lowercase letters, numbers and dashes, starting with a letter or number, up to 63 characters.',
       );
     case 'path':
       return refused(
@@ -290,15 +297,11 @@ export function nameSentence(
     case 'taken':
       return refused(
         path.endsWith('/')
-          ? `There’s already a skill at ${path}.`
+          ? `There’s already ${folderKind(path)} at ${path}.`
           : `There’s already a file at ${path}.`,
       );
     case 'removed':
       return refused(`${path} is under Removed on save. Restore it, or choose another name.`);
-    case 'defined': {
-      const name = path.replace(/^automations\//, '').replace(/\.yaml$/, '');
-      return refused(`factory.yml already defines an automation named ${name}.`);
-    }
   }
 }
 

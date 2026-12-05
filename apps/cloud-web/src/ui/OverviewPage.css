@@ -294,7 +294,7 @@
 
 /* The newest runs, in the Runs list's own rows (`RunsList.css`), between two hairlines. */
 .overview-recent {
-  /* The hover as a solid colour, as the Runs list has it, for what must cover the row under it. */
+  /* A row's hover, as a solid colour, as the Runs list has it. */
   --row-hover-solid: color-mix(in srgb, rgb(17 17 17) 10%, var(--bg));
 
   display: flex;
