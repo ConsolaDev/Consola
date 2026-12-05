@@ -6,6 +6,8 @@ import { openTestDatabase } from '../adapters/persistence/database.test-helpers.
 import type { Database } from '../adapters/persistence/database.js';
 import { createCloudSessionStore } from '../adapters/persistence/cloudSessions.js';
 import { createSecretSealer } from '../adapters/sealing/secretSealer.js';
+import { belongsToRunner } from '../domain/cloudSession.js';
+import type { CloudSession } from '../domain/cloudSession.js';
 import { gatewayAddressOf } from '../domain/sessionGateway.js';
 import type { Caller } from '../domain/caller.js';
 import { openHostHeaders } from './hostHeaders.js';
@@ -50,6 +52,8 @@ const offer: Offer = {
 
 /** The runner `offer` names, serving `acme`. */
 const RUNNER: RunnerIdentity = { workspaceId: 'acme', runnerId: 'runner-1' };
+/** What runner-1's socket holds: its own sessions, in its workspace. */
+const OWN = (session: CloudSession) => belongsToRunner(session, RUNNER);
 
 /** Signs nothing: a pass here is its claims, as JSON, so a test can read what was signed. */
 const passSigner: PassSigner = { sign: async (claims) => `pass:${JSON.stringify(claims)}` };
@@ -214,7 +218,7 @@ describe('stopSession', () => {
   it('marks the session stopped and tells its connected runner', async () => {
     const { ports, channel, now } = setup();
     await startSession(ports, caller(), request);
-    await applyRunnerUpdate(ports, RUNNER, {
+    await applyRunnerUpdate(ports, OWN, {
       type: 'session.update',
       sessionId: 'session-1',
       status: 'running',
@@ -298,7 +302,7 @@ describe('endSessionsOfFormerMember', () => {
   it('stops their running and starting sessions and tells the runner of each', async () => {
     const { ports, channel, now } = setup();
     await startSession(ports, caller(), request);
-    await applyRunnerUpdate(ports, RUNNER, {
+    await applyRunnerUpdate(ports, OWN, {
       type: 'session.update',
       sessionId: 'session-1',
       status: 'running',
@@ -326,7 +330,7 @@ describe('endSessionsOfFormerMember', () => {
   it('leaves an ended session as it ended, and tells nobody of it', async () => {
     const { ports, channel, now } = setup();
     await startSession(ports, caller(), request);
-    await applyRunnerUpdate(ports, RUNNER, {
+    await applyRunnerUpdate(ports, OWN, {
       type: 'session.update',
       sessionId: 'session-1',
       status: 'failed',
@@ -422,7 +426,7 @@ describe('applyRunnerUpdate', () => {
 
   it('stores a title', async () => {
     const { ports } = await started();
-    await applyRunnerUpdate(ports, RUNNER, update({ title: 'Fix the cart total' }));
+    await applyRunnerUpdate(ports, OWN, update({ title: 'Fix the cart total' }));
     expect(await ports.sessions.find('session-1')).toMatchObject({
       title: 'Fix the cart total',
       status: 'starting',
@@ -433,7 +437,7 @@ describe('applyRunnerUpdate', () => {
     const { ports } = await started();
     await applyRunnerUpdate(
       ports,
-      RUNNER,
+      OWN,
       update({ status: 'running', hostUrl: 'https://3000-abc.e2b.example' }),
     );
     expect(await ports.sessions.find('session-1')).toMatchObject({
@@ -450,7 +454,7 @@ describe('applyRunnerUpdate', () => {
     const headers = { 'e2b-traffic-access-token': 'token-of-sbx-sprocket-1' };
     await applyRunnerUpdate(
       sealing,
-      RUNNER,
+      OWN,
       update({ status: 'running', hostUrl: 'https://3000-abc.e2b.example', hostHeaders: headers }),
     );
     const found = await ports.sessions.findWithHost('session-1');
@@ -464,7 +468,7 @@ describe('applyRunnerUpdate', () => {
     expect(openHostHeaders(secrets, found?.hostHeaders ?? null)).toEqual(headers);
     expect(await ports.sessions.find('session-1')).not.toHaveProperty('hostHeaders');
     // A later update without an address leaves them; one with an address and none drops them.
-    await applyRunnerUpdate(sealing, RUNNER, update({ title: 'Fix the cart' }));
+    await applyRunnerUpdate(sealing, OWN, update({ title: 'Fix the cart' }));
     expect(
       openHostHeaders(
         secrets,
@@ -473,7 +477,7 @@ describe('applyRunnerUpdate', () => {
     ).toEqual(headers);
     await applyRunnerUpdate(
       sealing,
-      RUNNER,
+      OWN,
       update({ status: 'running', hostUrl: 'https://3000-abc.e2b.example', hostHeaders: {} }),
     );
     expect((await ports.sessions.findWithHost('session-1'))?.hostHeaders).toBeNull();
@@ -482,7 +486,7 @@ describe('applyRunnerUpdate', () => {
   it("keeps a runner's failure message in error, with no code of the app's", async () => {
     const { ports, now } = await started();
     now.value = 1200;
-    await applyRunnerUpdate(ports, RUNNER, update({ status: 'failed', error: 'clone-failed' }));
+    await applyRunnerUpdate(ports, OWN, update({ status: 'failed', error: 'clone-failed' }));
     expect(await ports.sessions.find('session-1')).toMatchObject({
       status: 'failed',
       error: 'clone-failed',
@@ -494,7 +498,7 @@ describe('applyRunnerUpdate', () => {
   it("gives a failure the runner left unexplained the app's code runner_failed", async () => {
     const { ports, now } = await started();
     now.value = 1300;
-    await applyRunnerUpdate(ports, RUNNER, update({ status: 'failed' }));
+    await applyRunnerUpdate(ports, OWN, update({ status: 'failed' }));
     expect(await ports.sessions.find('session-1')).toMatchObject({
       status: 'failed',
       error: null,
@@ -520,7 +524,7 @@ describe('applyRunnerUpdate', () => {
     };
     await applyRunnerUpdate(
       { ...ports, sessions: racing },
-      RUNNER,
+      OWN,
       update({ title: 'Fix the cart total', hostUrl: 'https://3000-abc.e2b.example' }),
     );
     expect(await real.find('session-1')).toMatchObject({
@@ -544,7 +548,7 @@ describe('applyRunnerUpdate', () => {
         return real.update(sessionId, expected, changes);
       },
     };
-    await applyRunnerUpdate({ ...ports, sessions: racing }, RUNNER, update({ title: 'late' }));
+    await applyRunnerUpdate({ ...ports, sessions: racing }, OWN, update({ title: 'late' }));
     expect(await real.find('session-1')).toMatchObject({
       status: 'stopped',
       endedAt: 1100,
@@ -556,7 +560,7 @@ describe('applyRunnerUpdate', () => {
     const { ports } = await started();
     await applyRunnerUpdate(
       ports,
-      { workspaceId: 'globex', runnerId: 'runner-1' },
+      (session) => belongsToRunner(session, { workspaceId: 'globex', runnerId: 'runner-1' }),
       update({ status: 'running', hostUrl: 'https://evil.example', title: 'x' }),
     );
     expect(await ports.sessions.find('session-1')).toMatchObject({
@@ -570,7 +574,7 @@ describe('applyRunnerUpdate', () => {
     const { ports } = await started();
     await applyRunnerUpdate(
       ports,
-      { workspaceId: 'acme', runnerId: 'runner-2' },
+      (session) => belongsToRunner(session, { workspaceId: 'acme', runnerId: 'runner-2' }),
       update({ status: 'running', hostUrl: 'https://evil.example', title: 'x' }),
     );
     expect(await ports.sessions.find('session-1')).toMatchObject({
@@ -586,7 +590,7 @@ describe('applyRunnerUpdate', () => {
     const before = await ports.sessions.find('session-1');
     await applyRunnerUpdate(
       ports,
-      RUNNER,
+      OWN,
       update({ status: 'failed', error: 'late', title: 'late', hostUrl: 'https://late.example' }),
     );
     expect(await ports.sessions.find('session-1')).toEqual(before);
@@ -595,7 +599,7 @@ describe('applyRunnerUpdate', () => {
   it('ignores a session it does not know', async () => {
     const { ports } = await started();
     await expect(
-      applyRunnerUpdate(ports, RUNNER, update({ sessionId: 'nope', status: 'running' })),
+      applyRunnerUpdate(ports, OWN, update({ sessionId: 'nope', status: 'running' })),
     ).resolves.toBeUndefined();
   });
 });
@@ -603,7 +607,7 @@ describe('applyRunnerUpdate', () => {
 describe('issuePass', () => {
   async function running(fake: Fake = setup()) {
     await startSession(fake.ports, caller(), request);
-    await applyRunnerUpdate(fake.ports, RUNNER, {
+    await applyRunnerUpdate(fake.ports, OWN, {
       type: 'session.update',
       sessionId: 'session-1',
       status: 'running',
@@ -658,7 +662,7 @@ describe('issuePass', () => {
   it('is not_found for a running session whose host has no address yet', async () => {
     const { ports } = setup();
     await startSession(ports, caller(), request);
-    await applyRunnerUpdate(ports, RUNNER, {
+    await applyRunnerUpdate(ports, OWN, {
       type: 'session.update',
       sessionId: 'session-1',
       status: 'running',
@@ -722,7 +726,7 @@ describe('issuePass', () => {
         ports: { ...fake.ports, ids: { newId: () => 'Session-Upper' } },
       };
       await startSession(capitals.ports, caller(), request);
-      await applyRunnerUpdate(capitals.ports, RUNNER, {
+      await applyRunnerUpdate(capitals.ports, OWN, {
         type: 'session.update',
         sessionId: 'Session-Upper',
         status: 'running',

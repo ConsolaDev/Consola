@@ -136,6 +136,26 @@ async function sealCopy(
 }
 
 /**
+ * Seals, `unfinished`, what the app holds of a record no runner will seal, with its own end
+ * (`consolaEnd`: when the session ended, or now while it runs) and under no lease, through
+ * `sealCopy` like every seal: as a runner's `hello` is judged (`sealUnclaimedRecords`), and in the
+ * shared pool once the session's lease is gone (its runner let go of it, or the sweep ended it).
+ * Answers what the seal made, or null when the copy moved meanwhile and nothing changed.
+ */
+export async function sealUnfinished(
+  ports: RecordCopyPorts,
+  held: HeldCopy,
+  sessionEndedAt: number | null,
+): Promise<SealedOutcome | null> {
+  const end = consolaEnd(sessionEndedAt, ports.clock.nowSeconds(), 'unfinished');
+  const sealed = { ...held.copy, sealed: true };
+  const how = { sealedBy: 'consola' as const, refusal: null };
+  const outcome = await sealCopy(ports, held, sealed, end, how, null);
+  // A write under no lease reads none, so it is never lost.
+  return outcome === 'lease-lost' ? null : outcome;
+}
+
+/**
  * What the app does with a record's numbered message from `writer`, and what it answers: the
  * cell's side of copying a record out (`packages/runner-protocol/AGENTS.md`, "Copying a record
  * out"). A message for a session the writer does not hold (`holds`: for the runner's socket, one
@@ -258,9 +278,7 @@ export async function sealUnclaimedRecords(
     try {
       const session = await ports.sessions.find(held.sessionId);
       if (!session || !belongsToRunner(session, runner)) continue;
-      const end = consolaEnd(session.endedAt, ports.clock.nowSeconds(), 'unfinished');
-      const sealed = { ...held.copy, sealed: true };
-      await sealCopy(ports, held, sealed, end, { sealedBy: 'consola', refusal: null }, null);
+      await sealUnfinished(ports, held, session.endedAt);
     } catch {
       ports.report(
         `The cell could not seal session ${held.sessionId}'s record, which no runner will: it tries again at the next hello.`,

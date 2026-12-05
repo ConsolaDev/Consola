@@ -670,6 +670,77 @@ export type RunnerLeaseStore = {
 };
 
 /**
+ * A workspace's model keys, one per harness (PR B implements it). A key is a secret: never logged,
+ * answered to a person or kept in a record.
+ */
+export type ModelKeyReader = {
+  /** The workspace's key for the harness, or null when it has none. */
+  keyFor(workspaceId: string, harness: Harness): Promise<string | null>;
+  /** The harnesses the workspace has a key for. */
+  harnessesWithKeys(workspaceId: string): Promise<Harness[]>;
+};
+
+/** The repositories a workspace's GitHub installations cover, as GitHub says now (PR C). */
+export type SessionRepositories = {
+  covered(
+    workspaceId: string,
+  ): Promise<{ kind: 'ok'; repositories: Repository[] } | { kind: 'unavailable' }>;
+};
+
+/**
+ * What minting a session's git token came to: PR C's `SessionTokenOutcome`, mirrored here until
+ * PR F wires C's adapter and keeps one of the two. The token is a secret: never logged or kept.
+ */
+export type SessionTokenOutcome =
+  | { kind: 'minted'; token: string; expiresAt: number; workflows: boolean }
+  | {
+      kind: 'refused';
+      why:
+        | 'not-covered'
+        | 'installation-gone'
+        | 'refused'
+        | 'not-as-asked'
+        | 'not-configured'
+        | 'installation-not-found';
+    }
+  | { kind: 'unavailable' };
+
+/**
+ * A session's git token, narrowed to its one repository (PR C implements it): `pin` finds the
+ * installation and the repository once, when the session's lease is first claimed, and `mint`
+ * makes a token for that pin, at the claim and again before one runs out.
+ */
+export type SessionGitTokens = {
+  pin(
+    workspaceId: string,
+    repository: Repository,
+  ): Promise<{ kind: 'ok'; pin: GitPin } | { kind: 'not-covered' } | { kind: 'unavailable' }>;
+  mint(workspaceId: string, pin: GitPin): Promise<SessionTokenOutcome>;
+};
+
+/**
+ * What the shared pool's use cases need (`runnerPool.ts`; "Cloud · Design: Shared runner pools",
+ * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38): the leases,
+ * the sessions they run, their records and sandbox links, the time, the pool's settings, the
+ * sealer of a host's headers, a log that hears ids alone, how an app document's bytes are hashed,
+ * and how this copy's held polls are woken.
+ */
+export type PoolPorts = {
+  leases: RunnerLeaseStore;
+  sessions: CloudSessionStore;
+  records: ConversationRecordStore;
+  links: SandboxLinkStore;
+  clock: Clock;
+  settings: PoolSettings;
+  sessionSecrets: SessionSecrets | null;
+  report: (line: string) => void;
+  /** The SHA-256 of `bytes`, in lowercase hex: how an app document's bytes are checked. */
+  sha256: (bytes: Uint8Array) => string;
+  /** Wakes this copy's held polls at once (PR F); other copies find the change within a second. */
+  wake: () => void;
+};
+
+/**
  * What keeping a session's record as its runner copies it out needs: the sessions (whose runner
  * a record's messages must come from), where records are kept, the time, and a log that hears
  * ids, numbers and the reasons the protocol's rules give, never what a record holds.

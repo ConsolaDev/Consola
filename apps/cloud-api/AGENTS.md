@@ -245,8 +245,11 @@ Each part is built in rings, and imports point inward only.
   `startWebSession`, in `webSessions.ts`; the cloud
   sessions' `sessionOptions`, `startSession`, `listSessions`, `getSession`,
   `stopSession`, `applyRunnerUpdate` and `issuePass`; a session's record's
-  `receiveRecordMessage`, `sealUnclaimedRecords` and `getSessionRecord`, in
-  `sessionRecords.ts`; its sandbox links' `keepSandboxLink`,
+  `receiveRecordMessage`, `sealUnclaimedRecords`, `sealUnfinished` and
+  `getSessionRecord`, in `sessionRecords.ts`; the shared pool's `queueStart`,
+  `lookForWork`, `claimLease`, `renewHeldLease`, `applyLeasedUpdate`,
+  `receiveLeasedRecord`, `releaseLease`, `askToStop` and `poolStartFacts`, in
+  `runnerPool.ts`; its sandbox links' `keepSandboxLink`,
   `listSandboxLinks`, `setSandboxLinkScope`, `sandboxLinkAddress` and
   `gatewaySandboxLink`, in `sandboxLinks.ts`; an agent run's
   `sendFollowUp`, in `followUps.ts`; a runner's `runnerConnected`, in
@@ -258,7 +261,9 @@ Each part is built in rings, and imports point inward only.
   `RunStore`, the `CloudSessionStore`, the `ConversationRecordStore` (with
   `RecordCopyPorts` and `SessionRecordPorts`), the `RunnerLeaseStore` (the
   shared pool's leases and runners, with `QueuedStart` and `ClaimResult`),
-  the `RunnerChannel`, the
+  the `PoolPorts` with the credential ports PRs B and C implement
+  (`ModelKeyReader`, `SessionRepositories`, `SessionGitTokens`), the
+  `RunnerChannel`, the
   `PassSigner`, the `HostChannel`, `Ids`, the `Clock`, the `AgentRunPorts` and the
   `FollowUpPorts`; `gitHubPorts.ts` holds GitHub's:
   the GitHub App, the Connect state's signer and the choice's
@@ -1604,14 +1609,16 @@ runner through the `RunnerChannel` port.
   `hello` finds the session ended and gets a `session.stop` for it. The
   runner therefore never keeps a sandbox for a session the app considers
   ended.
-- **Updates from a runner** (`applyRunnerUpdate`) count only from the runner
-  the row names, in the workspace that runner serves (`belongsToRunner`:
-  runners name themselves, so an id alone could be another workspace's
-  runner's), and are compare-and-set on the row's status, so a late update
-  never overwrites an end. One that loses to another change reads the row
-  again, up to three looks (a status moves at most twice), so a title or a
-  host address is never lost to a status that moved meanwhile, and is dropped
-  only once the row has ended.
+- **Updates from a runner** (`applyRunnerUpdate`) count only for a session
+  the runner holds (its `holds`): on the runner's socket, from the runner the
+  row names, in the workspace that runner serves (`belongsToRunner`: runners
+  name themselves, so an id alone could be another workspace's runner's); in
+  the shared pool, from the runner holding the session's lease at the number
+  its call names (`applyLeasedUpdate`). They are compare-and-set on the row's
+  status, so a late update never overwrites an end. One that loses to another
+  change reads the row again, up to three looks (a status moves at most
+  twice), so a title or a host address is never lost to a status that moved
+  meanwhile, and is dropped only once the row has ended.
 - **Passes** (`POST /api/cloud-sessions/{sessionId}/pass`, `issuePass`)
   answer `{ pass, hostUrl, via, expiresAt }` for a `running` session the
   caller sees (their own, or an agent run) whose host has reported its
@@ -2598,9 +2605,10 @@ the port. The rules are `company/domain/sandboxLink.ts`, the use cases
   (`scope_changed_by`, a person's id with no foreign key) and when. The
   headers never ride with a link: only `findWithHeaders`, for the gateway's
   route, reads them.
-- **What a runner's report keeps** (`keepSandboxLink`, from the runner's
-  socket beside `applyRunnerUpdate`): only from the session's own runner
-  (`belongsToRunner`), for a person's session that runs
+- **What a runner's report keeps** (`keepSandboxLink`, beside
+  `applyRunnerUpdate`): only from the session's own runner (on the socket,
+  `belongsToRunner`; in the shared pool, the one holding its lease), for a
+  person's session that runs
   (`keepsSandboxLinks`), at most `SANDBOX_LINKS_PER_SESSION_MAX` (8) ports a
   session. An agent run's link is dropped (it has no person to own it), and so
   is a new port past the cap, each logged by the session's id alone, never an

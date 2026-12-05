@@ -313,13 +313,13 @@ export function createRunnerSocket(deps: {
     }
     const runner = { workspaceId, runnerId: connection.offer.runnerId };
     try {
-      await applyRunnerUpdate(ports, runner, message);
+      await applyRunnerUpdate(ports, (session) => belongsToRunner(session, runner), message);
       // A link rides beside the update's other fields, under the same rule: the session's own
       // runner, read again by `keepSandboxLink`.
       if (message.link !== undefined) {
         await keepSandboxLink(
           { ...ports, links: deps.links, report },
-          runner,
+          (session) => belongsToRunner(session, runner),
           message.sessionId,
           message.link,
         );

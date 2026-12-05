@@ -20,6 +20,7 @@ import type {
 } from '../../application/ports.js';
 import { fakeMembership } from '../../application/membership.test-helpers.js';
 import type { SignedInPerson } from '../../domain/caller.js';
+import { belongsToRunner } from '../../domain/cloudSession.js';
 import type { Database } from '../persistence/database.js';
 import { createCloudSessionStore } from '../persistence/cloudSessions.js';
 import { createConversationRecordStore } from '../persistence/conversationRecords.js';
@@ -406,7 +407,7 @@ describe('agent runs', () => {
     });
     await applyRunnerUpdate(
       ports,
-      { workspaceId: 'acme', runnerId: 'runner-1' },
+      (session) => belongsToRunner(session, { workspaceId: 'acme', runnerId: 'runner-1' }),
       {
         type: 'session.update',
         sessionId: 'run-1',
@@ -763,7 +764,7 @@ describe('POST /api/cloud-sessions/:id/pass', () => {
     await post(built.app, '/api/cloud-sessions', valid);
     await applyRunnerUpdate(
       built.ports,
-      { workspaceId: 'acme', runnerId: 'runner-1' },
+      (session) => belongsToRunner(session, { workspaceId: 'acme', runnerId: 'runner-1' }),
       {
         type: 'session.update',
         sessionId: 'session-1',
