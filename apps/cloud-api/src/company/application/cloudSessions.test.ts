@@ -649,12 +649,22 @@ describe('through the session pool', () => {
         kind: 'ok',
         session: {
           id: 'session-1',
+          workspaceId: 'acme',
+          personId: 'person-1',
           repository: 'Sprocket/Catalog-Portal',
+          harness: 'claude',
           status: 'starting',
+          title: null,
+          hostUrl: null,
+          error: null,
+          errorCode: null,
           runnerId: null,
+          createdAt: 1000,
+          endedAt: null,
           waiting: null,
         },
       });
+      expect(await ports.sessions.listOwn('acme', 'person-1')).toHaveLength(1);
       expect(queued).toHaveLength(1);
       expect(queued[0]?.session).toMatchObject({ id: 'session-1', status: 'starting' });
       expect(queued[0]?.agentRun).toBeNull();
