@@ -128,14 +128,17 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   `import()`, so a runner on another provider (the tests' local sandboxes)
   never loads E2B's SDK (`boundary.test.ts`).
 - `src/testing/` is what tests share: `localProvider.ts` (a `SandboxProvider`
-  whose sandboxes are a temporary folder and a process of a session host, its
-  ports `http://127.0.0.1:<port>`), `localRunner.ts` (the runner command over
-  it), `standInCell.ts` (the cell's seven runner routes on loopback, answered
+  whose sandboxes are a folder and processes of a session host, its ports
+  `http://127.0.0.1:<port>`; with a root, `<root>/<id>/` with its record,
+  `localSandboxRecord.ts`, so another runner process takes one over: "The
+  provider", below), `localRunner.ts` (the runner command over it),
+  `standInCell.ts` (the cell's seven runner routes on loopback, answered
   as cloud-api answers them, every call read with the protocol's readers and
   kept, a call without the pool's token refused; it offers the starts and
   stops a test queues, and acknowledges every batch and seal),
   `standInHost.ts` (the session host a local sandbox runs unless a test
   names another: it prints `ready`, answers every request and runs no agent;
+  it takes `--follow-socket` but listens on no socket, so nothing follows it;
   with `--record` it prints a record too, `standInRecord.ts`'s: a short
   thread's stored events in the wire's JSON, spelled out since the runner
   imports no conversation package, so a client can read them; with
@@ -258,13 +261,39 @@ out.
   its model key among them, to `LOCAL_SANDBOX_ENV_FILE` in its folder (`0600`,
   gone with the sandbox), for that test to read; never by default, since
   `scripts/agent-run-smoke.ts --runner src/testing/localRunner.ts` can hand it
-  a real key. Its sandboxes have the template's finish script
-  too (`SESSION_FINISH_ARGV`: SIGTERM to the session's host, 1 when none runs),
-  `mv -f FROM TO` within the sandbox's folder (how a git token is put in place;
-  any other command but these exits 127), and a sandbox's stop sends SIGTERM
-  to what still runs that was not asked to finish, or, with
+  a real key. The start script gives the host `--follow-socket
+  <tmpdir>/cls-<id>.sock` after its other flags (a create whose path would take
+  100 bytes or more is refused, `invalid`, so a test's `TMPDIR` is short). Its
+  sandboxes have the template's finish script too (`SESSION_FINISH_ARGV`:
+  SIGTERM to the session's host, whichever process started it, 1 when none
+  runs), its follow script (`SESSION_FOLLOW_ARGV`: the follow host a test
+  names, `followHost`, from `CONSOLA_TEST_FOLLOW_HOST`, a JSON array of node's
+  arguments before `follow --socket <that path>`, with the sandbox's variables
+  and the command's `CONSOLA_FOLLOW_FROM`; with none named, or with
+  `CONSOLA_TEST_FOLLOW=missing`, `followMissingForTests`, it exits 127, `not
+  found`, as a template made before it), `mv -f FROM TO` within the sandbox's
+  folder (how a git token is put in place; any other command but these exits
+  127). Every command is a process group of its own (`detached`), which
+  outlives the runner that started it, as a sandbox's commands do. A released
+  command (`release`) runs on: its pipes close in the runner (the host's next
+  write fails with EPIPE, which it outlives), its listeners hear nothing more
+  and its `wait` never settles. A sandbox's stop marks it stopped, sends each
+  group SIGTERM, but a host asked to finish, or, with
   `CONSOLA_TEST_SANDBOX_STOP=kills` (`stopKillsForTests`), SIGKILL to all of it,
-  as E2B's stop destroys a sandbox.
+  as E2B's stop destroys a sandbox, and waits for every group to end. Its ids
+  are `local-` and 8 hex digits, at random, which the protocol's
+  `isSandboxId` reads. With `CONSOLA_TEST_SANDBOX_ROOT` (`root`) each sandbox is
+  `<root>/<id>/` with its record, `SANDBOX_RECORD_FILE` (`sandbox.json`,
+  written whole by a rename, `0600` in a folder made `0700`, gone with the
+  sandbox): its id, folder, variables (the model key among them), follow
+  socket's path, whether it stopped, the session host's pid, whether the host
+  was asked to finish, and the pid of each command started in it that was not
+  seen to end, whichever process started it. So a runner in another process
+  on the same root attaches to it by its id (`attach`, `not-found` once it
+  stopped), runs commands in it and stops it by its id, ending every recorded
+  group. Without a root a sandbox is a temporary folder of its own and its
+  record is in the provider's memory: no variable of it is written unless a
+  test asks (`recordEnvForTests`).
 - **A session's sandbox** (`adapters/sandboxSessions.ts`). Each session the
   work claims (`work.ts`) is started from its claim (the protocol's
   `SessionClaim`): its start, the workspace's model key and, with a repository,
@@ -769,6 +798,16 @@ pool's token, the model key or the git token, and stdout is empty. It runs the
 real bin for each start failure, for a SIGTERM while it loads, and on E2B for
 the modules it loads ("It loads no agent code"). No test starts a CLI or an
 agent: a local sandbox runs the stand-in host.
+`testing/localProvider.test.ts` holds the local sandboxes' own rules: a
+sandbox's variables over the machine's few, and none of the runner's; `mv -f`
+and nothing else off the template; no variable written unless a test asks; ids
+the protocol reads; a sandbox one provider made, attached by another on the
+same root, which runs commands in it; the host's `--follow-socket` and a
+socket path of 100 bytes refused; a released command that runs on, unheard and
+never settled, ended by another provider's stop by id; a command another
+provider started, ended by the maker's stop, which marks the record stopped
+first; the follow script's command line and variables, and its 127 with no
+follow host; and the finish script from another provider.
 `sandboxSessions.test.ts` drives the sessions over the fake provider, from
 claims, the update sender a stand-in that reads every call as the cell would
 (the sandbox's id said first; the git token's file written before the start

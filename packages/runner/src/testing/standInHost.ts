@@ -3,11 +3,13 @@
  * A session's host, for the runner's tests: it stands in for `consola-host session`
  * (`@consola/host`) as a runner sees one, and runs no agent and no CLI. `localProvider.ts` runs it
  * for a sandbox's start script with the session command's flags (`session --pass-public-key <file>
- * --session-id <id> --harness <name> --port 0 --idle-minutes <n>`). It listens on loopback,
- * prints `{"type":"ready","port":<n>}` on stdout as the host does, a `HostLine` and nothing else,
- * and answers every request with 200 and the session's id. On SIGTERM or SIGINT it closes and
- * exits 0. A flag it does not know, a missing session id or a key file it cannot read is a start
- * failure: a line on stderr, exit 1, nothing on stdout.
+ * --session-id <id> --harness <name> --port 0 --idle-minutes <n> --follow-socket <path>`). It
+ * listens on loopback, prints `{"type":"ready","port":<n>}` on stdout as the host does, a
+ * `HostLine` and nothing else, and answers every request with 200 and the session's id. It takes
+ * `--follow-socket` and listens on no socket there: a runner that takes its session over finds no
+ * host to follow, as on a template made before the host could be followed. On SIGTERM or SIGINT it
+ * closes and exits 0. A flag it does not know, a missing session id or a key file it cannot read is
+ * a start failure: a line on stderr, exit 1, nothing on stdout.
  *
  * With `--record` (which a test puts before the session command, in `CONSOLA_TEST_SESSION_HOST`)
  * it also prints its session's record as the host prints one (`@consola/runner-protocol`, "Copying
@@ -53,6 +55,7 @@ const { values, positionals } = (() => {
         harness: { type: 'string' },
         port: { type: 'string' },
         'idle-minutes': { type: 'string' },
+        'follow-socket': { type: 'string' },
       },
     });
   } catch (error) {

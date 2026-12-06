@@ -76,6 +76,21 @@ export function agentRunFilesFor(run: AgentRun): SandboxFile[] {
 export const SESSION_START_ARGV: readonly string[] = ['consola-session-start'];
 
 /**
+ * The command a runner that takes a session over runs in its sandbox: the template's follow script
+ * (`packages/host/sandbox-template/consola-session-follow`), which runs `consola-host follow` at the
+ * socket the start script gave the host, and copies the host's lines, from the point
+ * `FOLLOW_FROM_VARIABLE` names, to its stdout. A template made before it has no such script
+ * (exit 127).
+ */
+export const SESSION_FOLLOW_ARGV: readonly string[] = ['consola-session-follow'];
+
+/**
+ * The variable `consola-host follow` reads its point from: a `RecordCopyPoint` as JSON, where the
+ * session's record is read again from.
+ */
+export const FOLLOW_FROM_VARIABLE = 'CONSOLA_FOLLOW_FROM';
+
+/**
  * The command that asks a session's host to finish before its sandbox is stopped: the template's
  * finish script (`packages/host/sandbox-template/consola-session-finish`), which sends the host
  * SIGTERM, so it prints its record's `record-done` as it stops, and exits 0 once it has. A template

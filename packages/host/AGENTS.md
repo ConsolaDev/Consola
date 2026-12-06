@@ -203,7 +203,8 @@ No ring of either program reaches the other's, and no core ring reaches either.
   not `hostClient.ts`. It has the runner's local sandboxes
   (`@consola/runner`'s `src/testing/localRunner.ts`) run `replaySession.ts`
   with node (`simple full-access session --pass-public-key … --session-id …
-  --harness claude --port 0 --idle-minutes …`, its `CONSOLA_TEST_SESSION_HOST`).
+  --harness claude --port 0 --idle-minutes … --follow-socket …`, its
+  `CONSOLA_TEST_SESSION_HOST`).
   Run `pnpm exec turbo run test --filter=@consola/cloud-session-e2e` after
   changing any of these, or the session command.
 

@@ -221,10 +221,11 @@ const standInCell = Effect.acquireRelease(
 
 /**
  * A folder of the test's own, given to the runner as its `TMPDIR`: the local sandboxes are made in
- * it (`consola-local-sandbox-*`), so the test can read what the runner wrote into one.
+ * it (`consola-local-sandbox-*`), so the test can read what the runner wrote into one. Its name is
+ * short: each sandbox's follow socket goes in it too, and its path must take under 100 bytes.
  */
 const temporaryFolder = Effect.acquireRelease(
-  Effect.sync(() => mkdtempSync(join(tmpdir(), 'consola-runner-test-'))),
+  Effect.sync(() => mkdtempSync(join(tmpdir(), 'crt-'))),
   (folder) => Effect.sync(() => rmSync(folder, { recursive: true, force: true })),
 );
 
@@ -389,7 +390,7 @@ describe('consola-runner', () => {
         expect(updatesOf(cell, sessionId)[0]).toEqual({
           runnerId: RUNNER_ID,
           lease: 3,
-          sandboxId: 'local-1',
+          sandboxId: expect.stringMatching(/^local-[0-9a-f]{8}$/),
           update: { type: 'session.update', sessionId },
         });
         // The claim's token is in the sandbox's file, moved into place whole.
