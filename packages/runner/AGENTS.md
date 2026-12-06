@@ -150,7 +150,8 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   imports `localProvider.ts` (`RUNNER_SECRET_VARIABLES` and `NO_LONGER_READ`,
   which it re-exports from `core/runnerDecisions.ts`, so no secret of the
   developer's shell, and no variable the runner no longer reads, reaches the
-  runner; and `STAND_IN_HOST`) and `standInRecord.ts`, and spawns
+  runner; `STAND_IN_HOST`; and `LOCAL_SANDBOX_ENV_FILE`, to read what a
+  session's sandbox was given) and `standInRecord.ts`, and spawns
   `localRunner.ts` with node (`--api-url http://127.0.0.1:<port>`, the built
   cloud app's address, with `CONSOLA_RUNNER_SECRET` alone of the runner's
   variables, since a session's model key and git token come with its claim)
@@ -250,7 +251,9 @@ out.
   `MACHINE_VARIABLES` of the test machine (`PATH`, the home and XDG folders,
   the temporary folder, the locale), never the runner's own environment, so a
   test can check what a sandbox was given (its `printenv`;
-  `localProvider.test.ts`). Its sandboxes have the template's finish script
+  `localProvider.test.ts`), and writes the variables a sandbox was made with
+  to `LOCAL_SANDBOX_ENV_FILE` in its folder (`0600`, gone with the sandbox),
+  which the end-to-end test reads. Its sandboxes have the template's finish script
   too (`SESSION_FINISH_ARGV`: SIGTERM to the session's host, 1 when none runs),
   `mv -f FROM TO` within the sandbox's folder (how a git token is put in place;
   any other command but these exits 127), and a sandbox's stop sends SIGTERM

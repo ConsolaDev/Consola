@@ -40,7 +40,8 @@ sandbox provider. Each of its cases starts:
   `workflows` at `write`) and a token (`POST
   /app/installations/:id/access_tokens`: a made-up `ghs_` token whose answer
   carries exactly the repositories and permissions asked, so the app's
-  `grantedAsAsked` takes it). It checks the app's own token as GitHub does (an
+  `grantedAsAsked` takes it; for GitHub's hour, or the `tokenLifetimeMs` a
+  case names). It checks the app's own token as GitHub does (an
   RS256 JWT of the app's client ID, signed with the key the test made), keeps
   every token it minted and every call it refused, and refuses anything else
   (404); after each case it must have refused nothing;
@@ -89,6 +90,10 @@ given a pass. The claim brought the session's git token, which the stand-in
 minted for the session's one repository, and the runner wrote it to the local
 sandbox's `workspace/.consola/git-token` (the template's
 `CONSOLA_GIT_TOKEN_FILE`) before the host started: the test reads it there.
+The sandbox's variables, which the local provider writes to its folder
+(`LOCAL_SANDBOX_ENV_FILE`), hold the workspace's model key under
+`ANTHROPIC_API_KEY`, and no `GIT_TOKEN`, `GH_TOKEN` or minted token: the test
+compares them, never prints them.
 Its host is reached as a page reaches it, through
 `@consola/conversation-client` (`packages/conversation-client/AGENTS.md`):
 `HostConnection.layerWebSocket` at the address the runner reported (a host's
@@ -119,7 +124,14 @@ host and no pass asked for) and shows what the page that saw the end shows:
 the same record, at the same sequence, folded into the same projection. The
 second case stops the runner with SIGTERM while a session runs, and the app
 must hold that session `stopped`, the end the runner said before it let the
-session's lease go and exited.
+session's lease go and exited. The third runs on the shortest lease the app
+takes (`RUNNER_LEASE_SECONDS` 6, renewed about every 2 s) with the stand-in's
+tokens lasting a second under the app's fifteen minutes
+(`GIT_TOKEN_REFRESH_SECONDS`), so every renewal brings a fresh token: once two
+were minted for the session, the sandbox's token file holds the newest, and
+every one of them is among what may never show ("No real credential"). A case
+names what it changes with `itOn`, which `beforeEach` reads by the case's
+name; every other case runs on the app's defaults and GitHub's hour.
 
 A pass from the app lives five minutes (`PASS_LIFETIME_SECONDS`), and the
 client renews one 30 seconds before it runs out, so no case runs long enough
@@ -219,7 +231,8 @@ it no more. Like the gateway's case, it needs `*.localhost` to resolve.
   runner printed, nor in any entry logged where the conversation client runs
   (the client's fibers and the test's, each entry kept whole as JSON: its
   message parts, its cause and its annotations): the pool's token, the
-  workspace's model key, every token the stand-in GitHub minted, the auth
+  workspace's model key, every token the stand-in GitHub minted (a renewal's
+  rotated ones too), the auth
   secret, the gateway's secret, the pass key, the session secrets key, the
   connection secrets key, the GitHub App's client secret and private key, the
   person's session token and every pass, the client's included. None but the

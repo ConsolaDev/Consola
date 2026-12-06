@@ -1,7 +1,10 @@
+// @effect-diagnostics nodeBuiltinImport:off - It reads what a local sandbox wrote on this machine.
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { SESSION_TEMPLATE } from '@consola/runner-protocol';
 import { GIT_TOKEN_FILE, RUNNER_SECRET_VARIABLES } from '../core/runnerDecisions.ts';
-import { LocalProvider } from './localProvider.ts';
+import { LOCAL_SANDBOX_ENV_FILE, LocalProvider } from './localProvider.ts';
 
 /** The runner's own variables, as its process holds them: none may reach a sandbox. */
 const RUNNER_VARIABLES: Record<string, string> = {
@@ -86,5 +89,18 @@ describe('LocalProvider', () => {
     expect((await run(['mv', next, GIT_TOKEN_FILE])).exitCode).toBe(127);
     expect((await run(['cat', GIT_TOKEN_FILE])).exitCode).toBe(127);
     await sandbox.stop();
+  });
+
+  it("writes the variables a sandbox was made with into its folder, for this user alone, and none of the runner's", async () => {
+    for (const [name, value] of Object.entries(RUNNER_VARIABLES)) vi.stubEnv(name, value);
+    const provider = new LocalProvider();
+    await provider.create({ template: SESSION_TEMPLATE, env: SANDBOX_VARIABLES });
+    const folder = provider.sandboxes[0]?.folder ?? '';
+    const file = join(folder, LOCAL_SANDBOX_ENV_FILE);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(SANDBOX_VARIABLES);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    await provider.stop('local-1');
+    // Gone with the sandbox.
+    expect(existsSync(file)).toBe(false);
   });
 });

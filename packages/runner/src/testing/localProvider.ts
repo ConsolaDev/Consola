@@ -15,7 +15,9 @@
  * file within the sandbox, as its shell does (the runner puts a session's git token in place so,
  * `GIT_TOKEN_MOVE_ARGV`); a sandbox's stop sends
  * SIGTERM to what still runs that was not asked to finish, or SIGKILL with `stopKillsForTests`,
- * as a provider that ends a sandbox at once (E2B) would.
+ * as a provider that ends a sandbox at once (E2B) would. The variables a sandbox was made with are
+ * written, as JSON, to `LOCAL_SANDBOX_ENV_FILE` in its folder (readable by this user alone, gone
+ * with the sandbox), so a test outside the runner's process can check what a sandbox was given.
  *
  * `bin.test.ts` runs a runner on it (`localRunner.ts`), and so does `@consola/cloud-session-e2e`,
  * against the built cell. It need not pass the whole sandbox contract; `sandboxesFrom` takes its
@@ -44,6 +46,13 @@ import { SESSION_FINISH_ARGV, SESSION_START_ARGV } from '../core/runnerDecisions
  * keeps the developer's own out of it.
  */
 export { NO_LONGER_READ, RUNNER_SECRET_VARIABLES } from '../core/runnerDecisions.ts';
+
+/**
+ * Where, in a local sandbox's folder, the variables it was made with are written, as a JSON object
+ * of names and values: for `@consola/cloud-session-e2e`, which reads that a session's sandbox got
+ * the workspace's model key and no token. Test code only: a provider's sandbox writes no such file.
+ */
+export const LOCAL_SANDBOX_ENV_FILE = 'local-sandbox-env.json';
 
 /** The session host a sandbox runs unless a test names another: a stand-in, with no agent. */
 export const STAND_IN_HOST: readonly string[] = [join(import.meta.dirname, 'standInHost.ts')];
@@ -130,6 +139,9 @@ export class LocalProvider implements SandboxProvider {
       stopped: false,
     };
     this.sandboxes.push(record);
+    writeFileSync(join(record.folder, LOCAL_SANDBOX_ENV_FILE), JSON.stringify({ ...options.env }), {
+      mode: 0o600,
+    });
     const sandbox = new LocalSandbox(
       record,
       { ...options.env },

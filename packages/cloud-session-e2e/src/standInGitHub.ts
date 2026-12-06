@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - It is a server on this machine's loopback.
-// @effect-diagnostics globalDate:off - Its tokens expire an hour from the wall clock, as GitHub's.
+// @effect-diagnostics globalDate:off - Its tokens expire from the wall clock, as GitHub's.
 /**
  * A stand-in for GitHub's REST API, for the end-to-end test: a `node:http` server on loopback,
  * which the cloud app calls at `GITHUB_API_URL` (taken only with `LOCAL_SANDBOXES=true`), answering
@@ -7,7 +7,9 @@
  * (`@consola/cloud-api`'s `company/adapters/github/gitHubApp.ts`):
  *
  * - `POST /app/installations/:id/access_tokens`, with the app's own token: a made-up `ghs_` token,
- *   for an hour. Asked for repositories (a session's token), its answer carries exactly the
+ *   for an hour, as GitHub's, or for the lifetime a test names (`tokenLifetimeMs`: under the
+ *   cloud app's fifteen minutes, every renewal of a session's lease brings a fresh one). Asked for
+ *   repositories (a session's token), its answer carries exactly the
  *   repositories and permissions asked, and GitHub's `metadata: read`, so the app's
  *   `grantedAsAsked` takes it; a repository the installation does not cover, or a permission it
  *   was not granted at the level asked or a higher one (`read` < `write` < `admin`, as GitHub and
@@ -21,9 +23,10 @@
  * The app's own token is checked as GitHub checks it: an RS256 JWT, issued by the app's client ID,
  * issued (`iat`) no later than now, not expired (`exp`) and expiring at most ten minutes from now
  * (each bound of the future with a minute's allowance for clock drift), and signed with the
- * private key the stand-in made and wrote for the app (`GITHUB_APP_PRIVATE_KEY_PATH`). A call without the right token is 401; any other call, or an
- * installation it does not know, is 404. Every refusal is kept (`refused`), and so is every token
- * it minted (`mints`), for the test's secret check. Every id and token is made up.
+ * private key the stand-in made and wrote for the app (`GITHUB_APP_PRIVATE_KEY_PATH`). A call
+ * without the right token is 401; any other call, or an installation it does not know, is 404.
+ * Every refusal is kept (`refused`), and so is every token it minted (`mints`), for the test's
+ * secret check. Every id and token is made up.
  */
 import { generateKeyPairSync, randomBytes, verify } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
@@ -100,8 +103,18 @@ export type StandInGitHub = {
   readonly close: () => Promise<void>;
 };
 
-/** How long a minted token lasts: GitHub's hour. */
+/** How long a minted token lasts unless a test names another: GitHub's hour. */
 const TOKEN_LIFETIME_MS = 60 * 60 * 1000;
+
+/** What a test may change about the stand-in. */
+export type StandInGitHubOptions = {
+  /**
+   * How long each token it mints lasts, from now: `TOKEN_LIFETIME_MS` unless named. Under the
+   * cloud app's `GIT_TOKEN_REFRESH_SECONDS` (fifteen minutes), every renewal of a session's lease
+   * mints a fresh one, so a test sees its token rotated.
+   */
+  readonly tokenLifetimeMs?: number | undefined;
+};
 
 const ACCESS_TOKENS = /^\/app\/installations\/(\d+)\/access_tokens$/;
 const INSTALLATION = /^\/app\/installations\/(\d+)$/;
@@ -200,7 +213,11 @@ const readMint = (text: string): MintAsked | null => {
  * Starts the stand-in on a free port of loopback, its app's private key made now and written to
  * `folder` (the test's own).
  */
-export const startStandInGitHub = async (folder: string): Promise<StandInGitHub> => {
+export const startStandInGitHub = async (
+  folder: string,
+  options: StandInGitHubOptions = {},
+): Promise<StandInGitHub> => {
+  const tokenLifetimeMs = options.tokenLifetimeMs ?? TOKEN_LIFETIME_MS;
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const privateKeyPem = privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
   const privateKeyPath = join(folder, 'github-app.pem');
@@ -256,7 +273,7 @@ export const startStandInGitHub = async (folder: string): Promise<StandInGitHub>
       mints.push({ token, repositoryIds, permissions });
       const minted: MintAnswer = {
         token,
-        expires_at: new Date(Date.now() + TOKEN_LIFETIME_MS).toISOString(),
+        expires_at: new Date(Date.now() + tokenLifetimeMs).toISOString(),
         permissions: { ...permissions, metadata: 'read' },
         repository_selection: 'selected',
       };
