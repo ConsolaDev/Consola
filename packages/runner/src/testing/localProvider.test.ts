@@ -502,4 +502,32 @@ describe('LocalProvider', () => {
     },
     TEST_TIMEOUT_MS,
   );
+
+  it(
+    'has the stand-in host end by itself once idle for its idle minutes, as the real host does: its record-done and exit lines, then exit 0',
+    async () => {
+      const root = newRoot();
+      const provider = new LocalProvider({ root, sessionHost: [...STAND_IN_HOST, '--record'] });
+      // Under a second of idling: a host whose runner went away ends, and no process outlives it.
+      const sandbox = await provider.create({
+        template: SESSION_TEMPLATE,
+        env: { ...SANDBOX_VARIABLES, CONSOLA_SESSION_IDLE_MINUTES: '0.01' },
+      });
+      const session = await startSession(sandbox);
+      await until(() => session.printed().includes('"type":"ready"'), 'the stand-in to be ready');
+      expect(await settledWithin(session.command.wait(), 10_000)).toBe(0);
+      const lines = session
+        .printed()
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as { type: string });
+      expect(lines.at(0)?.type).toBe('ready');
+      expect(lines.slice(-2)).toEqual([
+        expect.objectContaining({ type: 'record-done', copy: 'whole' }),
+        { type: 'exit', reason: 'idle' },
+      ]);
+      await sandbox.stop();
+    },
+    TEST_TIMEOUT_MS,
+  );
 });

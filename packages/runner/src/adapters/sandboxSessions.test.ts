@@ -52,6 +52,8 @@ import type { SandboxSessions } from './work.ts';
 const RUNNER_SECRET = 'runner-secret-sprocket-0123456789';
 const GIT_TOKEN = 'ghs_sprocketGitToken0123';
 const FRESH_TOKEN = 'ghs_sprocketFreshToken4567';
+/** The token a runner that went away wrote into its sandbox: not this runner's to scrub. */
+const OLD_TOKEN = 'ghs_sprocketOldToken8901';
 const ANTHROPIC_KEY = 'sk-ant-sprocket-0123';
 const OPENAI_KEY = 'sk-openai-sprocket-0123';
 /** The model key a claim brings, by its session's harness: the workspace's. */
@@ -1922,6 +1924,90 @@ describe('makeSandboxSessions, when its command handle fails', () => {
       }),
     ));
 
+  it('waits for the cell to take the end of a session whose handle failed before ready, its sandbox id said: one whose lease is lost is let go, its sandbox running', () =>
+    run(
+      Effect.gen(function* () {
+        const reset = gate();
+        const h = yield* harness({
+          // A host that has not said ready yet.
+          fake: { programs: { 'consola-session-start': (child) => child.killed } },
+          provider: (fake) => ({
+            ...byId(fake),
+            create: async (options) => {
+              const sandbox = await fake.create(options);
+              return {
+                ...sandbox,
+                start: async (command) => {
+                  const running = await sandbox.start(command);
+                  if (command.argv[0] !== 'consola-session-start') return running;
+                  return {
+                    ...running,
+                    wait: async () => {
+                      await reset.opened;
+                      throw new SandboxError('provider', 'E2B: the stream was reset');
+                    },
+                  };
+                },
+              };
+            },
+          }),
+        });
+        yield* h.start(startOf('session-sprocket-reset-early'));
+        yield* until(() => commandOf(h, 'consola-session-start') !== undefined, 'the start');
+        // Its sandbox's id is said: another runner may take it over, ready or not.
+        expect(h.said[0]?.sandboxId).toBe('fake-1');
+        h.endStates.set('session-sprocket-reset-early', 'lost');
+        reset.open();
+        expect(yield* h.next).toMatchObject({
+          status: 'failed',
+          error: 'E2B: the stream was reset',
+        });
+        yield* Effect.sleep(Duration.millis(300));
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+        expect(h.sessions.settled('session-sprocket-reset-early')).toBe(false);
+        yield* h.sessions.abandon('session-sprocket-reset-early');
+        expect(h.events.some((event) => event.kind === 'stop')).toBe(false);
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+        expectNoSecret(h);
+      }),
+    ));
+
+  it('stops the sandbox of a session whose handle failed before ready once the cell took its end', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': (child) => child.killed } },
+          provider: (fake) => ({
+            ...byId(fake),
+            create: async (options) => {
+              const sandbox = await fake.create(options);
+              return {
+                ...sandbox,
+                start: async (command) => {
+                  const running = await sandbox.start(command);
+                  if (command.argv[0] !== 'consola-session-start') return running;
+                  return {
+                    ...running,
+                    wait: () =>
+                      Promise.reject(new SandboxError('provider', 'E2B: the stream was reset')),
+                  };
+                },
+              };
+            },
+          }),
+        });
+        h.endStates.set('session-sprocket-reset-said', 'said');
+        yield* h.start(startOf('session-sprocket-reset-said'));
+        expect(yield* h.next).toMatchObject({ status: 'failed' });
+        yield* Effect.sleep(Duration.millis(300));
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+        h.endStates.set('session-sprocket-reset-said', 'applied');
+        yield* h.untilEnded('session-sprocket-reset-said');
+        expect(h.fake.sandboxes[0]?.state).toBe('stopped');
+        expectNoSecret(h);
+      }),
+    ));
+
   it('stops the sandbox once the cell took the end of a session whose handle failed', () =>
     run(
       Effect.gen(function* () {
@@ -2976,12 +3062,16 @@ describe('makeSandboxSessions, taking a session over', () => {
           hostUrl: `https://4100-${sandboxId}.fake-sandbox.test`,
           hostHeaders: { [FAKE_PORT_HEADER]: fakePortToken(sandboxId) },
         });
-        // Its lifetime renewed before anything ran in it, then the follow: no token written, no
-        // start script, and no update naming the sandbox (the cell has its id).
+        // Its lifetime renewed before anything ran in it, then its claim's token written over the
+        // file as a fresh one is (the cell minted it at the claim), then the follow: no start
+        // script, and no update naming the sandbox (the cell has its id).
         expect(h.events).toEqual([
           { kind: 'renew', sandboxId },
+          { kind: 'write', sandboxId, path: TOKEN_NEXT, text: `${GIT_TOKEN}\n` },
+          { kind: 'start', sandboxId, argv: TOKEN_MOVE },
           { kind: 'start', sandboxId, argv: ['consola-session-follow'] },
         ]);
+        expect(h.fake.sandboxes[0]?.files.readText(GIT_TOKEN_FILE)).toBe(`${GIT_TOKEN}\n`);
         expect(h.fake.sandboxes[0]?.remainingSeconds).toBe(600);
         expect(follow.from.map((text) => JSON.parse(text) as unknown)).toEqual([POINT]);
         // The log says when it holds the session: once its host said ready.
@@ -3010,6 +3100,134 @@ describe('makeSandboxSessions, taking a session over', () => {
         yield* until(() => h.records.done('session-acme-taken') === 'sealed', 'the seal');
         expect(h.recorded().at(-1)).toMatchObject({ type: 'record.seal', sequence: 4 });
         expect(h.sessions.endsUnsaid('session-acme-taken')).toBe(null);
+        expectNoSecret(h);
+      }),
+    ));
+
+  it("puts its claim's git token over the token the runner before wrote, before its follow starts, and scrubs it", () =>
+    run(
+      Effect.gen(function* () {
+        const seen: Array<string | undefined> = [];
+        const h = yield* harness({
+          fake: {
+            programs: {
+              'consola-session-follow': async (child) => {
+                seen.push(child.files.readText(GIT_TOKEN_FILE));
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                // A line that quotes it, as git's own output might.
+                child.stdout(line({ type: 'title', title: `cloned with ${GIT_TOKEN}` }));
+                await child.killed;
+              },
+            },
+          },
+        });
+        const sandboxId = yield* leftBehind(h, 'session-sprocket-token');
+        // The token the runner before wrote, which runs out first.
+        yield* Effect.promise(() =>
+          h.fake
+            .attach(sandboxId)
+            .then((sandbox) =>
+              sandbox.writeFile(GIT_TOKEN_FILE, new TextEncoder().encode(`${OLD_TOKEN}\n`)),
+            ),
+        );
+        yield* h.takeOver(startOf('session-sprocket-token'), {
+          sandboxId,
+          startedAt: yield* secondsAgo(60),
+          copy: POINT,
+        });
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        expect(seen).toEqual([`${GIT_TOKEN}\n`]);
+        expect(yield* h.next).toEqual({
+          type: 'session.update',
+          sessionId: 'session-sprocket-token',
+          title: 'cloned with [redacted]',
+        });
+        expect(h.logged).toContain("session session-sprocket-token: wrote its git token's file");
+        yield* h.stopAll;
+        expectNoSecret(h);
+      }),
+    ));
+
+  it("writes a token fresher than its claim's that came before the takeover began", () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-follow': following().program } },
+        });
+        const sandboxId = yield* leftBehind(h, 'session-sprocket-fresher');
+        // As the work does: held first, then handed in, before the takeover's path began.
+        h.secrets.add('session-sprocket-fresher', [FRESH_TOKEN]);
+        yield* h.sessions.writeGitToken('session-sprocket-fresher', FRESH_TOKEN);
+        yield* h.takeOver(startOf('session-sprocket-fresher'), {
+          sandboxId,
+          startedAt: yield* secondsAgo(60),
+          copy: POINT,
+        });
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        expect(writesAndCommands(h)).toEqual([
+          ['write', TOKEN_NEXT, `${FRESH_TOKEN}\n`],
+          ['start', TOKEN_MOVE.join(' ')],
+          ['start', 'consola-session-follow'],
+        ]);
+        yield* h.stopAll;
+        expectNoSecret(h);
+      }),
+    ));
+
+  it('logs a takeover whose token could not be written, never quoting it, and follows its host all the same', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-follow': following().program } },
+          provider: (fake) => ({
+            ...byId(fake),
+            create: (options) => fake.create(options),
+            attach: async (sandboxId) => {
+              const sandbox = await fake.attach(sandboxId);
+              return {
+                ...sandbox,
+                writeFile: async (path, content) => {
+                  const text = new TextDecoder().decode(content);
+                  throw new Error(`No room for ${text.trim()} at ${path}`);
+                },
+              };
+            },
+          }),
+        });
+        const sandboxId = yield* leftBehind(h, 'session-sprocket-unwritten');
+        yield* h.takeOver(startOf('session-sprocket-unwritten'), {
+          sandboxId,
+          startedAt: yield* secondsAgo(60),
+          copy: POINT,
+        });
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        expect(h.logged).toContainEqual(
+          expect.stringMatching(
+            /^session session-sprocket-unwritten: its git token's file was not written: The session's git token could not be written into the sandbox: .*No room for \[redacted\]/,
+          ),
+        );
+        expect(commandOf(h, 'consola-session-follow')?.state).toBe('running');
+        yield* h.stopAll;
+        expect(finalsOf(h.sent, 'session-sprocket-unwritten')).toEqual([
+          { type: 'session.update', sessionId: 'session-sprocket-unwritten', status: 'stopped' },
+        ]);
+        expectNoSecret(h);
+      }),
+    ));
+
+  it('writes no token for a takeover of a session with no repository', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-follow': following().program } },
+        });
+        const sandboxId = yield* leftBehind(h, 'session-sprocket-no-repository');
+        const { repository: _repository, ...withNone } = startOf('session-sprocket-no-repository');
+        yield* h.takeOver(withNone, { sandboxId, startedAt: yield* secondsAgo(60), copy: POINT });
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        expect(writesAndCommands(h)).toEqual([['start', 'consola-session-follow']]);
+        expect(h.fake.sandboxes[0]?.files.paths()).toEqual([]);
+        yield* h.stopAll;
         expectNoSecret(h);
       }),
     ));
@@ -3286,6 +3504,41 @@ describe('makeSandboxSessions, taking a session over', () => {
         }),
       ),
   );
+
+  it('forgets how its path before ended once the work holds a new claim of the session, and keeps for its takeover a stop that comes before it began', () =>
+    run(
+      Effect.gen(function* () {
+        const sessionId = 'session-sprocket-again';
+        const ended = () => h.logged.filter((each) => each === `session ${sessionId}: ended`);
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-follow': following().program } },
+        });
+        // A takeover that could not run: its lease to be let go at once.
+        yield* h.takeOver(startOf(sessionId), {
+          sandboxId: 'fake-9',
+          startedAt: yield* secondsAgo(60),
+          copy: POINT,
+        });
+        yield* h.untilEnded(sessionId);
+        expect(h.sessions.endsUnsaid(sessionId)).toBe('release');
+        // Claimed again: what its path before said is not the new lease's.
+        h.sessions.claimed(sessionId);
+        expect(h.sessions.endsUnsaid(sessionId)).toBe(null);
+        // The cell stops it before its takeover began: the takeover stops its sandbox.
+        const sandboxId = yield* leftBehind(h, sessionId);
+        yield* h.sessions.stop(sessionId);
+        yield* h.takeOver(startOf(sessionId), {
+          sandboxId,
+          startedAt: yield* secondsAgo(60),
+          copy: POINT,
+        });
+        yield* until(() => ended().length === 2, 'the second path');
+        expect(h.fake.sandboxes[0]?.state).toBe('stopped');
+        expect(commandOf(h, 'consola-session-follow')).toBe(undefined);
+        expect(h.said).toEqual([]);
+        expectNoSecret(h);
+      }),
+    ));
 
   it('stops the sandbox of a takeover the cell stops before its host said ready, says no end, and lets its lease go', () =>
     run(

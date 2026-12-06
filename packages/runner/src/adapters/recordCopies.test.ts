@@ -9,6 +9,7 @@ import type {
 } from '@consola/runner-protocol';
 import * as Clock from 'effect/Clock';
 import * as DateTime from 'effect/DateTime';
+import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import type * as Scope from 'effect/Scope';
@@ -397,6 +398,61 @@ describe('makeRecordCopier', () => {
         ]);
       }),
     ));
+
+  it.each<[string, (call: Call) => RecordAnswer | 'lost']>([
+    ['lost', () => 'lost'],
+    [
+      'a refusal',
+      (call) => ({
+        type: 'record.refused',
+        sessionId: call.sessionId,
+        sequence: call.message.sequence,
+        reason: 'too big',
+      }),
+    ],
+  ])(
+    'never lets an answer to a call made under a lease it lost move the copy of the lease it claimed since: %s',
+    (_case, oldAnswer) =>
+      run(
+        Effect.gen(function* () {
+          const answers = Deferred.makeUnsafe<void>();
+          const h = yield* harness({
+            answering: (call) =>
+              call.lease.lease === 3
+                ? Deferred.await(answers).pipe(Effect.as(oldAnswer(call)))
+                : Effect.succeed(ackOf(call)),
+          });
+          // Its first batch goes under lease 3, and the cell's answer is slow.
+          yield* h.copier.take(SESSION, headLine());
+          yield* until(() => h.calls.length === 1, 'the first batch');
+          // Lease 3 is lost and the session let go; then claimed again, as a takeover, at 7.
+          h.leases.delete(SESSION);
+          yield* h.copier.drop(SESSION);
+          h.leases.set(SESSION, { runnerId: RUNNER, lease: 7 });
+          yield* h.copier.resume(SESSION, { held: 1, bytes: 300, events: 0, appDocuments: 0 });
+          yield* h.copier.take(SESSION, eventLine(1));
+          // Only now, the new copy's batch built and waiting its turn, does the answer to lease
+          // 3's call come.
+          yield* until(() => h.copier.heldBytes() > 0, 'the new batch built');
+          yield* Effect.sleep(Duration.millis(20));
+          yield* Deferred.succeed(answers, undefined);
+          yield* h.copier.take(SESSION, doneLine(1));
+          yield* h.copier.end(SESSION);
+          yield* until(() => h.copier.done(SESSION) !== 'copying', 'the copy over');
+          expect(h.copier.done(SESSION)).toBe('sealed');
+          expect(h.lost).toEqual([]);
+          expect(h.calls.map((call) => [call.lease.lease, call.message.sequence])).toEqual([
+            [3, 0],
+            [7, 1],
+            [7, 2],
+          ]);
+          expect(h.leases.get(SESSION)).toEqual({ runnerId: RUNNER, lease: 7 });
+          expect(h.logged).toContain(
+            `session ${SESSION}: an answer about its record's copy under lease 3 came once it held lease 7; it moves nothing`,
+          );
+        }),
+      ),
+  );
 
   it('resumes a copy from where the cell holds it: its first message numbered the point held', () =>
     run(

@@ -3,10 +3,11 @@
  * sandbox, made through `@consola/sandbox`'s interface from the `consola-session` template, whose
  * start script clones the repository and runs the session's host, `consola-host session`
  * (`AGENTS.md`). The claim brings what the sandbox is given: the workspace's model key, in its
- * variables, and the session's git token, written to its file before the start script runs and
- * again whenever the work hands a fresh one in (`writeGitToken`). The sandbox's id is said right
- * after it is made, so a runner that takes the session over can find it. What the session's host
- * prints on stdout becomes the session's updates (`runnerDecisions.ts`), said through the work's
+ * variables, and the session's git token, written to its file before the start script runs (a
+ * takeover's over the file the runner before wrote, before its follow starts) and again whenever
+ * the work hands a fresh one in (`writeGitToken`). The sandbox's id is said right after it is
+ * made, so a runner that takes the session over can find it. What the session's host prints on
+ * stdout becomes the session's updates (`runnerDecisions.ts`), said through the work's
  * update sender, but its record's lines, which go to that session's own copy (`recordCopies.ts`),
  * sealed once the command's lines are all read; how its command ends becomes the session's end,
  * said once. Every sandbox is stopped: on the cell's stop, after the host's `exit` line and a
@@ -27,10 +28,11 @@
  * Three ways leave a sandbox running: a session let go (`abandon`: its lease is another
  * runner's), every session as the runner stops (`leaveAll`: each is left for another runner to
  * take over, `endsUnsaid`: `leave`), and a takeover that could not run. Each is read no more, its
- * command let go of and never killed, its record's copy dropped, and its sandbox renewed by no one
- * here. A session is `settled` once its path here is over (its command's last line read, its
- * record ended) or it was let go: the work lets its lease go, and forgets its secrets, only then,
- * since its end can be said while its command still runs.
+ * command let go of and never killed, its record's copy dropped (but a seal on its way as the
+ * runner stops, which goes on under the lease), and its sandbox renewed by no one here. A session
+ * is `settled` once its path here is over (its command's last line read, its record ended) or it
+ * was let go: the work lets its lease go, and forgets its secrets, only then, since its end can be
+ * said while its command still runs.
  */
 import {
   EMPTY_RECORD_COPY_POINT,
@@ -135,7 +137,10 @@ export const SANDBOX_STOP_TIMEOUT = Duration.seconds(30);
  */
 export const LEAVE_TIMEOUT = Duration.seconds(5);
 
-/** How often the runner looks whether the cell took a taken-over session's end (`untilEndTaken`). */
+/**
+ * How often the runner looks whether the cell took the end said of a session whose command ended
+ * with no proof its host did (a takeover's follow, a handle that failed: `untilEndTaken`).
+ */
 const END_TAKEN_LOOK = Duration.millis(100);
 
 /** How many times a sandbox's stop is asked, a failed one again after a doubling backoff. */
@@ -201,8 +206,10 @@ export type SandboxSessionsOptions = {
    */
   readonly records: Pick<RecordCopier, 'take' | 'broken' | 'end' | 'resume' | 'drop' | 'leave'>;
   /**
-   * Where each session's end stands with the cell (the work's `LeaseBook`): a taken-over session's
-   * sandbox is stopped after its follow ended only once the cell took its end.
+   * Where each session's end stands with the cell (the work's `LeaseBook`): the sandbox of a
+   * session whose command ended with no proof its host did (a takeover's follow that ended, a
+   * command whose handle failed once its sandbox's id was said) is stopped only once the cell took
+   * its end.
    */
   readonly leases: Pick<LeaseBook, 'endStateOf'>;
   /** A line for the runner's log. Scrubbed of the secrets, and never the environment. */
@@ -250,13 +257,11 @@ type Held = {
    * or null with no repository: what its token file holds once written.
    */
   gitToken: string | null;
-  /** Its start began writing the token's file: a fresh token is written from then on, not kept. */
-  tokenFileBegun: boolean;
   /**
-   * A fresh token came before the token's file was begun: a takeover, whose sandbox holds the
-   * token the runner before it wrote, writes it once attached.
+   * Its start, or its takeover, began writing the token's file: a fresh token is written from then
+   * on; before, the newest is kept (`gitToken`), which that first write puts in the file.
    */
-  freshTokenKept: boolean;
+  tokenFileBegun: boolean;
   /** One token write at a time, each writing the newest it holds, so the newest lands last. */
   readonly tokenWrites: Semaphore.Semaphore;
   readonly stopSignal: Deferred.Deferred<StopReason>;
@@ -563,19 +568,33 @@ export const makeSandboxSessions = (
         }),
       );
 
-    /** Writes a fresh token as `writeToken` does, logging how it went, never the token. */
-    const writeFreshToken = (session: Held, sandbox: Sandbox): Effect.Effect<void> =>
+    /**
+     * Writes the newest token as `writeToken` does, logging how it went (`written`, or
+     * `unwritten` with the provider's reason), never the token. One that fails leaves the session
+     * as it is: the next fresh token is written over the file again.
+     */
+    const writeTokenOrLog = (
+      session: Held,
+      sandbox: Sandbox,
+      written: string,
+      unwritten: string,
+    ): Effect.Effect<void> =>
       writeToken(session, sandbox).pipe(
-        Effect.flatMap((written) =>
-          written
-            ? log(`session ${session.start.sessionId}: wrote a fresh git token`)
-            : Effect.void,
+        Effect.flatMap((wrote) =>
+          wrote ? log(`session ${session.start.sessionId}: ${written}`) : Effect.void,
         ),
         Effect.catchTag('SandboxCallFailed', (error) =>
-          log(
-            `session ${session.start.sessionId}: its fresh git token was not written: ${error.problem}`,
-          ),
+          log(`session ${session.start.sessionId}: ${unwritten}: ${error.problem}`),
         ),
+      );
+
+    /** Writes a fresh token a renewal brought (`writeTokenOrLog`). */
+    const writeFreshToken = (session: Held, sandbox: Sandbox): Effect.Effect<void> =>
+      writeTokenOrLog(
+        session,
+        sandbox,
+        'wrote a fresh git token',
+        'its fresh git token was not written',
       );
 
     /**
@@ -1162,13 +1181,13 @@ export const makeSandboxSessions = (
 
     /**
      * Takes a session over from a runner that went away: attaches to its sandbox by the id its
-     * claim carries, renews its lifetime at once (the runner before renews it no more), writes a
-     * token fresher than its claim's should one have come, resumes its record's copy from where
-     * the cell holds it, and starts the template's follow script (`SESSION_FOLLOW_ARGV`) with that
-     * point (`FOLLOW_FROM_VARIABLE`; the empty point when the cell holds the record sealed, which
-     * is then copied none of). Each provider's call within `callTimeout`. Null when it cannot run
-     * (`cannotTakeOver`), or a stop came first (`takeoverStoppedEarly`): its path then ends with
-     * no end said.
+     * claim carries, renews its lifetime at once (the runner before renews it no more), writes its
+     * claim's git token (or a fresher one that came meanwhile) over the one the runner before wrote,
+     * resumes its record's copy from where the cell holds it, and starts the template's follow
+     * script (`SESSION_FOLLOW_ARGV`) with that point (`FOLLOW_FROM_VARIABLE`; the empty point when
+     * the cell holds the record sealed, which is then copied none of). Each provider's call within
+     * `callTimeout`. Null when it cannot run (`cannotTakeOver`), or a stop came first
+     * (`takeoverStoppedEarly`): its path then ends with no end said.
      */
     const followSandbox = (
       session: Held,
@@ -1200,10 +1219,18 @@ export const makeSandboxSessions = (
         }
         yield* renewOnce(session, sandbox, capAtMs);
         yield* renewLease(session, sandbox, capAtMs).pipe(Effect.forkChild);
-        // Its file holds the token the runner before wrote: one fresher than the claim's that
-        // came meanwhile is written now, and every fresh one after it as it comes.
+        // Its file holds the token the runner before wrote, which runs out first: the cell mints
+        // one at every claim, a takeover's included, and brings a fresh one by renewal only once
+        // that one nears its end. So the claim's (or a fresher one that came meanwhile) is put
+        // over it now, the way a fresh one is, and every fresh one after it as it comes. One that
+        // cannot be written is logged, and the takeover goes on: the next fresh token tries again.
         session.tokenFileBegun = true;
-        if (session.freshTokenKept) yield* writeFreshToken(session, sandbox);
+        yield* writeTokenOrLog(
+          session,
+          sandbox,
+          "wrote its git token's file",
+          "its git token's file was not written",
+        );
         if (takeover.copy !== null) yield* options.records.resume(sessionId, takeover.copy);
         return yield* startCommand(
           session,
@@ -1362,11 +1389,12 @@ export const makeSandboxSessions = (
         // An end the runner did not make is no proof the host ended: the runner that took the
         // session over from this one, cut off, connects to the follow socket, and the host hands it
         // a takeover's lines; and a handle that failed (a stream reset, as a network that went
-        // away resets it) says nothing of the sandbox. The sandbox of a ready session is stopped
-        // then only once the cell took the end said, which it takes from the lease's holder alone.
-        if (reason === null && session.ready && (takeover !== null || outcome.unheard !== null)) {
-          yield* untilEndTaken(sessionId);
-        }
+        // away resets it) says nothing of the sandbox, ready or not, once its id was said (another
+        // runner may take it over then). So the sandbox is stopped then only once the cell took the
+        // end said, which it takes from the lease's holder alone.
+        const endUnproven =
+          (takeover !== null && session.ready) || (outcome.unheard !== null && session.sandboxSaid);
+        if (reason === null && endUnproven) yield* untilEndTaken(sessionId);
       }).pipe(
         Effect.catchTag('SandboxCallFailed', (error) => failedOrUnsaid(session, error.problem)),
         Effect.catchDefect((defect) =>
@@ -1443,6 +1471,15 @@ export const makeSandboxSessions = (
       });
 
     /**
+     * Forgets what was remembered of a session's path before (that it is over, and how it said no
+     * end): it is claimed again, so neither stands for the new lease.
+     */
+    const forgetPathBefore = (sessionId: string): void => {
+      over.delete(sessionId);
+      unsaidEnds.delete(sessionId);
+    };
+
+    /**
      * Holds a claimed session, its start or its takeover begun: from here to `held.set` nothing
      * yields, so no ask about the session falls between them. Null when its path is over at once.
      */
@@ -1452,8 +1489,7 @@ export const makeSandboxSessions = (
         const { sessionId } = start;
         const asked = early.get(sessionId);
         early.delete(sessionId);
-        over.delete(sessionId);
-        unsaidEnds.delete(sessionId);
+        forgetPathBefore(sessionId);
         const what = takeover === null ? 'its start' : 'its takeover';
         if (asked?.abandoned === true) {
           remember(over, sessionId, true);
@@ -1481,7 +1517,8 @@ export const makeSandboxSessions = (
           yield* log(`session ${sessionId}: stopped before its start began; nothing is started`);
           return null;
         }
-        // With no repository there is no token, whatever came.
+        // With no repository there is no token, whatever came; a fresh one that came first is
+        // newer than the claim's.
         const freshToken = start.repository === undefined ? null : (asked?.gitToken ?? null);
         const session: Held = {
           start,
@@ -1491,7 +1528,6 @@ export const makeSandboxSessions = (
           gitToken:
             start.repository === undefined ? null : (freshToken ?? claim.gitToken?.token ?? null),
           tokenFileBegun: false,
-          freshTokenKept: freshToken !== null,
           tokenWrites: Semaphore.makeUnsafe(1),
           stopSignal: Deferred.makeUnsafe<StopReason>(),
           abandonSignal: Deferred.makeUnsafe<void>(),
@@ -1587,12 +1623,9 @@ export const makeSandboxSessions = (
           return;
         }
         session.gitToken = token;
-        // Its start has not begun the token's file: it writes the newest then.
+        // Its start or its takeover has not begun the token's file: it writes the newest then.
         const sandbox = session.sandbox;
-        if (!session.tokenFileBegun || sandbox === null) {
-          session.freshTokenKept = true;
-          return;
-        }
+        if (!session.tokenFileBegun || sandbox === null) return;
         yield* writeFreshToken(session, sandbox);
       }),
       leaveAll: Effect.gen(function* () {
@@ -1613,6 +1646,11 @@ export const makeSandboxSessions = (
         return session === undefined || session.abandoned;
       },
       endsUnsaid: (sessionId) => (held.has(sessionId) ? null : (unsaidEnds.get(sessionId) ?? null)),
+      claimed: (sessionId) => {
+        // A session claimed again while its path here is still under way keeps it: the work
+        // claims none whose path is not `settled`, so this is the old path's memory alone.
+        if (!held.has(sessionId)) forgetPathBefore(sessionId);
+      },
     };
     return sessions;
   });

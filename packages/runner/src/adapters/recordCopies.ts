@@ -173,6 +173,19 @@ export const makeRecordCopier = (
               ? cell.batch(sessionId, { ...lease, batch: message })
               : cell.seal(sessionId, { ...lease, seal: message }),
           );
+          // Answered once the book no longer holds the lease the call carried: the answer is that
+          // lease's, and moves nothing. With no lease now the copy is dropped next (`unleased`);
+          // with another (the session lost, then claimed again since, as a takeover) this sender
+          // goes on with the copy the session has now.
+          const now = leases.leaseOf(sessionId);
+          if (now?.lease !== lease.lease) {
+            if (now !== null) {
+              yield* log(
+                `session ${sessionId}: an answer about its record's copy under lease ${lease.lease} came once it held lease ${now.lease}; it moves nothing`,
+              );
+            }
+            continue;
+          }
           if (Result.isSuccess(answer)) {
             if (answer.success === 'lost') leases.lose(sessionId, lease.lease);
             yield* after(copies.answered(sessionId, answer.success));

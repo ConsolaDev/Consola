@@ -149,7 +149,7 @@ type Script = {
     | Unreachable
     | Refused
     | 'hang'
-    | { readonly later: Effect.Effect<'applied' | 'lost'> };
+    | { readonly later: Effect.Effect<'applied' | 'lost', CellUnreachable> };
   release: (
     sessionId: string,
     call: LeaseCall,
@@ -227,7 +227,7 @@ const standInCell = () => {
 
 type SessionCall =
   | { kind: 'start' | 'takeOver'; sessionId: string; claim: SessionClaim }
-  | { kind: 'stop' | 'abandon'; sessionId: string }
+  | { kind: 'stop' | 'abandon' | 'claimed'; sessionId: string }
   | { kind: 'writeGitToken'; sessionId: string; token: string }
   | { kind: 'leaveAll' };
 
@@ -266,6 +266,11 @@ const standInSessions = (secrets: SecretSource) => {
     leaveAll: record({ kind: 'leaveAll' }),
     settled: (sessionId) => !unsettled.has(sessionId),
     endsUnsaid: (sessionId) => unsaid.get(sessionId) ?? null,
+    // As the sessions forget what a session's path before left once it is claimed again.
+    claimed: (sessionId) => {
+      calls.push({ kind: 'claimed', sessionId });
+      unsaid.delete(sessionId);
+    },
   };
   const of = (kind: SessionCall['kind'], sessionId?: string) =>
     calls.filter(
@@ -1589,6 +1594,166 @@ describe('the work: a takeover', () => {
         script: (script) => {
           script.update = (_sessionId, call) =>
             call.lease === 4 ? { later: Deferred.await(lateAnswer) } : 'applied';
+        },
+      },
+    );
+  });
+
+  /**
+   * Holds `s1` at 4, lets the book lose that lease (as a renewal's `lost` would) and waits for it
+   * to be let go, then has the cell offer it again as a takeover at 6, granted at 7.
+   */
+  const lostThenTakenBack = (rig: Rig) =>
+    Effect.gen(function* () {
+      rig.book.lose('s1', 4);
+      yield* until('abandoned', () => rig.sessions.of('abandon', 's1').length === 1);
+      yield* until('dropped', () => rig.book.size() === 0);
+      rig.cell.script.claim = (sessionId, call) =>
+        claimOf(sessionId, call.lease + 1, { takeover: takeoverOf() });
+      rig.cell.script.works.push(startWork('s1', 6, true));
+      yield* until('s1 taken over', () => rig.sessions.of('takeOver', 's1').length === 1);
+      expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 7 });
+    });
+
+  it("forgets what a session's path before left before its keeper looks: one claimed again after a takeover that could not run is not let go for it", () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* until('s1 taken over', () => rig.sessions.of('takeOver', 's1').length === 1);
+          rig.sessions.unsaid.set('s1', 'release');
+          yield* until('released', () => rig.cell.of('release', 's1').length === 1);
+          yield* until('dropped', () => rig.book.size() === 0);
+          // Offered again, and claimed at 7.
+          rig.cell.script.works.push(startWork('s1', 6, true));
+          yield* until('s1 taken over again', () => rig.sessions.of('takeOver', 's1').length === 2);
+          yield* pause(300);
+          expect(rig.cell.of('release', 's1')).toHaveLength(1);
+          expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 7 });
+          // Told before the takeover began, each time.
+          expect(
+            rig.sessions.calls.flatMap((call) =>
+              call.kind === 'claimed' || call.kind === 'takeOver' ? [call.kind] : [],
+            ),
+          ).toEqual(['claimed', 'takeOver', 'claimed', 'takeOver']);
+        }),
+      { takeovers: true, script: offeringTakeover },
+    ));
+
+  it('never sends an update said under a lease it lost under the lease it claimed since', () => {
+    const unanswered = Deferred.makeUnsafe<void>();
+    return withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          yield* rig.say('s1', update('s1', { title: 'said under 4' }));
+          yield* until('the update', () => rig.cell.of('update', 's1').length === 1);
+          yield* lostThenTakenBack(rig);
+          // The call made under 4 goes unanswered after all: the update would be sent again.
+          yield* Deferred.succeed(unanswered, undefined);
+          yield* until('the old update dropped', () =>
+            rig.logged.includes(
+              'dropped an update of session s1: it was said under lease 4, and it holds lease 7',
+            ),
+          );
+          yield* rig.say('s1', update('s1', { title: 'said under 7' }));
+          yield* until('the new update', () =>
+            rig.cell.of('update', 's1').some((call) => call.call.lease === 7),
+          );
+          yield* pause(200);
+          expect(
+            rig.cell.of('update', 's1').map((call) => [call.call.lease, call.call.update.title]),
+          ).toEqual([
+            [4, 'said under 4'],
+            [7, 'said under 7'],
+          ]);
+        }),
+      {
+        takeovers: true,
+        script: (script) => {
+          script.update = (_sessionId, call) =>
+            call.lease === 4
+              ? {
+                  later: Deferred.await(unanswered).pipe(
+                    Effect.andThen(
+                      Effect.fail(
+                        new CellUnreachable({
+                          problem: 'the cell answered update 503',
+                          refused: false,
+                        }),
+                      ),
+                    ),
+                  ),
+                }
+              : 'applied';
+        },
+      },
+    );
+  });
+
+  it('never takes an end said under a lease it lost, and answered late, as the end of the lease it claimed since', () => {
+    const lateAnswer = Deferred.makeUnsafe<'applied'>();
+    return withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          yield* rig.say('s1', update('s1', { status: 'stopped' }));
+          yield* until('the end', () => rig.cell.of('update', 's1').length === 1);
+          yield* lostThenTakenBack(rig);
+          // The end said under 4 is taken only now: it ends nothing of lease 7.
+          yield* Deferred.succeed(lateAnswer, 'applied');
+          yield* pause(300);
+          expect(rig.book.endStateOf('s1')).toBe('none');
+          expect(rig.cell.of('release')).toEqual([]);
+          expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 7 });
+        }),
+      {
+        takeovers: true,
+        script: (script) => {
+          script.update = (_sessionId, call) =>
+            call.lease === 4 ? { later: Deferred.await(lateAnswer) } : 'applied';
+        },
+      },
+    );
+  });
+
+  it('writes no fresh token heard under a lease it lost once it holds another', () => {
+    let renewals = 0;
+    return withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          const firstWritten = yield* Deferred.make<void>();
+          rig.sessions.gate.wait = (token) =>
+            token === FRESH_TOKEN ? Deferred.await(firstWritten) : Effect.void;
+          yield* holdS1(rig);
+          // Two fresh tokens under 4: the second waits for the first, which the sandbox is
+          // still writing.
+          yield* until('both tokens held', () => rig.secrets.values().includes(SECOND_TOKEN));
+          yield* pause(100);
+          expect(rig.sessions.writes).toEqual([`begin ${FRESH_TOKEN}`]);
+          yield* lostThenTakenBack(rig);
+          yield* Deferred.succeed(firstWritten, undefined);
+          yield* until('the second given up', () =>
+            rig.logged.includes(
+              'session s1: a fresh git token heard under lease 4 is not written: it holds lease 7',
+            ),
+          );
+          yield* pause(200);
+          expect(rig.sessions.of('writeGitToken', 's1')).toEqual([
+            { kind: 'writeGitToken', sessionId: 's1', token: FRESH_TOKEN },
+          ]);
+          expect(rig.sessions.writes).toEqual([`begin ${FRESH_TOKEN}`, `end ${FRESH_TOKEN}`]);
+        }),
+      {
+        takeovers: true,
+        script: (script) => {
+          script.renew = () => {
+            renewals += 1;
+            const token = renewals === 1 ? FRESH_TOKEN : renewals === 2 ? SECOND_TOKEN : null;
+            return renewalIn(
+              2,
+              token === null ? {} : { gitToken: { token, expiresAt: nowSeconds() + 3600 } },
+            );
+          };
         },
       },
     );
