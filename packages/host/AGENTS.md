@@ -1969,9 +1969,9 @@ and nobody approves.
   loads, and the sandbox holds the session's git token, in the file git and `gh` read
   (`CONSOLA_GIT_TOKEN_FILE`, `CONSOLA_GH_TOKEN_FILE`): narrowed to the run's one repository, with
   write to its contents and pull requests, and to its workflows where the installation accepted
-  that, for an hour and renewed while it runs, whoever opened the pull request. Nothing skips a fork or an author outside the organisation. So
-  a runner serves agent runs only on repositories whose contributors are trusted, until untrusted
-  heads are refused.
+  that, for an hour and renewed while it runs, whoever opened the pull request. Nothing skips a
+  fork or an author outside the organisation. So a runner serves agent runs only on repositories
+  whose contributors are trusted, until untrusted heads are refused.
 - **No repository, no checkout.** A run of a factory that names no repository (a request from
   Slack, say) starts with no `--cwd` checkout: its folder is `SESSION_REPOSITORY_DIR`, made empty
   by the start script, and its sandbox has no git token. The host's agent-run code assumes no

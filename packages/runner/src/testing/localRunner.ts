@@ -15,7 +15,9 @@
  * host). With `CONSOLA_TEST_SANDBOX_STOP=hangs`, no sandbox's stop ever returns, as a provider
  * that hangs; with `CONSOLA_TEST_SANDBOX_STOP=kills`, a sandbox's stop ends what it runs at once
  * (SIGKILL), as E2B's destroys a sandbox; with `CONSOLA_TEST_SANDBOX_CREATE=hangs`, no sandbox's
- * create returns.
+ * create returns; with `CONSOLA_TEST_RECORD_SANDBOX_ENV=1`, and only then, each sandbox's
+ * variables, its model key among them, are written to its folder (`LOCAL_SANDBOX_ENV_FILE`), for
+ * a test to read.
  */
 import { runnerCommand, runRunnerProcess } from '../bin.ts';
 import { LocalProvider } from './localProvider.ts';
@@ -23,6 +25,7 @@ import { LocalProvider } from './localProvider.ts';
 const stopHangsForTests = process.env.CONSOLA_TEST_SANDBOX_STOP === 'hangs';
 const stopKillsForTests = process.env.CONSOLA_TEST_SANDBOX_STOP === 'kills';
 const createHangsForTests = process.env.CONSOLA_TEST_SANDBOX_CREATE === 'hangs';
+const recordEnvForTests = process.env.CONSOLA_TEST_RECORD_SANDBOX_ENV === '1';
 
 /** The session host a test names, or none: the stand-in. */
 const sessionHost = (): readonly string[] | undefined => {
@@ -46,6 +49,7 @@ runRunnerProcess(
         stopHangsForTests,
         stopKillsForTests,
         createHangsForTests,
+        recordEnvForTests,
         ...(host === undefined ? {} : { sessionHost: host }),
       }),
   ),

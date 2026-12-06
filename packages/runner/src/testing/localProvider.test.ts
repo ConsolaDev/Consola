@@ -91,9 +91,18 @@ describe('LocalProvider', () => {
     await sandbox.stop();
   });
 
-  it("writes the variables a sandbox was made with into its folder, for this user alone, and none of the runner's", async () => {
-    for (const [name, value] of Object.entries(RUNNER_VARIABLES)) vi.stubEnv(name, value);
+  it('writes no variable of a sandbox into its folder unless a test asks', async () => {
     const provider = new LocalProvider();
+    await provider.create({ template: SESSION_TEMPLATE, env: SANDBOX_VARIABLES });
+    const folder = provider.sandboxes[0]?.folder ?? '';
+    expect(existsSync(folder)).toBe(true);
+    expect(existsSync(join(folder, LOCAL_SANDBOX_ENV_FILE))).toBe(false);
+    await provider.stop('local-1');
+  });
+
+  it("writes the variables a sandbox was made with into its folder when a test asks, for this user alone, and none of the runner's", async () => {
+    for (const [name, value] of Object.entries(RUNNER_VARIABLES)) vi.stubEnv(name, value);
+    const provider = new LocalProvider({ recordEnvForTests: true });
     await provider.create({ template: SESSION_TEMPLATE, env: SANDBOX_VARIABLES });
     const folder = provider.sandboxes[0]?.folder ?? '';
     const file = join(folder, LOCAL_SANDBOX_ENV_FILE);

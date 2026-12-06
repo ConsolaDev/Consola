@@ -15,9 +15,10 @@
  * file within the sandbox, as its shell does (the runner puts a session's git token in place so,
  * `GIT_TOKEN_MOVE_ARGV`); a sandbox's stop sends
  * SIGTERM to what still runs that was not asked to finish, or SIGKILL with `stopKillsForTests`,
- * as a provider that ends a sandbox at once (E2B) would. The variables a sandbox was made with are
- * written, as JSON, to `LOCAL_SANDBOX_ENV_FILE` in its folder (readable by this user alone, gone
- * with the sandbox), so a test outside the runner's process can check what a sandbox was given.
+ * as a provider that ends a sandbox at once (E2B) would. With `recordEnvForTests`, and only then,
+ * the variables a sandbox was made with are written, as JSON, to `LOCAL_SANDBOX_ENV_FILE` in its
+ * folder (readable by this user alone, gone with the sandbox), so a test outside the runner's
+ * process can check what a sandbox was given.
  *
  * `bin.test.ts` runs a runner on it (`localRunner.ts`), and so does `@consola/cloud-session-e2e`,
  * against the built cell. It need not pass the whole sandbox contract; `sandboxesFrom` takes its
@@ -49,8 +50,10 @@ export { NO_LONGER_READ, RUNNER_SECRET_VARIABLES } from '../core/runnerDecisions
 
 /**
  * Where, in a local sandbox's folder, the variables it was made with are written, as a JSON object
- * of names and values: for `@consola/cloud-session-e2e`, which reads that a session's sandbox got
- * the workspace's model key and no token. Test code only: a provider's sandbox writes no such file.
+ * of names and values, when a test asks for it (`recordEnvForTests`): for
+ * `@consola/cloud-session-e2e`, which reads that a session's sandbox got the workspace's model key
+ * and no token. Never by default: they hold the model key, and `scripts/agent-run-smoke.ts` can run
+ * `localRunner.ts` with a real one. A provider's sandbox writes no such file.
  */
 export const LOCAL_SANDBOX_ENV_FILE = 'local-sandbox-env.json';
 
@@ -115,6 +118,11 @@ export type LocalProviderOptions = {
    * that was not asked to finish first prints nothing more.
    */
   readonly stopKillsForTests?: boolean;
+  /**
+   * Writes the variables each sandbox is made with (its model key among them) to
+   * `LOCAL_SANDBOX_ENV_FILE` in its folder, for a test to read. Off unless a test asks.
+   */
+  readonly recordEnvForTests?: boolean;
 };
 
 export class LocalProvider implements SandboxProvider {
@@ -139,9 +147,13 @@ export class LocalProvider implements SandboxProvider {
       stopped: false,
     };
     this.sandboxes.push(record);
-    writeFileSync(join(record.folder, LOCAL_SANDBOX_ENV_FILE), JSON.stringify({ ...options.env }), {
-      mode: 0o600,
-    });
+    if (this.options.recordEnvForTests === true) {
+      writeFileSync(
+        join(record.folder, LOCAL_SANDBOX_ENV_FILE),
+        JSON.stringify({ ...options.env }),
+        { mode: 0o600 },
+      );
+    }
     const sandbox = new LocalSandbox(
       record,
       { ...options.env },

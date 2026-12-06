@@ -111,9 +111,9 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   ended, or it never started or was let go, since an end can be said while the
   command still runs) and its record's copy is over, so the session's secrets
   are held until nothing more of it is read. `recordCopies.ts` calls its
-  `batch` and `seal` ("Copying a session's record out"). `sandboxSessions.ts` runs each claimed
-  session ("A session's sandbox", below), and says its updates through the
-  update sender.
+  `batch` and `seal` ("Copying a session's record out"). `sandboxSessions.ts`
+  runs each claimed session ("A session's sandbox", below), and says its
+  updates through the update sender.
 - `src/main.ts` is the bin: it listens for SIGTERM and SIGINT, then imports
   `bin.ts` and calls its `main` (a signal that comes while it loads ends it
   with exit 0). It takes its own listeners off only once `main` has put the
@@ -151,7 +151,8 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   which it re-exports from `core/runnerDecisions.ts`, so no secret of the
   developer's shell, and no variable the runner no longer reads, reaches the
   runner; `STAND_IN_HOST`; and `LOCAL_SANDBOX_ENV_FILE`, to read what a
-  session's sandbox was given) and `standInRecord.ts`, and spawns
+  session's sandbox was given, which it asks for with
+  `CONSOLA_TEST_RECORD_SANDBOX_ENV=1`) and `standInRecord.ts`, and spawns
   `localRunner.ts` with node (`--api-url http://127.0.0.1:<port>`, the built
   cloud app's address, with `CONSOLA_RUNNER_SECRET` alone of the runner's
   variables, since a session's model key and git token come with its claim)
@@ -251,9 +252,13 @@ out.
   `MACHINE_VARIABLES` of the test machine (`PATH`, the home and XDG folders,
   the temporary folder, the locale), never the runner's own environment, so a
   test can check what a sandbox was given (its `printenv`;
-  `localProvider.test.ts`), and writes the variables a sandbox was made with
-  to `LOCAL_SANDBOX_ENV_FILE` in its folder (`0600`, gone with the sandbox),
-  which the end-to-end test reads. Its sandboxes have the template's finish script
+  `localProvider.test.ts`). Only when a test asks for it (`recordEnvForTests`,
+  which `localRunner.ts` sets from `CONSOLA_TEST_RECORD_SANDBOX_ENV=1`, as the
+  end-to-end test sets it) does it write the variables a sandbox was made with,
+  its model key among them, to `LOCAL_SANDBOX_ENV_FILE` in its folder (`0600`,
+  gone with the sandbox), for that test to read; never by default, since
+  `scripts/agent-run-smoke.ts --runner src/testing/localRunner.ts` can hand it
+  a real key. Its sandboxes have the template's finish script
   too (`SESSION_FINISH_ARGV`: SIGTERM to the session's host, 1 when none runs),
   `mv -f FROM TO` within the sandbox's folder (how a git token is put in place;
   any other command but these exits 127), and a sandbox's stop sends SIGTERM

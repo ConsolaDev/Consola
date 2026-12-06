@@ -197,8 +197,12 @@ const ASSISTANT_TEXT = 'fixture simple ok';
  * session's lease finds it near its end and mints a fresh one.
  */
 const ROTATING_TOKEN_LIFETIME_MS = 15 * 60 * 1000 - 1000;
-/** The shortest lease the app takes (`RUNNER_LEASE_SECONDS`): renewed about every 2 s. */
-const SHORTEST_LEASE_SECONDS = 6;
+/**
+ * The lease of the case that sees its token rotated (`RUNNER_LEASE_SECONDS`): renewed about every
+ * 4 s, each renewal minting (the token's lifetime decides that), with twice the shortest lease's
+ * budget before the sweep can take it from a runner a loaded machine holds up.
+ */
+const ROTATING_LEASE_SECONDS = 12;
 
 /** Starting node and loading t3 takes seconds; under load, far more. */
 const WAIT_MS = 90_000;
@@ -936,7 +940,9 @@ const expectNothingSecretPrinted = (passes: readonly string[], client?: ClientSe
  * The runner over local sandboxes, calling `app`'s runner routes (`--api-url`, its origin) with
  * the pool's token alone of its variables, as the test's stand-in: a session's model key and git
  * token come with its claim. Its sandboxes are made in the machine's `sandboxes` (its `TMPDIR`),
- * and their start script runs `sessionHost` (`CONSOLA_TEST_SESSION_HOST`).
+ * their start script runs `sessionHost` (`CONSOLA_TEST_SESSION_HOST`), and each records the
+ * variables it was made with in its folder (`CONSOLA_TEST_RECORD_SANDBOX_ENV`), which the test
+ * reads (`sandboxVariables`).
  */
 const startRunner = (on: Machine, app: App, sessionHost: readonly string[]): Started =>
   startNode(LOCAL_RUNNER, ['--api-url', app.url], {
@@ -944,6 +950,7 @@ const startRunner = (on: Machine, app: App, sessionHost: readonly string[]): Sta
     TMPDIR: on.sandboxes,
     CONSOLA_RUNNER_SECRET: RUNNER_SECRET,
     CONSOLA_TEST_SESSION_HOST: JSON.stringify(sessionHost),
+    CONSOLA_TEST_RECORD_SANDBOX_ENV: '1',
   });
 
 /**
@@ -980,8 +987,8 @@ const gitTokenInSandbox = (): string => readFileSync(join(theSandbox(), GIT_TOKE
 
 /**
  * The variables the one local sandbox the runner runs was made with, as the local provider
- * recorded them (`LOCAL_SANDBOX_ENV_FILE`). They hold the model key: compare them, never print
- * them.
+ * recorded them (`LOCAL_SANDBOX_ENV_FILE`, which `startRunner` asks for). They hold the model key:
+ * compare them, never print them.
  */
 const sandboxVariables = (): Readonly<Record<string, string>> =>
   JSON.parse(readFileSync(join(theSandbox(), LOCAL_SANDBOX_ENV_FILE), 'utf8')) as Record<
@@ -1279,7 +1286,7 @@ describe('a cloud session', () => {
   );
 
   itOn(
-    { leaseSeconds: SHORTEST_LEASE_SECONDS, tokenLifetimeMs: ROTATING_TOKEN_LIFETIME_MS },
+    { leaseSeconds: ROTATING_LEASE_SECONDS, tokenLifetimeMs: ROTATING_TOKEN_LIFETIME_MS },
     "has a fresh git token put in its sandbox's file at its lease's renewals, and none printed",
     async () => {
       const { id } = await startSession();
@@ -1287,7 +1294,7 @@ describe('a cloud session', () => {
       const sandbox = sandboxProcesses();
       expect(sandbox.length).toBeGreaterThan(0);
       const first = sessionMints()[0]?.token;
-      // Each renewal (about every 2 s) finds the session's token with less than fifteen minutes
+      // Each renewal (about every 4 s) finds the session's token with less than fifteen minutes
       // left, and brings a fresh one, which the runner writes over the token's file: the newest
       // minted is what the file holds, once the runner has written it.
       const newest = await waitFor(() => {

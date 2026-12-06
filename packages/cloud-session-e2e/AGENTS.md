@@ -91,7 +91,8 @@ minted for the session's one repository, and the runner wrote it to the local
 sandbox's `workspace/.consola/git-token` (the template's
 `CONSOLA_GIT_TOKEN_FILE`) before the host started: the test reads it there.
 The sandbox's variables, which the local provider writes to its folder
-(`LOCAL_SANDBOX_ENV_FILE`), hold the workspace's model key under
+(`LOCAL_SANDBOX_ENV_FILE`) because the test runs the runner with
+`CONSOLA_TEST_RECORD_SANDBOX_ENV=1`, hold the workspace's model key under
 `ANTHROPIC_API_KEY`, and no `GIT_TOKEN`, `GH_TOKEN` or minted token: the test
 compares them, never prints them.
 Its host is reached as a page reaches it, through
@@ -124,9 +125,10 @@ host and no pass asked for) and shows what the page that saw the end shows:
 the same record, at the same sequence, folded into the same projection. The
 second case stops the runner with SIGTERM while a session runs, and the app
 must hold that session `stopped`, the end the runner said before it let the
-session's lease go and exited. The third runs on the shortest lease the app
-takes (`RUNNER_LEASE_SECONDS` 6, renewed about every 2 s) with the stand-in's
-tokens lasting a second under the app's fifteen minutes
+session's lease go and exited. The third runs on a 12 s lease
+(`RUNNER_LEASE_SECONDS`, renewed about every 4 s, twice the shortest the app
+takes, so a loaded machine has time before the sweep could take it) with the
+stand-in's tokens lasting a second under the app's fifteen minutes
 (`GIT_TOKEN_REFRESH_SECONDS`), so every renewal brings a fresh token: once two
 were minted for the session, the sandbox's token file holds the newest, and
 every one of them is among what may never show ("No real credential"). A case
