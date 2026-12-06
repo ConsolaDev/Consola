@@ -1782,7 +1782,7 @@
           "harnesses"
         ],
         "additionalProperties": false,
-        "description": "Where a new session in the workspace can start, and with what: the runner's offer on its socket, or the repositories the workspace's GitHub installations cover in the shared pool."
+        "description": "Where a new session in the workspace can start, and with what: the repositories the workspace's GitHub installations cover, and the harnesses a runner of the shared pool runs."
       },
       "CloudSession": {
         "type": "object",
@@ -1873,7 +1873,7 @@
               "string",
               "null"
             ],
-            "description": "The runner the start was handed to on the runner's socket; null in the shared pool, where the runner that claims the session's lease runs it and none is named here, and for an agent run that ended as it was recorded."
+            "description": "Null: the runner that claims the session's lease runs it, and none is named here. A session of an older deployment may name the runner its start went to."
           },
           "createdAt": {
             "type": "integer",
@@ -1924,7 +1924,7 @@
               "runner_room",
               null
             ],
-            "description": "Why a `starting` session’s start still waits in the shared pool’s line: `workspace_cap`, the workspace runs as many sessions at once as the pool allows it, and this one starts when one of them ends; `runner_room`, no runner has had room for it yet. Null for any other session, and for every session on a runner’s socket."
+            "description": "Why a `starting` session’s start still waits in the shared pool’s line: `workspace_cap`, the workspace runs as many sessions at once as the pool allows it, and this one starts when one of them ends; `runner_room`, no runner has had room for it yet. Null for any other session."
           }
         },
         "required": [
@@ -1946,7 +1946,7 @@
           "waiting"
         ],
         "additionalProperties": false,
-        "description": "A cloud session: a sandbox the workspace's runner runs for a person, or an agent run an automation started, which nobody types into."
+        "description": "A cloud session: a sandbox a runner of Consola's pool runs for a person, or an agent run an automation started, which nobody types into."
       },
       "CloudSessionOrigin": {
         "type": "object",
@@ -2196,7 +2196,7 @@
         "properties": {
           "repository": {
             "type": "string",
-            "description": "One the options list, as `owner/name`, in any case: the runner's offer on its socket, or one the workspace's GitHub installations cover in the shared pool. Its name may not start with a dot."
+            "description": "One the options list, as `owner/name`, in any case: one the workspace's GitHub installations cover. Its name may not start with a dot."
           },
           "harness": {
             "type": "string",
@@ -4784,7 +4784,7 @@
           "update": {
             "type": "object",
             "additionalProperties": {},
-            "description": "A `session.update`, as the protocol's runner socket carries one."
+            "description": "A `session.update`, as the protocol's reader reads one."
           }
         },
         "required": [
@@ -4874,7 +4874,7 @@
             "additionalProperties": false
           }
         ],
-        "description": "What the app answers a batch or a seal, the protocol's `RecordAnswer`, as the runner's socket answers it: `record.ack` (held up to `sequence`), `record.resend` (send again from `sequence`) or `record.refused` (the app keeps no more of the record)."
+        "description": "What the app answers a batch or a seal, the protocol's `RecordAnswer`: `record.ack` (held up to `sequence`), `record.resend` (send again from `sequence`) or `record.refused` (the app keeps no more of the record)."
       },
       "RunnerBatchCall": {
         "type": "object",
@@ -4890,7 +4890,7 @@
           "batch": {
             "type": "object",
             "additionalProperties": {},
-            "description": "A `record.batch`, as the protocol's runner socket carries one: its `part` is read as the record's reader reads it."
+            "description": "A `record.batch`, as the protocol's reader reads one: its `part` is read as the record's reader reads it."
           }
         },
         "required": [
@@ -4915,7 +4915,7 @@
           "seal": {
             "type": "object",
             "additionalProperties": {},
-            "description": "A `record.seal`, as the protocol's runner socket carries one: its `end` says how the record ends."
+            "description": "A `record.seal`, as the protocol's reader reads one: its `end` says how the record ends."
           }
         },
         "required": [
@@ -11545,7 +11545,7 @@
     "/api/cloud-sessions/{sessionId}/stop": {
       "post": {
         "summary": "Stop one of the caller’s own cloud sessions, or one of the workspace’s agent runs",
-        "description": "The session ends at once, whether or not a runner holds it or can be told. The runner that holds it is told: on the runner’s socket when it is connected, in the shared pool on its next poll or renewal; a start still in line leaves the line. Stopping an ended session changes nothing.",
+        "description": "The session ends at once, whether or not a runner holds it or can be told. The runner that holds it is told on its next poll or renewal; a start still in line leaves the line. Stopping an ended session changes nothing.",
         "parameters": [
           {
             "schema": {
@@ -19749,7 +19749,7 @@
             }
           },
           "401": {
-            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read.",
+            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -19899,7 +19899,7 @@
             }
           },
           "401": {
-            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read.",
+            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -20181,7 +20181,7 @@
             }
           },
           "401": {
-            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read.",
+            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -20351,7 +20351,7 @@
     "/api/runner/sessions/{sessionId}/update": {
       "post": {
         "summary": "A runner reports a session it holds",
-        "description": "Applied as the runner socket's `session.update` is, for the session the path names alone, with the sandbox it runs in kept on its lease when the call names one.",
+        "description": "The runner's `session.update`, applied for the session the path names alone, with the sandbox it runs in kept on its lease when the call names one.",
         "parameters": [
           {
             "schema": {
@@ -20423,7 +20423,7 @@
             }
           },
           "401": {
-            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read.",
+            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -20593,7 +20593,7 @@
     "/api/runner/sessions/{sessionId}/record/batches": {
       "post": {
         "summary": "A runner copies out a numbered batch of a session's record",
-        "description": "Kept as the runner socket keeps one, under the lease, which is checked again in the write: a runner the session was taken from never lands one.",
+        "description": "Kept under the lease, which is checked again in the write: a runner the session was taken from never lands one.",
         "parameters": [
           {
             "schema": {
@@ -20618,7 +20618,7 @@
         },
         "responses": {
           "200": {
-            "description": "The app's answer, as the runner's socket gives it.",
+            "description": "The app's answer.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -20672,7 +20672,7 @@
             }
           },
           "401": {
-            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read.",
+            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -20842,7 +20842,7 @@
     "/api/runner/sessions/{sessionId}/record/seal": {
       "post": {
         "summary": "A runner seals a session's record",
-        "description": "Kept as a batch is: as the runner socket keeps a seal, under the lease.",
+        "description": "Kept as a batch is, under the lease.",
         "parameters": [
           {
             "schema": {
@@ -20867,7 +20867,7 @@
         },
         "responses": {
           "200": {
-            "description": "The app's answer, as the runner's socket gives it.",
+            "description": "The app's answer.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -20921,7 +20921,7 @@
             }
           },
           "401": {
-            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read.",
+            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read.",
             "headers": {
               "Cache-Control": {
                 "schema": {
@@ -21163,7 +21163,7 @@
             }
           },
           "401": {
-            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read.",
+            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read.",
             "headers": {
               "Cache-Control": {
                 "schema": {

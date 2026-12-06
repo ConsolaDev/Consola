@@ -98,7 +98,7 @@ describe('a session’s repository', () => {
       errorCode: 'repository_not_offered' as const,
     };
     expect(failedWords(failed)).toBe(
-      'Consola can’t work on its repository: neither this workspace’s runner nor its GitHub connection offers it.',
+      'Consola can’t work on its repository: this workspace’s GitHub connection doesn’t cover it.',
     );
     expect(failedWords(failed)).not.toContain('null');
   });
@@ -459,11 +459,11 @@ describe('an agent run', () => {
   it.each([
     [
       'runner_unavailable',
-      'No runner was connected when the pull request’s event arrived, so this run never started.',
+      'No runner was online when the pull request’s event arrived, so this run never started.',
     ],
     [
       'repository_not_offered',
-      'Consola can’t work on sprocket/catalog-portal: neither this workspace’s runner nor its GitHub connection offers it.',
+      'Consola can’t work on sprocket/catalog-portal: this workspace’s GitHub connection doesn’t cover it.',
     ],
     ['harness_not_offered', 'No runner ran Claude Code at the time, so this never started.'],
     [
@@ -486,10 +486,10 @@ describe('an agent run', () => {
 });
 
 describe('the sentences', () => {
-  it('says no runner is connected', () => {
-    expect(NO_RUNNER_WORDS).toBe('No runner is connected for this workspace.');
+  it('says no runner is online', () => {
+    expect(NO_RUNNER_WORDS).toBe('No runner of Consola’s pool is online.');
     expect(messageForPassAnswer({ kind: 'no-runner' })).toBe(
-      'No runner is connected for this workspace.',
+      'No runner of Consola’s pool is online.',
     );
   });
 

@@ -1,11 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { format } from 'node:util';
 import {
   conversationRecordHead,
@@ -15,7 +11,7 @@ import {
   readRenewal,
   readRunnerWork,
   readSessionClaim,
-  RUNNER_SOCKET_FRAME_LIMIT_BYTES,
+  SESSION_UPDATE_MAX_BYTES,
   workQueryParams,
 } from '@consola/runner-protocol';
 import type {
@@ -56,15 +52,22 @@ import {
   postRunnerRenew,
   postRunnerUpdate,
 } from './company/adapters/http/runnerContract.js';
-import { createGitHubStores } from './company/adapters/persistence/gitHubStores.js';
 import { cloudSessions, poolRunners, runnerLeases } from './company/adapters/persistence/tables.js';
 import type { ROUTES } from './compose.js';
 import { POOL_RUNNER_SECRET, POOL_RUNNER_SECRET_PREVIOUS, startApi } from './testing/harness.js';
 import type { Harness, Member } from './testing/harness.js';
+import {
+  MODEL_KEY,
+  readyWorkspace,
+  REPOSITORY,
+  startStandInGitHub,
+  TOKEN_PREFIX,
+} from './testing/standInGitHub.js';
+import type { StandInGitHub } from './testing/standInGitHub.js';
 
-// The shared pool on the app as `main.ts` composes it in pool mode (`startApi` with `pool`, through
-// `composeApi`): no `RUNNER_WORKSPACE_ID`, so the leased pool runs every start, and a runner reaches
-// it over HTTP alone. The app is served on a loopback port, as `main.ts` serves it, and a runner is
+// The shared pool on the app as `main.ts` composes it with a runner configured (`startApi` with
+// `pool`, through `composeApi`): the leased pool runs every start, and a runner reaches it over
+// HTTP alone. The app is served on a loopback port, as `main.ts` serves it, and a runner is
 // plain `fetch` against it; a person is the web app's routes, in process. GitHub is stood in for
 // by a `node:http` server on loopback (`GITHUB_API_URL`), so a claim mints a real session token
 // through the app's own GitHub adapter. Every answer is read with the contract's schema, and the
@@ -73,11 +76,8 @@ import type { Harness, Member } from './testing/harness.js';
 // answer but a claim's or a renewal's holds the model key or a git token (`afterEach`).
 
 // Stand-ins, never real credentials.
-const MODEL_KEY = 'sk-ant-sprocket-model-key-0123456789';
-const INSTALLATION = 11;
-const REPOSITORY = { id: 101, fullName: 'sprocket/catalog-portal' };
-/** Every token the stand-in GitHub hands out starts so, so a test can look for any of them. */
-const TOKEN_PREFIX = 'ghs_sprocket';
+/** The pass key's JWK, made for this run: its private half (`d`) must never leave the app. */
+const PASS_KEY = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
 /** Where a session's host listens, as its runner reports it, and the credential its sandbox needs. */
 const HOST_URL = 'https://3000-sbx-sprocket.e2b.app';
 const HOST_HEADER = 'e2b-traffic-access-token';
@@ -107,88 +107,27 @@ async function answerOf(route: ContractRoute, response: Response): Promise<unkno
   return schema.parse(JSON.parse(text));
 }
 
-// GitHub, as far as a session's token needs it: installation 11 covers sprocket/catalog-portal,
-// grants contents, pull requests and workflows, and mints narrowed tokens as asked.
-let gitHub: Server;
-/** A token the stand-in minted: to list an installation's repositories, or for a session's. */
-type Mint = { token: string; repositoryIds: number[] | null; permissions: Record<string, string> };
-let mints: Mint[];
-/** How long the stand-in's tokens last. A test that wants a renewal to bring one shortens it. */
-let tokenLifetimeSeconds: number;
-let keyFolder: string;
-const { privateKey: appKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-
-function standInGitHub(request: IncomingMessage, response: ServerResponse) {
-  const chunks: Buffer[] = [];
-  request.on('data', (chunk: Buffer) => chunks.push(chunk));
-  request.on('end', () => {
-    const url = new URL(request.url ?? '/', 'http://github.test');
-    const json = (status: number, body: unknown) => {
-      response.writeHead(status, { 'content-type': 'application/json' });
-      response.end(JSON.stringify(body));
-    };
-    const expiresAt = new Date(Date.now() + tokenLifetimeSeconds * 1000).toISOString();
-    const route = `${request.method} ${url.pathname}`;
-    if (route === `GET /app/installations/${INSTALLATION}`) {
-      return json(200, {
-        permissions: {
-          contents: 'write',
-          pull_requests: 'write',
-          workflows: 'write',
-          metadata: 'read',
-        },
-      });
-    }
-    if (route === `POST /app/installations/${INSTALLATION}/access_tokens`) {
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-        repository_ids?: number[];
-        permissions?: Record<string, string>;
-      };
-      const repositoryIds = body.repository_ids ?? null;
-      const permissions = body.permissions ?? {};
-      const kind = repositoryIds === null ? 'listing' : 'session';
-      const token = `${TOKEN_PREFIX}_${kind}_${mints.length + 1}`;
-      mints.push({ token, repositoryIds, permissions });
-      if (repositoryIds === null) return json(201, { token, expires_at: expiresAt });
-      return json(201, {
-        token,
-        expires_at: expiresAt,
-        permissions: { ...permissions, metadata: 'read' },
-        repositories: repositoryIds.map((id) => ({ id, full_name: REPOSITORY.fullName })),
-      });
-    }
-    if (route === 'GET /installation/repositories') {
-      return json(200, {
-        total_count: 1,
-        repositories: [
-          {
-            id: REPOSITORY.id,
-            full_name: REPOSITORY.fullName,
-            private: true,
-            html_url: `https://github.com/${REPOSITORY.fullName}`,
-          },
-        ],
-      });
-    }
-    return json(404, { message: 'Not Found' });
-  });
-}
+/** GitHub, stood in for: the app's tokens for a session come from it (`testing/standInGitHub`). */
+let gitHub: StandInGitHub;
 
 /** The session tokens the stand-in minted, in order. */
-const sessionMints = () => mints.filter((mint) => mint.repositoryIds !== null);
+const sessionMints = () => gitHub.sessionMints();
 
-/** Every secret of a test: the pool's tokens, the model key, a host's credential, each git token. */
+/**
+ * Every secret of a test: the pool's tokens, the model key, a host's credential, the pass key's
+ * private half, each git token. */
 const secrets = () => [
   POOL_RUNNER_SECRET,
   POOL_RUNNER_SECRET_PREVIOUS,
   MODEL_KEY,
   HOST_CREDENTIAL,
   TOKEN_PREFIX,
-  ...mints.map((mint) => mint.token),
+  PASS_KEY.d ?? '',
+  ...gitHub.mints.map((mint) => mint.token),
 ];
 
 /** What a runner of the pool is handed, in a claim's or a renewal's answer and nowhere else. */
-const handedToRunners = () => [MODEL_KEY, TOKEN_PREFIX, ...mints.map((mint) => mint.token)];
+const handedToRunners = () => [MODEL_KEY, TOKEN_PREFIX, ...gitHub.mints.map((mint) => mint.token)];
 
 /** Every line logged so far: through `console`, and written to the process's streams. */
 function linesLogged(): string[] {
@@ -251,31 +190,17 @@ let harness: Harness;
 beforeEach(async () => {
   answered = [];
   logged = [];
-  mints = [];
   servers = [];
-  tokenLifetimeSeconds = 3600;
   for (const level of ['error', 'warn', 'log', 'info', 'debug', 'trace'] as const) {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
       logged.push(format(...args));
     });
   }
   written = [vi.spyOn(process.stdout, 'write'), vi.spyOn(process.stderr, 'write')];
-  gitHub = createServer(standInGitHub);
-  await new Promise<void>((resolve) => gitHub.listen(0, '127.0.0.1', resolve));
-  const { port } = gitHub.address() as AddressInfo;
-  keyFolder = await mkdtemp(join(tmpdir(), 'consola-pool-'));
-  const keyPath = join(keyFolder, 'app.pem');
-  await writeFile(keyPath, appKey.export({ type: 'pkcs1', format: 'pem' }));
+  gitHub = await startStandInGitHub();
   harness = await startApi({
     pool: true,
-    environment: {
-      GITHUB_APP_CLIENT_ID: 'Iv23liSprocketPool',
-      GITHUB_APP_CLIENT_SECRET: 'sprocket-pool-client-secret',
-      GITHUB_APP_SLUG: 'consola-dev',
-      GITHUB_APP_PRIVATE_KEY_PATH: keyPath,
-      GITHUB_API_URL: `http://127.0.0.1:${port}`,
-      LOCAL_SANDBOXES: 'true',
-    },
+    environment: { ...gitHub.environment, PASS_PRIVATE_KEY: JSON.stringify(PASS_KEY) },
   });
   reach = await served(harness.app);
 });
@@ -290,12 +215,10 @@ afterEach(async () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-    gitHub.closeAllConnections();
-    await new Promise<void>((resolve) => gitHub.close(() => resolve()));
+    await gitHub.close();
     expectNothingLeaked();
   } finally {
     vi.restoreAllMocks();
-    await rm(keyFolder, { recursive: true, force: true });
   }
 });
 
@@ -433,22 +356,7 @@ const sealOf = (sessionId: string, sequence: number): RecordSeal => ({
 /** The workspace's owner, with a model key for Claude and installation 11 connected. */
 async function workspaceReady(): Promise<Member> {
   const owner = await harness.member('owner');
-  const set = await harness.app.request('/api/model-keys/claude', {
-    method: 'PUT',
-    headers: owner.headers,
-    body: JSON.stringify({ key: MODEL_KEY }),
-  });
-  expect(set.status).toBe(200);
-  expect(await set.text()).not.toContain(MODEL_KEY);
-  await createGitHubStores(harness.db.company).installations.connect({
-    installation: {
-      id: INSTALLATION,
-      account: { id: 9011, login: 'sprocket', type: 'Organization' },
-    },
-    workspaceId: owner.workspaceId,
-    connectedBy: owner.personId,
-    at: new Date(),
-  });
+  await readyWorkspace(harness, harness.app, owner);
   return owner;
 }
 
@@ -644,8 +552,8 @@ describe("the runner's routes refuse", () => {
     }
     // A batch may be a record's whole batch: far over what a lease call may be.
     expect(RUNNER_RECORD_BODY_MAX_BYTES).toBeGreaterThan(4 * 1024 * 1024);
-    // An update, what the runner's socket took in one frame.
-    expect(RUNNER_UPDATE_BODY_MAX_BYTES).toBe(RUNNER_SOCKET_FRAME_LIMIT_BYTES);
+    // An update: room for an agent run's report.
+    expect(RUNNER_UPDATE_BODY_MAX_BYTES).toBe(SESSION_UPDATE_MAX_BYTES);
   });
 
   it('no update as large as an agent run’s report: it is read whole, and answered by the lease', async () => {
@@ -812,10 +720,8 @@ describe('the pool end to end over HTTP', () => {
       takeover: null,
     });
     const { runner: settings } = harness.config;
-    if (settings?.mode.kind !== 'pool') throw new Error('the harness runs the pool');
-    expect(claim.leaseExpiresAt - claimedAt).toBeGreaterThanOrEqual(
-      settings.mode.pool.leaseSeconds - 1,
-    );
+    if (!settings) throw new Error('the harness runs the pool');
+    expect(claim.leaseExpiresAt - claimedAt).toBeGreaterThanOrEqual(settings.pool.leaseSeconds - 1);
     // The token is for the one repository, with workflows, which the installation accepted.
     expect(token).toMatchObject({
       repositoryIds: [REPOSITORY.id],
@@ -1014,7 +920,7 @@ describe('the pool end to end over HTTP', () => {
     const short = await harness.restart({ RUNNER_LEASE_SECONDS: '6' });
     const to = await served(short.app);
     const pool = short.api.pool;
-    if (!pool) throw new Error('the pool mode composes a pool');
+    if (!pool) throw new Error('the harness runs the pool');
     const owner = await workspaceReady();
     const old = runner('runner-a', to);
     const polling = old.poll();
@@ -1107,7 +1013,7 @@ describe('the pool end to end over HTTP', () => {
 
   it('8. the model key and every token reach a claim and a renewal alone: no log line, other answer or stored row holds one', async () => {
     // A token that runs out within a quarter hour, so the first renewal brings a fresh one.
-    tokenLifetimeSeconds = 10 * 60;
+    gitHub.tokenLifetimeSeconds = 10 * 60;
     const { owner, id, claim } = await claimedBy('runner-a');
     const a = runner('runner-a');
     const { lease } = claim;
@@ -1188,32 +1094,6 @@ describe('the pool end to end over HTTP', () => {
     }
     expect(stored).toEqual([]);
   });
-
-  it('9. in socket mode every pool route is 401, the pool token included: a runner of the pool has no way in', async () => {
-    const owner = await harness.member('owner');
-    const socket = await harness.restart({
-      RUNNER_WORKSPACE_ID: owner.workspaceId,
-      RUNNER_SECRET_PREVIOUS: undefined,
-      SHARED_POOL_MAX_SESSIONS: undefined,
-      SHARED_POOL_START_WAIT_MINUTES: undefined,
-      RUNNER_LEASE_SECONDS: undefined,
-    });
-    expect(socket.config.runner?.mode.kind).toBe('socket');
-    const to = await served(socket.app);
-    const a = runner('runner-a', to);
-    for (const answer of [
-      await a.poll(),
-      await a.claim('s-1', 0),
-      await a.renew('s-1', 1),
-      await a.update('s-1', 1, { status: 'running' }),
-      await a.batch(1, batchOf('s-1', 0, [])),
-      await a.seal(1, sealOf('s-1', 0)),
-      await a.release('s-1', 1),
-    ]) {
-      expect([answer.status, answer.body]).toEqual([401, { error: 'runner_refused' }]);
-    }
-    expect(answered.map(({ route }) => route)).toEqual(RUNNER_ROUTES);
-  });
 });
 
 describe("the pool's other answers", () => {
@@ -1272,35 +1152,34 @@ describe("the pool's sweep and its end", () => {
         .where(eq(cloudSessions.id, id))
     )[0]?.status;
 
-  it('is null in socket mode', async () => {
-    const owner = await harness.member('owner');
-    const socket = await harness.restart({
-      RUNNER_WORKSPACE_ID: owner.workspaceId,
+  it('is null with no runner configured', async () => {
+    const none = await harness.restart({
+      RUNNER_SECRET: undefined,
       RUNNER_SECRET_PREVIOUS: undefined,
-      SHARED_POOL_MAX_SESSIONS: undefined,
-      SHARED_POOL_START_WAIT_MINUTES: undefined,
-      RUNNER_LEASE_SECONDS: undefined,
+      PASS_PRIVATE_KEY: undefined,
+      SESSION_SECRETS_KEY: undefined,
     });
-    expect(socket.api.pool).toBeNull();
+    expect(none.config.runner).toBeNull();
+    expect(none.api.pool).toBeNull();
   });
 
   it('takes nothing over before sweepFrom, and ends the session once it has passed', async () => {
     const id = await runningWithNoLease();
     const pool = harness.api.pool;
-    if (!pool) throw new Error('the pool mode composes a pool');
+    if (!pool) throw new Error('the harness runs the pool');
     vi.useFakeTimers({ toFake: ['Date'] });
     await pool.sweepNow();
     expect(await statusOf(id)).toBe('running');
     const { runner: settings } = harness.config;
-    if (settings?.mode.kind !== 'pool') throw new Error('the harness runs the pool');
-    vi.setSystemTime(Date.now() + settings.mode.pool.leaseSeconds * 1000);
+    if (!settings) throw new Error('the harness runs the pool');
+    vi.setSystemTime(Date.now() + settings.pool.leaseSeconds * 1000);
     await pool.sweepNow();
     expect(await statusOf(id)).toBe('failed');
   });
 
   it('close() answers a held poll 204 at once, and no sweep runs after it', async () => {
     const pool = harness.api.pool;
-    if (!pool) throw new Error('the pool mode composes a pool');
+    if (!pool) throw new Error('the harness runs the pool');
     const polling = runner('runner-a').poll();
     await noted('runner-a');
     const before = Date.now();
@@ -1318,7 +1197,7 @@ describe("the pool's sweep and its end", () => {
 
   it('startSweeping twice sets one timer that never holds the process open', async () => {
     const pool = harness.api.pool;
-    if (!pool) throw new Error('the pool mode composes a pool');
+    if (!pool) throw new Error('the harness runs the pool');
     const set = vi.spyOn(globalThis, 'setInterval');
     pool.startSweeping();
     pool.startSweeping();

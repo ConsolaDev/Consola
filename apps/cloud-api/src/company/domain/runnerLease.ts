@@ -174,7 +174,7 @@ export function startRefusal(
 
 /**
  * `repository` as the start's facts spell it, compared in any case, as `startRefusal` compares it:
- * how the runner offers it, or GitHub lists it. Null when they list no such repository, or could
+ * how the workspace's GitHub connection lists it. Null when they list no such repository, or could
  * not be read.
  */
 export function coveredSpelling(facts: StartFacts, repository: Repository): Repository | null {

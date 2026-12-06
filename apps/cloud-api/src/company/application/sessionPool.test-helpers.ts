@@ -5,7 +5,7 @@ import type { StartFacts, StartRefusal, Waiting } from '../domain/runnerLease.js
 import type { SessionPool } from './ports.js';
 
 /** What a fake pool answers a start's facts with. */
-export type FakeFacts = StartFacts & { assignedRunner: string | null };
+export type FakeFacts = StartFacts;
 
 /** A pool with a runner online that runs Claude, a key for it, and Sprocket's repository. */
 export const ONLINE: FakeFacts = {
@@ -13,7 +13,6 @@ export const ONLINE: FakeFacts = {
   harnessesRun: ['claude'],
   harnessesWithKeys: ['claude'],
   repositories: ['sprocket/catalog-portal'],
-  assignedRunner: null,
 };
 
 /** The facts that make `startRefusal` refuse a Claude start on Sprocket's repository so. */

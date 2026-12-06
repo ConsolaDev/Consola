@@ -12,9 +12,9 @@ host, for one session in a sandbox (`src/session/`, `consola-host session`), and
 the machine host, for many sessions on a Mac (`src/machine/`, `consola-machine-host`,
 42.19, CON-187). Both run the same orchestration, harnesses, guards and conversation
 server, and differ only in settings: sessions per process, who may connect,
-where the record lives, and what goes out. A workspace's runner, which starts the
-host in each cloud session's sandbox and reads what it prints, is a package of
-its own, `@consola/runner` ("The runner", below).
+where the record lives, and what goes out. The shared pool's runner, which
+starts the host in each cloud session's sandbox and reads what it prints, is a
+package of its own, `@consola/runner` ("The runner", below).
 
 ## The rings
 
@@ -2723,7 +2723,7 @@ must match another file's:
 
 | File | Process | For the demo |
 | --- | --- | --- |
-| `apps/cloud-api/.env` | the API (3100) and the web app (5175), `pnpm dev:cloud` | its REQUIRED block (Google sign-in), Consola's GitHub App (`apps/cloud-api/README.md`, "Connect GitHub"), `CONNECTION_SECRETS_KEY`, and its RUNNER block: `RUNNER_SECRET`, `PASS_PRIVATE_KEY` and `SESSION_SECRETS_KEY`, with `RUNNER_WORKSPACE_ID` unset |
+| `apps/cloud-api/.env` | the API (3100) and the web app (5175), `pnpm dev:cloud` | its REQUIRED block (Google sign-in), Consola's GitHub App (`apps/cloud-api/README.md`, "Connect GitHub"), `CONNECTION_SECRETS_KEY`, and its RUNNER block: `RUNNER_SECRET`, `PASS_PRIVATE_KEY` and `SESSION_SECRETS_KEY` (no `RUNNER_WORKSPACE_ID`: the API refuses to start with one) |
 | `packages/runner/.env` | the runner, through Node's `--env-file` (step 3) | `CONSOLA_RUNNER_SECRET`, `E2B_API_KEY` |
 | `packages/sandbox/.env` | `template:build`, the sandbox package's live tests | `E2B_API_KEY`, only to rebuild the `consola-session` template |
 

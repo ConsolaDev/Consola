@@ -180,9 +180,9 @@ export const FAILURE_WORDS: Record<CellFailureCode, string> = {
   runner_restarted: 'The runner restarted, and the sandbox this run worked in is gone.',
   runner_unreachable: 'The cell could not hand this run to its runner.',
   runner_failed: 'The runner says the run failed, and gave no reason.',
-  runner_unavailable: 'No runner was connected for this workspace, so nothing ran.',
+  runner_unavailable: "No runner of Consola's pool was online, so nothing ran.",
   repository_not_offered:
-    "Consola cannot work on this repository: neither the workspace's runner nor its GitHub connection offers it.",
+    "Consola cannot work on this repository: the workspace's GitHub connection does not cover it.",
   harness_not_offered: "No runner ran the first agent's harness at the time, so nothing ran.",
   agent_run_invalid: 'The run could not be planned from its factory files, so nothing ran.',
   connections_unresolved: "An agent's MCP servers do not all resolve, so nothing ran.",

@@ -124,13 +124,12 @@ async function held(id: string): Promise<CloudSession> {
 }
 
 describe('the leased pool: a start’s facts', () => {
-  it('are offline before any runner asked for work, with no runner assigned', async () => {
+  it('are offline before any runner asked for work', async () => {
     expect(await pool.startFacts('acme')).toEqual({
       runners: 'offline',
       harnessesRun: [],
       harnessesWithKeys: ['claude'],
       repositories: ['sprocket/catalog-portal'],
-      assignedRunner: null,
     });
   });
 
@@ -141,7 +140,6 @@ describe('the leased pool: a start’s facts', () => {
       harnessesRun: ['claude', 'codex'],
       harnessesWithKeys: ['claude'],
       repositories: ['sprocket/catalog-portal'],
-      assignedRunner: null,
     });
     expect(await pool.startFacts('globex')).toMatchObject({ harnessesWithKeys: [] });
   });

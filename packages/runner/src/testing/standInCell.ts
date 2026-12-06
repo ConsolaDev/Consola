@@ -13,7 +13,7 @@
  *
  * - **The pool's token, and cloud-api's limits.** A call whose bearer is not `token` is answered
  *   401 (`runner_refused`); a body over cloud-api's limit for its route 413 (`too_large`: 64 KiB
- *   for a claim, a renewal, a seal or a release, `RUNNER_SOCKET_FRAME_LIMIT_BYTES` for an update,
+ *   for a claim, a renewal, a seal or a release, `SESSION_UPDATE_MAX_BYTES` for an update,
  *   `CONVERSATION_RECORD_BATCH_MAX_BYTES` and 64 KiB more for a batch, as
  *   `apps/cloud-api/src/company/adapters/http/runner.ts` reads them); one without a JSON content
  *   type 415 (`unsupported_media_type`); and one that is not JSON, or that its reader refuses, 400
@@ -52,7 +52,7 @@ import {
   readSealCall,
   readUpdateCall,
   readWorkQuery,
-  RUNNER_SOCKET_FRAME_LIMIT_BYTES,
+  SESSION_UPDATE_MAX_BYTES,
   WORK_POLL_SECONDS,
 } from '@consola/runner-protocol';
 import type {
@@ -111,7 +111,7 @@ const LEASE_CALL_MAX_BYTES = 64 * 1024;
 
 /** The most of a body cloud-api reads for a session route, in bytes (its `runner.ts`). */
 const bodyMaxBytes = (route: string): number => {
-  if (route === 'update') return RUNNER_SOCKET_FRAME_LIMIT_BYTES;
+  if (route === 'update') return SESSION_UPDATE_MAX_BYTES;
   if (route === 'record/batches') return CONVERSATION_RECORD_BATCH_MAX_BYTES + 64 * 1024;
   return LEASE_CALL_MAX_BYTES;
 };

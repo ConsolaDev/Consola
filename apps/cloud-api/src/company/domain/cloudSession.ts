@@ -1,5 +1,5 @@
 import { isHarness, isRepository } from '@consola/runner-protocol';
-import type { AgentRunReport, EndedStatus, Harness, Repository } from '@consola/runner-protocol';
+import type { AgentRunReport, Harness, Repository } from '@consola/runner-protocol';
 
 /** Where a cloud session is in its life. `stopped` and `failed` are ends. */
 export const CLOUD_SESSION_STATUSES = ['starting', 'running', 'stopped', 'failed'] as const;
@@ -8,26 +8,26 @@ export type CloudSessionStatus = (typeof CLOUD_SESSION_STATUSES)[number];
 /**
  * The codes of failures the app decides itself, which `cloud-web` words. A failure a runner
  * reports is its own message instead, kept in `error` and never mistaken for one of these
- * (`CloudSession.errorCode`).
+ * (`CloudSession.errorCode`). Every code stays, since rows hold it.
  */
 export const CELL_FAILURE_CODES = {
-  /** The runner restarted and its sandbox for the session is gone (the runner's `hello`). */
+  /**
+   * The runner restarted and its sandbox for the session was gone. Only older rows hold it: in
+   * the shared pool such a session is taken over, or ends `runner_lost`.
+   */
   runnerRestarted: 'runner_restarted',
   /** The app could not hand the start to the runner. */
   runnerUnreachable: 'runner_unreachable',
   /** The runner reported a failure without a message of its own. */
   runnerFailed: 'runner_failed',
-  /** An agent run found no runner connected for its workspace, so nothing ran. */
+  /** An agent run found no runner online for its workspace, so nothing ran. */
   runnerUnavailable: 'runner_unavailable',
   /**
-   * A session's repository is not one the workspace's runner offers (on the runner's socket) nor
-   * one its GitHub connection covers (in the shared pool, at the start, the claim or a renewal).
+   * A session's repository is not one the workspace's GitHub connection covers, at the start, the
+   * claim or a renewal.
    */
   repositoryNotOffered: 'repository_not_offered',
-  /**
-   * An agent run's agent names a harness no runner runs: the connected one on the runner's socket,
-   * none online in the shared pool.
-   */
+  /** An agent run's agent names a harness no runner online runs. */
   harnessNotOffered: 'harness_not_offered',
   /** The app could not compose a start the protocol reads from the factory's team. */
   agentRunInvalid: 'agent_run_invalid',
@@ -159,8 +159,8 @@ export type CloudSession = {
   error: string | null;
   errorCode: CellFailureCode | null;
   /**
-   * The runner the start was handed to; only its updates count. Null for an agent run no runner
-   * took, which ended `failed` as it was recorded.
+   * Null: the session's lease names the runner that holds it (`runner_lease`). Older rows name
+   * the runner their start went to.
    */
   runnerId: string | null;
   createdAt: number;
@@ -205,17 +205,6 @@ export const LIVE_STATUSES = [
 ] as const satisfies readonly CloudSessionStatus[];
 
 /**
- * Who a runner is: the workspace its secret serves, and the id it calls itself in `hello`. A
- * runner picks its own id, so two workspaces' runners may share one: the workspace tells them
- * apart.
- */
-export type RunnerIdentity = { workspaceId: string; runnerId: string };
-
-/** Whether the row is that runner's: the runner it names, in the workspace the runner serves. */
-export const belongsToRunner = (session: CloudSession, runner: RunnerIdentity): boolean =>
-  session.workspaceId === runner.workspaceId && session.runnerId === runner.runnerId;
-
-/**
  * The status after an update names `update`: `starting` goes to `running` or `failed`, `running`
  * to `stopped` or `failed`. Anything else, an ended session included, stays as it is.
  */
@@ -237,15 +226,6 @@ export function transition(
   const status = nextStatus(session.status, update);
   if (status === session.status) return session;
   return { ...session, status, endedAt: isEnded(status) ? now : null };
-}
-
-/**
- * The status after a runner's `hello` reported how a session ended while its socket was down: a
- * live session takes that end, `starting` included, since the `running` before it may have been
- * lost with the socket. An ended session keeps its own end.
- */
-export function endReported(current: CloudSessionStatus, end: EndedStatus): CloudSessionStatus {
-  return isEnded(current) ? current : end;
 }
 
 /**

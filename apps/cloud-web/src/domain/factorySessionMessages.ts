@@ -48,13 +48,13 @@ export function factorySessionRefusalWords(
     case 'agent_run_invalid':
       return `${factoryName}’s files couldn’t be turned into a session, so nothing started. Check its definition.`;
     case 'repository_not_offered':
-      return `Consola can’t start on ${factoryName}’s repository: neither this workspace’s runner nor its GitHub connection offers it.`;
+      return `Consola can’t start on ${factoryName}’s repository: this workspace’s GitHub connection doesn’t cover it.`;
     case 'harness_not_offered':
       return `No runner runs the harness ${factoryName}’s orchestrator runs on right now, so this can’t start.`;
     case 'no_model_key':
       return `This workspace has no ${HARNESS_NAMES[refusal.harness] ?? refusal.harness} key. An owner or admin can add one in Settings › Model keys.`;
     case 'no_runner':
-      return 'No runner is connected for this workspace, so nothing started.';
+      return 'No runner of Consola’s pool is online, so nothing started.';
     case 'github_unavailable':
       return 'GitHub didn’t answer. Try again in a moment.';
     case 'not_saved':

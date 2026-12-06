@@ -115,7 +115,8 @@ export type ConversationRecordAppDocument = {
 /**
  * The most of an MCP app document's text one chunk carries, in bytes of UTF-8: 512 KiB. JSON's
  * escapes grow a line by six bytes a character at worst (a control character), so a chunk's line
- * stays within `CONVERSATION_RECORD_LINE_MAX_BYTES`, and its batch within the socket's frame.
+ * stays within `CONVERSATION_RECORD_LINE_MAX_BYTES`, and its batch within
+ * `CONVERSATION_RECORD_BATCH_MAX_BYTES`.
  */
 export const CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES = 512 * 1024;
 

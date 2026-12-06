@@ -11,7 +11,7 @@ import type {
   SealedConversationRecord,
 } from './conversationRecord.js';
 import type { HostRecordDone } from './hostLine.js';
-import { conversationRecordBatchBytes, RUNNER_SOCKET_FRAME_LIMIT_BYTES } from './messages.js';
+import { CONVERSATION_RECORD_BATCH_MAX_BYTES, conversationRecordBatchBytes } from './messages.js';
 import type {
   ConversationRecordPart,
   RecordAck,
@@ -57,10 +57,10 @@ import type { ReadResult } from './read.js';
  * the agent can print any line. So a runner measures every batch it builds
  * (`conversationRecordBatchBytes`), one event alone included, and seals the record `too-large` when
  * an event cannot fit in a batch: it never sends a batch over `CONVERSATION_RECORD_BATCH_MAX_BYTES`,
- * which the cell would close the socket on (1009), and the resend after the next `hello` would
- * close it again.
+ * which the cell refuses (a 400, or a 413 past its body limit), and would refuse every time it
+ * was sent again.
  */
-export const CONVERSATION_RECORD_LINE_MAX_BYTES = RUNNER_SOCKET_FRAME_LIMIT_BYTES - 64 * 1024;
+export const CONVERSATION_RECORD_LINE_MAX_BYTES = CONVERSATION_RECORD_BATCH_MAX_BYTES - 64 * 1024;
 
 /**
  * The most a record may hold, in bytes: its batches together, each as
@@ -72,31 +72,22 @@ export const CONVERSATION_RECORD_LINE_MAX_BYTES = RUNNER_SOCKET_FRAME_LIMIT_BYTE
 export const CONVERSATION_RECORD_MAX_BYTES = 32 * 1024 * 1024;
 
 /**
- * How long a runner keeps a copy whose oldest unacknowledged message goes unacknowledged, counting
- * only the time it is connected to the cell: an hour. Past it, or past
- * `CONVERSATION_RECORD_RESENDS_MAX` sends of that message, whichever comes first, the runner gives
- * the copy up: it drops what it holds of it, logs it with the session's id, and lists the session
- * in `copyingSessionIds` no more, so the cell seals what it holds `unfinished` at the next `hello`.
- * It bounds a copy the cell can never keep (a store that fails every time answers nothing), which
- * would otherwise be held, up to `CONVERSATION_RECORD_MAX_BYTES`, and sent forever.
- */
-export const CONVERSATION_RECORD_GIVE_UP_MS = 60 * 60 * 1000;
-
-/**
  * How many times a runner sends a copy's oldest unacknowledged message, the first send included,
- * before it gives the copy up (as `CONVERSATION_RECORD_GIVE_UP_MS` says): sixty. It bounds what
- * the time bound cannot see: a socket that drops and comes back keeps the connected time short,
- * while every `hello` sends the copy again.
+ * with no answer that moves the copy, before it gives the copy up: sixty. Past it the runner drops
+ * what it holds of the copy and logs it with the session's id; once the session's end is taken it
+ * lets the session's lease go, and the cell seals what it holds `unfinished` at the release. It
+ * bounds a copy the cell can never keep (a store that fails every time answers nothing), which
+ * would otherwise be held, up to `CONVERSATION_RECORD_MAX_BYTES`, and sent forever.
  */
 export const CONVERSATION_RECORD_RESENDS_MAX = 60;
 
 /**
  * The most a runner holds of all its copies together, in bytes: its unacknowledged messages, each
  * as `conversationRecordBatchBytes` counts a batch, and what it has read of a record and not yet
- * put in one. 256 MiB, eight records at their cap. While the cell is away no copy moves and
- * neither bound above runs out, so past this one the runner drops its oldest copies (the oldest
- * unacknowledged message first) until it holds no more, logging each with its session's id, and
- * lists their sessions in `copyingSessionIds` no more.
+ * put in one. 256 MiB, eight records at their cap. While the cell is away no copy moves, and the
+ * bound above takes an hour or more to run out, so past this one the runner drops its oldest
+ * copies (the oldest unacknowledged message first) until it holds no more, logging each with its
+ * session's id; the cell seals what it holds of each `unfinished` when that session's lease goes.
  */
 export const CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES = 256 * 1024 * 1024;
 
@@ -208,7 +199,7 @@ export type ConversationRecordCopyStep =
    * nothing when it is sealed already or holds no batch, which makes no record. `copy` is the copy
    * after it, kept with the seal in one transaction: sealed when `sealWith` is set, so a message
    * still in flight is judged against a sealed record (acked below its last, refused past it),
-   * never answered with a resend and sealed a second time at the next `hello`.
+   * never answered with a resend and sealed a second time when the session's lease goes.
    */
   | {
       readonly kind: 'refuse';

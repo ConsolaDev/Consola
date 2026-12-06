@@ -10,7 +10,6 @@ import type { HeldCopy, KeptAppDocument, SessionRecord } from '../../domain/sess
 import type { Database, Transaction } from './database.js';
 import { heldAt, isLeaseNumber } from './leaseRows.js';
 import {
-  cloudSessions,
   conversationRecordAppDocumentContents,
   conversationRecordAppDocuments,
   conversationRecordBatches,
@@ -267,23 +266,6 @@ export function createConversationRecordStore(db: Database): ConversationRecordS
     },
 
     pointOf: (sessionId) => copyPointOn(db, sessionId),
-
-    async listUnsealed({ workspaceId, runnerId }) {
-      const rows = await db
-        .select(copyColumns)
-        .from(conversationRecords)
-        .innerJoin(cloudSessions, eq(cloudSessions.id, conversationRecords.sessionId))
-        .where(
-          and(
-            eq(conversationRecords.workspaceId, workspaceId),
-            eq(conversationRecords.sealed, false),
-            eq(cloudSessions.workspaceId, workspaceId),
-            eq(cloudSessions.runnerId, runnerId),
-          ),
-        )
-        .orderBy(asc(conversationRecords.sessionId));
-      return rows.map(toHeld);
-    },
 
     async listUnleasedUnsealed() {
       const rows = await db

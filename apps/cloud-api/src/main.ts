@@ -61,9 +61,7 @@ const server = serve({ fetch: api.app.fetch, hostname: config.host, port: config
   console.log(
     config.runner === null
       ? 'No runner is configured: RUNNER_SECRET, PASS_PRIVATE_KEY and SESSION_SECRETS_KEY are unset.'
-      : config.runner.mode.kind === 'socket'
-        ? `Runners: the runner's socket, for workspace ${config.runner.mode.workspaceId} (RUNNER_WORKSPACE_ID).`
-        : 'Runners: the shared pool (RUNNER_WORKSPACE_ID is unset).',
+      : 'Runners: the shared pool.',
   );
   console.log(
     config.gateway === null
@@ -71,9 +69,6 @@ const server = serve({ fetch: api.app.fetch, hostname: config.host, port: config
       : `Session hosts are reached through the gateway, at ${config.gateway.addressTemplate}.`,
   );
 });
-// The runner's socket (`GET /api/runner`) is a WebSocket upgrade, which never reaches `fetch`.
-api.injectWebSocket(server);
-
 // Only a failure to start listening (the port in use, say); later server errors are not this.
 function cannotListen(error: Error) {
   const reason = describeStartupFailure(error, config);
@@ -90,11 +85,9 @@ let stopping = false;
 function stop() {
   if (stopping) return;
   stopping = true;
-  // The server waits for every open socket, a runner's included, before it closes; the database
-  // goes last, once nothing is left to ask it.
-  api.closeRunnerSockets();
   // Held polls are answered 204 and the sweep's run in flight ends first, or a runner's poll would
-  // hold the server open and a sweep would meet a closed database.
+  // hold the server open and a sweep would meet a closed database. The database goes last, once
+  // nothing is left to ask it.
   const poolClosed = api.pool?.close() ?? Promise.resolve();
   server.close(() => {
     void poolClosed.then(() => database.close());

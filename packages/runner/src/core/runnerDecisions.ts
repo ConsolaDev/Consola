@@ -18,7 +18,7 @@ import {
 import type {
   AgentRun,
   AgentRunReport,
-  EndedSession,
+  EndedStatus,
   Harness,
   SessionStart,
   SessionUpdate,
@@ -214,8 +214,8 @@ export function utf8Length(text: string): number {
 
 /**
  * The longest record line a sandbox may print that the runner reads, in bytes of UTF-8 without its
- * newline: the protocol's (`CONVERSATION_RECORD_LINE_MAX_BYTES`, the protocol's frame limit less
- * 64 KiB), since each of a record's events comes in a line of its own.
+ * newline: the protocol's (`CONVERSATION_RECORD_LINE_MAX_BYTES`, a batch's limit less 64 KiB),
+ * since each of a record's events comes in a line of its own.
  */
 export const MAX_LINE_BYTES = CONVERSATION_RECORD_LINE_MAX_BYTES;
 
@@ -737,8 +737,11 @@ export function scrubUpdate(update: SessionUpdate, secrets: readonly string[]): 
   return scrubbed;
 }
 
+/** A session's end, as an update says it: how it ended, and the runner's words for a failure. */
+export type SessionEnd = { sessionId: string; status: EndedStatus; error?: string };
+
 /** How a session ended, or null for an update that is no end: the end a runner says once. */
-export function endOf(update: SessionUpdate): EndedSession | null {
+export function endOf(update: SessionUpdate): SessionEnd | null {
   if (update.status !== 'stopped' && update.status !== 'failed') return null;
   return update.error === undefined
     ? { sessionId: update.sessionId, status: update.status }

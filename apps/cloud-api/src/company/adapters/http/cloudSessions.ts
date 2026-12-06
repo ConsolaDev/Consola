@@ -65,7 +65,7 @@ function namedIn(ifNoneMatch: string | undefined, tag: string): boolean {
 /**
  * A sealed record's answer, as JSON text: its facts, then the record as the text its sealer
  * wrote, spliced in last and never parsed or written again, since it can be 32 MiB (parsing and
- * writing it back would hold the one event loop, the runner's socket included, for each read).
+ * writing it back would hold the one event loop, the runners' calls included, for each read).
  * The facts are written with `JSON.stringify`, an object whose text ends with its `}`.
  */
 function sealedRecordBody(answer: Extract<SessionRecordAnswer, { kind: 'sealed' }>): string {
