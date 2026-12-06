@@ -185,7 +185,8 @@ pool's secret as its bearer), the update sender (`makeUpdateSender`), the
 records' copies (`makeRecordCopier`), the sessions' sandboxes
 (`makeSandboxSessions`) and the work (`makeWork`), each taking what came
 before it, then runs the work's long poll and the copies' batches for its
-life. It logs one line as it starts (its id, slots, harnesses and template,
+life, the copies watched: a defect in either ends the runner, its stop first
+(`runUntilStopped`). It logs one line as it starts (its id, slots, harnesses and template,
 and the API's origin; never a secret), and every line after it scrubbed of
 the secrets it holds then (`SessionSecrets.values()`). It takes over no
 session (`takeovers: false`): its poll says so, a start the cell offers as a
@@ -505,7 +506,10 @@ out.
      sweep, which ends the session and seals what the cell holds `unfinished`
      once the lease runs out (`apps/cloud-api/AGENTS.md`, "The runner pool").
   5. Its scope closes, which ends every call still under way, and the process
-     exits 0.
+     exits: 0 after a signal (its leases let go, or left to the sweep), 1 after
+     a failure, saying what failed on stderr (`RunnerFailed`, scrubbed of
+     every secret it held as it failed, and the whole line again of the pool's
+     secret and the E2B key).
 
   A stopping runner stops its sandboxes and seals their records: no runner
   takes another's session over yet, so none is left running for one.

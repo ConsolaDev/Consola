@@ -11,9 +11,13 @@
  * with the protocol's readers (`readWorkQuery`, `readLeaseCall`, `readUpdateCall`,
  * `readBatchCall`, `readSealCall`), keeping what each read in `calls`, in order.
  *
- * - **The pool's token.** A call whose bearer is not `token` is answered 401 (`runner_refused`)
- *   and one its reader refuses 400 (`invalid_request`); each is kept in `refusals`, as its route
- *   and the reader's reason, never a body.
+ * - **The pool's token, and cloud-api's limits.** A call whose bearer is not `token` is answered
+ *   401 (`runner_refused`); a body over cloud-api's limit for its route 413 (`too_large`: 64 KiB
+ *   for a claim, a renewal, a seal or a release, `RUNNER_SOCKET_FRAME_LIMIT_BYTES` for an update,
+ *   `CONVERSATION_RECORD_BATCH_MAX_BYTES` and 64 KiB more for a batch, as
+ *   `apps/cloud-api/src/company/adapters/http/runner.ts` reads them); one without a JSON content
+ *   type 415 (`unsupported_media_type`); and one that is not JSON, or that its reader refuses, 400
+ *   (`invalid_request`). Each is kept in `refusals`, as its route and why, never a body.
  * - **The work.** `offerStart` and `stop` queue work; a poll answers the oldest that fits (a start
  *   only while the poll has a slot), or is held until some is queued or `pollHoldMs` passes, then
  *   204. A poll its runner gave up is never answered.
@@ -28,18 +32,27 @@
  *   still read and kept, and nothing about the session changed, as cloud-api answers when its
  *   database does not.
  *
+ * Where it is looser than cloud-api: it keeps no record, so it acknowledges every batch and seal
+ * at its own number and never answers `record.resend` or `record.refused`, nor checks a batch's
+ * number against the last it holds; it lets a lease run past its expiry (no sweep, no takeover,
+ * no `runner_lost`), never ends a session it was not asked to stop, brings no fresh git token on a
+ * renewal, and counts no workspace's slots. A test that needs one of those needs cloud-api
+ * (`@consola/cloud-session-e2e`).
+ *
  * Nothing here is a credential: the token, keys and tokens are the caller's made-up ones.
  */
 import { timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import {
+  CONVERSATION_RECORD_BATCH_MAX_BYTES,
   LEASE_SECONDS,
   readBatchCall,
   readLeaseCall,
   readSealCall,
   readUpdateCall,
   readWorkQuery,
+  RUNNER_SOCKET_FRAME_LIMIT_BYTES,
   WORK_POLL_SECONDS,
 } from '@consola/runner-protocol';
 import type {
@@ -93,8 +106,19 @@ type Offered = {
 /** A poll the stand-in holds: its runner's room, and how to answer it. */
 type HeldPoll = { readonly slots: number; readonly answer: (work: RunnerWork | null) => void };
 
-/** The most of a body the stand-in reads, as cloud-api reads at most a few megabytes. */
-const BODY_MAX_BYTES = 16 * 1024 * 1024;
+/** The most of a claim's, a renewal's, a seal's or a release's body cloud-api reads, in bytes. */
+const LEASE_CALL_MAX_BYTES = 64 * 1024;
+
+/** The most of a body cloud-api reads for a session route, in bytes (its `runner.ts`). */
+const bodyMaxBytes = (route: string): number => {
+  if (route === 'update') return RUNNER_SOCKET_FRAME_LIMIT_BYTES;
+  if (route === 'record/batches') return CONVERSATION_RECORD_BATCH_MAX_BYTES + 64 * 1024;
+  return LEASE_CALL_MAX_BYTES;
+};
+
+/** `application/json`, with or without parameters (`; charset=utf-8`), as cloud-api takes it. */
+const isJson = (contentType: string | undefined): boolean =>
+  /^application\/json\s*(?:;|$)/i.test(contentType ?? '');
 
 const SESSION_ROUTE =
   /^\/api\/runner\/sessions\/([^/]+)\/(claim|renew|update|record\/batches|record\/seal|release)$/;
@@ -233,15 +257,20 @@ export class StandInCell {
     }
     const sessionId = decodeURIComponent(matched[1] ?? '');
     const route = matched[2] ?? '';
+    const limit = bodyMaxBytes(route);
     const chunks: Buffer[] = [];
     let size = 0;
     request.on('data', (chunk: Buffer) => {
       size += chunk.byteLength;
-      if (size <= BODY_MAX_BYTES) chunks.push(chunk);
+      if (size <= limit) chunks.push(chunk);
     });
     request.on('end', () => {
-      if (size > BODY_MAX_BYTES) {
-        refuse(route, 413, 'too_large', 'the body is too large');
+      if (size > limit) {
+        refuse(route, 413, 'too_large', `the body is over ${limit} bytes`);
+        return;
+      }
+      if (!isJson(request.headers['content-type'])) {
+        refuse(route, 415, 'unsupported_media_type', 'the body is not application/json');
         return;
       }
       let json: unknown;

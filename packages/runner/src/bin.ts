@@ -11,9 +11,10 @@
  *     [--idle-minutes <n, default 10>] [--max-session-minutes <n, default 480>]
  *
  * It prints nothing on stdout: its log, scrubbed of its secrets, goes to stderr. It exits 0 on
- * SIGTERM or SIGINT once its sandboxes are stopped and its leases let go; 1, with a message on
- * stderr, when it cannot start or when stopping outlasts its grace. The design is "Cloud · Design:
- * Shared runner pools", https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38.
+ * SIGTERM or SIGINT once its sandboxes are stopped and its leases let go, or left to the cell's
+ * sweep (`SHUTDOWN_RELEASE_BY`); 1, with a message on stderr scrubbed the same way, when it cannot
+ * start, when it fails, or when stopping outlasts its grace. The design is "Cloud · Design: Shared
+ * runner pools", https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38.
  */
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
@@ -26,9 +27,11 @@ import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import * as Logger from 'effect/Logger';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
+import type * as Scope from 'effect/Scope';
 import { HARNESSES, isHarness, isRunnerId, RUNNER_SLOTS_MAX } from '@consola/runner-protocol';
 import type { Harness } from '@consola/runner-protocol';
 import { makeCellApi } from './adapters/cellApi.ts';
@@ -82,6 +85,18 @@ export class UsageError extends Schema.TaggedError<UsageError>()('UsageError', {
 
 /** The runner could not start: a variable that is missing or wrong, or no sandbox provider. */
 export class StartFailed extends Schema.TaggedError<StartFailed>()('StartFailed', {
+  problem: Schema.String,
+}) {
+  override get message(): string {
+    return this.problem;
+  }
+}
+
+/**
+ * The runner failed while it ran (a defect in its work or its copies). `problem` is what failed,
+ * scrubbed of every secret the runner held then.
+ */
+export class RunnerFailed extends Schema.TaggedError<RunnerFailed>()('RunnerFailed', {
   problem: Schema.String,
 }) {
   override get message(): string {
@@ -289,6 +304,44 @@ const SHUTDOWN_GRACE = Duration.seconds(15);
  */
 export const SHUTDOWN_RELEASE_BY = Duration.seconds(13);
 
+/** What `runUntilStopped` runs, and what it scrubs a failure of. */
+export type RunUntilStopped = {
+  /** The work's long poll and claims (`Work.run`), on the runner's own fiber. */
+  readonly work: Effect.Effect<never>;
+  /** The records' copies' batches (`RecordCopier.run`), forked into the runner's scope. */
+  readonly copies: Effect.Effect<never>;
+  /** The runner's stop, run once either ends, or the runner is interrupted. */
+  readonly stop: Effect.Effect<void>;
+  /** The secrets a failure's text is scrubbed of, as they are when it fails. */
+  readonly secrets: () => readonly string[];
+};
+
+/**
+ * Runs `work` and `copies` for the runner's life, the copies watched (a fiber nobody joins would
+ * die unseen, its copies stuck `copying` and their leases renewed for good): a defect in either
+ * ends the runner with a `RunnerFailed`, its text scrubbed of `secrets` as they are then, before
+ * `stop` lets any session's go. Whatever ends it (that, or an interrupt: a signal), the work is let
+ * go of and `stop` runs while the scope is still open, so the copies, the keepers and the senders
+ * forked into it go on through the stop and end only with the scope: an interrupt ends the wait on
+ * the copies, never them.
+ */
+export const runUntilStopped = (
+  run: RunUntilStopped,
+): Effect.Effect<never, RunnerFailed, Scope.Scope> =>
+  Effect.gen(function* () {
+    const copying = yield* Effect.forkScoped(run.copies);
+    return yield* Effect.raceFirst(run.work, Fiber.join(copying)).pipe(
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterruptsOnly(cause),
+        (cause) =>
+          Effect.fail(
+            new RunnerFailed({ problem: scrubSecrets(Cause.pretty(cause), run.secrets()) }),
+          ),
+      ),
+      Effect.ensuring(run.stop),
+    );
+  });
+
 /**
  * Runs the runner until it is stopped, on the shared pool over HTTPS: one lease book, the cell's
  * client (`makeCellApi`) with the pool's token, the update sender, the records' copies, the
@@ -303,7 +356,10 @@ export const SHUTDOWN_RELEASE_BY = Duration.seconds(13);
  * logs to stderr, scrubbed of every secret it holds (`SessionSecrets.values()`), and never its
  * environment; stdout stays empty.
  */
-export const runRunner = (args: RunnerArgs, provider: SandboxProvider): Effect.Effect<void> =>
+export const runRunner = (
+  args: RunnerArgs,
+  provider: SandboxProvider,
+): Effect.Effect<void, RunnerFailed> =>
   Effect.gen(function* () {
     const log = (message: string) =>
       Effect.sync(() => {
@@ -363,8 +419,12 @@ export const runRunner = (args: RunnerArgs, provider: SandboxProvider): Effect.E
     yield* log(
       `runner ${args.runnerId} takes up to ${args.slots} sessions (${args.harnesses.join(', ')}) on template ${args.template} from ${new URL(args.apiUrl).origin}`,
     );
-    yield* Effect.forkScoped(records.run);
-    return yield* work.run.pipe(Effect.ensuring(stop));
+    return yield* runUntilStopped({
+      work: work.run,
+      copies: records.run,
+      stop,
+      secrets: () => args.secrets.values(),
+    });
   }).pipe(Effect.scoped);
 
 /**
@@ -375,7 +435,7 @@ export const runnerCommand = (
   argv: readonly string[],
   env: RunnerEnv,
   providerFor: ProviderFor,
-): Effect.Effect<void, UsageError | StartFailed> =>
+): Effect.Effect<void, UsageError | StartFailed | RunnerFailed> =>
   Effect.gen(function* () {
     const args = yield* parseRunnerArgs(argv, env);
     const provider = yield* Effect.promise(() => providerFor(env));
@@ -388,12 +448,20 @@ export const runnerCommand = (
     return yield* runRunner(args, provider);
   });
 
-/** What stderr says when the runner stops on a failure. */
+/**
+ * What stderr says when the runner stops on a failure, scrubbed of the runner's own secrets (the
+ * values its environment gives `RUNNER_SECRET_VARIABLES`: the pool's secret and the E2B key). A
+ * failure while it ran is a `RunnerFailed`, scrubbed already of every secret it held then, a
+ * session's model key and git tokens among them (`runUntilStopped`).
+ */
 const describeFailure = (cause: Cause.Cause<unknown>): string => {
   const error = Cause.squash(cause);
-  if (Schema.is(UsageError)(error)) return `${error.message}\n\n${USAGE}`;
-  if (Schema.is(StartFailed)(error)) return error.message;
-  return Cause.pretty(cause);
+  const said = Schema.is(UsageError)(error)
+    ? `${error.message}\n\n${USAGE}`
+    : Schema.is(StartFailed)(error) || Schema.is(RunnerFailed)(error)
+      ? error.message
+      : Cause.pretty(cause);
+  return scrubSecrets(said, secretValuesOf(process.env));
 };
 
 /**

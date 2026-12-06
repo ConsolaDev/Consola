@@ -199,7 +199,7 @@ export function utf8Length(text: string): number {
 
 /**
  * The longest record line a sandbox may print that the runner reads, in bytes of UTF-8 without its
- * newline: the protocol's (`CONVERSATION_RECORD_LINE_MAX_BYTES`, the socket's frame limit less
+ * newline: the protocol's (`CONVERSATION_RECORD_LINE_MAX_BYTES`, the protocol's frame limit less
  * 64 KiB), since each of a record's events comes in a line of its own.
  */
 export const MAX_LINE_BYTES = CONVERSATION_RECORD_LINE_MAX_BYTES;

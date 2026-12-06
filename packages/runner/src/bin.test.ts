@@ -19,11 +19,15 @@ import { E2BProvider } from '@consola/sandbox/e2b';
 import * as Clock from 'effect/Clock';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import {
   DEFAULT_MAX_SESSION_MINUTES,
   parseRunnerArgs,
   productionProvider,
+  RunnerFailed,
+  runUntilStopped,
   StartFailed,
   UsageError,
 } from './bin.ts';
@@ -463,7 +467,6 @@ describe('consola-runner', () => {
           }),
         );
 
-        const signalledAt = yield* Clock.currentTimeMillis;
         runner.signal('SIGTERM');
         const exited = yield* runner.exited.pipe(
           Effect.timeoutOrElse({
@@ -472,9 +475,8 @@ describe('consola-runner', () => {
               Effect.die(new Error(`the runner did not exit; stderr:\n${runner.stderr()}`)),
           }),
         );
-        const tookMs = (yield* Clock.currentTimeMillis) - signalledAt;
+        // Exit 0, with no word of the forced exit: it stopped within its grace.
         expect(exited).toEqual({ code: 0, signal: null });
-        expect(tookMs).toBeLessThan(15_000);
         expect(runner.stderr()).not.toMatch(/did not stop in time/);
         expect(callsAbout(cell, sessionId)).toEqual([
           'claim',
@@ -515,8 +517,9 @@ describe('consola-runner', () => {
         );
         const tookMs = (yield* Clock.currentTimeMillis) - signalledAt;
         expect(exited).toEqual({ code: 0, signal: null });
+        // It waited for the release until 13 s into its stop; exit 0 with no word of the forced
+        // exit says it stopped within its grace.
         expect(tookMs).toBeGreaterThan(12_000);
-        expect(tookMs).toBeLessThan(15_000);
         expect(runner.stderr()).toContain(
           `consola-runner: not let go within 13s, left to the cell's sweep: ${sessionId}`,
         );
@@ -786,6 +789,84 @@ describe("consola-runner and a session's record", () => {
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );
+});
+
+describe('runUntilStopped', () => {
+  /** A key the runner holds until its stop lets the session go. */
+  const HELD_KEY = 'sk-ant-sprocket-held-0123456789';
+
+  it.each<['copies' | 'work', readonly string[]]>([
+    // The work is let go of before the stop; the copies go on through it, to the scope's close.
+    ['copies', ['work ended', 'stop']],
+    ['work', ['stop', 'copies ended']],
+  ])(
+    'ends the runner when its %s die: its stop, then a failure scrubbed of the secrets it held as it failed',
+    (dying, order) =>
+      Effect.gen(function* () {
+        const happened: string[] = [];
+        const held = [HELD_KEY];
+        // A moment in, so both have begun.
+        const dies = Effect.sleep(Duration.millis(20)).pipe(
+          Effect.andThen(Effect.die(new Error(`a ${dying} broke on ${HELD_KEY}`))),
+        );
+        const waits = (what: string) =>
+          Effect.never.pipe(Effect.ensuring(Effect.sync(() => happened.push(`${what} ended`))));
+        const exit = yield* runUntilStopped({
+          work: dying === 'work' ? dies : waits('work'),
+          copies: dying === 'copies' ? dies : waits('copies'),
+          // The stop lets the session go, and its key with it: the failure was scrubbed before.
+          stop: Effect.sync(() => {
+            happened.push('stop');
+            held.length = 0;
+          }),
+          secrets: () => held,
+        }).pipe(Effect.scoped, Effect.exit);
+        // The scope's close asks the copies to end, and does not wait for them.
+        yield* Effect.sleep(Duration.millis(50));
+
+        expect(happened).toEqual(order);
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (!Exit.isFailure(exit)) return;
+        const failed = exit.cause.reasons
+          .map((reason) => (reason._tag === 'Fail' ? reason.error : undefined))
+          .find((error) => error !== undefined);
+        expect(failed).toBeInstanceOf(RunnerFailed);
+        expect(failed?.message).toContain(`a ${dying} broke on ${REDACTED}`);
+        expect(failed?.message).not.toContain(HELD_KEY);
+      }).pipe(Effect.runPromise),
+  );
+
+  it('runs its stop on an interrupt while the copies go on, and ends them only with its scope', () =>
+    Effect.gen(function* () {
+      let ticks = 0;
+      const during: number[] = [];
+      const copies = Effect.forever(
+        Effect.sleep(Duration.millis(5)).pipe(Effect.andThen(Effect.sync(() => (ticks += 1)))),
+      );
+      const stop = Effect.gen(function* () {
+        during.push(ticks);
+        yield* Effect.sleep(Duration.millis(200));
+        during.push(ticks);
+      });
+      const running = yield* runUntilStopped({
+        work: Effect.never,
+        copies,
+        stop,
+        secrets: () => [],
+      }).pipe(Effect.scoped, Effect.forkChild);
+      yield* Effect.sleep(Duration.millis(50));
+      yield* Fiber.interrupt(running);
+
+      // The copies ticked all through the stop, and not once after the scope closed.
+      const [began = 0, ended = 0] = during;
+      expect(ended).toBeGreaterThan(began);
+      // The scope's close asks them to end, and does not wait: let the ask land first.
+      yield* Effect.sleep(Duration.millis(20));
+      const afterwards = ticks;
+      yield* Effect.sleep(Duration.millis(50));
+      expect(ticks).toBe(afterwards);
+      expect(Exit.hasInterrupts(yield* Fiber.await(running))).toBe(true);
+    }).pipe(Effect.runPromise));
 });
 
 describe('parseRunnerArgs', () => {
