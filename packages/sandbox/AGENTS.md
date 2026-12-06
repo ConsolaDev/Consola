@@ -40,6 +40,15 @@ an in-memory fake provider for other packages' tests, and the E2B provider
   the result rejects at once with what it threw. A command that runs for long
   and is only listened to, such as a session's, sets `keepOutput: false`, so
   its output is not also kept in memory for a result nobody reads.
+- `release()` on a running command stops listening to it and leaves it
+  running, so another runner can take the sandbox over (attach by id). Nothing
+  reaches its listeners after it resolves, its `wait` never settles (it stays
+  pending, never rejects, a stop of the sandbox included), and `kill` then does
+  nothing. Releasing twice, an ended command, or one of a stopped sandbox does
+  nothing. Every provider implements it, and none offers one that ends the
+  command. E2B's is the SDK's `disconnect()`, whose own `wait` then rejects at
+  once with a `TimeoutError` that the provider swallows; the fake records the
+  command as `released` and its program runs on.
 - A command is an argv, and no shell reads it. To run a script, name the shell
   (`['sh', '-c', script]`). Values that come from outside (an item, a branch
   name) go in as variables (`env`), never spliced into a script.

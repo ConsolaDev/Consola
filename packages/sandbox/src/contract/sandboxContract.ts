@@ -275,6 +275,38 @@ export const sandboxContract: readonly ContractCheck[] = [
     }),
   },
   {
+    name: 'a released command keeps running, and a handle attached by id runs another command beside it',
+    // Asked of the port itself: `sandboxesFrom` keeps a released command's `wait` pending by
+    // itself, so through it a provider that ends the command could not be told from one that does not.
+    run: async ({ provider, template }) => {
+      const sandbox = await provider.create({ template });
+      try {
+        const heard: string[] = [];
+        const running = await sandbox.start({
+          argv: ['sleep', '600'],
+          onStdout: (chunk) => heard.push(chunk),
+        });
+        await running.release();
+        await running.release();
+        await running.kill();
+        const attached = await provider.attach(sandbox.id);
+        const beside = await attached.start({ argv: ['printf', '%s', 'beside'] });
+        same(await beside.wait(), 0, 'The exit code of a command run beside a released one');
+        const outcome = await Promise.race([
+          running.wait().then(
+            () => 'settled' as const,
+            () => 'settled' as const,
+          ),
+          Promise.resolve().then(() => 'pending' as const),
+        ]);
+        same(outcome, 'pending', "A released command's wait, after another command ran beside it");
+        same(heard, [], 'What a released command told its listener');
+      } finally {
+        await sandbox.stop();
+      }
+    },
+  },
+  {
     name: 'reads back what it writes, as text and as bytes',
     run: inSandbox(async (sandbox) => {
       await sandbox.writeFile(`${DIR}/text.txt`, 'héllo ✓\n');

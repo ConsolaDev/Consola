@@ -185,6 +185,18 @@ describe('the contract fails a provider that', () => {
       error: ContractFailure,
     },
     {
+      does: 'ends a command when it is released',
+      subject: () =>
+        broken((inner) => ({
+          start: async (command) => {
+            const started = await inner.start(command);
+            return { ...started, release: () => started.kill() };
+          },
+        })),
+      check: 'a released command keeps running',
+      error: ContractFailure,
+    },
+    {
       does: 'rejects a command that exits non-zero',
       subject: () =>
         broken((inner) => ({
