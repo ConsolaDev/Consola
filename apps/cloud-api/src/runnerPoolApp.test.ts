@@ -10,7 +10,7 @@ import {
   readRenewal,
   readRunnerWork,
   readSessionClaim,
-  RUNNER_SOCKET_FRAME_LIMIT_BYTES,
+  SESSION_UPDATE_MAX_BYTES,
   workQueryParams,
 } from '@consola/runner-protocol';
 import type {
@@ -544,7 +544,7 @@ describe("the runner's routes refuse", () => {
     // A batch may be a record's whole batch: far over what a lease call may be.
     expect(RUNNER_RECORD_BODY_MAX_BYTES).toBeGreaterThan(4 * 1024 * 1024);
     // An update: room for an agent run's report.
-    expect(RUNNER_UPDATE_BODY_MAX_BYTES).toBe(RUNNER_SOCKET_FRAME_LIMIT_BYTES);
+    expect(RUNNER_UPDATE_BODY_MAX_BYTES).toBe(SESSION_UPDATE_MAX_BYTES);
   });
 
   it('no update as large as an agent run’s report: it is read whole, and answered by the lease', async () => {

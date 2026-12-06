@@ -397,7 +397,10 @@ describe('the claim', () => {
     ['a token without a repository', { ...claimNoRepository, gitToken: claim.gitToken }],
     ['a repository without a token', { ...claim, gitToken: null }],
     ['a start for another session', { ...claim, start: { ...start, sessionId: 'other' } }],
-    ['a start that is a stop', { ...claim, start: { type: 'session.stop', sessionId: SESSION } }],
+    [
+      'a start that is an ack',
+      { ...claim, start: { type: 'record.ack', sessionId: SESSION, sequence: 0 } },
+    ],
     ['a start with an unknown field', { ...claim, start: { ...start, extra: 1 } }],
     ['a key of 7 characters', { ...claim, modelKey: 'sk-1234' }],
     ['a key with a space', { ...claim, modelKey: 'sk-test 0123456789' }],
@@ -457,11 +460,11 @@ describe('the claim', () => {
       ok: false,
       reason: '`start.sessionId` is not the session the claim is for',
     });
-    const stop = readSessionClaim(
-      wire({ ...claim, start: { type: 'session.stop', sessionId: SESSION } }),
+    const ack = readSessionClaim(
+      wire({ ...claim, start: { type: 'record.ack', sessionId: SESSION, sequence: 0 } }),
       SESSION,
     );
-    expect(stop).toEqual({ ok: false, reason: '`start` is not a session start' });
+    expect(ack).toEqual({ ok: false, reason: '`start` is not a session start' });
     const bad = readSessionClaim(wire({ ...claim, start: { ...start, harness: 'x' } }), SESSION);
     expect(bad.ok).toBe(false);
     if (!bad.ok) expect(bad.reason).toMatch(/^`start` is not a session start: /);

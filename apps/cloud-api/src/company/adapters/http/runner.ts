@@ -6,7 +6,7 @@ import {
   readSealCall,
   readUpdateCall,
   readWorkQuery,
-  RUNNER_SOCKET_FRAME_LIMIT_BYTES,
+  SESSION_UPDATE_MAX_BYTES,
   WORK_POLL_SECONDS,
 } from '@consola/runner-protocol';
 import type { RecordAnswer, RunnerWork } from '@consola/runner-protocol';
@@ -63,7 +63,7 @@ export const RUNNER_BODY_MAX_BYTES = 64 * 1024;
  * The most of an update's body the app reads, in bytes: room for an agent run's report, which
  * alone can run past 80,000 characters.
  */
-export const RUNNER_UPDATE_BODY_MAX_BYTES = RUNNER_SOCKET_FRAME_LIMIT_BYTES;
+export const RUNNER_UPDATE_BODY_MAX_BYTES = SESSION_UPDATE_MAX_BYTES;
 
 /** The most of a record's batch the app reads, in bytes: the largest batch, and its call around it. */
 export const RUNNER_RECORD_BODY_MAX_BYTES = CONVERSATION_RECORD_BATCH_MAX_BYTES + 64 * 1024;
