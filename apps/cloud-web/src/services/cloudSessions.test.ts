@@ -20,6 +20,7 @@ const session: CloudSession = {
   endedAt: null,
   origin: null,
   agentRun: null,
+  waiting: null,
 };
 
 const pass: CloudSessionPass = {
@@ -303,6 +304,27 @@ describe('loadSession', () => {
   });
 });
 
+describe('loadSession, of why a start waits', () => {
+  it('reads why a start still waits in the pool’s line', async () => {
+    const starting = { ...session, status: 'starting', hostUrl: null } satisfies CloudSession;
+    for (const waiting of ['workspace_cap', 'runner_room'] as const) {
+      const { service } = harness({ [ONE]: { status: 200, body: { ...starting, waiting } } });
+      expect(await service.loadSession(ACME, 'cs-1')).toEqual({
+        kind: 'found',
+        session: { ...starting, waiting },
+      });
+    }
+  });
+
+  it('reads a reason it does not know, or none at all, as waiting for nothing', async () => {
+    const { waiting: _waiting, ...older } = session;
+    for (const body of [{ ...session, waiting: 'a_new_reason' }, older]) {
+      const { service } = harness({ [ONE]: { status: 200, body } });
+      expect(await service.loadSession(ACME, 'cs-1')).toEqual({ kind: 'found', session });
+    }
+  });
+});
+
 describe('loadSession, of what is not a session', () => {
   it('is unavailable for a body that is none', async () => {
     for (const body of [[session], { id: 'cs-1' }, { ...session, status: 'paused' }]) {
@@ -374,7 +396,9 @@ describe('startFactorySession', () => {
       { error: 'connections_unresolved', message: 'Linear is not connected.' },
       { code: 'connections_unresolved', message: 'Linear is not connected.' },
     ],
+    [409, { error: 'no_model_key', harness: 'codex' }, { code: 'no_model_key', harness: 'codex' }],
     [503, { error: 'no_runner' }, { code: 'no_runner' }],
+    [503, { error: 'github_unavailable' }, { code: 'github_unavailable' }],
     [503, { error: 'not_saved' }, { code: 'not_saved' }],
   ])('comes back refused for a %s %j', async (status, body, refusal) => {
     const { service } = harness({ [FACTORY_START]: { status, body } });
@@ -391,6 +415,10 @@ describe('startFactorySession', () => {
       { status: 409, body: { error: 'connections_unresolved' } },
       { status: 409, body: { error: 'connections_unresolved', message: ' ' } },
       { status: 400, body: { error: 'no_runner' } },
+      { status: 409, body: { error: 'no_model_key' } },
+      { status: 409, body: { error: 'no_model_key', harness: 'cursor' } },
+      { status: 503, body: { error: 'no_model_key', harness: 'claude' } },
+      { status: 400, body: { error: 'github_unavailable' } },
       { status: 500, body: { error: 'not_saved' } },
       { status: 404, body: { error: 'not_found' } },
       { status: 429, body: { error: 'too_many_sessions', limit: 5 } },

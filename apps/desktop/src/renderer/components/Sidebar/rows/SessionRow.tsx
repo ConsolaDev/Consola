@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
-import { AlarmClockOff, Check, FolderGit2, FolderSync, Lock, Tag, Undo2 } from 'lucide-react';
+import { AlarmClockOff, Check, FolderGit2, FolderSync, Lock, Undo2 } from 'lucide-react';
 import { sessionLabel } from '../../../../shared/sessionLabel';
 import { checkoutRef } from '../../../../shared/sessionCheckout';
 import { checkoutPathForSession } from '../../../../shared/workspace';
@@ -113,14 +113,14 @@ function SessionRowBody({
   const showWorktree = useSettingsStore((state) => state.showSidebarWorktree);
   const density = useSettingsStore((state) => state.sidebarDensity);
   // A settled row is finished work, so it says what the session was rather
-  // than how it ran: one line, its name and its age, with no harness, model,
-  // worktree or labels, whatever the settings say for the rest of the list.
+  // than how it ran: one line, its name and its age, with no harness, model
+  // or worktree, whatever the settings say for the rest of the list.
   // An archive is scanned for a name; two-line rows made it a wall.
   // A snoozed row is the same: put away, with only its countdown to say.
   const shelved = bucket === 'settled' || bucket === 'snoozed';
   // The Compact density: every other row on one line too, but still a live
   // row — its harness leads, its state keeps the trailing column, and its
-  // worktree, lock and labels shrink to marks beside the name. The model and
+  // worktree and lock shrink to marks beside the name. The model and
   // the rest of what the second line said move into the tooltip.
   const dense = density === 'compact' && !shelved;
   const snoozedUntil = bucket === 'snoozed' ? entry.snoozedUntil : undefined;
@@ -141,13 +141,6 @@ function SessionRowBody({
   // whatever the worktree setting says — a rule removed the folder, and
   // opening the session is what brings it back.
   const removedWorktree = session.removedWorktree;
-  // The stored list, resolved in render: a selector building an array would
-  // hand React a fresh snapshot on every read. Ids naming a deleted label
-  // simply find nothing.
-  const allLabels = useWorkspaceStore(
-    (state) => state.workspaces.find((candidate) => candidate.id === workspaceId)?.labels,
-  );
-  const labelNames = (allLabels ?? []).filter((label) => session.labelIds?.includes(label.id));
 
   // While the list mixes scopes each row says which one it runs in; a list
   // filtered to one scope already says it once, in the filter bar.
@@ -268,9 +261,6 @@ function SessionRowBody({
       ? 'worktree removed, rebuilt when opened'
       : worktreeRef && `worktree ${worktreeRef}`,
     shownModel,
-    // A detailed row prints its labels; a compact one only marks them, so
-    // the names are said here.
-    dense && labelNames.length > 0 && `labels ${labelNames.map((item) => item.name).join(', ')}`,
   ]
     .filter(Boolean)
     .join(' — ');
@@ -335,13 +325,10 @@ function SessionRowBody({
     }
   };
 
-  // Dragging the row onto a label chip assigns that label; the actions menu's
-  // label entries are its keyboard twin, so nothing is reachable only by dragging.
-  // Renaming turns it off so the pointer can select text in the input, and a
-  // conductor is never draggable — its tree is the fleet it orchestrates.
-  // A snoozed row (a conductor's included) can also be dragged to the list, to wake it.
-  const labelable = session.kind !== 'conductor';
-  const draggable = !isRenaming && (labelable || bucket === 'snoozed');
+  // A snoozed row (a conductor's included) can be dragged to the list, to
+  // wake it; Wake in its actions menu is the keyboard twin. Renaming turns
+  // it off so the pointer can select text in the input.
+  const draggable = !isRenaming && bucket === 'snoozed';
 
   // What is happening now, at the line's trailing edge. `working` counts from
   // the turn's own start — `activityAt` is written on the edge into working —
@@ -407,46 +394,33 @@ function SessionRowBody({
 
   // A compact row's marks, between the name and the trailing column: what
   // the detailed row's second line spells out, as glyphs with their words in
-  // the tooltip. Labels show their emoji where they have one; a label
-  // without one is a tag.
-  const labelEmoji = labelNames.flatMap((item) => (item.emoji ? [item.emoji] : []));
-  const unmarkedLabels = labelNames.some((item) => !item.emoji);
-  const denseMarks = dense &&
-    (readOnly || removedWorktree || worktreeRef || labelNames.length > 0) && (
-      <span className="session-row-marks">
-        {labelNames.length > 0 && (
+  // the tooltip.
+  const denseMarks = dense && (readOnly || removedWorktree || worktreeRef) && (
+    <span className="session-row-marks">
+      {removedWorktree ? (
+        <span
+          className="session-row-mark session-row-mark--worktree-removed"
+          title="Worktree removed · rebuilt when opened"
+        >
+          <FolderSync size={11} aria-hidden="true" />
+        </span>
+      ) : (
+        worktreeRef && (
           <span
-            className="session-row-mark session-row-mark--labels"
-            title={labelNames.map((item) => item.name).join(', ')}
+            className="session-row-mark session-row-mark--worktree"
+            title={`Worktree · ${worktreeRef}`}
           >
-            {labelEmoji.slice(0, 3).join('')}
-            {(unmarkedLabels || labelEmoji.length > 3) && <Tag size={10} aria-hidden="true" />}
+            <FolderGit2 size={11} aria-hidden="true" />
           </span>
-        )}
-        {removedWorktree ? (
-          <span
-            className="session-row-mark session-row-mark--worktree-removed"
-            title="Worktree removed · rebuilt when opened"
-          >
-            <FolderSync size={11} aria-hidden="true" />
-          </span>
-        ) : (
-          worktreeRef && (
-            <span
-              className="session-row-mark session-row-mark--worktree"
-              title={`Worktree · ${worktreeRef}`}
-            >
-              <FolderGit2 size={11} aria-hidden="true" />
-            </span>
-          )
-        )}
-        {readOnly && (
-          <span className="session-row-mark session-nav-item-read-only" title={lockTitle}>
-            <Lock size={10} aria-hidden="true" />
-          </span>
-        )}
-      </span>
-    );
+        )
+      )}
+      {readOnly && (
+        <span className="session-row-mark session-nav-item-read-only" title={lockTitle}>
+          <Lock size={10} aria-hidden="true" />
+        </span>
+      )}
+    </span>
+  );
   // Where a compact row runs, when the list does not already say: the scope's
   // own name and a fan-out member's folder, quieter than the name and the
   // first thing to give way to it.
@@ -486,7 +460,7 @@ function SessionRowBody({
       }}
       draggable={draggable}
       onDragStart={(event) => {
-        startSessionDrag(event, session, { labelable, snoozed: bucket === 'snoozed' });
+        startSessionDrag(event, session);
         setIsDragging(true);
       }}
       onDragEnd={() => setIsDragging(false)}
@@ -601,7 +575,7 @@ function SessionRowBody({
           <span className="session-nav-item-title">
             <span className="session-nav-item-name">{label}</span>
           </span>
-          {(worktreeRef || removedWorktree || labelNames.length > 0) && (
+          {(worktreeRef || removedWorktree) && (
             <span className="session-nav-item-meta">
               {removedWorktree ? (
                 <span
@@ -621,12 +595,6 @@ function SessionRowBody({
                   </span>
                 )
               )}
-              {labelNames.map((item) => (
-                <span key={item.id} className="session-nav-item-label">
-                  {item.emoji ? `${item.emoji} ` : ''}
-                  {item.name}
-                </span>
-              ))}
             </span>
           )}
         </span>

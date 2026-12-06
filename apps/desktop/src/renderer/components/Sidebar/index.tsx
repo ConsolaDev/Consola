@@ -127,11 +127,7 @@ export function Sidebar() {
     // Facet filters follow an activated session the same way: one that would
     // hide it is cleared rather than leaving the open session out of its list.
     const listed = current.sessions.filter((candidate) => candidate.name.length > 0);
-    const facets = effectiveFilters(
-      current,
-      listed,
-      useSessionFilterStore.getState().filters[current.id],
-    );
+    const facets = effectiveFilters(listed, useSessionFilterStore.getState().filters[current.id]);
     if (hasActiveFilters(facets) && !matchesFilters(session, facets)) {
       useSessionFilterStore.getState().clear(current.id);
     }
@@ -146,13 +142,13 @@ export function Sidebar() {
   const allSessions = workspace
     ? workspace.sessions.filter((session) => session.name.length > 0)
     : [];
-  const facets = workspace ? effectiveFilters(workspace, allSessions, facetSelection) : {};
+  const facets = workspace ? effectiveFilters(allSessions, facetSelection) : {};
   // Filter -> entries -> narrow -> trees -> buckets. A filter only decides which
   // entries survive; placement is bucketize's alone.
   const entriesAt = (attention: AttentionState['attention']) =>
     workspace
       ? [
-          ...sessionEntries(allSessions, { records, attention, snoozes }, workspace.labels),
+          ...sessionEntries(allSessions, { records, attention, snoozes }),
           ...runEntries(runs, { attention }),
         ]
       : [];
@@ -287,7 +283,7 @@ export function Sidebar() {
   };
 
   // A row dragged off the Snoozed shelf and dropped on the list wakes. Only
-  // that drag is claimed: a label chip keeps every other.
+  // that drag is claimed.
   const wakeDropHandlers = workspace
     ? {
         onDragOver: (event: React.DragEvent) => {

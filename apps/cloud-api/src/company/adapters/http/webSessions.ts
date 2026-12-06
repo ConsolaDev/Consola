@@ -36,7 +36,10 @@ export function webSessionRoutes(
         return c.json({ error: answer.kind }, 409);
       case 'connections_unresolved':
         return c.json({ error: 'connections_unresolved', message: answer.message } as const, 409);
+      case 'no_model_key':
+        return c.json({ error: 'no_model_key', harness: answer.harness } as const, 409);
       case 'no_runner':
+      case 'github_unavailable':
       case 'not_saved':
         return c.json({ error: answer.kind }, 503);
     }

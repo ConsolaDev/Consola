@@ -33,8 +33,7 @@ either of them made is not migrated. Start fresh:
    runner's from `apps/cloud-region/.env` (`RUNNER_SECRET`, `PASS_PRIVATE_KEY`).
    `CELL_TOKEN_PRIVATE_KEY`, `CELL_URL_EU`, `CELL_URL_US`,
    `CELL_PUBLIC_KEY_EU`, `CELL_PUBLIC_KEY_US` and `CLOUD_GLOBAL_URL` are gone.
-3. Sign in again and make your workspaces again: the old ids are gone, so
-   `RUNNER_WORKSPACE_ID` changes too.
+3. Sign in again and make your workspaces again: the old ids are gone.
 
 ## Create a Google OAuth client
 
@@ -94,7 +93,7 @@ into the main checkout's file.
 Open `http://localhost:5175`. `pnpm dev:cloud` starts the API and the web app
 together. The API listens on `127.0.0.1:3100`, where the web app's proxy and
 the runner expect it, so leave `API_HOST` and `PORT` unset unless you also
-change `apps/cloud-web/vite.config.ts` and the runner's `--cell-url`.
+change `apps/cloud-web/vite.config.ts` and the runner's `--api-url`.
 `.env.example` documents every variable. The API refuses to start, naming each
 bad variable, if one is missing or wrong.
 
@@ -469,31 +468,64 @@ ran. Seeding again records nothing new.
 
 ## The runner and session passes
 
-A workspace's runner (`consola-runner`, `packages/runner`) connects out to the API, and the
-API hands it the cloud sessions people start. For the proof of concept one
-runner serves one workspace, admitted by a shared secret; enrolling runners
-comes later. Four variables in `.env`, all four or none:
+Consola's runners (`consola-runner`, `packages/runner`) serve every workspace
+through the shared pool. A runner asks the API for work over HTTPS
+(`GET /api/runner/work`, a long poll), claims each session people start, runs
+it in a sandbox and renews its lease while it does (`apps/cloud-api/AGENTS.md`,
+"The runner pool"). A runner holds no workspace's credential: each claim brings
+the session's model key, the workspace's own, which an owner or admin enters in
+Settings › Model keys, and, for a session on a repository, a git token the API
+mints from the workspace's GitHub installation ("Connect GitHub", above),
+narrowed to that one repository for an hour and renewed before it runs out. So
+the pool needs the GitHub App, `CONNECTION_SECRETS_KEY` ("The connection
+secrets key", below), which seals the model keys, and three variables in
+`.env`, all three or none:
 
 | Variable | What it is |
 | --- | --- |
-| `RUNNER_SECRET` | What the runner presents, at least 32 printable characters with no spaces: `openssl rand -base64 32`. The runner's `CONSOLA_RUNNER_SECRET` (`packages/runner/.env`) holds the same value. |
-| `RUNNER_WORKSPACE_ID` | The one workspace the runner serves, by its id. Find it signed in, at `http://localhost:5175/api/workspaces` (each workspace's `id`). |
+| `RUNNER_SECRET` | The pool's token, which every runner presents (`Authorization: Bearer`), at least 32 printable characters with no spaces: `openssl rand -base64 32`. The runner's `CONSOLA_RUNNER_SECRET` (`packages/runner/.env`) holds the same value. |
 | `PASS_PRIVATE_KEY` | The API's own Ed25519 private key, as a JSON Web Key on one line, which signs session passes: `pnpm --filter @consola/cloud-api pass-key:generate`. Keep it in `.env` only: anyone who has it can sign passes every session host accepts. |
-| `SESSION_SECRETS_KEY` | 32 random bytes in base64 (`pnpm --filter @consola/cloud-api secrets-key:generate`, a key of its own, never `CONNECTION_SECRETS_KEY`'s), which seals what a session's host needs to be reached: a locked sandbox's credential, which the runner reports. Changing it costs nothing lasting: each runner reports its sessions' hosts again once it reconnects. |
+| `SESSION_SECRETS_KEY` | 32 random bytes in base64 (`pnpm --filter @consola/cloud-api secrets-key:generate`, a key of its own, never `CONNECTION_SECRETS_KEY`'s), which seals what a session's host needs to be reached: a locked sandbox's credential, which the runner reports once, as the session starts. Changing it leaves the sessions running then unreachable through the gateway until they end; later sessions are sealed under the new key. |
 
-With none set, the API still starts: no runner can connect, and starting a
-session answers 503 `no_runner`. With some but not all, or a key that is no
-Ed25519 private key, the API refuses to start, naming each problem. Neither
-the secret nor the key is ever logged. After setting them, start
-`pnpm dev:cloud` again.
+Leave `RUNNER_WORKSPACE_ID` unset. Set, it is the runner's socket, where one
+runner served one workspace with its own credentials: the API still serves it
+for now, but no runner of this repository dials it any more, so no session
+starts. These four tune the pool, and each is refused beside
+`RUNNER_WORKSPACE_ID`:
 
-The runner opens a WebSocket at `GET /api/runner` with
-`Authorization: Bearer <RUNNER_SECRET>`; anything else is 401 before the
-upgrade. On this machine that is `ws://127.0.0.1:3100/api/runner`, the
-runner's `--cell-url` (`packages/host/AGENTS.md`, "Local cloud session
-demo"). A frame may be at most 4 MiB (the protocol's
-`RUNNER_SOCKET_FRAME_LIMIT_BYTES`). Each `session.start` the API sends carries
-the public half of the pass key, which the session's host checks passes with.
+| Variable | What it is |
+| --- | --- |
+| `RUNNER_SECRET_PREVIOUS` | The secret runners used before `RUNNER_SECRET` changed, still admitted while they move to the new one. The same rules as `RUNNER_SECRET`, and never the same value as it, `GATEWAY_SECRET` or `RELAY_SECRET`. |
+| `SHARED_POOL_MAX_SESSIONS` | How many sessions of one workspace the pool runs at once: a whole number, 1 to 100 (default 5). |
+| `SHARED_POOL_START_WAIT_MINUTES` | How long a session waits for a runner before it fails: a whole number, 1 to 120 (default 15). |
+| `RUNNER_LEASE_SECONDS` | How long a runner holds a session without renewing it: a whole number, 6 to 600 (default 90). Shorter only for tests. |
+
+With none of the three set, the API still starts: no runner is admitted, and
+starting a session answers 503 `no_runner`. With some but not all, a key that
+is no Ed25519 private key, or the three without `CONNECTION_SECRETS_KEY`, the
+API refuses to start, naming each problem. Neither the secret nor the key is
+ever logged. After setting them, start `pnpm dev:cloud` again.
+
+Run a runner on this machine with `pnpm dev:cloud:all`, which starts one once
+the API answers, or by hand from the repository root:
+
+```bash
+pnpm exec turbo run build --filter=@consola/runner^...
+node --env-file=packages/runner/.env packages/runner/src/main.ts --api-url http://127.0.0.1:3100
+```
+
+`packages/runner/.env` holds `CONSOLA_RUNNER_SECRET`, `E2B_API_KEY` and,
+optionally, `CONSOLA_SESSION_TEMPLATE` (its `.env.example`), and nothing of a
+workspace's: a `GIT_TOKEN`, `GH_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or
+`CONSOLA_RUNNER_REPOSITORIES` left there is named on its stderr and never read.
+It names itself unless `--runner-id` says, and logs one line as it starts:
+`runner <id> takes up to 10 sessions (claude, codex) on template consola-session
+from http://127.0.0.1:3100`. A session's sandbox reads its git token from a file
+the runner writes, so the `consola-session` template must be built from this
+repository's host first (`packages/host/sandbox-template/README.md`).
+`packages/host/AGENTS.md` ("Local cloud session demo") walks through a session
+end to end. Each claim carries the public half of the pass key, which the
+session's host checks passes with.
 
 A person asks for a pass to their own running session with
 `POST /api/cloud-sessions/<id>/pass`, signed in, and gets
@@ -536,8 +568,9 @@ sockets may stay open (`POST /api/gateway/sockets/check`) and, with
 ## The connection secrets key
 
 The API seals the secrets it keeps for its connections (a factory's Slack
-app's client secret, signing secret and bot token) with AES-256-GCM under
-`CONNECTION_SECRETS_KEY`, 32 random bytes in base64:
+app's client secret, signing secret and bot token) and each workspace's model
+keys (Settings › Model keys, which the shared pool hands its runners) with
+AES-256-GCM under `CONNECTION_SECRETS_KEY`, 32 random bytes in base64:
 
 ```bash
 pnpm --filter @consola/cloud-api secrets-key:generate
@@ -545,10 +578,12 @@ pnpm --filter @consola/cloud-api secrets-key:generate
 
 Put the line it prints in `.env` as `CONNECTION_SECRETS_KEY=<it>`, and start
 `pnpm dev:cloud` again. With none, Slack is off: every Slack route answers 503
-`slack_not_configured`. A key that is not 32 bytes in base64 stops the API
-from starting. The key is never logged. A sealed secret opens only with the
-key that sealed it, so a new key means setting each factory's Slack app up
-again.
+`slack_not_configured`, and no model key can be saved; with the runner's three
+variables set, the API refuses to start, since the shared pool needs it ("The
+runner and session passes", above). A key that is not 32 bytes in base64 stops
+the API from starting. The key is never logged. A sealed secret opens only with
+the key that sealed it, so a new key means setting each factory's Slack app up
+again, and entering each workspace's model keys again.
 
 ## The shared packages
 

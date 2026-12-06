@@ -2944,6 +2944,13 @@ describe('routes', () => {
       'POST /api/gateway/sockets/check',
       'POST /api/relay/resolve',
       'POST /api/relay/calls',
+      'GET /api/runner/work',
+      'POST /api/runner/sessions/:sessionId/claim',
+      'POST /api/runner/sessions/:sessionId/renew',
+      'POST /api/runner/sessions/:sessionId/update',
+      'POST /api/runner/sessions/:sessionId/record/batches',
+      'POST /api/runner/sessions/:sessionId/record/seal',
+      'POST /api/runner/sessions/:sessionId/release',
       'GET /api/health',
       'GET /api/runner',
     ]);

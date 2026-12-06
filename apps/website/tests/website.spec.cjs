@@ -332,38 +332,6 @@ async function standaloneDemo(page) {
   return errors;
 }
 
-test('create and rename a label through the actual sidebar', async ({ page }) => {
-  const errors = await standaloneDemo(page);
-  await page.getByRole('button', { name: 'New', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'New label', exact: true }).click();
-  const create = page.getByRole('dialog', { name: 'New label' });
-  await create.getByRole('textbox', { name: 'Name' }).fill('Weekend experiments');
-  await create.getByRole('button', { name: 'Create', exact: true }).click();
-  await expect(create).toHaveCount(0);
-
-  // The filter bar offers the new label, and filtering by it shows it as a chip.
-  const filters = page.getByRole('button', { name: 'Filter sessions', exact: true });
-  await filters.click();
-  await page.getByRole('menuitem', { name: /^Weekend experiments/ }).click();
-  await page.keyboard.press('Escape');
-  const active = page.getByLabel('Active filters');
-  await expect(active.getByRole('button')).toHaveAccessibleName(
-    'Remove filter Weekend experiments',
-  );
-
-  await filters.click();
-  await page.getByRole('button', { name: 'Edit label Weekend experiments', exact: true }).click();
-  const edit = page.getByRole('dialog', { name: 'Edit label' });
-  await edit.getByRole('textbox', { name: 'Name' }).fill('Experiments');
-  await edit.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(edit).toHaveCount(0);
-  await expect(active.getByRole('button')).toHaveAccessibleName('Remove filter Experiments');
-  await filters.click();
-  await expect(page.getByRole('menuitem', { name: /^Experiments/ })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: /^Weekend experiments/ })).toHaveCount(0);
-  expect(errors).toEqual([]);
-});
-
 test('the browser panel keeps typed tabs in memory and its settings render', async ({ page }) => {
   const errors = await standaloneDemo(page);
 

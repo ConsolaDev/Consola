@@ -1966,10 +1966,12 @@ and nobody approves.
   `status` line and the idle exit count every thread the same way (`currentStatus`).
 - **Known gap: the sandbox trusts the pull request.** Every thread runs in full access, in a
   checkout of the pull request's head, whose `.claude` settings, hooks and `CLAUDE.md` the CLI
-  loads, and the sandbox holds the runner's own git token as `GH_TOKEN` (today a person's), whoever
-  opened the pull request. Nothing skips a fork or an author outside the organisation. So a runner
-  serves agent runs only on repositories whose contributors are trusted, until runs get a
-  short-lived token of their own and untrusted heads are refused.
+  loads, and the sandbox holds the session's git token, in the file git and `gh` read
+  (`CONSOLA_GIT_TOKEN_FILE`, `CONSOLA_GH_TOKEN_FILE`): narrowed to the run's one repository, with
+  write to its contents and pull requests, and to its workflows where the installation accepted
+  that, for an hour and renewed while it runs, whoever opened the pull request. Nothing skips a
+  fork or an author outside the organisation. So a runner serves agent runs only on repositories
+  whose contributors are trusted, until untrusted heads are refused.
 - **No repository, no checkout.** A run of a factory that names no repository (a request from
   Slack, say) starts with no `--cwd` checkout: its folder is `SESSION_REPOSITORY_DIR`, made empty
   by the start script, and its sandbox has no git token. The host's agent-run code assumes no
@@ -2156,12 +2158,13 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
 
 ## The runner
 
-A workspace's runner, `consola-runner`, is `@consola/runner`
-(`packages/runner/AGENTS.md`): it dials the cell, makes each session's sandbox
+The runner, `consola-runner`, is `@consola/runner`
+(`packages/runner/AGENTS.md`), which serves every workspace: it asks the
+cell's shared pool for work over HTTPS, makes each session it claims a sandbox
 from the `consola-session` template, whose start script runs this host
 (`consola-host session`), reads the host's stdout, and stops the sandbox. It
-was this package's `consola-host runner` until CON-184 split it out, so that
-it loads no agent code and none of its code rides into a sandbox in the host's
+was this package's `consola-host runner` until CON-184 split it out, so that it
+loads no agent code and none of its code rides into a sandbox in the host's
 bundle.
 
 The two share no code, only contracts: `@consola/runner-protocol` (the lines
@@ -2260,10 +2263,10 @@ own the same way.
   `/workspace/repo` (the whole URL, so an owner starting with `-` is no option)
   with a credential helper for github.com that answers with the first line,
   trimmed, of the file `$CONSOLA_GIT_TOKEN_FILE` names when it is readable and
-  not empty (read afresh at every call: a runner of the shared pools is to
-  replace `/workspace/.consola/git-token` before its hour runs out, which a
-  running process's environment could not show; none gives the file yet, and
-  a template built before reads none), else with `$GIT_TOKEN` as the
+  not empty (read afresh at every call: the runner writes the session's token
+  to `/workspace/.consola/git-token` before the script runs and replaces it
+  before its hour runs out, which a running process's environment could not
+  show; a template built before reads none), else with `$GIT_TOKEN` as the
   environment holds it, else with nothing, so the token is never in a URL, on a
   command line, in `.git/config` or in git's error text; the repository keeps that helper (an
   empty one first, so no helper of the machine's is asked or stores the token),
@@ -2689,11 +2692,11 @@ cloud session demo", below), and the machine host's in the desktop app, which st
 ## Local cloud session demo
 
 A cloud session by hand, on this Mac: the cloud app (`apps/cloud-api`) and its
-web app run locally, and the runner starts each session in an E2B sandbox. The
-automated version, with no credential and no provider, is
-`packages/cloud-session-e2e`. Every secret below lives in a local `.env`, which
-git ignores (`.env*`) and which is never committed; `pnpm install` links a
-worktree's to the main checkout's.
+web app run locally, and the runner, on the app's shared pool, starts each
+session in an E2B sandbox. The automated version, with no credential and no
+provider, is `packages/cloud-session-e2e`. Every secret below lives in a local
+`.env`, which git ignores (`.env*`) and which is never committed; `pnpm install`
+links a worktree's to the main checkout's.
 
 Each process reads its own `.env`, made by copying the `.env.example` beside
 it, which says what every line is for, how to make its value, and which value
@@ -2701,29 +2704,34 @@ must match another file's:
 
 | File | Process | For the demo |
 | --- | --- | --- |
-| `apps/cloud-api/.env` | the API (3100) and the web app (5175), `pnpm dev:cloud` | its REQUIRED block (Google sign-in) and its RUNNER block: `RUNNER_SECRET`, `RUNNER_WORKSPACE_ID`, `PASS_PRIVATE_KEY` |
-| `packages/runner/.env` | the runner, through Node's `--env-file` (step 2) | `CONSOLA_RUNNER_SECRET`, `CONSOLA_RUNNER_REPOSITORIES`, `E2B_API_KEY`, `ANTHROPIC_API_KEY`, `GIT_TOKEN` |
+| `apps/cloud-api/.env` | the API (3100) and the web app (5175), `pnpm dev:cloud` | its REQUIRED block (Google sign-in), Consola's GitHub App (`apps/cloud-api/README.md`, "Connect GitHub"), `CONNECTION_SECRETS_KEY`, and its RUNNER block: `RUNNER_SECRET`, `PASS_PRIVATE_KEY` and `SESSION_SECRETS_KEY`, with `RUNNER_WORKSPACE_ID` unset |
+| `packages/runner/.env` | the runner, through Node's `--env-file` (step 3) | `CONSOLA_RUNNER_SECRET`, `E2B_API_KEY` |
 | `packages/sandbox/.env` | `template:build`, the sandbox package's live tests | `E2B_API_KEY`, only to rebuild the `consola-session` template |
 
 The web app has no `.env`: it reaches the API on 3100. One value is shared:
-the runner's `CONSOLA_RUNNER_SECRET` is the API's `RUNNER_SECRET`. The
-template is already built on Consola's account (`sandbox-template/README.md`
-records its id); rebuild it only after changing the host's code or the
-template.
+the runner's `CONSOLA_RUNNER_SECRET` is the API's `RUNNER_SECRET`. The runner
+holds no workspace's credential: each session's model key and git token come
+with its claim. The template is built on Consola's account
+(`sandbox-template/README.md` records its id); rebuild it after changing the
+host's code or the template, and once from this host before a runner of the
+pool starts a session on it, since its start script reads the session's git
+token from the file the runner writes
+(`pnpm --filter @consola/host template:build`, "The bundle and the session
+template").
 
 Then, from the repository root:
 
 1. `pnpm dev:cloud` (the API on 3100, the web app on
-   `http://localhost:5175`). Sign in with Google and make a workspace. Its id
-   is in `http://localhost:5175/api/workspaces`, opened in the signed-in
-   browser: put it in the API's `RUNNER_WORKSPACE_ID`, with its other two
-   RUNNER settings (all three or none, or the API refuses to start), and start
-   `pnpm dev:cloud` again.
-2. `pnpm exec turbo run build --filter=@consola/runner^...` once, then
-   `node --env-file=packages/runner/.env packages/runner/src/main.ts --cell-url ws://127.0.0.1:3100/api/runner --runner-id demo-runner`
-   (`pnpm dev:cloud:all` does both). Its log on stderr says `connected to the
-   cell` once it is.
-3. In the web app, make a factory (the + beside Factories), and on its
+   `http://localhost:5175`). Sign in with Google and make a workspace.
+2. In its Settings, connect GitHub (an installation that covers the test
+   repository), and enter the workspace's Anthropic key in Model keys: the
+   pool offers Claude only with one, and hands it to the runner with each
+   session, beside a git token it mints for the session's repository.
+3. `pnpm exec turbo run build --filter=@consola/runner^...` once, then
+   `node --env-file=packages/runner/.env packages/runner/src/main.ts --api-url http://127.0.0.1:3100`
+   (`pnpm dev:cloud:all` does both). Its log on stderr says, as it starts,
+   `runner runner-<id> takes up to 10 sessions (claude, codex) on template consola-session from http://127.0.0.1:3100`.
+4. In the web app, make a factory (the + beside Factories), and on its
    definition Add a template (the code review team, whose orchestrator takes
    the message) and a `factory.yml` whose `repos:` lists the test repository,
    then Save. Open its New session and ask for something. The run it opens says
@@ -2736,11 +2744,11 @@ Then, from the repository root:
 
 The check: ask it to add a line to the README and push a branch named
 `consola/demo` (a factory's agents run in full access, so it asks for no
-approval); the branch appears on GitHub. Close the page, since a connected chat
-keeps the host from going idle. After 10 minutes, reopening the run shows its
-conversation with no composer ("This conversation has ended…"), and E2B's
-dashboard lists no sandbox still running. Stop, in the run's header, ends it
-at once.
+approval); the branch appears on GitHub, pushed with the session's own token.
+Close the page, since a connected chat keeps the host from going idle. After 10
+minutes, reopening the run shows its conversation with no composer ("This
+conversation has ended…"), and E2B's dashboard lists no sandbox still running.
+Stop, in the run's header, ends it at once.
 
 ## Licensing
 

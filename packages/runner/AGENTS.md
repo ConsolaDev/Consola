@@ -7,14 +7,20 @@ repository's guide is the root `AGENTS.md`. Paths below are relative to
 
 ## What it is
 
-A workspace's runner, `consola-runner`: it dials its cell, the cloud app
-(`apps/cloud-api/AGENTS.md`, "The runner's socket"), and runs each session the
-cell asks for in a sandbox of its own, through `@consola/sandbox`, where the
-template's start script clones the repository and runs the session's host,
-`consola-host session` (`@consola/host`, `packages/host/AGENTS.md`). It relays
-what each session's host prints to the cell, copies each session's record out
-to it ("Copying a session's record out", below), and stops every sandbox it
-started. It runs no conversation itself.
+A pool runner, `consola-runner`: it long-polls its cell, the cloud app's
+shared pool (`apps/cloud-api/AGENTS.md`, "The runner pool"), over HTTPS, claims
+the sessions it is offered, and runs each in a sandbox of its own, through
+`@consola/sandbox`, where the template's start script clones the repository and
+runs the session's host, `consola-host session` (`@consola/host`,
+`packages/host/AGENTS.md`). It holds each session's lease while it runs it,
+says what each session's host prints to the cell, copies each session's record
+out to it ("Copying a session's record out", below), stops every sandbox it
+started and lets each lease go once its session's end and its record are taken.
+It runs no conversation itself, and holds no workspace's credential: a
+session's model key and git token come with its claim. The design is "Cloud ·
+Design: Shared runner pools",
+https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38;
+the calls are the protocol's ("The pool's calls").
 
 It was a role of the host (`consola-host runner`) until the plan split it out
 (Linear: "Agent UI · Plan: Agent packages after the t3 fork", "Splitting the
@@ -26,15 +32,15 @@ The messages are `@consola/runner-protocol`'s; read its `AGENTS.md` first.
 
 ## It loads no agent code
 
-The runner holds the most secrets of the three (its own secret, the E2B key,
-the git token and every harness's API key), so it loads nothing it does not
-need: no t3 code, no agent SDK, no orchestration, harness or conversation
-package, and no host.
+The runner holds the most secrets of the three (the pool's secret, the E2B
+key, and the model key and git tokens of every session it holds), so it loads
+nothing it does not need: no t3 code, no agent SDK, no orchestration, harness
+or conversation package, and no host.
 
 - **Its packages.** `package.json`'s `dependencies` are exactly
   `@consola/runner-protocol`, `@consola/sandbox`, `effect`,
-  `@effect/platform-node` and `ws`, and no field names agent code
-  (`boundary.test.ts`, "the package").
+  `@effect/platform-node` and `openapi-fetch`, and no field names agent code
+  (`boundary.test.ts`, "the package"); `ws` is not among them.
 - **Its imports.** No file, tests included, imports t3's packages or its
   server (`@t3tools/*`, `t3`), the Claude Agent SDK or the Cursor SDK, t3's
   protocol clients (`effect-acp`, `effect-codex-app-server`, and their forks
@@ -45,8 +51,9 @@ package, and no host.
 - **What it loads.** `bin.test.ts` starts the real bin, on E2B, with
   `testing/recordModules.ts` preloaded (`node --import`, Node's
   `registerHooks`, which sees `import` and `require` alike) and finds none of
-  that among the modules it loaded (`AGENT_CODE`), while the runner's own
-  files, the protocol, the sandbox interface and `ws` are there.
+  that among the modules it loaded (`AGENT_CODE`), and no `ws`, while the
+  runner's own files, the protocol, the sandbox interface and `openapi-fetch`
+  are there.
 - **The host's bundle holds none of it.** `@consola/host`'s `bundle.test.ts`
   finds no file of this package, of `@consola/sandbox` or of E2B's SDK among
   the bundle's inputs: none of the runner's code reaches a sandbox the agent
@@ -56,18 +63,57 @@ package, and no host.
 
 Imports point inward only; `src/boundary.test.ts` fails on any that does not.
 
-- `src/core/` holds the pure decisions (`runnerDecisions.ts`): what it offers,
-  what each line a sandbox prints and each way a sandbox ends tell the cell,
-  what a sandbox is given, what is kept out of what the cell hears, and when
-  to dial the cell again; and how each session's record is copied out
-  (`recordCopies.ts`, handed the time). No `node:` builtin, no `effect/process`,
-  `@effect/platform-node` or `ws`, and no global that touches the machine
-  (`process`, `fetch`, `WebSocket`, timers). It may name
-  `@consola/runner-protocol`.
+- `src/core/` holds the pure decisions (`runnerDecisions.ts`): what each line
+  a sandbox prints and each way a sandbox ends tell the cell, what a sandbox is
+  given, and what is kept out of what the cell hears; how each session's record
+  is copied out (`recordCopies.ts`, handed the time); the leases it holds on
+  the shared pool's sessions (`leases.ts`: when to renew one, the jittered wait
+  before a call the cell did not answer is made again, and the `LeaseBook`,
+  the one record of which lease the runner holds for each session and where
+  its end stands); and the secrets it scrubs (`sessionSecrets.ts`: its own,
+  and each held session's model key and git tokens from its claim to its
+  release). No `node:` builtin, no `effect/process`, `@effect/platform-node`
+  or `openapi-fetch`, and no global that touches the machine (`process`,
+  `fetch`, `WebSocket`, timers). It may name `@consola/runner-protocol`.
+  `safeReason` is its one way to put a reader's refusal in a log line: control
+  characters out, at most 200 characters.
 - `src/adapters/` is what touches the outside: the sandboxes
-  (`sandboxSessions.ts`), the socket to the cell (`cellSocket.ts`) and the
-  records' copies, with their clock (`recordCopies.ts`). It may import
+  (`sandboxSessions.ts`), the client of the cell's runner routes
+  (`cellApi.ts`), the work over the pool (`work.ts`) and the records' copies,
+  each sent by a sender of its own over the cell's record calls
+  (`recordCopies.ts`). It may import
   `core/`, `@consola/runner-protocol` and `@consola/sandbox`.
+  `cellApi.ts` is an `openapi-fetch` client typed by `adapters/api/apiContract.ts`,
+  generated by `pnpm --filter @consola/runner api:generate` from cloud-api's
+  `openapi.json` filtered to the paths under `/api/runner/` and the schemas they
+  reach (never edited by hand; `apiContract.test.ts` fails while it is stale).
+  Every 2xx body is read again with the protocol's reader, a refusal is
+  `CellUnreachable` and logged through `safeReason`; a 409 `lease_taken` is
+  `'taken'`, a 410 `'ended'`, a 409 `lease_lost` `'lost'`, and any other status,
+  a network failure or a timeout is `CellUnreachable`, which the caller tries
+  again, unless it is `refused` (a 400 or a 413: the cell read the call and
+  refused it, and the same call is answered the same). No line holds the
+  token. `work.ts` calls it: the long poll, the claims (each beside the poll,
+  taking a slot, made again at its number for a lease term), each held lease's
+  keeper (its renewals and its release) and the update sender (`makeWork`,
+  `makeUpdateSender`, over one `LeaseBook`); a refused update is dropped, a
+  refused end counts as taken, a refused release abandons its session and a
+  refused claim is given up. While the cell is away a session holds at most
+  `UPDATES_HELD_MAX` (32) updates that are not its end; past it the oldest
+  title or report goes (the next replaces it), else the oldest of the rest,
+  never an end, with one line per session per outage. A keeper renews a third
+  of the way to the expiry the cell answered, never sooner than a second
+  (`RENEW_RETRY_MIN_MS`), and logs once per lease an expiry already past by the
+  runner's clock: it renews from the expiry the cell answers, so the runner's
+  clock must be kept in time (NTP). It lets the lease go only once the
+  session's end is taken, its path in `sandboxSessions.ts` is over
+  (`SandboxSessions.settled`: its command's last line read and its record
+  ended, or it never started or was let go, since an end can be said while the
+  command still runs) and its record's copy is over, so the session's secrets
+  are held until nothing more of it is read. `recordCopies.ts` calls its
+  `batch` and `seal` ("Copying a session's record out"). `sandboxSessions.ts`
+  runs each claimed session ("A session's sandbox", below), and says its
+  updates through the update sender.
 - `src/main.ts` is the bin: it listens for SIGTERM and SIGINT, then imports
   `bin.ts` and calls its `main` (a signal that comes while it loads ends it
   with exit 0). It takes its own listeners off only once `main` has put the
@@ -76,30 +122,41 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   the last listener of it goes (`bin.test.ts`, a SIGTERM 400 ms after the
   spawn). It imports no package and nothing else.
 - `src/bin.ts` is the only wiring: it parses the command line and the
-  environment, and hands the adapters a sandbox provider. It alone names
-  `@consola/sandbox/e2b`, and loads it only when production's provider is
-  made, with a dynamic `import()`, so a runner on another provider (the tests'
-  local sandboxes) never loads E2B's SDK (`boundary.test.ts`).
+  environment, makes the adapters in one scope ("The command", below) and
+  hands them a sandbox provider. It alone names `@consola/sandbox/e2b`, and
+  loads it only when production's provider is made, with a dynamic
+  `import()`, so a runner on another provider (the tests' local sandboxes)
+  never loads E2B's SDK (`boundary.test.ts`).
 - `src/testing/` is what tests share: `localProvider.ts` (a `SandboxProvider`
   whose sandboxes are a temporary folder and a process of a session host, its
   ports `http://127.0.0.1:<port>`), `localRunner.ts` (the runner command over
-  it), `standInHost.ts` (the session host a local sandbox runs unless a test
+  it), `standInCell.ts` (the cell's seven runner routes on loopback, answered
+  as cloud-api answers them, every call read with the protocol's readers and
+  kept, a call without the pool's token refused; it offers the starts and
+  stops a test queues, and acknowledges every batch and seal),
+  `standInHost.ts` (the session host a local sandbox runs unless a test
   names another: it prints `ready`, answers every request and runs no agent;
   with `--record` it prints a record too, `standInRecord.ts`'s: a short
   thread's stored events in the wire's JSON, spelled out since the runner
   imports no conversation package, so a client can read them; with
   `--record-thread <id>` one whose head names another thread, as an agent
-  could) and `recordModules.ts` (above). No other ring reaches it, so only `*.test.ts`
-  files and a test's `node` use it; it may reach `bin.ts` to run its command.
+  could) and `recordModules.ts` (above). No other ring reaches it, so only
+  `*.test.ts` files, a test's `node` and `scripts/agent-run-smoke.ts`, which
+  plays the cell with `standInCell.ts`, use it; it may reach `bin.ts` to run
+  its command.
 
   `@consola/cloud-session-e2e`'s test (`packages/cloud-session-e2e`, a cloud
   session end to end against the built cloud app) uses it too, by path: it
-  imports `localProvider.ts` (`RUNNER_SECRET_VARIABLES`, which it re-exports
-  from `core/runnerDecisions.ts`, so no secret of the developer's shell reaches
-  the runner, and `STAND_IN_HOST`) and `standInRecord.ts`, and spawns
-  `localRunner.ts` with node (`--cell-url
-  ws://127.0.0.1:<port>/api/runner --runner-id …`) with
-  `CONSOLA_TEST_SESSION_HOST` naming `@consola/host`'s
+  imports `localProvider.ts` (`RUNNER_SECRET_VARIABLES` and `NO_LONGER_READ`,
+  which it re-exports from `core/runnerDecisions.ts`, so no secret of the
+  developer's shell, and no variable the runner no longer reads, reaches the
+  runner; `STAND_IN_HOST`; and `LOCAL_SANDBOX_ENV_FILE`, to read what a
+  session's sandbox was given, which it asks for with
+  `CONSOLA_TEST_RECORD_SANDBOX_ENV=1`) and `standInRecord.ts`, and spawns
+  `localRunner.ts` with node (`--api-url http://127.0.0.1:<port>`, the built
+  cloud app's address, with `CONSOLA_RUNNER_SECRET` alone of the runner's
+  variables, since a session's model key and git token come with its claim)
+  with `CONSOLA_TEST_SESSION_HOST` naming `@consola/host`'s
   `src/testing/replaySession.ts` and its fixture, so its sandboxes run the real
   host over a replayed Claude, or, for its record's case, the stand-in with
   `--record`, whose record it reads back through `@consola/conversation-client`
@@ -123,35 +180,65 @@ packages were forked. That is configuration only: no file imports t3's code.
 ## The command
 
 ```
-consola-runner --cell-url <wss://…/api/runner, or ws: to loopback> --runner-id <id>
-  [--idle-minutes <n, default 10; the session hosts'>] [--max-session-minutes <n, default 480>]
+consola-runner --api-url <https://… | http://127.0.0.1:<port>> [--runner-id <id>] [--slots <n, default 10>]
+  [--harnesses <claude,codex: the default>] [--idle-minutes <n, default 10; the session hosts'>]
+  [--max-session-minutes <n, default 480>]
 ```
 
 `src/main.ts` is the package's `consola-runner` bin, run by Node 26 straight
 from source (type stripping; no build step). It takes no command word: the
-host's `runner` is gone, and a leftover one is an unexpected argument. Keep
-`--runner-id` the same across restarts: the cell seals the records a runner
-left unsealed only for that runner's id ("Copying a session's record out",
-"Known limits").
+host's `runner` is gone, and a leftover one is an unexpected argument. A pool
+runner calls the cloud API over HTTPS (`--api-url`, the API's origin: `https:`,
+or `http:` to loopback, with no user info, path, query or fragment,
+`apiUrlProblem`; a `ws:` or `wss:` address is refused in words saying the
+runner now takes the API's address, which is what `--cell-url` was).
 
-- **Environment.** `CONSOLA_RUNNER_SECRET` (sent only in the socket's upgrade,
-  as `Authorization: Bearer`; printable characters with no space),
-  `CONSOLA_RUNNER_REPOSITORIES` (the repositories it offers, `owner/name`,
-  comma-separated), `GIT_TOKEN` (optional, for the clone), and the API keys,
-  each offering its harness (`harnessesFromEnv`): `ANTHROPIC_API_KEY` claude,
-  `OPENAI_API_KEY` codex, and `E2B_API_KEY`, the key of the E2B account its
-  sandboxes run on ("The provider"). `CONSOLA_SESSION_TEMPLATE` (optional, no
+`runRunner` makes, in one scope and in this order, the lease book
+(`LeaseBook`, under the runner's id), the cell's client (`makeCellApi`, the
+pool's secret as its bearer), the update sender (`makeUpdateSender`), the
+records' copies (`makeRecordCopier`), the sessions' sandboxes
+(`makeSandboxSessions`) and the work (`makeWork`), each taking what came
+before it, then runs the work's long poll and the copies' batches for its
+life, the copies watched: a defect in either ends the runner, its stop first
+(`runUntilStopped`). It logs one line as it starts (its id, slots, harnesses and template,
+and the API's origin; never a secret), and every line after it scrubbed of
+the secrets it holds then (`SessionSecrets.values()`). It takes over no
+session (`takeovers: false`): its poll says so, a start the cell offers as a
+takeover is ignored, and a claim that answers one is logged and left to run
+out.
+
+- **Flags.** `--runner-id` is optional: the protocol's `isRunnerId`, else a
+  usage error; without it the runner calls itself `runner-<12 hex>`, made in
+  `bin.ts` from `crypto.randomUUID`. It need not stay the same across
+  restarts: the lease decides who seals a session's record, not the runner's
+  name ("Copying a session's record out"). `--slots` is a whole number from 1
+  to `RUNNER_SLOTS_MAX` (default 10). `--harnesses` is a comma-separated list
+  of known harnesses (`isHarness`), each once, at least one (default
+  `claude,codex`): the runner offers them whatever its environment holds, since
+  a session's model key comes with its claim.
+- **Environment.** `CONSOLA_RUNNER_SECRET` (the pool's secret, sent only in a
+  header; printable characters with no space) and `E2B_API_KEY`, the key of
+  the E2B account its sandboxes run on ("The provider"); these two are
+  `RUNNER_SECRET_VARIABLES`. `CONSOLA_SESSION_TEMPLATE` (optional, no
   secret; `sessionTemplateFrom`, `^[a-z0-9][a-z0-9-]{0,62}$`, a start failure
   otherwise) names the template to start sessions from instead of
   `consola-session`, and the host's `template:build` builds under the same
   name: a branch
   can build `consola-session-<branch>` while another runner keeps the real one.
+  The runner holds no workspace's credential: a model key (the workspace's, in
+  Settings › Model keys) and a git token come with each session's claim.
+- **Variables it no longer reads** (`NO_LONGER_READ`):
+  `CONSOLA_RUNNER_REPOSITORIES`, `GIT_TOKEN`, `GH_TOKEN`, `ANTHROPIC_API_KEY`
+  and `OPENAI_API_KEY`. Each is looked at for presence alone (never its
+  value), and one that is set gets a line on stderr naming it and saying it is
+  no longer read, printed as soon as the flags parse, before any start failure
+  is decided.
 - **Start failures**: `consola-runner: …` on stderr, exit 1, nothing on
-  stdout. A bad flag (with the usage), a `--cell-url` that is not `wss:` or is
-  `ws:` to a host that is not loopback, or carries user info,
-  a query or a fragment (it is logged; `cellUrlProblem`), no secret, a
-  repository `isRepository` refuses, no API key (no harness to offer), and no
-  sandbox provider (no `E2B_API_KEY`). No message quotes a secret.
+  stdout. A bad flag (with the usage), an `--api-url` that is not `https:` or
+  `http:` to loopback or carries user info, a path, a query or a fragment (it
+  is logged; `apiUrlProblem`, which never quotes an address with user info),
+  no secret, a template name that is none, and no sandbox provider (no
+  `E2B_API_KEY`). No message quotes a secret.
 - **The provider.** `runnerCommand(argv, env, providerFor)` takes the provider
   from a factory of the environment (`ProviderFor`). Production's
   (`productionProvider`) is E2B's (`new E2BProvider({ apiKey })`, from
@@ -165,20 +252,50 @@ left unsealed only for that runner's id ("Copying a session's record out",
   `MACHINE_VARIABLES` of the test machine (`PATH`, the home and XDG folders,
   the temporary folder, the locale), never the runner's own environment, so a
   test can check what a sandbox was given (its `printenv`;
-  `localProvider.test.ts`). Its sandboxes have the template's finish script
+  `localProvider.test.ts`). Only when a test asks for it (`recordEnvForTests`,
+  which `localRunner.ts` sets from `CONSOLA_TEST_RECORD_SANDBOX_ENV=1`, as the
+  end-to-end test sets it) does it write the variables a sandbox was made with,
+  its model key among them, to `LOCAL_SANDBOX_ENV_FILE` in its folder (`0600`,
+  gone with the sandbox), for that test to read; never by default, since
+  `scripts/agent-run-smoke.ts --runner src/testing/localRunner.ts` can hand it
+  a real key. Its sandboxes have the template's finish script
   too (`SESSION_FINISH_ARGV`: SIGTERM to the session's host, 1 when none runs),
-  and a sandbox's stop sends SIGTERM to what still runs that was not asked to
-  finish, or, with `CONSOLA_TEST_SANDBOX_STOP=kills` (`stopKillsForTests`),
-  SIGKILL to all of it, as E2B's stop destroys a sandbox.
-- **A session's sandbox** (`adapters/sandboxSessions.ts`). A `session.start`
-  for a repository or harness the runner does not offer is `failed`, with no
-  sandbox (`offerRefusal`). Otherwise the sandbox is created from the template
+  `mv -f FROM TO` within the sandbox's folder (how a git token is put in place;
+  any other command but these exits 127), and a sandbox's stop sends SIGTERM
+  to what still runs that was not asked to finish, or, with
+  `CONSOLA_TEST_SANDBOX_STOP=kills` (`stopKillsForTests`), SIGKILL to all of it,
+  as E2B's stop destroys a sandbox.
+- **A session's sandbox** (`adapters/sandboxSessions.ts`). Each session the
+  work claims (`work.ts`) is started from its claim (the protocol's
+  `SessionClaim`): its start, the workspace's model key and, with a repository,
+  a git token. A claim for a harness the runner does not run is `failed`, with
+  no sandbox (`harnessRefusal`; the work fails one before it starts anything).
+  Otherwise the sandbox is created from the template
   `consola-session` (or `CONSOLA_SESSION_TEMPLATE`'s, both read with
   `@consola/runner-protocol`'s `readSessionTemplate`, as the host's
   `template:build` reads them) with `CONSOLA_SESSION_ID`, `CONSOLA_HARNESS`,
   `CONSOLA_REPOSITORY`, `CONSOLA_PASS_PUBLIC_KEY`,
-  `CONSOLA_SESSION_IDLE_MINUTES`, `GIT_TOKEN` and the API key of that harness
-  alone (`sandboxEnvFor`), and runs `consola-session-start`, its output only
+  `CONSOLA_SESSION_IDLE_MINUTES`, the claim's model key under its harness's
+  variable alone and, with a repository, `CONSOLA_GIT_TOKEN_FILE`
+  (`/workspace/.consola/git-token`, `GIT_TOKEN_FILE`, which the template's git
+  helper reads each time; an agent run's also gets `CONSOLA_GH_TOKEN_FILE`, the
+  same path, for `gh`; `sandboxEnvFor`, which never gives a token itself: no
+  `GIT_TOKEN`, no `GH_TOKEN`). Right after `create`, before anything else is
+  said about the session, the runner says an update with no change but the
+  sandbox's id (`UpdateCall.sandboxId`), so a runner that takes the session over
+  can find it. With a repository, before the start script runs (beside an agent
+  run's files, after them), the claim's token is written to
+  `GIT_TOKEN_NEXT_FILE` (`…/git-token.next`) with the provider's `writeFile`,
+  then moved over the token's file by `mv -f` (`GIT_TOKEN_MOVE_ARGV`, an
+  argument list naming the two paths and no token), all within
+  `SANDBOX_CALL_TIMEOUT`: the token is never in a variable or on a command
+  line. A write that fails, or a move that exits non-zero, fails the session
+  (`The session's git token could not be written into the sandbox: …`) and
+  stops its sandbox, like a failed `create`. A fresh token the work hands in
+  (`writeGitToken`, from a renewal) is written the same way, one write at a
+  time per session, each writing the newest the session holds, so the newest
+  lands last; one that fails is logged, never quoted. Then the runner runs
+  `consola-session-start`, its output only
   listened to (`keepOutput: false`). It is created locked, with no
   `publicPorts`: every port the sandbox listens on (a dev server the person
   approves included) needs the provider's credential, which no browser holds.
@@ -189,13 +306,38 @@ left unsealed only for that runner's id ("Copying a session's record out",
   Consola", https://linear.app/consola/issue/CON-105). So a chat that does not
   go through the gateway reaches nothing. A second start for a session held is
   ignored; a start once the runner is stopping is `failed`, with no sandbox,
-  since nothing would stop it.
+  since nothing would stop it. Every update is said through the work's update
+  sender (`say`, `makeUpdateSender`), scrubbed first.
+  - **Around a start.** The work forks a session's start, so its stop, its
+    abandon and a fresh token can come before the start began or while it
+    runs. A stop before it makes no sandbox, and the session is `failed`
+    (`The session was stopped before it was ready.`); a stop while the
+    sandbox is being made stops it once made (its id said first), and before
+    `ready` is `failed` the same way. A token before the sandbox is made is
+    kept, and the start writes the newest it holds instead of its claim's. An
+    abandon before the start makes it do nothing. The runner remembers the
+    sessions whose path here is over (and what was asked about one whose start
+    has not begun) up to `REMEMBERED_SESSIONS_MAX` each, so an ask that comes
+    after a session's end is for nothing.
+  - **Let go** (`abandon`: the session's lease is another runner's). The
+    runner stops reading it (every later stdout and stderr chunk of its
+    command is ignored, so nothing more reaches its record's copy or the
+    cell), stops renewing its sandbox's lifetime, drops its record's copy
+    with no word to the cell and no seal (`RecordCopier.drop`), says no end,
+    and never stops its sandbox or asks its provider anything more: a call
+    already under way (a create, a file's write) runs on, but nothing follows
+    it (a sandbox still being made is left running once made; a token being
+    written is not moved into place, and one waiting behind it is not written;
+    no further batch of an agent run's files is written), and neither the
+    cell's stop nor the runner's own reaches it after. It returns once the
+    session's path here is over.
 - **A session with no repository** (a `session.start` that leaves
-  `repository` out: an agent run of a factory that names none). It is checked
-  for its harness alone. Its sandbox gets no `CONSOLA_REPOSITORY`, and no git token, neither
-  `GIT_TOKEN` nor `GH_TOKEN`, whatever the runner holds (`sandboxEnvFor`), so
-  its agents can push nowhere; the start script clones nothing and leaves
-  `/workspace/repo` empty, where the host works. An agent run's files still go
+  `repository` out: an agent run of a factory that names none; its claim
+  brings no git token). Its sandbox gets no `CONSOLA_REPOSITORY`, neither
+  `CONSOLA_GIT_TOKEN_FILE` nor `CONSOLA_GH_TOKEN_FILE` (`sandboxEnvFor`), and
+  no token file is written, nor a fresh token, so its agents can push nowhere;
+  the start script clones nothing and leaves `/workspace/repo` empty, where the
+  host works. An agent run's files still go
   under `AGENT_RUN_FACTORY_DIR`. The templates built before 2026-11-27 clone
   unconditionally, so such a session fails there until they are rebuilt
   (`packages/host/sandbox-template/README.md`).
@@ -218,15 +360,15 @@ left unsealed only for that runner's id ("Copying a session's record out",
   stop it up to that second before the cap, so the runner's own stop at the
   cap comes first (`lifetimeStopAfterMs`, "Backstops").
 - **What a line becomes** (the protocol's `readSessionLine`, `updateForLine`;
-  stdout arrives in chunks, `HostLineBuffer` makes them lines). `ready` exposes the port it names
-  (never a fixed 7420) and says `{ status: 'running', hostUrl, hostHeaders }`
-  with the provider's address, once it is an origin the cell takes
-  (`isHostUrl`), and the headers a request there needs (`exposePort`'s
-  `headers`: a locked sandbox's credential, empty for public ports, checked by
-  `isHostHeaders`, logged nowhere), which the cell keeps sealed and its
-  callers add; an address or headers that cannot be had fail the session and
-  stop its sandbox. The two are said again with `running` after every
-  `hello`. `title` says the title, and `agent-run` the run's report (`agentRun`, below).
+  stdout arrives in chunks, `HostLineBuffer` makes them lines). `ready` exposes
+  the port it names (never a fixed 7420) and says
+  `{ status: 'running', hostUrl, hostHeaders }` with the provider's address,
+  once it is an origin the cell takes (`isHostUrl`), and the headers a request
+  there needs (`exposePort`'s `headers`: a locked sandbox's credential, empty
+  for public ports, checked by `isHostHeaders`, logged nowhere), which the cell
+  keeps sealed and its callers add; an address or headers that cannot be had
+  fail the session and stop its sandbox. `title` says the title, and
+  `agent-run` the run's report (`agentRun`, below).
   `sandbox-link` (42.49, CON-217; the protocol's "Sandbox links") exposes the
   port it names, judged as the line is read (`sandboxLinkRefusal`): only after
   `ready` and before the session's end, never the host's own port, never one
@@ -236,26 +378,28 @@ left unsealed only for that runner's id ("Copying a session's record out",
   once and `SANDBOX_LINKS_PER_SESSION_MAX` at most; the provider's call then
   runs on a fiber of its own, within `SANDBOX_CALL_TIMEOUT`, so the lines
   behind it go on being read. It says `{ link: { port, url, headers, endsBy } }`
-  (`endsBy` the lifetime cap, in seconds), again after every `hello` behind
-  `running`; a port that cannot be exposed, or at an address or with headers
-  the cell does not take, is logged by its number, never the session's
-  failure. It names no one: who may open a link is the cell's to say. The start script's `clone-failed` says `failed` with its
+  (`endsBy` the lifetime cap, in seconds); a port that cannot be exposed, or at
+  an address or with headers the cell does not take, is logged by its number,
+  never the session's failure. It names no one: who may open a link is the
+  cell's to say. The start script's `clone-failed` says `failed` with its
   message, and is read only before `ready` (the script prints it before the
   host runs). `status`, `dev-pass`, the host's `exit` and anything unreadable
   say nothing, and the record's lines go to that session's own copy instead
-  ("Copying a session's record out", below). Once a session's end is said, a
-  later `ready` exposes nothing. A record line (one that starts
+  ("Copying a session's record out", below), where a line that starts a
+  record line and cannot be read ends what the copy takes. Once a session's
+  end is said, a later `ready` exposes nothing. A record line (one that starts
   `{"type":"record-`, `RECORD_LINE_START`, as the host writes one: `type` its
   first key) is read up to `CONVERSATION_RECORD_LINE_MAX_BYTES`
   (`MAX_LINE_BYTES`, the frame limit less 64 KiB), and any other line up to
   64 KiB (`MAX_OTHER_LINE_BYTES`), each counted in bytes of UTF-8 as the pipe
   carries them, never in UTF-16 code units; a longer one is dropped whole (a
-  record line dropped so is one the copy did not take, and its seal says so).
+  record line dropped so is said where it came, `TOO_LONG_RECORD_LINE`, and
+  its session's copy takes nothing after it).
   A line is kept in the pieces it came in and joined once, at its newline, and
   its kind is decided once its first 16 characters have come, so a long line
   in small chunks costs its length, never its square: a record line of
-  megabytes read again at every 512 B chunk held the runner for seconds,
-  past every session's pong.
+  megabytes read again at every 512 B chunk held the runner, its polls and
+  renewals and every other session's lines, for seconds.
   The lines are untrusted: the agent in the sandbox can print on the host's
   stdout, so any line may be its own. Each stream is read for its own
   sandbox's session alone, and a line moves nothing but that session. Only
@@ -268,13 +412,15 @@ left unsealed only for that runner's id ("Copying a session's record out",
   `AGENTS.md`, "Agent runs"). Nothing else about an ordinary session changes.
   - Its variables (`sandboxEnvFor`) add `CONSOLA_AGENT_RUN`
     (`/workspace/.consola/agent-run.json`, `AGENT_RUN_FILE`), `CONSOLA_CHECKOUT_REF`
-    and `CONSOLA_CHECKOUT_SHA` when the run names a `checkout`, and `GH_TOKEN`, the
-    git token's value, when the runner has one and the run has a repository, so `gh`
-    acts as the token's user.
+    and `CONSOLA_CHECKOUT_SHA` when the run names a `checkout`, and, when the run
+    has a repository, `CONSOLA_GH_TOKEN_FILE`, the git token's file, which the
+    template's `gh` wrapper reads at every call, so `gh` acts as the token's user
+    with the newest token (never `GH_TOKEN`).
   - Once the sandbox is made and before its start script runs, the runner writes
     each of the run's `files` at `/workspace/factory/<path>`
     (`AGENT_RUN_FACTORY_DIR`) and the whole run as JSON at `AGENT_RUN_FILE`
-    (`agentRunFilesFor`, eight at a time), all within `SANDBOX_CALL_TIMEOUT`. A
+    (`agentRunFilesFor`, eight at a time), all within `SANDBOX_CALL_TIMEOUT`, and
+    then, with a repository, the git token's file ("A session's sandbox"). A
     write that fails or takes longer fails the session, naming the file, and
     stops its sandbox, like a failed `create`.
   - The start script fetches the checkout's ref after the clone, through the same
@@ -285,27 +431,33 @@ left unsealed only for that runner's id ("Copying a session's record out",
     (`HostLine`, read by `readHostLine`, which reads its report with
     `readAgentRunReport`) becomes `session.update { sessionId, agentRun }`, scrubbed (`scrubAgentRunReport`: summaries and ids, then bounded
     to `AGENT_RUN_SUMMARY_MAX`; a dispatched agent whose name holds a secret is
-    left out). The last report is kept and said again with the session's
-    `running` state after every `hello`.
+    left out).
   - `scripts/agent-run-smoke.ts` plays the cell for one run against the real
     runner, from the repository's root: `node --env-file=packages/runner/.env
     packages/runner/scripts/agent-run-smoke.ts --repository <owner/name> --agent-run
-    <file.json> [--harness claude] [--timeout-minutes 45]`. It prints each update as
-    a line, the run's summary at its end, and, for a client to watch the chat
-    with, the host's socket address, the session's id and a fresh pass every
-    four minutes (and on SIGUSR1); it stops the session and
-    the runner, and exits 0 only for `done`.
-- **What an end becomes** (`updateForExit`), said once, the cell's stop always
-  `stopped`. Before `ready`, any end the cell did not ask for is `failed` (the
-  cell keeps a starting session starting on a `stopped`), with the last line on
-  stderr for a non-zero exit. After it, the host's own exit (its `exit` line) and
+    <file.json> [--harness claude] [--timeout-minutes 45]`. Its cell is
+    `testing/standInCell.ts` on loopback, which the runner reaches with
+    `--api-url`; the session's claim brings the harness's key
+    (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`) and a git token (`GIT_TOKEN`),
+    which the tool reads from its own environment (lines of that `.env` the
+    runner never reads) and keeps out of the runner's. It prints each update
+    as a line, the run's summary at its end, and, for a client to watch the
+    chat with, the host's `ws:` address, the session's id and a fresh pass
+    every four minutes (and on SIGUSR1); it has the cell stop the session,
+    stops the runner, and exits 0 only for `done`.
+- **What an end becomes** (`updateForExit`), said once, through the work's
+  update sender, which sends it until the cell takes it. Before `ready`, every
+  end is `failed`, never `stopped` (the cell keeps a starting session starting on
+  a `stopped`): the cell's stop is `The session was stopped before it was
+  ready.` (`STOPPED_BEFORE_READY`), and a non-zero exit carries the last line on
+  stderr. After it, the cell's stop, the host's own exit (its `exit` line) and
   the runner's stop are `stopped`; a non-zero exit is `failed` with the last line
   on stderr; a signal from elsewhere is `failed` ("The session's sandbox
   ended."), and so is exit 0 with no `exit` line, since the host ends that way
   only when something in the sandbox stopped it. A provider's failure (quota, a
   missing template's `not-found`) is `failed` with its message.
 - **A ready host finishes first.** Before the runner stops a ready session's
-  sandbox for the cell's `session.stop`, the lifetime cap or its own shutdown,
+  sandbox for the cell's stop, the lifetime cap or its own shutdown,
   it asks the host to finish (`finishHost`): it runs the template's finish
   script (`SESSION_FINISH_ARGV`, `consola-session-finish`), which sends the host
   SIGTERM, on which the host prints its record's `record-done` as it stops. It
@@ -324,15 +476,16 @@ left unsealed only for that runner's id ("Copying a session's record out",
   before the cap, so both are over by it.
 - **Backstops.** The sandbox is stopped whenever its session ends: when its
   command ends, and at once when the session fails while its command runs on
-  (a failed clone, a port that cannot be exposed), since an ended session is
-  in no `hello` and the cell could never ask for that stop. The
-  runner also stops it on the cell's `session.stop`, `EXIT_LINE_GRACE` (30 s,
-  over the host's 15 s shutdown grace) after the host's `exit` line, at the
-  lifetime cap (`--max-session-minutes`), and on SIGTERM or SIGINT, when it says
-  each session's end while the socket is still open, then stops every sandbox,
-  then closes the socket (1001) and exits 0. Its stop for the cap comes
-  `SANDBOX_STOP_TIMEOUT` and `HOST_FINISH_GRACE` (30 s and 10 s) before it
-  (halfway to a cap under 80 s; `lifetimeStopAfterMs`): the provider stops the sandbox at the cap, or up to a
+  (a failed clone, a port that cannot be exposed), since once its end is taken
+  the work lets its lease go, and nothing could ask for that stop. A session
+  let go (`abandon`) is the one whose sandbox the runner never stops. The
+  runner also stops it on the cell's stop (a `stop` its long poll answers, or
+  a renewal's `stop`), `EXIT_LINE_GRACE` (30 s, over the host's 15 s shutdown
+  grace) after the host's `exit` line, at the lifetime cap
+  (`--max-session-minutes`), and as the runner stops ("Stopping", below). Its
+  stop for the cap comes `SANDBOX_STOP_TIMEOUT` and `HOST_FINISH_GRACE` (30 s
+  and 10 s) before it (halfway to a cap under 80 s; `lifetimeStopAfterMs`):
+  the provider stops the sandbox at the cap, or up to a
   second before it, and were it first the session's command would end before
   the runner's stop, and read as a sandbox that ended by itself (`failed`). So
   the runner's stop is asked first, and over by the cap, and the session is
@@ -344,9 +497,10 @@ left unsealed only for that runner's id ("Copying a session's record out",
   a deadline is set `SHUTDOWN_STOP_TIMEOUT` (10 s) from that moment, and every
   sandbox's stop and every wait for a stopped sandbox's command (otherwise up
   to 10 s, `STOPPED_COMMAND_WAIT`) ends by it, however late it began: a stop
-  that begins 1 s into the shutdown gets the 9 s left. That leaves the
-  socket's close its 3 s inside the 15 s grace. Past either bound, it is
-  logged and the session's end is said anyway.
+  that begins 1 s into the shutdown gets the 9 s left. That leaves the ends
+  and the seals time to be taken, and the leases to be let go, inside the
+  15 s grace ("Stopping"). Past either bound, it is logged and the session's
+  end is said anyway.
 - **A provider's calls are bounded.** `create`, `start` and `exposePort` (E2B
   makes network calls for each) fail the session past `SANDBOX_CALL_TIMEOUT`
   (60 s): `The sandbox was not made within 60 s.`, `… did not start the
@@ -355,58 +509,59 @@ left unsealed only for that runner's id ("Copying a session's record out",
   sandbox made after its create timed out is stopped as it arrives (logged).
   These bounds are not the shutdown's: a call still pending when the runner
   stops can outlast the grace, and the forced exit is what ends that.
-- **The forced exit.** However the runner begins to stop (a signal, a
-  replacement, a failure), it first arms it (`RunnerStopping`, which
-  `runRunnerProcess` provides), the backstop should stopping still hang: past
-  15 s it exits 1, saying "the runner did not stop in time" (`bin.test.ts`,
+- **Stopping.** SIGTERM or SIGINT interrupts the runner, and a failure ends
+  it; either way it stops in this order, while its scope, and with it every
+  keeper, sender and copy it waits on, is still open:
+  1. It arms the forced exit (`RunnerStopping`, below).
+  2. It takes no more work (`stopTakingWork`): no poll, and no claim; a claim
+     already under way goes on, since the cell may have granted it, and a
+     session it brings is failed at its start.
+  3. It stops every sandbox (`stopAll`): each session's end said first, a
+     ready host asked to finish, the sandbox stopped and the record sealed,
+     each stop and wait bounded by `SHUTDOWN_STOP_TIMEOUT` (above).
+  4. It waits for its leases to be let go (`allReleased`): each session's end
+     taken and its record's seal answered, then its release, until
+     `SHUTDOWN_RELEASE_BY` (13 s, `bin.ts`) after it began to stop. A lease
+     still held then is logged by its session's id and left to the cell's
+     sweep, which ends the session and seals what the cell holds `unfinished`
+     once the lease runs out (`apps/cloud-api/AGENTS.md`, "The runner pool").
+  5. Its scope closes, which ends every call still under way, and the process
+     exits: 0 after a signal (its leases let go, or left to the sweep), 1 after
+     a failure, saying what failed on stderr (`RunnerFailed`, scrubbed of
+     every secret it held as it failed, and the whole line again of the pool's
+     secret and the E2B key).
+
+  A stopping runner stops its sandboxes and seals their records: no runner
+  takes another's session over yet, so none is left running for one.
+- **The forced exit.** However the runner begins to stop (a signal or a
+  failure), it first arms it (`RunnerStopping`, which `runRunnerProcess`
+  provides), the backstop should stopping still hang: past `SHUTDOWN_GRACE`
+  (15 s) it exits 1, saying "the runner did not stop in time" (`bin.test.ts`,
   a sandbox whose create never returns: `CONSOLA_TEST_SANDBOX_CREATE=hangs`,
-  `LocalProvider`'s `createHangsForTests`).
-- **The socket** (`adapters/cellSocket.ts`, on `ws`: Node's own WebSocket cannot
-  portably send `Authorization`). Each connection opens with `hello` (the offer,
-  `runningSessionIds`, `endedSessions`, and `copyingSessionIds`, the sessions
-  whose record is still being copied), then every live session's state
-  again (`running`, its address and title), since the cell may drop updates
-  that went on a socket it replaced, then every record message the cell has
-  not acknowledged, in order (below). An update while the socket is down is not
-  queued; an end is held for the next `hello` (`EndedSessions`). Once it went
-  out, a ping follows it, and it is heard only when that ping's pong comes back
-  (the cell reads a socket's frames in order); should the connection close
-  first, however long it was open, the end goes again in the next `hello`. An
-  id is never listed as running and ended at once. A `hello` over the socket's
-  frame limit (`RUNNER_SOCKET_FRAME_LIMIT_BYTES`, the protocol's 4 MiB) sends
-  its ends without their messages. A drop is dialled again
-  after a jittered wait doubling to 30 s (`reconnectDelayMs`), starting over
-  once a connection has held 10 s. A close with 4000 means another process with
-  this secret said hello and replaced this one: it stops its sandboxes (as at
-  SIGTERM, within the shutdown's bound), stops dialling and exits 1 saying so,
-  so two runners sharing a secret never take the socket from each other in a
-  loop. Frames over 4 MiB close the socket (1009); a frame
-  `readCellMessage` refuses is logged with its reason and dropped. A record's
-  `record.ack`, `record.resend` and `record.refused` go to the copies
-  (`bin.ts`), and a record's message goes only on a socket that said `hello`
-  (`sendRecord`). A failure of
-  the runner's own while connected ends that connection, never the dialling.
-  **The heartbeat** (`Pings`): a ping at least every `HEARTBEAT_INTERVAL_MS`
-  (25 s), each carrying its number, which the pong echoes; a ping unanswered
-  for `PONG_TIMEOUT_MS` (10 s) drops the socket (`terminate`) and dials again,
-  so a socket that died without a close (a NAT that forgot it, a laptop that
-  slept, a cell gone without a reset) is not written into for the minutes TCP
-  takes to notice. The cell answers pings as `ws` does by default.
-- **Secrets.** It never logs its environment. Its secret variables are one
-  list, `RUNNER_SECRET_VARIABLES` (`core/runnerDecisions.ts`): the runner
-  secret, the git token (and `GH_TOKEN`, which an agent run's sandbox gets),
-  each harness's API key and `E2B_API_KEY`, and
-  `bin.test.ts` fails on a secret-named variable the runner's source reads that
-  the list lacks. Its log lines (stderr, `consola-runner: …`)
-  and every update are scrubbed of those variables' values (`secretValuesOf`,
-  `scrubSecrets`, as they are and URL-encoded, each made the protocol's
+  `LocalProvider`'s `createHangsForTests`; `stopAll` waits for a create under
+  way, which only its own 60 s bounds).
+- **Secrets.** It never logs its environment. The runner's own secret
+  variables are one list, `RUNNER_SECRET_VARIABLES` (`core/runnerDecisions.ts`):
+  `CONSOLA_RUNNER_SECRET` and `E2B_API_KEY`; `bin.test.ts` fails on a
+  secret-named variable the runner's source reads for its value that the list
+  lacks. What it scrubs is a `SessionSecrets` (`core/sessionSecrets.ts`): those
+  two from the start, and each held session's model key and git tokens, added at
+  its claim (a token a renewal rotated in too, so the old one stays scrubbed)
+  and forgotten at its release, which waits for the session's last line to be
+  read (`settled`), so a key or token is taken out of every log line, update
+  and record line from the claim that brought it until the session is
+  released. Its log lines (stderr, `consola-runner: …`)
+  and every update are scrubbed of the set's values (`scrubSecrets`, as they
+  are and URL-encoded, each made the protocol's
   `REDACTED`, as the start script makes the git token), errors and
   titles before they are bounded to 1000 characters, an agent run's report
   before it is bounded to the protocol's caps (`scrubUpdate`), a
   command's stderr as it arrives, before its tail is cut (`StderrTail` holds back
   what may start a secret split across chunks), and what a record line carries
   (its head, each event, each app document's entry) before the copy holds it,
-  in every string and key (`JsonScrubber`, below). `hostUrl` is the provider's
+  in every string and key (`JsonScrubber`, below). `StderrTail` and
+  `JsonScrubber` follow the set, and work their forms out again only when its
+  `version()` moves. `hostUrl` is the provider's
   address, checked as an origin, never the sandbox's text. Stdout stays empty.
 
 ## Copying a session's record out
@@ -418,10 +573,11 @@ seals it when the session ends; the cell keeps it and serves it back
 (`apps/cloud-api/AGENTS.md`, "An ended session's record"). The rule is the
 protocol's (`packages/runner-protocol/AGENTS.md`, "Copying a record out"),
 which is authoritative; this is the runner's side of it. The decisions are
-`core/recordCopies.ts` (`RecordCopies`, handed the time, answering what to send
-and log), the clock and the sends `adapters/recordCopies.ts`
-(`makeRecordCopier`, whose `run` ticks every `RECORD_TICK`, 250 ms, for the
-runner's life).
+`core/recordCopies.ts` (`RecordCopies`, handed the time, answering what to
+send and log), the sends `adapters/recordCopies.ts` (`makeRecordCopier`, made
+in the runner's scope: a sender for each copy with something to send, and
+`run`, which builds the batches whose first line waited every `RECORD_TICK`,
+250 ms, for the runner's life).
 
 - **Each stream is its own session's.** `sandboxSessions.ts` hands a record line
   (`record-head`, `record-event`, `record-app-document`,
@@ -433,7 +589,10 @@ runner's life).
   entry) has every secret the runner holds taken out of its strings and keys
   (`JsonScrubber`, the value scrubbed, never its JSON text, so the JSON stays
   whole), and is measured after the scrub. The agent can print a token into
-  its conversation, and the record is kept by the cell for good.
+  its conversation, and the record is kept by the cell for good. The secrets
+  are the runner's `SessionSecrets`, which the copies follow as they change:
+  a session's model key and git token from its claim, and a token a renewal
+  rotated in, are taken out of every line read after they came.
 - **A document's chunks are never changed** (42.46, CON-214): the cell checks a
   document's bytes against its hash, so a scrub would only spoil them. A chunk
   that holds a secret, alone or joined to the end of the chunk before it of
@@ -453,7 +612,7 @@ runner's life).
   A batch carries its chunks in `appDocumentChunks`, after its documents, and
   only when it has some. Chunks are not counted in `taken`.
 - **Batches.** The head starts the copy; each event and document joins the
-  next batch, and a batch goes `RECORD_BATCH_WAIT_MS` (1 s) after its first
+  next batch, and a batch is built `RECORD_BATCH_WAIT_MS` (1 s) after its first
   line, or at once when the next would not fit beside it. Batch 0 carries the
   head alone of all; a later batch holds at least one event or document. Every
   batch is measured as the cell counts it (`conversationRecordBatchBytes`, the
@@ -468,125 +627,109 @@ runner's life).
   drops the copy, unsent, logged with the session's id.
 - **What is left out.** A line before the head, a second head, and anything
   after the host's `record-done` are not taken, so the counts tell.
+- **A record line it cannot read ends what the copy takes.** A line that
+  starts a record line (`RECORD_LINE_START`) and is longer than
+  `MAX_LINE_BYTES` (`HostLineBuffer.read` says where it dropped one,
+  `TOO_LONG_RECORD_LINE`), is not JSON, or is one the protocol's reader
+  refuses (`recordLineProblem`) is never skipped: its session's copy takes
+  nothing more of its record, `record-done` included, and its seal says
+  `copy-fell-behind` whatever that `record-done` would have said
+  (`RecordCopier.broken`), logged once with the session's id and the reason
+  through `safeReason`. What came before it is copied. Skipping it would let
+  the lines after it, and a `record-done` whose counts happen to match what
+  was taken, seal a record whole that misses what nobody could read. A line
+  that does not start a record line is not judged: the start script and the
+  agent print what they like.
 - **The seal.** When the session ends, once every line of its command is read
   (whatever ended it: the cell's stop, the host's idle exit, the lifetime cap,
-  a crash, the runner's own stop, which seals before the socket closes; a stop
-  of the runner's or the cell's asks a ready host to finish first, so its
-  `record-done` is among those lines), the
-  pending batch goes, then `record.seal` with the runner's end: `endedAt` now,
-  and `cutOff` from `cutOffForHostCopy(done, taken)` (no `record-done` is
-  `unfinished`; counts other than the lines taken are `copy-fell-behind`), or
-  `too-large` when the runner cut the copy. A session whose host printed no
-  head has no record, and nothing is sent. The runner never assembles or seals
-  the record's contents: the cell does.
-- **Held until acknowledged.** Every message is held, as the JSON it was first
-  sent as, until a `record.ack` (cumulative) covers it; the copy is done once
-  its seal's is. Pending items are held as their JSON too, and a batch's JSON
-  is put together from them, never parsed and written again.
-- **A budget out on a connection.** At most `RECORD_IN_FLIGHT_MAX_BYTES`
-  (16 MiB) of record messages are out on a connection and unanswered; the rest
-  wait, the copies oldest first and each copy's in order, and go as the cell's
-  answers free the budget (a message larger than it goes alone, once nothing
-  else is out). The cell reads every runner's messages in one queue and closes
-  the socket whose frame would take what waits there of the runner, across
-  all its sockets, past `RUNNER_QUEUED_MAX_BYTES` (48 MiB, three times this
-  budget; `apps/cloud-api/AGENTS.md`, "The runner's socket"), so a backlog
-  after a long disconnect, or a cell that is slow, drains as the cell answers
-  and never lands in its queue whole. The two numbers move together: three
-  windows leave room for one still waiting in the queue, the probes sent while
-  its answers are overdue (below), and, after the socket drops and comes back,
-  the next window while the last one's frames still wait there. A close frees
-  the budget: the next `hello` starts it again.
-- **Sent again**, in order and within the budget: after each `hello` (all that
-  is held); and on a `record.resend`, from its number, once per gap (a resend
-  from the number the cell last asked one from is ignored until an ack moves
-  past it). An answer never says that an earlier message was lost: the cell
-  answers in the order it read, but a message sent again may still wait there
-  as it was first sent, so nothing is sent again because a later one was
-  answered.
-- **Probed when its ack is overdue.** A copy the cell has not acknowledged for
-  `RECORD_ANSWER_OVERDUE_MS` (30 s), since the latest of its oldest message's
-  last send, its last probe and the cell's last ack of it (never another
-  copy's answers, nor a resend the runner ignored), sends one message out
-  again, alone, and nothing else: the rest stay out, since a cell that was
-  only slow still holds them in its queue. Which one: its newest out, whose
-  answer says what the cell holds (an ack of a message it holds, or a
-  `record.resend` from the first it lacks, which the runner acts on, so what a
-  cell lost, a store that failed or a database that was down, goes again at
-  once); or, while a resend the runner acted on is in force, the message that
-  resend asked for, which the cell answers with an ack, since it holds every
-  message below it. That resend stays in force: through a slow cell, its later
-  resends from that number answer the first sends it read past the gap while
-  what went again still waits in its queue, and acting on one would send all
-  of it a third time. Each probe of a copy in a row doubles the wait, up to
-  `RECORD_ANSWER_OVERDUE_MAX_MS` (5 min), starting over once an ack moves the
-  copy. One probe is out at a time on a connection, in rounds: a round ends
-  twice the wait after its probe, doubling with each probe in a row the cell
-  gives no answer about, up to the same five minutes (probes at 30 s, 90 s,
-  210 s, 450 s, then every five minutes), and an answer about the copy probed
-  starts them over. A probe the cell has given no answer about by its round's
-  end passes on, to the next copy whose ack is overdue after the one probed
-  last, the copies oldest first, coming round to that one last. So a copy
-  whose store always fails cannot keep the probe from one that lost only its
-  newest message, and a queue that does not move gets one message a round,
-  never one per copy, and never the window. A `record.refused` drops the copy.
-- **Given up** (dropped, logged with the session's id) at the first of: its
-  oldest unacknowledged message unacknowledged for
-  `CONVERSATION_RECORD_GIVE_UP_MS` (an hour) of time connected (a `hello` to the
-  socket's close); that message sent `CONVERSATION_RECORD_RESENDS_MAX` (60)
-  times, the first included (the next send is not made); and, across every
+  a crash, the runner's own stop; a stop of the runner's or the cell's asks a
+  ready host to finish first, so its `record-done` is among those lines), the
+  pending batch is built, then `record.seal` with the runner's end: `endedAt`
+  now, and `cutOff` from `cutOffForHostCopy(done, taken)` (no `record-done` is
+  `unfinished`; counts other than the lines taken are `copy-fell-behind`),
+  `too-large` when the runner cut the copy, or `copy-fell-behind` when a record
+  line could not be read. E2B drops output a reader too slow to take it, so
+  the counts' check is what tells a record that lost lines from a whole one.
+  A session whose host printed no head has no record, and nothing is sent.
+  The runner never assembles or seals the record's contents: the cell does.
+- **One message at a time, over the pool's calls.** Each copy has a sender of
+  its own while it has something to send: it sends the oldest message the cell
+  has not acknowledged (`RecordCopies.next`) with `CellApi.batch`
+  (`POST /api/runner/sessions/{sessionId}/record/batches`) or, for the seal,
+  `CellApi.seal` (`…/record/seal`), waits for the answer, and only then sends
+  the next, so a copy's messages reach the cell in order and the cell never
+  reads one past a gap the runner made. The copies go side by side, each in
+  its own order. Every call carries the session's lease as the book holds it
+  (`LeaseBook.leaseOf`). The work holds a session's lease in the book from its
+  claim on, before the session starts, so a session with none there was
+  released or lost: its copy is dropped, logged with its id, never left
+  waiting (a record line taken for it, or its sender finding no lease;
+  `RecordCopies.unleased`), and the cell seals what it holds when the lease
+  goes. Every message is held, as
+  the JSON it was built as, until an ack covers it, and the same text goes
+  every time; pending items are held as their JSON too, and a batch's JSON is
+  put together from them, never parsed and written again.
+- **The cell's answer** (`apps/cloud-api/AGENTS.md`, "The runner pool") says
+  what goes next (`RecordCopies.answered`, `failed`, `refused`):
+  - `record.ack` of the message sent lets it go, and the next goes at once;
+  - `record.resend` from the one after the message sent says the cell holds
+    it: it is let go, and the next goes at once. One from the message sent
+    lets nothing go: it goes again after the wait below, as after a failure
+    (a resend from 2 sends 2 again). One from below the message sent asks for
+    what the cell acknowledged and the runner let go, and drops the copy;
+  - `record.refused`: drops the copy, logged with the cell's reason through
+    `safeReason`;
+  - `lost` (409 `lease_lost`): drops the copy with no word to the cell, and
+    marks the lease lost (`LeaseBook.lose`), whose keeper then lets the
+    session go (`work.ts`);
+  - a refused call (`CellUnreachable.refused`, a 400 or a 413) drops the copy,
+    logged: the same call is answered the same;
+  - any other failure (no connection, a timeout, a 503, which keeps nothing,
+    an answer the reader refuses) sends the same message again after
+    `RECORD_RETRY_FIRST_MS` (1 s), doubling with each failure in a row up to
+    `RECORD_RETRY_MAX_MS` (a minute), starting over with an answer that lets a
+    message go. An answer is held to what was sent: an ack of any other
+    message, and a resend from past the one after the message sent, answer
+    nothing that was sent, so they count as such a failure and let nothing go.
+    One past the message sent would claim what the runner never sent: an ack
+    of a seal held behind the batch sent would end the copy with its seal
+    never sent.
+- **Given up** (dropped, logged with the session's id) at the first of: one
+  message sent `CONVERSATION_RECORD_RESENDS_MAX` (60) times, the first
+  included, with no answer that moves the copy (its sixtieth send failed, or an
+  answer asked for it a sixtieth time; at the retries' pace, about an hour of a
+  cell that does not answer, longer when calls time out); and, across every
   copy, more than `CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES` (256 MiB) held
   (unacknowledged messages and what is read and not yet batched), past which
   the oldest copies go, the one whose oldest unacknowledged message (or first
   unbatched line) came first, each logged. What it holds is a running total,
   never counted again.
-- **Listed while it is copied.** `hello`'s `copyingSessionIds` names every copy
-  with a head that is not dropped, from its head (so before the session leaves
-  `runningSessionIds`) until the cell acknowledges its seal. A dropped copy is
-  listed no more, so the cell seals what it holds `unfinished` at the next
-  `hello`.
+- **The lease is held until the seal's ack.** `RecordCopier.done` says where a
+  copy stands (`CopyState`): `copying` from its head until the cell
+  acknowledges its seal, `sealed` after, `dropped` (refused, given up, lost,
+  let go, its own reader's refusal, the holds' cap), and `none` for a session
+  whose host printed no head. The work lets a session's lease go only once its
+  end is taken, its session is `settled` and its copy is not `copying`
+  (`work.ts`), so the runner holds the lease, and renews it, while the seal
+  goes; a release that comes with a
+  copy dropped has the cell seal what it holds `unfinished` itself. A copy
+  forgotten (sealed, or
+  dropped once its session ended) is remembered by its outcome, the newest
+  `REMEMBERED_COPIES_MAX` (4096).
+- **Let go** (`RecordCopier.drop`, from `abandon`: the session's lease is
+  another runner's). Its copy is dropped with no word to the cell and no seal,
+  and nothing more of it is sent: a call already under way runs on, and its
+  answer moves nothing.
 - **Known limits.** The copies live in the runner's memory: a runner that
-  restarts loses them, and the cell seals what it holds `unfinished` at the
-  restarted runner's `hello`, but only for records of sessions that runner
-  started, by its `--runner-id` (cloud-api's `listUnsealed`). A runner that
-  restarts under another id leaves its old sessions' records `copying` for
-  good, so keep the id stable across restarts.
+  restarts loses them, and its leases run out; the cell's sweep then offers
+  their sessions for takeover or ends them, sealing what it holds `unfinished`
+  (`apps/cloud-api/AGENTS.md`, "The runner pool").
 
-  A copy dropped while its session runs (given up, refused, its own reader's
-  refusal, the holds' cap) is listed no more, but the cell seals what it holds
-  of it only as it judges the next `hello`, so until the socket next reconnects
-  the record reads `copying` at the cell. And the holds' cap goes oldest first:
-  while the cell is away, a flood of new copies (many sessions printing large
-  records at once) can push out honest older ones.
-
-  An honest runner stays within the cell's 48 MiB unless its queue stops
-  moving for a long while: a queue that does not move at all gets a window and
-  a probe of up to 4 MiB a round (at 30 s, 90 s, 210 s, 450 s, then every five
-  minutes), which pass it after about half an hour; and each time the socket
-  drops and comes back during it adds the next window, so a second time passes
-  it. Past it the cell closes
-  the socket (4001), and the runner dials again and sends what was not
-  answered, so nothing is lost; but while the queue still holds that much,
-  each new socket's first frames close it again, until the queue moves.
-  `core/recordCopies.test.ts` plays the copies against such a cell
-  ("against a cell that reads all of a runner's sockets in one queue": a
-  stall of half a minute, four and twenty minutes, one with a reconnect in
-  it, a backlog through a slow cell, a store that failed once, a database
-  down for two minutes, a store that failed once in a cell of 250 KiB/s whose
-  resends still wait in its queue when the probe goes, and a copy whose store
-  always fails beside one that lost only its seal). Through the slow cell one
-  message goes a third time, the probe, and its queue holds under two
-  windows; before the resend stayed in force, the whole window went a third
-  time and the queue reached 37 MiB.
-
-  The probe goes round the overdue copies one a round, so a copy that lost
-  only its newest message waits behind every overdue copy ahead of it in
-  turn: behind thirteen whose stores always fail, all overdue at once, it is
-  still probed within its hour (at 57.5 minutes), behind more it is given up
-  first. And when what a resend sent again is lost too, it takes two probes
-  to send it all once more: the first brings the message the resend asked
-  for, and half a minute after its ack the next brings the newest, whose
-  resend sends the rest again.
+  A copy dropped while its session runs is not sealed until its session's
+  lease is let go, so until then the record reads `copying` at the cell. And
+  the holds' cap goes oldest first: while the cell is away, a flood of new
+  copies (many sessions printing large records at once) can push out honest
+  older ones.
 
   **A stop on E2B is graceful only through the finish script.** E2B's stop
   destroys the sandbox at once, so a host the runner did not ask to finish
@@ -598,39 +741,60 @@ runner's life).
 
 ## Tests
 
-`bin.test.ts` runs `testing/localRunner.ts` against a cell of its own (a `ws`
-server on loopback), with only the machine's `PATH`, home and temporary folder
-of the test's environment (`MACHINE_VARIABLES`) and the test's stand-ins, so no
-key or setting of the developer's shell reaches it: the secret in the upgrade,
-`hello`, a `session.start` with a real key, `running` at
-`http://127.0.0.1:<port>` where the stand-in host answers, then SIGTERM:
-`stopped`, the socket closed with 1001, exit 0, no process left, and no secret
-on stderr. With
+`bin.test.ts` runs `testing/localRunner.ts` against `testing/standInCell.ts`
+over HTTP on loopback, with only the machine's `PATH`, home and temporary
+folder of the test's environment (`MACHINE_VARIABLES`), its own temporary
+folder as `TMPDIR` and the test's stand-ins, so no key or setting of the
+developer's shell reaches it: the long poll with the pool's token (the cell
+refuses a call without it), a start claimed at the number it was offered,
+with a made-up model key and a made-up `ghs_` token for
+`sprocket/catalog-portal`; the update naming the sandbox first, then `running`
+at `http://127.0.0.1:<port>`, where the stand-in host answers; the token in
+the local sandbox's `workspace/.consola/git-token`, moved into place whole;
+the stand-in's `--record` in the record's first batch; then SIGTERM:
+`stopped`, the seal (whole, though the local sandbox's stop kills its
+processes at once, `CONSOLA_TEST_SANDBOX_STOP=kills`, as E2B's does, since the
+runner asks the host to finish first), the release last, exit 0 and no
+process left. The cell's stop seals the record whole, says `stopped`, lets the
+lease go, and the runner polls again with its slot back; with
+`--record-thread`, nothing of the record is sent, and the log says why. With
 `CONSOLA_TEST_SANDBOX_STOP=hangs` (`LocalProvider`'s `stopHangsForTests`) no
-sandbox's stop returns: SIGTERM still says `stopped` and exits 0, and a
-replacement (4000) exits 1 saying why, both within the grace. With
-`CONSOLA_TEST_SANDBOX_CREATE=hangs` no create returns: SIGTERM exits 1 past
-the grace, saying the runner did not stop in time. With the stand-in's
-`--record`, a session's record reaches the cell in its first batch, the cell's
-stop seals it whole though the local sandbox's stop kills its processes at once
-(`CONSOLA_TEST_SANDBOX_STOP=kills`, as E2B's does), since the runner asks the
-host to finish first, and the seal the cell did not acknowledge goes again after
-the next `hello`, which lists the session; with `--record-thread`, nothing of
-the record is sent, and the log says why.
-It runs the real bin for each start failure, for a SIGTERM while it loads, and
-on E2B for the modules it loads ("It loads no agent code"). No test starts a
-CLI or an agent: a local sandbox runs the stand-in host.
-`sandboxSessions.test.ts` drives the sessions over the fake provider (a
-session's record lines reach its own copy alone, scrubbed, and its end seals
-it; the cell's stop, the lifetime cap and the runner's stop ask a ready host
-to finish first, so its record seals whole, while a template with no finish
-script, or a host that does not finish within the grace, leaves it
-`unfinished`), `cellSocket.test.ts` the socket against a `ws` server (`copyingSessionIds`
-and the resends after `hello`), and `core/recordCopies.test.ts` the copies'
-rules, against the protocol's own judge as the cell keeps it, and against a
-cell that reads all of the runner's sockets in one queue and counts what
-waits there (stalls, a reconnect, a backlog, failed stores), never past its
-48 MiB.
+sandbox's stop returns: SIGTERM still says `stopped`, lets the lease go and
+exits 0 within the grace. A cell that answers every release 503 has the
+runner wait until `SHUTDOWN_RELEASE_BY`, log the session it leaves to the
+sweep and exit 0 within the grace. With `CONSOLA_TEST_SANDBOX_CREATE=hangs` no
+create returns: SIGTERM exits 1 past the grace, saying the runner did not stop
+in time. In every case neither stderr nor any call the runner made holds the
+pool's token, the model key or the git token, and stdout is empty. It runs the
+real bin for each start failure, for a SIGTERM while it loads, and on E2B for
+the modules it loads ("It loads no agent code"). No test starts a CLI or an
+agent: a local sandbox runs the stand-in host.
+`sandboxSessions.test.ts` drives the sessions over the fake provider, from
+claims, the update sender a stand-in that reads every call as the cell would
+(the sandbox's id said first; the git token's file written before the start
+script, by a command naming no token, and a fresh one written over it, the
+newest last; no token in any update, log line, variable or command line; a
+session let go read, renewed and stopped no more, its copy dropped; a session
+not `settled` while its sandbox's stop, behind its end said, is still under
+way; a stop, an abandon or a token before the start began or while it runs; a
+session's record lines reach its own copy alone, scrubbed, and its end seals it, over a
+stand-in of the cell's record calls that reads each as the cell would; a record
+line that is refused, not JSON or too long ends what the copy takes, its seal
+says `copy-fell-behind`, and a finishing stop waits no more for its
+`record-done`; the cell's stop, the lifetime cap and the
+runner's stop ask a ready host to finish first, so its record seals whole,
+while a template with no finish script, or a host that does not finish within
+the grace, leaves it `unfinished`). `core/recordCopies.test.ts` holds the
+copies' rules, against the protocol's own judge as the cell keeps it: the
+batches, the scrub and the chunks; one message at a time, an ack, a resend, the
+waits after a failure, the sixtieth send, a refusal, `lost`, a refused call,
+answers held to what was sent, a session with no lease, the holds' cap, `done`
+through each state, a secret added once the copy began, and a line it could
+not read. `adapters/recordCopies.test.ts` runs the copier over a stand-in
+`CellApi` and lease book: each copy one call at a time, in order, each with
+its lease; a copy whose session has no lease, or loses it while being sent,
+dropped with no call; a failure sent again after the wait, the same text;
+`lost`, a refused call and a let-go session sending nothing more.
 `@consola/cloud-session-e2e` runs the same runner against the built cloud app,
 end to end, its sandboxes running the real host, and the stand-in with
 `--record` for the case that reads a sealed record back from the app
@@ -642,7 +806,7 @@ end to end, its sandboxes running the real host, and the stand-in with
 pnpm --filter @consola/runner test        # vp test run (Vite+), config in vite.config.ts
 pnpm --filter @consola/runner typecheck   # effect-tsgo
 node --env-file=packages/runner/.env packages/runner/src/main.ts \
-  --cell-url ws://127.0.0.1:3100/api/runner --runner-id demo-runner   # from the repo root
+  --api-url http://127.0.0.1:3100   # from the repo root
 ```
 
 The runner loads `@consola/runner-protocol` and `@consola/sandbox` from their
@@ -653,13 +817,18 @@ after changing either: `pnpm exec turbo run build --filter=@consola/runner^...`
 
 Its settings live in `packages/runner/.env`, made by copying `.env.example`
 beside it, which says what every line is for: `CONSOLA_RUNNER_SECRET` (the
-API's `RUNNER_SECRET`), `CONSOLA_RUNNER_REPOSITORIES`, `E2B_API_KEY`,
-`ANTHROPIC_API_KEY` and `GIT_TOKEN`. It is never committed, and `pnpm install`
+API's `RUNNER_SECRET`), `E2B_API_KEY` and `CONSOLA_SESSION_TEMPLATE`. It is never committed, and `pnpm install`
 links a worktree's to the main checkout's. `pnpm dev:cloud:all`
-(`tools/dev-cloud.mjs`) starts the runner once the API answers, when that file
-exists and the API's `.env` sets `RUNNER_SECRET`; a runner's `.env` still at
-`packages/host/.env`, where it lived while the runner was the host's, is read
-there, with a line saying to move it. The whole local cloud session demo, the
+(`tools/dev-cloud.mjs`, its runner's part `tools/dev-runner.mjs`) starts the
+runner once the API answers, only when that file exists, the API's `.env` sets
+`RUNNER_SECRET` and `CONNECTION_SECRETS_KEY` (which the pool opens each
+workspace's model key with), and it sets no `RUNNER_WORKSPACE_ID` (the runner
+serves the shared pool); otherwise it says which is missing and starts none. A
+runner's `.env` still at `packages/host/.env`, where it lived while the runner
+was the host's, is read there, with a line saying to move it. Once it starts,
+it says what a workspace needs before its sessions start: a model key for its
+harness in Settings › Model keys, and GitHub connected for a session on a
+repository. The whole local cloud session demo, the
 template and the gateway included, is `packages/host/AGENTS.md`'s "Local cloud
 session demo".
 

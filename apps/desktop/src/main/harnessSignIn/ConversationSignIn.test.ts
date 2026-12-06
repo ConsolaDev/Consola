@@ -45,7 +45,6 @@ const workspace = (sessions: Session[], id = 'ws-sprocket'): Workspace => ({
   defaultHarnessId: 'personal',
   scopes: [],
   groups: [],
-  labels: [],
   actions: [],
   sectionDefaults: {},
   sessions,

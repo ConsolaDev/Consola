@@ -5,6 +5,7 @@ import type { Database } from '../adapters/persistence/database.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import { createSlackStores } from '../adapters/persistence/slackStores.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
+import { socketPool } from '../adapters/runner/socketPool.js';
 import type { ServerProblem } from '../domain/mcpConnections.js';
 import type { Factory, FactoryFile } from '../domain/factory.js';
 import type { InstalledSlackApp, SlackEventCallback } from '../domain/slackEvents.js';
@@ -111,7 +112,7 @@ function ports(connected: Offer | null = offer): SlackRequestPorts {
   };
   return {
     sessions: stores.cloudSessions,
-    runners,
+    pool: socketPool(runners),
     ids: { newId: () => `session-${++sessionIds}` },
     clock: { nowSeconds: () => clockNow },
     factories: stores.factories,
@@ -629,8 +630,8 @@ describe('starting a request from Slack', () => {
     });
     expect(postedInThreads().map(([, , text]) => text)).toEqual([
       'No runner was connected for this workspace, so nothing ran.',
-      'The runner does not offer this repository, so nothing ran.',
-      "The runner does not offer the first agent's harness, so nothing ran.",
+      "Consola cannot work on this repository: neither the workspace's runner nor its GitHub connection offers it.",
+      "No runner ran the first agent's harness at the time, so nothing ran.",
     ]);
     expect(starts).toEqual([]);
   });

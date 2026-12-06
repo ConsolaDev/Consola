@@ -7,8 +7,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { MOVED_ROW_PRESS_MS } from '../../src/renderer/sidebar/shiftGuard';
 import { launchElectron } from './helpers/electron';
+import { untilRowSettles } from './helpers/sidebarRows';
 
 /**
  * Automations with a source, end to end: the shipped
@@ -780,29 +780,9 @@ async function checkNowFromMain(sources: Sources, name = RE_REVIEW): Promise<voi
     .not.toBe(before);
 }
 
-/**
- * Click `target` in a sidebar row once the list has left the row where it is
- * for longer than the sidebar's shift guard holds a row it moved
- * (`MOVED_ROW_PRESS_MS`): a press on a row that just moved, or just arrived,
- * is dropped by design, so a click cannot land on a row that slid under it.
- * Playwright's own "stable" is two frames, too short for that rule.
- */
+/** Click `target` in a sidebar row once the shift guard lets a press on it through. */
 async function clickWhenRowSettles(row: Locator, target: Locator): Promise<void> {
-  let last = '';
-  let since = Date.now();
-  await expect
-    .poll(
-      async () => {
-        const box = JSON.stringify(await row.boundingBox());
-        if (box !== last) {
-          last = box;
-          since = Date.now();
-        }
-        return Date.now() - since;
-      },
-      { intervals: [100], timeout: 15_000 },
-    )
-    .toBeGreaterThan(MOVED_ROW_PRESS_MS + 100);
+  await untilRowSettles(row);
   await target.click();
 }
 

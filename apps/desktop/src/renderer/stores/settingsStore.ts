@@ -9,7 +9,7 @@ export type ThemeMode = 'light' | 'dark' | 'system';
  * How much a session row in the sidebar says.
  *
  * `detailed` is the two-line row: what runs it and its state above the name,
- * the worktree and labels under it. `compact` is one line, the harness mark,
+ * the worktree under it. `compact` is one line, the harness mark,
  * the name and its state or age, so a long list fits on screen; everything
  * else moves into the row's tooltip.
  */

@@ -101,10 +101,21 @@ export const useNavigationStore = create<NavigationState>()(
       setSidebarWidth: (width) => set({ sidebarWidth: clampSidebarWidth(width) }),
 
       setActiveWorkspace: async (id) => {
+        const asked = get();
         const result = await windowBridge.activateWorkspace(id);
         // 'focused-elsewhere' means another window already holds it and has
         // been brought forward. This window keeps showing what it was showing.
         if (result.verdict !== 'took') return;
+        // The workspace was already on screen, and the person moved within it
+        // while main answered (a session's row, the Inbox). Their move was
+        // reported after this ask, so the answer holds the view from before
+        // it, and main now holds theirs: keep it.
+        const now = get();
+        const movedMeanwhile =
+          now.activeSessionId !== asked.activeSessionId || now.overlay !== asked.overlay;
+        if (id === asked.activeWorkspaceId && id === now.activeWorkspaceId && movedMeanwhile) {
+          return;
+        }
         closePanelOnWorkspaceSwitch(get().activeWorkspaceId, id);
         // Adopted, not cleared: main answered with what this workspace was
         // last showing, already narrowed to what it can still show. Nothing is

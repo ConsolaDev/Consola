@@ -58,7 +58,8 @@ when the code the app loads actually changes: compiled tests (`*.test.js`) and
 rebuilds that emit identical output (`pnpm build`, which `test:e2e` runs first)
 leave the running app alone, because every restart pulls its window to the
 front. E2E runs themselves are already hidden and unfocusable
-(`src/main/test-mode.ts`); set `CONSOLA_E2E_HEADED=1` to watch them.
+(`src/main/test-mode.ts`); set `CONSOLA_E2E_HEADED=1` to watch them. They run
+as many apps side by side as half the cores, or `CONSOLA_E2E_WORKERS`.
 
 No desktop unit test can find or start your own agent CLI: vitest's
 `setupFiles` (`src/main/drivers/realCliIsolation.setup.ts`, which needs
@@ -67,6 +68,10 @@ plain login shell and a PATH without `claude`, `codex` or `agy`. Where one is
 installed in `/opt/homebrew/bin` or `/usr/local/bin`, or sits on the login
 shell's PATH (`/etc/paths`, `/etc/paths.d`, `/etc/profile`), no home or PATH
 hides it, so the suite refuses to run and names the file to move.
+
+Before writing or moving a desktop test, read `apps/desktop/AGENTS.md`
+("Testing"): which layer a test belongs in, and how the renderer's browser
+tests (`*.browser.test.tsx`, in Chromium over a fake bridge) run.
 
 All commands above run from the repository root. The pnpm workspace contains
 `apps/desktop` (`consola`), `apps/website` (`@consola/website`),
@@ -145,14 +150,15 @@ CI (`.github/workflows/ci.yml`) runs a pull request's checks only where its
 change can fail them. `.github/scripts/ci-scope.mjs` asks Turborepo which
 packages the change affects (`turbo ls --affected`: the changed packages and
 every package that depends on them), and each job runs for those alone, so
-a change to one cloud app never starts the desktop's macOS jobs. A new
+a change to one cloud app never starts the desktop's macOS job. A new
 workspace package gets its own job without the workflow naming it. A
 package's job runs its typecheck, tests and build, and its `generate:check`
 when it has one (the protocol clients, whose code is checked against the
 release it is generated from, over the network, with the run's token), and
 first installs Chromium when its package
-has a `setup:browser` script (`@consola/conversation-ui`'s browser tests),
-and after its build runs its `check:browser-bundle` when it has one
+has a `setup:browser` script (`@consola/conversation-ui`'s browser tests;
+the desktop's job does the same for the renderer's, its browser folder
+cached), and after its build runs its `check:browser-bundle` when it has one
 (cloud-web's: no closed-source agent SDK in what the build wrote; the
 desktop's and the website's jobs run theirs too).
 The script also holds four rules the package graph cannot see:
@@ -175,12 +181,11 @@ relayed port), so the desktop lists `@consola/host`,
 devDependencies, and depends on `@consola/runner-protocol`. Turborepo counts
 those: a change to the host, any harness it registers, `harness-core`, the
 orchestration, `conversation` or `runner-protocol` runs the desktop's macOS
-jobs, both Desktop E2E shards, and the website, which follows the desktop.
+job and the website, which follows the desktop.
 
 `CI`, the workflow's last job, is the one status check the main branch's
 ruleset requires. It passes when every job it waits on passed or was
-skipped. Desktop E2E runs but does not block a merge yet, because main has
-known failures. CodeQL (`codeql.yml`) and a dependency review run on every
+skipped. CodeQL (`codeql.yml`) and a dependency review run on every
 pull request, and the lint job checks every installed dependency's licence
 (`.github/scripts/check-licenses.mjs`), that no package lists one made for
 tests (`@consola/harness-testing`) outside `devDependencies`
@@ -189,6 +194,28 @@ agent SDK is a dependency of its own harness alone
 (`.github/scripts/check-closed-source-sdks.mjs`). Its tests of the
 repository's scripts include `tools/closed-source-sdks.test.mjs`, which
 builds fixtures through each browser app's own Vite config.
+
+The desktop's Playwright E2E suite runs in a workflow of its own
+(`.github/workflows/desktop-e2e.yml`), because it holds macOS runners for
+many minutes: on every push to main, by hand, and on a pull request only
+while it carries the `e2e` label. Adding the label starts a run, and every
+push after it another; a pull request without it starts no macOS runner,
+and adding any other label starts or cancels nothing. A newer run on the
+same pull request, or on main, cancels the one before it. It does not block
+a merge: `CI` does not wait on it, because main has known failures.
+
+It runs on four shards with two workers each. Playwright splits shards by
+test count but keeps a file's tests together unless they may run in
+parallel, so `fullyParallel` is on: every test is its own unit, and the
+shards hold about as many tests each. The workflow sets the workers
+(`CONSOLA_E2E_WORKERS`), since Playwright's default, half the cores, is one
+on the runner's three. So two apps run side by side, and no test may share
+anything with another: each launches its own app on a profile of its own,
+and `launchElectron` gives that profile its own worktree and factory
+folders unless the spec names others. A describe whose tests share one app
+(launched in `beforeAll`) keeps them in one worker with
+`test.describe.configure({ mode: 'default' })`, or `'serial'` when each
+test builds on the one before.
 
 ## Architecture Overview
 
@@ -310,13 +337,16 @@ changes are authorised by the cookie, so they sit behind the origin check
 (403 `bad_origin`) like accounts' changes; only Better Auth's own routes
 (`/api/auth/`), which check their own origins, and GitHub's webhooks are
 outside it. Two callers are no person. GitHub's webhooks
-(`POST /api/github/webhooks`) are signed with `GITHUB_WEBHOOK_SECRET`. The
-runner's socket (`GET /api/runner`) is, for the POC until runners are
-enrolled, a shared secret (`RUNNER_SECRET`), compared in constant time, that
-admits one runner for one workspace and no person. The app signs each
-session's pass with a key of its own (`PASS_PRIVATE_KEY`), and only
-`company/adapters/token` imports `jose`; the runner's socket
-(`company/adapters/runner`) may use `hono` and `@hono/node-ws`.
+(`POST /api/github/webhooks`) are signed with `GITHUB_WEBHOOK_SECRET`. A
+runner is admitted, for the POC until runners are enrolled, by a shared secret
+(`RUNNER_SECRET`, and `RUNNER_SECRET_PREVIOUS` while it is rotated out),
+compared in constant time, that admits a runner and no person: on the shared
+pool's runner routes (`/api/runner/…`, which every runner calls), and on the
+runner's old socket (`GET /api/runner`, one runner for one workspace, which no
+runner dials any more). The app signs each session's pass with a key of its
+own (`PASS_PRIVATE_KEY`), and only `company/adapters/token` imports `jose`;
+the runner's socket (`company/adapters/runner`) may use `hono` and
+`@hono/node-ws`.
 Slack is a third (CON-144): each factory has a Slack app of its own. Slack's
 redirect after "Add to Slack" (`GET /api/slack/oauth/callback`) needs no
 cookie, since its state is signed for the workspace, the factory and the
@@ -479,10 +509,10 @@ in every cloud app, a new app included:
   `fetch` in its services.
 - The package graph cannot see a file read across apps, so
   `.github/scripts/ci-scope.mjs` checks the client with every change to the
-  API (`cloud-api` → `cloud-web`, `cloud-api` → `session-gateway` and
-  `cloud-api` → `relay`, whose clients of the gateway's and the relay's
-  routes are typed the same way: `src/adapters/api/apiContract.ts`), and a
-  new pair is added there.
+  API (`cloud-api` → `cloud-web`, `cloud-api` → `session-gateway`,
+  `cloud-api` → `relay` and `cloud-api` → `runner`, whose clients of the
+  gateway's, the relay's and the runner's routes are typed the same way:
+  `src/adapters/api/apiContract.ts`), and a new pair is added there.
 
 `apps/cloud-api/AGENTS.md` ("The contract") holds the details and the
 library's traps.
@@ -531,10 +561,12 @@ working folder is empty and that holds no git token, so its agents can push
 nowhere (`session.start` leaves `repository` out; `packages/runner/AGENTS.md`,
 "A session with no repository"). A person's New session from a factory in the web
 app starts its orchestrator too, a request only they see (`apps/cloud-api/AGENTS.md`,
-"Requests from the web"). Known gap: the sandbox holds the runner's own
-git token and loads the pull request's own `.claude` settings, whoever opened it,
-so a runner serves agent runs only on repositories whose contributors are
-trusted.
+"Requests from the web"). Known gap: the sandbox holds the session's git
+token (narrowed to its one repository, with write to its contents and pull
+requests, and to its workflows where the installation accepted that, for an
+hour and renewed while it runs) and loads the pull
+request's own `.claude` settings, whoever opened it, so a runner serves agent
+runs only on repositories whose contributors are trusted.
 
 ### The packages forked out of t3code
 
@@ -721,8 +753,9 @@ three. A command's title is the agent's own description of it, where its CLI
 gives one; an approval always shows the command itself.
 
 `packages/runner` (`@consola/runner`, AGPL, the `consola-runner` bin) is a
-workspace's runner: it dials the cloud app's runner socket and starts each
-session in a sandbox through `@consola/sandbox` (on E2B, from the
+pool runner: it long-polls the cloud app's shared pool over HTTPS
+(`apps/cloud-api/AGENTS.md`, "The runner pool") and starts each session it
+claims in a sandbox through `@consola/sandbox` (on E2B, from the
 `consola-session` template in `packages/host/sandbox-template/`, which runs the
 session host from its bundle, never published), speaking
 `@consola/runner-protocol` (the only two Consola packages it imports). It
@@ -845,7 +878,11 @@ whole bridge (`apps/website/demo/mock.ts`, typed by `DemoBridge` to hold every
 `window.*API` the app declares, less the few in `Unprovided` that the renderer
 checks for before using). A new API, or a new member of one, must land there
 too, or the site breaks: its Vercel build does not typecheck, so CI's
-`pnpm --filter @consola/website typecheck` is what notices. Vercel builds
+`pnpm --filter @consola/website typecheck` is what notices. It must land in
+the renderer's browser tests' fake as well
+(`apps/desktop/src/renderer/testing/fakeBridge.ts`): both are typed by
+`Bridge` (`renderer/types/bridge.ts`), and both draw the in-app browser from
+one stand-in (`renderer/testing/browserStandIn.ts`). Vercel builds
 the site from the files `.vercelignore` uploads alone, so a workspace package
 the renderer starts to bundle (or a file such a package's build reads) is
 uploaded there too; CI's Website job builds the site from that upload

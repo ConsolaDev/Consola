@@ -1,19 +1,7 @@
 import { useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import {
-  Check,
-  ChevronDown,
-  Folder,
-  GitBranch,
-  ListFilter,
-  Pencil,
-  Plus,
-  Settings,
-  X,
-} from 'lucide-react';
-import { EditLabelDialog } from '../Dialogs/EditLabelDialog';
-import type { Label } from '../../../shared/workspace';
+import { Check, ChevronDown, Folder, GitBranch, ListFilter, Plus, Settings, X } from 'lucide-react';
 import type { Workspace } from '../../stores/workspaceStore';
 import { useSessionFilterStore } from '../../stores/sessionFilterStore';
 import { deriveFacets, effectiveFilters, hasActiveFilters } from '../../utils/sessionFilters';
@@ -22,30 +10,23 @@ import { filteredScope, useHomeStore } from '../../stores/homeStore';
 import { useSettings } from '../../contexts/SettingsContext';
 import { addScopeViaDialog } from '../../utils/scopeActions';
 import { chooseScope, clearAllFilters } from '../../utils/sessionActions';
-import { isSessionDrag, leftDropTarget } from './sessionDrag';
-import {
-  createAndSelectLabel,
-  deleteLabelWithUndo,
-  dropSessionOnLabel,
-} from '../../utils/labelActions';
 import { scopeTrail } from '../../utils/scopeTrail';
 import { tildePath } from '../../utils/displayPath';
 
 /** Past this many scopes, the menu leads with a search field. */
 const SEARCH_THRESHOLD = 8;
 
-const FACET_TITLES: Record<Exclude<FacetKey, 'label' | 'readOnly'>, string> = {
+const FACET_TITLES: Record<Exclude<FacetKey, 'readOnly'>, string> = {
   model: 'Model',
   automation: 'Started by',
   repo: 'Repository',
 };
 
 /**
- * The one filter control for the session list, from two sources: facets
- * derived from fields a session already has (scope, model, the
- * automation that started it, its work item's repo, read-only) and the
- * labels a person made. Scope is one facet among the rest; ScopesPanel is
- * where scopes are managed.
+ * The one filter control for the session list: facets derived from fields a
+ * session already has (scope, model, the automation that started it, its
+ * work item's repo, read-only). Scope is one facet among the rest;
+ * ScopesPanel is where scopes are managed.
  *
  * It sits under Automations, inside the part of the sidebar it filters,
  * because a control reads as governing whatever sits under it, and search,
@@ -71,12 +52,9 @@ export function FilterBar({
   const { openSettings } = useSettings();
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
-  const [newLabel, setNewLabel] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
-  const [editing, setEditing] = useState<Label | null>(null);
   const chosen = useSessionFilterStore((state) => state.filters[workspace.id]);
   const { toggle } = useSessionFilterStore.getState();
-  const [dropChip, setDropChip] = useState<string | null>(null);
 
   // The same sessions the list shows for each scope, so a count never
   // promises a row that isn't there.
@@ -88,23 +66,14 @@ export function FilterBar({
   }
   const listed = workspace.sessions.filter((session) => session.name.length > 0);
   const facets = deriveFacets(listed);
-  const active = effectiveFilters(workspace, listed, chosen);
+  const active = effectiveFilters(listed, chosen);
   const isActive = (key: FacetKey, value: string) => active[key]?.includes(value) ?? false;
-  const labelCounts = new Map<string, number>();
-  for (const session of listed) {
-    for (const id of session.labelIds ?? []) labelCounts.set(id, (labelCounts.get(id) ?? 0) + 1);
-  }
   const narrowed = !!scope || hasActiveFilters(active);
   const chips = Object.entries(active).flatMap(([key, values]) =>
     (values ?? []).map((value) => ({
       key: key as FacetKey,
       value,
-      text:
-        key === 'label'
-          ? (workspace.labels.find((label) => label.id === value)?.name ?? value)
-          : key === 'readOnly'
-            ? 'Read-only'
-            : value,
+      text: key === 'readOnly' ? 'Read-only' : value,
     })),
   );
   const searchable = workspace.scopes.length > SEARCH_THRESHOLD;
@@ -117,30 +86,6 @@ export function FilterBar({
             candidate.path.toLowerCase().includes(needle),
         )
       : workspace.scopes;
-
-  const report = (reason: unknown) =>
-    setError(reason instanceof Error ? reason.message : String(reason));
-
-  const addLabel = async () => {
-    setError('');
-    try {
-      if (await createAndSelectLabel(workspace.id, newLabel)) setNewLabel('');
-    } catch (reason) {
-      report(reason);
-    }
-  };
-
-  // Deleting takes the label off every session carrying it, from a menu whose
-  // every other × only stops a filter — so it says what it did and offers the
-  // way back, rather than asking first.
-  const removeLabel = async (label: Label) => {
-    setError('');
-    try {
-      await deleteLabelWithUndo(workspace.id, label);
-    } catch (reason) {
-      report(reason);
-    }
-  };
 
   // Picking a value narrows the list; the menu stays open so several can be picked.
   const facetItem = (key: FacetKey, entry: FacetValue, text = entry.value) => (
@@ -222,9 +167,6 @@ export function FilterBar({
                 className="dropdown-content sidebar-scope-menu"
                 align="start"
                 sideOffset={4}
-                onCloseAutoFocus={(event) => {
-                  if (editing) event.preventDefault();
-                }}
               >
                 {searchable && (
                   <input
@@ -306,71 +248,6 @@ export function FilterBar({
                   </>
                 )}
                 <DropdownMenu.Separator className="dropdown-separator" />
-                <DropdownMenu.Label className="sidebar-scope-menu-heading">
-                  Labels
-                </DropdownMenu.Label>
-                {workspace.labels.map((label) => (
-                  <DropdownMenu.Item
-                    key={label.id}
-                    className="dropdown-item"
-                    onSelect={(event) => {
-                      event.preventDefault();
-                      toggle(workspace.id, 'label', label.id);
-                    }}
-                  >
-                    <span className="sidebar-scope-menu-name">
-                      {label.emoji ? `${label.emoji} ` : ''}
-                      {label.name}
-                    </span>
-                    <span className="sidebar-scope-menu-count">
-                      {labelCounts.get(label.id) ?? 0}
-                    </span>
-                    <span className="sidebar-scope-menu-check">
-                      {isActive('label', label.id) && <Check size={14} aria-hidden="true" />}
-                    </span>
-                    <button
-                      type="button"
-                      className="sidebar-scope-filter-clear"
-                      aria-label={`Edit label ${label.name}`}
-                      title="Rename or set emoji"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setMenuOpen(false);
-                        setEditing(label);
-                      }}
-                    >
-                      <Pencil size={12} aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      className="sidebar-scope-filter-clear"
-                      aria-label={`Delete label ${label.name}`}
-                      title="Delete label"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void removeLabel(label);
-                      }}
-                    >
-                      <X size={12} aria-hidden="true" />
-                    </button>
-                  </DropdownMenu.Item>
-                ))}
-                <input
-                  className="sidebar-scope-menu-search"
-                  type="text"
-                  placeholder="New label"
-                  aria-label="New label"
-                  value={newLabel}
-                  onChange={(event) => setNewLabel(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      void addLabel();
-                    }
-                    if (event.key !== 'Escape') event.stopPropagation();
-                  }}
-                />
-                <DropdownMenu.Separator className="dropdown-separator" />
                 <DropdownMenu.Item className="dropdown-item" onSelect={() => void addScope()}>
                   <Plus size={14} aria-hidden="true" />
                   Add scope
@@ -401,60 +278,20 @@ export function FilterBar({
       </div>
       {chips.length > 0 && (
         <div className="sidebar-filter-chips" aria-label="Active filters">
-          {chips.map((chip) => {
-            // A label chip is also where a session row can be dropped to give it
-            // that label: buckets are derived, so a label is the one thing a drop
-            // can assign.
-            const isLabel = chip.key === 'label';
-            const id = `${chip.key}:${chip.value}`;
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`sidebar-filter-chip ${dropChip === id ? 'drop-target' : ''}`}
-                aria-label={`Remove filter ${chip.text}`}
-                title="Remove filter"
-                onClick={() => toggle(workspace.id, chip.key, chip.value)}
-                onDragOver={
-                  isLabel
-                    ? (event) => {
-                        if (!isSessionDrag(event)) return;
-                        // Without preventDefault the browser refuses the drop outright.
-                        event.preventDefault();
-                        event.dataTransfer.dropEffect = 'move';
-                        setDropChip(id);
-                      }
-                    : undefined
-                }
-                onDragLeave={
-                  isLabel
-                    ? (event) => {
-                        if (leftDropTarget(event)) setDropChip(null);
-                      }
-                    : undefined
-                }
-                onDrop={
-                  isLabel
-                    ? (event) => {
-                        setDropChip(null);
-                        void dropSessionOnLabel(workspace.id, event, chip.value).catch(report);
-                      }
-                    : undefined
-                }
-              >
-                {chip.text}
-                <X size={10} aria-hidden="true" />
-              </button>
-            );
-          })}
+          {chips.map((chip) => (
+            <button
+              key={`${chip.key}:${chip.value}`}
+              type="button"
+              className="sidebar-filter-chip"
+              aria-label={`Remove filter ${chip.text}`}
+              title="Remove filter"
+              onClick={() => toggle(workspace.id, chip.key, chip.value)}
+            >
+              {chip.text}
+              <X size={10} aria-hidden="true" />
+            </button>
+          ))}
         </div>
-      )}
-      {editing && (
-        <EditLabelDialog
-          workspaceId={workspace.id}
-          label={editing}
-          onClose={() => setEditing(null)}
-        />
       )}
       {error && (
         <p className="sidebar-error" role="alert" title={error}>

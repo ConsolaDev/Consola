@@ -1,15 +1,13 @@
 /**
- * The runner's decisions (`@consola/runner`), apart from what it touches: what it offers, what
- * each line a session's sandbox prints and each way a sandbox ends tell the cell, what a sandbox
- * is given, what is kept out of what the cell hears, and when to dial the cell again. Nothing here
- * reaches the machine; `adapters/sandboxSessions.ts` and `adapters/cellSocket.ts` act on it.
+ * The runner's decisions (`@consola/runner`), apart from what it touches: what each line a
+ * session's sandbox prints and each way a sandbox ends tell the cell, what a sandbox is given, and
+ * what is kept out of what the cell hears. Nothing here reaches the machine;
+ * `adapters/sandboxSessions.ts` and `adapters/work.ts` act on it.
  */
 import {
   AGENT_RUN_FACTORY_DIR,
   AGENT_RUN_SUMMARY_MAX,
   CONVERSATION_RECORD_LINE_MAX_BYTES,
-  HARNESSES,
-  isRepository,
   REDACTED,
   readSessionLine,
   readSessionTemplate,
@@ -22,10 +20,11 @@ import type {
   AgentRunReport,
   EndedSession,
   Harness,
-  Repository,
   SessionStart,
   SessionUpdate,
 } from '@consola/runner-protocol';
+import { fixedSecrets } from './sessionSecrets.ts';
+import type { SecretSource } from './sessionSecrets.ts';
 
 export type ReadTemplate =
   | { readonly ok: true; readonly template: string }
@@ -91,21 +90,37 @@ export const HARNESS_API_KEYS: Readonly<Record<Harness, string>> = {
 };
 
 /**
- * Every variable of the runner's environment that holds a secret: its own secret, the git token,
- * each harness's API key, and the key of the E2B account its sandboxes run on. It is the one
- * list: the runner takes their values out of everything it logs or reports (`secretValuesOf`),
- * and never logs any of them. A new secret the runner reads joins it (`bin.test.ts` checks the
- * runner's source for one missing).
+ * Every variable of the runner's environment whose value it reads and keeps secret: its own
+ * secret and the key of the E2B account its sandboxes run on. It is the one list: the runner
+ * takes their values out of everything it logs or reports (`secretValuesOf`, which seeds
+ * `makeSessionSecrets`), and never logs any of them. A workspace's model key and a session's git
+ * tokens are not here: they come with each session's claim and are held only while it is
+ * (`SessionSecrets`). A new secret the runner reads joins it (`bin.test.ts` checks the runner's
+ * source for one missing).
  */
-export const RUNNER_SECRET_VARIABLES: readonly string[] = [
-  'CONSOLA_RUNNER_SECRET',
+export const RUNNER_SECRET_VARIABLES = ['CONSOLA_RUNNER_SECRET', 'E2B_API_KEY'] as const;
+
+/**
+ * Variables an earlier runner read and this one does not: the pool gives each session its own
+ * key and tokens with its claim. They are looked at for presence alone (`name in env`, an empty
+ * value counting as set), never for their value, so the runner can say a leftover one does nothing.
+ */
+export const NO_LONGER_READ = [
+  'CONSOLA_RUNNER_REPOSITORIES',
   'GIT_TOKEN',
-  // An agent run's sandbox gets the git token as `GH_TOKEN` too (`sandboxEnvFor`); a runner
-  // whose own environment holds one has it taken out of what it says as well.
   'GH_TOKEN',
-  ...Object.values(HARNESS_API_KEYS),
-  'E2B_API_KEY',
-];
+  'ANTHROPIC_API_KEY',
+  'OPENAI_API_KEY',
+] as const;
+
+/**
+ * Which of `NO_LONGER_READ` `env` sets, even to an empty value: presence alone (`name in env`),
+ * never the value. This helper is the one place those names are touched: `bin.test.ts`'s scan of
+ * the source sees only literal `env.NAME` reads, so it would not notice a read of a value here.
+ */
+export function leftoverVariables(env: Readonly<Record<string, string | undefined>>): string[] {
+  return NO_LONGER_READ.filter((name) => name in env);
+}
 
 /** The values `env` gives `RUNNER_SECRET_VARIABLES`, the empty ones left out. */
 export function secretValuesOf(env: Readonly<Record<string, string | undefined>>): string[] {
@@ -115,41 +130,6 @@ export function secretValuesOf(env: Readonly<Record<string, string | undefined>>
   });
 }
 
-/** The harnesses a runner offers: each one whose API key its environment holds. */
-export function harnessesFromEnv(env: Readonly<Record<string, string | undefined>>): Harness[] {
-  return HARNESSES.filter((harness) => (env[HARNESS_API_KEYS[harness]] ?? '') !== '');
-}
-
-export type ReadRepositories =
-  | { readonly ok: true; readonly repositories: Repository[] }
-  | { readonly ok: false; readonly problem: string };
-
-/**
- * The repositories a runner offers, from `CONSOLA_RUNNER_REPOSITORIES`: `owner/name`, separated by
- * commas. A repository is no secret, so a refusal names the one it refuses.
- */
-export function readRepositories(value: string | undefined): ReadRepositories {
-  const names = (value ?? '')
-    .split(',')
-    .map((name) => name.trim())
-    .filter((name) => name !== '');
-  if (names.length === 0) {
-    return {
-      ok: false,
-      problem:
-        'CONSOLA_RUNNER_REPOSITORIES must name the repositories the runner offers, as owner/name, separated by commas.',
-    };
-  }
-  const refused = names.find((name) => !isRepository(name));
-  if (refused !== undefined) {
-    return {
-      ok: false,
-      problem: `CONSOLA_RUNNER_REPOSITORIES holds ${refused}, which is not a repository as owner/name.`,
-    };
-  }
-  return { ok: true, repositories: [...new Set(names)] };
-}
-
 /** `localhost`, `[::1]` or an address in `127.0.0.0/8`, as a URL's `hostname` spells them. */
 const isLoopbackHostname = (hostname: string): boolean =>
   hostname === 'localhost' ||
@@ -157,31 +137,37 @@ const isLoopbackHostname = (hostname: string): boolean =>
   /^127(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(hostname);
 
 /**
- * Why `--cell-url` cannot be dialled, or null: it is the cell's runner socket over `wss:`, or
- * over `ws:` only to this machine's loopback, since the runner's secret travels in its handshake.
- * User info is refused (the secret goes in a header, and an address may be logged), and never
- * quoted.
+ * Why `--api-url` cannot be called, or null: it is the cloud API's address over `https:`, or over
+ * `http:` only to this machine's loopback; with no user info, no path but `/`, no query and no
+ * fragment. The runner's secret travels in a header, and an address may be logged. A problem
+ * never quotes an address that carries user info, which may hold a password.
  */
-export function cellUrlProblem(cellUrl: string): string | null {
+export function apiUrlProblem(apiUrl: string): string | null {
   let url: URL;
   try {
-    url = new URL(cellUrl);
+    url = new URL(apiUrl);
   } catch {
-    return "--cell-url must be the address of the cell's runner socket (wss://…/api/runner).";
+    return '--api-url must be the address of the cloud API (https://…, or http://127.0.0.1:<port>).';
+  }
+  if (url.protocol === 'ws:' || url.protocol === 'wss:') {
+    return `--api-url takes the API's address over https: (or http: to loopback): the runner no longer dials a socket, so it is not ${url.protocol}//… (this was --cell-url).`;
   }
   if (url.username !== '' || url.password !== '') {
-    return '--cell-url must not carry credentials: the runner sends its secret in a header.';
+    return '--api-url must not carry credentials: the runner sends its secret in a header.';
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    return `--api-url must use https: (or http: to this machine's loopback), not ${url.protocol}`;
+  }
+  if (url.protocol === 'http:' && !isLoopbackHostname(url.hostname)) {
+    return `--api-url may use http: only to this machine's loopback (127.0.0.1, ::1 or localhost), not ${url.hostname}; use https:.`;
+  }
+  if (url.pathname !== '/') {
+    return "--api-url must be the API's origin alone, with no path.";
   }
   if (url.search !== '' || url.hash !== '') {
-    return '--cell-url must not carry a query or a fragment: the runner logs it, and sends its secret in a header.';
+    return '--api-url must not carry a query or a fragment: the runner logs it.';
   }
-  if (url.protocol === 'wss:') return null;
-  if (url.protocol === 'ws:') {
-    return isLoopbackHostname(url.hostname)
-      ? null
-      : `--cell-url may use ws: only to this machine's loopback (127.0.0.1, ::1 or localhost), not ${url.hostname}; use wss:.`;
-  }
-  return `--cell-url must use wss: (or ws: to this machine's loopback), not ${url.protocol}`;
+  return null;
 }
 
 /**
@@ -213,7 +199,7 @@ export function utf8Length(text: string): number {
 
 /**
  * The longest record line a sandbox may print that the runner reads, in bytes of UTF-8 without its
- * newline: the protocol's (`CONVERSATION_RECORD_LINE_MAX_BYTES`, the socket's frame limit less
+ * newline: the protocol's (`CONVERSATION_RECORD_LINE_MAX_BYTES`, the protocol's frame limit less
  * 64 KiB), since each of a record's events comes in a line of its own.
  */
 export const MAX_LINE_BYTES = CONVERSATION_RECORD_LINE_MAX_BYTES;
@@ -227,6 +213,12 @@ export const MAX_OTHER_LINE_BYTES = 64 * 1024;
  */
 export const RECORD_LINE_START = '{"type":"record-';
 
+/** A record line `HostLineBuffer` dropped for its length, where it came among the lines. */
+export type TooLongRecordLine = { readonly tooLong: 'record' };
+
+/** What `HostLineBuffer.read` hands on for a record line it dropped for its length. */
+export const TOO_LONG_RECORD_LINE: TooLongRecordLine = Object.freeze({ tooLong: 'record' });
+
 /**
  * Turns a command's stdout, which arrives in chunks of any size, into its lines: a line split
  * across chunks is joined, and a chunk holding several is split. A line is handed on once its
@@ -237,11 +229,16 @@ export const RECORD_LINE_START = '{"type":"record-';
  * line is measured in bytes of UTF-8, as the pipe carries it and the host counts what it prints,
  * never in UTF-16 code units, which count a character of three bytes as one.
  *
+ * A record line dropped so is said where it came among the lines (`read`, `TOO_LONG_RECORD_LINE`):
+ * its session's copy takes nothing after it, since the lines that follow it would read as if none
+ * were missing. Any other line too long is dropped with no word.
+ *
  * Each chunk costs its own length, however long the line grows: the line's pieces are kept apart
  * and joined once, at its newline, and its kind is decided once, by its first
  * `RECORD_LINE_START.length` characters, and kept until then. A string grown chunk by chunk and
  * read again at each one would be copied whole every time, and a record line of megabytes read in
- * small chunks would hold the runner (and every session's pong) for seconds.
+ * small chunks would hold the runner (its polls, its renewals and every other session's lines) for
+ * seconds.
  */
 export class HostLineBuffer {
   private readonly recordMaxBytes: number;
@@ -268,11 +265,14 @@ export class HostLineBuffer {
    * now: so short a line is far under either.
    */
   private maxFor(start: string): number {
-    const maybeRecord =
-      start.length < RECORD_LINE_START.length
-        ? RECORD_LINE_START.startsWith(start)
-        : start.startsWith(RECORD_LINE_START);
-    return maybeRecord ? this.recordMaxBytes : this.otherMaxBytes;
+    return HostLineBuffer.mayBeRecord(start) ? this.recordMaxBytes : this.otherMaxBytes;
+  }
+
+  /** Whether a line that starts with `start` is a record line, or may still become one. */
+  private static mayBeRecord(start: string): boolean {
+    return start.length < RECORD_LINE_START.length
+      ? RECORD_LINE_START.startsWith(start)
+      : start.startsWith(RECORD_LINE_START);
   }
 
   /** Adds `piece` to the line, and decides its kind once its start has come. */
@@ -293,8 +293,17 @@ export class HostLineBuffer {
     this.max = null;
   }
 
+  /** The lines `chunk` ends, in order, without a record line dropped for its length. */
   push(chunk: string): string[] {
-    const lines: string[] = [];
+    return this.read(chunk).filter((item): item is string => typeof item === 'string');
+  }
+
+  /**
+   * The lines `chunk` ends, in order, and `TOO_LONG_RECORD_LINE` where a record line was dropped
+   * for its length: once it grew past its most, or at its newline when the chunk holds its end.
+   */
+  read(chunk: string): Array<string | TooLongRecordLine> {
+    const lines: Array<string | TooLongRecordLine> = [];
     let rest = chunk;
     let newline = rest.indexOf('\n');
     while (newline !== -1) {
@@ -309,15 +318,21 @@ export class HostLineBuffer {
       const joined = this.pieces.join('');
       const joinedBytes = this.partialBytes;
       const max = this.max ?? this.maxFor(this.start);
+      const record = HostLineBuffer.mayBeRecord(this.start);
       this.reset();
       const line = joined.endsWith('\r') ? joined.slice(0, -1) : joined;
       const bytes = line === joined ? joinedBytes : joinedBytes - 1;
-      if (bytes <= max && line.trim() !== '') lines.push(line);
+      if (bytes > max) {
+        if (record) lines.push(TOO_LONG_RECORD_LINE);
+      } else if (line.trim() !== '') {
+        lines.push(line);
+      }
     }
     if (!this.skipping) {
       this.add(rest);
       // One byte over: the carriage return a line may end in before its newline is not its own.
       if (this.partialBytes > (this.max ?? this.maxFor(this.start)) + 1) {
+        if (HostLineBuffer.mayBeRecord(this.start)) lines.push(TOO_LONG_RECORD_LINE);
         this.reset();
         this.skipping = true;
       }
@@ -400,17 +415,20 @@ export type SandboxEnd = {
   readonly lastStderrLine: string | null;
   /** Whether the host said `ready`, so the cell was told the session runs. */
   readonly ready: boolean;
-  /** Whether the stop was the cell's (`session.stop`), which already holds the session stopped. */
+  /** Whether the stop was the cell's (a person's, through the work's `stop`). */
   readonly stopRequested: boolean;
 };
 
+/** A session's end when the cell's stop came before it was ready. */
+export const STOPPED_BEFORE_READY = 'The session was stopped before it was ready.';
+
 /**
- * How a session ended, for the cell. The cell's own stop is `stopped`, ready or not. Otherwise a
- * session that ends before `ready` has `failed`, never `stopped`: the cell keeps a starting
- * session starting on a `stopped`. After `ready`, the host's own exit (its `exit` line) and the
- * runner's stop are `stopped`; a non-zero exit is `failed` with the last line on stderr; a signal
- * from elsewhere is `failed` (the sandbox ended), and so is exit 0 without an `exit` line, since
- * the host exits that way only when something in the sandbox stopped it.
+ * How a session ended, for the cell. A session that ends before `ready` has `failed`, never
+ * `stopped`, the cell's own stop included (`STOPPED_BEFORE_READY`): the cell keeps a starting
+ * session starting on a `stopped`. After `ready`, the cell's stop, the host's own exit (its `exit`
+ * line) and the runner's stop are `stopped`; a non-zero exit is `failed` with the last line on
+ * stderr; a signal from elsewhere is `failed` (the sandbox ended), and so is exit 0 without an
+ * `exit` line, since the host exits that way only when something in the sandbox stopped it.
  */
 export function updateForExit(sessionId: string, end: SandboxEnd): SessionUpdate {
   const stopped: SessionUpdate = { type: 'session.update', sessionId, status: 'stopped' };
@@ -420,7 +438,7 @@ export function updateForExit(sessionId: string, end: SandboxEnd): SessionUpdate
     status: 'failed',
     error,
   });
-  if (end.stopRequested) return stopped;
+  if (end.stopRequested) return end.ready ? stopped : failed(STOPPED_BEFORE_READY);
   if (!end.ready) {
     if (end.exitCode === null) {
       return failed(
@@ -483,13 +501,34 @@ export function scrubSecrets(text: string, secrets: readonly string[]): string {
  * forms are worked out once, for every value it scrubs.
  */
 export class JsonScrubber {
-  private readonly forms: readonly string[];
-  /** Each form as `JSON.stringify` writes it inside a string, escaped. */
-  private readonly inJson: readonly string[];
+  private readonly source: SecretSource;
+  private seen = -1;
+  private formsNow: readonly string[] = [];
+  private inJsonNow: readonly string[] = [];
 
-  constructor(secrets: readonly string[]) {
-    this.forms = secretForms(secrets);
-    this.inJson = this.forms.map((form) => JSON.stringify(form).slice(1, -1));
+  /** `secrets` is a fixed list, or the runner's `SessionSecrets`, which it follows as it changes. */
+  constructor(secrets: SecretSource | readonly string[]) {
+    this.source = Array.isArray(secrets) ? fixedSecrets(secrets) : (secrets as SecretSource);
+  }
+
+  /** The forms of the secrets held now, recomputed only when the set moved. */
+  private get forms(): readonly string[] {
+    this.refresh();
+    return this.formsNow;
+  }
+
+  /** Each form as `JSON.stringify` writes it inside a string, escaped. */
+  private get inJson(): readonly string[] {
+    this.refresh();
+    return this.inJsonNow;
+  }
+
+  private refresh(): void {
+    const version = this.source.version();
+    if (version === this.seen) return;
+    this.seen = version;
+    this.formsNow = secretForms(this.source.values());
+    this.inJsonNow = this.formsNow.map((form) => JSON.stringify(form).slice(1, -1));
   }
 
   /**
@@ -556,20 +595,32 @@ export const STDERR_TAIL_LENGTH = 8 * 1024;
  * Output that ends part-way through a secret has that start redacted too.
  */
 export class StderrTail {
-  private readonly forms: readonly string[];
+  private readonly source: SecretSource;
+  private seen = -1;
+  private forms: readonly string[] = [];
   /** How many characters at the end may still be the start of a secret. */
-  private readonly holdBack: number;
+  private holdBack = 0;
   /** Scrubbed, at most `STDERR_TAIL_LENGTH`. */
   private tail = '';
   /** Unscrubbed: fewer characters than the longest secret, or a whole one at its end. */
   private held = '';
 
-  constructor(secrets: readonly string[] = []) {
-    this.forms = secretForms(secrets);
+  /** `secrets` is a fixed list, or the runner's `SessionSecrets`, which it follows as it changes. */
+  constructor(secrets: SecretSource | readonly string[] = []) {
+    this.source = Array.isArray(secrets) ? fixedSecrets(secrets) : (secrets as SecretSource);
+  }
+
+  /** Works the forms out again only when the set of secrets moved. */
+  private refresh(): void {
+    const version = this.source.version();
+    if (version === this.seen) return;
+    this.seen = version;
+    this.forms = secretForms(this.source.values());
     this.holdBack = Math.max(0, ...this.forms.map((form) => form.length - 1));
   }
 
   push(chunk: string): void {
+    this.refresh();
     const raw = `${this.held}${chunk}`;
     let cut = Math.max(0, raw.length - this.holdBack);
     // A secret that is whole and crosses the cut is scrubbed with what comes before it.
@@ -597,6 +648,7 @@ export class StderrTail {
 
   /** The last line that holds text, scrubbed, then trimmed and bounded, or null when there is none. */
   lastLine(): string | null {
+    this.refresh();
     const held = withoutTrailingSecretStart(replaceForms(this.held, this.forms), this.forms);
     const lines = `${this.tail}${held}`
       .split('\n')
@@ -670,7 +722,7 @@ export function scrubUpdate(update: SessionUpdate, secrets: readonly string[]): 
   return scrubbed;
 }
 
-/** How a session ended, as a `hello` carries it, or null for an update that is no end. */
+/** How a session ended, or null for an update that is no end: the end a runner says once. */
 export function endOf(update: SessionUpdate): EndedSession | null {
   if (update.status !== 'stopped' && update.status !== 'failed') return null;
   return update.error === undefined
@@ -678,51 +730,49 @@ export function endOf(update: SessionUpdate): EndedSession | null {
     : { sessionId: update.sessionId, status: update.status, error: update.error };
 }
 
-/** What a runner offers: the repositories and harnesses its `hello` names. */
-export type RunnerOffer = {
-  readonly repositories: readonly Repository[];
-  readonly harnesses: readonly Harness[];
-};
-
 /**
- * Why a start asks for something the runner does not offer, or null. The cell checks the same
- * before it sends one; the runner checks again, and starts no sandbox for it. A start that names
- * no repository asks for none, so only its harness is checked.
+ * Why a claimed session runs on a harness the runner does not run, or null. The cell offers only
+ * the harnesses a runner's poll names, and the work fails a claim for another before it starts
+ * anything; the sessions check again, and make no sandbox for it.
  */
-export function offerRefusal(
-  offer: RunnerOffer,
-  start: Pick<SessionStart, 'repository' | 'harness'>,
-): string | null {
-  if (start.repository !== undefined && !offer.repositories.includes(start.repository)) {
-    return `This runner does not offer ${start.repository}.`;
-  }
-  if (!offer.harnesses.includes(start.harness)) {
-    return `This runner does not offer the ${start.harness} harness.`;
-  }
-  return null;
+export function harnessRefusal(harnesses: readonly Harness[], harness: Harness): string | null {
+  return harnesses.includes(harness) ? null : `This runner does not run ${harness}.`;
 }
 
-/** The secrets a runner hands its sandboxes: the git token, and each harness's API key. */
-export type SandboxSecrets = {
-  readonly gitToken?: string | undefined;
-  readonly apiKeys: Readonly<Partial<Record<Harness, string>>>;
-};
+/** Where a session's git token is written in its sandbox: the template reads it, renewed, here. */
+export const GIT_TOKEN_FILE = '/workspace/.consola/git-token';
+
+/**
+ * Where a token is written first, whole, before it is moved over `GIT_TOKEN_FILE`
+ * (`GIT_TOKEN_MOVE_ARGV`): a rename within one folder, so git's helper, which reads the file at
+ * every call, never reads half a token.
+ */
+export const GIT_TOKEN_NEXT_FILE = `${GIT_TOKEN_FILE}.next`;
+
+/** The command that puts a written token in place: an argument list, naming paths and no token. */
+export const GIT_TOKEN_MOVE_ARGV: readonly string[] = [
+  'mv',
+  '-f',
+  GIT_TOKEN_NEXT_FILE,
+  GIT_TOKEN_FILE,
+];
 
 /**
  * The variables a session's sandbox is created with: the session, its harness and repository, the
- * key its host checks passes with, its idle minutes, the git token, and the API key of its own
- * harness and no other. An agent run's also gets where its run is (`CONSOLA_AGENT_RUN`, the file
- * the runner writes, `agentRunFilesFor`), the commit to check out when it names one
- * (`CONSOLA_CHECKOUT_REF`, `CONSOLA_CHECKOUT_SHA`), and the git token as `GH_TOKEN`, so `gh` acts
- * as the token's user for the agent.
+ * key its host checks passes with, its idle minutes, and the model key of its own harness and no
+ * other. Never a token: with a repository it names the file the token is written to
+ * (`CONSOLA_GIT_TOKEN_FILE`, which the template's git helper reads each time, so a renewal's new
+ * token reaches it), and an agent run's `gh` reads the same file (`CONSOLA_GH_TOKEN_FILE`). An
+ * agent run's also gets where its run is (`CONSOLA_AGENT_RUN`, the file the runner writes,
+ * `agentRunFilesFor`) and the commit to check out when it names one (`CONSOLA_CHECKOUT_REF`,
+ * `CONSOLA_CHECKOUT_SHA`).
  *
  * A session with no repository gets no `CONSOLA_REPOSITORY`, so the start script clones nothing
- * and leaves its folder empty, and no git token at all, neither `GIT_TOKEN` nor `GH_TOKEN`: its
- * agents can push nowhere.
+ * and leaves its folder empty, and no token file at all: its agents can push nowhere.
  */
 export function sandboxEnvFor(
   start: SessionStart,
-  secrets: SandboxSecrets,
+  modelKey: string,
   idleMinutes: number,
 ): Record<string, string> {
   const env: Record<string, string> = {
@@ -732,14 +782,8 @@ export function sandboxEnvFor(
     CONSOLA_PASS_PUBLIC_KEY: start.passPublicKeyPem,
     CONSOLA_SESSION_IDLE_MINUTES: String(idleMinutes),
   };
-  // The token is the repository's: a session with none is given none.
-  const gitToken =
-    start.repository !== undefined && secrets.gitToken !== undefined && secrets.gitToken !== ''
-      ? secrets.gitToken
-      : null;
-  if (gitToken !== null) env.GIT_TOKEN = gitToken;
-  const apiKey = secrets.apiKeys[start.harness];
-  if (apiKey !== undefined && apiKey !== '') env[HARNESS_API_KEYS[start.harness]] = apiKey;
+  if (start.repository !== undefined) env.CONSOLA_GIT_TOKEN_FILE = GIT_TOKEN_FILE;
+  if (modelKey !== '') env[HARNESS_API_KEYS[start.harness]] = modelKey;
   const run = start.agentRun;
   if (run !== undefined) {
     env.CONSOLA_AGENT_RUN = AGENT_RUN_FILE;
@@ -747,7 +791,7 @@ export function sandboxEnvFor(
       env.CONSOLA_CHECKOUT_REF = run.checkout.ref;
       env.CONSOLA_CHECKOUT_SHA = run.checkout.sha;
     }
-    if (gitToken !== null) env.GH_TOKEN = gitToken;
+    if (start.repository !== undefined) env.CONSOLA_GH_TOKEN_FILE = GIT_TOKEN_FILE;
   }
   return env;
 }
@@ -791,143 +835,19 @@ export function lifetimeStopAfterMs(maxLifetimeMs: number, stopTimeoutMs: number
   return Math.max(maxLifetimeMs - stopTimeoutMs, maxLifetimeMs / 2);
 }
 
-/** The first wait before dialling the cell again, and the longest. */
-export const RECONNECT_BASE_MS = 500;
-export const RECONNECT_CAP_MS = 30_000;
+/** The most of a reader's reason a log line holds. */
+export const SAFE_REASON_MAX = 200;
+
+/** Control characters: C0, DEL, C1 and the Unicode line and paragraph separators. */
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
 
 /**
- * How long to wait before dialling the cell again after `failures` attempts in a row that did not
- * hold: doubling from `RECONNECT_BASE_MS` up to `RECONNECT_CAP_MS`, then jittered to between half
- * of that and all of it by `random` (in [0, 1)), so runners that lost their cell together do not
- * dial it together.
+ * A reason from a reader, fit for one log line: every control character (a newline among them)
+ * taken out and the rest cut to `SAFE_REASON_MAX` characters, a cut marked with `…`.
  */
-export function reconnectDelayMs(failures: number, random: number): number {
-  const step = Math.min(RECONNECT_CAP_MS, RECONNECT_BASE_MS * 2 ** Math.min(failures, 16));
-  return Math.round(step * (0.5 + 0.5 * random));
-}
-
-/** How many ends the runner holds for its next `hello`, at most. */
-export const MAX_ENDED_SESSIONS = 32;
-
-/** A ping on the cell's socket follows an end, and goes at least this often. */
-export const HEARTBEAT_INTERVAL_MS = 25_000;
-/** How long a ping may go unanswered before the runner drops the socket and dials again. */
-export const PONG_TIMEOUT_MS = 10_000;
-
-/** `sentOn`: the connection it went out on, or null while held for the next `hello`. */
-type HeldEnd = { end: EndedSession; sentOn: number | null; ping: number };
-
-/**
- * The sessions that ended and the cell may not have heard of, for `hello`'s `endedSessions`
- * (a runner's restart). An end is held from the moment it is known: while the socket is down it rides
- * in the next `hello`. Once it went out on a connection, a ping follows it, and the end is heard
- * when that ping's pong comes back, since the cell reads a socket's frames in order. Should the
- * connection close first, however long it was open, the end goes again in the next `hello` (an
- * end the cell already has changes nothing): a socket that died without a close stays open for
- * minutes, and everything written into it is lost. One end per session, the latest, and at most
- * `MAX_ENDED_SESSIONS`: past it the oldest end already sent goes first, else the oldest.
- */
-export class EndedSessions {
-  private held: HeldEnd[] = [];
-
-  get size(): number {
-    return this.held.length;
-  }
-
-  /** Holds `end`; answers the end it had to drop for room, if any. */
-  add(end: EndedSession): EndedSession | null {
-    this.held = this.held.filter((each) => each.end.sessionId !== end.sessionId);
-    this.held.push({ end, sentOn: null, ping: 0 });
-    if (this.held.length <= MAX_ENDED_SESSIONS) return null;
-    const sent = this.held.findIndex((each) => each.sentOn !== null);
-    const [dropped] = this.held.splice(sent === -1 ? 0 : sent, 1);
-    return dropped?.end ?? null;
-  }
-
-  /** The ends the next `hello` carries: those not out on a connection now. */
-  forHello(): EndedSession[] {
-    return this.held.filter((each) => each.sentOn === null).map((each) => each.end);
-  }
-
-  /** The ends of `sessionIds` went out on `connection`, and its ping `ping` after them. */
-  sent(sessionIds: readonly string[], connection: number, ping: number): void {
-    for (const each of this.held) {
-      if (sessionIds.includes(each.end.sessionId)) {
-        each.sentOn = connection;
-        each.ping = ping;
-      }
-    }
-  }
-
-  /** `connection`'s ping `ping` was answered: every end that went out on it before is heard. */
-  heard(connection: number, ping: number): void {
-    this.held = this.held.filter((each) => each.sentOn !== connection || each.ping > ping);
-  }
-
-  /** `connection` closed: the ends it did not confirm go again. */
-  closed(connection: number): void {
-    for (const each of this.held) if (each.sentOn === connection) each.sentOn = null;
-  }
-}
-
-/** How often a connection pings, and how long a ping may go unanswered. */
-export type HeartbeatTiming = { readonly intervalMs: number; readonly timeoutMs: number };
-
-export const HEARTBEAT: HeartbeatTiming = {
-  intervalMs: HEARTBEAT_INTERVAL_MS,
-  timeoutMs: PONG_TIMEOUT_MS,
-};
-
-/** What a connection's heartbeat does now: ping, drop the socket, or wait `ms` before asking. */
-export type HeartbeatStep =
-  | { readonly kind: 'ping' }
-  | { readonly kind: 'drop' }
-  | { readonly kind: 'wait'; readonly ms: number };
-
-/** A ping's payload: its number, in decimal, as `Pings.next` gives it. */
-const PING_PAYLOAD = /^[1-9][0-9]{0,14}$/;
-
-/**
- * One connection's pings. Each carries its number (from 1), which its pong echoes, so a pong
- * answers its ping and every ping before it. A ping goes `intervalMs` after the last one, and one
- * unanswered for `timeoutMs` means the socket is dead though still open (a NAT that forgot it, a
- * laptop that slept, a cell gone without a reset), which TCP notices only after many minutes.
- */
-export class Pings {
-  private readonly timing: HeartbeatTiming;
-  private lastNumber = 0;
-  private lastAt: number;
-  /** The pings not answered yet, oldest first. */
-  private waiting: Array<{ readonly number: number; readonly at: number }> = [];
-
-  constructor(openedAtMs: number, timing: HeartbeatTiming) {
-    this.timing = timing;
-    this.lastAt = openedAtMs;
-  }
-
-  /** A ping goes at `nowMs`: answers the number it carries. */
-  next(nowMs: number): number {
-    this.lastNumber += 1;
-    this.lastAt = nowMs;
-    this.waiting.push({ number: this.lastNumber, at: nowMs });
-    return this.lastNumber;
-  }
-
-  /** A pong came with `payload`: the ping it answers, or null for none this connection awaits. */
-  answer(payload: string): number | null {
-    if (!PING_PAYLOAD.test(payload)) return null;
-    const answered = Number(payload);
-    if (!this.waiting.some((each) => each.number === answered)) return null;
-    this.waiting = this.waiting.filter((each) => each.number > answered);
-    return answered;
-  }
-
-  step(nowMs: number): HeartbeatStep {
-    const oldest = this.waiting[0];
-    if (oldest !== undefined && nowMs - oldest.at >= this.timing.timeoutMs) return { kind: 'drop' };
-    if (nowMs - this.lastAt >= this.timing.intervalMs) return { kind: 'ping' };
-    const pingIn = this.lastAt + this.timing.intervalMs - nowMs;
-    const dropIn = oldest === undefined ? pingIn : oldest.at + this.timing.timeoutMs - nowMs;
-    return { kind: 'wait', ms: Math.min(pingIn, dropIn) };
-  }
+export function safeReason(text: string): string {
+  const clean = text.replaceAll(CONTROL_CHARACTERS, '');
+  const characters = [...clean];
+  if (characters.length <= SAFE_REASON_MAX) return clean;
+  return `${characters.slice(0, SAFE_REASON_MAX - 1).join('')}…`;
 }

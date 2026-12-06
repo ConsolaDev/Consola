@@ -1,7 +1,7 @@
 import { OFFER_HOLD_SECONDS, TAKEOVER_WITHIN_SECONDS } from '@consola/runner-protocol';
 import type { Harness, Repository } from '@consola/runner-protocol';
 import { CELL_FAILURE_CODES, isEnded } from './cloudSession.js';
-import type { CloudSession } from './cloudSession.js';
+import type { CellFailureCode, CloudSession } from './cloudSession.js';
 
 /**
  * A runner lease: the right of one runner of the shared pool to run one session, and the line a
@@ -12,6 +12,12 @@ export const SHARED_POOL = 'shared';
 
 /** The GitHub installation and repository a session's git token is minted for. */
 export type GitPin = { installationId: number; repositoryId: number };
+
+/**
+ * A renewal brings a fresh git token once the last one has less than this left: a quarter of
+ * GitHub's hour, so a renewal missed or two still leaves the runner a token that works.
+ */
+export const GIT_TOKEN_REFRESH_SECONDS = 15 * 60;
 
 /**
  * A lease as every read but the claim's has it: the agent run its start was queued with is read
@@ -27,7 +33,11 @@ export type RunnerLease = {
   runnerId: string | null;
   /** When the holder's lease runs out; null while unheld. */
   expiresAt: number | null;
-  /** The holder's last renewal (the claim's, at first). */
+  /**
+   * The last renewal by a holder. A start's claim counts as its first; a takeover's claim keeps the
+   * old holder's last, so the takeover window (`TAKEOVER_WITHIN_SECONDS`) runs from it until the
+   * new holder renews.
+   */
   renewedAt: number | null;
   /** Offered again after its holder's lease ran out. */
   takeover: boolean;
@@ -129,6 +139,21 @@ export type StartRefusal =
   | 'no_model_key'
   | 'harness_not_run';
 
+/**
+ * The code an agent run's row is recorded `failed` with when its start is refused, and the one a
+ * request for a factory's orchestrator is refused with: the refusal in the codes the app words.
+ */
+export const REFUSAL_CODES = {
+  runners_offline: CELL_FAILURE_CODES.runnerUnavailable,
+  github_unavailable: CELL_FAILURE_CODES.githubUnavailable,
+  repository_not_covered: CELL_FAILURE_CODES.repositoryNotOffered,
+  no_model_key: CELL_FAILURE_CODES.noModelKey,
+  harness_not_run: CELL_FAILURE_CODES.harnessNotOffered,
+} as const satisfies Readonly<Record<StartRefusal, CellFailureCode>>;
+
+/** A refused start's code (`REFUSAL_CODES`). */
+export type RefusalCode = (typeof REFUSAL_CODES)[StartRefusal];
+
 /** Why a start can't be offered, checked in this order, or null. A start with no repository needs none. */
 export function startRefusal(
   facts: StartFacts,
@@ -147,7 +172,25 @@ export function startRefusal(
   return null;
 }
 
-export type Waiting = 'workspace_cap' | 'runner_room' | null;
+/**
+ * `repository` as the start's facts spell it, compared in any case, as `startRefusal` compares it:
+ * how the runner offers it, or GitHub lists it. Null when they list no such repository, or could
+ * not be read.
+ */
+export function coveredSpelling(facts: StartFacts, repository: Repository): Repository | null {
+  if (facts.repositories === 'unavailable') return null;
+  const wanted = repository.toLowerCase();
+  return facts.repositories.find((covered) => covered.toLowerCase() === wanted) ?? null;
+}
+
+/**
+ * Why an unheld start still waits in line: its workspace runs as many sessions as the pool allows
+ * it (`workspace_cap`), or no runner has had room for it since it was first offered
+ * (`runner_room`).
+ */
+export const WAITING_REASONS = ['workspace_cap', 'runner_room'] as const;
+
+export type Waiting = (typeof WAITING_REASONS)[number] | null;
 
 /** Why an unheld start still waits, for the page; null for anything else. */
 export function waitingOf(

@@ -8,15 +8,18 @@ import { keepingRunsInStep } from '../../application/agentRuns.js';
 import { checkGatewaySockets } from '../../application/gateway.js';
 import { fakeMembership } from '../../application/membership.test-helpers.js';
 import type { FakeMembership } from '../../application/membership.test-helpers.js';
-import type { Offer, PassSigner, RunnerChannel } from '../../application/ports.js';
+import type { Offer, PassSigner, RunnerChannel, SessionPool } from '../../application/ports.js';
+import { fakePool, REFUSED_BY } from '../../application/sessionPool.test-helpers.js';
 import { holdSprocket } from '../../application/slack.test-helpers.js';
 import type { WebSessionPorts } from '../../application/webSessions.js';
 import type { SignedInPerson } from '../../domain/caller.js';
 import type { Factory } from '../../domain/factory.js';
 import type { ServerProblem } from '../../domain/mcpConnections.js';
+import type { StartRefusal } from '../../domain/runnerLease.js';
 import type { Database } from '../persistence/database.js';
 import { openTestDatabase } from '../persistence/database.test-helpers.js';
 import { createDrizzleStores } from '../persistence/stores.js';
+import { socketPool } from '../runner/socketPool.js';
 import type { COMPANY_ROUTES } from './app.js';
 import { requireCaller, WORKSPACE_HEADER } from './caller.js';
 import { cloudSessionRoutes } from './cloudSessions.js';
@@ -101,7 +104,7 @@ const offer: Offer = {
 
 const passes: PassSigner = { sign: async (claims) => `pass-for-${claims.sid}` };
 
-function build(connected: Offer | null = offer) {
+function build(connected: Offer | null = offer, onPool?: SessionPool) {
   let next = 0;
   const stores = createDrizzleStores(db);
   const clock = { nowSeconds: () => NOW };
@@ -111,10 +114,11 @@ function build(connected: Offer | null = offer) {
     startSession: async () => {},
     stopSession: async () => {},
   };
+  const pool = onPool ?? socketPool(runners);
   const sessions = keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, report });
   const ports: WebSessionPorts = {
     sessions,
-    runners,
+    pool,
     ids: { newId: () => `session-${++next}` },
     clock,
     factories: stores.factories,
@@ -135,13 +139,14 @@ function build(connected: Offer | null = offer) {
     caller,
     ports: {
       sessions,
-      runners,
+      pool,
       ids: ports.ids,
       clock,
       passes,
       hosts: { sendFollowUp: async () => 'failed' },
       sessionSecrets: null,
       gateway: null,
+      report,
     },
     records: stores.conversationRecords,
     appDocuments: null,
@@ -346,4 +351,34 @@ describe('a session with a factory, seen by anyone else', () => {
       expect(await answerOf(listCloudSessions, await app.get('/api/cloud-sessions'))).toEqual([]);
     },
   );
+});
+
+describe('POST /api/factories/{factoryId}/sessions, through the session pool', () => {
+  const refused: Array<[StartRefusal, number, unknown]> = [
+    ['runners_offline', 503, { error: 'no_runner' }],
+    ['github_unavailable', 503, { error: 'github_unavailable' }],
+    ['repository_not_covered', 400, { error: 'repository_not_offered' }],
+    ['no_model_key', 409, { error: 'no_model_key', harness: 'claude' }],
+    ['harness_not_run', 400, { error: 'harness_not_offered' }],
+  ];
+  it.each(refused)('answers %s with %i %o, leaving no row', async (refusal, status, body) => {
+    const { pool, queued } = fakePool(REFUSED_BY[refusal]);
+    const app = build(offer, pool);
+    const response = await app.post(startPath(), { text: 'Price the catalog.' });
+    expect(response.status).toBe(status);
+    expect(await answerOf(postFactorySession, response)).toEqual(body);
+    expect(queued).toEqual([]);
+    expect(await app.stores.cloudSessions.find('session-1')).toBeNull();
+  });
+
+  it('answers the session with why it waits', async () => {
+    const { pool } = fakePool({}, new Map([['session-1', 'runner_room']]));
+    const response = await build(offer, pool).post(startPath(), { text: 'Price the catalog.' });
+    expect(response.status).toBe(201);
+    expect(await answerOf(postFactorySession, response)).toMatchObject({
+      status: 'starting',
+      runnerId: null,
+      waiting: 'runner_room',
+    });
+  });
 });

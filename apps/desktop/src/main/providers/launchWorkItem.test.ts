@@ -72,7 +72,7 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
     createdAt: now,
     updatedAt: now,
     ...overrides,
-  } as Workspace;
+  };
 }
 
 /** A promise plus its own resolver, for pinning an async mock mid-flight. */

@@ -97,22 +97,25 @@ describe('describeStartupFailure', () => {
     expect(describeStartupFailure(failure, unset)).toContain('could not check');
   });
 
-  it("never shows the runner's secret, the pass key's private part or the session secrets key", () => {
+  it("never shows the runner's secrets (the rotated-out one too), the pass key's private part or the session secrets key", () => {
     const secret = 'sprocket-runner-secret-0123456789abcdef';
+    const previous = 'sprocket-runner-previous-0123456789abcdef';
     const d = 'private-part-of-the-pass-key-0123456789abc';
     const sessionSecretsKey = 'c3Byb2NrZXQtc2Vzc2lvbi1zZWNyZXRzLWtleS0wMTI=';
     const withRunner: CloudConfig = {
       ...config,
       runner: {
-        secret,
-        workspaceId: 'acme',
+        secrets: [secret, previous],
+        mode: { kind: 'socket', workspaceId: 'acme' },
         passPrivateKey: { kty: 'OKP', crv: 'Ed25519', x: 'public-part', d },
         sessionSecretsKey,
       },
     };
-    const failure = new Error(`refused ${secret} with {"d":"${d}"} sealed by ${sessionSecretsKey}`);
+    const failure = new Error(
+      `refused ${secret} and ${previous} with {"d":"${d}"} sealed by ${sessionSecretsKey}`,
+    );
     expect(describeStartupFailure(failure, withRunner)).toBe(
-      'refused <hidden> with {"d":"<hidden>"} sealed by <hidden>',
+      'refused <hidden> and <hidden> with {"d":"<hidden>"} sealed by <hidden>',
     );
   });
 

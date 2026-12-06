@@ -54,5 +54,17 @@ describe('secretAdmission', () => {
     const admits = secretAdmission(null);
     expect(admits(`Bearer ${SECRET}`)).toBe(false);
     expect(admits('Bearer ')).toBe(false);
+    expect(secretAdmission([])(`Bearer ${SECRET}`)).toBe(false);
+  });
+
+  it('admits each of a list of secrets, comparing against every one each time', () => {
+    const previous = 'sprocket-runner-secret-previous-0123456789';
+    const admits = secretAdmission([SECRET, previous]);
+    expect(admits(`Bearer ${SECRET}`)).toBe(true);
+    expect(admits(`Bearer ${previous}`)).toBe(true);
+    expect(admits(`Bearer ${SECRET}${previous}`)).toBe(false);
+    expect(admits(undefined)).toBe(false);
+    // Four checks, two secrets each: whichever matched, every one was compared.
+    expect(vi.mocked(timingSafeEqual).mock.calls).toHaveLength(8);
   });
 });
