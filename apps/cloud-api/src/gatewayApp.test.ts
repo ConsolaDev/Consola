@@ -8,12 +8,8 @@ import {
   randomBytes,
   verify,
 } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import {
   readRecordAnswer,
   readRunnerWork,
@@ -42,11 +38,11 @@ import {
   getGatewaySandboxLink,
   postGatewaySocketCheck,
 } from './company/adapters/http/gatewayContract.js';
-import { createGitHubStores } from './company/adapters/persistence/gitHubStores.js';
 import { poolRunners } from './company/adapters/persistence/tables.js';
 import type { ROUTES } from './compose.js';
 import { startApi } from './testing/harness.js';
 import type { Harness, Member, Restarted } from './testing/harness.js';
+import { readyWorkspace, REPOSITORY, startStandInGitHub } from './testing/standInGitHub.js';
 
 // The session gateway's routes on the app as `main.ts` composes it (`startApi`, through
 // `composeApi`), with a runner of the shared pool that reports its session's host and the headers
@@ -92,7 +88,8 @@ const waitFor = <T>(callback: () => T | Promise<T>) =>
 const asGateway = (secret = GATEWAY_SECRET) => ({ authorization: `Bearer ${secret}` });
 
 let harness: Harness;
-let closeServer: (() => Promise<void>) | null = null;
+/** What the test's `sessionRunning` made and must end, newest first when run. */
+let cleanups: Array<() => Promise<void> | void> = [];
 
 beforeEach(async () => {
   harness = await startApi();
@@ -100,72 +97,14 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  await closeServer?.();
-  closeServer = null;
+  await endRunning();
   await harness.close();
 });
 
-/** The model key the workspace holds, and the prefix of every token the stand-in GitHub mints. */
-const MODEL_KEY = 'sk-ant-sprocket-model-key-0123456789';
-const TOKEN_PREFIX = 'ghs_sprocket';
 /** An installation belongs to one workspace, so each `sessionRunning` connects the next one. */
 let installations = 10;
-const REPOSITORY = { id: 101, fullName: 'sprocket/catalog-portal' };
 /** Each `sessionRunning` is a runner of its own, so a poll is never answered about an earlier session. */
 let runners = 0;
-
-/** GitHub, as far as a session's token needs it: installation 11 covers the repository. */
-function standInGitHub(request: IncomingMessage, response: ServerResponse) {
-  const chunks: Buffer[] = [];
-  request.on('data', (chunk: Buffer) => chunks.push(chunk));
-  request.on('end', () => {
-    const url = new URL(request.url ?? '/', 'http://github.test');
-    const json = (status: number, body: unknown) => {
-      response.writeHead(status, { 'content-type': 'application/json' });
-      response.end(JSON.stringify(body));
-    };
-    const expiresAt = new Date(Date.now() + 3600 * 1000).toISOString();
-    const route = `${request.method} ${url.pathname}`;
-    if (/^GET \/app\/installations\/\d+$/.test(route)) {
-      return json(200, {
-        permissions: {
-          contents: 'write',
-          pull_requests: 'write',
-          workflows: 'write',
-          metadata: 'read',
-        },
-      });
-    }
-    if (/^POST \/app\/installations\/\d+\/access_tokens$/.test(route)) {
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-        repository_ids?: number[];
-        permissions?: Record<string, string>;
-      };
-      const token = `${TOKEN_PREFIX}_${randomBytes(4).toString('hex')}`;
-      if (body.repository_ids === undefined) return json(201, { token, expires_at: expiresAt });
-      return json(201, {
-        token,
-        expires_at: expiresAt,
-        permissions: { ...body.permissions, metadata: 'read' },
-        repositories: body.repository_ids.map((id) => ({ id, full_name: REPOSITORY.fullName })),
-      });
-    }
-    if (route === 'GET /installation/repositories') {
-      return json(200, {
-        total_count: 1,
-        repositories: [
-          {
-            id: REPOSITORY.id,
-            full_name: REPOSITORY.fullName,
-            private: true,
-            html_url: `https://github.com/${REPOSITORY.fullName}`,
-          },
-        ],
-      });
-    }
-    return json(404, { message: 'Not Found' });
-  });
-}
 
 /** What a runner says of a session, without the fields every update carries. */
 type Said = Record<string, unknown>;
@@ -179,6 +118,13 @@ type PoolRunner = {
   /** The seal of the session's record: the answer, as the runner reads it. */
   seal(seal: Record<string, unknown>): Promise<RecordAnswer>;
 };
+
+/** Ends what every `sessionRunning` so far made: the polls, the servers, the stand-in GitHub. */
+async function endRunning() {
+  const ending = cleanups.reverse();
+  cleanups = [];
+  for (const end of ending) await end();
+}
 
 type Running = {
   app: Restarted['app'];
@@ -196,17 +142,8 @@ async function sessionRunning(environment: Record<string, string> = {}): Promise
   const RUNNER_ID = `runner-${++runners}`;
   const person = await harness.member('member');
   const owner = await harness.member('owner', { workspace: person.workspaceId });
-  const gitHub = createServer(standInGitHub);
-  await new Promise<void>((resolve) => gitHub.listen(0, '127.0.0.1', resolve));
-  const keyFolder = await mkdtemp(join(tmpdir(), 'consola-gateway-'));
-  const keyPath = join(keyFolder, 'app.pem');
-  await writeFile(
-    keyPath,
-    generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({
-      type: 'pkcs1',
-      format: 'pem',
-    }),
-  );
+  const gitHub = await startStandInGitHub();
+  cleanups.push(() => gitHub.close());
   const restarted = await harness.restart({
     RUNNER_SECRET,
     PASS_PRIVATE_KEY: JSON.stringify(passJwk),
@@ -214,12 +151,7 @@ async function sessionRunning(environment: Record<string, string> = {}): Promise
     CONNECTION_SECRETS_KEY: randomBytes(32).toString('base64'),
     GATEWAY_SECRET,
     SESSION_GATEWAY_URL,
-    GITHUB_APP_CLIENT_ID: 'Iv23liSprocketGateway',
-    GITHUB_APP_CLIENT_SECRET: 'sprocket-gateway-client-secret',
-    GITHUB_APP_SLUG: 'consola-dev',
-    GITHUB_APP_PRIVATE_KEY_PATH: keyPath,
-    GITHUB_API_URL: `http://127.0.0.1:${(gitHub.address() as AddressInfo).port}`,
-    LOCAL_SANDBOXES: 'true',
+    ...gitHub.environment,
     ...environment,
   });
   const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
@@ -227,31 +159,12 @@ async function sessionRunning(environment: Record<string, string> = {}): Promise
       resolve(started),
     );
   });
-  closeServer = async () => {
-    for (const each of [server, gitHub] as Server[]) {
-      each.closeAllConnections();
-      await new Promise<void>((done) => each.close(() => done()));
-    }
-    await rm(keyFolder, { recursive: true, force: true });
-  };
+  cleanups.push(async () => {
+    (server as Server).closeAllConnections();
+    await new Promise<void>((done) => server.close(() => done()));
+  });
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-
-  // The workspace's model key and its GitHub installation, which a claim needs.
-  const set = await restarted.app.request('/api/model-keys/claude', {
-    method: 'PUT',
-    headers: owner.headers,
-    body: JSON.stringify({ key: MODEL_KEY }),
-  });
-  expect(set.status).toBe(200);
-  await createGitHubStores(harness.db.company).installations.connect({
-    installation: {
-      id: ++installations,
-      account: { id: 9000 + installations, login: 'sprocket', type: 'Organization' },
-    },
-    workspaceId: owner.workspaceId,
-    connectedBy: owner.personId,
-    at: new Date(),
-  });
+  await readyWorkspace(harness, restarted.app, owner, ++installations);
 
   const asRunner = (path: string, init: RequestInit = {}) =>
     fetch(`${origin}${path}`, {
@@ -268,7 +181,13 @@ async function sessionRunning(environment: Record<string, string> = {}): Promise
     harnesses: ['claude'],
     takeovers: true,
   });
-  const polling = asRunner(`/api/runner/work?${new URLSearchParams(query).toString()}`);
+  const aborted = new AbortController();
+  const polling = asRunner(`/api/runner/work?${new URLSearchParams(query).toString()}`, {
+    signal: aborted.signal,
+  });
+  // A poll still held when a setup throws is aborted, and nothing reads its failure then.
+  polling.catch(() => {});
+  cleanups.push(() => aborted.abort());
   await waitFor(async () => {
     const rows = await harness.db.company
       .select({ slots: poolRunners.slots })
@@ -403,8 +322,7 @@ describe("the session gateway's route", () => {
     expect(stopped.status).toBe(202);
     expect((await routeOf(app, sessionId, asGateway())).status).toBe(404);
 
-    await closeServer?.();
-    closeServer = null;
+    await endRunning();
     const elsewhere = await sessionRunning({ SANDBOX_HOST_SUFFIXES: 'sandboxes.sprocket.test' });
     const logs = captureLogs();
     const route = await routeOf(elsewhere.app, elsewhere.sessionId, asGateway());

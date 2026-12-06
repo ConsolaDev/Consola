@@ -1,11 +1,6 @@
-import { generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
-import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { format } from 'node:util';
 import {
   conversationRecordHead,
@@ -56,11 +51,18 @@ import {
   postRunnerRenew,
   postRunnerUpdate,
 } from './company/adapters/http/runnerContract.js';
-import { createGitHubStores } from './company/adapters/persistence/gitHubStores.js';
 import { cloudSessions, poolRunners, runnerLeases } from './company/adapters/persistence/tables.js';
 import type { ROUTES } from './compose.js';
 import { POOL_RUNNER_SECRET, POOL_RUNNER_SECRET_PREVIOUS, startApi } from './testing/harness.js';
 import type { Harness, Member } from './testing/harness.js';
+import {
+  MODEL_KEY,
+  readyWorkspace,
+  REPOSITORY,
+  startStandInGitHub,
+  TOKEN_PREFIX,
+} from './testing/standInGitHub.js';
+import type { StandInGitHub } from './testing/standInGitHub.js';
 
 // The shared pool on the app as `main.ts` composes it in pool mode (`startApi` with `pool`, through
 // `composeApi`): no `RUNNER_WORKSPACE_ID`, so the leased pool runs every start, and a runner reaches
@@ -73,11 +75,6 @@ import type { Harness, Member } from './testing/harness.js';
 // answer but a claim's or a renewal's holds the model key or a git token (`afterEach`).
 
 // Stand-ins, never real credentials.
-const MODEL_KEY = 'sk-ant-sprocket-model-key-0123456789';
-const INSTALLATION = 11;
-const REPOSITORY = { id: 101, fullName: 'sprocket/catalog-portal' };
-/** Every token the stand-in GitHub hands out starts so, so a test can look for any of them. */
-const TOKEN_PREFIX = 'ghs_sprocket';
 /** Where a session's host listens, as its runner reports it, and the credential its sandbox needs. */
 const HOST_URL = 'https://3000-sbx-sprocket.e2b.app';
 const HOST_HEADER = 'e2b-traffic-access-token';
@@ -107,75 +104,11 @@ async function answerOf(route: ContractRoute, response: Response): Promise<unkno
   return schema.parse(JSON.parse(text));
 }
 
-// GitHub, as far as a session's token needs it: installation 11 covers sprocket/catalog-portal,
-// grants contents, pull requests and workflows, and mints narrowed tokens as asked.
-let gitHub: Server;
-/** A token the stand-in minted: to list an installation's repositories, or for a session's. */
-type Mint = { token: string; repositoryIds: number[] | null; permissions: Record<string, string> };
-let mints: Mint[];
-/** How long the stand-in's tokens last. A test that wants a renewal to bring one shortens it. */
-let tokenLifetimeSeconds: number;
-let keyFolder: string;
-const { privateKey: appKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-
-function standInGitHub(request: IncomingMessage, response: ServerResponse) {
-  const chunks: Buffer[] = [];
-  request.on('data', (chunk: Buffer) => chunks.push(chunk));
-  request.on('end', () => {
-    const url = new URL(request.url ?? '/', 'http://github.test');
-    const json = (status: number, body: unknown) => {
-      response.writeHead(status, { 'content-type': 'application/json' });
-      response.end(JSON.stringify(body));
-    };
-    const expiresAt = new Date(Date.now() + tokenLifetimeSeconds * 1000).toISOString();
-    const route = `${request.method} ${url.pathname}`;
-    if (route === `GET /app/installations/${INSTALLATION}`) {
-      return json(200, {
-        permissions: {
-          contents: 'write',
-          pull_requests: 'write',
-          workflows: 'write',
-          metadata: 'read',
-        },
-      });
-    }
-    if (route === `POST /app/installations/${INSTALLATION}/access_tokens`) {
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
-        repository_ids?: number[];
-        permissions?: Record<string, string>;
-      };
-      const repositoryIds = body.repository_ids ?? null;
-      const permissions = body.permissions ?? {};
-      const kind = repositoryIds === null ? 'listing' : 'session';
-      const token = `${TOKEN_PREFIX}_${kind}_${mints.length + 1}`;
-      mints.push({ token, repositoryIds, permissions });
-      if (repositoryIds === null) return json(201, { token, expires_at: expiresAt });
-      return json(201, {
-        token,
-        expires_at: expiresAt,
-        permissions: { ...permissions, metadata: 'read' },
-        repositories: repositoryIds.map((id) => ({ id, full_name: REPOSITORY.fullName })),
-      });
-    }
-    if (route === 'GET /installation/repositories') {
-      return json(200, {
-        total_count: 1,
-        repositories: [
-          {
-            id: REPOSITORY.id,
-            full_name: REPOSITORY.fullName,
-            private: true,
-            html_url: `https://github.com/${REPOSITORY.fullName}`,
-          },
-        ],
-      });
-    }
-    return json(404, { message: 'Not Found' });
-  });
-}
+/** GitHub, stood in for: the app's tokens for a session come from it (`testing/standInGitHub`). */
+let gitHub: StandInGitHub;
 
 /** The session tokens the stand-in minted, in order. */
-const sessionMints = () => mints.filter((mint) => mint.repositoryIds !== null);
+const sessionMints = () => gitHub.sessionMints();
 
 /** Every secret of a test: the pool's tokens, the model key, a host's credential, each git token. */
 const secrets = () => [
@@ -184,11 +117,11 @@ const secrets = () => [
   MODEL_KEY,
   HOST_CREDENTIAL,
   TOKEN_PREFIX,
-  ...mints.map((mint) => mint.token),
+  ...gitHub.mints.map((mint) => mint.token),
 ];
 
 /** What a runner of the pool is handed, in a claim's or a renewal's answer and nowhere else. */
-const handedToRunners = () => [MODEL_KEY, TOKEN_PREFIX, ...mints.map((mint) => mint.token)];
+const handedToRunners = () => [MODEL_KEY, TOKEN_PREFIX, ...gitHub.mints.map((mint) => mint.token)];
 
 /** Every line logged so far: through `console`, and written to the process's streams. */
 function linesLogged(): string[] {
@@ -251,32 +184,15 @@ let harness: Harness;
 beforeEach(async () => {
   answered = [];
   logged = [];
-  mints = [];
   servers = [];
-  tokenLifetimeSeconds = 3600;
   for (const level of ['error', 'warn', 'log', 'info', 'debug', 'trace'] as const) {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
       logged.push(format(...args));
     });
   }
   written = [vi.spyOn(process.stdout, 'write'), vi.spyOn(process.stderr, 'write')];
-  gitHub = createServer(standInGitHub);
-  await new Promise<void>((resolve) => gitHub.listen(0, '127.0.0.1', resolve));
-  const { port } = gitHub.address() as AddressInfo;
-  keyFolder = await mkdtemp(join(tmpdir(), 'consola-pool-'));
-  const keyPath = join(keyFolder, 'app.pem');
-  await writeFile(keyPath, appKey.export({ type: 'pkcs1', format: 'pem' }));
-  harness = await startApi({
-    pool: true,
-    environment: {
-      GITHUB_APP_CLIENT_ID: 'Iv23liSprocketPool',
-      GITHUB_APP_CLIENT_SECRET: 'sprocket-pool-client-secret',
-      GITHUB_APP_SLUG: 'consola-dev',
-      GITHUB_APP_PRIVATE_KEY_PATH: keyPath,
-      GITHUB_API_URL: `http://127.0.0.1:${port}`,
-      LOCAL_SANDBOXES: 'true',
-    },
-  });
+  gitHub = await startStandInGitHub();
+  harness = await startApi({ pool: true, environment: gitHub.environment });
   reach = await served(harness.app);
 });
 
@@ -290,12 +206,10 @@ afterEach(async () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
-    gitHub.closeAllConnections();
-    await new Promise<void>((resolve) => gitHub.close(() => resolve()));
+    await gitHub.close();
     expectNothingLeaked();
   } finally {
     vi.restoreAllMocks();
-    await rm(keyFolder, { recursive: true, force: true });
   }
 });
 
@@ -433,22 +347,7 @@ const sealOf = (sessionId: string, sequence: number): RecordSeal => ({
 /** The workspace's owner, with a model key for Claude and installation 11 connected. */
 async function workspaceReady(): Promise<Member> {
   const owner = await harness.member('owner');
-  const set = await harness.app.request('/api/model-keys/claude', {
-    method: 'PUT',
-    headers: owner.headers,
-    body: JSON.stringify({ key: MODEL_KEY }),
-  });
-  expect(set.status).toBe(200);
-  expect(await set.text()).not.toContain(MODEL_KEY);
-  await createGitHubStores(harness.db.company).installations.connect({
-    installation: {
-      id: INSTALLATION,
-      account: { id: 9011, login: 'sprocket', type: 'Organization' },
-    },
-    workspaceId: owner.workspaceId,
-    connectedBy: owner.personId,
-    at: new Date(),
-  });
+  await readyWorkspace(harness, harness.app, owner);
   return owner;
 }
 
@@ -1107,7 +1006,7 @@ describe('the pool end to end over HTTP', () => {
 
   it('8. the model key and every token reach a claim and a renewal alone: no log line, other answer or stored row holds one', async () => {
     // A token that runs out within a quarter hour, so the first renewal brings a fresh one.
-    tokenLifetimeSeconds = 10 * 60;
+    gitHub.tokenLifetimeSeconds = 10 * 60;
     const { owner, id, claim } = await claimedBy('runner-a');
     const a = runner('runner-a');
     const { lease } = claim;
