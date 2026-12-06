@@ -53,6 +53,9 @@ const browserToolsIn = (names: string[]) =>
   names.filter((name) => name.startsWith('consola_browser_'));
 
 test.describe('an agent on its own session’s tabs', () => {
+  // Both tests use the one app `beforeAll` launches: one worker runs them, in order.
+  test.describe.configure({ mode: 'default' });
+
   let workspace: AgentWorkspace;
   let own: AgentClient;
   let other: AgentClient;

@@ -17,6 +17,12 @@ const order = (target: Page) =>
   rail(target)
     .locator('.workspace-rail-item')
     .evaluateAll((items) => items.map((item) => item.getAttribute('aria-label')));
+// What dnd-kit announces as a keyboard move goes over a workspace, found by
+// the rail's own words (`announcements.onDragOver`): the page holds other
+// status regions (the Toaster, every DndContext's live region), and the live
+// region's id is numbered by the order DndContexts mount in.
+const moveAnnouncement = (target: Page) =>
+  target.getByRole('status').filter({ hasText: /^.+, position \d+ of \d+\.$/ });
 
 async function startDrag(target: Page, from: string, to: string) {
   const source = (await button(target, from).boundingBox())!;
@@ -114,7 +120,7 @@ test('keyboard reordering preserves selection, can be canceled and respects redu
   // The keyboard sensor attaches its document listener in the next task.
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
   await page.keyboard.press('ArrowUp');
-  await expect(page.getByRole('status')).toHaveText('Gamma, position 2 of 3.');
+  await expect(moveAnnouncement(page)).toHaveText('Gamma, position 2 of 3.');
   await page.keyboard.press('Space');
   await expect.poll(() => order(page)).toEqual(['Alpha', 'Gamma', 'Beta']);
   await expect(button(page, 'Alpha')).toHaveAttribute('aria-current', 'true');
@@ -127,7 +133,7 @@ test('keyboard reordering preserves selection, can be canceled and respects redu
   await expect(page.locator('.workspace-drag-overlay')).toBeVisible();
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
   await page.keyboard.press('ArrowUp');
-  await expect(page.getByRole('status')).toHaveText('Gamma, position 1 of 3.');
+  await expect(moveAnnouncement(page)).toHaveText('Gamma, position 1 of 3.');
   await page.keyboard.press('Escape');
   await expect(page.locator('.workspace-drag-overlay')).toHaveCount(0);
   expect(await order(page)).toEqual(['Alpha', 'Gamma', 'Beta']);

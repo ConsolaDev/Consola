@@ -1,45 +1,48 @@
-// The in-app browser's stand-in. A web page cannot host Electron's `<webview>`,
-// so no page ever loads in the demo: it behaves like the desktop app with every
-// page unloaded. Each session's tabs and each workspace's visited pages are held
-// in memory, the way main holds them, and every change is pushed the way main
-// pushes it, so the tab strip, the address bar and the empty tab respond. What
-// needs a live page (reload, find, zoom, capture, DevTools, a sign-in) does what
-// main does for a tab with none: nothing.
+// The in-app browser's stand-in, shared by the website's demo
+// (`apps/website/demo/mock.ts`) and the renderer's browser tests
+// (`fakeBridge.ts`). A web page cannot host Electron's `<webview>`, so no page
+// ever loads: it behaves like the desktop app with every page unloaded. Each
+// session's tabs and each workspace's visited pages are held in memory, the
+// way main holds them, and every change is pushed the way main pushes it, so
+// the tab strip, the address bar and the empty tab respond. What needs a live
+// page (reload, find, zoom, capture, DevTools, a sign-in) does what main does
+// for a tab with none: nothing. The demo ships it, so it imports no test code.
 import {
   MAX_HISTORY_PER_WORKSPACE,
   MAX_TABS_PER_SESSION,
   isAllowedPageUrl,
   isBlankPageUrl,
-} from '../../desktop/src/shared/browser';
+} from '../../shared/browser';
 import type {
   BrowserAPI,
   BrowserHistoryEntry,
   BrowserSessionSnapshot,
   BrowserSnapshotMessage,
   SessionBrowser,
-} from '../../desktop/src/shared/browser';
+} from '../../shared/browser';
 
-export interface BrowserMockDeps {
-  /** The mock's channel for pushed snapshots. */
+export interface BrowserStandInDeps {
+  /** The channel for pushed snapshots. */
   snapshots: {
     subscribe: BrowserAPI['onSnapshot'];
     emit: (message: BrowserSnapshotMessage) => void;
   };
-  /** The workspace a session belongs to; undefined for one the demo does not hold. */
+  /** The workspace a session belongs to; undefined for one the stand-in does not hold. */
   workspaceOf: (sessionId: string) => string | undefined;
-  /** The workspace the demo's window shows: the one `history` and `clearData` are about. */
+  /** The workspace the one window shows: the one `history` and `clearData` are about. */
   windowWorkspace: () => string | null;
-  notify: (message: string) => void;
+  /** A session was sent to a web address, which no page will ever load here. */
+  onVisit?: (sessionId: string, url: string) => void;
 }
 
 const noSubscription = () => () => {};
 
-export function browserMock({
+export function browserStandIn({
   snapshots,
   workspaceOf,
   windowWorkspace,
-  notify,
-}: BrowserMockDeps): BrowserAPI {
+  onVisit,
+}: BrowserStandInDeps): BrowserAPI {
   const sessions = new Map<string, SessionBrowser>();
   const history = new Map<string, BrowserHistoryEntry[]>();
   let sequence = 0;
@@ -85,11 +88,10 @@ export function browserMock({
   }
   /**
    * Main records a visit when a page commits. None ever does here, so the
-   * address the session was sent to is the visit, and the notice says why the
-   * page stays empty.
+   * address the session was sent to is the visit.
    */
   function visit(sessionId: string, url: string) {
-    notify('Pages load beside the session in the desktop app. This demo keeps the tab only.');
+    onVisit?.(sessionId, url);
     const workspaceId = workspaceOf(sessionId);
     if (!workspaceId) return;
     const current = history.get(workspaceId) || [];
@@ -107,7 +109,7 @@ export function browserMock({
       if (url !== '' && !isAllowedPageUrl(url)) return null;
       const browser = sessions.get(sessionId) || { tabs: [], activeTabId: null };
       if (browser.tabs.length >= MAX_TABS_PER_SESSION) return null;
-      const tab = { id: `demo-tab-${++sequence}`, url, title: '', openedBy: 'person' as const };
+      const tab = { id: `tab-${++sequence}`, url, title: '', openedBy: 'person' as const };
       save(sessionId, { tabs: [...browser.tabs, tab], activeTabId: tab.id });
       if (!isBlankPageUrl(url)) visit(sessionId, url);
       return structuredClone(tab);
@@ -137,8 +139,8 @@ export function browserMock({
       return true;
     },
     // The window's own retry of an unreachable page on this machine. Main
-    // retries only the address a tab shows as unreachable, and no demo page
-    // ever loads, so none is unreachable: there is never anything to retry.
+    // retries only the address a tab shows as unreachable, and no page ever
+    // loads here, so none is unreachable: there is never anything to retry.
     retry: async () => false,
     back: async () => {},
     forward: async () => {},
@@ -151,7 +153,7 @@ export function browserMock({
     zoom: async () => 0,
     openDevTools: async () => {},
     history: async () => structuredClone(history.get(windowWorkspace() || '') || []),
-    // Nothing in the demo starts a server.
+    // Nothing here starts a server.
     localServers: async () => [],
     capture: async () => null,
     continueCertificate: async () => false,
