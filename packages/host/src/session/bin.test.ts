@@ -13,7 +13,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 import type { Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -95,6 +95,8 @@ type Host = {
   readonly signal: (signal: NodeJS.Signals) => void;
   /** Closes the test's end of the host's stdout: the host's next write meets a broken pipe. */
   readonly closeStdout: () => void;
+  /** Closes the test's end of the host's stderr: its next log meets a broken pipe. */
+  readonly closeStderr: () => void;
   /** Stops reading the host's stdout: once the pipe is full, the host's writes wait. */
   readonly stopReading: () => void;
 };
@@ -173,6 +175,7 @@ const startHost = Effect.fn('startHost')(function* (
     exited: Effect.promise(() => exited),
     signal: (signal) => child.kill(signal),
     closeStdout: () => child.stdout?.destroy(),
+    closeStderr: () => child.stderr?.destroy(),
     stopReading: () => {
       child.stdout?.removeAllListeners('data');
       child.stdout?.pause();
@@ -685,6 +688,65 @@ describe('consola-host session', () => {
     TEST_TIMEOUT_MS,
   );
 
+  it(
+    'a host whose runner goes away, its stdout and stderr with it, keeps serving, and stops on SIGTERM',
+    () =>
+      Effect.gen(function* () {
+        const { variant, text } = yield* loadReplay('simple');
+        const sessionId = 'session-sprocket-runner-gone';
+        const socketPath = yield* followSocket;
+        const host = yield* startHost(REPLAY_ENTRY, [
+          'simple',
+          'full-access',
+          'session',
+          '--dev',
+          '--session-id',
+          sessionId,
+          '--harness',
+          'claude',
+          '--port',
+          '0',
+          '--follow-socket',
+          socketPath,
+        ]);
+        const ready = yield* host.next;
+        const devPass = yield* host.next;
+        // The runner goes, and both its pipes with it, as a runner that dies takes them, or one
+        // that lets the command go as it stops (a local sandbox's are its runner's): every line
+        // and every log the host writes from here meets a broken pipe.
+        host.closeStdout();
+        host.closeStderr();
+        // Each request on the follow socket that is no follow request is a warning on stderr.
+        for (let refused = 0; refused < 20; refused += 1) yield* refusedFollower(socketPath);
+
+        const { client } = yield* connectHost(ready.port as number, devPass.pass as string);
+        yield* client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](
+          sendMessage({ sessionId, harness: 'claude', cwd: '' }, text, variant.modelSelection),
+        );
+        // The turn runs and is answered, its lines and its logs going nowhere.
+        const answered = yield* untilProjection(client, sessionId, (projection) =>
+          statuses(projection).includes('completed'),
+        );
+        const answers = answered.turnItems.filter((item) => item.type === 'assistant_message');
+        expect(answers.map((item) => item.type === 'assistant_message' && item.text)).toEqual([
+          expect.stringContaining('fixture simple ok'),
+        ]);
+        for (let refused = 0; refused < 20; refused += 1) yield* refusedFollower(socketPath);
+
+        host.signal('SIGTERM');
+        const signalledAt = yield* Clock.currentTimeMillis;
+        const exited = yield* host.exited.pipe(
+          Effect.timeoutOrElse({
+            duration: Duration.seconds(40),
+            orElse: () => Effect.die(new Error('the host never exited')),
+          }),
+        );
+        expect(exited).toEqual({ code: 0, signal: null });
+        expect((yield* Clock.currentTimeMillis) - signalledAt).toBeLessThan(15_000);
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
+
   /** The idle exit's idle minutes in that test: three seconds. */
   const UNREAD_IDLE_MINUTES = 0.05;
 
@@ -1005,6 +1067,20 @@ describe('consola-host session', () => {
 
 /** A socket path in a short folder of the test's own: a Unix socket's path holds 103 bytes. */
 const followSocket = tempFolder('cf-').pipe(Effect.map((dir) => join(dir, 's', 'host.sock')));
+
+/**
+ * Connects to the follow socket at `socketPath`, writes a line that is no follow request, and
+ * returns once the host has closed the socket (it logs a warning on stderr for each).
+ */
+const refusedFollower = (socketPath: string) =>
+  Effect.callback<void>((resume) => {
+    const socket = connect({ path: socketPath });
+    const done = () => resume(Effect.void);
+    socket.once('error', done);
+    socket.once('close', done);
+    socket.once('connect', () => socket.write('not a follow request\n'));
+    return Effect.sync(() => socket.destroy());
+  });
 
 /** The point before any batch: a runner that copied nothing yet. */
 const FROM_THE_START = { held: 0, bytes: 0, events: 0, appDocuments: 0 };

@@ -1559,6 +1559,11 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
     host's exit: an idle exit ends within the catch-up and up to three such
     waits (the printer's last line, `record-done`, `exit`), about the catch-up
     and 6 s, and a signal within the 15 s grace.
+  - **stderr too.** stderr has an `'error'` listener as well (`runHostProcess`),
+    so a log written once its reader went away is dropped and never ends the
+    host. A runner takes both readers with it when it dies, or when it lets the
+    command go as it stops (`packages/runner/AGENTS.md`, "Stopping"): a local
+    sandbox's pipes are its runner's.
   - On E2B the sandbox's daemon keeps taking a command's output whoever reads
     it, so there this is a backstop. Locally a broken pipe ended the host, and a
     pipe nobody drained held the idle exit for good.
@@ -1779,12 +1784,14 @@ mid-turn (each recorded frame paced, `CONSOLA_TEST_REPLAY_PACE_MS`, the replay
 unplayed), the record still seals whole, to the run as t3's shutdown ended it
 (`cancelled`), never as it was running when the host was asked to stop. With
 the test's end of stdout closed after `ready`, the host still answers a
-client's message and exits 0 on SIGTERM; with stdout a pipe the test stops
-reading after `dev-pass`, and a record far past what the pipe holds (the MCP
-app replay, its document past 512 KiB, `CONSOLA_TEST_MCP_APP`), the idle exit
-ends 0, never through the forced exit, within the bound the waits above add up
-to (the idle minutes, an idle check, the catch-up, three waits on the reader
-and the shutdown's grace).
+client's message and exits 0 on SIGTERM, and so it does with both ends closed,
+stdout's and stderr's, as a runner that goes away leaves them, each of forty
+refused followers logging a warning into the broken pipe; with stdout a pipe
+the test stops reading after `dev-pass`, and a record far past what the pipe
+holds (the MCP app replay, its document past 512 KiB, `CONSOLA_TEST_MCP_APP`),
+the idle exit ends 0, never through the forced exit, within the bound the waits
+above add up to (the idle minutes, an idle check, the catch-up, three waits on
+the reader and the shutdown's grace).
 `session/adapters/hostOutput.test.ts` holds the output's own cases: a line its
 reader never takes resumes when the reader is let go and when another takes
 over, which gets every line after it; and over a stream that is never drained,
