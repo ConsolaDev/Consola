@@ -473,6 +473,24 @@ export class RecordCopies {
     return steps.result();
   }
 
+  /**
+   * `sessionId`'s session was let go without an end (its lease is another runner's now, which
+   * copies the record from where the cell's copy stands): its copy is dropped and forgotten, with
+   * no word to the cell and no seal, so nothing more of it is taken or sent, and what it held, out
+   * on the connection included, is freed for the others. Logged with the session's id; a session
+   * with no copy says nothing.
+   */
+  abandon(sessionId: string, nowMs: number): RecordStep {
+    const steps = new Steps();
+    const copy = this.copies.get(sessionId);
+    if (copy === undefined) return steps.result();
+    copy.ended = true;
+    if (copy.dropped) this.forget(copy);
+    else this.drop(copy, 'its session was let go to another runner', steps);
+    this.pump(nowMs, steps);
+    return steps.result();
+  }
+
   /** The cell's answer to one of a copy's messages. */
   answer(message: RecordAck | RecordResend | RecordRefusal, nowMs: number): RecordStep {
     const steps = new Steps();

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { SESSION_TEMPLATE } from '@consola/runner-protocol';
-import { RUNNER_SECRET_VARIABLES } from '../core/runnerDecisions.ts';
+import { GIT_TOKEN_FILE, RUNNER_SECRET_VARIABLES } from '../core/runnerDecisions.ts';
 import { LocalProvider } from './localProvider.ts';
 
 /** The runner's own variables, as its process holds them: none may reach a sandbox. */
@@ -55,5 +55,36 @@ describe('LocalProvider', () => {
       expect(env[name], name).toBe(SANDBOX_VARIABLES[name]);
     }
     for (const value of Object.values(RUNNER_VARIABLES)) expect(printed).not.toContain(value);
+  });
+
+  it('moves a file within the sandbox with mv -f, as the shell of a sandbox would, and runs nothing else but the template', async () => {
+    const provider = new LocalProvider();
+    const sandbox = await provider.create({ template: SESSION_TEMPLATE, env: SANDBOX_VARIABLES });
+    const run = async (argv: readonly string[]) => {
+      let stderr = '';
+      const command = await sandbox.start({
+        argv: [...argv],
+        onStderr: (chunk) => {
+          stderr += chunk;
+        },
+      });
+      return { exitCode: await command.wait(), stderr };
+    };
+    const next = `${GIT_TOKEN_FILE}.next`;
+    await sandbox.writeFile(next, new TextEncoder().encode('ghs_sprocketOld0123\n'));
+    expect(await run(['mv', '-f', next, GIT_TOKEN_FILE])).toEqual({ exitCode: 0, stderr: '' });
+    // Moved over a file that is there, as a fresh token replaces the last.
+    await sandbox.writeFile(next, new TextEncoder().encode('ghs_sprocketFresh0123\n'));
+    expect((await run(['mv', '-f', next, GIT_TOKEN_FILE])).exitCode).toBe(0);
+    expect(new TextDecoder().decode(await sandbox.readFile(GIT_TOKEN_FILE))).toBe(
+      'ghs_sprocketFresh0123\n',
+    );
+    await expect(sandbox.readFile(next)).rejects.toThrow(/no file/);
+    // Nothing to move: mv's own failure.
+    expect((await run(['mv', '-f', next, GIT_TOKEN_FILE])).exitCode).toBe(1);
+    // Any other command, mv without -f included, is not on the template.
+    expect((await run(['mv', next, GIT_TOKEN_FILE])).exitCode).toBe(127);
+    expect((await run(['cat', GIT_TOKEN_FILE])).exitCode).toBe(127);
+    await sandbox.stop();
   });
 });

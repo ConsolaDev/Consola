@@ -1,7 +1,8 @@
 /**
  * The runner's copies of its sessions' records (`core/recordCopies.ts` decides; this acts): the
  * record lines each session's sandbox prints reach its own copy (`take`, from
- * `sandboxSessions.ts`, keyed by the sandbox's session), its end seals it (`end`), and the
+ * `sandboxSessions.ts`, keyed by the sandbox's session), its end seals it (`end`), a session let
+ * go to another runner drops it without a word to the cell (`drop`), and the
  * messages go out on the cell's socket (`send`, `cellSocket.ts`'s `sendRecord`), whose
  * connections the copies hear of (`onSocket`): `hello` lists the sessions still copying and is
  * followed by the unacknowledged messages, as far as the budget out on a connection goes
@@ -54,6 +55,11 @@ export type RecordCopier = {
   readonly take: (sessionId: string, line: RecordLine) => Effect.Effect<void>;
   /** `sessionId`'s session ended, now: its record is sealed. */
   readonly end: (sessionId: string) => Effect.Effect<void>;
+  /**
+   * `sessionId`'s session was let go (its lease is another runner's): its copy is dropped, with no
+   * seal and no word to the cell (`RecordCopies.abandon`).
+   */
+  readonly drop: (sessionId: string) => Effect.Effect<void>;
   /** The cell's answer to one of a record's messages. */
   readonly answer: (message: RecordAck | RecordResend | RecordRefusal) => Effect.Effect<void>;
   readonly onSocket: RecordsOnSocket;
@@ -92,6 +98,7 @@ export const makeRecordCopier = (options: RecordCopierOptions): Effect.Effect<Re
         step((nowMs) =>
           copies.end(sessionId, DateTime.formatIso(DateTime.makeUnsafe(nowMs)), nowMs),
         ),
+      drop: (sessionId) => step((nowMs) => copies.abandon(sessionId, nowMs)),
       answer: (message) => step((nowMs) => copies.answer(message, nowMs)),
       onSocket: {
         copyingSessionIds: () => copies.copyingSessionIds(),

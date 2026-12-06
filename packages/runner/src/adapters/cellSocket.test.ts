@@ -12,12 +12,11 @@ import type * as Scope from 'effect/Scope';
 import { describe, expect, it } from 'vite-plus/test';
 import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
-import type { LiveSessions } from './sandboxSessions.ts';
 import { CELL_FRAME_LIMIT_BYTES, makeCellSocket } from './cellSocket.ts';
 import type { RecordCopyLimits } from '../core/recordCopies.ts';
 import { makeRecordCopier } from './recordCopies.ts';
 import type { RecordCopier } from './recordCopies.ts';
-import type { CellSocket } from './cellSocket.ts';
+import type { CellSocket, LiveSessions } from './cellSocket.ts';
 
 const SECRET = 'runner-secret-sprocket-0123456789abcdef';
 const OFFER = { repositories: ['sprocket/catalog-portal'], harnesses: ['claude' as const] };

@@ -207,22 +207,41 @@ to the pool yet: until the work loop and the record copy are on HTTPS
   test can check what a sandbox was given (its `printenv`;
   `localProvider.test.ts`). Its sandboxes have the template's finish script
   too (`SESSION_FINISH_ARGV`: SIGTERM to the session's host, 1 when none runs),
-  and a sandbox's stop sends SIGTERM to what still runs that was not asked to
+  `mv -f FROM TO` within the sandbox's folder (how a git token is put in place;
+  any other command but these exits 127), and a sandbox's stop sends SIGTERM to what still runs that was not asked to
   finish, or, with `CONSOLA_TEST_SANDBOX_STOP=kills` (`stopKillsForTests`),
   SIGKILL to all of it, as E2B's stop destroys a sandbox.
-- **A session's sandbox** (`adapters/sandboxSessions.ts`). A `session.start`
-  for a repository or harness the runner does not offer is `failed`, with no
-  sandbox (`offerRefusal`). Otherwise the sandbox is created from the template
+- **A session's sandbox** (`adapters/sandboxSessions.ts`). Each session the
+  work claims (`work.ts`) is started from its claim (the protocol's
+  `SessionClaim`): its start, the workspace's model key and, with a repository,
+  a git token. A claim for a harness the runner does not run is `failed`, with
+  no sandbox (`harnessRefusal`; the work fails one before it starts anything).
+  Otherwise the sandbox is created from the template
   `consola-session` (or `CONSOLA_SESSION_TEMPLATE`'s, both read with
   `@consola/runner-protocol`'s `readSessionTemplate`, as the host's
   `template:build` reads them) with `CONSOLA_SESSION_ID`, `CONSOLA_HARNESS`,
   `CONSOLA_REPOSITORY`, `CONSOLA_PASS_PUBLIC_KEY`,
-  `CONSOLA_SESSION_IDLE_MINUTES`, the model key under its harness's variable
-  alone and, with a repository, `CONSOLA_GIT_TOKEN_FILE`
-  (`/workspace/.consola/git-token`, which the template's git helper reads each
-  time; an agent run's also gets `CONSOLA_GH_TOKEN_FILE`, the same path, for
-  `gh`; `sandboxEnvFor`, which never gives a token itself: no `GIT_TOKEN`, no
-  `GH_TOKEN`), and runs `consola-session-start`, its output only
+  `CONSOLA_SESSION_IDLE_MINUTES`, the claim's model key under its harness's
+  variable alone and, with a repository, `CONSOLA_GIT_TOKEN_FILE`
+  (`/workspace/.consola/git-token`, `GIT_TOKEN_FILE`, which the template's git
+  helper reads each time; an agent run's also gets `CONSOLA_GH_TOKEN_FILE`, the
+  same path, for `gh`; `sandboxEnvFor`, which never gives a token itself: no
+  `GIT_TOKEN`, no `GH_TOKEN`). Right after `create`, before anything else is
+  said about the session, the runner says an update with no change but the
+  sandbox's id (`UpdateCall.sandboxId`), so a runner that takes the session over
+  can find it. With a repository, before the start script runs (beside an agent
+  run's files, after them), the claim's token is written to
+  `GIT_TOKEN_NEXT_FILE` (`…/git-token.next`) with the provider's `writeFile`,
+  then moved over the token's file by `mv -f` (`GIT_TOKEN_MOVE_ARGV`, an
+  argument list naming the two paths and no token), all within
+  `SANDBOX_CALL_TIMEOUT`: the token is never in a variable or on a command
+  line. A write that fails, or a move that exits non-zero, fails the session
+  (`The session's git token could not be written into the sandbox: …`) and
+  stops its sandbox, like a failed `create`. A fresh token the work hands in
+  (`writeGitToken`, from a renewal) is written the same way, one write at a
+  time per session, each writing the newest the session holds, so the newest
+  lands last; one that fails is logged, never quoted. Then the runner runs
+  `consola-session-start`, its output only
   listened to (`keepOutput: false`). It is created locked, with no
   `publicPorts`: every port the sandbox listens on (a dev server the person
   approves included) needs the provider's credential, which no browser holds.
@@ -233,12 +252,33 @@ to the pool yet: until the work loop and the record copy are on HTTPS
   Consola", https://linear.app/consola/issue/CON-105). So a chat that does not
   go through the gateway reaches nothing. A second start for a session held is
   ignored; a start once the runner is stopping is `failed`, with no sandbox,
-  since nothing would stop it.
+  since nothing would stop it. Every update is said through the work's update
+  sender (`say`, `makeUpdateSender`), scrubbed first.
+  - **Around a start.** The work forks a session's start, so its stop, its
+    abandon and a fresh token can come before the start began or while it
+    runs. A stop before it makes no sandbox, and the session is `failed`
+    (`The session was stopped before it was ready.`); a stop while the
+    sandbox is being made stops it once made (its id said first), and before
+    `ready` is `failed` the same way. A token before the sandbox is made is
+    kept, and the start writes the newest it holds instead of its claim's. An
+    abandon before the start makes it do nothing. The runner remembers the
+    sessions whose path here is over (and what was asked about one whose start
+    has not begun) up to `REMEMBERED_SESSIONS_MAX` each, so an ask that comes
+    after a session's end is for nothing.
+  - **Let go** (`abandon`: the session's lease is another runner's). The
+    runner stops reading it (every later stdout and stderr chunk of its
+    command is ignored, so nothing more reaches its record's copy or the
+    cell), stops renewing its sandbox's lifetime, drops its record's copy
+    with no word to the cell and no seal (`RecordCopier.drop`), says no end,
+    and never stops its sandbox or calls its provider: a sandbox still being
+    made is left running once made, and neither the cell's stop nor the
+    runner's own reaches it after. It returns once the session's path here is
+    over.
 - **A session with no repository** (a `session.start` that leaves
-  `repository` out: an agent run of a factory that names none). It is checked
-  for its harness alone. Its sandbox gets no `CONSOLA_REPOSITORY` and no token file, neither
-  `CONSOLA_GIT_TOKEN_FILE` nor `CONSOLA_GH_TOKEN_FILE` (`sandboxEnvFor`), so
-  its agents can push nowhere; the start script clones nothing and leaves
+  `repository` out: an agent run of a factory that names none; its claim
+  brings no git token). Its sandbox gets no `CONSOLA_REPOSITORY`, neither
+  `CONSOLA_GIT_TOKEN_FILE` nor `CONSOLA_GH_TOKEN_FILE` (`sandboxEnvFor`), and
+  no token file is written, nor a fresh token, so its agents can push nowhere; the start script clones nothing and leaves
   `/workspace/repo` empty, where the host works. An agent run's files still go
   under `AGENT_RUN_FACTORY_DIR`. The templates built before 2026-11-27 clone
   unconditionally, so such a session fails there until they are rebuilt
@@ -269,8 +309,7 @@ to the pool yet: until the work loop and the record copy are on HTTPS
   `headers`: a locked sandbox's credential, empty for public ports, checked by
   `isHostHeaders`, logged nowhere), which the cell keeps sealed and its
   callers add; an address or headers that cannot be had fail the session and
-  stop its sandbox. The two are said again with `running` after every
-  `hello`. `title` says the title, and `agent-run` the run's report (`agentRun`, below).
+  stop its sandbox. `title` says the title, and `agent-run` the run's report (`agentRun`, below).
   `sandbox-link` (42.49, CON-217; the protocol's "Sandbox links") exposes the
   port it names, judged as the line is read (`sandboxLinkRefusal`): only after
   `ready` and before the session's end, never the host's own port, never one
@@ -280,8 +319,7 @@ to the pool yet: until the work loop and the record copy are on HTTPS
   once and `SANDBOX_LINKS_PER_SESSION_MAX` at most; the provider's call then
   runs on a fiber of its own, within `SANDBOX_CALL_TIMEOUT`, so the lines
   behind it go on being read. It says `{ link: { port, url, headers, endsBy } }`
-  (`endsBy` the lifetime cap, in seconds), again after every `hello` behind
-  `running`; a port that cannot be exposed, or at an address or with headers
+  (`endsBy` the lifetime cap, in seconds); a port that cannot be exposed, or at an address or with headers
   the cell does not take, is logged by its number, never the session's
   failure. It names no one: who may open a link is the cell's to say. The start script's `clone-failed` says `failed` with its
   message, and is read only before `ready` (the script prints it before the
@@ -312,13 +350,15 @@ to the pool yet: until the work loop and the record copy are on HTTPS
   `AGENTS.md`, "Agent runs"). Nothing else about an ordinary session changes.
   - Its variables (`sandboxEnvFor`) add `CONSOLA_AGENT_RUN`
     (`/workspace/.consola/agent-run.json`, `AGENT_RUN_FILE`), `CONSOLA_CHECKOUT_REF`
-    and `CONSOLA_CHECKOUT_SHA` when the run names a `checkout`, and `GH_TOKEN`, the
-    git token's value, when the runner has one and the run has a repository, so `gh`
-    acts as the token's user.
+    and `CONSOLA_CHECKOUT_SHA` when the run names a `checkout`, and, when the run
+    has a repository, `CONSOLA_GH_TOKEN_FILE`, the git token's file, which the
+    template's `gh` wrapper reads at every call, so `gh` acts as the token's user
+    with the newest token (never `GH_TOKEN`).
   - Once the sandbox is made and before its start script runs, the runner writes
     each of the run's `files` at `/workspace/factory/<path>`
     (`AGENT_RUN_FACTORY_DIR`) and the whole run as JSON at `AGENT_RUN_FILE`
-    (`agentRunFilesFor`, eight at a time), all within `SANDBOX_CALL_TIMEOUT`. A
+    (`agentRunFilesFor`, eight at a time), all within `SANDBOX_CALL_TIMEOUT`, and
+    then, with a repository, the git token's file ("A session's sandbox"). A
     write that fails or takes longer fails the session, naming the file, and
     stops its sandbox, like a failed `create`.
   - The start script fetches the checkout's ref after the clone, through the same
@@ -329,8 +369,7 @@ to the pool yet: until the work loop and the record copy are on HTTPS
     (`HostLine`, read by `readHostLine`, which reads its report with
     `readAgentRunReport`) becomes `session.update { sessionId, agentRun }`, scrubbed (`scrubAgentRunReport`: summaries and ids, then bounded
     to `AGENT_RUN_SUMMARY_MAX`; a dispatched agent whose name holds a secret is
-    left out). The last report is kept and said again with the session's
-    `running` state after every `hello`.
+    left out).
   - `scripts/agent-run-smoke.ts` plays the cell for one run against the real
     runner, from the repository's root: `node --env-file=packages/runner/.env
     packages/runner/scripts/agent-run-smoke.ts --repository <owner/name> --agent-run
@@ -339,10 +378,12 @@ to the pool yet: until the work loop and the record copy are on HTTPS
     with, the host's socket address, the session's id and a fresh pass every
     four minutes (and on SIGUSR1); it stops the session and
     the runner, and exits 0 only for `done`.
-- **What an end becomes** (`updateForExit`), said once, the cell's stop always
-  `stopped`. Before `ready`, any end the cell did not ask for is `failed` (the
-  cell keeps a starting session starting on a `stopped`), with the last line on
-  stderr for a non-zero exit. After it, the host's own exit (its `exit` line) and
+- **What an end becomes** (`updateForExit`), said once, through the work's
+  update sender, which sends it until the cell takes it. Before `ready`, every
+  end is `failed`, never `stopped` (the cell keeps a starting session starting on
+  a `stopped`): the cell's stop is `The session was stopped before it was
+  ready.` (`STOPPED_BEFORE_READY`), and a non-zero exit carries the last line on
+  stderr. After it, the cell's stop, the host's own exit (its `exit` line) and
   the runner's stop are `stopped`; a non-zero exit is `failed` with the last line
   on stderr; a signal from elsewhere is `failed` ("The session's sandbox
   ended."), and so is exit 0 with no `exit` line, since the host ends that way
@@ -368,8 +409,9 @@ to the pool yet: until the work loop and the record copy are on HTTPS
   before the cap, so both are over by it.
 - **Backstops.** The sandbox is stopped whenever its session ends: when its
   command ends, and at once when the session fails while its command runs on
-  (a failed clone, a port that cannot be exposed), since an ended session is
-  in no `hello` and the cell could never ask for that stop. The
+  (a failed clone, a port that cannot be exposed), since once its end is taken
+  the work lets its lease go, and nothing could ask for that stop. A session
+  let go (`abandon`) is the one whose sandbox the runner never stops. The
   runner also stops it on the cell's `session.stop`, `EXIT_LINE_GRACE` (30 s,
   over the host's 15 s shutdown grace) after the host's `exit` line, at the
   lifetime cap (`--max-session-minutes`), and on SIGTERM or SIGINT, when it says
@@ -670,12 +712,17 @@ the record is sent, and the log says why.
 It runs the real bin for each start failure, for a SIGTERM while it loads, and
 on E2B for the modules it loads ("It loads no agent code"). No test starts a
 CLI or an agent: a local sandbox runs the stand-in host.
-`sandboxSessions.test.ts` drives the sessions over the fake provider (a
-session's record lines reach its own copy alone, scrubbed, and its end seals
-it; the cell's stop, the lifetime cap and the runner's stop ask a ready host
-to finish first, so its record seals whole, while a template with no finish
-script, or a host that does not finish within the grace, leaves it
-`unfinished`), `cellSocket.test.ts` the socket against a `ws` server (`copyingSessionIds`
+`sandboxSessions.test.ts` drives the sessions over the fake provider, from
+claims, the update sender a stand-in that reads every call as the cell would
+(the sandbox's id said first; the git token's file written before the start
+script, by a command naming no token, and a fresh one written over it, the
+newest last; no token in any update, log line, variable or command line; a
+session let go read, renewed and stopped no more, its copy dropped; a stop, an
+abandon or a token before the start began or while it runs; a session's
+record lines reach its own copy alone, scrubbed, and its end seals it; the
+cell's stop, the lifetime cap and the runner's stop ask a ready host to finish
+first, so its record seals whole, while a template with no finish script, or a
+host that does not finish within the grace, leaves it `unfinished`), `cellSocket.test.ts` the socket against a `ws` server (`copyingSessionIds`
 and the resends after `hello`), and `core/recordCopies.test.ts` the copies'
 rules, against the protocol's own judge as the cell keeps it, and against a
 cell that reads all of the runner's sockets in one queue and counts what

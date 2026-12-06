@@ -16,6 +16,7 @@ import {
   HostLineBuffer,
   GIT_TOKEN_FILE,
   harnessesFromEnv,
+  harnessRefusal,
   JsonScrubber,
   leftoverVariables,
   lifetimeStopAfterMs,
@@ -24,7 +25,6 @@ import {
   MAX_LINE_BYTES,
   MAX_OTHER_LINE_BYTES,
   NO_LONGER_READ,
-  offerRefusal,
   Pings,
   RECONNECT_CAP_MS,
   RECORD_LINE_START,
@@ -399,14 +399,24 @@ describe('updateForExit', () => {
     });
   });
 
-  it('is stopped whenever the cell asked for the stop, ready or not', () => {
-    for (const ready of [true, false]) {
-      expect(
-        updateForExit(
-          ID,
-          ended({ exitCode: null, stoppedByRunner: true, stopRequested: true, ready }),
-        ),
-      ).toMatchObject({ status: 'stopped' });
+  it('is stopped when the cell asked for the stop once the session was ready', () => {
+    expect(
+      updateForExit(ID, ended({ exitCode: null, stoppedByRunner: true, stopRequested: true })),
+    ).toEqual({ type: 'session.update', sessionId: ID, status: 'stopped' });
+  });
+
+  it('is failed, never stopped, when the cell asked for the stop before the session was ready', () => {
+    for (const end of [
+      { exitCode: null, stoppedByRunner: true },
+      { exitCode: 0, sawExitLine: true },
+      { exitCode: 1, lastStderrLine: 'fatal: no repo' },
+    ]) {
+      expect(updateForExit(ID, ended({ ...end, stopRequested: true, ready: false }))).toEqual({
+        type: 'session.update',
+        sessionId: ID,
+        status: 'failed',
+        error: 'The session was stopped before it was ready.',
+      });
     }
   });
 
@@ -663,31 +673,13 @@ describe('scrubUpdate', () => {
   });
 });
 
-describe('offerRefusal', () => {
-  const offer = { repositories: ['sprocket/catalog-portal'], harnesses: ['claude' as const] };
-
-  it('takes a repository and a harness the runner offers', () => {
-    expect(
-      offerRefusal(offer, { repository: 'sprocket/catalog-portal', harness: 'claude' }),
-    ).toBeNull();
+describe('harnessRefusal', () => {
+  it('takes a harness the runner runs', () => {
+    expect(harnessRefusal(['claude', 'codex'], 'codex')).toBeNull();
   });
 
-  it('refuses a repository it does not offer, naming it', () => {
-    expect(offerRefusal(offer, { repository: 'sprocket/other', harness: 'claude' })).toMatch(
-      /sprocket\/other/,
-    );
-  });
-
-  it('refuses a harness it does not offer, naming it', () => {
-    expect(
-      offerRefusal(offer, { repository: 'sprocket/catalog-portal', harness: 'codex' }),
-    ).toMatch(/codex/);
-  });
-
-  it('takes a start with no repository, checking its harness alone', () => {
-    expect(offerRefusal(offer, { harness: 'claude' })).toBeNull();
-    expect(offerRefusal({ ...offer, repositories: [] }, { harness: 'claude' })).toBeNull();
-    expect(offerRefusal(offer, { harness: 'codex' })).toMatch(/codex/);
+  it('refuses a harness it does not run, naming it', () => {
+    expect(harnessRefusal(['claude'], 'codex')).toBe('This runner does not run codex.');
   });
 });
 

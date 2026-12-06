@@ -452,17 +452,20 @@ export type SandboxEnd = {
   readonly lastStderrLine: string | null;
   /** Whether the host said `ready`, so the cell was told the session runs. */
   readonly ready: boolean;
-  /** Whether the stop was the cell's (`session.stop`), which already holds the session stopped. */
+  /** Whether the stop was the cell's (a person's, through the work's `stop`). */
   readonly stopRequested: boolean;
 };
 
+/** A session's end when the cell's stop came before it was ready. */
+export const STOPPED_BEFORE_READY = 'The session was stopped before it was ready.';
+
 /**
- * How a session ended, for the cell. The cell's own stop is `stopped`, ready or not. Otherwise a
- * session that ends before `ready` has `failed`, never `stopped`: the cell keeps a starting
- * session starting on a `stopped`. After `ready`, the host's own exit (its `exit` line) and the
- * runner's stop are `stopped`; a non-zero exit is `failed` with the last line on stderr; a signal
- * from elsewhere is `failed` (the sandbox ended), and so is exit 0 without an `exit` line, since
- * the host exits that way only when something in the sandbox stopped it.
+ * How a session ended, for the cell. A session that ends before `ready` has `failed`, never
+ * `stopped`, the cell's own stop included (`STOPPED_BEFORE_READY`): the cell keeps a starting
+ * session starting on a `stopped`. After `ready`, the cell's stop, the host's own exit (its `exit`
+ * line) and the runner's stop are `stopped`; a non-zero exit is `failed` with the last line on
+ * stderr; a signal from elsewhere is `failed` (the sandbox ended), and so is exit 0 without an
+ * `exit` line, since the host exits that way only when something in the sandbox stopped it.
  */
 export function updateForExit(sessionId: string, end: SandboxEnd): SessionUpdate {
   const stopped: SessionUpdate = { type: 'session.update', sessionId, status: 'stopped' };
@@ -472,7 +475,7 @@ export function updateForExit(sessionId: string, end: SandboxEnd): SessionUpdate
     status: 'failed',
     error,
   });
-  if (end.stopRequested) return stopped;
+  if (end.stopRequested) return end.ready ? stopped : failed(STOPPED_BEFORE_READY);
   if (!end.ready) {
     if (end.exitCode === null) {
       return failed(
@@ -764,42 +767,38 @@ export function endOf(update: SessionUpdate): EndedSession | null {
     : { sessionId: update.sessionId, status: update.status, error: update.error };
 }
 
-/** What a runner offers: the repositories and harnesses its `hello` names. */
+/** What a runner offers on the cell's socket: the repositories and harnesses its `hello` names. */
 export type RunnerOffer = {
   readonly repositories: readonly Repository[];
   readonly harnesses: readonly Harness[];
 };
 
 /**
- * Why a start asks for something the runner does not offer, or null. The cell checks the same
- * before it sends one; the runner checks again, and starts no sandbox for it. A start that names
- * no repository asks for none, so only its harness is checked.
+ * Why a claimed session runs on a harness the runner does not run, or null. The cell offers only
+ * the harnesses a runner's poll names, and the work fails a claim for another before it starts
+ * anything; the sessions check again, and make no sandbox for it.
  */
-export function offerRefusal(
-  offer: RunnerOffer,
-  start: Pick<SessionStart, 'repository' | 'harness'>,
-): string | null {
-  if (start.repository !== undefined && !offer.repositories.includes(start.repository)) {
-    return `This runner does not offer ${start.repository}.`;
-  }
-  if (!offer.harnesses.includes(start.harness)) {
-    return `This runner does not offer the ${start.harness} harness.`;
-  }
-  return null;
+export function harnessRefusal(harnesses: readonly Harness[], harness: Harness): string | null {
+  return harnesses.includes(harness) ? null : `This runner does not run ${harness}.`;
 }
-
-/**
- * The secrets a runner handed its sandboxes before the pool: the git token, and each harness's API
- * key. Only `adapters/sandboxSessions.ts` still reads it, until a session's key and tokens come
- * with its claim (the pool runner's work loop).
- */
-export type SandboxSecrets = {
-  readonly gitToken?: string | undefined;
-  readonly apiKeys: Readonly<Partial<Record<Harness, string>>>;
-};
 
 /** Where a session's git token is written in its sandbox: the template reads it, renewed, here. */
 export const GIT_TOKEN_FILE = '/workspace/.consola/git-token';
+
+/**
+ * Where a token is written first, whole, before it is moved over `GIT_TOKEN_FILE`
+ * (`GIT_TOKEN_MOVE_ARGV`): a rename within one folder, so git's helper, which reads the file at
+ * every call, never reads half a token.
+ */
+export const GIT_TOKEN_NEXT_FILE = `${GIT_TOKEN_FILE}.next`;
+
+/** The command that puts a written token in place: an argument list, naming paths and no token. */
+export const GIT_TOKEN_MOVE_ARGV: readonly string[] = [
+  'mv',
+  '-f',
+  GIT_TOKEN_NEXT_FILE,
+  GIT_TOKEN_FILE,
+];
 
 /**
  * The variables a session's sandbox is created with: the session, its harness and repository, the

@@ -1,16 +1,21 @@
 /**
- * The runner's sessions: each `session.start` the cell sends becomes a sandbox, made through
- * `@consola/sandbox`'s interface from the `consola-session` template, whose start script clones
- * the repository and runs the session's host, `consola-host session` (`AGENTS.md`). What the
- * session's host prints on stdout becomes the cell's `session.update`s (`runnerDecisions.ts`),
- * but its record's lines, which go to that session's own copy (`recordCopies.ts`), sealed once
- * the command's lines are all read; how its command ends becomes the session's end, said once.
- * Every sandbox is stopped: on the
+ * The runner's sessions: each session the work claims from the shared pool (`work.ts`) becomes a
+ * sandbox, made through `@consola/sandbox`'s interface from the `consola-session` template, whose
+ * start script clones the repository and runs the session's host, `consola-host session`
+ * (`AGENTS.md`). The claim brings what the sandbox is given: the workspace's model key, in its
+ * variables, and the session's git token, written to its file before the start script runs and
+ * again whenever the work hands a fresh one in (`writeGitToken`). The sandbox's id is said right
+ * after it is made, so a runner that takes the session over can find it. What the session's host
+ * prints on stdout becomes the session's updates (`runnerDecisions.ts`), said through the work's
+ * update sender, but its record's lines, which go to that session's own copy (`recordCopies.ts`),
+ * sealed once the command's lines are all read; how its command ends becomes the session's end,
+ * said once. Every sandbox is stopped: on the
  * cell's stop, after the host's `exit` line and a grace, at the lifetime cap (a stop's length
  * before it), when the command ends, as soon as the session's end is said while its command runs
  * on (a failed clone), and when the runner stops (`stopAll`). And its provider stops it should
  * the runner not: each sandbox is leased for `SANDBOX_LEASE_SECONDS` and renewed while the runner
- * holds it, never past the cap.
+ * holds it, never past the cap. A session let go (`abandon`: its lease is another runner's) is
+ * the exception: it is read no more, and its sandbox is left running, renewed by no one here.
  */
 import {
   isHostHeaders,
@@ -19,9 +24,9 @@ import {
   SESSION_TEMPLATE,
 } from '@consola/runner-protocol';
 import type {
-  AgentRunReport,
-  HostHeaders,
+  Harness,
   SandboxLinkReport,
+  SessionClaim,
   SessionStart,
   SessionUpdate,
 } from '@consola/runner-protocol';
@@ -34,18 +39,22 @@ import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Queue from 'effect/Queue';
 import * as Schema from 'effect/Schema';
+import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
 import {
   agentRunFilesFor,
   endOf,
+  GIT_TOKEN_MOVE_ARGV,
+  GIT_TOKEN_NEXT_FILE,
+  harnessRefusal,
   HostLineBuffer,
   lifetimeStopAfterMs,
-  offerRefusal,
   SANDBOX_LEASE_RENEW_SECONDS,
   SANDBOX_LEASE_SECONDS,
   SESSION_FINISH_ARGV,
   SESSION_START_ARGV,
   StderrTail,
+  STOPPED_BEFORE_READY,
   sandboxEnvFor,
   sandboxLifetimeSeconds,
   sandboxLinkRefusal,
@@ -54,10 +63,10 @@ import {
   updateForExit,
   updateForLine,
 } from '../core/runnerDecisions.ts';
-import type { RunnerOffer, SandboxSecrets } from '../core/runnerDecisions.ts';
 import { isRecordLine } from '../core/recordCopies.ts';
-import { makeSessionSecrets } from '../core/sessionSecrets.ts';
+import type { SessionSecrets } from '../core/sessionSecrets.ts';
 import type { RecordCopier } from './recordCopies.ts';
+import type { SandboxSessions, Say } from './work.ts';
 
 /**
  * How long after the host's `exit` line the runner stops the sandbox itself, should the host not
@@ -83,8 +92,9 @@ export const HOST_FINISH_GRACE = Duration.seconds(10);
 
 /**
  * How long a provider's call that makes or reaches a sandbox may take (`create`, `start`,
- * `exposePort`; E2B's are network calls) before the session is failed. A provider's call cannot
- * be cancelled: a sandbox made after its create timed out is stopped as it arrives.
+ * `exposePort`, a token's or an agent run's files; E2B's are network calls) before the session is
+ * failed. A provider's call cannot be cancelled: a sandbox made after its create timed out is
+ * stopped as it arrives.
  */
 export const SANDBOX_CALL_TIMEOUT = Duration.seconds(60);
 
@@ -108,22 +118,29 @@ export const SHUTDOWN_STOP_TIMEOUT = Duration.seconds(10);
 export const STOP_ATTEMPTS = 3;
 const STOP_RETRY_BACKOFF = Duration.millis(500);
 
-/** The runner-held git token as a sandbox's variables (`GIT_TOKEN`, and `GH_TOKEN` for an agent run). */
-const legacyTokens = (start: SessionStart, token: string | undefined): Record<string, string> =>
-  start.repository === undefined || token === undefined || token === ''
-    ? {}
-    : { GIT_TOKEN: token, ...(start.agentRun !== undefined ? { GH_TOKEN: token } : {}) };
+/**
+ * How many sessions the runner remembers having ended here, and how many asks it keeps for a
+ * session whose start has not begun (a stop, an abandon, a fresh token), each the oldest let go
+ * past it: the work forks a session's start, so its other asks can come first, and an ask about a
+ * session whose path is over must not wait for a start that never comes.
+ */
+const REMEMBERED_SESSIONS_MAX = 4096;
 
 export type SandboxSessionsOptions = {
   readonly sandboxes: Sandboxes;
   /** The template a session's sandbox is made from: `SESSION_TEMPLATE` unless named. */
   readonly template?: string;
-  /** What the runner offers; a start for anything else is failed with no sandbox. */
-  readonly offer: RunnerOffer;
-  /** What a sandbox is given: the git token and its harness's API key. */
-  readonly secrets: SandboxSecrets;
-  /** Every secret the runner holds, taken out of whatever it reports or logs. */
-  readonly secretValues: readonly string[];
+  /**
+   * The harnesses the runner runs: a claim for another is failed with no sandbox (the work fails
+   * one before it starts anything, so this is a second wall).
+   */
+  readonly harnesses: readonly Harness[];
+  /**
+   * What the runner scrubs, the one set the work keeps: it adds a claim's model key and git token
+   * before the session's start, and a fresh token before its write, and forgets them at the
+   * release. Every update, log line and stderr tail is scrubbed of it.
+   */
+  readonly secrets: SessionSecrets;
   /** The host's idle minutes (`CONSOLA_SESSION_IDLE_MINUTES`). */
   readonly idleMinutes: number;
   /**
@@ -149,35 +166,18 @@ export type SandboxSessionsOptions = {
   readonly callTimeout?: Duration.Input;
   /** `SANDBOX_LEASE_RENEW_SECONDS` unless a test shortens it. */
   readonly leaseRenewEvery?: Duration.Input;
-  /** Where every update goes: the cell's socket. Each is scrubbed of the secrets first. */
-  readonly report: (update: SessionUpdate) => Effect.Effect<void>;
   /**
-   * Where a session's record lines go, to its own copy (`recordCopies.ts`), and its end, once
-   * every line is read, which seals it.
+   * The work's update sender (`makeUpdateSender`), which sends each session's updates in order,
+   * an end until the cell takes it. Each is scrubbed of the secrets first.
    */
-  readonly records: Pick<RecordCopier, 'take' | 'end'>;
-  /** A line for the runner's own log. Scrubbed of the secrets, and never the environment. */
+  readonly say: Say;
+  /**
+   * Where a session's record lines go, to its own copy (`recordCopies.ts`); its end, once every
+   * line is read, which seals it; and its drop, when the session is let go.
+   */
+  readonly records: Pick<RecordCopier, 'take' | 'end' | 'drop'>;
+  /** A line for the runner's log. Scrubbed of the secrets, and never the environment. */
   readonly log: (message: string) => Effect.Effect<void>;
-};
-
-/** The sessions a runner holds now, for `hello` and what follows it. */
-export type LiveSessions = {
-  /** Every session not yet ended: its sandbox is being made, or runs. */
-  readonly sessionIds: readonly string[];
-  /** What the cell should know of each now: `running` and its address once ready, its title. */
-  readonly states: readonly SessionUpdate[];
-};
-
-export type SandboxSessions = {
-  /** Starts the session's sandbox in the background; a start for a session held is ignored. */
-  readonly start: (start: SessionStart) => Effect.Effect<void>;
-  /** The cell's stop: stops the session's sandbox, says `stopped`, returns once it has stopped. */
-  readonly stop: (sessionId: string) => Effect.Effect<void>;
-  readonly live: Effect.Effect<LiveSessions>;
-  /** `live`, read now: the cell's socket reads it as it writes `hello`. */
-  readonly liveNow: () => LiveSessions;
-  /** Stops every sandbox, the runner stopping, and returns once each has stopped. */
-  readonly stopAll: Effect.Effect<void>;
 };
 
 /** A call on a sandbox failed; `problem` is its message (the provider's own, for `provider`). */
@@ -207,8 +207,23 @@ type StopReason =
 
 type Held = {
   readonly start: SessionStart;
+  /** The workspace's model key its claim brought, for its sandbox's variables. */
+  readonly modelKey: string;
+  /**
+   * The newest git token the session was given (its claim's, or a fresher one the work handed in),
+   * or null with no repository: what its token file holds once written.
+   */
+  gitToken: string | null;
+  /** Its start began writing the token's file: a fresh token is written from then on, not kept. */
+  tokenFileBegun: boolean;
+  /** One token write at a time, each writing the newest it holds, so the newest lands last. */
+  readonly tokenWrites: Semaphore.Semaphore;
   readonly stopSignal: Deferred.Deferred<StopReason>;
-  /** Done once the session's end is said and its sandbox stopped. */
+  /** Done once the session is let go (`abandon`): its path ends there, saying nothing. */
+  readonly abandonSignal: Deferred.Deferred<void>;
+  /** Let go: nothing more of it is read, said, copied, renewed or stopped. */
+  abandoned: boolean;
+  /** Done once the session's end is said and its sandbox stopped, or it is let go. */
   readonly done: Deferred.Deferred<boolean>;
   sandbox: Sandbox | null;
   /** Its sandbox's stop was asked for: it is asked once. */
@@ -219,24 +234,26 @@ type Held = {
   /** Its command has ended: the lines left are read, then the end is said. */
   ending: boolean;
   sawExitLine: boolean;
-  hostUrl: string | null;
-  /** What a request to `hostUrl` carries to reach the host: a locked sandbox's credential. */
-  hostHeaders: HostHeaders;
-  title: string | null;
-  /** An agent run's last report, said again with the session's state after each `hello`. */
-  agentRun: AgentRunReport | null;
   /** The port its host serves on, as `ready` named it: no link may name it. */
   hostPort: number | null;
   /** When its sandbox ends at the latest (the lifetime cap), in ms since the epoch. */
   capAtMs: number | null;
   /** The ports a `sandbox-link` line asked for, each once: exposed or under way. */
   readonly linksAsked: Set<number>;
-  /** Its links as the cell was told them, said again after each `hello`. */
-  readonly links: Map<number, SandboxLinkReport>;
-  /** Its record's copy was told the session ended: no line reaches it after. */
+  /** Its record's copy was told the session ended, or dropped: no line reaches it after. */
   recordEnded: boolean;
   /** Done once its host printed `record-done`: a stop that asked it to finish goes on then. */
   readonly recordDone: Deferred.Deferred<void>;
+};
+
+/** What was asked about a session before its start began: the start does it. */
+type Early = {
+  /** The cell's stop: the start makes no sandbox, and says the session failed. */
+  stop: boolean;
+  /** Let go: the start does nothing at all. */
+  abandoned: boolean;
+  /** A fresh token, which the start writes instead of its claim's. */
+  gitToken: string | null;
 };
 
 const COULD_NOT_RUN = 'The runner could not run the session.';
@@ -268,11 +285,53 @@ const writeFiles = async (
   }
 };
 
+/** What a token's failed write says: the provider's reason, never the token. */
+const TOKEN_NOT_WRITTEN = "The session's git token could not be written into the sandbox";
+
+/**
+ * Puts `token` in the sandbox's token file: written whole beside it (`GIT_TOKEN_NEXT_FILE`), then
+ * moved over it by a command that names paths and no token (`GIT_TOKEN_MOVE_ARGV`), so git's
+ * helper, which reads the file at every call, never reads half of one. Rejects with the
+ * provider's reason; E2B's `writeFile` makes the missing folders.
+ */
+const placeToken = async (sandbox: Sandbox, token: string): Promise<void> => {
+  let exitCode: number | null;
+  try {
+    await sandbox.writeFile(GIT_TOKEN_NEXT_FILE, `${token}\n`);
+    exitCode = (await sandbox.run({ argv: [...GIT_TOKEN_MOVE_ARGV] })).exitCode;
+  } catch (error) {
+    throw new Error(`${TOKEN_NOT_WRITTEN}: ${messageOf(error)}`, { cause: error });
+  }
+  if (exitCode !== 0) {
+    throw new Error(
+      `${TOKEN_NOT_WRITTEN}: moving it into place ended with ${exitCode === null ? 'a signal' : `exit ${exitCode}`}.`,
+    );
+  }
+};
+
+/** Remembers `key` in `kept` (as the newest), the oldest let go past `REMEMBERED_SESSIONS_MAX`. */
+const remember = <V>(kept: Map<string, V>, key: string, value: V): void => {
+  kept.delete(key);
+  kept.set(key, value);
+  if (kept.size > REMEMBERED_SESSIONS_MAX) {
+    const oldest = kept.keys().next();
+    if (oldest.done !== true) kept.delete(oldest.value);
+  }
+};
+
 export const makeSandboxSessions = (
   options: SandboxSessionsOptions,
 ): Effect.Effect<SandboxSessions> =>
   Effect.sync(() => {
+    /** Every session whose start began and whose path is not over. */
     const held = new Map<string, Held>();
+    /** What was asked about a session whose start has not begun (the work forks the start). */
+    const early = new Map<string, Early>();
+    /**
+     * Sessions whose path here is over (ended, or let go): an ask about one is for nothing, and
+     * never kept for a start. A start of one again (another runner's session taken back) is new.
+     */
+    const over = new Map<string, true>();
     /** Set once `stopAll` began: a start after it would make a sandbox nothing stops. */
     let stopping = false;
     /**
@@ -290,9 +349,17 @@ export const makeSandboxSessions = (
     /** A provider that renews a lifetime leases its sandboxes; any other gets the whole cap. */
     const keepAlive = options.sandboxes.keepAlive;
     const leaseSeconds = keepAlive === undefined ? null : SANDBOX_LEASE_SECONDS;
-    // Glue until the pool runner's work loop (G4) adds each session's key and tokens at its claim.
-    const secretSet = makeSessionSecrets(options.secretValues);
-    const log = (message: string) => options.log(scrubSecrets(message, secretSet.values()));
+    const { secrets } = options;
+    const log = (message: string) => options.log(scrubSecrets(message, secrets.values()));
+
+    /** What was asked about `sessionId` before its start, made on the first ask. */
+    const earlyOf = (sessionId: string): Early => {
+      const found = early.get(sessionId);
+      if (found !== undefined) return found;
+      const made: Early = { stop: false, abandoned: false, gitToken: null };
+      remember(early, sessionId, made);
+      return made;
+    };
 
     /** Returns at the shutdown's deadline, once the runner began stopping; never before. */
     const untilShutdownDeadline = Deferred.await(shutdownDeadline).pipe(
@@ -352,18 +419,16 @@ export const makeSandboxSessions = (
     const withinCallTimeoutText = `within ${Duration.toSeconds(callTimeout)} s`;
 
     /**
-     * Says `update` to the cell, unless the session's end was said; an end is said once. An end
-     * said while the session's command still runs stops its sandbox: once ended, the session is in
-     * no `hello`, so the cell could never ask for that stop.
+     * Says `update` about the session, unless its end was said or it was let go; an end is said
+     * once. An end said while the session's command still runs stops its sandbox: once its end is
+     * taken the work lets its lease go, and nothing would ask for that stop.
      */
     const send = (session: Held, update: SessionUpdate): Effect.Effect<void> =>
       Effect.suspend(() => {
-        if (session.ended) return Effect.void;
+        if (session.ended || session.abandoned) return Effect.void;
         const isEnd = endOf(update) !== null;
         if (isEnd) session.ended = true;
-        if (update.title !== undefined) session.title = update.title;
-        if (update.agentRun !== undefined) session.agentRun = update.agentRun;
-        const said = options.report(scrubUpdate(update, secretSet.values()));
+        const said = options.say(session.start.sessionId, scrubUpdate(update, secrets.values()));
         if (!isEnd || session.ending) return said;
         return said.pipe(
           Effect.andThen(Deferred.succeed(session.stopSignal, { kind: 'ended' })),
@@ -380,19 +445,38 @@ export const makeSandboxSessions = (
       });
 
     /**
+     * Writes the newest token the session holds into its sandbox's token file (`placeToken`), one
+     * write at a time, within `callTimeout`. Fails with the provider's reason.
+     */
+    const writeToken = (session: Held, sandbox: Sandbox): Effect.Effect<void, SandboxCallFailed> =>
+      session.tokenWrites.withPermit(
+        Effect.suspend(() => {
+          // Read once the write before it is done, so the newest is the one that lands last.
+          const token = session.gitToken;
+          if (token === null) return Effect.void;
+          return withinCallTimeout(
+            () => placeToken(sandbox, token),
+            `${TOKEN_NOT_WRITTEN} ${withinCallTimeoutText}.`,
+          );
+        }),
+      );
+
+    /**
      * Stops the session's sandbox, once per session: a stop that fails is asked again, up to
      * `STOP_ATTEMPTS` times, each failure logged with its reason. All of it within `stopTimeout`,
      * and by the shutdown's deadline (`shutdownStopTimeout` after the runner began stopping, so
      * a stop that begins late gets what is left), whichever ends first; past it the session goes
-     * on to say its end. Answers whether the sandbox stopped.
+     * on to say its end. Answers whether the sandbox stopped. A session let go is never stopped:
+     * its sandbox is another runner's.
      */
     const stopSandbox = (session: Held): Effect.Effect<boolean> => {
       const sandbox = session.sandbox;
-      if (sandbox === null || session.stopAsked) return Effect.succeed(false);
+      if (sandbox === null || session.stopAsked || session.abandoned) return Effect.succeed(false);
       session.stopAsked = true;
       const { sessionId } = session.start;
       const asking = Effect.gen(function* () {
         for (let asked = 1; ; asked += 1) {
+          if (session.abandoned) return false;
           const problem = yield* attempt(() => sandbox.stop()).pipe(
             Effect.as(null),
             Effect.catchTag('SandboxCallFailed', (error) => Effect.succeed(error.problem)),
@@ -511,8 +595,6 @@ export const makeSandboxSessions = (
         }
         session.ready = true;
         session.hostPort = port;
-        session.hostUrl = exposed.url;
-        session.hostHeaders = exposed.headers;
         // The headers are the sandbox's credential: they go to the cell, never to a log.
         yield* send(session, {
           type: 'session.update',
@@ -578,7 +660,6 @@ export const makeSandboxSessions = (
           headers: exposed.headers,
           endsBy: Math.floor(session.capAtMs / 1000),
         };
-        session.links.set(port, link);
         // The headers are the sandbox's credential: they go to the cell, never to a log.
         yield* send(session, { type: 'session.update', sessionId, link });
       });
@@ -596,6 +677,8 @@ export const makeSandboxSessions = (
 
     const onLine = (session: Held, sandbox: Sandbox, text: string): Effect.Effect<void> =>
       Effect.suspend(() => {
+        // A session let go is another runner's to read.
+        if (session.abandoned) return Effect.void;
         const read = readSessionLine(text);
         // A record's line goes to this sandbox's own session's copy, whatever it says.
         if (read.kind === 'host' && isRecordLine(read.line)) {
@@ -652,9 +735,10 @@ export const makeSandboxSessions = (
 
     /**
      * Renews the lease of the session's sandbox every `leaseRenewEvery` (never past the cap,
-     * `capAtMs`) until the runner asks it to stop. Each renewal is a fiber of its own, so one
-     * that hangs (up to `callTimeout`) never holds back the next: they are asked at a fixed
-     * rate, and the lease runs out only after three in a row fail. A renewal that fails is logged.
+     * `capAtMs`) until the runner asks it to stop or lets the session go. Each renewal is a fiber
+     * of its own, so one that hangs (up to `callTimeout`) never holds back the next: they are
+     * asked at a fixed rate, and the lease runs out only after three in a row fail. A renewal that
+     * fails is logged.
      */
     const renewLease = (session: Held, sandbox: Sandbox, capAtMs: number): Effect.Effect<void> =>
       Effect.gen(function* () {
@@ -662,7 +746,8 @@ export const makeSandboxSessions = (
         const { sessionId } = session.start;
         while (true) {
           yield* Effect.sleep(leaseRenewEvery);
-          if (session.stopAsked || (yield* Deferred.isDone(session.stopSignal))) return;
+          if (session.stopAsked || session.abandoned) return;
+          if (yield* Deferred.isDone(session.stopSignal)) return;
           const nowMs = yield* Clock.currentTimeMillis;
           const seconds = sandboxLifetimeSeconds(capAtMs - nowMs, leaseSeconds);
           yield* withinCallTimeout(
@@ -677,10 +762,36 @@ export const makeSandboxSessions = (
         }
       });
 
+    /**
+     * Says the end of a session stopped before its start script ran (the cell's stop, the runner
+     * stopping), or its failure, and answers whether there was such a stop.
+     */
+    const stoppedAlready = (session: Held): Effect.Effect<boolean> =>
+      Effect.gen(function* () {
+        if (!(yield* Deferred.isDone(session.stopSignal))) return false;
+        const reason = yield* Deferred.await(session.stopSignal);
+        if (reason.kind === 'failed') {
+          yield* failedWith(session, reason.error);
+          return true;
+        }
+        yield* send(
+          session,
+          updateForExit(session.start.sessionId, {
+            exitCode: null,
+            sawExitLine: false,
+            stoppedByRunner: true,
+            lastStderrLine: null,
+            ready: false,
+            stopRequested: reason.kind === 'cell',
+          }),
+        );
+        return true;
+      });
+
     const runSession = (session: Held): Effect.Effect<void> => {
       const { sessionId } = session.start;
-      return Effect.gen(function* () {
-        const refusal = offerRefusal(options.offer, session.start);
+      const running = Effect.gen(function* () {
+        const refusal = harnessRefusal(options.harnesses, session.start.harness);
         if (refusal !== null) return yield* failedWith(session, refusal);
         const maxLifetimeMs = Duration.toMillis(options.maxLifetime);
         const capAtMs = (yield* Clock.currentTimeMillis) + maxLifetimeMs;
@@ -707,17 +818,8 @@ export const makeSandboxSessions = (
           () =>
             options.sandboxes.create({
               template: options.template ?? SESSION_TEMPLATE,
-              env: {
-                ...sandboxEnvFor(
-                  session.start,
-                  options.secrets.apiKeys[session.start.harness] ?? '',
-                  options.idleMinutes,
-                ),
-                // Glue until the work loop (G4) writes the claim's token to `GIT_TOKEN_FILE`:
-                // the runner's own token still goes in the environment, as it did, and only for
-                // a session with a repository.
-                ...legacyTokens(session.start, options.secrets.gitToken),
-              },
+              // The claim's model key, and never a token: with a repository, the file it is in.
+              env: sandboxEnvFor(session.start, session.modelKey, options.idleMinutes),
               // No `publicPorts`: the sandbox's ports stay locked to the provider's credential,
               // which `ready` reports with the host's address, and the session gateway adds for
               // the browser (Linear: "10.5 A session gateway: sandboxes stay private, the
@@ -737,27 +839,16 @@ export const makeSandboxSessions = (
             ),
         );
         session.sandbox = sandbox;
+        // Said before anything else about the session, so a runner that takes it over finds it.
+        yield* options.say(sessionId, { type: 'session.update', sessionId }, sandbox.id);
         yield* log(`session ${sessionId}: sandbox ${sandbox.id} created`);
         yield* renewLease(session, sandbox, capAtMs).pipe(Effect.forkChild);
 
-        // A stop that came while the sandbox was being made: nothing is started in it.
-        if (yield* Deferred.isDone(session.stopSignal)) {
-          const reason = yield* Deferred.await(session.stopSignal);
-          if (reason.kind === 'failed') return yield* failedWith(session, reason.error);
-          return yield* send(
-            session,
-            updateForExit(sessionId, {
-              exitCode: null,
-              sawExitLine: false,
-              stoppedByRunner: true,
-              lastStderrLine: null,
-              ready: false,
-              stopRequested: reason.kind === 'cell',
-            }),
-          );
-        }
+        // A stop that came while the sandbox was being made: nothing is written or started.
+        if (yield* stoppedAlready(session)) return;
 
-        // An agent run's files and the run itself, written before the start script reads them.
+        // An agent run's files and the run itself, and the git token's file, written before the
+        // start script reads them.
         const agentRun = session.start.agentRun;
         if (agentRun !== undefined) {
           const files = agentRunFilesFor(agentRun);
@@ -767,18 +858,30 @@ export const makeSandboxSessions = (
           );
           yield* log(`session ${sessionId}: wrote the agent run's ${files.length} files`);
         }
+        if (session.gitToken !== null) {
+          // From here a fresh token is written as it comes; before, the start writes the newest.
+          session.tokenFileBegun = true;
+          yield* writeToken(session, sandbox);
+          yield* log(`session ${sessionId}: wrote its git token's file`);
+        }
+
+        // A stop that came while they were written: the start script is not run.
+        if (yield* stoppedAlready(session)) return;
 
         const chunks = yield* Queue.unbounded<string, Cause.Done>();
-        const stderr = new StderrTail(secretSet);
+        const stderr = new StderrTail(secrets);
         const command = yield* withinCallTimeout(
           () =>
             sandbox.start({
               argv: [...SESSION_START_ARGV],
               keepOutput: false,
+              // A session let go is read no more: its output is another runner's.
               onStdout: (chunk) => {
-                Queue.offerUnsafe(chunks, chunk);
+                if (!session.abandoned) Queue.offerUnsafe(chunks, chunk);
               },
-              onStderr: (chunk) => stderr.push(chunk),
+              onStderr: (chunk) => {
+                if (!session.abandoned) stderr.push(chunk);
+              },
             }),
           `The sandbox did not start the session ${withinCallTimeoutText}.`,
         );
@@ -798,8 +901,8 @@ export const makeSandboxSessions = (
         let exitCode = outcome.exitCode;
         if (outcome.stop !== null) {
           yield* log(`session ${sessionId}: stopping its sandbox (${outcome.stop.kind})`);
-          // The runner stopping: the end goes first, while the socket is open, whatever the
-          // sandbox's stop then does (the process has its shutdown grace, and no more).
+          // The runner stopping: the end goes first, whatever the sandbox's stop then does (the
+          // process has its shutdown grace, and no more).
           if (outcome.stop.kind === 'shutdown') {
             yield* send(
               session,
@@ -872,14 +975,19 @@ export const makeSandboxSessions = (
             Effect.andThen(failedWith(session, COULD_NOT_RUN)),
           ),
         ),
+      );
+      // Letting the session go cuts its path short wherever it is (a provider's call it waits for
+      // runs on, and a sandbox it makes is left running): nothing more is read, renewed or said.
+      return Effect.raceFirst(running, Deferred.await(session.abandonSignal)).pipe(
         Effect.ensuring(
           Effect.gen(function* () {
             // An end is always said, and the sandbox's stop always asked for, whatever happened
-            // above (unless it was asked for already).
+            // above (unless it was asked for already), but for a session let go.
             yield* failedWith(session, COULD_NOT_RUN);
             yield* endRecord(session);
             yield* stopSandbox(session);
             held.delete(sessionId);
+            remember(over, sessionId, true);
             yield* log(`session ${sessionId}: ended`);
             yield* Deferred.succeed(session.done, true);
           }),
@@ -887,56 +995,57 @@ export const makeSandboxSessions = (
       );
     };
 
-    const liveNow = (): LiveSessions => {
-      const open = [...held.values()].filter((session) => !session.ended);
-      return {
-        sessionIds: open.map((session) => session.start.sessionId),
-        states: open.flatMap((session) => {
-          const state: SessionUpdate = {
-            type: 'session.update',
-            sessionId: session.start.sessionId,
-          };
-          if (session.ready && session.hostUrl !== null) {
-            state.status = 'running';
-            state.hostUrl = session.hostUrl;
-            state.hostHeaders = session.hostHeaders;
-          }
-          if (session.title !== null) state.title = session.title;
-          if (session.agentRun !== null) state.agentRun = session.agentRun;
-          // Each link again, after the state that says the session runs.
-          const links: SessionUpdate[] =
-            state.status === 'running'
-              ? [...session.links.values()].map((link) => ({
-                  type: 'session.update',
-                  sessionId: session.start.sessionId,
-                  link,
-                }))
-              : [];
-          return state.status === undefined &&
-            state.title === undefined &&
-            state.agentRun === undefined
-            ? []
-            : [scrubUpdate(state, secretSet.values()), ...links];
-        }),
-      };
-    };
+    /** Says a session's end that no start made a sandbox for, its path over at once. */
+    const endedUnstarted = (sessionId: string, error: string): Effect.Effect<void> =>
+      Effect.suspend(() => {
+        remember(over, sessionId, true);
+        return options.say(sessionId, {
+          type: 'session.update',
+          sessionId,
+          status: 'failed',
+          error,
+        });
+      });
 
     const sessions: SandboxSessions = {
-      start: Effect.fn('SandboxSessions.start')(function* (start: SessionStart) {
-        if (stopping) {
-          return yield* options.report({
-            type: 'session.update',
-            sessionId: start.sessionId,
-            status: 'failed',
-            error: 'The runner is stopping, so it started no sandbox for the session.',
-          });
+      start: Effect.fn('SandboxSessions.start')(function* (claim: SessionClaim) {
+        const { start } = claim;
+        const { sessionId } = start;
+        if (held.has(sessionId)) {
+          return yield* log(`session ${sessionId}: started already; the start is ignored`);
         }
-        if (held.has(start.sessionId)) {
-          return yield* log(`session ${start.sessionId}: started already; the start is ignored`);
+        const asked = early.get(sessionId);
+        early.delete(sessionId);
+        over.delete(sessionId);
+        if (asked?.abandoned === true) {
+          remember(over, sessionId, true);
+          return yield* log(
+            `session ${sessionId}: let go before its start began; nothing is started`,
+          );
+        }
+        if (stopping) {
+          return yield* endedUnstarted(
+            sessionId,
+            'The runner is stopping, so it started no sandbox for the session.',
+          );
+        }
+        if (asked?.stop === true) {
+          yield* log(`session ${sessionId}: stopped before its start began; nothing is started`);
+          return yield* endedUnstarted(sessionId, STOPPED_BEFORE_READY);
         }
         const session: Held = {
           start,
+          modelKey: claim.modelKey,
+          // With no repository there is no token, whatever came.
+          gitToken:
+            start.repository === undefined
+              ? null
+              : (asked?.gitToken ?? claim.gitToken?.token ?? null),
+          tokenFileBegun: false,
+          tokenWrites: Semaphore.makeUnsafe(1),
           stopSignal: yield* Deferred.make<StopReason>(),
+          abandonSignal: yield* Deferred.make<void>(),
+          abandoned: false,
           done: yield* Deferred.make<boolean>(),
           sandbox: null,
           stopAsked: false,
@@ -944,31 +1053,75 @@ export const makeSandboxSessions = (
           ready: false,
           ending: false,
           sawExitLine: false,
-          hostUrl: null,
-          hostHeaders: {},
-          title: null,
-          agentRun: null,
           hostPort: null,
           capAtMs: null,
           linksAsked: new Set(),
-          links: new Map(),
           recordEnded: false,
           recordDone: yield* Deferred.make<void>(),
         };
-        held.set(start.sessionId, session);
+        held.set(sessionId, session);
         yield* log(
-          `session ${start.sessionId}: starting (${start.harness}, ${start.repository ?? 'no repository'})`,
+          `session ${sessionId}: starting (${start.harness}, ${start.repository ?? 'no repository'})`,
         );
         yield* runSession(session).pipe(Effect.forkDetach);
       }),
       stop: Effect.fn('SandboxSessions.stop')(function* (sessionId: string) {
         const session = held.get(sessionId);
-        if (session === undefined) return;
+        if (session === undefined) {
+          // Its start has not begun: it makes no sandbox, and says so.
+          if (!over.has(sessionId)) earlyOf(sessionId).stop = true;
+          return;
+        }
         yield* Deferred.succeed(session.stopSignal, { kind: 'cell' });
         yield* Deferred.await(session.done);
       }),
-      live: Effect.sync(liveNow),
-      liveNow,
+      abandon: Effect.fn('SandboxSessions.abandon')(function* (sessionId: string) {
+        const session = held.get(sessionId);
+        if (session === undefined) {
+          // Its start has not begun: it starts nothing. A copy of a session whose path is over
+          // (its seal not yet answered) is another runner's too.
+          if (!over.has(sessionId)) earlyOf(sessionId).abandoned = true;
+          return yield* options.records.drop(sessionId);
+        }
+        if (!session.abandoned) {
+          session.abandoned = true;
+          session.recordEnded = true;
+          yield* log(
+            session.sandbox === null
+              ? `session ${sessionId}: let go to another runner before its sandbox was made`
+              : `session ${sessionId}: let go to another runner; its sandbox ${session.sandbox.id} is left running`,
+          );
+          yield* options.records.drop(sessionId);
+          yield* Deferred.succeed(session.abandonSignal, undefined);
+        }
+        yield* Deferred.await(session.done);
+      }),
+      writeGitToken: Effect.fn('SandboxSessions.writeGitToken')(function* (
+        sessionId: string,
+        token: string,
+      ) {
+        const session = held.get(sessionId);
+        if (session === undefined) {
+          // Its start has not begun: it writes this one instead of its claim's.
+          if (!over.has(sessionId)) earlyOf(sessionId).gitToken = token;
+          return;
+        }
+        if (session.start.repository === undefined) {
+          return yield* log(`session ${sessionId} has no repository: a git token is not written`);
+        }
+        // A session whose end is said, whose sandbox is stopping, or let go, needs none.
+        if (session.ended || session.stopAsked || session.abandoned) return;
+        session.gitToken = token;
+        // Its start has not begun the token's file: it writes the newest then.
+        const sandbox = session.sandbox;
+        if (!session.tokenFileBegun || sandbox === null) return;
+        yield* writeToken(session, sandbox).pipe(
+          Effect.andThen(log(`session ${sessionId}: wrote a fresh git token`)),
+          Effect.catchTag('SandboxCallFailed', (error) =>
+            log(`session ${sessionId}: its fresh git token was not written: ${error.problem}`),
+          ),
+        );
+      }),
       stopAll: Effect.gen(function* () {
         stopping = true;
         const nowMs = yield* Clock.currentTimeMillis;

@@ -43,7 +43,6 @@ import {
 } from '../core/runnerDecisions.ts';
 import type { HeartbeatTiming, RunnerOffer } from '../core/runnerDecisions.ts';
 import type { RecordsOnSocket } from './recordCopies.ts';
-import type { LiveSessions } from './sandboxSessions.ts';
 
 /** The socket's frame limit (the protocol's, which the cell keeps too), for what the runner reads and sends. */
 export const CELL_FRAME_LIMIT_BYTES = RUNNER_SOCKET_FRAME_LIMIT_BYTES;
@@ -72,6 +71,14 @@ export type CellSocketOptions = {
   readonly reconnectDelay?: (failures: number, random: number) => number;
   /** The heartbeat's timing (`HEARTBEAT` unless a test shortens it). */
   readonly heartbeat?: HeartbeatTiming;
+};
+
+/** The sessions a runner holds now, for `hello` and what follows it. */
+export type LiveSessions = {
+  /** Every session not yet ended: its sandbox is being made, or runs. */
+  readonly sessionIds: readonly string[];
+  /** What the cell should know of each now: `running` and its address once ready, its title. */
+  readonly states: readonly SessionUpdate[];
 };
 
 /** What the socket asks of the runner's sessions. */

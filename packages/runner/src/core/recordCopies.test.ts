@@ -219,6 +219,38 @@ describe('RecordCopies', () => {
     });
   });
 
+  it('lets a copy go without a word to the cell once its session is let go, freeing what it held', () => {
+    const copies = connected();
+    copies.take(SESSION, headLine(), 0);
+    copies.take(SESSION, eventLine(event(1)), 0);
+    expect(sentIn(copies.tick(WAIT))).toHaveLength(1);
+    copies.take(OTHER, headLine(OTHER), WAIT);
+    expect(copies.inFlight).toBeGreaterThan(0);
+    const step = copies.abandon(SESSION, WAIT + 1);
+    expect(step.send).toEqual([]);
+    expect(step.log).toEqual([
+      `session ${SESSION}: its record's copy is dropped: its session was let go to another runner`,
+    ]);
+    expect(copies.inFlight).toBe(0);
+    expect(copies.holds(SESSION)).toBe(false);
+    expect(copies.copyingSessionIds()).toEqual([OTHER]);
+    // Nothing more of it is taken or sent, its end included, and letting it go again says nothing.
+    expect(copies.take(SESSION, eventLine(event(2)), WAIT + 2).send).toEqual([]);
+    expect(copies.end(SESSION, ENDED_AT, WAIT + 3).send).toEqual([]);
+    expect(copies.abandon(SESSION, WAIT + 4)).toEqual({ send: [], log: [] });
+    expect(sentIn(copies.tick(WAIT * 3)).map((message) => message.sessionId)).toEqual([OTHER]);
+    expect(copies.holds(SESSION)).toBe(false);
+  });
+
+  it('lets go a copy dropped while its session ran, once that session is let go', () => {
+    const copies = connected();
+    copies.take(SESSION, headLine(), 0);
+    copies.answer({ type: 'record.refused', sessionId: SESSION, sequence: 0, reason: 'no' }, 0);
+    expect(copies.holds(SESSION)).toBe(true);
+    expect(copies.abandon(SESSION, 1).send).toEqual([]);
+    expect(copies.holds(SESSION)).toBe(false);
+  });
+
   it.each<[string, RecordLine | null, string | null]>([
     ['whole, with the counts it took', doneLine('whole', 2), null],
     ['unfinished, with no word from the host (a crash, the lifetime)', null, 'unfinished'],
