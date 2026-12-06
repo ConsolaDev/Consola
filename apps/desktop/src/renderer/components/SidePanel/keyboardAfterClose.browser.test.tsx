@@ -9,7 +9,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { groupsOf } from '../../sidePanel/layout';
-import { useSidePanelStore } from '../../stores/sidePanelStore';
+import { layoutOf, useSidePanelStore } from '../../stores/sidePanelStore';
 import { fake } from '../../testing/bridge';
 import { holdKey, releaseKey } from '../../testing/keys';
 import { renderContentView } from '../../testing/mount';
@@ -129,16 +129,16 @@ describe('the side panel beside a session', () => {
   async function sessionWithTabs(...kinds: Array<'changes' | 'files'>) {
     const view = await renderContentView();
     await expect.poll(conversation).not.toBeNull();
-    for (const kind of kinds) useSidePanelStore.getState().openKind(kind);
+    for (const kind of kinds) useSidePanelStore.getState().openKind(view.sessionId, kind);
     await expect.element(tab('Changes')).toBeVisible();
     return view;
   }
 
   it('hands a tab closed by Delete to a tab still on screen, else to the conversation', async () => {
-    await sessionWithTabs('changes', 'files');
-    const [group] = groupsOf(useSidePanelStore.getState().layout);
+    const { sessionId } = await sessionWithTabs('changes', 'files');
+    const [group] = groupsOf(layoutOf(useSidePanelStore.getState(), sessionId));
     if (!group) throw new Error('The side panel has no group.');
-    useSidePanelStore.getState().splitWithTab(group.id, 'files', 'bottom');
+    useSidePanelStore.getState().splitWithTab(sessionId, group.id, 'files', 'bottom');
     await expect.element(page.getByRole('tablist', { name: 'Bottom group tabs' })).toBeVisible();
 
     // A group's only tab: its bar goes with it, and the keyboard goes to the group left.

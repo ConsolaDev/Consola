@@ -11,19 +11,31 @@
  */
 import { describe, expect, it } from 'vitest';
 import { groupsOf } from '../../sidePanel/layout';
-import { useSidePanelStore } from '../../stores/sidePanelStore';
+import type { Edge, GroupId, TabId } from '../../sidePanel/layout';
+import type { TabKindId } from '../../sidePanel/tabKinds';
+import { layoutOf, useSidePanelStore } from '../../stores/sidePanelStore';
 import { fake } from '../../testing/bridge';
 import { REPOSITORY_PATH, workspaceWithSessions } from '../../testing/builders';
 import { renderContentView } from '../../testing/mount';
 import { frames } from '../../testing/render';
 
-const sidePanel = () => useSidePanelStore.getState();
-
-/** The side panel's groups, top or left first. */
-function groups() {
-  const found = groupsOf(sidePanel().layout);
-  if (found.length === 0) throw new Error('The side panel has no group.');
-  return found;
+/** One session's side panel, through the store's own actions, and its groups, top or left first. */
+function sidePanelOf(sessionId: string) {
+  const store = () => useSidePanelStore.getState();
+  return {
+    openKind: (kind: TabKindId) => store().openKind(sessionId, kind),
+    splitWithTab: (groupId: GroupId, tab: TabId, edge: Edge) =>
+      store().splitWithTab(sessionId, groupId, tab, edge),
+    toggleMaximize: (groupId: GroupId) => store().toggleMaximize(sessionId, groupId),
+    closeGroup: (groupId: GroupId) => store().closeGroup(sessionId, groupId),
+    toggleVisible: () => store().toggleVisible(sessionId),
+    setInfoVisible: (visible: boolean) => store().setInfoVisible(visible),
+    groups: () => {
+      const found = groupsOf(layoutOf(store(), sessionId));
+      if (found.length === 0) throw new Error('The side panel has no group.');
+      return found;
+    },
+  };
 }
 
 /** Takes the elements a remount would replace, and says after each change whether they stayed. */
@@ -50,51 +62,52 @@ const widthOf = (selector: string) =>
 
 describe('a session’s pane', () => {
   it('never remounts the conversation’s terminal, or the pages, as the panels beside it change', async () => {
-    await renderContentView();
+    const { sessionId } = await renderContentView();
+    const sidePanel = sidePanelOf(sessionId);
     const terminal = '[data-conversation-terminal] .xterm';
     await expect.poll(() => document.querySelector(terminal)).not.toBeNull();
     await expect.poll(() => document.querySelector('.info-panel')).not.toBeNull();
     const untouched = holdOn({ terminal, pages: '.browser-host' });
     const alone = widthOf('.workspace-view-content');
 
-    sidePanel().openKind('changes');
+    sidePanel.openKind('changes');
     await expect.poll(() => document.querySelector('.git-review-panel')).not.toBeNull();
     // Real layout: the side panel takes its width from the conversation, which only resizes.
     await expect.poll(() => widthOf(terminal)).toBeLessThan(alone - 300);
     await untouched('the side panel shows Changes');
 
-    sidePanel().openKind('files');
-    sidePanel().openKind('terminal');
+    sidePanel.openKind('files');
+    sidePanel.openKind('terminal');
     await expect.poll(() => document.querySelector('[data-testid="session-shell"]')).not.toBeNull();
     await untouched('Files and Terminal opened');
 
-    sidePanel().splitWithTab(groups()[0].id, 'files', 'bottom');
-    await expect.poll(() => groups().length).toBe(2);
+    sidePanel.splitWithTab(sidePanel.groups()[0].id, 'files', 'bottom');
+    await expect.poll(() => sidePanel.groups().length).toBe(2);
     await untouched('Files split down');
 
-    sidePanel().toggleMaximize(groups()[1].id);
+    sidePanel.toggleMaximize(sidePanel.groups()[1].id);
     await expect.poll(() => document.querySelectorAll('.side-panel-group').length).toBe(1);
     await untouched('the bottom group maximized');
-    sidePanel().toggleMaximize(groups()[1].id);
+    sidePanel.toggleMaximize(sidePanel.groups()[1].id);
     await expect.poll(() => document.querySelectorAll('.side-panel-group').length).toBe(2);
     await untouched('the bottom group restored');
 
-    sidePanel().closeGroup(groups()[1].id);
+    sidePanel.closeGroup(sidePanel.groups()[1].id);
     await expect.poll(() => document.querySelectorAll('.side-panel-group').length).toBe(1);
     await untouched('the bottom group closed');
 
-    sidePanel().setInfoVisible(false);
+    sidePanel.setInfoVisible(false);
     await expect.poll(() => document.querySelector('.info-panel')).toBeNull();
     await untouched('the info panel hidden');
-    sidePanel().setInfoVisible(true);
+    sidePanel.setInfoVisible(true);
     await expect.poll(() => document.querySelector('.info-panel')).not.toBeNull();
     await untouched('the info panel shown');
 
-    sidePanel().toggleVisible();
+    sidePanel.toggleVisible();
     await expect.poll(() => document.querySelector('.side-panel')).toBeNull();
     await expect.poll(() => widthOf(terminal)).toBeGreaterThan(alone - 400);
     await untouched('the side panel hidden');
-    sidePanel().toggleVisible();
+    sidePanel.toggleVisible();
     await expect.poll(() => document.querySelector('.side-panel')).not.toBeNull();
     await untouched('the side panel shown again');
 
@@ -107,16 +120,17 @@ describe('a session’s pane', () => {
     const view = await renderContentView({
       world: { workspaces: [workspaceWithSessions([{ onMachineHost: true, hasStarted: false }])] },
     });
+    const sidePanel = sidePanelOf(view.sessionId);
     const pane = '[data-conversation-pane]';
     await expect.poll(() => document.querySelector(pane)).not.toBeNull();
     const untouched = holdOn({ pane, pages: '.browser-host' });
 
-    sidePanel().openKind('changes');
+    sidePanel.openKind('changes');
     await expect.poll(() => document.querySelector('.git-review-panel')).not.toBeNull();
     await untouched('the side panel shows Changes');
-    sidePanel().splitWithTab(groups()[0].id, 'changes', 'right');
-    sidePanel().setInfoVisible(false);
-    sidePanel().toggleVisible();
+    sidePanel.splitWithTab(sidePanel.groups()[0].id, 'changes', 'right');
+    sidePanel.setInfoVisible(false);
+    sidePanel.toggleVisible();
     await expect.poll(() => document.querySelector('.side-panel')).toBeNull();
     await untouched('the panels changed and hid');
 
@@ -128,34 +142,35 @@ describe('a session’s pane', () => {
 
 describe('a shell in the side panel', () => {
   it('starts only once its Terminal tab is in front, on screen', async () => {
-    await renderContentView();
+    const { sessionId } = await renderContentView();
+    const sidePanel = sidePanelOf(sessionId);
     await expect
       .poll(() => document.querySelector('[data-conversation-terminal] .xterm'))
       .not.toBeNull();
 
     // Behind another tab: nothing.
-    sidePanel().openKind('terminal');
-    sidePanel().openKind('changes');
+    sidePanel.openKind('terminal');
+    sidePanel.openKind('changes');
     await expect.poll(() => document.querySelector('.git-review-panel')).not.toBeNull();
     await frames();
     expect(fake.calls('shellAPI', 'attach')).toHaveLength(0);
 
     // In a group Maximize hides: nothing.
-    sidePanel().splitWithTab(groups()[0].id, 'changes', 'bottom');
-    sidePanel().toggleMaximize(groups()[1].id);
+    sidePanel.splitWithTab(sidePanel.groups()[0].id, 'changes', 'bottom');
+    sidePanel.toggleMaximize(sidePanel.groups()[1].id);
     await expect.poll(() => document.querySelectorAll('.side-panel-group').length).toBe(1);
     await frames();
     expect(fake.calls('shellAPI', 'attach')).toHaveLength(0);
 
     // Restored, it is in front of a group on screen: one shell.
-    sidePanel().toggleMaximize(groups()[1].id);
+    sidePanel.toggleMaximize(sidePanel.groups()[1].id);
     await expect.poll(() => document.querySelector('[data-testid="session-shell"]')).not.toBeNull();
     await expect.poll(() => fake.calls('shellAPI', 'attach').length).toBe(1);
   });
 
   it('starts nothing for a session whose worktree a rule removed', async () => {
     const path = '/work/sprocket/worktrees/catalog-portal-fix';
-    await renderContentView({
+    const { sessionId } = await renderContentView({
       world: {
         workspaces: [
           workspaceWithSessions([
@@ -175,7 +190,8 @@ describe('a shell in the side panel', () => {
         ],
       },
     });
-    sidePanel().openKind('terminal');
+    const sidePanel = sidePanelOf(sessionId);
+    sidePanel.openKind('terminal');
     await expect.poll(() => document.querySelector('.side-panel')).not.toBeNull();
     // The tab says why there is nothing, where a shell would be.
     await expect

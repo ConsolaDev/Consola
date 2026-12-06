@@ -589,6 +589,9 @@ export function installFakeBridge(target: Window = window): FakeBridge {
         }),
         input: () => {},
         resize: () => {},
+        // An idle shell: nothing runs in it, so closing it ends it.
+        processes: async () => [],
+        close: async () => ({ closed: true }),
         onData: listen('shellAPI', 'onData'),
         onExit: listen('shellAPI', 'onExit'),
       },

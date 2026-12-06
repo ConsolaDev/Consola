@@ -34,12 +34,12 @@ afterEach(async () => {
 
 describe('the session pane', () => {
   it('lets the info panel step aside for the side panel on a narrow pane, and back with room', async () => {
-    await renderContentView();
+    const { sessionId } = await renderContentView();
     await expect.poll(shown(terminal)).toBe(true);
     expect(width('.workspace-view-content')).toBe(WINDOW.width - RAIL_PX);
     expect(WINDOW.width - RAIL_PX).toBeGreaterThanOrEqual(INFO_PANEL_ROOM_PX);
 
-    useSidePanelStore.getState().openKind('changes');
+    useSidePanelStore.getState().openKind(sessionId, 'changes');
     await expect.poll(shown('.side-panel')).toBe(true);
     await expect.poll(shown('.info-panel')).toBe(true);
     const held = document.querySelector(terminal);
@@ -56,9 +56,9 @@ describe('the session pane', () => {
   });
 
   it('keeps the conversation’s 60 columns while both panels show beside it', async () => {
-    await renderContentView();
+    const { sessionId } = await renderContentView();
     await expect.poll(shown(terminal)).toBe(true);
-    useSidePanelStore.getState().openKind('changes');
+    useSidePanelStore.getState().openKind(sessionId, 'changes');
     await expect.poll(shown('.info-panel')).toBe(true);
     await expect.poll(shown('.side-panel')).toBe(true);
     await frames();
@@ -69,8 +69,8 @@ describe('the session pane', () => {
   });
 
   it('draws each separator as wide as the rule reckons it', async () => {
-    await renderContentView();
-    useSidePanelStore.getState().openKind('changes');
+    const { sessionId } = await renderContentView();
+    useSidePanelStore.getState().openKind(sessionId, 'changes');
     await expect.poll(() => document.querySelectorAll('.resize-handle').length).toBe(2);
     for (const separator of document.querySelectorAll('.resize-handle')) {
       expect(separator.getBoundingClientRect().width).toBe(PANEL_SEPARATOR_PX);

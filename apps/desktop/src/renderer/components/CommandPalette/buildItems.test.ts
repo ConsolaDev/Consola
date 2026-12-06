@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GitFileStatus } from '../../types/electron';
 import { isInFront } from '../../sidePanel/layout';
-import { useSidePanelStore } from '../../stores/sidePanelStore';
+import { layoutOf, useSidePanelStore } from '../../stores/sidePanelStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { REPOSITORY_PATH, sessionFixture, workspaceFixture } from '../../testing/builders';
 import { OPEN_IN_SHORTCUT_LABEL } from '../../utils/openInShortcut';
@@ -83,7 +83,7 @@ describe('the side panel’s rows', () => {
     expect(labels(items)).not.toContain('Open Pull request');
 
     await row(items, 'Open Changes').run?.();
-    const { layout } = useSidePanelStore.getState();
+    const layout = layoutOf(useSidePanelStore.getState(), session.id);
     expect(layout.visible).toBe(true);
     expect(isInFront(layout, 'changes')).toBe(true);
   });

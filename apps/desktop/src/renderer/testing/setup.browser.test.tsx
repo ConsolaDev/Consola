@@ -4,11 +4,14 @@
  * next. The two tests run in order; the second reads what the first left.
  */
 import { describe, expect, it } from 'vitest';
-import { useSidePanelStore } from '../stores/sidePanelStore';
+import { layoutOf, useSidePanelStore } from '../stores/sidePanelStore';
 import { isMac } from '../utils/platform';
 import { fake } from './bridge';
 import { workspaceFixture } from './builders';
 import { storeCount } from './stores';
+
+/** A session whose side panel one test shows, which the next must find hidden again. */
+const LEFT_BEHIND = 'left-behind-session';
 
 describe('the browser tests’ page', () => {
   it('runs as macOS, with every bridge faked and counted', async () => {
@@ -35,15 +38,15 @@ describe('the browser tests’ page', () => {
 
   it('leaves a test something to undo', () => {
     window.terminalAPI.onData(() => {});
-    useSidePanelStore.getState().toggleVisible();
+    useSidePanelStore.getState().toggleVisible(LEFT_BEHIND);
     localStorage.setItem('left-behind', 'yes');
-    expect(useSidePanelStore.getState().layout.visible).toBe(true);
+    expect(layoutOf(useSidePanelStore.getState(), LEFT_BEHIND).visible).toBe(true);
   });
 
   it('starts the next test afresh', () => {
     expect(fake.calls('gitAPI', 'getStatus')).toEqual([]);
     expect(fake.listeners('terminalAPI', 'onData')).toBe(0);
-    expect(useSidePanelStore.getState().layout.visible).toBe(false);
+    expect(layoutOf(useSidePanelStore.getState(), LEFT_BEHIND).visible).toBe(false);
     expect(localStorage.getItem('left-behind')).toBeNull();
   });
 });

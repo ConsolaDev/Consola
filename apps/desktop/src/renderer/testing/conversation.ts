@@ -10,6 +10,10 @@
  * answered by `onCommand`, which a test may replace.
  */
 import { holdConversation } from '../services/conversationRegistry';
+import { NOTHING_RUNNING } from '../services/conversationRunning';
+import type { ConversationRunning } from '../services/conversationRunning';
+import { NO_SUBAGENTS } from '../services/conversationSubagents';
+import type { ConversationSubagents } from '../services/conversationSubagents';
 import { conversationKey } from '../services/sessionConversation';
 import type { SessionConversation, SessionConversationView } from '../services/sessionConversation';
 import type { Session } from '../../shared/workspace';
@@ -30,6 +34,37 @@ export interface FakeConversation extends SessionConversation {
 const NO_SIDE_CHAT: ReturnType<SessionConversation['sideChat']> = {
   view: () => null,
   subscribe: () => () => {},
+};
+
+/** No subagent is open, and the conversation lists none: no host serves their threads here. */
+const NO_SUBAGENTS_HELD: ConversationSubagents = {
+  view: () => NO_SUBAGENTS,
+  subscribe: () => () => {},
+  open: () => {},
+  goTo: () => {},
+  back: () => {},
+  leave: () => {},
+  shown: () => {},
+  returned: () => {},
+  thread: () => {
+    throw new Error('fakeConversation: no subagent threads in this test.');
+  },
+  changed: () => {},
+  close: () => {},
+};
+
+/** The agent has nothing running, and no host lists servers. */
+const NOTHING_RUNNING_HELD: ConversationRunning = {
+  view: () => NOTHING_RUNNING,
+  subscribe: () => () => {},
+  followServers: () => () => {},
+  lookForServers: () => {},
+  hasOutput: () => false,
+  followOutput: () => undefined,
+  stopCommand: () => Promise.reject(new Error('fakeConversation: nothing runs in this test.')),
+  stopServer: () => Promise.reject(new Error('fakeConversation: nothing runs in this test.')),
+  changed: () => {},
+  close: () => {},
 };
 
 export function fakeConversation(sessionId: string): FakeConversation {
@@ -85,6 +120,8 @@ export function fakeConversation(sessionId: string): FakeConversation {
     startSideChat: async () => ({ started: false, reason: 'No side chats in this test.' }),
     selectSideChat: () => {},
     sideChat: () => NO_SIDE_CHAT,
+    subagents: NO_SUBAGENTS_HELD,
+    running: NOTHING_RUNNING_HELD,
     close() {
       closed = true;
       listeners.clear();

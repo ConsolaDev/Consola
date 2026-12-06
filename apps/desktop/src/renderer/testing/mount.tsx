@@ -110,7 +110,9 @@ function mounted(
  * then the info panel and the side panel) in the layout's content area, and
  * `BrowserHost` beside it, where the layout keeps every page.
  */
-export async function renderContentView(options: MountSeed = {}): Promise<Mounted> {
+export async function renderContentView(
+  options: MountSeed = {},
+): Promise<Mounted & { readonly sessionId: string }> {
   const prepared = await prepare(options);
   if (prepared.sessionId === null) throw new Error('renderContentView: name a session to show.');
   const sessionId = prepared.sessionId;
@@ -125,7 +127,7 @@ export async function renderContentView(options: MountSeed = {}): Promise<Mounte
     </AppProviders>,
     options,
   );
-  return mounted(rendered, prepared);
+  return { ...mounted(rendered, prepared), sessionId };
 }
 
 /** The sidebar of the window's workspace, in the layout's grid with the side bar shown. */
