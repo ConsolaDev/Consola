@@ -8,6 +8,7 @@ import type {
   SealCall,
 } from '@consola/runner-protocol';
 import * as Clock from 'effect/Clock';
+import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import type * as Scope from 'effect/Scope';
@@ -362,25 +363,57 @@ describe('makeRecordCopier', () => {
       }),
     ));
 
-  it('seals a copy with a line it could not read as copy-fell-behind, taking nothing after it', () =>
+  it('seals a copy at once at a line it could not read, copy-fell-behind from the break, taking nothing after it', () =>
     run(
       Effect.gen(function* () {
         const h = yield* harness();
         yield* h.copier.take(SESSION, headLine());
         yield* h.copier.take(SESSION, eventLine(1));
+        const brokeAtMs = yield* Clock.currentTimeMillis;
         yield* h.copier.broken(SESSION, 'it is not JSON');
+        // Sealed before the session ends.
+        yield* until(() => h.copier.done(SESSION) === 'sealed', 'the seal');
         yield* h.copier.take(SESSION, eventLine(2));
         yield* h.copier.take(SESSION, doneLine(2));
         yield* h.copier.end(SESSION);
-        yield* until(() => h.copier.done(SESSION) === 'sealed', 'the seal');
+        yield* Effect.sleep(Duration.millis(40));
         const messages = h.calls.map((call) => call.message);
+        expect(messages.map((message) => message.type)).toEqual(['record.batch', 'record.seal']);
         expect(
           messages.flatMap((message) => ('part' in message ? message.part.events : [])),
         ).toEqual([{ n: 1, type: 'thread.message', text: 'message 1' }]);
-        expect(messages.at(-1)).toMatchObject({ end: { cutOff: 'copy-fell-behind' } });
+        const seal = messages.at(-1);
+        expect(seal).toMatchObject({ end: { cutOff: 'copy-fell-behind' } });
+        // Its end is when the copy broke, not when its session ended.
+        const endedAtMs =
+          seal !== undefined && 'end' in seal
+            ? DateTime.toEpochMillis(DateTime.makeUnsafe(seal.end.endedAt))
+            : 0;
+        expect(endedAtMs).toBeGreaterThanOrEqual(brokeAtMs);
+        expect(endedAtMs).toBeLessThanOrEqual(h.calls.at(-1)?.atMs ?? 0);
         expect(h.logged).toEqual([
           `session ${SESSION}: a line of its record could not be read (it is not JSON): its copy takes nothing more, and its seal says copy-fell-behind`,
         ]);
+      }),
+    ));
+
+  it('resumes a copy from where the cell holds it: its first message numbered the point held', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness();
+        yield* h.copier.resume(SESSION, { held: 3, bytes: 900, events: 5, appDocuments: 1 });
+        expect(h.copier.done(SESSION)).toBe('copying');
+        yield* h.copier.take(SESSION, eventLine(6));
+        yield* h.copier.take(SESSION, {
+          type: 'record-done',
+          copy: 'whole',
+          events: 6,
+          appDocuments: 1,
+        });
+        yield* h.copier.end(SESSION);
+        yield* until(() => h.copier.done(SESSION) === 'sealed', 'the seal');
+        expect(numbersOf(h.calls)).toEqual([3, 4]);
+        expect(h.calls.at(-1)?.message).toMatchObject({ end: { cutOff: null } });
       }),
     ));
 });

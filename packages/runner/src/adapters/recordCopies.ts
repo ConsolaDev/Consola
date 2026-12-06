@@ -2,8 +2,9 @@
  * The runner's copies of its sessions' records (`core/recordCopies.ts` decides; this acts): the
  * record lines each session's sandbox prints reach its own copy (`take`, from
  * `sandboxSessions.ts`, keyed by the sandbox's session), a line it could not read ends what the
- * copy takes (`broken`), its end seals it (`end`), and a session let go to another runner drops
- * it without a word to the cell (`drop`). Each copy's messages go to the cell over the pool's
+ * copy takes and seals it at once (`broken`), its end seals it (`end`), a session taken over from
+ * another runner goes on from where the cell holds its copy (`resume`), and a session let go to
+ * another runner drops it without a word to the cell (`drop`). Each copy's messages go to the cell over the pool's
  * calls (`CellApi.batch` and `seal`, "Cloud · Design: Shared runner pools",
  * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38) by a sender
  * of its own: one message at a time, in order, each call carrying the session's lease
@@ -20,7 +21,7 @@
  * most: it starts when the copy has a message to send and ends once it has none.
  */
 import { readRunnerMessage } from '@consola/runner-protocol';
-import type { RecordBatch, RecordSeal } from '@consola/runner-protocol';
+import type { RecordBatch, RecordCopyPoint, RecordSeal } from '@consola/runner-protocol';
 import * as Clock from 'effect/Clock';
 import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
@@ -66,9 +67,14 @@ export type RecordCopier = {
   /**
    * `sessionId`'s sandbox printed a record line the runner could not read (`reason`, which the
    * runner makes safe before it logs it): its copy takes nothing more, and is sealed
-   * `copy-fell-behind` (`RecordCopies.broken`).
+   * `copy-fell-behind` now, its end the break's (`RecordCopies.broken`).
    */
   readonly broken: (sessionId: string, reason: string) => Effect.Effect<void>;
+  /**
+   * `sessionId` is taken over from another runner: its copy goes on from `point`, where the cell's
+   * copy stands (`RecordCopies.resume`).
+   */
+  readonly resume: (sessionId: string, point: RecordCopyPoint) => Effect.Effect<void>;
   /** `sessionId`'s session ended, now: its record is sealed. */
   readonly end: (sessionId: string) => Effect.Effect<void>;
   /**
@@ -222,9 +228,11 @@ export const makeRecordCopier = (
         ),
       broken: (sessionId, reason) =>
         step(
-          () => copies.broken(sessionId, reason),
-          () => [],
+          (nowMs) =>
+            copies.broken(sessionId, reason, DateTime.formatIso(DateTime.makeUnsafe(nowMs)), nowMs),
+          () => [sessionId],
         ),
+      resume: (sessionId, point) => Effect.sync(() => copies.resume(sessionId, point)),
       end: (sessionId) =>
         step(
           (nowMs) => copies.end(sessionId, DateTime.formatIso(DateTime.makeUnsafe(nowMs)), nowMs),

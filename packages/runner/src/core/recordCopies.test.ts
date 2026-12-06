@@ -4,6 +4,7 @@ import {
   conversationRecordBatchBytes,
   conversationRecordHead,
   EMPTY_CONVERSATION_RECORD_COPY,
+  EMPTY_RECORD_COPY_POINT,
   gatherAppDocumentTexts,
   judgeConversationRecordMessage,
   readRunnerMessage,
@@ -15,6 +16,7 @@ import type {
   RecordAck,
   RecordAnswer,
   RecordBatch,
+  RecordCopyPoint,
   RecordRefusal,
   RecordResend,
   RecordSeal,
@@ -35,6 +37,8 @@ const SESSION = 'session-sprocket-1';
 const OTHER = 'session-sprocket-2';
 const STARTED_AT = '2026-11-29T10:00:00.000Z';
 const ENDED_AT = '2026-11-29T10:30:00.000Z';
+/** When a copy broke: its seal's end, sent at once. */
+const BROKEN_AT = '2026-11-29T10:20:00.000Z';
 const WAIT = RECORD_COPY_LIMITS.batchWaitMs;
 
 const headLine = (threadId = SESSION): RecordLine => ({
@@ -807,22 +811,17 @@ describe('RecordCopies over the pool: one message at a time', () => {
 });
 
 describe('RecordCopies and an unreadable record line', () => {
-  it('takes nothing more of a record after a line it could not read, its last word included, and seals it copy-fell-behind', () => {
+  it('seals the copy at once at a line it could not read: what came before goes, then its seal says copy-fell-behind, from the break', () => {
     const copies = copiesWith();
     copies.take(SESSION, headLine(), 0);
     copies.take(SESSION, eventLine(event(1)), 0);
-    const step = copies.broken(SESSION, 'it is not JSON\u0000');
+    const step = copies.broken(SESSION, 'it is not JSON\u0000', BROKEN_AT, 1);
     expect(step.log).toEqual([
       `session ${SESSION}: a line of its record could not be read (it is not JSON): its copy takes nothing more, and its seal says copy-fell-behind`,
     ]);
-    // The lines after it are not taken, the host's last word whole as it is.
-    copies.take(SESSION, eventLine(event(2)), 0);
-    copies.take(SESSION, documentLine(), 0);
-    copies.take(SESSION, doneLine('whole', 2), 0);
-    expect(copies.done(SESSION)).toBe('copying');
-    copies.end(SESSION, ENDED_AT, 1);
-    const sent = sendAll(copies);
-    expect(sent).toEqual([
+    // Sent before the session ends: the cell holds it sealed, so no takeover resumes it.
+    expect(copies.sessionsToSend()).toEqual([SESSION]);
+    expect(sendAll(copies)).toEqual([
       expect.objectContaining({
         sequence: 0,
         part: expect.objectContaining({ events: [event(1)] }),
@@ -831,15 +830,40 @@ describe('RecordCopies and an unreadable record line', () => {
         type: 'record.seal',
         sessionId: SESSION,
         sequence: 1,
-        end: { endedAt: ENDED_AT, cutOff: 'copy-fell-behind' },
+        end: { endedAt: BROKEN_AT, cutOff: 'copy-fell-behind' },
       },
     ]);
     expect(copies.done(SESSION)).toBe('sealed');
+    // The lines after it are not taken, a head and the host's last word included, and its
+    // session's end sends nothing more.
+    copies.take(SESSION, headLine(), 2);
+    copies.take(SESSION, eventLine(event(2)), 2);
+    copies.take(SESSION, documentLine(), 2);
+    copies.take(SESSION, doneLine('whole', 2), 2);
+    copies.tick(2 + WAIT);
+    expect(copies.next(SESSION)).toBe(null);
+    expect(copies.done(SESSION)).toBe('sealed');
+    copies.end(SESSION, ENDED_AT, 3);
+    expect(copies.next(SESSION)).toBe(null);
+    expect(copies.holds(SESSION)).toBe(false);
+    expect(copies.done(SESSION)).toBe('sealed');
+    expect(copies.heldBytes).toBe(0);
+  });
+
+  it('keeps a copy sealed at its break copying until the cell acknowledges its seal, which its end does not wait for', () => {
+    const copies = copiesWith();
+    copies.take(SESSION, headLine(), 0);
+    copies.broken(SESSION, 'it is not JSON', BROKEN_AT, 1);
+    copies.end(SESSION, ENDED_AT, 2);
+    expect(copies.done(SESSION)).toBe('copying');
+    expect(sendAll(copies).map((message) => message.type)).toEqual(['record.batch', 'record.seal']);
+    expect(copies.done(SESSION)).toBe('sealed');
+    expect(copies.holds(SESSION)).toBe(false);
   });
 
   it('copies nothing of a record whose head could not be read, even a head after it', () => {
     const copies = copiesWith();
-    expect(copies.broken(SESSION, 'longer than it may be').log).toEqual([
+    expect(copies.broken(SESSION, 'longer than it may be', BROKEN_AT, 0).log).toEqual([
       `session ${SESSION}: a line of its record could not be read (longer than it may be): its copy takes nothing more`,
     ]);
     copies.take(SESSION, headLine(), 0);
@@ -858,21 +882,133 @@ describe('RecordCopies and an unreadable record line', () => {
     copies.take(SESSION, headLine(), 0);
     copies.take(SESSION, eventLine(event(1)), 0);
     copies.take(SESSION, doneLine('whole', 1), 0);
-    expect(copies.broken(SESSION, 'it is not JSON')).toEqual({ log: [] });
+    expect(copies.broken(SESSION, 'it is not JSON', BROKEN_AT, 0)).toEqual({ log: [] });
     copies.end(SESSION, ENDED_AT, 1);
-    expect(sendAll(copies).at(-1)).toMatchObject({ end: { cutOff: null } });
+    expect(sendAll(copies).at(-1)).toMatchObject({ end: { endedAt: ENDED_AT, cutOff: null } });
 
     const cut = copiesWith({ batchMaxBytes: 1000 });
     cut.take(OTHER, headLine(OTHER), 0);
     cut.take(OTHER, eventLine(event(1, 'x'.repeat(2000))), 0);
-    expect(cut.broken(OTHER, 'it is not JSON')).toEqual({ log: [] });
+    expect(cut.broken(OTHER, 'it is not JSON', BROKEN_AT, 0)).toEqual({ log: [] });
     cut.end(OTHER, ENDED_AT, 1);
     expect(sendAll(cut, OTHER).at(-1)).toMatchObject({ end: { cutOff: 'too-large' } });
 
     const twice = copiesWith();
     twice.take(SESSION, headLine(), 0);
-    expect(twice.broken(SESSION, 'it is not JSON').log).toHaveLength(1);
-    expect(twice.broken(SESSION, 'it is not JSON')).toEqual({ log: [] });
+    expect(twice.broken(SESSION, 'it is not JSON', BROKEN_AT, 0).log).toHaveLength(1);
+    expect(twice.broken(SESSION, 'it is not JSON', BROKEN_AT, 0)).toEqual({ log: [] });
+  });
+});
+
+describe('RecordCopies resumed from where the cell holds it (a takeover)', () => {
+  const POINT: RecordCopyPoint = { held: 3, bytes: 900, events: 5, appDocuments: 1 };
+
+  it("numbers its first batch the point's held, leaves out a head, and seals it whole on a record-done that counts the record's totals", () => {
+    const copies = copiesWith();
+    copies.resume(SESSION, POINT);
+    expect(copies.done(SESSION)).toBe('copying');
+    expect(copies.next(SESSION)).toBe(null);
+    // The cell holds the head: one the host prints anyway is a second head.
+    expect(copies.take(SESSION, headLine(), 0).log).toEqual([
+      `session ${SESSION}: a second record head, left out`,
+    ]);
+    copies.take(SESSION, eventLine(event(6)), 0);
+    copies.take(SESSION, eventLine(event(7)), 0);
+    copies.take(SESSION, doneLine('whole', 7, 1), 0);
+    copies.end(SESSION, ENDED_AT, 1);
+    expect(sendAll(copies)).toEqual([
+      {
+        type: 'record.batch',
+        sessionId: SESSION,
+        sequence: 3,
+        part: { events: [event(6), event(7)], appDocuments: [] },
+      },
+      {
+        type: 'record.seal',
+        sessionId: SESSION,
+        sequence: 4,
+        end: { endedAt: ENDED_AT, cutOff: null },
+      },
+    ]);
+    expect(copies.done(SESSION)).toBe('sealed');
+  });
+
+  it("counts the record's cap from the point's bytes", () => {
+    const next: RecordBatch = {
+      type: 'record.batch',
+      sessionId: SESSION,
+      sequence: 3,
+      part: { events: [event(6)], appDocuments: [] },
+    };
+    const bytes = conversationRecordBatchBytes(next);
+    const fits = copiesWith({ recordMaxBytes: POINT.bytes + bytes });
+    fits.resume(SESSION, POINT);
+    fits.take(SESSION, eventLine(event(6)), 0);
+    fits.end(SESSION, ENDED_AT, 1);
+    expect(sendAll(fits)).toEqual([
+      next,
+      expect.objectContaining({ sequence: 4, end: { endedAt: ENDED_AT, cutOff: 'unfinished' } }),
+    ]);
+
+    const over = copiesWith({ recordMaxBytes: POINT.bytes + bytes - 1 });
+    over.resume(SESSION, POINT);
+    expect(over.take(SESSION, eventLine(event(6)), 0).log.join('\n')).toContain('too-large');
+    over.end(SESSION, ENDED_AT, 1);
+    expect(sendAll(over)).toEqual([
+      {
+        type: 'record.seal',
+        sessionId: SESSION,
+        sequence: 3,
+        end: { endedAt: ENDED_AT, cutOff: 'too-large' },
+      },
+    ]);
+  });
+
+  it('seals it at once at a line of the follow it could not read', () => {
+    const copies = copiesWith();
+    copies.resume(SESSION, POINT);
+    copies.take(SESSION, eventLine(event(6)), 0);
+    copies.broken(SESSION, 'it is not JSON', BROKEN_AT, 1);
+    copies.take(SESSION, doneLine('whole', 6, 1), 2);
+    expect(sendAll(copies)).toEqual([
+      expect.objectContaining({ sequence: 3, part: { events: [event(6)], appDocuments: [] } }),
+      expect.objectContaining({
+        sequence: 4,
+        end: { endedAt: BROKEN_AT, cutOff: 'copy-fell-behind' },
+      }),
+    ]);
+  });
+
+  it('starts fresh from a point that holds nothing, taking the head the host prints', () => {
+    const copies = copiesWith();
+    copies.resume(SESSION, EMPTY_RECORD_COPY_POINT);
+    expect(copies.done(SESSION)).toBe('none');
+    copies.take(SESSION, headLine(), 0);
+    copies.take(SESSION, eventLine(event(1)), 0);
+    copies.take(SESSION, doneLine('whole', 1), 0);
+    copies.end(SESSION, ENDED_AT, 1);
+    expect(sendAll(copies)).toEqual([
+      expect.objectContaining({
+        sequence: 0,
+        part: {
+          head: conversationRecordHead({ threadId: SESSION, startedAt: STARTED_AT }),
+          events: [event(1)],
+          appDocuments: [],
+        },
+      }),
+      expect.objectContaining({ sequence: 1, end: { endedAt: ENDED_AT, cutOff: null } }),
+    ]);
+  });
+
+  it('drops it with no word to the cell when its session is let go', () => {
+    const copies = copiesWith();
+    copies.resume(SESSION, POINT);
+    copies.take(SESSION, eventLine(event(6)), 0);
+    copies.abandon(SESSION);
+    copies.tick(WAIT);
+    expect(copies.next(SESSION)).toBe(null);
+    expect(copies.done(SESSION)).toBe('dropped');
+    expect(copies.heldBytes).toBe(0);
   });
 });
 
