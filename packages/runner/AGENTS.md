@@ -439,7 +439,7 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
   end is said, a later `ready` exposes nothing. A record line (one that starts
   `{"type":"record-`, `RECORD_LINE_START`, as the host writes one: `type` its
   first key) is read up to `CONVERSATION_RECORD_LINE_MAX_BYTES`
-  (`MAX_LINE_BYTES`, the frame limit less 64 KiB), and any other line up to
+  (`MAX_LINE_BYTES`, a batch's limit less 64 KiB), and any other line up to
   64 KiB (`MAX_OTHER_LINE_BYTES`), each counted in bytes of UTF-8 as the pipe
   carries them, never in UTF-16 code units; a longer one is dropped whole (a
   record line dropped so is said where it came, `TOO_LONG_RECORD_LINE`, and
@@ -1056,10 +1056,11 @@ beside it, which says what every line is for: `CONSOLA_RUNNER_SECRET` (the
 API's `RUNNER_SECRET`), `E2B_API_KEY` and `CONSOLA_SESSION_TEMPLATE`. It is never committed, and `pnpm install`
 links a worktree's to the main checkout's. `pnpm dev:cloud:all`
 (`tools/dev-cloud.mjs`, its runner's part `tools/dev-runner.mjs`) starts the
-runner once the API answers, only when that file exists, the API's `.env` sets
-`RUNNER_SECRET` and `CONNECTION_SECRETS_KEY` (which the pool opens each
-workspace's model key with), and it sets no `RUNNER_WORKSPACE_ID` (the runner
-serves the shared pool); otherwise it says which is missing and starts none. A
+runner once the API answers, only when that file exists and the API's `.env`
+sets `RUNNER_SECRET` and `CONNECTION_SECRETS_KEY` (which the pool opens each
+workspace's model key with); otherwise it says which is missing and starts
+none. A `RUNNER_WORKSPACE_ID` left in the API's `.env`, which the API refuses
+to start with, starts none either, with a line saying to remove it. A
 runner's `.env` still at `packages/host/.env`, where it lived while the runner
 was the host's, is read there, with a line saying to move it. Once it starts,
 it says what a workspace needs before its sessions start: a model key for its

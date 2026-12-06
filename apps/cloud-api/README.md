@@ -484,7 +484,7 @@ secrets key", below), which seals the model keys, and three variables in
 | --- | --- |
 | `RUNNER_SECRET` | The pool's token, which every runner presents (`Authorization: Bearer`), at least 32 printable characters with no spaces: `openssl rand -base64 32`. The runner's `CONSOLA_RUNNER_SECRET` (`packages/runner/.env`) holds the same value. |
 | `PASS_PRIVATE_KEY` | The API's own Ed25519 private key, as a JSON Web Key on one line, which signs session passes: `pnpm --filter @consola/cloud-api pass-key:generate`. Keep it in `.env` only: anyone who has it can sign passes every session host accepts. |
-| `SESSION_SECRETS_KEY` | 32 random bytes in base64 (`pnpm --filter @consola/cloud-api secrets-key:generate`, a key of its own, never `CONNECTION_SECRETS_KEY`'s), which seals what a session's host needs to be reached: a locked sandbox's credential, which the runner reports once, as the session starts. Changing it leaves the sessions running then unreachable through the gateway until they end; later sessions are sealed under the new key. |
+| `SESSION_SECRETS_KEY` | 32 random bytes in base64 (`pnpm --filter @consola/cloud-api secrets-key:generate`, a key of its own, never `CONNECTION_SECRETS_KEY`'s), which seals what a session's host needs to be reached: a locked sandbox's credential, which a runner reports after each claim: as the session starts, and again when another runner takes it over. Changing it leaves the sessions running then unreachable through the gateway until they end or are taken over; later sessions are sealed under the new key. |
 
 These four tune the pool, each at its default when unset:
 
@@ -498,8 +498,10 @@ These four tune the pool, each at its default when unset:
 With none of the three set, the API still starts: no runner is admitted, and
 starting a session answers 503 `no_runner`. With some but not all, a key that
 is no Ed25519 private key, or the three without `CONNECTION_SECRETS_KEY`, the
-API refuses to start, naming each problem. Neither the secret nor the key is
-ever logged. After setting them, start `pnpm dev:cloud` again.
+API refuses to start, naming each problem. So does a `RUNNER_WORKSPACE_ID`
+left in `.env` from an older setup: the pool serves every workspace, so remove
+it. Neither the secret nor the key is ever logged. After setting them, start
+`pnpm dev:cloud` again.
 
 Run a runner on this machine with `pnpm dev:cloud:all`, which starts one once
 the API answers, or by hand from the repository root:

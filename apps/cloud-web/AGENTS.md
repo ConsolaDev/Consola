@@ -1875,9 +1875,9 @@ says the key is used only for this workspace's sessions, is kept sealed, and
 that the agent in a session can read it, since its CLI needs it inside the
 sandbox. It reads `GET /api/model-keys` through `services/modelKeys.ts`
 (`load`, `set` and `remove`), which answers in domain types and never throws.
-In the shared pool a runner's claim reads the key (`cloud-api`'s `AGENTS.md`,
-"Model keys"); on the runner's socket the runner holds its own, and no session
-reads the workspace's.
+A runner's claim of a session reads the key (`cloud-api`'s `AGENTS.md`,
+"Model keys"), which the runner puts among that session's sandbox's
+variables.
 
 - **Only an owner or admin changes a key** (the server's `canManage`, and the
   server refuses anyone else whatever the page shows). They get a password
