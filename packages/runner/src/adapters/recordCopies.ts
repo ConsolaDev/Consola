@@ -7,8 +7,11 @@
  * calls (`CellApi.batch` and `seal`, "Cloud · Design: Shared runner pools",
  * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38) by a sender
  * of its own: one message at a time, in order, each call carrying the session's lease
- * (`LeaseBook.leaseOf`; a copy with none waits), the cell's answer saying what goes next. A call
- * answered `lost` marks the lease lost (`LeaseBook.lose`), whose keeper then lets the session go.
+ * (`LeaseBook.leaseOf`), the cell's answer saying what goes next. The work holds a session's
+ * lease in the book from its claim on, before the session starts, so a session with none was
+ * released or lost: its copy is dropped (a line taken for it, or its sender finding none), never
+ * left waiting. A call answered `lost` marks the lease lost (`LeaseBook.lose`), whose keeper then
+ * lets the session go.
  * `done` says where a copy stands, which the work reads before it lets a lease go. `run`, forked
  * for the runner's life, builds the batches whose first line waited.
  *
@@ -30,13 +33,16 @@ import type { CopyState, RecordCopyLimits, RecordLine, RecordStep } from '../cor
 import type { SecretSource } from '../core/sessionSecrets.ts';
 import type { CellApi } from './cellApi.ts';
 
-/** How often time is looked at: a waiting batch, and a copy waiting for its lease. */
+/** How often time is looked at: a batch whose first line waited is built. */
 export const RECORD_TICK = Duration.millis(250);
 
 export type RecordCopierOptions = {
   /** The cell's record calls (`makeCellApi`). */
   readonly cell: Pick<CellApi, 'batch' | 'seal'>;
-  /** The leases the runner holds, shared with the work: each call carries one, `lost` marks it. */
+  /**
+   * The leases the runner holds, shared with the work: each call carries one, `lost` marks it,
+   * and a session with none has its copy dropped.
+   */
   readonly leases: Pick<LeaseBook, 'leaseOf' | 'lose'>;
   /**
    * What the runner scrubs (`SessionSecrets`), followed as it changes: taken out of what a record
@@ -52,7 +58,10 @@ export type RecordCopierOptions = {
 };
 
 export type RecordCopier = {
-  /** One record line `sessionId`'s own sandbox printed. */
+  /**
+   * One record line `sessionId`'s own sandbox printed. With no lease held for the session, its
+   * copy is dropped instead, and the line not taken (`RecordCopies.unleased`).
+   */
   readonly take: (sessionId: string, line: RecordLine) => Effect.Effect<void>;
   /**
    * `sessionId`'s sandbox printed a record line the runner could not read (`reason`, which the
@@ -120,8 +129,8 @@ export const makeRecordCopier = (
 
     /**
      * Sends `sessionId`'s copy, one message at a time, until it has none to send: each with the
-     * session's lease, waiting a tick while it has none; the cell's answer, or the call's failure,
-     * moves the copy, and says how long to wait before the next.
+     * session's lease, the copy dropped once there is none; the cell's answer, or the call's
+     * failure, moves the copy, and says how long to wait before the next.
      */
     const sender = (me: Sender): Effect.Effect<void> =>
       Effect.gen(function* () {
@@ -135,7 +144,7 @@ export const makeRecordCopier = (
           }
           const lease = leases.leaseOf(sessionId);
           if (lease === null) {
-            yield* Effect.sleep(tick);
+            yield* after(copies.unleased(sessionId));
             continue;
           }
           // Never null after `hasToSend`, and never unreadable, since every message is read back
@@ -205,7 +214,10 @@ export const makeRecordCopier = (
     const copier: RecordCopier = {
       take: (sessionId, line) =>
         step(
-          (nowMs) => copies.take(sessionId, line, nowMs),
+          (nowMs) =>
+            leases.leaseOf(sessionId) === null
+              ? copies.unleased(sessionId, line)
+              : copies.take(sessionId, line, nowMs),
           () => [sessionId],
         ),
       broken: (sessionId, reason) =>

@@ -369,11 +369,14 @@ export class RecordCopies {
   }
 
   /**
-   * The cell's answer to the message `next` gave for `sessionId`: an ack lets go every message up
-   * to it, a resend every message below its number and sends from there, a refusal drops the
+   * The cell's answer to the message `next` gave for `sessionId`, which is the only message out:
+   * an ack of it lets it go, a resend from the one after it lets it go too, a refusal drops the
    * copy, and `lost` (the lease is another runner's, or nobody's) drops it without a word. An
-   * answer past what the runner built, or an ack that moves nothing, is no answer: the message
-   * goes again after the wait, as after a failure.
+   * answer is held to what was sent: an ack of another message, a resend from the message sent
+   * (which lets nothing go) or from past the one after it, is no answer, and the message goes
+   * again after the wait, as after a failure, counting toward the copy's give-up. A resend from
+   * below the message sent asks for what the cell acknowledged and the runner let go: the copy is
+   * dropped.
    */
   answered(sessionId: string, answer: RecordAnswer | 'lost'): RecordStep {
     const steps = new Steps();
@@ -397,31 +400,23 @@ export class RecordCopies {
         );
         return steps.result();
       case 'record.ack': {
-        if (answer.sequence >= copy.built) {
-          steps.log.push(
-            `session ${sessionId}: the cell acknowledged its record's message ${answer.sequence}, which the runner never built; its message ${first.sequence} goes again`,
-          );
-          this.retryOrGiveUp(copy, steps);
+        if (answer.sequence === first.sequence) {
+          this.cellHoldsBelow(copy, answer.sequence + 1, steps);
           return steps.result();
         }
-        if (answer.sequence < first.sequence) {
-          steps.log.push(
-            `session ${sessionId}: the cell acknowledged its record's message ${answer.sequence}, which moves nothing; its message ${first.sequence} goes again`,
-          );
-          this.retryOrGiveUp(copy, steps);
-          return steps.result();
-        }
-        this.cellHoldsBelow(copy, answer.sequence + 1, steps);
+        const why =
+          answer.sequence >= copy.built
+            ? 'which the runner never built'
+            : answer.sequence > first.sequence
+              ? 'which the runner has not sent'
+              : 'which moves nothing';
+        steps.log.push(
+          `session ${sessionId}: the cell acknowledged its record's message ${answer.sequence}, ${why}; its message ${first.sequence} goes again`,
+        );
+        this.retryOrGiveUp(copy, steps);
         return steps.result();
       }
       case 'record.resend': {
-        if (answer.sequence >= copy.built) {
-          steps.log.push(
-            `session ${sessionId}: the cell asked for its record from ${answer.sequence}, past what the runner built; its message ${first.sequence} goes again`,
-          );
-          this.retryOrGiveUp(copy, steps);
-          return steps.result();
-        }
         if (answer.sequence < first.sequence) {
           this.drop(
             copy,
@@ -430,7 +425,21 @@ export class RecordCopies {
           );
           return steps.result();
         }
-        this.cellHoldsBelow(copy, answer.sequence, steps);
+        if (answer.sequence === first.sequence + 1 && answer.sequence < copy.built) {
+          this.cellHoldsBelow(copy, answer.sequence, steps);
+          return steps.result();
+        }
+        if (answer.sequence > first.sequence) {
+          const why =
+            answer.sequence >= copy.built
+              ? 'past what the runner built'
+              : 'past the message it was sent';
+          steps.log.push(
+            `session ${sessionId}: the cell asked for its record from ${answer.sequence}, ${why}; its message ${first.sequence} goes again`,
+          );
+        }
+        // From the message sent: nothing is let go, so it goes again after the wait.
+        this.retryOrGiveUp(copy, steps);
         return steps.result();
       }
     }
@@ -463,6 +472,27 @@ export class RecordCopies {
       `the cell refused the call that carried its message ${first.sequence}, and would refuse it again`,
       steps,
     );
+    return steps.result();
+  }
+
+  /**
+   * `sessionId` holds no lease (released, or lost to another runner): its copy is dropped with no
+   * word to the cell, so nothing more of it is taken or sent, and the cell seals what it holds when
+   * the lease goes. `line`, a record line that came with no lease, is not taken: a head starts a
+   * copy dropped at once, so it reads `dropped`; any other line with no copy starts none.
+   */
+  unleased(sessionId: string, line: RecordLine | null = null): RecordStep {
+    const steps = new Steps();
+    let copy = this.copies.get(sessionId);
+    if (copy === undefined) {
+      if (line?.type !== 'record-head') return steps.result();
+      copy = this.newCopy(sessionId);
+      this.copies.set(sessionId, copy);
+      this.outcomes.delete(sessionId);
+    }
+    if (!copy.dropped) {
+      this.drop(copy, 'its session holds no lease (released, or lost to another runner)', steps);
+    }
     return steps.result();
   }
 
@@ -886,9 +916,9 @@ export class RecordCopies {
   }
 
   /**
-   * The cell holds every message of `copy` below `sequence`: those are let go, the next goes at
-   * once, and a sealed copy with nothing left is done. That next one, sent `sendsMax` times
-   * already, gives the copy up instead.
+   * The cell holds every message of `copy` below `sequence`, at least the one sent: those are let
+   * go, the next goes at once, and a sealed copy with nothing left is done. That next one, sent
+   * `sendsMax` times already, gives the copy up instead.
    */
   private cellHoldsBelow(copy: Copy, sequence: number, steps: Steps): void {
     copy.failures = 0;

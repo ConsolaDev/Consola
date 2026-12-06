@@ -2705,6 +2705,43 @@ describe("makeSandboxSessions: each session's record", () => {
       }),
     ));
 
+  it('goes on with a finishing stop at once after a record line it could not read, since no record-done would be taken', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          hostFinishGrace: Duration.seconds(3),
+          fake: {
+            programs: {
+              'consola-session-start': async (child) => {
+                const id = child.env.CONSOLA_SESSION_ID ?? '';
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                child.stdout(line(recordHead(id)));
+                child.stdout(line({ type: 'record-event', event: storedEvent(1) }));
+                child.stdout(line({ type: 'record-event' }));
+                await child.killed;
+              },
+              // It answers, but the host never prints its `record-done`.
+              'consola-session-finish': () => 0,
+            },
+          },
+        });
+        yield* h.start(startOf('session-acme-broken'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        yield* until(
+          () => h.logged.some((text) => text.includes('could not be read')),
+          'the unreadable line',
+        );
+        const began = yield* Clock.currentTimeMillis;
+        yield* h.sessions.stop('session-acme-broken');
+        expect((yield* Clock.currentTimeMillis) - began).toBeLessThan(2000);
+        expect(h.logged.filter((text) => text.includes('did not finish within'))).toEqual([]);
+        expect(yield* recordOf(h, 'session-acme-broken')).toMatchObject({
+          events: [storedEvent(1)],
+          cutOff: 'copy-fell-behind',
+        });
+      }),
+    ));
+
   it("takes the runner's secrets, and the session's own key and token, out of the record's head, events and app documents, as out of every line", () =>
     run(
       Effect.gen(function* () {

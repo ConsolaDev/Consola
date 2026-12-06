@@ -182,25 +182,52 @@ describe('makeRecordCopier', () => {
       }),
     ));
 
-  it('holds a copy with no lease until it has one, and then sends it', () =>
+  it('drops the copy of a session that holds no lease, with no call to the cell: a head taken after its lease was released', () =>
     run(
       Effect.gen(function* () {
-        // No tick: the copy's own sender waits for the lease.
-        const h = yield* harness({ leased: [], run: false });
+        const h = yield* harness({ leased: [] });
+        yield* h.copier.take(SESSION, headLine());
+        expect(h.copier.done(SESSION)).toBe('dropped');
+        yield* h.copier.take(SESSION, eventLine(1));
+        yield* h.copier.take(SESSION, doneLine(1));
+        yield* h.copier.end(SESSION);
+        yield* Effect.sleep(Duration.millis(40));
+        expect(h.calls).toEqual([]);
+        expect(h.copier.done(SESSION)).toBe('dropped');
+        expect(h.logged).toEqual([
+          `session ${SESSION}: its record's copy is dropped: its session holds no lease (released, or lost to another runner)`,
+        ]);
+      }),
+    ));
+
+  it('drops a copy whose lease went while it was being sent, never waiting for one', () =>
+    run(
+      Effect.gen(function* () {
+        const book = { forget: () => undefined as void };
+        const h = yield* harness({
+          // No tick: the copy's own sender finds the lease gone.
+          run: false,
+          answering: (call) =>
+            Effect.sync(() => {
+              book.forget();
+              return ackOf(call);
+            }),
+        });
+        book.forget = () => {
+          h.leases.delete(SESSION);
+        };
         yield* h.copier.take(SESSION, headLine());
         yield* h.copier.take(SESSION, eventLine(1));
         yield* h.copier.take(SESSION, doneLine(1));
         yield* h.copier.end(SESSION);
-        yield* Effect.sleep(Duration.millis(60));
-        expect(h.calls).toEqual([]);
-        expect(h.copier.done(SESSION)).toBe('copying');
-        h.leases.set(SESSION, { runnerId: RUNNER, lease: 4 });
-        yield* until(() => h.copier.done(SESSION) === 'sealed', 'the seal');
-        expect(h.calls.map((call) => call.lease)).toEqual([
-          { runnerId: RUNNER, lease: 4 },
-          { runnerId: RUNNER, lease: 4 },
+        yield* until(() => h.copier.done(SESSION) === 'dropped', 'the drop');
+        // The batch went; the seal, with no lease left, did not.
+        expect(numbersOf(h.calls)).toEqual([0]);
+        expect(h.logged).toEqual([
+          `session ${SESSION}: its record's copy is dropped: its session holds no lease (released, or lost to another runner)`,
         ]);
-        expect(numbersOf(h.calls)).toEqual([0, 1]);
+        yield* Effect.sleep(Duration.millis(40));
+        expect(h.calls).toHaveLength(1);
       }),
     ));
 

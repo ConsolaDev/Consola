@@ -534,7 +534,19 @@ describe('RecordCopies over the pool: one message at a time', () => {
     expect(sequenceOf(copies)).toBe(0);
     expect(copies.answered(SESSION, ack(0))).toEqual({ log: [] });
     expect(sequenceOf(copies)).toBe(1);
-    // Acks are cumulative: one past the message sent lets both go.
+    // An ack past the message sent claims what the runner never sent: no answer, and nothing is
+    // let go. The same message goes again after the wait.
+    const held = copies.heldBytes;
+    expect(copies.answered(SESSION, ack(2))).toEqual({
+      log: [
+        `session ${SESSION}: the cell acknowledged its record's message 2, which the runner has not sent; its message 1 goes again`,
+      ],
+      retryInMs: 1000,
+    });
+    expect(copies.heldBytes).toBe(held);
+    expect(sequenceOf(copies)).toBe(1);
+    copies.answered(SESSION, ack(1));
+    expect(sequenceOf(copies)).toBe(2);
     copies.answered(SESSION, ack(2));
     expect(sequenceOf(copies)).toBe(3);
     copies.answered(SESSION, ack(3));
@@ -545,18 +557,79 @@ describe('RecordCopies over the pool: one message at a time', () => {
     expect(copies.done(SESSION)).toBe('copying');
   });
 
-  it('sends again from the number a resend names: a resend from 2 sends 2 again, then 3', () => {
+  it('sends again from the number a resend names: a resend from 2 sends 2 again, after a wait that grows while it lets nothing go, then 3', () => {
     const copies = built(4);
     copies.next(SESSION);
     copies.answered(SESSION, ack(0));
     copies.next(SESSION);
     copies.answered(SESSION, ack(1));
     expect(sequenceOf(copies)).toBe(2);
-    expect(copies.answered(SESSION, resend(2))).toEqual({ log: [] });
+    // A resend from the message sent lets nothing go: it goes again, after the wait, and a cell
+    // that keeps answering so is never sent it back to back.
+    expect(copies.answered(SESSION, resend(2))).toEqual({ log: [], retryInMs: 1000 });
     expect(sequenceOf(copies)).toBe(2);
-    // A resend from 3 says the cell holds 2: it is let go.
-    copies.answered(SESSION, resend(3));
+    expect(copies.answered(SESSION, resend(2))).toEqual({ log: [], retryInMs: 2000 });
+    expect(sequenceOf(copies)).toBe(2);
+    // A resend from 3 says the cell holds 2: it is let go, and 3 goes at once.
+    expect(copies.answered(SESSION, resend(3))).toEqual({ log: [] });
     expect(sequenceOf(copies)).toBe(3);
+    expect(copies.failed(SESSION).retryInMs).toBe(1000);
+  });
+
+  it('never lets go a message it has not sent: an ack or a resend past the one it sent is no answer', () => {
+    // A batch and the seal held: an ack of the seal for the batch would let the seal go unsent.
+    const copies = copiesWith({ batchWaitMs: 0 });
+    copies.take(SESSION, headLine(), 0);
+    copies.tick(0);
+    copies.take(SESSION, doneLine('whole', 0), 0);
+    copies.end(SESSION, ENDED_AT, 1);
+    expect(sequenceOf(copies)).toBe(0);
+    expect(copies.answered(SESSION, ack(1))).toEqual({
+      log: [
+        `session ${SESSION}: the cell acknowledged its record's message 1, which the runner has not sent; its message 0 goes again`,
+      ],
+      retryInMs: 1000,
+    });
+    expect(copies.done(SESSION)).toBe('copying');
+    expect(sequenceOf(copies)).toBe(0);
+
+    // A resend from past the one after the message sent asks for what the cell cannot lack.
+    const three = built(3);
+    expect(sequenceOf(three)).toBe(0);
+    expect(three.answered(SESSION, resend(2))).toEqual({
+      log: [
+        `session ${SESSION}: the cell asked for its record from 2, past the message it was sent; its message 0 goes again`,
+      ],
+      retryInMs: 1000,
+    });
+    expect(sequenceOf(three)).toBe(0);
+    // From the one after: the message sent is held, and the next goes.
+    expect(three.answered(SESSION, resend(1))).toEqual({ log: [] });
+    expect(sequenceOf(three)).toBe(1);
+  });
+
+  it('drops the copy of a session that holds no lease (released, or lost), with no word to the cell', () => {
+    const copies = built(2);
+    expect(copies.unleased(SESSION)).toEqual({
+      log: [
+        `session ${SESSION}: its record's copy is dropped: its session holds no lease (released, or lost to another runner)`,
+      ],
+    });
+    expect(copies.next(SESSION)).toBe(null);
+    expect(copies.done(SESSION)).toBe('dropped');
+    expect(copies.heldBytes).toBe(0);
+    expect(copies.unleased(SESSION)).toEqual({ log: [] });
+    // A head with no lease starts a copy that is dropped at once: nothing of it is taken or sent.
+    expect(copies.unleased(OTHER, headLine(OTHER)).log).toHaveLength(1);
+    expect(copies.done(OTHER)).toBe('dropped');
+    copies.take(OTHER, eventLine(event(1)), 0);
+    copies.end(OTHER, ENDED_AT, 1);
+    expect(copies.next(OTHER)).toBe(null);
+    expect(copies.done(OTHER)).toBe('dropped');
+    // Any other line with no copy starts none.
+    const none = copiesWith();
+    expect(none.unleased(SESSION, eventLine(event(1)))).toEqual({ log: [] });
+    expect(none.done(SESSION)).toBe('none');
   });
 
   it('waits after a send that failed, a second the first time, doubling to a minute, and starts over with an answer', () => {
@@ -680,6 +753,8 @@ describe('RecordCopies over the pool: one message at a time', () => {
 
   it('drops the copy when the cell asks again for what it acknowledged, which the runner let go', () => {
     const copies = built(3);
+    copies.next(SESSION);
+    copies.answered(SESSION, ack(0));
     copies.next(SESSION);
     copies.answered(SESSION, ack(1));
     copies.next(SESSION);

@@ -583,19 +583,23 @@ in the runner's scope: a sender for each copy with something to send, and
   the next, so a copy's messages reach the cell in order and the cell never
   reads one past a gap the runner made. The copies go side by side, each in
   its own order. Every call carries the session's lease as the book holds it
-  (`LeaseBook.leaseOf`); a copy with no lease there (not yet held, or lost)
-  waits, a tick at a time, and goes once it has one. Every message is held, as
+  (`LeaseBook.leaseOf`). The work holds a session's lease in the book from its
+  claim on, before the session starts, so a session with none there was
+  released or lost: its copy is dropped, logged with its id, never left
+  waiting (a record line taken for it, or its sender finding no lease;
+  `RecordCopies.unleased`), and the cell seals what it holds when the lease
+  goes. Every message is held, as
   the JSON it was built as, until an ack covers it, and the same text goes
   every time; pending items are held as their JSON too, and a batch's JSON is
   put together from them, never parsed and written again.
 - **The cell's answer** (`apps/cloud-api/AGENTS.md`, "The runner pool") says
   what goes next (`RecordCopies.answered`, `failed`, `refused`):
-  - `record.ack` (cumulative): every message up to it is let go, and the next
-    goes at once;
-  - `record.resend` from a number: the cell holds every message below it,
-    which are let go, and the runner sends from that number again (a resend
-    from 2 sends 2 again). One from below what the cell acknowledged, which
-    the runner let go, drops the copy;
+  - `record.ack` of the message sent lets it go, and the next goes at once;
+  - `record.resend` from the one after the message sent says the cell holds
+    it: it is let go, and the next goes at once. One from the message sent
+    lets nothing go: it goes again after the wait below, as after a failure
+    (a resend from 2 sends 2 again). One from below the message sent asks for
+    what the cell acknowledged and the runner let go, and drops the copy;
   - `record.refused`: drops the copy, logged with the cell's reason through
     `safeReason`;
   - `lost` (409 `lease_lost`): drops the copy with no word to the cell, and
@@ -606,19 +610,23 @@ in the runner's scope: a sender for each copy with something to send, and
   - any other failure (no connection, a timeout, a 503, which keeps nothing,
     an answer the reader refuses) sends the same message again after
     `RECORD_RETRY_FIRST_MS` (1 s), doubling with each failure in a row up to
-    `RECORD_RETRY_MAX_MS` (a minute), starting over with an answer the copy
-    acts on. An ack or a resend past what the runner built, and an ack that
-    moves nothing, count as such a failure.
+    `RECORD_RETRY_MAX_MS` (a minute), starting over with an answer that lets a
+    message go. An answer is held to what was sent: an ack of any other
+    message, and a resend from past the one after the message sent, answer
+    nothing that was sent, so they count as such a failure and let nothing go.
+    One past the message sent would claim what the runner never sent: an ack
+    of a seal held behind the batch sent would end the copy with its seal
+    never sent.
 - **Given up** (dropped, logged with the session's id) at the first of: one
   message sent `CONVERSATION_RECORD_RESENDS_MAX` (60) times, the first
   included, with no answer that moves the copy (its sixtieth send failed, or an
-  answer asked for it a sixtieth time; at the retries' pace, about 54 minutes
-  of a cell that does not answer); and, across every copy, more than
-  `CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES` (256 MiB) held (unacknowledged
-  messages and what is read and not yet batched), past which the oldest copies
-  go, the one whose oldest unacknowledged message (or first unbatched line)
-  came first, each logged. What it holds is a running total, never counted
-  again. The socket's hour of connected time
+  answer asked for it a sixtieth time; at the retries' pace, about an hour of a
+  cell that does not answer, longer when calls time out); and, across every
+  copy, more than `CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES` (256 MiB) held
+  (unacknowledged messages and what is read and not yet batched), past which
+  the oldest copies go, the one whose oldest unacknowledged message (or first
+  unbatched line) came first, each logged. What it holds is a running total,
+  never counted again. The socket's hour of connected time
   (`CONVERSATION_RECORD_GIVE_UP_MS`) is no longer read.
 - **The lease is held until the seal's ack.** `RecordCopier.done` says where a
   copy stands (`CopyState`): `copying` from its head until the cell
@@ -687,20 +695,22 @@ session let go read, renewed and stopped no more, its copy dropped; a stop, an
 abandon or a token before the start began or while it runs; a session's
 record lines reach its own copy alone, scrubbed, and its end seals it, over a
 stand-in of the cell's record calls that reads each as the cell would; a record
-line that is refused, not JSON or too long ends what the copy takes, and its
-seal says `copy-fell-behind`; the cell's stop, the lifetime cap and the
+line that is refused, not JSON or too long ends what the copy takes, its seal
+says `copy-fell-behind`, and a finishing stop waits no more for its
+`record-done`; the cell's stop, the lifetime cap and the
 runner's stop ask a ready host to finish first, so its record seals whole,
 while a template with no finish script, or a host that does not finish within
 the grace, leaves it `unfinished`). `core/recordCopies.test.ts` holds the
 copies' rules, against the protocol's own judge as the cell keeps it: the
 batches, the scrub and the chunks; one message at a time, an ack, a resend, the
 waits after a failure, the sixtieth send, a refusal, `lost`, a refused call,
-the holds' cap, `done` through each state, a secret added once the copy began,
-and a line it could not read. `adapters/recordCopies.test.ts` runs the copier
-over a stand-in `CellApi` and lease book: each copy one call at a time, in
-order, each with its lease; a copy with no lease waiting for one; a failure
-sent again after the wait, the same text; `lost`, a refused call and a let-go
-session sending nothing more.
+answers held to what was sent, a session with no lease, the holds' cap, `done`
+through each state, a secret added once the copy began, and a line it could
+not read. `adapters/recordCopies.test.ts` runs the copier over a stand-in
+`CellApi` and lease book: each copy one call at a time, in order, each with
+its lease; a copy whose session has no lease, or loses it while being sent,
+dropped with no call; a failure sent again after the wait, the same text;
+`lost`, a refused call and a let-go session sending nothing more.
 `@consola/cloud-session-e2e` runs the same runner against the built cloud app,
 end to end, its sandboxes running the real host, and the stand-in with
 `--record` for the case that reads a sealed record back from the app

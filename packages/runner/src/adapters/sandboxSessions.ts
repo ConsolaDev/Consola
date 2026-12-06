@@ -700,13 +700,16 @@ export const makeSandboxSessions = (
 
     /**
      * The session's sandbox printed a record line the runner could not read (`reason`): its copy
-     * takes nothing more of its record, and is sealed `copy-fell-behind`.
+     * takes nothing more of its record, and is sealed `copy-fell-behind`. No `record-done` would
+     * be taken now, so a stop that asked the host to finish waits for none.
      */
     const recordLineBroken = (session: Held, reason: string): Effect.Effect<void> =>
       Effect.suspend(() =>
         session.abandoned || session.recordEnded
           ? Effect.void
-          : options.records.broken(session.start.sessionId, reason),
+          : options.records
+              .broken(session.start.sessionId, reason)
+              .pipe(Effect.andThen(Deferred.succeed(session.recordDone, undefined))),
       );
 
     const onLine = (session: Held, sandbox: Sandbox, text: string): Effect.Effect<void> =>

@@ -517,7 +517,8 @@ no more, so the cell seals it `unfinished` at the next `hello`. The bounds:
 - or that message has been sent `CONVERSATION_RECORD_RESENDS_MAX` (60) times,
   the first send included, with no answer that moves the copy: a pool runner
   waits 1 s after a failed send, doubling to a minute, so it gives up after
-  about 54 minutes of a cell that does not answer; on the socket, one that
+  about an hour of a cell that does not answer, longer when calls time out; on
+  the socket, one that
   drops and comes back keeps the connected time short, while every `hello`
   sends the copy again;
 - or, across all its copies, the runner holds more than
