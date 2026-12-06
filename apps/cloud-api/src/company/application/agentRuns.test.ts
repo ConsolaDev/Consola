@@ -11,13 +11,12 @@ import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../adapters/persistence/database.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
-import { socketPool } from '../adapters/runner/socketPool.js';
 import {
   makeTestWorkspace,
   openTestDatabase,
 } from '../adapters/persistence/database.test-helpers.js';
 import { FAILURE_WORDS } from '../domain/agentRun.js';
-import { belongsToRunner } from '../domain/cloudSession.js';
+import type { CloudSession } from '../domain/cloudSession.js';
 import type { Caller } from '../domain/caller.js';
 import type { FactoryFile } from '../domain/factory.js';
 import type { ServerProblem } from '../domain/mcpConnections.js';
@@ -25,15 +24,7 @@ import type { StartRefusal } from '../domain/runnerLease.js';
 import { keepingRunsInStep, startAgentRunsFor } from './agentRuns.js';
 import type { GitHubEvent } from './agentRuns.js';
 import { applyRunnerUpdate, getSession, listSessions, stopSession } from './cloudSessions.js';
-import type {
-  AgentRunPorts,
-  CloudSessionPorts,
-  FactoryStore,
-  Offer,
-  RunnerChannel,
-  SessionStartRequest,
-  TeamStore,
-} from './ports.js';
+import type { AgentRunPorts, CloudSessionPorts, FactoryStore, TeamStore } from './ports.js';
 import { readRun } from './runs.js';
 import { fakePool, REFUSED_BY } from './sessionPool.test-helpers.js';
 import type { FakeFacts } from './sessionPool.test-helpers.js';
@@ -96,27 +87,12 @@ const eventOf = (
   ...over,
 });
 
-const offer: Offer = {
-  runnerId: 'runner-1',
-  repositories: ['sprocket/catalog-portal'],
-  harnesses: ['claude'],
-};
+/** What the lease of a session holds: that session. */
+const holds = (sessionId: string) => (session: CloudSession) => session.id === sessionId;
 
-/** A runner channel that records what it was handed. */
-function channelFor(connected: Offer | null) {
-  const starts: Array<[string, SessionStartRequest]> = [];
-  const channel: RunnerChannel = {
-    connected: vi.fn(() => connected),
-    startSession: vi.fn(async (runnerId: string, request: SessionStartRequest) => {
-      starts.push([runnerId, request]);
-    }),
-    stopSession: vi.fn(async () => {}),
-  };
-  return { channel, starts };
-}
-
-function portsFor(connected: Offer | null = offer) {
-  const { channel, starts } = channelFor(connected);
+/** The agent run ports over a fake pool that answers `facts`. */
+function portsFor(facts: Partial<FakeFacts> = {}) {
+  const held = fakePool(facts);
   const lines: string[] = [];
   let next = 0;
   const clock = { nowSeconds: () => 1000 };
@@ -126,7 +102,7 @@ function portsFor(connected: Offer | null = offer) {
   const ports: AgentRunPorts & CloudSessionPorts = {
     // As `compose.ts` wires it: every change to a session moves its run.
     sessions: keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, report }),
-    pool: socketPool(channel),
+    pool: held.pool,
     ids: { newId: () => `run-${++next}` },
     clock,
     passes: null,
@@ -138,7 +114,7 @@ function portsFor(connected: Offer | null = offer) {
     serversForRun: async () => ({ problems: serverProblems }),
     report,
   };
-  return { ports, channel, starts, lines };
+  return { ...held, ports, lines };
 }
 
 /** Acme, made whole, with Dana (owner) and Fay (member) in its first team. */
@@ -192,7 +168,7 @@ describe('an agent run waits for its servers', () => {
     await holdAcme();
     await factoryWith(CODE_REVIEW_TEAM_FILES);
     serverProblems.set('review', [unresolved('linear', 'Cloud runs cannot reach `linear` yet.')]);
-    const { ports, starts, channel } = portsFor();
+    const { ports, queued, pool } = portsFor();
 
     expect(await startAgentRunsFor(ports, eventOf())).toHaveLength(1);
 
@@ -204,8 +180,8 @@ describe('an agent run waits for its servers', () => {
       runnerId: null,
       endedAt: 1000,
     });
-    expect(starts).toEqual([]);
-    expect(channel.startSession).not.toHaveBeenCalled();
+    expect(queued).toEqual([]);
+    expect(pool.queue).not.toHaveBeenCalled();
     expect((await runOf('run-1')).run).toMatchObject({ phase: 'failed' });
   });
 
@@ -258,11 +234,11 @@ describe('an agent run waits for its servers', () => {
   it('a team that names no server starts as before', async () => {
     await holdAcme();
     await factoryWith(CODE_REVIEW_TEAM_FILES);
-    const { ports, starts } = portsFor();
+    const { ports, queued } = portsFor();
     await startAgentRunsFor(ports, eventOf());
     const [run] = await agentRunSessions();
     expect(run).toMatchObject({ status: 'starting', errorCode: null, error: null });
-    expect(starts).toHaveLength(1);
+    expect(queued).toHaveLength(1);
   });
 });
 
@@ -290,7 +266,7 @@ describe('an event starts agent runs', () => {
   it("starts one orchestrator run for an opened pull request, with the plan's prompt and the head to check out", async () => {
     await holdAcme();
     const factory = await factoryWith(CODE_REVIEW_TEAM_FILES);
-    const { ports, starts } = portsFor();
+    const { ports, queued } = portsFor();
 
     expect(await startAgentRunsFor(ports, eventOf())).toHaveLength(1);
 
@@ -307,7 +283,7 @@ describe('an event starts agent runs', () => {
       hostUrl: null,
       error: null,
       errorCode: null,
-      runnerId: 'runner-1',
+      runnerId: null,
       createdAt: 1000,
       endedAt: null,
       origin: {
@@ -339,16 +315,15 @@ describe('an event starts agent runs', () => {
       repositoryDir: SESSION_REPOSITORY_DIR,
       runId: 'run-1',
     });
-    expect(starts).toHaveLength(1);
-    const [runnerId, request] = starts[0] ?? [];
-    expect(runnerId).toBe('runner-1');
-    expect(request).toMatchObject({
-      sessionId: 'run-1',
+    expect(queued).toHaveLength(1);
+    const [{ session, agentRun: handed }] = queued;
+    expect(session).toMatchObject({
+      id: 'run-1',
       workspaceId: 'acme',
       repository: 'sprocket/catalog-portal',
       harness: 'claude',
     });
-    const agentRun = request?.agentRun as AgentRun;
+    const agentRun = handed as AgentRun;
     expect(agentRun.agent).toBe('orchestrator');
     expect(agentRun.prompt).toBe(plan.prompt);
     expect(agentRun.checkout).toEqual({ ref: 'refs/pull/7/head', sha: HEAD });
@@ -359,41 +334,10 @@ describe('an event starts agent runs', () => {
   it('still starts on a draft: the prompt handles drafts', async () => {
     await holdAcme();
     await factoryWith(CODE_REVIEW_TEAM_FILES);
-    const { ports, starts } = portsFor();
+    const { ports, queued } = portsFor();
     await startAgentRunsFor(ports, eventOf(pullRequestPayload({ draft: true })));
-    expect(starts).toHaveLength(1);
-    expect(starts[0]?.[1].agentRun?.prompt).toContain('draft: true');
-  });
-
-  it.each([
-    ['no runner is connected', null, 'runner_unavailable'],
-    [
-      'the runner does not offer the repository',
-      { ...offer, repositories: ['sprocket/billing'] },
-      'repository_not_offered',
-    ],
-    [
-      'the runner does not offer the harness',
-      { ...offer, harnesses: ['codex'] },
-      'harness_not_offered',
-    ],
-  ] as const)('records a failed run when %s, and sends nothing', async (_why, connected, code) => {
-    await holdAcme();
-    await factoryWith(CODE_REVIEW_TEAM_FILES);
-    const { ports, channel } = portsFor(connected as Offer | null);
-    expect(await startAgentRunsFor(ports, eventOf())).toHaveLength(1);
-    expect(await agentRunSessions()).toMatchObject([
-      {
-        status: 'failed',
-        errorCode: code,
-        error: null,
-        runnerId: null,
-        endedAt: 1000,
-        personId: null,
-        origin: { automation: 'review-pull-requests' },
-      },
-    ]);
-    expect(channel.startSession).not.toHaveBeenCalled();
+    expect(queued).toHaveLength(1);
+    expect(queued[0]?.agentRun?.prompt).toContain('draft: true');
   });
 
   it('starts nothing from a factory whose team has issues, and says so', async () => {
@@ -404,9 +348,9 @@ describe('an event starts agent runs', () => {
     ];
     // Stored around the check, as a version saved before the rules changed would be.
     await factoryWith(broken);
-    const { ports, starts, lines } = portsFor();
+    const { ports, queued, lines } = portsFor();
     expect(await startAgentRunsFor(ports, eventOf())).toEqual([]);
-    expect(starts).toEqual([]);
+    expect(queued).toEqual([]);
     expect(await agentRunSessions()).toEqual([]);
     expect(lines.join('\n')).toContain('problem(s) in its files, so it starts nothing');
   });
@@ -414,11 +358,11 @@ describe('an event starts agent runs', () => {
   it('starts nothing for an action no trigger names, another event, or a bot author', async () => {
     await holdAcme();
     await factoryWith(CODE_REVIEW_TEAM_FILES);
-    const { ports, starts } = portsFor();
+    const { ports, queued } = portsFor();
     await startAgentRunsFor(ports, eventOf(pullRequestPayload({ action: 'edited' })));
     await startAgentRunsFor(ports, eventOf(pullRequestPayload(), { event: 'issues' }));
     await startAgentRunsFor(ports, eventOf(pullRequestPayload({ login: 'renovate[bot]' })));
-    expect(starts).toEqual([]);
+    expect(queued).toEqual([]);
   });
 
   it('throws only when the factories cannot be read, for the webhook to log, and logs no payload', async () => {
@@ -450,12 +394,11 @@ describe("an agent run's life", () => {
     await startAgentRunsFor(fake.ports, eventOf());
     return fake;
   }
-  const RUNNER = { workspaceId: 'acme', runnerId: 'runner-1' };
 
   it("keeps the runner's latest report, and never takes its title", async () => {
     const { ports } = await started();
     const title = 'review-pull-requests · sprocket/catalog-portal#7 Price the catalog in euros';
-    await applyRunnerUpdate(ports, (session) => belongsToRunner(session, RUNNER), {
+    await applyRunnerUpdate(ports, holds('run-1'), {
       type: 'session.update',
       sessionId: 'run-1',
       status: 'running',
@@ -467,7 +410,7 @@ describe("an agent run's life", () => {
       title,
       agentRun: { state: 'working', agents: [{ id: 'c-1', agent: 'review', status: 'working' }] },
     });
-    await applyRunnerUpdate(ports, (session) => belongsToRunner(session, RUNNER), {
+    await applyRunnerUpdate(ports, holds('run-1'), {
       type: 'session.update',
       sessionId: 'run-1',
       title: 'Something else',
@@ -479,18 +422,18 @@ describe("an agent run's life", () => {
     });
   });
 
-  it("keeps no report from a runner that is not the run's", async () => {
+  it('keeps no report from a lease that does not hold the run', async () => {
     const { ports } = await started();
-    await applyRunnerUpdate(
-      ports,
-      (session) => belongsToRunner(session, { workspaceId: 'acme', runnerId: 'runner-2' }),
-      { type: 'session.update', sessionId: 'run-1', agentRun: { state: 'failed' } },
-    );
+    await applyRunnerUpdate(ports, holds('run-2'), {
+      type: 'session.update',
+      sessionId: 'run-1',
+      agentRun: { state: 'failed' },
+    });
     expect((await ports.sessions.find('run-1'))?.agentRun).toBeNull();
   });
 
   it("is every member's to open and stop, listed with the runs, while a person's own session stays theirs", async () => {
-    const { ports, channel } = await started();
+    const { ports, stopped: told } = await started();
     // Dana's own session, which Fay must not see.
     await ports.sessions.insert({
       id: 'dana-own',
@@ -525,7 +468,7 @@ describe("an agent run's life", () => {
 
     const stopped = await stopSession(ports, caller('person-fay'), 'run-1');
     expect(stopped).toMatchObject({ kind: 'ok', session: { status: 'stopped' } });
-    expect(channel.stopSession).toHaveBeenCalledWith('runner-1', 'run-1');
+    expect(told.map((session) => session.id)).toEqual(['run-1']);
     expect(await stopSession(ports, caller('person-fay'), 'dana-own')).toEqual({
       kind: 'not_found',
     });
@@ -533,18 +476,16 @@ describe("an agent run's life", () => {
 });
 
 describe("an agent run's run", () => {
-  const RUNNER = { workspaceId: 'acme', runnerId: 'runner-1' };
-
-  async function started(connected: Offer | null = offer) {
+  async function started(facts: Partial<FakeFacts> = {}) {
     await holdAcme();
     const factory = await factoryWith(CODE_REVIEW_TEAM_FILES);
-    const fake = portsFor(connected);
+    const fake = portsFor(facts);
     await startAgentRunsFor(fake.ports, eventOf());
     return { ...fake, factory };
   }
 
   it('is a run of the Runs pages: the orchestrator its first agent, the pull request its item, the session its conversation', async () => {
-    const { factory, starts } = await started();
+    const { factory, queued } = await started();
     const read = await runOf('run-1');
     expect(read.run).toMatchObject({
       id: 'run-1',
@@ -568,14 +509,14 @@ describe("an agent run's run", () => {
     });
     expect(read.agent).toBe('orchestrator');
     // Its request is what the orchestrator is sent, and its conversation the session it works in.
-    expect(read.request.text).toBe(starts[0]?.[1].agentRun?.prompt);
+    expect(read.request.text).toBe(queued[0]?.agentRun?.prompt);
     expect(read.conversation).toBe('run-1');
   });
 
   it('follows its session: at work, waiting on a question, then done with the orchestrator’s first line', async () => {
     const { ports } = await started();
     const update = (over: Record<string, unknown>) =>
-      applyRunnerUpdate(ports, (session) => belongsToRunner(session, RUNNER), {
+      applyRunnerUpdate(ports, holds('run-1'), {
         type: 'session.update',
         sessionId: 'run-1',
         ...over,
@@ -612,7 +553,7 @@ describe("an agent run's run", () => {
 
   it('is cancelled when a person stops it before it is done', async () => {
     const { ports } = await started();
-    await applyRunnerUpdate(ports, (session) => belongsToRunner(session, RUNNER), {
+    await applyRunnerUpdate(ports, holds('run-1'), {
       type: 'session.update',
       sessionId: 'run-1',
       status: 'running',
@@ -624,7 +565,7 @@ describe("an agent run's run", () => {
 
   it("fails with the runner's message, or the app's sentence for its own code", async () => {
     const { ports } = await started();
-    await applyRunnerUpdate(ports, (session) => belongsToRunner(session, RUNNER), {
+    await applyRunnerUpdate(ports, holds('run-1'), {
       type: 'session.update',
       sessionId: 'run-1',
       status: 'failed',
@@ -637,7 +578,7 @@ describe("an agent run's run", () => {
   });
 
   it('is recorded failed when nothing ran, saying why', async () => {
-    await started(null);
+    await started(REFUSED_BY.runners_offline);
     expect((await runOf('run-1')).run).toMatchObject({
       status: 'failed',
       error: 'No runner was connected for this workspace, so nothing ran.',
@@ -647,7 +588,7 @@ describe("an agent run's run", () => {
   it('leaves a session it holds no run of alone, and says so', async () => {
     const { ports, lines } = await started();
     await db.execute(sql`delete from run where run_id = 'run-1'`);
-    await applyRunnerUpdate(ports, (session) => belongsToRunner(session, RUNNER), {
+    await applyRunnerUpdate(ports, holds('run-1'), {
       type: 'session.update',
       sessionId: 'run-1',
       status: 'running',
@@ -658,13 +599,6 @@ describe("an agent run's run", () => {
 });
 
 describe("an agent run's start, through the session pool", () => {
-  /** The agent run ports over a fake pool that answers `facts`. */
-  function onPool(facts: Partial<FakeFacts> = {}) {
-    const fake = portsFor();
-    const held = fakePool(facts);
-    return { ...fake, ...held, ports: { ...fake.ports, pool: held.pool } };
-  }
-
   const refused: Array<[StartRefusal, string]> = [
     ['runners_offline', 'runner_unavailable'],
     ['github_unavailable', 'github_unavailable'],
@@ -675,7 +609,7 @@ describe("an agent run's start, through the session pool", () => {
   it.each(refused)('records %s failed as %s, and queues nothing', async (refusal, code) => {
     await holdAcme();
     await factoryWith(CODE_REVIEW_TEAM_FILES);
-    const { ports, queued, pool } = onPool(REFUSED_BY[refusal]);
+    const { ports, queued, pool } = portsFor(REFUSED_BY[refusal]);
     expect(await startAgentRunsFor(ports, eventOf())).toHaveLength(1);
     expect(await agentRunSessions()).toMatchObject([
       { status: 'failed', errorCode: code, error: null, runnerId: null, endedAt: 1000 },
@@ -689,7 +623,7 @@ describe("an agent run's start, through the session pool", () => {
   it('queues a start the pool takes with its plan, on no runner, spelled as the pool lists it', async () => {
     await holdAcme();
     await factoryWith(CODE_REVIEW_TEAM_FILES);
-    const { ports, queued } = onPool({ repositories: ['Sprocket/Catalog-Portal'] });
+    const { ports, queued } = portsFor({ repositories: ['Sprocket/Catalog-Portal'] });
     await startAgentRunsFor(ports, eventOf());
     expect(await agentRunSessions()).toMatchObject([
       { status: 'starting', runnerId: null, repository: 'Sprocket/Catalog-Portal' },
@@ -705,7 +639,7 @@ describe("an agent run's start, through the session pool", () => {
   it('ends a start the pool cannot take failed, runner_unreachable, and says so by its id', async () => {
     await holdAcme();
     await factoryWith(CODE_REVIEW_TEAM_FILES);
-    const { ports, state, lines } = onPool();
+    const { ports, state, lines } = portsFor();
     state.unreachable = true;
     await startAgentRunsFor(ports, eventOf());
     expect(await agentRunSessions()).toMatchObject([
@@ -723,7 +657,7 @@ describe("an agent run's start, through the session pool", () => {
     serverProblems.set('review', [
       { server: 'linear', code: 'not_in_cloud_runs_yet', message: 'Not yet.' },
     ]);
-    const { ports, queued, pool } = onPool(REFUSED_BY.runners_offline);
+    const { ports, queued, pool } = portsFor(REFUSED_BY.runners_offline);
     await startAgentRunsFor(ports, eventOf());
     expect(await agentRunSessions()).toMatchObject([
       {
@@ -740,7 +674,7 @@ describe("an agent run's start, through the session pool", () => {
   it('records a run whose start facts cannot be read failed, runner_unavailable, and queues nothing', async () => {
     await holdAcme();
     await factoryWith(CODE_REVIEW_TEAM_FILES);
-    const { ports, queued, pool, lines } = onPool();
+    const { ports, queued, pool, lines } = portsFor();
     pool.startFacts.mockRejectedValueOnce(new Error('the database did not answer'));
     expect(await startAgentRunsFor(ports, eventOf())).toHaveLength(1);
     expect(await agentRunSessions()).toMatchObject([

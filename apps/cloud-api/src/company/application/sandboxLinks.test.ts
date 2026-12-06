@@ -14,7 +14,6 @@ import type { Database } from '../adapters/persistence/database.js';
 import { createSandboxLinkStore } from '../adapters/persistence/sandboxLinks.js';
 import { cloudSessions } from '../adapters/persistence/tables.js';
 import { createSecretSealer } from '../adapters/sealing/secretSealer.js';
-import { belongsToRunner } from '../domain/cloudSession.js';
 import type { CloudSession } from '../domain/cloudSession.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { GatewayPorts, SandboxLinkPorts, SandboxLinkReportPorts } from './ports.js';
@@ -40,10 +39,9 @@ afterEach(async () => {
 const TOKEN = 'token-of-sbx-sprocket-1';
 const HEADERS = { 'e2b-traffic-access-token': TOKEN };
 const secrets = createSecretSealer(randomBytes(32).toString('base64'), 'SESSION_SECRETS_KEY');
-const RUNNER = { workspaceId: 'acme', runnerId: 'runner-1' };
-/** What runner-1's socket holds: its own sessions, in its workspace. */
-const OWN = (session: CloudSession) => belongsToRunner(session, RUNNER);
 const SESSION = '0f6c2b1e-8d4a-4c11-9b3e-2a7d5e6f8a90';
+/** What the lease of `SESSION` holds: that session. */
+const OWN = (session: CloudSession) => session.id === SESSION;
 const TEMPLATE = 'https://{link}.links.sprocket.test';
 
 /** A person's session in `acme`, running on `runner-1`. */
@@ -158,19 +156,13 @@ describe('keepSandboxLink', () => {
   });
 
   it.each([
-    ['another runner', { runnerId: 'runner-2' }, {}],
-    ["another workspace's runner", { workspaceId: 'globex' }, {}],
-    ['a session still starting', {}, { status: 'starting' as const }],
-    ['an ended session', {}, { status: 'stopped' as const, endedAt: 1500 }],
-  ])('keeps nothing from %s', async (_what, runnerOver, sessionOver) => {
+    ['a lease that does not hold the session', {}, (held: CloudSession) => held.id === 'other'],
+    ['a session still starting', { status: 'starting' as const }, OWN],
+    ['an ended session', { status: 'stopped' as const, endedAt: 1500 }, OWN],
+  ])('keeps nothing from %s', async (_what, sessionOver, holds) => {
     const { sessions, links, reports } = setup();
     await sessions.insert(session(sessionOver));
-    await keepSandboxLink(
-      reports,
-      (session) => belongsToRunner(session, { ...RUNNER, ...runnerOver }),
-      SESSION,
-      report(5173),
-    );
+    await keepSandboxLink(reports, holds, SESSION, report(5173));
     expect(await links.list('acme', SESSION)).toEqual([]);
   });
 
