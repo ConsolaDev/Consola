@@ -107,9 +107,9 @@ export type SlackMessageOutcome =
   /** Not started, with a reply in the thread that says why. */
   | { kind: 'no-orchestrator' | 'connections' | CellFailureCode | 'no-permalink' }
   /**
-   * Started: the session, its thread, its run, and the start handed to the runner. When the
-   * runner could not be told, the session ended `failed`, and the thread hears so from the
-   * session's follower.
+   * Started: the session, its thread, its run, and the start handed to the pool. When the pool
+   * could not take it, the session ended `failed`, and the thread hears so from the session's
+   * follower.
    */
   | { kind: 'started'; session: CloudSession }
   /**
@@ -403,8 +403,8 @@ async function membersOf(
  * 1. every request for the factory's orchestrator's (`prepareOrchestratorStart`): a team with no
  *    issues and an orchestrator, every server its agents name resolving (the first problem is
  *    what the thread hears), the first repository the factory lists or none (an empty folder, with
- *    no git token), and a runner that offers it and the orchestrator's harness, in the words
- *    `startAgentRun` records;
+ *    no git token), and the pool's facts taking it and the orchestrator's harness (`startRefusal`),
+ *    in the words `startAgentRun` records;
  * 2. Slack gives the message's permalink, which the run names;
  * 3. the plan reads (`slackRequestStart`), told what the thread said before the message when it
  *    was written in one (`threadContextOf`).
@@ -412,7 +412,7 @@ async function membersOf(
  * Then it starts as every request for an orchestrator does (`startOrchestratorSession`): the
  * session is recorded (an agent run, `personId` null, its origin the message), the thread with it
  * (`slack_request`, which the session's row must hold first, its first turn taking the message),
- * and its run, a request started by the author's person, and the start is handed to the runner.
+ * and its run, a request started by the author's person, and the start is handed to the pool.
  * If it went, Consola reacts 👀 on the message, shows Slack's own status in the thread, and, for
  * the first request of the factory in the thread alone, says there where to follow along: only
  * the first thing Consola posts in a thread links its run. Its title is

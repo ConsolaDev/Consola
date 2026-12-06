@@ -2,7 +2,8 @@
 // database, with people signed in without Google through Better Auth's `testUtils`. For tests
 // only: nothing but a test imports this (`src/boundary.test.ts`), and the build leaves it out.
 
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import { testUtils } from 'better-auth/plugins';
 import type { TestHelpers } from 'better-auth/plugins';
@@ -15,7 +16,7 @@ import { composeApi } from '../compose.js';
 import type { Api } from '../compose.js';
 import { loadConfig } from '../config.js';
 import type { CloudConfig } from '../config.js';
-import { migrateDatabase, openDatabase } from '../persistence/database.js';
+import { migrateDatabase, openDatabase, openPgliteDatabase } from '../persistence/database.js';
 import type { OpenDatabase } from '../persistence/database.js';
 import type { WorkspaceRole } from '../shared/workspaceRole.js';
 
@@ -27,6 +28,30 @@ const TEST_ENVIRONMENT = {
   GOOGLE_CLIENT_ID: 'sprocket-test-client-id',
   GOOGLE_CLIENT_SECRET: 'sprocket-test-client-secret',
 };
+
+/** The shared pool's runner tokens in the pool mode's configuration: stand-ins, never real ones. */
+export const POOL_RUNNER_SECRET = 'sprocket-pool-runner-secret-0123456789abcdef';
+export const POOL_RUNNER_SECRET_PREVIOUS = 'sprocket-pool-runner-secret-previous-0123456789';
+
+/**
+ * The shared pool's configuration, as a deployment with no `RUNNER_WORKSPACE_ID` has it: the
+ * runner's three settings (a pass key made for this run alone), the previous token while it is
+ * rotated out, the pool's three settings at their defaults, and `CONNECTION_SECRETS_KEY`, which
+ * the pool needs to open a workspace's model key.
+ */
+function poolEnvironment() {
+  const passKey = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
+  return {
+    RUNNER_SECRET: POOL_RUNNER_SECRET,
+    RUNNER_SECRET_PREVIOUS: POOL_RUNNER_SECRET_PREVIOUS,
+    PASS_PRIVATE_KEY: JSON.stringify(passKey),
+    SESSION_SECRETS_KEY: randomBytes(32).toString('base64'),
+    CONNECTION_SECRETS_KEY: randomBytes(32).toString('base64'),
+    SHARED_POOL_MAX_SESSIONS: '5',
+    SHARED_POOL_START_WAIT_MINUTES: '15',
+    RUNNER_LEASE_SECONDS: '90',
+  };
+}
 
 /** What an invitation's mailer is handed to send. */
 export type MailMessage = Parameters<InvitationMailer['send']>[0];
@@ -114,21 +139,53 @@ export type Harness = {
   close(): Promise<void>;
 };
 
+/** A migrated in-memory database's data, made once in each test process (`migratedData`). */
+let migrated: Promise<File | Blob> | undefined;
+
+/**
+ * The data of an in-memory database migrated with the one chain, made once in each test process.
+ * Every app a suite starts on `pglite:memory` loads it into a fresh database of its own, rather
+ * than starting Postgres from nothing (its `initdb`, about half a second, most of what a test
+ * costs) and migrating again; `migrateDatabase` then finds nothing to apply.
+ */
+function migratedData(): Promise<File | Blob> {
+  migrated ??= (async () => {
+    const client = new PGlite();
+    try {
+      await migrateDatabase(openPgliteDatabase(client));
+      return await client.dumpDataDir('none');
+    } finally {
+      await client.close();
+    }
+  })();
+  return migrated;
+}
+
 /**
  * The app, built through `composeApi` with Better Auth's `testUtils`, on a fresh in-memory
  * database migrated with the one chain. `environment` overrides the stand-in configuration, and
  * `mailer` is the invitations' mailer (`recordingMailer`), here and after every `restart`: with
- * none, the app has none, as with no email configured, so no test ever reaches Resend.
+ * none, the app has none, as with no email configured, so no test ever reaches Resend. With
+ * `pool`, the app runs the shared pool (`poolEnvironment`, under `environment`), here and after
+ * every `restart`; every other suite runs as a deployment with no runner, or with the runner's
+ * socket it names itself.
  */
 export async function startApi(
   options: {
     environment?: Record<string, string | undefined>;
     mailer?: InvitationMailer | null;
+    pool?: boolean;
   } = {},
 ): Promise<Harness> {
-  const config = loadConfig({ ...TEST_ENVIRONMENT, ...options.environment });
+  const base = options.pool
+    ? { ...TEST_ENVIRONMENT, ...poolEnvironment() }
+    : { ...TEST_ENVIRONMENT };
+  const config = loadConfig({ ...base, ...options.environment });
   const mailer = options.mailer ?? null;
-  const db = openDatabase(config.databaseUrl);
+  const db =
+    config.databaseUrl === TEST_ENVIRONMENT.DATABASE_URL
+      ? openPgliteDatabase(new PGlite({ loadDataDir: await migratedData() }))
+      : openDatabase(config.databaseUrl);
   await migrateDatabase(db);
   const api = await composeApi({ db, config, mailer }, [testUtils()]);
   const { app, auth } = api;
@@ -222,7 +279,7 @@ export async function startApi(
 
   async function restart(environment: Record<string, string | undefined>): Promise<Restarted> {
     const restartedConfig = loadConfig({
-      ...TEST_ENVIRONMENT,
+      ...base,
       ...options.environment,
       ...environment,
     });
@@ -235,6 +292,8 @@ export async function startApi(
   function close(): Promise<void> {
     closing ??= (async () => {
       for (const each of composed) each.closeRunnerSockets();
+      // Held polls and a sweep in flight end before the database does.
+      for (const each of composed) await each.pool?.close();
       await db.close();
     })();
     return closing;

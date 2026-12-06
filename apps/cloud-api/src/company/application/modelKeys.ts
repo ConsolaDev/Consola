@@ -15,8 +15,9 @@ import type { Clock, ModelKeyRow, ModelKeyStore } from './ports.js';
  * can seal a key at all, then the key.
  *
  * A key is sealed for its row (`modelKeyBinding`) and opened only by `keyFor` and
- * `harnessesWithKeys`, which hand it to a runner's claim and a start's facts (they will read them;
- * neither is built yet). No answer, view or error holds a key: a view has no field for it.
+ * `harnessesWithKeys`, which hand it to a runner's claim in the shared pool (`claimSession`) and a
+ * start's facts there (`poolStartFacts`). No answer but a claim's, view or error holds a key: a
+ * view has no field for it.
  */
 
 /** What model keys need. */

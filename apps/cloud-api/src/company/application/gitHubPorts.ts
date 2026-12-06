@@ -114,8 +114,9 @@ export type GitHubApp = {
    * the app), or as it said less than a minute ago, unless the installation was forgotten since.
    * An owner accepting a new permission sends an `installation` `new_permissions_accepted`
    * webhook, which already makes the app forget the installation. An installation GitHub no
-   * longer has, has suspended, or reports suspended is `gone`. A body Consola does not know, or a
-   * call that failed, is `unavailable`. Neither is kept. It never throws.
+   * longer has (404) or reports suspended (`suspended_at`) is `gone`. Any 403 or 429 (GitHub
+   * documents only 200 and 404 here, so a 403 is never a suspension), a body Consola does not
+   * know, or a call that failed, is `unavailable`. Neither is kept. It never throws.
    */
   installationPermissions(
     installationId: number,
@@ -127,7 +128,8 @@ export type GitHubApp = {
   /**
    * The repositories an installation covers, as GitHub says now, or as it said less than a
    * minute ago, unless the installation was forgotten since (`forgetInstallation`). An
-   * installation GitHub no longer has (uninstalled, or suspended) is `gone`.
+   * installation GitHub no longer has (a 404, or a 403 whose message says suspended) is `gone`; a
+   * rate limit, headed or bare, is `unavailable`.
    */
   repositoriesOf(
     installationId: number,

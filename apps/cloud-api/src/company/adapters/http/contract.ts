@@ -8,6 +8,7 @@ import {
   FACTORY_NAME_PROBLEMS,
 } from '../../domain/factory.js';
 import { ITEM_KINDS, PHASES, RUN_STATUSES, RUN_TRIGGERS, TITLE_MAX } from '../../domain/run.js';
+import { WAITING_REASONS } from '../../domain/runnerLease.js';
 import { HOST_VIAS } from '../../domain/sessionGateway.js';
 import { RECORD_SEALERS } from '../../domain/sessionRecord.js';
 import { TEAM_NAME_MAX, TEAM_PROBLEMS } from '../../domain/team.js';
@@ -771,6 +772,16 @@ const sessionNotFound = json(
 /** A route's 503: no runner to reach. */
 const noRunner = (description: string) => json(failure('no_runner'), description);
 
+/** A start's 503: no runner online, or GitHub not answering when the repository needs it. */
+const cannotStart = (description: string) =>
+  json(z.union([failure('no_runner'), failure('github_unavailable')]), description);
+
+/** A start's 409 of its own: the workspace has no model key for the harness, which it names. */
+const NoModelKey = z.strictObject({
+  error: z.literal('no_model_key'),
+  harness: z.enum(HARNESSES).openapi({ description: 'The harness the workspace has no key for.' }),
+});
+
 const SessionId = z.string().openapi({ param: { name: 'sessionId', in: 'path' } });
 const sessionParams = z.object({ sessionId: SessionId });
 
@@ -903,11 +914,11 @@ export const CloudSession = z
     }),
     errorCode: z.enum(CELL_FAILURE_CODES).nullable().openapi({
       description:
-        'A failure Consola decided itself, which the web app words: the runner restarted, could not be reached, or failed without a message; for an agent run, also no runner connected (`runner_unavailable`), its repository or harness not offered, or a start Consola could not compose (`agent_run_invalid`).',
+        'A failure Consola decided itself, which the web app words and never shows as a code: `runner_restarted` (the runner restarted, and the sandbox is gone), `runner_unreachable` (Consola could not hand the start on, or no runner ever held it) or `runner_failed` (the runner reported a failure with no message of its own); for an agent run that never started, also `runner_unavailable` (no runner online), `repository_not_offered`, `harness_not_offered`, `agent_run_invalid` (a start Consola could not compose from the factory’s files) and `connections_unresolved` (an agent’s MCP server does not resolve); and the shared pool’s `runner_lost` (the runner holding the session went away, and no other took it over), `start_waited_too_long` (no runner took the start in time), `no_model_key` (the workspace had no model key for the harness) and `github_unavailable` (GitHub did not answer when the start needed it), which an agent run that never started can carry too.',
     }),
     runnerId: z.string().nullable().openapi({
       description:
-        'The runner the start was handed to; null for an agent run no runner took, which ended as it was recorded.',
+        "The runner the start was handed to on the runner's socket; null in the shared pool, where the runner that claims the session's lease runs it and none is named here, and for an agent run that ended as it was recorded.",
     }),
     createdAt: z.number().int().openapi({ description: 'When it was started, in epoch seconds.' }),
     endedAt: z
@@ -922,6 +933,10 @@ export const CloudSession = z
     agentRun: z.union([AgentRunReport, z.null()]).openapi({
       description: "The runner's last report of an agent run; null until it sent one.",
     }),
+    waiting: z.enum(WAITING_REASONS).nullable().openapi({
+      description:
+        'Why a `starting` session’s start still waits in the shared pool’s line: `workspace_cap`, the workspace runs as many sessions at once as the pool allows it, and this one starts when one of them ends; `runner_room`, no runner has had room for it yet. Null for any other session, and for every session on a runner’s socket.',
+    }),
   })
   .openapi('CloudSession', {
     description:
@@ -931,17 +946,20 @@ export const CloudSession = z
 export const CloudSessionOptions = z
   .strictObject({
     repositories: z.array(z.string()).openapi({ description: 'Each as `owner/name`.' }),
-    harnesses: z.array(Harness),
+    harnesses: z.array(Harness).openapi({
+      description: 'Those a runner online runs that the workspace has a model key for.',
+    }),
   })
   .openapi('CloudSessionOptions', {
     description:
-      "What the workspace's connected runner offers: where a session can start, and with what.",
+      "Where a new session in the workspace can start, and with what: the runner's offer on its socket, or the repositories the workspace's GitHub installations cover in the shared pool.",
   });
 
 export const NewCloudSession = z
   .strictObject({
     repository: z.string().openapi({
-      description: 'One the runner offers, as `owner/name`; its name may not start with a dot.',
+      description:
+        "One the options list, as `owner/name`, in any case: the runner's offer on its socket, or one the workspace's GitHub installations cover in the shared pool. Its name may not start with a dot.",
     }),
     harness: Harness,
   })
@@ -1031,35 +1049,41 @@ const noStore = {
 export const getCloudSessionOptions = createRoute({
   method: 'get',
   path: '/api/cloud-sessions/options',
-  summary: "What the workspace's runner offers a new session",
+  summary: 'What a new session in the workspace can start on',
   responses: {
     ...callerFailures,
-    200: json(CloudSessionOptions, 'What the connected runner offers.'),
-    503: noRunner('No runner is configured or connected for the workspace (`no_runner`).'),
+    200: json(CloudSessionOptions, 'Where a session can start, and with what.'),
+    503: cannotStart(
+      'No runner is configured or online for the workspace (`no_runner`), or GitHub did not answer, so the repositories could not be read (`github_unavailable`).',
+    ),
   },
 });
 
 export const postCloudSession = createRoute({
   method: 'post',
   path: '/api/cloud-sessions',
-  summary: 'Start a cloud session on the workspace’s runner',
+  summary: 'Start a cloud session on a runner: the workspace’s own, or one of the shared pool',
   description:
-    'Nothing is recorded or sent unless the connected runner offers both the repository and the harness. The session starts as `starting`; the runner moves it on.',
+    'Nothing is recorded or sent unless a runner is online, the repository is one a session may start on, the workspace has a model key for the harness, and a runner runs it. The session starts as `starting`, and says why it still waits (`waiting`); its runner moves it on.',
   request: body(NewCloudSession),
   responses: {
     ...changeFailures,
-    201: json(CloudSession, 'The session, recorded and handed to the runner.'),
+    201: json(CloudSession, 'The session, recorded and handed on.'),
     400: badRequest(
       z.union([
         failure('repository_not_offered'),
         failure('harness_not_offered'),
         failure('invalid_request'),
       ]),
-      'The runner does not offer the repository (`repository_not_offered`) or the harness (`harness_not_offered`), or the body is not exactly `{ repository, harness }`, each valid (`invalid_request`).',
+      'The repository is not one a session may start on (`repository_not_offered`), no runner runs the harness (`harness_not_offered`), or the body is not exactly `{ repository, harness }`, each valid (`invalid_request`).',
+    ),
+    409: conflict(
+      'The workspace has no model key for the harness (`no_model_key`, naming it): nothing was recorded.',
+      NoModelKey,
     ),
     415: unsupportedMediaType,
-    503: noRunner(
-      'No runner is configured or connected for the workspace (`no_runner`): nothing was recorded.',
+    503: cannotStart(
+      'No runner is configured or online for the workspace (`no_runner`), or GitHub did not answer when the repository had to be checked (`github_unavailable`): nothing was recorded.',
     ),
   },
 });
@@ -1128,7 +1152,7 @@ export const postCloudSessionStop = createRoute({
   path: '/api/cloud-sessions/{sessionId}/stop',
   summary: 'Stop one of the caller’s own cloud sessions, or one of the workspace’s agent runs',
   description:
-    'The session ends at once, whether or not its runner is connected; the runner is told when it is. Stopping an ended session changes nothing.',
+    'The session ends at once, whether or not a runner holds it or can be told. The runner that holds it is told: on the runner’s socket when it is connected, in the shared pool on its next poll or renewal; a start still in line leaves the line. Stopping an ended session changes nothing.',
   request: { params: sessionParams },
   responses: {
     ...changeFailures,
@@ -1351,11 +1375,11 @@ export const postFactorySession = createRoute({
   path: '/api/factories/{factoryId}/sessions',
   summary: 'Start a session with a factory, for its orchestrator, private to the caller',
   description:
-    "Every check comes before anything is recorded or sent: the message, the factory seen, the factory's team and orchestrator, its servers, and the runner's offer of its repository and harness. The session and its run are the caller's alone, and saved together before the runner hears of them: when they cannot be saved, nothing starts (`not_saved`). A start the runner could not be told of is still 201, with the session `failed` (`runner_unreachable`).",
+    "Every check comes before anything is recorded or sent: the message, the factory seen, the factory's team and orchestrator, its servers, and whether its repository and its orchestrator's harness can start: a runner online, the repository one a session may start on, a model key for the harness and a runner that runs it. The session and its run are the caller's alone, and saved together before a runner hears of them: when they cannot be saved, nothing starts (`not_saved`). A start that could not be handed on is still 201, with the session `failed` (`runner_unreachable`).",
   request: { params: factoryParams, ...body(NewFactorySession) },
   responses: {
     ...changeFailures,
-    201: json(CloudSession, 'The session, recorded and handed to the runner.'),
+    201: json(CloudSession, 'The session, recorded and handed on, with why it still waits.'),
     400: badRequest(
       z.union([
         z.strictObject({
@@ -1366,19 +1390,20 @@ export const postFactorySession = createRoute({
         failure('harness_not_offered'),
         failure('invalid_request'),
       ]),
-      "The message is refused (`invalid_text`: `empty`, `too_long` or `invalid`), the runner does not offer the factory's repository (`repository_not_offered`) or its orchestrator's harness (`harness_not_offered`), or the body is not `{ text }`.",
+      "The message is refused (`invalid_text`: `empty`, `too_long` or `invalid`), the factory's repository is not one a session may start on (`repository_not_offered`), no runner runs its orchestrator's harness (`harness_not_offered`), or the body is not `{ text }`.",
     ),
     404: factoryNotFound,
     409: conflict(
-      "The factory's latest files hold no agent team with no issues and an orchestrator (`no_orchestrator`), a server one of its agents names does not resolve (`connections_unresolved`, the first problem in `message`), or Consola could not compose a start the runner reads from its files (`agent_run_invalid`). Nothing was recorded.",
+      "The factory's latest files hold no agent team with no issues and an orchestrator (`no_orchestrator`), a server one of its agents names does not resolve (`connections_unresolved`, the first problem in `message`), Consola could not compose a start the runner reads from its files (`agent_run_invalid`), or the workspace has no model key for its orchestrator's harness (`no_model_key`, naming it). Nothing was recorded.",
       failure('no_orchestrator'),
       z.strictObject({ error: z.literal('connections_unresolved'), message: z.string() }),
       failure('agent_run_invalid'),
+      NoModelKey,
     ),
     415: unsupportedMediaType,
     503: json(
-      z.union([failure('no_runner'), failure('not_saved')]),
-      'No runner is configured or connected for the workspace (`no_runner`), or the session and its run could not be saved (`not_saved`): nothing was recorded, and nothing was sent.',
+      z.union([failure('no_runner'), failure('github_unavailable'), failure('not_saved')]),
+      'No runner is configured or online for the workspace (`no_runner`), GitHub did not answer when the repository had to be checked (`github_unavailable`), or the session and its run could not be saved (`not_saved`): nothing was recorded, and nothing was sent.',
     ),
   },
 });

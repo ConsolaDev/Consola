@@ -46,9 +46,9 @@ export type GrantedPermissions = GitHubPermissions & { metadata?: 'read' };
  *   them (37.2). Pulling never needs write, so it gets its own, read-only purpose.
  * - A cloud session pushes code, opens and updates pull requests, and changes workflow files, on
  *   its one repository. `workflows` is optional: it is asked for only where the installation
- *   granted it, since GitHub refuses a scope the app was never given. Minted for a cloud session;
- *   nothing calls it yet (Cloud · Design: Shared runner pools,
- *   https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38).
+ *   granted it, since GitHub refuses a scope the app was never given. Minted for a cloud session
+ *   of the shared pool, at its runner's claim and before it runs out (Cloud · Design: Shared
+ *   runner pools, https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38).
  */
 export const TOKEN_PURPOSES: Record<
   GitHubTokenPurpose,

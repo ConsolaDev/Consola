@@ -102,6 +102,9 @@ const PERSON = z.object({ id: z.number().int() });
 
 const MEMBERSHIP = z.object({ state: z.string(), role: z.string() });
 
+/** How much of a 403's body is read to look for a suspension. */
+const SUSPENDED_BODY_BYTES = 4096;
+
 const INSTALLATION_TOKEN = z.object({ token: z.string().min(1), expires_at: z.string() });
 
 /**
@@ -127,6 +130,52 @@ class Refused extends Error {
   ) {
     super(`HTTP ${status}`);
   }
+}
+
+/**
+ * Whether a 403 body says the installation is suspended (GitHub's message: "This installation
+ * has been suspended"). The body is read bounded, never logged, and anything that is not JSON
+ * with a string `message` says no.
+ */
+async function saysSuspended(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false;
+  try {
+    const text = await boundedText(response, SUSPENDED_BODY_BYTES);
+    const body: unknown = JSON.parse(text);
+    if (typeof body !== 'object' || body === null || !('message' in body)) return false;
+    return typeof body.message === 'string' && /suspended/i.test(body.message);
+  } catch {
+    return false;
+  }
+}
+
+/** Reads at most `limit` bytes of a response's body, as text; a longer body reads as cut off. */
+async function boundedText(response: Response, limit: number): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return '';
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (size < limit) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      size += value.byteLength;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return Buffer.concat(chunks).subarray(0, limit).toString('utf8');
+}
+
+/**
+ * Whether a mint's answer says the installation is gone: a 404, or a 403 whose body says
+ * suspended. Every other 403 (a secondary rate limit comes as a bare one), and a 429, is not.
+ */
+async function installationGoneOnMint(response: Response): Promise<boolean> {
+  if (response.status === 404) return true;
+  if (rateLimited(response)) return false;
+  return saysSuspended(response);
 }
 
 /**
@@ -403,10 +452,8 @@ export function createGitHubApp(deps: {
       `${API}/app/installations/${installationId}/access_tokens`,
       { method: 'POST', token: appToken(), body: { permissions: { metadata: 'read' } } },
     );
-    // Uninstalled is 404; suspended is 403 (a 403 or 429 that says rate limit is not).
-    if (!rateLimited(response) && (response.status === 404 || response.status === 403)) {
-      return 'gone';
-    }
+    // Uninstalled is 404; suspended is a 403 that says so. No other 403 or 429 is gone.
+    if (await installationGoneOnMint(response)) return 'gone';
     if (response.status !== 201) {
       log(`GitHub refused ${what} (HTTP ${response.status}).`);
       throw new Unanswered();
@@ -448,10 +495,8 @@ export function createGitHubApp(deps: {
       if (error instanceof Unanswered) return { kind: 'unavailable' };
       throw error;
     }
-    // Uninstalled is 404; suspended is 403 (a 403 or 429 that says rate limit is not).
-    if (!rateLimited(response) && (response.status === 404 || response.status === 403)) {
-      return { kind: 'gone' };
-    }
+    // Uninstalled is 404; suspended is a 403 that says so. No other 403 or 429 is gone.
+    if (await installationGoneOnMint(response)) return { kind: 'gone' };
     // A repository the installation does not cover, or a permission it was not granted.
     if (response.status === 422) {
       log(`GitHub refused ${what} (HTTP 422).`);
@@ -550,10 +595,9 @@ export function createGitHubApp(deps: {
         const response = await request(what, `${API}/app/installations/${installationId}`, {
           token: appToken(),
         });
-        // Uninstalled is 404; suspended is 403 (a 403 or 429 that says rate limit is not).
-        if (!rateLimited(response) && (response.status === 404 || response.status === 403)) {
-          return { kind: 'gone' };
-        }
+        // Uninstalled is 404; a suspension is a `suspended_at` on a 200. This route answers no
+        // other 403, so one is never a suspension: it reads as unavailable below.
+        if (response.status === 404) return { kind: 'gone' };
         if (response.status !== 200) {
           log(`GitHub refused ${what} (HTTP ${response.status}).`);
           return { kind: 'unavailable' };
