@@ -41,7 +41,7 @@ import type { TerminalStatusSnapshot, WindowContext } from '../../shared/types';
 import type { UsageLimitsState } from '../../shared/usageLimits';
 import type { InboxSnapshot } from '../../shared/workItems';
 import type { WorkItemDetails } from '../../shared/workItemDetails';
-import { createLabelRecord, generateUuid } from '../../shared/workspace';
+import { generateUuid } from '../../shared/workspace';
 import type { Session, Workspace } from '../../shared/workspace';
 import { browserStandIn } from './browserStandIn';
 
@@ -284,7 +284,6 @@ export function installFakeBridge(target: Window = window): FakeBridge {
               defaultHarnessId: defaultHarnessId ?? world.harnesses[0]?.id ?? 'claude',
               scopes: [{ id: `${id}-scope`, name, path, isGitRepo, createdAt: Date.now() }],
               groups: [],
-              labels: [],
               actions: [],
               sectionDefaults: {},
               sessions: [],
@@ -385,62 +384,6 @@ export function installFakeBridge(target: Window = window): FakeBridge {
               (candidate) => candidate.id === groupId,
             );
             if (group) delete group.archivedAt;
-          }),
-        createLabel: (workspaceId, fields) =>
-          write(() => {
-            const label = createLabelRecord(fields);
-            workspace(workspaceId).labels.push(label);
-            return label;
-          }),
-        updateLabel: (workspaceId, labelId, updates) =>
-          write(() => {
-            const label = workspace(workspaceId).labels.find(
-              (candidate) => candidate.id === labelId,
-            );
-            if (!label) return;
-            Object.assign(label, updates);
-            if (label.emoji === undefined) delete label.emoji;
-            if (label.color === undefined) delete label.color;
-          }),
-        deleteLabel: (workspaceId, labelId) =>
-          write(() => {
-            const owner = workspace(workspaceId);
-            const index = owner.labels.findIndex((candidate) => candidate.id === labelId);
-            if (index < 0) return null;
-            const [label] = owner.labels.splice(index, 1);
-            const carriers = owner.sessions.filter((candidate) =>
-              candidate.labelIds?.includes(labelId),
-            );
-            for (const carrier of carriers) {
-              const rest = (carrier.labelIds ?? []).filter((candidate) => candidate !== labelId);
-              if (rest.length > 0) carrier.labelIds = rest;
-              else delete carrier.labelIds;
-            }
-            return { label, index, sessionIds: carriers.map((carrier) => carrier.id) };
-          }),
-        restoreLabel: (workspaceId, removed) =>
-          write(() => {
-            const owner = workspace(workspaceId);
-            if (!owner.labels.some((candidate) => candidate.id === removed.label.id)) {
-              owner.labels.splice(Math.min(removed.index, owner.labels.length), 0, removed.label);
-            }
-            for (const carrier of owner.sessions) {
-              if (removed.sessionIds.includes(carrier.id)) {
-                carrier.labelIds = [...new Set([...(carrier.labelIds ?? []), removed.label.id])];
-              }
-            }
-          }),
-        assignLabel: (workspaceId, sessionId, labelId) =>
-          write(() => {
-            const carrier = session(workspaceId, sessionId);
-            carrier.labelIds = [...new Set([...(carrier.labelIds ?? []), labelId])];
-          }),
-        unassignLabel: (workspaceId, sessionId, labelId) =>
-          write(() => {
-            const carrier = session(workspaceId, sessionId);
-            carrier.labelIds = (carrier.labelIds ?? []).filter(
-              (candidate) => candidate !== labelId,
-            );
           }),
         fanOut: async () => unscripted('workspaceAPI', 'fanOut'),
         listScopeRepos: async (workspaceId) =>
