@@ -1,0 +1,431 @@
+// @effect-diagnostics nodeBuiltinImport:off - The test's cell listens on a port of this machine.
+import { createServer } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { workQueryParams } from '@consola/runner-protocol';
+import type {
+  BatchCall,
+  LeaseCall,
+  SealCall,
+  UpdateCall,
+  WorkQuery,
+} from '@consola/runner-protocol';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { SAFE_REASON_MAX } from '../core/runnerDecisions.ts';
+import { CellUnreachable, CELL_CALL_TIMEOUT, makeCellApi, WORK_CALL_TIMEOUT } from './cellApi.ts';
+import type { CellApi } from './cellApi.ts';
+
+/**
+ * The runner's client of cloud-api's runner routes, against a stand-in cell on loopback: each
+ * call's method, path, query, bearer and body, what each status means, and that a token is in no
+ * line it logs.
+ */
+
+const TOKEN = 'pool-token-sprocket-0123456789abcdef';
+const SESSION = 'session-1';
+const LEASE: LeaseCall = { runnerId: 'runner-sprocket-1', lease: 3 };
+
+type Seen = { method: string; url: string; authorization: string | undefined; body: string };
+type Answer = { status: number; json?: unknown; text?: string; headers?: Record<string, string> };
+
+type Cell = {
+  readonly url: string;
+  readonly seen: Seen[];
+  answer: (request: Seen) => Answer;
+};
+
+const servers: Server[] = [];
+afterEach(async () => {
+  await Promise.all(
+    servers.splice(0).map(
+      (server) =>
+        new Promise<void>((done) => {
+          server.closeAllConnections();
+          server.close(() => done());
+        }),
+    ),
+  );
+});
+
+async function startCell(
+  answer: (request: Seen) => Answer = () => ({ status: 204 }),
+): Promise<Cell> {
+  const cell: Cell = { url: '', seen: [], answer };
+  const server = createServer((request: IncomingMessage, response: ServerResponse) => {
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => {
+      const seen: Seen = {
+        method: request.method ?? '',
+        url: request.url ?? '',
+        authorization: request.headers.authorization,
+        body: Buffer.concat(chunks).toString('utf8'),
+      };
+      cell.seen.push(seen);
+      const reply = cell.answer(seen);
+      const text = reply.text ?? (reply.json === undefined ? '' : JSON.stringify(reply.json));
+      const headers = { ...reply.headers } satisfies Record<string, string | undefined>;
+      if (reply.status !== 204 && text !== '') headers['content-type'] = 'application/json';
+      response.writeHead(reply.status, headers);
+      response.end(reply.status === 204 ? undefined : text);
+    });
+  });
+  servers.push(server);
+  await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
+  return Object.assign(cell, { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` });
+}
+
+function setUp(cell: Cell) {
+  const lines: string[] = [];
+  const api = makeCellApi({
+    apiUrl: cell.url,
+    token: TOKEN,
+    log: (line) => Effect.sync(() => void lines.push(line)),
+  });
+  return { api, lines };
+}
+
+const run = <A>(effect: Effect.Effect<A, CellUnreachable>): Promise<A> => Effect.runPromise(effect);
+const runExit = <A>(effect: Effect.Effect<A, CellUnreachable>) => Effect.runPromiseExit(effect);
+
+/** What a call failed with, which must be a `CellUnreachable`. */
+async function unreachable<A>(effect: Effect.Effect<A, CellUnreachable>): Promise<CellUnreachable> {
+  const exit = await runExit(effect);
+  if (!Exit.isFailure(exit)) throw new Error('expected the call to fail');
+  const failure = exit.cause.reasons
+    .map((reason) => (reason._tag === 'Fail' ? reason.error : undefined))
+    .find((error) => error !== undefined);
+  expect(failure).toBeInstanceOf(CellUnreachable);
+  return failure as CellUnreachable;
+}
+
+const query: WorkQuery = {
+  runnerId: 'runner-sprocket-1',
+  slots: 2,
+  harnesses: ['claude', 'codex'],
+  takeovers: true,
+};
+
+const START = {
+  type: 'session.start',
+  sessionId: SESSION,
+  workspaceId: 'workspace-sprocket',
+  repository: 'sprocket/catalog-portal',
+  harness: 'claude',
+  passPublicKeyPem:
+    '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAsprocket\n-----END PUBLIC KEY-----\n',
+};
+const CLAIM = {
+  lease: 3,
+  leaseExpiresAt: 1_800_000_090,
+  start: START,
+  modelKey: 'sk-ant-sprocket-model-key-0123456789',
+  gitToken: { token: 'ghs_sprocketGitToken0123456789', expiresAt: 1_800_003_600 },
+  takeover: null,
+};
+const RENEWAL = { leaseExpiresAt: 1_800_000_180, stop: false };
+const ACK = { type: 'record.ack', sessionId: SESSION, sequence: 4 };
+
+const update = {
+  ...LEASE,
+  sandboxId: 'sandbox-sprocket-1',
+  update: { type: 'session.update', sessionId: SESSION, status: 'running' },
+} as UpdateCall;
+const batch = {
+  ...LEASE,
+  batch: {
+    type: 'record.batch',
+    sessionId: SESSION,
+    sequence: 4,
+    part: { events: [], appDocuments: [] },
+  },
+} as unknown as BatchCall;
+const seal = {
+  ...LEASE,
+  seal: { type: 'record.seal', sessionId: SESSION, sequence: 5, end: { kind: 'completed' } },
+} as unknown as SealCall;
+
+describe('the timeouts', () => {
+  it('the work poll outlasts the cell’s hold, and the other calls wait 30 s', () => {
+    expect(Duration.toSeconds(WORK_CALL_TIMEOUT)).toBe(35);
+    expect(Duration.toSeconds(CELL_CALL_TIMEOUT)).toBe(30);
+  });
+});
+
+describe('the work poll', () => {
+  it('asks with the runner’s query and the bearer, and reads a start', async () => {
+    const work = { kind: 'start', sessionId: SESSION, lease: 3, takeover: false };
+    const cell = await startCell(() => ({ status: 200, json: work }));
+    const { api } = setUp(cell);
+    expect(await run(api.work(query))).toEqual(work);
+    const [seen] = cell.seen;
+    expect(seen?.method).toBe('GET');
+    const url = new URL(seen?.url ?? '', 'http://x');
+    expect(url.pathname).toBe('/api/runner/work');
+    expect(Object.fromEntries(url.searchParams)).toEqual(workQueryParams(query));
+    expect(Object.fromEntries(url.searchParams)).toHaveProperty('takeovers', '1');
+    expect(seen?.authorization).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it('leaves takeovers out when the runner takes none', async () => {
+    const cell = await startCell(() => ({ status: 204 }));
+    const { api } = setUp(cell);
+    const without = { ...query, takeovers: false };
+    await run(api.work(without));
+    const url = new URL(cell.seen[0]?.url ?? '', 'http://x');
+    expect(Object.fromEntries(url.searchParams)).toEqual(workQueryParams(without));
+    expect(url.searchParams.has('takeovers')).toBe(false);
+  });
+
+  it('reads a stop', async () => {
+    const work = { kind: 'stop', sessionId: SESSION, lease: 4 };
+    const { api } = setUp(await startCell(() => ({ status: 200, json: work })));
+    expect(await run(api.work(query))).toEqual(work);
+  });
+
+  it('is null work on 204', async () => {
+    const { api } = setUp(await startCell(() => ({ status: 204 })));
+    expect(await run(api.work(query))).toBeNull();
+  });
+});
+
+describe('the calls about a session', () => {
+  it('claim posts the lease call and reads the claim', async () => {
+    const cell = await startCell(() => ({ status: 200, json: CLAIM }));
+    const { api } = setUp(cell);
+    const claim = await run(api.claim(SESSION, LEASE));
+    expect(claim).toMatchObject({ lease: 3, modelKey: CLAIM.modelKey });
+    const [seen] = cell.seen;
+    expect(seen?.method).toBe('POST');
+    expect(seen?.url).toBe(`/api/runner/sessions/${SESSION}/claim`);
+    expect(seen?.authorization).toBe(`Bearer ${TOKEN}`);
+    expect(JSON.parse(seen?.body ?? '')).toEqual(LEASE);
+  });
+
+  it('renew posts the lease call and reads the renewal', async () => {
+    const cell = await startCell(() => ({ status: 200, json: RENEWAL }));
+    const { api } = setUp(cell);
+    expect(await run(api.renew(SESSION, LEASE))).toEqual(RENEWAL);
+    expect(cell.seen[0]?.url).toBe(`/api/runner/sessions/${SESSION}/renew`);
+    expect(JSON.parse(cell.seen[0]?.body ?? '')).toEqual(LEASE);
+  });
+
+  it('update posts its call and is applied on 204', async () => {
+    const cell = await startCell(() => ({ status: 204 }));
+    const { api } = setUp(cell);
+    expect(await run(api.update(SESSION, update))).toBe('applied');
+    expect(cell.seen[0]?.url).toBe(`/api/runner/sessions/${SESSION}/update`);
+    expect(JSON.parse(cell.seen[0]?.body ?? '')).toEqual(update);
+  });
+
+  it('batch and seal post their calls and read the answer', async () => {
+    const cell = await startCell(() => ({ status: 200, json: ACK }));
+    const { api } = setUp(cell);
+    expect(await run(api.batch(SESSION, batch))).toEqual(ACK);
+    expect(await run(api.seal(SESSION, seal))).toEqual(ACK);
+    expect(cell.seen.map((seen) => seen.url)).toEqual([
+      `/api/runner/sessions/${SESSION}/record/batches`,
+      `/api/runner/sessions/${SESSION}/record/seal`,
+    ]);
+    expect(JSON.parse(cell.seen[0]?.body ?? '')).toEqual(batch);
+    expect(JSON.parse(cell.seen[1]?.body ?? '')).toEqual(seal);
+  });
+
+  it('batch reads a resend and a refusal as the answers they are', async () => {
+    const answers = [
+      { type: 'record.resend', sessionId: SESSION, sequence: 2 },
+      { type: 'record.refused', sessionId: SESSION, sequence: 2, reason: 'the copy is sealed' },
+    ];
+    let at = 0;
+    const { api } = setUp(await startCell(() => ({ status: 200, json: answers[at++] })));
+    expect(await run(api.batch(SESSION, batch))).toEqual(answers[0]);
+    expect(await run(api.batch(SESSION, batch))).toEqual(answers[1]);
+  });
+
+  it('release posts the lease call and is released on 204', async () => {
+    const cell = await startCell(() => ({ status: 204 }));
+    const { api } = setUp(cell);
+    expect(await run(api.release(SESSION, LEASE))).toBe('released');
+    expect(cell.seen[0]?.url).toBe(`/api/runner/sessions/${SESSION}/release`);
+  });
+
+  it('puts a session id that holds / ? and # in one encoded path segment', async () => {
+    const id = 'sprocket/a?b#c d%e';
+    const cell = await startCell(() => ({ status: 204 }));
+    const { api } = setUp(cell);
+    await run(api.release(id, LEASE));
+    const raw = cell.seen[0]?.url ?? '';
+    expect(raw).toBe(`/api/runner/sessions/${encodeURIComponent(id)}/release`);
+    const segments = raw.split('/');
+    expect(segments).toHaveLength(6);
+    expect(decodeURIComponent(segments[4] ?? '')).toBe(id);
+  });
+});
+
+describe('what each status means', () => {
+  const taken = { error: 'lease_taken' };
+  const lostBody = { error: 'lease_lost' };
+
+  it.each([
+    ['claim, 409 lease_taken', 409, taken, 'taken'],
+    ['claim, 410', 410, { error: 'session_ended' }, 'ended'],
+  ])('%s', async (_name, status, json, expected) => {
+    const { api } = setUp(await startCell(() => ({ status, json })));
+    expect(await run(api.claim(SESSION, LEASE))).toBe(expected);
+  });
+
+  it('reads 409 lease_lost as lost on every call that holds a lease', async () => {
+    const { api } = setUp(await startCell(() => ({ status: 409, json: lostBody })));
+    expect(await run(api.renew(SESSION, LEASE))).toBe('lost');
+    expect(await run(api.update(SESSION, update))).toBe('lost');
+    expect(await run(api.batch(SESSION, batch))).toBe('lost');
+    expect(await run(api.seal(SESSION, seal))).toBe('lost');
+    expect(await run(api.release(SESSION, LEASE))).toBe('lost');
+  });
+
+  it('is unreachable on 401, 400, 413, 503 and a status the route does not declare', async () => {
+    for (const status of [400, 401, 413, 500, 503, 404, 418]) {
+      const cell = await startCell(() => ({ status, json: { error: 'unavailable' } }));
+      const { api, lines } = setUp(cell);
+      await unreachable(api.work(query));
+      await unreachable(api.claim(SESSION, LEASE));
+      await unreachable(api.renew(SESSION, LEASE));
+      await unreachable(api.update(SESSION, update));
+      await unreachable(api.release(SESSION, LEASE));
+      expect(lines.length).toBeGreaterThanOrEqual(5);
+      for (const line of lines) expect(line).toContain(String(status));
+    }
+  });
+
+  it('is unreachable on a 409 a route does not declare, 410 on update and a 204 on claim', async () => {
+    const wrongCode = setUp(
+      await startCell(() => ({ status: 409, json: { error: 'lease_lost' } })),
+    );
+    await unreachable(wrongCode.api.claim(SESSION, LEASE));
+    const taken = setUp(await startCell(() => ({ status: 409, json: { error: 'lease_taken' } })));
+    await unreachable(taken.api.renew(SESSION, LEASE));
+    await unreachable(taken.api.release(SESSION, LEASE));
+    const gone = setUp(await startCell(() => ({ status: 410, json: { error: 'session_ended' } })));
+    await unreachable(gone.api.update(SESSION, update));
+    const empty = setUp(await startCell(() => ({ status: 204 })));
+    await unreachable(empty.api.claim(SESSION, LEASE));
+    await unreachable(empty.api.renew(SESSION, LEASE));
+  });
+
+  it('is unreachable when the cell does not answer, or answers a redirect', async () => {
+    const closed = await startCell();
+    const { api, lines } = setUp(closed);
+    for (const server of servers.splice(0)) {
+      await new Promise<void>((done) => {
+        server.closeAllConnections();
+        server.close(() => done());
+      });
+    }
+    await unreachable(api.work(query));
+    expect(lines).toEqual(['the cell did not answer work (no connection)']);
+
+    const target = await startCell(() => ({ status: 200, json: RENEWAL }));
+    const redirecting = await startCell(() => ({
+      status: 307,
+      headers: { location: `${target.url}/api/runner/sessions/${SESSION}/renew` },
+    }));
+    const second = setUp(redirecting);
+    await unreachable(second.api.renew(SESSION, LEASE));
+    expect(second.lines).toEqual(['the cell did not answer renew (refused a redirect)']);
+    expect(target.seen).toEqual([]);
+  });
+});
+
+describe('what the cell answers', () => {
+  it('is unreachable on a body its reader refuses, logging the reader’s reason', async () => {
+    const cases: Array<
+      [string, unknown, (api: CellApi) => Effect.Effect<unknown, CellUnreachable>]
+    > = [
+      ['work', { kind: 'go', sessionId: SESSION, lease: 1 }, (api) => api.work(query)],
+      ['claim', { ...CLAIM, lease: -1 }, (api) => api.claim(SESSION, LEASE)],
+      ['renew', { leaseExpiresAt: 'soon', stop: false }, (api) => api.renew(SESSION, LEASE)],
+      [
+        'batch',
+        { type: 'record.ack', sessionId: 'other', sequence: 1 },
+        (api) => api.batch(SESSION, batch),
+      ],
+      ['seal', { type: 'nope' }, (api) => api.seal(SESSION, seal)],
+    ];
+    for (const [route, json, call] of cases) {
+      const { api, lines } = setUp(await startCell(() => ({ status: 200, json })));
+      await unreachable(call(api));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain(route);
+    }
+  });
+
+  it('is unreachable on a body that is not JSON or is too large', async () => {
+    const notJson = setUp(await startCell(() => ({ status: 200, text: '<html>' })));
+    await unreachable(notJson.api.renew(SESSION, LEASE));
+    expect(notJson.lines).toEqual(['the cell did not answer renew (answer not JSON)']);
+    const huge = setUp(
+      await startCell(() => ({
+        status: 200,
+        json: { ...RENEWAL, filler: 'x'.repeat(2 * 1024 * 1024) },
+      })),
+    );
+    await unreachable(huge.api.renew(SESSION, LEASE));
+    expect(huge.lines).toEqual(['the cell did not answer renew (answer too large)']);
+  });
+
+  it('logs a refusal reason on one line, within the cap', async () => {
+    const key = `bad\nkey${'x'.repeat(500)}`;
+    const cell = await startCell(() => ({ status: 200, json: { ...RENEWAL, [key]: 1 } }));
+    const { api, lines } = setUp(cell);
+    await unreachable(api.renew(SESSION, LEASE));
+    expect(lines).toHaveLength(1);
+    const [line] = lines;
+    expect(line).not.toMatch(/[\n\r]/);
+    expect(line).toContain('renew');
+    expect(line?.includes('…')).toBe(true);
+    expect((line ?? '').length).toBeLessThan(SAFE_REASON_MAX + 200);
+  });
+});
+
+describe('the token', () => {
+  it('is in no logged line, whatever the answer', async () => {
+    const answers: Answer[] = [
+      { status: 200, json: CLAIM },
+      { status: 200, json: { ...CLAIM, lease: -1 } },
+      { status: 200, text: `${TOKEN} not json` },
+      { status: 401, json: { error: 'runner_refused' } },
+      { status: 409, json: { error: 'lease_lost' } },
+      { status: 410, json: { error: 'session_ended' } },
+      { status: 413, text: TOKEN },
+      { status: 503, json: { error: 'unavailable' } },
+      { status: 500, text: TOKEN },
+      { status: 204 },
+    ];
+    for (const answer of answers) {
+      const cell = await startCell(() => answer);
+      const { api, lines } = setUp(cell);
+      await Effect.runPromiseExit(api.work(query));
+      await Effect.runPromiseExit(api.claim(SESSION, LEASE));
+      await Effect.runPromiseExit(api.renew(SESSION, LEASE));
+      await Effect.runPromiseExit(api.update(SESSION, update));
+      await Effect.runPromiseExit(api.batch(SESSION, batch));
+      await Effect.runPromiseExit(api.seal(SESSION, seal));
+      await Effect.runPromiseExit(api.release(SESSION, LEASE));
+      for (const line of lines) {
+        expect(line).not.toContain(TOKEN);
+        expect(line).not.toContain(CLAIM.modelKey);
+        expect(line).not.toContain(CLAIM.gitToken.token);
+      }
+    }
+    await Effect.runPromiseExit(
+      makeCellApi({
+        apiUrl: 'http://127.0.0.1:1',
+        token: TOKEN,
+        log: (line) => Effect.sync(() => expect(line).not.toContain(TOKEN)),
+      }).work(query),
+    );
+  });
+});

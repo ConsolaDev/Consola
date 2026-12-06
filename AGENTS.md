@@ -479,10 +479,10 @@ in every cloud app, a new app included:
   `fetch` in its services.
 - The package graph cannot see a file read across apps, so
   `.github/scripts/ci-scope.mjs` checks the client with every change to the
-  API (`cloud-api` → `cloud-web`, `cloud-api` → `session-gateway` and
-  `cloud-api` → `relay`, whose clients of the gateway's and the relay's
-  routes are typed the same way: `src/adapters/api/apiContract.ts`), and a
-  new pair is added there.
+  API (`cloud-api` → `cloud-web`, `cloud-api` → `session-gateway`,
+  `cloud-api` → `relay` and `cloud-api` → `runner`, whose clients of the
+  gateway's, the relay's and the runner's routes are typed the same way:
+  `src/adapters/api/apiContract.ts`), and a new pair is added there.
 
 `apps/cloud-api/AGENTS.md` ("The contract") holds the details and the
 library's traps.

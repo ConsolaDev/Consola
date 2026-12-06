@@ -32,6 +32,7 @@ const CLOUD_API = '@consola/cloud-api';
 const CLOUD_WEB = '@consola/cloud-web';
 const SESSION_GATEWAY = '@consola/session-gateway';
 const RELAY = '@consola/relay';
+const RUNNER = '@consola/runner';
 const CONVERSATION_UI = '@consola/conversation-ui';
 
 /**
@@ -82,13 +83,14 @@ export function scope({ event, changedFiles, affected, all }) {
   // package.json does not declare. A change to a package the renderer bundles
   // affects the desktop, so it checks the website too.
   if (packages.has(DESKTOP)) packages.add(WEBSITE);
-  // The web app's, the session gateway's and the relay's API types are generated from
-  // cloud-api's openapi.json, read as a file: no app imports another, so the graph cannot say
-  // they depend on the API.
+  // The web app's, the session gateway's, the relay's and the runner's API types are generated
+  // from cloud-api's openapi.json, read as a file: no app imports another, so the graph cannot
+  // say they depend on the API.
   if (packages.has(CLOUD_API)) {
     packages.add(CLOUD_WEB);
     packages.add(SESSION_GATEWAY);
     packages.add(RELAY);
+    packages.add(RUNNER);
   }
   if (changedFiles.some((file) => WEBSITE_DEPLOY.has(file))) packages.add(WEBSITE);
   return plan(

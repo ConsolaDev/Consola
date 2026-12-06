@@ -25,6 +25,8 @@ import {
   RECONNECT_CAP_MS,
   RECORD_LINE_START,
   RUNNER_SECRET_VARIABLES,
+  SAFE_REASON_MAX,
+  safeReason,
   readRepositories,
   reconnectDelayMs,
   SANDBOX_LEASE_RENEW_SECONDS,
@@ -1007,4 +1009,23 @@ describe('Pings', () => {
       expect(pings.step(50)).toEqual({ kind: 'drop' });
     },
   );
+});
+
+describe('safeReason', () => {
+  it('leaves a plain reason as it is', () => {
+    expect(safeReason('`lease` is not a whole number from 0')).toBe(
+      '`lease` is not a whole number from 0',
+    );
+  });
+
+  it('takes out every control character, line and paragraph separators included', () => {
+    expect(safeReason('a\nb\r\tc\u0000d\u007fe\u0085f\u009fg\u2028h\u2029i')).toBe('abcdefghi');
+  });
+
+  it('cuts a long reason to the cap, marking the cut', () => {
+    const cut = safeReason('x'.repeat(500));
+    expect([...cut]).toHaveLength(SAFE_REASON_MAX);
+    expect(cut.endsWith('…')).toBe(true);
+    expect(safeReason('x'.repeat(SAFE_REASON_MAX))).toBe('x'.repeat(SAFE_REASON_MAX));
+  });
 });
