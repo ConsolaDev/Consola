@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
 import { generateDrizzleJson, generateMigration } from 'drizzle-kit/api';
 import { sql } from 'drizzle-orm';
-import { openMemoryDatabase } from './database.js';
+import { drizzle } from 'drizzle-orm/pglite';
 import type { Database, OpenDatabase } from './database.js';
 import { schema } from './schema.js';
 
@@ -19,11 +20,33 @@ export async function createAccountTables(db: Database): Promise<void> {
   for (const statement of await statements) await db.execute(sql.raw(statement));
 }
 
-/** A fresh in-memory database holding accounts' tables, and nothing else. */
+/**
+ * The data of an in-memory database holding accounts' tables, made once in each test process, so
+ * each database a test opens loads it rather than starting Postgres from nothing (its `initdb`,
+ * about half a second, most of what a test costs) and making the tables again.
+ */
+let tablesData: Promise<File | Blob> | undefined;
+
+function accountTablesData(): Promise<File | Blob> {
+  tablesData ??= (async () => {
+    const client = new PGlite();
+    try {
+      await createAccountTables(drizzle(client, { schema }));
+      return await client.dumpDataDir('none');
+    } finally {
+      await client.close();
+    }
+  })();
+  return tablesData;
+}
+
+/**
+ * A fresh in-memory database holding accounts' tables, and nothing else: a database of its own,
+ * loaded from the same empty tables (`accountTablesData`).
+ */
 export async function openTestDatabase(): Promise<OpenDatabase> {
-  const opened = openMemoryDatabase();
-  await createAccountTables(opened.db);
-  return opened;
+  const client = new PGlite({ loadDataDir: await accountTablesData() });
+  return { db: drizzle(client, { schema }), close: () => client.close() };
 }
 
 /** The app's one migration chain, `drizzle/`. */
