@@ -1,17 +1,26 @@
-import { useMemo, useSyncExternalStore } from 'react';
+import type { ChatAttachment } from '@consola/conversation';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { SideChatView } from '@consola/conversation-ui';
 import type { ComposerMenusSource } from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
 import { CONVERSATION_IMAGE_ORIGINS } from '../../../shared/machineConversation';
-import type { Session } from '../../../shared/workspace';
+import type { TabFacts } from '../../sidePanel/tabKinds';
+import { conversationBridge } from '../../services/conversationBridge';
 import { sessionConversationFor } from '../../services/sessionConversation';
 import type { SideChatFollow } from '../../services/sessionConversation';
+import { useSettingsStore } from '../../stores/settingsStore';
+import { isMac } from '../../utils/platform';
+import { useQuestionDrafts } from './composerDrafts';
+import { useSessionFolder } from './sessionFolder';
 
 /** What a side chat's own composer says of `/side`: side chats do not nest (t3's words). */
 export const SIDE_CHATS_DO_NOT_NEST = 'Side chats cannot start side chats.';
 
 /** What the tab says where the host offers no side chats. */
 export const NO_SIDE_CHATS_ON_HOST = 'This conversation’s host does not offer side chats.';
+
+/** The thread no side chat has. */
+const NO_SIDE_CHAT = '';
 
 const NOT_FOLLOWED: SideChatFollow = {
   view: () => null,
@@ -29,16 +38,15 @@ const NOT_FOLLOWED: SideChatFollow = {
  *
  * Its composer runs its commands through the conversation, as the pane's do (each names the side
  * chat's thread, which the host serves to this session alone), with the same menus but `/side`,
- * which a side chat refuses, and attachments, which the host stores for a side chat too. An MCP
- * app in a side chat draws as its tool's plain row: main serves an app's document for the
- * session's own thread alone.
+ * which a side chat refuses, and attachments, which the host stores for a side chat too. Its
+ * timeline reads an opened row, shortens its paths and opens an edited file as the pane's does:
+ * a side chat works in the session's own folder. An MCP app in a side chat draws as its tool's
+ * plain row: main serves an app's document for the session's own thread alone.
  */
-export default function SideChatsPane({
-  session,
-}: {
-  session: Pick<Session, 'id' | 'claudeSessionId'>;
-}) {
-  const { id, claudeSessionId } = session;
+export default function SideChatsPane({ facts }: { facts: TabFacts }) {
+  const { id, claudeSessionId } = facts.session;
+  const folder = useSessionFolder(facts);
+  const toolCallVisibility = useSettingsStore((state) => state.toolCallVisibility);
   const conversation = useMemo(
     () => sessionConversationFor({ id, claudeSessionId }),
     [id, claudeSessionId],
@@ -47,6 +55,16 @@ export default function SideChatsPane({
   const selected = view.selectedSideChat ?? view.sideChats.at(-1)?.threadId ?? null;
   const follow = selected === null ? NOT_FOLLOWED : conversation.sideChat(selected);
   const thread = useSyncExternalStore(follow.subscribe, follow.view);
+  const [questionDrafts, changeQuestionDrafts] = useQuestionDrafts(id, selected ?? NO_SIDE_CHAT);
+  const loadLocalImage = useCallback(
+    (path: string) => conversationBridge.readImage(id, path),
+    [id],
+  );
+  const loadAttachmentImage = useCallback(
+    async (attachment: ChatAttachment) =>
+      selected === null ? undefined : conversation.loadAttachmentImage(selected, attachment),
+    [conversation, selected],
+  );
   const providerDriver = view.provider?.driver;
   const menus = useMemo<ComposerMenusSource | undefined>(
     () =>
@@ -90,7 +108,12 @@ export default function SideChatsPane({
                 status: thread?.status ?? 'loading',
                 error: thread?.error ?? null,
                 imageOrigins: CONVERSATION_IMAGE_ORIGINS,
+                loadLocalImage,
+                loadAttachmentImage,
                 skills: view.composerCatalog.skills,
+                itemSource: view.itemSource,
+                toolCallVisibility,
+                ...folder,
                 'aria-label': 'Side chat',
               }
         }
@@ -103,7 +126,10 @@ export default function SideChatsPane({
                 phase,
                 status: thread?.status ?? null,
                 runCommand: conversation.runCommand,
+                questionDrafts,
+                onQuestionDraftsChange: changeQuestionDrafts,
                 allowAttachments: true,
+                keys: isMac ? 'mac' : 'other',
                 menus: phase === 'live' ? menus : undefined,
                 'aria-label': 'Message to the side chat',
               }

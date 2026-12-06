@@ -463,7 +463,7 @@
 
 .git-review-file-action-btn.active {
   background: var(--color-accent);
-  color: white;
+  color: var(--color-accent-text);
 }
 
 .git-review-file-action-btn.staged {
@@ -509,7 +509,7 @@
 
 .git-review-file-toggle-btn.active {
   background: var(--color-accent);
-  color: white;
+  color: var(--color-accent-text);
 }
 
 /* File Content */
@@ -611,7 +611,7 @@
 
 .git-review-commit-btn.commit {
   background: var(--color-accent);
-  color: white;
+  color: var(--color-accent-text);
 }
 
 .git-review-commit-btn.commit:hover:not(:disabled) {

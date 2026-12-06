@@ -10,6 +10,10 @@
       "types": "./src/index.ts",
       "import": "./src/index.ts"
     },
+    "./attachmentRead": {
+      "types": "./src/attachmentRead.ts",
+      "import": "./src/attachmentRead.ts"
+    },
     "./attachmentUpload": {
       "types": "./src/attachmentUpload.ts",
       "import": "./src/attachmentUpload.ts"
@@ -46,6 +50,14 @@
       "types": "./src/orchestrationV2Timeline.ts",
       "import": "./src/orchestrationV2Timeline.ts"
     },
+    "./running": {
+      "types": "./src/running.ts",
+      "import": "./src/running.ts"
+    },
+    "./runningCommands": {
+      "types": "./src/runningCommands.ts",
+      "import": "./src/runningCommands.ts"
+    },
     "./sandboxLink": {
       "types": "./src/sandboxLink.ts",
       "import": "./src/sandboxLink.ts"
@@ -57,6 +69,10 @@
     "./socketFrameParts": {
       "types": "./src/socketFrameParts.ts",
       "import": "./src/socketFrameParts.ts"
+    },
+    "./turnItemImage": {
+      "types": "./src/turnItemImage.ts",
+      "import": "./src/turnItemImage.ts"
     }
   },
   "scripts": {

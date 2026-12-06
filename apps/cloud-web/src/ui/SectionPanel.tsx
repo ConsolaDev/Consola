@@ -6,7 +6,7 @@ import type { Section } from './sections';
 /**
  * The panel beside the rail: a head row holding the toggle's place and the section's name, then
  * the open rail section's pages, laid out and drawn as the desktop's sidebar (`.sidebar`), then
- * whatever else the section lists under them (`children`: the Factories group, for Agents).
+ * whatever else the section lists under them (`children`: the Factory group, for Agents).
  * Every row is a link and the address picks the page. The toggle itself is not in it
  * (`PanelToggle`): it stays where it is, above the panel, when the panel hides.
  *
@@ -28,7 +28,7 @@ export function SectionPanel({
   rail: RailSection;
   /** The section's pages, in their order. */
   pages: readonly Section[];
-  /** The page on screen, or null when it is none of them (a factory's, or under Settings). */
+  /** The page on screen, or null when it is none of them (a factory's, a run, or under Settings). */
   current: string | null;
   shown: boolean;
   panelRef: Ref<HTMLElement>;
@@ -52,7 +52,7 @@ export function SectionPanel({
             {pages.map(({ id: pageId, label, icon: Icon }) => (
               <li key={pageId}>
                 <a
-                  className="nav-row nav-row-front"
+                  className="nav-row"
                   href={hashOfSection(pageId)}
                   aria-current={pageId === current ? 'page' : undefined}
                 >

@@ -1,5 +1,6 @@
 export { CODE_REVIEW_TEAM_FILES } from './codeReviewTeam.generated';
 export { hasAgentTeam, parseAgentTeam } from './parse';
+export { checkAgentTeamFiles } from './stored';
 export {
   planAgentRun,
   planSlackRequest,

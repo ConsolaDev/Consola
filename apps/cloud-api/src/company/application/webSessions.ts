@@ -1,11 +1,12 @@
+import type { Harness } from '@consola/runner-protocol';
 import type { Caller } from '../domain/caller.js';
 import { webOrigin, webRequestStart } from '../domain/agentRun.js';
-import type { CloudSession } from '../domain/cloudSession.js';
 import { factoriesSeenBy } from '../domain/factory.js';
 import type { Factory } from '../domain/factory.js';
 import { checkRequestText } from '../domain/webRequests.js';
 import type { RequestTextProblem } from '../domain/webRequests.js';
-import { shownSession } from './cloudSessions.js';
+import { shownOne } from './cloudSessions.js';
+import type { ShownSession } from './cloudSessions.js';
 import { prepareOrchestratorStart, startOrchestratorSessionWithRun } from './orchestratorStart.js';
 import type { AgentRunPorts, CloudSessionPorts, TeamStore } from './ports.js';
 
@@ -14,7 +15,9 @@ import type { AgentRunPorts, CloudSessionPorts, TeamStore } from './ports.js';
  * writing its first message, and the factory's orchestrator takes it, as it takes a request from
  * Slack. The session is the person's (`personId`), and so is its run: nobody else sees either
  * (`isSeenBy`, `isPrivateRun`). The trust is a Slack request's: the orchestrator runs with full
- * access in its sandbox, with the runner's git token when the factory names a repository.
+ * access in its sandbox, with a git token when the factory names a repository (on the runner's
+ * socket, the runner's own; in the shared pool, the session's own token, narrowed to that
+ * repository, from its claim).
  */
 
 /** What starting a person's session with a factory needs. */
@@ -26,12 +29,12 @@ export type WebSessionPorts = AgentRunPorts &
 /** What became of a start. */
 export type WebSessionStart =
   /**
-   * Started: the session, saved with its run and handed to the runner, with its way to the MCP
-   * servers its agents use. When the runner could not be told, it ended `failed`
-   * (`runner_unreachable`), and its run says so; and so when that way could not be made
-   * (`connections_unresolved`, why in its `error`), and the runner heard nothing.
+   * Started: the session, saved with its run and handed to the pool, with its way to the MCP
+   * servers its agents use, and with why it still waits. When the pool could not take it, it ended
+   * `failed` (`runner_unreachable`), and its run says so; and so when that way could not be made
+   * (`connections_unresolved`, why in its `error`), and the pool heard nothing.
    */
-  | { kind: 'ok'; session: CloudSession }
+  | { kind: 'ok'; session: ShownSession }
   /** The first message is refused, and why (`checkRequestText`). */
   | { kind: 'invalid_text'; problem: RequestTextProblem }
   /** No factory of the workspace by that id that the caller sees. */
@@ -45,15 +48,19 @@ export type WebSessionStart =
   | { kind: 'connections_unresolved'; message: string }
   /** Consola could not compose a start the runner reads from the factory's files. */
   | { kind: 'agent_run_invalid' }
-  /** No runner is connected for the workspace. */
+  /** No runner is online for the workspace. */
   | { kind: 'no_runner' }
-  /** The connected runner does not offer the factory's repository, or its orchestrator's harness. */
+  /** GitHub did not answer when the factory's repository had to be checked. */
+  | { kind: 'github_unavailable' }
+  /** The factory's repository is not one a session may start on, or no runner runs its harness. */
   | { kind: 'repository_not_offered' | 'harness_not_offered' }
   /**
    * The plugins installed for the workspace could not be read: a run never starts with fewer
    * skills than its workspace installed.
    */
   | { kind: 'plugins_unread' }
+  /** The workspace has no model key for the orchestrator's harness. */
+  | { kind: 'no_model_key'; harness: Harness }
   /** The session and its run could not be saved: neither is held, and no runner heard of it. */
   | { kind: 'not_saved' };
 
@@ -79,7 +86,8 @@ async function seenFactory(
  * 2. the factory exists and the caller sees it (`factory_not_found` otherwise, as if it did not
  *    exist);
  * 3. every request for an orchestrator's checks (`prepareOrchestratorStart`: its team, its
- *    servers, the repository and the harness the runner offers, and the plugins installed for the
+ *    servers, and the pool's facts: a runner online, the repository covered, a model key for the
+ *    orchestrator's harness and a runner that runs it; and the plugins installed for the
  *    workspace, `plugins_unread` when they cannot be read);
  * 4. the plan reads (`webRequestStart`), with the skills of the installed plugins that fit (the
  *    others named in one log line);
@@ -90,9 +98,10 @@ async function seenFactory(
  * origin `web`, titled by the first line of the message) and its run (a private request the person
  * started, `agentRunRecord`) are saved together, both or neither, since its run is the only way to
  * the session; when they cannot be saved, nothing starts (`not_saved`). Once saved, the start is
- * handed to the runner, with its way to those servers: a failure there ends the session `failed` with `runner_unreachable`
- * (`failStart`), and the start still answers with it. The log hears ids and the outcome, never the
- * message or the title.
+ * handed to the pool, with its way to those servers: a failure there ends the session `failed`
+ * with `runner_unreachable` (`queueOnPool`, `failStart`), and the start still answers with it,
+ * saying why it still waits when it does. The log hears ids and the outcome, never the message or
+ * the title.
  */
 export async function startWebSession(
   ports: WebSessionPorts,
@@ -122,6 +131,8 @@ export async function startWebSession(
         return { kind: 'no_runner' };
       case 'plugins-unread':
         return { kind: 'plugins_unread' };
+      case 'no_model_key':
+        return { kind: 'no_model_key', harness: refusal.harness };
       default:
         return { kind: refusal.kind };
     }
@@ -155,5 +166,5 @@ export async function startWebSession(
     return { kind: 'connections_unresolved', message: started.message };
   }
   if (started.kind === 'not-saved') return { kind: 'not_saved' };
-  return { kind: 'ok', session: shownSession(started.session, ports.gateway) };
+  return { kind: 'ok', session: await shownOne(ports, started.session) };
 }

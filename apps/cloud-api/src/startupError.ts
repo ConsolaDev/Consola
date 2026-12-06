@@ -47,7 +47,7 @@ function secretsOf(config: CloudConfig): string[] {
     if (client.clientSecret !== null) secrets.push(client.clientSecret);
   }
   if (config.runner) {
-    secrets.push(config.runner.secret, config.runner.sessionSecretsKey);
+    secrets.push(...config.runner.secrets, config.runner.sessionSecretsKey);
     // The pass key's private part, however the rest of the key is written out.
     const { d } = config.runner.passPrivateKey;
     if (typeof d === 'string') secrets.push(d);

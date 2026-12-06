@@ -108,6 +108,23 @@ the tool asked for and answers the reference the tool row carries. Saving is
 the orchestration's (`mcpApps/McpAppSnapshot.ts` in t3's server, 42.14), the
 harness only reads.
 
+## Stopping one command
+
+`stopCommand` ends one command its turn left running
+(`thread/backgroundTerminals/terminate` for that command's terminal), by its
+item's id, and its end wakes nobody. One whose terminal or thread is already gone
+gets no report from Codex, so the adapter ends it itself, as a turn's Stop does.
+One that is not running any more needs no stop. A command whose turn still runs
+is refused, as is one Codex gave no terminal for. Which command a server is part
+of (`traceAgentCommands`) is read from `CODEX_TOOL_CALL_ID` in its environment.
+
+What a command prints in its first moments may never reach us: Codex starts the
+process, waits up to 150 ms for it to exit, and only then listens for output to
+send (`start_streaming_output`, in its `unified_exec`, at `rust-v0.159.0`). The
+adapter passes on every `outputDelta` it gets. The `command_output_streaming`
+recording shows the loss: its command prints four lines, and the first is in no
+`outputDelta` and not in the final output either.
+
 ## The rule
 
 `src/boundary.test.ts` enforces it from the syntax tree:

@@ -12,6 +12,7 @@ describe('driver descriptors', () => {
       expect(d.supportsConversationReading).toBe(typeof driver.readConversation === 'function');
       expect(d.supportsCapabilities).toBe(typeof driver.probeCapabilities === 'function');
       expect(d.configDirEnvVar).toBe(driver.configDirEnvVar);
+      expect(d.supportsSignIn).toBe(typeof driver.signInCommand === 'function');
     },
   );
 });

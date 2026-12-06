@@ -16,6 +16,11 @@ export type GitHubTokenRequest = {
   purpose: GitHubTokenPurpose;
   /** The repositories the token is narrowed to, by their ids on GitHub, which a rename keeps. */
   repositoryIds: readonly number[];
+  /**
+   * What the installation grants, as GitHub lists it. A permission a purpose asks for only where
+   * it was granted (`session`'s `workflows`) is left out unless it is here.
+   */
+  granted?: Readonly<Record<string, string>>;
 };
 
 /**
@@ -55,7 +60,7 @@ export type TokenRequestOutcome =
 
 /**
  * Mints an installation token of Consola's GitHub App for the workspace's own work, narrowed to
- * the repositories it names and the permissions its purpose fixes, at the clock's time. The
+ * the repositories it names and the permissions its scope fixes, at the clock's time. The
  * request comes from code in this app, never from a request's body: the workspace is the one
  * whose work the token is for. Each check comes before anything is minted:
  *
@@ -77,7 +82,7 @@ export async function mintGitHubToken(
   },
   request: GitHubTokenRequest,
 ): Promise<TokenRequestOutcome> {
-  const asked = scopeFor(request);
+  const asked = scopeFor(request, request.granted);
   if (!asked.ok) return { kind: 'invalid', problems: asked.problems };
   const { scope } = asked;
 
@@ -114,7 +119,7 @@ export async function mintGitHubToken(
     );
     return { kind: 'not-as-asked' };
   }
-  // As asked, so exactly the purpose's permissions, and metadata read when GitHub names it.
+  // As asked, so exactly the scope's permissions, and metadata read when GitHub names it.
   const permissions: GrantedPermissions = { ...scope.permissions };
   if (minted.permissions.metadata === 'read') permissions.metadata = 'read';
 

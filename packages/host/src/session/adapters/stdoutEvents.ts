@@ -13,20 +13,6 @@ import type { AgentRunSession, SessionHandle } from '../runtime/agentRunSession.
 export const encodeHostLine = (line: HostLine): string => `${JSON.stringify(line)}\n`;
 
 /**
- * Prints one line's text (`encodeHostLine`'s, its newline included) on stdout and waits until
- * Node has handed it on (a pipe to the runner is asynchronous), so a process that exits right
- * after loses no line, and a writer that waits for each never piles lines up in Node's buffer.
- */
-export const writeHostText = (text: string): Effect.Effect<void> =>
-  Effect.callback<void>((resume) => {
-    process.stdout.write(text, () => resume(Effect.void));
-  });
-
-/** Prints one line on stdout and waits until Node has handed it on (`writeHostText`). */
-export const writeHostLine = (line: HostLine): Effect.Effect<void> =>
-  writeHostText(encodeHostLine(line));
-
-/**
  * The session's status from t3's projection of its thread: a pending runtime request (t3's
  * `runtimeRequests[].status`) is `waiting`, an active run (t3's own `isActiveRun`: preparing,
  * starting, running or waiting) is `working`, and anything else is `idle`.
@@ -58,7 +44,11 @@ export type SaidOfSession = { readonly status: HostSessionStatus; readonly title
  * writes a `status` line when the session's status changes and a `title` line when t3 retitles
  * the thread, each only on a change from what was last said, starting from `said`: what `ready`
  * said, read before it was written, so a change in between is said too. For an agent run the
- * status is every thread's, followed from the run's views (`AgentRunHandle.views`).
+ * status is every thread's, followed from the run's views (`AgentRunHandle.views`). `write` is the
+ * session's speaker (`SessionSpeaker.say`, `sessionLines.ts`), which keeps the last status and
+ * title said for a follower that takes the session over, and writes each through the host's one
+ * output (`HostOutput.write`): it resumes once the line is handed on, or at once when its reader
+ * went away or was let go.
  */
 export const reportSession = (
   handle: SessionHandle,
@@ -96,7 +86,8 @@ export const reportSession = (
 /**
  * Follows an agent run's report (`AgentRunHandle.views`, which starts with the current one) and
  * writes an `agent-run` line, its report's fields beside `type`, whenever it changes from what was
- * last said (the first one always).
+ * last said (the first one always). `write` is the session's speaker, which keeps the last report
+ * for a follower, as `reportSession`'s does.
  */
 export const reportAgentRun = (
   agentRun: Pick<AgentRunSession, 'views'>,

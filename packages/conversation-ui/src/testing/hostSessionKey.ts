@@ -22,7 +22,8 @@ export interface ProvidedComposerHost extends ProvidedHost {
 
 /**
  * A third replay host, whose fixture's Claude calls an MCP tool drawn as an app
- * (`@consola/host`'s `testing/mcpAppReplay.ts`, with `apps.ts`' `REPLAY_APP`), its message sent.
+ * (`@consola/host`'s `testing/mcpAppReplay.ts`, with `apps.ts`' `REPLAY_APP`). Its message is sent
+ * when the test asks (`appMessage.ts`).
  */
 export const APP_HOST_KEY = 'conversationUiAppHost';
 

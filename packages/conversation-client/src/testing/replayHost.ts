@@ -59,7 +59,8 @@ export interface ReplayHost {
  * host takes the cell's, and prints no pass of its own. With `paceMs`, each of the fixture's
  * recorded frames waits that long before it is emitted (`CONSOLA_TEST_REPLAY_PACE_MS`), so a turn
  * streams for a while. With `keepRecord`, the host keeps its thread as an ended session's whole
- * record as it stops (`CONSOLA_TEST_RECORD_FILE`, `replaySession.ts`), which `keptRecord` reads.
+ * record as it stops (`CONSOLA_TEST_RECORD_FILE`, `replaySession.ts`), which `keptRecord` reads. With
+ * `fixture`, it replays that recording of t3's in place of `simple`.
  */
 export const startReplayHost = Effect.fn('startReplayHost')(function* (
   sessionId: string,
@@ -67,6 +68,7 @@ export const startReplayHost = Effect.fn('startReplayHost')(function* (
     readonly passPublicKeyFile?: string;
     readonly paceMs?: number;
     readonly keepRecord?: boolean;
+    readonly fixture?: string;
   } = {},
 ) {
   const keyed = options.passPublicKeyFile !== undefined;
@@ -88,7 +90,7 @@ export const startReplayHost = Effect.fn('startReplayHost')(function* (
     process.execPath,
     [
       REPLAY_ENTRY,
-      'simple',
+      options.fixture ?? 'simple',
       'full-access',
       'session',
       ...(options.passPublicKeyFile === undefined

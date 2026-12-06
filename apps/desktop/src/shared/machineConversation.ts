@@ -6,14 +6,20 @@
  * so no binary, folder, harness or instance the renderer sends ever reaches the host.
  */
 
+import type {
+  ConversationSignInAnswer,
+  ConversationSignInChange,
+  HarnessSignInState,
+} from './harnessSignIn';
+
 /** The desktop's drivers the machine host runs (`@consola/host`'s `MACHINE_HARNESSES`). */
 export const MACHINE_DRIVERS: readonly string[] = ['claude', 'codex'];
 
 /**
  * The origins an image in a conversation may load from: none. An agent's answer is untrusted, and
- * an image URL can carry data out, so `@consola/conversation-ui` draws every image as a link
+ * an image URL can carry data out, so `@consola/conversation-ui` draws every web image as a link
  * instead; the renderer's page holds the same behind it (`img-src` in `index.html` names no
- * remote origin). Widening it is main's decision and the page's policy's, never a window's.
+ * remote origin). A picture on this computer is main's to read (`conversationAPI.readImage`). Widening it is main's decision and the page's policy's, never a window's.
  */
 export const CONVERSATION_IMAGE_ORIGINS: readonly string[] = [];
 
@@ -69,6 +75,12 @@ export type ConversationFolderAnswerResult =
   | { status: 'answered' }
   | { status: 'refused'; reason: string };
 
+/** A raster picture main read for a conversation's window. */
+export interface ConversationImage {
+  type: string;
+  bytes: Uint8Array;
+}
+
 /** What the preload exposes as `window.conversationAPI`. Reach it through `conversationBridge`. */
 export interface ConversationAPI {
   /**
@@ -89,4 +101,21 @@ export interface ConversationAPI {
    * open, or its thread saved no such document. Asked each time an app's frame opens.
    */
   appDocumentAddress: (sessionId: string, attachmentId: string) => Promise<string | null>;
+  /**
+   * A picture on this computer that the session's conversation embeds by its absolute path, or
+   * null when main reads none: the session is no conversation of the window's workspace, or the path
+   * is not a raster picture in a folder main allows.
+   */
+  readImage: (sessionId: string, path: string) => Promise<ConversationImage | null>;
+  /**
+   * Starts the CLI's own sign-in for the session's harness, from the run that failed signed out.
+   * Main builds the command from its own records; how it goes comes by `onSignInChanged`.
+   */
+  signIn: (sessionId: string, runId: string) => Promise<ConversationSignInAnswer>;
+  /** Gives up a sign-in that waits for the person's browser. */
+  cancelSignIn: (sessionId: string) => Promise<void>;
+  /** Where the session's harness's sign-in stands now. */
+  signInState: (sessionId: string) => Promise<HarnessSignInState>;
+  /** Hears each change, for the sessions of this window's workspace. Returns the unsubscribe. */
+  onSignInChanged: (callback: (change: ConversationSignInChange) => void) => () => void;
 }

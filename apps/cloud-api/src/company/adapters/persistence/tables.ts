@@ -2,8 +2,10 @@
 // (drizzle.config.ts).
 //
 // Every table carries a not-null `workspace_id`, the workspace's id (accounts' `organization`),
-// and a person is a column holding their id, never a copy of their account. No foreign key leaves
-// these tables: a workspace and its members are accounts', read through `MembershipReader`.
+// but `pool_runner`, a runner of a pool that serves every workspace (`WORKSPACE_FREE_TABLES` in
+// `src/rules.test.ts`). A person is a column holding their id, never a copy of their account. No
+// foreign key leaves these tables: a workspace and its members are accounts', read through
+// `MembershipReader`.
 
 import { sql } from 'drizzle-orm';
 import type { SQLWrapper } from 'drizzle-orm';
@@ -24,26 +26,18 @@ import {
   unique,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
+import { HARNESSES } from '@consola/runner-protocol';
+import type { Harness } from '@consola/runner-protocol';
 import type { CellFailureCode, CloudSessionStatus } from '../../domain/cloudSession.js';
 import type { FactorySource } from '../../domain/factory.js';
+import { SHARED_POOL } from '../../domain/runnerLease.js';
 import { SANDBOX_LINK_SCOPES } from '../../domain/sandboxLink.js';
 import type { SandboxLinkScope } from '../../domain/sandboxLink.js';
 import type { Sealed } from '../../domain/slack.js';
 import { RECORD_SEALERS } from '../../domain/sessionRecord.js';
 import type { RecordSealer } from '../../domain/sessionRecord.js';
-import { APPROVAL_DECISIONS } from '../../domain/runApproval.js';
-import type { ApprovalDecision } from '../../domain/runApproval.js';
-import { PHASES, RUN_KINDS, RUN_STATUSES, RUN_TRIGGERS, WAITING_ON } from '../../domain/run.js';
-import type {
-  Phase,
-  RequestFacts,
-  RunItem,
-  RunKind,
-  RunStatus,
-  RunTrigger,
-  StepRecord,
-  WaitingOn,
-} from '../../domain/run.js';
+import { PHASES, RUN_STATUSES, RUN_TRIGGERS } from '../../domain/run.js';
+import type { Phase, RunItem, RunStatus, RunTrigger } from '../../domain/run.js';
 
 /**
  * A workspace's teams (`domain/team.ts`). Names are unique in a workspace whatever their case,
@@ -202,15 +196,13 @@ const oneOf = (column: SQLWrapper, words: readonly string[]) =>
   sql`${column} in (${sql.raw(words.map((word) => `'${word}'`).join(', '))})`;
 
 /**
- * A workspace's runs (`domain/run.ts`), each as its runner last recorded it, keyed by the
- * runner's id. A run points at the version of its factory it ran, so its factory and version are
- * always the workspace's own. A run a request started points at the request through the
- * request's factory too, so a child is always of its request's factory, and whoever sees the
- * child sees the request. `title` and `phase` are the app's, stored when the run is recorded so
- * the list filters, searches and counts by them; a request's phase rolls up its children's. The
- * item, the steps and a request's facts are JSON; a request's text, which only its page reads, is
- * a column of its own. The checks hold the domain's rules on the row as a backstop to
- * `checkRun`.
+ * A workspace's runs (`domain/run.ts`), each an agent run as the app last recorded it, keyed by
+ * its session's id. A run points at the version of its factory it started from, so its factory
+ * and version are always the workspace's own. `title` and `phase` are the app's, stored when the
+ * run is recorded so the list filters, searches and counts by them. The item is JSON; the request
+ * (what its first agent was sent), which only its page reads, is a column of its own, and so is
+ * the session holding its conversation. The checks hold the domain's words on the row as a
+ * backstop to `checkRun`.
  */
 export const runs = pgTable(
   'run',
@@ -219,24 +211,19 @@ export const runs = pgTable(
     runId: text('run_id').notNull(),
     factoryId: text('factory_id').notNull(),
     factoryVersion: integer('factory_version').notNull(),
-    parentRunId: text('parent_run_id'),
-    parentMove: integer('parent_move'),
-    kind: text('kind').$type<RunKind>().notNull(),
-    automation: text('automation'),
+    /** The agent that takes its first turn, by name. */
+    agent: text('agent').notNull(),
     title: text('title').notNull(),
     status: text('status').$type<RunStatus>().notNull(),
-    waitingOn: text('waiting_on').$type<WaitingOn>(),
     phase: text('phase').$type<Phase>().notNull(),
     trigger: text('trigger').$type<RunTrigger>().notNull(),
     triggerDetail: text('trigger_detail'),
     startedBy: text('started_by_person_id'),
     item: jsonb('item').$type<RunItem>(),
     runner: text('runner').notNull(),
-    steps: jsonb('steps').$type<StepRecord[]>().notNull(),
-    request: jsonb('request').$type<RequestFacts>(),
-    requestText: text('request_text'),
-    /** The cloud session holding a request's conversation with its orchestrator. */
-    conversationSessionId: text('conversation_session_id'),
+    requestText: text('request_text').notNull(),
+    /** The cloud session holding its conversation. */
+    conversationSessionId: text('conversation_session_id').notNull(),
     summary: text('summary'),
     error: text('error'),
     costUsd: doublePrecision('cost_usd'),
@@ -247,8 +234,6 @@ export const runs = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.runId] }),
-    // What a child's row points at, so a child is always of its request's factory.
-    unique('run_factory_run_unique').on(table.workspaceId, table.factoryId, table.runId),
     foreignKey({
       name: 'run_factory_version_fk',
       columns: [table.workspaceId, table.factoryId, table.factoryVersion],
@@ -258,67 +243,11 @@ export const runs = pgTable(
         factoryVersions.version,
       ],
     }),
-    foreignKey({
-      name: 'run_parent_fk',
-      columns: [table.workspaceId, table.factoryId, table.parentRunId],
-      foreignColumns: [table.workspaceId, table.factoryId, table.runId],
-    }),
-    // The list: a workspace's top-level runs, newest first.
-    index('run_list_idx')
-      .on(table.workspaceId, table.createdAt.desc(), table.runId.desc())
-      .where(sql`${table.parentRunId} is null`),
-    // A request's runs, in the order it started them.
-    index('run_children_idx')
-      .on(table.workspaceId, table.parentRunId, table.parentMove)
-      .where(sql`${table.parentRunId} is not null`),
-    check('run_kind_check', oneOf(table.kind, RUN_KINDS)),
+    // The list: a workspace's runs, newest first.
+    index('run_list_idx').on(table.workspaceId, table.createdAt.desc(), table.runId.desc()),
     check('run_status_check', oneOf(table.status, RUN_STATUSES)),
     check('run_phase_check', oneOf(table.phase, PHASES)),
     check('run_trigger_check', oneOf(table.trigger, RUN_TRIGGERS)),
-    check(
-      'run_waiting_on_check',
-      sql`(${table.status} = 'waiting') = (${table.waitingOn} is not null) and (${table.waitingOn} is null or ${oneOf(table.waitingOn, WAITING_ON)})`,
-    ),
-    check(
-      'run_request_check',
-      sql`(${table.kind} = 'request') = (${table.automation} is null) and (${table.kind} = 'request') = (${table.request} is not null) and (${table.kind} = 'request') = (${table.requestText} is not null)`,
-    ),
-    check(
-      'run_parent_check',
-      sql`(${table.parentRunId} is null) = (${table.parentMove} is null) and (${table.parentRunId} is null or ${table.kind} = 'automation')`,
-    ),
-    check(
-      'run_conversation_check',
-      sql`${table.conversationSessionId} is null or ${table.kind} = 'request'`,
-    ),
-  ],
-);
-
-/**
- * The answers people gave runs waiting for approval (`domain/runApproval.ts`): one per run and
- * factory version, the first given, by id. The app records an answer and never changes
- * the run for it: its runner acts on it. An answer goes with its run.
- */
-export const runApprovals = pgTable(
-  'run_approval',
-  {
-    workspaceId: text('workspace_id').notNull(),
-    runId: text('run_id').notNull(),
-    version: integer('version').notNull(),
-    decision: text('decision').$type<ApprovalDecision>().notNull(),
-    personId: text('person_id').notNull(),
-    answeredAt: timestamp('answered_at', { withTimezone: true, precision: 3 })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.workspaceId, table.runId, table.version] }),
-    foreignKey({
-      name: 'run_approval_run_fk',
-      columns: [table.workspaceId, table.runId],
-      foreignColumns: [runs.workspaceId, runs.runId],
-    }).onDelete('cascade'),
-    check('run_approval_decision_check', oneOf(table.decision, APPROVAL_DECISIONS)),
   ],
 );
 
@@ -356,6 +285,10 @@ export const cloudSessions = pgTable(
   (table) => [
     index('cloud_session_owner').on(table.workspaceId, table.personId, table.createdAt),
     index('cloud_session_workspace').on(table.workspaceId, table.createdAt),
+    // The pool's sweep reads the live sessions with no lease, oldest first, every few seconds.
+    index('cloud_session_live_idx')
+      .on(table.createdAt, table.id)
+      .where(sql`${table.status} in ('starting', 'running')`),
   ],
 );
 
@@ -402,7 +335,10 @@ export const cloudSessionLinks = pgTable(
  * What the app holds of each cloud session's record as its runner copies it out
  * (`domain/sessionRecord.ts`; `packages/runner-protocol/AGENTS.md`, "Copying a record out"), one
  * row per session, made with its first batch and gone with the session. `held`, `bytes` and
- * `sealed` are the copy the next message is judged against (`ConversationRecordCopy`). Once it is
+ * `sealed` are the copy the next message is judged against (`ConversationRecordCopy`);
+ * `events_held` and `documents_held` count the events and app documents its batches held, which,
+ * with `held` and `bytes`, say where the copy stands (`RecordCopyPoint`) to a runner that takes the
+ * session over. Once it is
  * sealed: who sealed it (`sealed_by`), why the app refused it if it did (`refusal`), and the record
  * as the JSON text its sealer wrote (`record`, with the app documents it leaves out in
  * `dropped_app_documents`), or why its parts could not be put together (`unreadable`). Text, never
@@ -415,6 +351,8 @@ export const conversationRecords = pgTable(
     sessionId: text('session_id').primaryKey(),
     held: integer('held').notNull(),
     bytes: integer('bytes').notNull(),
+    eventsHeld: integer('events_held').notNull().default(0),
+    documentsHeld: integer('documents_held').notNull().default(0),
     sealed: boolean('sealed').notNull().default(false),
     sealedBy: text('sealed_by').$type<RecordSealer>(),
     refusal: text('refusal'),
@@ -537,5 +475,105 @@ export const conversationRecordBatches = pgTable(
       columns: [table.workspaceId, table.sessionId],
       foreignColumns: [conversationRecords.workspaceId, conversationRecords.sessionId],
     }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * A session's runner lease (`domain/runnerLease.ts`): the right of one runner of a pool to run the
+ * session, and the line its start waits in before one takes it, one row per session, made as the
+ * start is queued and gone with the session. A runner claims it by a compare-and-set on `number`,
+ * which moves on with every claim and every offer for takeover, so at a held number the holder is
+ * fixed. `runner_id` and `expires_at` are null while it waits or is offered for takeover
+ * (`takeover`, which stays once claimed). The git pin is the installation and repository the
+ * session's git token is minted for. `agent_run` is the `AgentRun` as JSON text, as
+ * `cloud_session.origin` is, with no `relay`: an agent run's way to its MCP servers holds a token
+ * for each agent, so it is kept apart, sealed under `SESSION_SECRETS_KEY` (`relay_sealed`), and
+ * opened only for a claim. Times are whole seconds since the epoch. See "Cloud · Design: Shared
+ * runner pools", https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38.
+ */
+export const runnerLeases = pgTable(
+  'runner_lease',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    sessionId: text('session_id').primaryKey(),
+    pool: text('pool').notNull().default(SHARED_POOL),
+    harness: text('harness').$type<Harness>().notNull(),
+    number: integer('number').notNull().default(0),
+    runnerId: text('runner_id'),
+    expiresAt: bigint('expires_at', { mode: 'number' }),
+    renewedAt: bigint('renewed_at', { mode: 'number' }),
+    takeover: boolean('takeover').notNull().default(false),
+    queuedAt: bigint('queued_at', { mode: 'number' }).notNull(),
+    offeredAt: bigint('offered_at', { mode: 'number' }),
+    stopAsked: boolean('stop_asked').notNull().default(false),
+    stopToldAt: bigint('stop_told_at', { mode: 'number' }),
+    sandboxId: text('sandbox_id'),
+    gitInstallationId: bigint('git_installation_id', { mode: 'number' }),
+    gitRepositoryId: bigint('git_repository_id', { mode: 'number' }),
+    gitTokenExpiresAt: bigint('git_token_expires_at', { mode: 'number' }),
+    agentRun: text('agent_run'),
+    relaySealed: text('relay_sealed').$type<Sealed>(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'runner_lease_session_fk',
+      columns: [table.sessionId],
+      foreignColumns: [cloudSessions.id],
+    }).onDelete('cascade'),
+    // The line: a pool's waiting starts and offered takeovers, oldest first.
+    index('runner_lease_waiting_idx')
+      .on(table.pool, table.queuedAt)
+      .where(sql`${table.runnerId} is null`),
+    index('runner_lease_runner_idx').on(table.runnerId),
+    index('runner_lease_workspace_idx').on(table.workspaceId),
+    check('runner_lease_number_check', sql`${table.number} >= 0`),
+    check(
+      'runner_lease_held_check',
+      sql`(${table.runnerId} is null) = (${table.expiresAt} is null)`,
+    ),
+    check(
+      'runner_lease_git_pin_check',
+      sql`(${table.gitInstallationId} is null) = (${table.gitRepositoryId} is null)`,
+    ),
+  ],
+);
+
+/**
+ * A runner of a pool, as its long poll last said: the harnesses it runs (a JSON array of their
+ * names, as text), its free slots, whether it takes sessions over, and when it last asked for work.
+ * The shared pool serves every workspace, so its runners belong to none, and this is the one
+ * company table with no `workspace_id` (`WORKSPACE_FREE_TABLES` in `src/rules.test.ts`).
+ */
+export const poolRunners = pgTable(
+  'pool_runner',
+  {
+    runnerId: text('runner_id').primaryKey(),
+    pool: text('pool').notNull(),
+    harnesses: text('harnesses').notNull(),
+    slots: integer('slots').notNull(),
+    takeovers: boolean('takeovers').notNull(),
+    askedAt: bigint('asked_at', { mode: 'number' }).notNull(),
+  },
+  (table) => [index('pool_runner_pool_asked_idx').on(table.pool, table.askedAt)],
+);
+
+/**
+ * A workspace's model key for a harness: the API key its runners hand that harness's CLI, one per
+ * harness. `sealed` is the v2 bound sealer's text (`<workspaceId>|model-key|<harness>`, under
+ * `CONNECTION_SECRETS_KEY`), which names its own key, so there is no key id column. `set_by` is a
+ * person's id and names no accounts table (rule 2); `set_at` is epoch seconds.
+ */
+export const workspaceModelKeys = pgTable(
+  'workspace_model_key',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    harness: text('harness').$type<Harness>().notNull(),
+    sealed: text('sealed').$type<Sealed>().notNull(),
+    setBy: text('set_by').notNull(),
+    setAt: bigint('set_at', { mode: 'number' }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.harness] }),
+    check('workspace_model_key_harness_check', oneOf(table.harness, HARNESSES)),
   ],
 );

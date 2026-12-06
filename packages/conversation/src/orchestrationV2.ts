@@ -362,6 +362,8 @@ export const OrchestrationV2ToolCapabilities = Schema.Struct({
   supportsDynamicToolCallbacks: Schema.Boolean,
   /** The agent can mark background work it resumes from, so the thread holds as waiting. */
   supportsBackgroundWait: Schema.optional(Schema.Boolean),
+  /** One command the agent left running can be stopped by itself, and nothing else with it. */
+  supportsBackgroundStop: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationV2ToolCapabilities = typeof OrchestrationV2ToolCapabilities.Type;
 
@@ -1219,6 +1221,8 @@ const PendingBackgroundTaskFields = {
    * subagent. Only the agent knows whether a command is a wait or a dev server it left running.
    */
   awaited: Schema.optional(Schema.Literal(true)),
+  /** It ended, and stays listed only until the agent is told. */
+  ended: Schema.optional(Schema.Literal(true)),
 };
 
 export const OrchestrationV2PendingBackgroundTask = kindUnionWithFallback(
@@ -1770,6 +1774,20 @@ export const OrchestrationV2ProviderFailure = Schema.Struct({
   verificationUrl: Schema.optionalKey(GoogleAccountVerificationUrl),
 });
 export type OrchestrationV2ProviderFailure = typeof OrchestrationV2ProviderFailure.Type;
+
+/**
+ * The `code` of a failure that ended a turn because the agent's CLI is signed out: nothing the
+ * person wrote is wrong, and signing in on the machine that runs the agent fixes it. A harness
+ * sets it only where signing in is the answer, never for an account that may not do what it asked
+ * (a 403). The failure's class stays `provider_error`, so a client that does not know the code
+ * still draws its message.
+ */
+export const PROVIDER_SIGNED_OUT_CODE = 'authentication_failed';
+
+/** Whether a turn failed because its agent is signed out (`PROVIDER_SIGNED_OUT_CODE`). */
+export const isProviderSignedOut = (
+  failure: Pick<OrchestrationV2ProviderFailure, 'code'>,
+): boolean => failure.code === PROVIDER_SIGNED_OUT_CODE;
 
 export const OrchestrationV2ProviderRetry = Schema.Struct({
   attempt: PositiveInt,
@@ -4152,6 +4170,11 @@ export const ORCHESTRATION_V2_WS_METHODS = {
 export const OrchestrationV2SubscribeCommandOutputInput = Schema.Struct({
   threadId: ThreadId,
   itemId: TurnItemId,
+  /**
+   * Goes on past the end of a call that left its command running, until the command ends: what it
+   * prints alone, or after the call's own result. Absent, the result ends it.
+   */
+  background: Schema.optional(Schema.Literals(['alone', 'after-result'])),
 });
 export type OrchestrationV2SubscribeCommandOutputInput =
   typeof OrchestrationV2SubscribeCommandOutputInput.Type;

@@ -4,19 +4,23 @@
 // @effect-diagnostics globalDate:off - Its waits and the session it writes read the wall clock.
 /**
  * A Consola cloud session end to end, with no Google, no credential and no provider: the cloud
- * app as it is built (`@consola/cloud-api`'s `dist/main.js`) on a PGlite folder of the test's own;
- * the runner over local sandboxes (`@consola/runner`'s `src/testing/localRunner.ts`), whose
- * sandboxes run the host's session command over a replayed Claude (`@consola/host`'s
+ * app as it is built (`@consola/cloud-api`'s `dist/main.js`) on a PGlite folder of the test's own,
+ * serving the shared pool, its GitHub a stand-in on loopback (`standInGitHub.ts`); the runner over
+ * local sandboxes (`@consola/runner`'s `src/testing/localRunner.ts`), calling the app's runner
+ * routes, whose sandboxes run the host's session command over a replayed Claude (`@consola/host`'s
  * `src/testing/replaySession.ts`); and the conversation client Consola's pages draw with
  * (`@consola/conversation-client`), connected to the session's host with the passes the app signs,
  * as a page connects. A person is signed in by a session the test writes into the app's database,
- * and every request carries its cookie, signed as Better Auth signs one.
+ * with their workspace's GitHub installation, and every request carries its cookie, signed as
+ * Better Auth signs one. The person sets the workspace's model key; each session's key and git
+ * token come to the runner with its claim.
  *
  * Every process runs on a machine of the test's own (`@consola/host`'s `src/testing/machine.ts`):
- * a temporary home, no CLI or API-key variable, none of the runner's secrets (an E2B key, a git
- * token) and no `CONSOLA_` setting from the developer's shell, and a `PATH` of fake CLIs before
- * `/usr/bin:/bin`. A fake records its call and exits 1, so no CLI of the developer's can run; after
- * each test every recorded call must have seen that home and no config folder.
+ * a temporary home, no CLI or API-key variable, none of the runner's secrets (its token, an E2B
+ * key), none of the variables it no longer reads (a git token, an API key) and no `CONSOLA_`
+ * setting from the developer's shell, and a `PATH` of fake CLIs before `/usr/bin:/bin`. A fake
+ * records its call and exits 1, so no CLI of the developer's can run; after each test every
+ * recorded call must have seen that home and no config folder.
  */
 import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -48,6 +52,8 @@ import {
 import { MCP_APP_REPLAY_FIXTURE } from '@consola/host/src/testing/mcpAppReplay.ts';
 import { loadReplay, REPLAY_TITLE } from '@consola/host/src/testing/replay.ts';
 import {
+  LOCAL_SANDBOX_ENV_FILE,
+  NO_LONGER_READ,
   RUNNER_SECRET_VARIABLES,
   STAND_IN_HOST,
 } from '@consola/runner/src/testing/localProvider.ts';
@@ -101,6 +107,8 @@ import * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import * as Socket from 'effect/socket/Socket';
 import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test';
+import { STAND_IN_INSTALLATION, STAND_IN_REPOSITORY, startStandInGitHub } from './standInGitHub.ts';
+import type { StandInGitHub } from './standInGitHub.ts';
 
 const resolve = createRequire(import.meta.url).resolve;
 /** The cloud app as `pnpm --filter @consola/cloud-api build` writes it (turbo's `^build` does). */
@@ -155,33 +163,38 @@ const GATEWAY_MAIN = join(
   'main.js',
 );
 
-// Stand-ins, never real credentials. The runner's secret is the app's `RUNNER_SECRET` (at least
-// 32 printable characters); the API key and the git token are the runner's, which it hands a
-// sandbox and scrubs from everything it says. Better Auth signs session cookies with the app's
-// `BETTER_AUTH_SECRET`, and so does the test.
+// Stand-ins, never real credentials. The runner's secret is the pool's token, the app's
+// `RUNNER_SECRET` (at least 32 printable characters). The model key is the workspace's, which the
+// person sets and the app hands the runner with each claim, as it hands it the git token the
+// stand-in GitHub mints; the runner hands both to the sandbox and scrubs them from everything it
+// says. Better Auth signs session cookies with the app's `BETTER_AUTH_SECRET`, and so does the
+// test.
 const RUNNER_SECRET = 'runner-secret-sprocket-0123456789abcdef';
 // As long as real ones (at least 32 characters): a short stand-in such as `test` turns up in the
 // record's own words (a policy's `.test` domain), and the runner rightly scrubs it out of them.
-const ANTHROPIC_API_KEY = 'sk-ant-sprocket-e2e-stand-in-0123456789abcdef';
-const GIT_TOKEN = 'ghp_sprocketE2eStandIn0123456789abcdefABCD';
+const MODEL_KEY = 'sk-ant-sprocket-e2e-model-key-0123456789abcdef';
 /** The key the app seals what reaches a session's host with: made for the run. */
 const SESSION_SECRETS_KEY = randomBytes(32).toString('base64');
+/**
+ * The key the app seals the workspace's model keys with, which the pool needs: made for the run.
+ */
+const CONNECTION_SECRETS_KEY = randomBytes(32).toString('base64');
 const AUTH_SECRET = 'auth-secret-sprocket-e2e-0123456789abcdef';
 /** The secret the gateway presents to the app's gateway routes: the app's `GATEWAY_SECRET`. */
 const GATEWAY_SECRET = 'gateway-secret-sprocket-e2e-0123456789abcdef';
 /** The secret the relay and the app present to each other: both's `RELAY_SECRET`. */
 const RELAY_SECRET = 'relay-secret-sprocket-e2e-0123456789abcdef';
-/** The key the app seals an MCP connection's key with (`CONNECTION_SECRETS_KEY`): made for the run. */
-const CONNECTION_SECRETS_KEY = randomBytes(32).toString('base64');
 /** What GitHub signs its webhooks with: the app's `GITHUB_WEBHOOK_SECRET`. */
 const WEBHOOK_SECRET = 'webhook-secret-sprocket-e2e-0123456789abcdef';
 /** The stub MCP server's own key, which only the relay may present to it. */
 const TRACKER_KEY = 'tracker-key-sprocket-e2e-0123456789abcdef';
-const RUNNER_ID = 'r-1';
-const REPOSITORY = 'sprocket/catalog-portal';
+/** The repository the workspace's GitHub installation covers. */
+const REPOSITORY = STAND_IN_REPOSITORY.fullName;
+/** Where the runner writes a session's git token in its sandbox, which the template reads. */
+const GIT_TOKEN_FILE = join('workspace', '.consola', 'git-token');
 /** Acme's person, whom the test signs in. */
 const PERSON = { id: 'person-acme-1', name: 'Ada Acme', email: 'ada@acme.test' } as const;
-/** The workspace the person makes, the one the runner serves. */
+/** The workspace the person makes, whose sessions the pool's runner runs. */
 const WORKSPACE = { name: 'Sprocket', slug: 'sprocket' } as const;
 /** The web app's origin (`PUBLIC_URL`), which every change must come from, as a browser's does. */
 const WEB_ORIGIN = 'http://localhost:5175';
@@ -196,6 +209,19 @@ const WORKSPACE_HEADER = 'x-consola-workspace';
 const SESSION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 /** What the `simple` fixture's Claude answers (`claude_transcript.ndjson`). */
 const ASSISTANT_TEXT = 'fixture simple ok';
+
+/**
+ * How long a token the stand-in GitHub mints lasts in the case that sees it rotated: a second
+ * under the cloud app's `GIT_TOKEN_REFRESH_SECONDS` (fifteen minutes), so each renewal of the
+ * session's lease finds it near its end and mints a fresh one.
+ */
+const ROTATING_TOKEN_LIFETIME_MS = 15 * 60 * 1000 - 1000;
+/**
+ * The lease of the case that sees its token rotated (`RUNNER_LEASE_SECONDS`): renewed about every
+ * 4 s, each renewal minting (the token's lifetime decides that), with twice the shortest lease's
+ * budget before the sweep can take it from a runner a loaded machine holds up.
+ */
+const ROTATING_LEASE_SECONDS = 12;
 
 /** Starting node and loading t3 takes seconds; under load, far more. */
 const WAIT_MS = 90_000;
@@ -256,16 +282,46 @@ type Machine = {
   readonly env: NodeJS.ProcessEnv;
   /** The app's PGlite folder. */
   readonly database: string;
+  /**
+   * The runner's temporary folder (its `TMPDIR`), where its local sandboxes are made, so the test
+   * can read what it wrote into one. Apart from `root`, and short: a sandbox's host keeps its state
+   * under it, and a Unix socket's path holds 103 bytes.
+   */
+  readonly sandboxes: string;
 };
 
 /** The person signed in: their session's token, and the workspace they made, active in it. */
 type SignedIn = { readonly token: string; readonly workspaceId: string };
 
+/**
+ * What a case changes about the cloud `beforeEach` makes for it (`itOn`): the lease's term (the
+ * app's `RUNNER_LEASE_SECONDS`, its default unless named) and how long the stand-in GitHub's
+ * tokens last (its hour unless named).
+ */
+type CloudSettings = { readonly leaseSeconds?: number; readonly tokenLifetimeMs?: number };
+
+/** Each case's settings, by its name; a case not here runs on the defaults. */
+const caseSettings = new Map<string, CloudSettings>();
+
+/** `it`, whose cloud `beforeEach` makes under `settings`. */
+const itOn = (
+  settings: CloudSettings,
+  name: string,
+  body: () => Promise<void>,
+  timeoutMs: number,
+) => {
+  caseSettings.set(name, settings);
+  it(name, body, timeoutMs);
+};
+
 /** Everything one test runs on: its machine, the person signed in, the app and the runner. */
 type Cloud = {
   readonly machine: Machine;
+  readonly settings: CloudSettings;
   readonly signedIn: SignedIn;
   readonly passPrivateKey: JsonWebKey;
+  /** The GitHub the app calls, which mints each session's git token. */
+  readonly gitHub: StandInGitHub;
   readonly app: App;
   readonly runner: Started;
   /** Every process a sandbox ran, for the teardown should a test end early. */
@@ -360,6 +416,8 @@ let machine: Machine | undefined;
 let apps: Started[] = [];
 /** Every gateway process the test started. */
 let gateways: Started[] = [];
+/** The test's stand-in GitHub, from before the app first starts. */
+let gitHub: StandInGitHub | undefined;
 let cloud: Cloud | undefined;
 
 const current = (): Cloud => {
@@ -388,8 +446,16 @@ const fromPage = (token: string, workspaceId?: string): Headers => {
   return headers;
 };
 
-/** The runner the app admits: the one workspace it serves, and the key passes are signed with. */
-type AppRunner = { readonly workspaceId: string; readonly passPrivateKey: JsonWebKey };
+/**
+ * The shared pool the app serves its runners: the key passes are signed with, the GitHub it
+ * mints each session's git token from, and its lease's term in seconds (the app's default unless
+ * named).
+ */
+type AppRunner = {
+  readonly passPrivateKey: JsonWebKey;
+  readonly gitHub: StandInGitHub;
+  readonly leaseSeconds?: number | undefined;
+};
 
 /** Where the session gateway listens, when the app names sessions' hosts by it. */
 type AppGateway = { readonly port: number };
@@ -408,8 +474,8 @@ const linksTemplate = (gateway: AppGateway) => `http://{link}.links.localhost:${
 /**
  * Every variable the app reads (`config.ts`), set here: `main.ts` loads `apps/cloud-api/.env`
  * for any left unset, and a worktree's is the developer's own. An empty one is unset to the app,
- * yet set to `.env`'s loader, so it stays empty: no GitHub App, no webhook secret, and with
- * `runner` null no runner.
+ * yet set to `.env`'s loader, so it stays empty: no `RUNNER_WORKSPACE_ID`, so the app serves the
+ * shared pool, no webhook secret, and with `runner` null no runner and no GitHub App.
  */
 const appEnvironment = (
   { env, database }: Machine,
@@ -426,17 +492,32 @@ const appEnvironment = (
   PUBLIC_URL: WEB_ORIGIN,
   GOOGLE_CLIENT_ID: 'sprocket-e2e.apps.googleusercontent.com',
   GOOGLE_CLIENT_SECRET: 'sprocket-e2e-google-client-secret',
+  GITHUB_SIGN_IN_CLIENT_ID: '',
+  GITHUB_SIGN_IN_CLIENT_SECRET: '',
   REGION: 'eu',
+  API_HOST: '127.0.0.1',
   PORT: String(port),
-  GITHUB_APP_CLIENT_ID: '',
-  GITHUB_APP_CLIENT_SECRET: '',
-  GITHUB_APP_SLUG: '',
-  GITHUB_APP_PRIVATE_KEY_PATH: '',
+  TRUSTED_PROXIES: '',
+  // The stand-in's app, its key the one the stand-in made, and its REST API on loopback, which
+  // the app takes only with `LOCAL_SANDBOXES=true`.
+  GITHUB_APP_CLIENT_ID: runner === null ? '' : runner.gitHub.app.clientId,
+  GITHUB_APP_CLIENT_SECRET: runner === null ? '' : runner.gitHub.app.clientSecret,
+  GITHUB_APP_SLUG: runner === null ? '' : runner.gitHub.app.slug,
+  GITHUB_APP_PRIVATE_KEY_PATH: runner === null ? '' : runner.gitHub.app.privateKeyPath,
+  GITHUB_API_URL: runner === null ? '' : runner.gitHub.url,
   GITHUB_WEBHOOK_SECRET: '',
   RUNNER_SECRET: runner === null ? '' : RUNNER_SECRET,
-  RUNNER_WORKSPACE_ID: runner === null ? '' : runner.workspaceId,
+  // Unset: the shared pool, which every runner of Consola's serves over the runner's routes.
+  RUNNER_WORKSPACE_ID: '',
+  RUNNER_SECRET_PREVIOUS: '',
+  SHARED_POOL_MAX_SESSIONS: '',
+  SHARED_POOL_START_WAIT_MINUTES: '',
+  RUNNER_LEASE_SECONDS:
+    runner === null || runner.leaseSeconds === undefined ? '' : String(runner.leaseSeconds),
   PASS_PRIVATE_KEY: runner === null ? '' : JSON.stringify(runner.passPrivateKey),
   SESSION_SECRETS_KEY: runner === null ? '' : SESSION_SECRETS_KEY,
+  // The pool opens the workspace's sealed model key with it at each claim.
+  CONNECTION_SECRETS_KEY: runner === null ? '' : CONNECTION_SECRETS_KEY,
   // A local sandbox's host is on loopback: only then does the app give the gateway its route.
   LOCAL_SANDBOXES: 'true',
   SANDBOX_HOST_SUFFIXES: '',
@@ -444,12 +525,14 @@ const appEnvironment = (
   SESSION_GATEWAY_URL: gateway === null ? '' : gatewayTemplate(gateway),
   APP_DOCUMENTS_URL: gateway === null ? '' : appDocumentsTemplate(gateway),
   SANDBOX_LINKS_URL: gateway === null ? '' : linksTemplate(gateway),
-  // No relay and no MCP connection, unless a case sets them (`extra`).
+  // No relay, no email and no Slack, unless a case sets them (`extra`).
   RELAY_SECRET: '',
   RELAY_URL: '',
   RELAY_INTERNAL_URL: '',
   RELAY_ALLOW_LOOPBACK: '',
-  CONNECTION_SECRETS_KEY: '',
+  RESEND_API_KEY: '',
+  EMAIL_FROM: '',
+  SLACK_PUBLIC_URL: '',
   ...extra,
 });
 
@@ -528,11 +611,38 @@ const writePerson = async (database: string): Promise<string> => {
 };
 
 /**
+ * Writes the workspace's installation of Consola's GitHub App (`github_installation`), the
+ * stand-in's, connected by the person, with the app stopped: the row the app's own GitHub callback
+ * writes once GitHub answered (`connect` in `installationStore.ts`). The pool lists its
+ * repositories for a start, and pins and mints a session's token on it.
+ */
+const writeInstallation = async (database: string, workspaceId: string): Promise<void> => {
+  const db = new PGlite(database);
+  try {
+    await db.query(
+      'insert into github_installation (installation_id, workspace_id, account_id, account_login, account_type, connected_by, connected_at) values ($1, $2, $3, $4, $5, $6, $7)',
+      [
+        STAND_IN_INSTALLATION.id,
+        workspaceId,
+        STAND_IN_INSTALLATION.account.id,
+        STAND_IN_INSTALLATION.account.login,
+        STAND_IN_INSTALLATION.account.type,
+        PERSON.id,
+        new Date().toISOString(),
+      ],
+    );
+  } finally {
+    await db.close();
+  }
+};
+
+/**
  * Signs Acme's person in without Google. The app, started once with no runner, makes and migrates
  * its PGlite folder; with it stopped, the test writes the person and their session
  * (`writePerson`). Started again, the app makes their workspace through `POST /api/workspaces`,
  * as the web app asks, so it is born whole (its owner's `member` row, its first team) and is
- * the session's active workspace.
+ * the session's active workspace. With the app stopped again, the test writes the workspace's
+ * GitHub installation (`writeInstallation`).
  */
 const signIn = async (on: Machine): Promise<SignedIn> => {
   await expectStops(await startApp(on, null));
@@ -555,16 +665,20 @@ const signIn = async (on: Machine): Promise<SignedIn> => {
     workspace: { id: workspace.id, role: 'owner', region: 'eu' },
   });
   await expectStops(app);
+  await writeInstallation(on.database, workspace.id);
   return { token, workspaceId: workspace.id };
 };
 
-/** Asks the app's API as the person signed in, from the page of their workspace. */
-const askApp = async <A>(
+/** Every body the app answered the person, as text, for the secret check. */
+let answeredBodies: string[] = [];
+
+/** Asks `app` as the person signed in, from the page of their workspace. */
+const ask = async <A>(
+  { app, signedIn }: { readonly app: App; readonly signedIn: SignedIn },
   method: 'GET' | 'POST' | 'PUT',
   path: string,
   body?: unknown,
 ): Promise<Answer<A>> => {
-  const { app, signedIn } = current();
   const headers = fromPage(signedIn.token, signedIn.workspaceId);
   const request: RequestInit = { method, headers };
   if (body !== undefined) {
@@ -572,8 +686,14 @@ const askApp = async <A>(
     request.body = JSON.stringify(body);
   }
   const response = await fetch(`${app.url}${path}`, request);
-  return { status: response.status, body: (await response.json()) as A };
+  const text = await response.text();
+  answeredBodies.push(text);
+  return { status: response.status, body: JSON.parse(text) as A };
 };
+
+/** Asks the app's API as the person signed in, from the page of their workspace. */
+const askApp = <A>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown) =>
+  ask<A>(current(), method, path, body);
 
 const readSession = async (sessionId: string): Promise<CloudSession> => {
   const answer = await askApp<CloudSession>('GET', `/api/cloud-sessions/${sessionId}`);
@@ -581,7 +701,10 @@ const readSession = async (sessionId: string): Promise<CloudSession> => {
   return answer.body;
 };
 
-/** Starts a Claude session on the runner's repository; it is `starting` until the runner says. */
+/**
+ * Starts a Claude session on the repository the workspace's installation covers; it is `starting`,
+ * its start waiting in the pool's line, until the runner that claims it says.
+ */
 const startSession = async (): Promise<CloudSession> => {
   const answer = await askApp<CloudSession>('POST', '/api/cloud-sessions', {
     repository: REPOSITORY,
@@ -594,7 +717,8 @@ const startSession = async (): Promise<CloudSession> => {
     harness: 'claude',
     personId: PERSON.id,
     workspaceId: current().signedIn.workspaceId,
-    runnerId: RUNNER_ID,
+    // The shared pool names no runner: the one that claims the session's lease runs it.
+    runnerId: null,
   });
   return answer.body;
 };
@@ -787,55 +911,76 @@ const chat = Effect.fn('chat')(function* (conversation: Conversation) {
 });
 
 /**
- * Every secret the test made: none may show in what any app process, the gateway or the runner
- * printed, nor in any entry logged where the conversation's client ran (`client`, when one
- * connected): its message parts, its cause and its annotations.
+ * Every secret the test made or the stand-in GitHub minted: none may show in what any app
+ * process, the gateway or the runner printed, nor in any entry logged where the conversation's
+ * client ran (`client`, when one connected): its message parts, its cause and its annotations.
+ * Nor may any of them but the person's own session and passes show in what the app answered the
+ * person (`answeredBodies`): a session, its record, its options, the model key's view. The
+ * workspace's model key and every git token (a renewal's rotated ones too) reach the runner's
+ * claim alone, and the runner scrubs them.
  */
 const expectNothingSecretPrinted = (passes: readonly string[], client?: ClientSeen) => {
-  const { runner, passPrivateKey, signedIn } = current();
+  const { runner, passPrivateKey, signedIn, gitHub } = current();
   const printed = [
     ...[...apps, ...gateways].flatMap((app) => [app.stdout(), app.stderr()]),
     runner.stdout(),
     runner.stderr(),
     ...(client?.logged ?? []),
   ].join('\n');
-  const secrets = [
+  const minted = gitHub.mints.map((mint) => mint.token);
+  // Every line of the app's private key's body, so no part of it shows either.
+  const appKey = gitHub.app.privateKeyPem
+    .split('\n')
+    .filter((line) => line !== '' && !line.startsWith('-----'));
+  const neverAnswered = [
     RUNNER_SECRET,
-    ANTHROPIC_API_KEY,
-    GIT_TOKEN,
+    MODEL_KEY,
     AUTH_SECRET,
     GATEWAY_SECRET,
     SESSION_SECRETS_KEY,
+    CONNECTION_SECRETS_KEY,
     String(passPrivateKey.d),
-    signedIn.token,
-    ...passes,
+    gitHub.app.clientSecret,
+    ...appKey,
+    ...minted,
   ];
-  for (const secret of secrets) {
+  // The pool lists the installation's repositories with a token of its own before any start.
+  expect(minted.length).toBeGreaterThan(0);
+  for (const secret of [...neverAnswered, signedIn.token, ...passes]) {
     expect(printed).not.toContain(secret);
+  }
+  const answers = answeredBodies.join('\n');
+  for (const secret of neverAnswered) {
+    expect(answers).not.toContain(secret);
   }
   // The runner's stdout is empty: everything it says goes to the app, its log to stderr.
   expect(runner.stdout()).toBe('');
 };
 
 /**
- * The runner over local sandboxes, dialling `app`, with only the test's stand-ins for its
- * secrets; its sandboxes' start script runs `sessionHost` (`CONSOLA_TEST_SESSION_HOST`).
+ * The runner over local sandboxes, calling `app`'s runner routes (`--api-url`, its origin) with
+ * the pool's token alone of its variables, as the test's stand-in: a session's model key and git
+ * token come with its claim. Its sandboxes are made in the machine's `sandboxes` (its `TMPDIR`),
+ * their start script runs `sessionHost` (`CONSOLA_TEST_SESSION_HOST`), and each records the
+ * variables it was made with in its folder (`CONSOLA_TEST_RECORD_SANDBOX_ENV`), which the test
+ * reads (`sandboxVariables`).
  */
 const startRunner = (on: Machine, app: App, sessionHost: readonly string[]): Started =>
-  startNode(
-    LOCAL_RUNNER,
-    ['--cell-url', `ws://127.0.0.1:${app.port}/api/runner`, '--runner-id', RUNNER_ID],
-    {
-      ...on.env,
-      CONSOLA_RUNNER_SECRET: RUNNER_SECRET,
-      CONSOLA_RUNNER_REPOSITORIES: REPOSITORY,
-      ANTHROPIC_API_KEY,
-      GIT_TOKEN,
-      CONSOLA_TEST_SESSION_HOST: JSON.stringify(sessionHost),
-    },
-  );
+  startNode(LOCAL_RUNNER, ['--api-url', app.url], {
+    ...on.env,
+    TMPDIR: on.sandboxes,
+    CONSOLA_RUNNER_SECRET: RUNNER_SECRET,
+    CONSOLA_TEST_SESSION_HOST: JSON.stringify(sessionHost),
+    CONSOLA_TEST_RECORD_SANDBOX_ENV: '1',
+  });
 
-/** The runner has said hello once the app offers its repository and harness to the person. */
+/**
+ * The runner is online once the app offers the person a session on the workspace's repository
+ * with Claude: a runner asked for work, the workspace has a model key for Claude, and its GitHub
+ * installation lists the repository. The pool reads a runner online for a minute after it last
+ * asked, so after a runner's restart this may answer before the new one has asked: a start then
+ * waits in line for it.
+ */
 const untilRunnerConnected = async (runner: Started) => {
   const options = await waitFor(async () => {
     if (!isRunning(runner.child)) {
@@ -843,11 +988,40 @@ const untilRunnerConnected = async (runner: Started) => {
     }
     const answer = await askApp<unknown>('GET', '/api/cloud-sessions/options');
     return answer.status === 200 ? answer.body : undefined;
-  }, 'the runner to connect');
+  }, 'the runner to ask for work');
   expect(options).toEqual({ repositories: [REPOSITORY], harnesses: ['claude'] });
 };
 
-beforeEach(async () => {
+/** The folder of the one local sandbox the runner runs, which its stop removes. */
+const theSandbox = (): string => {
+  const { sandboxes } = current().machine;
+  const made = readdirSync(sandboxes).filter((name) => name.startsWith('consola-local-sandbox-'));
+  expect(made).toHaveLength(1);
+  return join(sandboxes, made[0] ?? '');
+};
+
+/**
+ * What the one local sandbox the runner runs holds in its git token's file, which the runner
+ * wrote before the session's host started, and again with each fresh token a renewal brought.
+ */
+const gitTokenInSandbox = (): string => readFileSync(join(theSandbox(), GIT_TOKEN_FILE), 'utf8');
+
+/**
+ * The variables the one local sandbox the runner runs was made with, as the local provider
+ * recorded them (`LOCAL_SANDBOX_ENV_FILE`, which `startRunner` asks for). They hold the model key:
+ * compare them, never print them.
+ */
+const sandboxVariables = (): Readonly<Record<string, string>> =>
+  JSON.parse(readFileSync(join(theSandbox(), LOCAL_SANDBOX_ENV_FILE), 'utf8')) as Record<
+    string,
+    string
+  >;
+
+/** The tokens the stand-in GitHub minted for sessions (not the app's own, to list repositories). */
+const sessionMints = () => current().gitHub.mints.filter((mint) => mint.repositoryIds !== null);
+
+beforeEach(async ({ task }) => {
+  const settings = caseSettings.get(task.name) ?? {};
   if (!existsSync(APP_MAIN)) {
     throw new Error(
       `${APP_MAIN} is not built: run \`pnpm exec turbo run test --filter=@consola/cloud-session-e2e\`, which builds it first.`,
@@ -861,23 +1035,55 @@ beforeEach(async () => {
   for (const dir of [home, bin]) mkdirSync(dir, { recursive: true });
   writeFileSync(record, '');
   writeFakeClis(bin, record);
-  // No CLI's variable, none of the runner's secrets and no Consola setting comes from the
-  // developer's shell: the runner gets only the stand-ins the test gives it below.
+  // No CLI's variable, none of the runner's secrets, none of the variables it no longer reads (a
+  // git token, an API key) and no Consola setting comes from the developer's shell: the runner
+  // gets only the stand-in the test gives it below.
   const env: NodeJS.ProcessEnv = { ...process.env };
   const consolaVariables = Object.keys(env).filter((name) => name.startsWith('CONSOLA_'));
-  for (const name of [...cliVariablesIn(env), ...RUNNER_SECRET_VARIABLES, ...consolaVariables]) {
+  for (const name of [
+    ...cliVariablesIn(env),
+    ...RUNNER_SECRET_VARIABLES,
+    ...NO_LONGER_READ,
+    ...consolaVariables,
+  ]) {
     delete env[name];
   }
   Object.assign(env, homeVariables(home), { PATH: pathWith(bin) });
-  const on: Machine = { root, home, record, env, database: join(root, 'cloud-db') };
+  const sandboxes = mkdtempSync(join(tmpdir(), 'ccs-'));
+  const on: Machine = { root, home, record, env, database: join(root, 'cloud-db'), sandboxes };
   machine = on;
+  answeredBodies = [];
+  const standIn = await startStandInGitHub(root, { tokenLifetimeMs: settings.tokenLifetimeMs });
+  gitHub = standIn;
 
   const signedIn = await signIn(on);
   // The app's own key for passes (`pass-key:generate` makes one the same way).
   const passPrivateKey = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
-  const app = await startApp(on, { workspaceId: signedIn.workspaceId, passPrivateKey });
+  const app = await startApp(on, {
+    passPrivateKey,
+    gitHub: standIn,
+    leaseSeconds: settings.leaseSeconds,
+  });
+  // The person enters the workspace's Anthropic key in Settings › Model keys before any start:
+  // the pool offers Claude only with one, and hands it to the runner with each claim.
+  const keySet = await ask<unknown>({ app, signedIn }, 'PUT', '/api/model-keys/claude', {
+    key: MODEL_KEY,
+  });
+  expect(keySet).toEqual({
+    status: 200,
+    body: { harness: 'claude', state: 'set', setAt: expect.any(Number) },
+  });
   const runner = startRunner(on, app, REPLAY_SESSION_HOST);
-  cloud = { machine: on, signedIn, passPrivateKey, app, runner, sandboxPids: [] };
+  cloud = {
+    machine: on,
+    settings,
+    signedIn,
+    passPrivateKey,
+    gitHub: standIn,
+    app,
+    runner,
+    sandboxPids: [],
+  };
   await untilRunnerConnected(runner);
 }, WAIT_MS * 2);
 
@@ -885,8 +1091,10 @@ afterEach(async () => {
   const ended = cloud;
   const endedMachine = machine;
   const endedApps = apps;
+  const endedGitHub = gitHub;
   cloud = undefined;
   machine = undefined;
+  gitHub = undefined;
   apps = [];
   // Nothing outlives the test: the runner's sandboxes, the runner, then every app process.
   if (ended !== undefined) {
@@ -902,12 +1110,16 @@ afterEach(async () => {
   const endedGateways = gateways;
   gateways = [];
   for (const gateway of endedGateways) await stopApp(gateway);
+  await endedGitHub?.close();
   if (endedMachine === undefined) return;
   const calls = readCalls(endedMachine.record);
   rmSync(endedMachine.root, { recursive: true, force: true });
+  rmSync(endedMachine.sandboxes, { recursive: true, force: true });
   for (const call of calls) {
     expect(call).toMatchObject({ home: endedMachine.home, claudeConfigDir: '', codexHome: '' });
   }
+  // The app called GitHub only as GitHub answers: with its own token, for its installation.
+  expect(endedGitHub?.refused ?? []).toEqual([]);
 }, APP_STOP_GRACE_MS * 3);
 
 describe('a cloud session', () => {
@@ -921,6 +1133,28 @@ describe('a cloud session', () => {
       expect(hostUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
       const sandbox = sandboxProcesses();
       expect(sandbox.length).toBeGreaterThan(0);
+      // The claim brought the session's git token, which the stand-in GitHub minted for the
+      // session's one repository and the permissions a session asks for, and the runner wrote it
+      // where the template's git and `gh` read it, before the session's host started.
+      const sessionToken = sessionMints().at(-1);
+      expect(sessionToken).toMatchObject({
+        repositoryIds: [STAND_IN_REPOSITORY.id],
+        permissions: { contents: 'write', pull_requests: 'write', workflows: 'write' },
+      });
+      expect(gitTokenInSandbox()).toBe(`${sessionToken?.token}\n`);
+      // The claim's model key reached the sandbox under its harness's variable, and no token
+      // did: the git token is in its file alone. Compared, never printed.
+      const variables = sandboxVariables();
+      expect(variables.ANTHROPIC_API_KEY === MODEL_KEY, "the model key in the sandbox's").toBe(
+        true,
+      );
+      expect(Object.keys(variables)).not.toContain('GIT_TOKEN');
+      expect(Object.keys(variables)).not.toContain('GH_TOKEN');
+      const values = Object.values(variables);
+      expect(
+        current().gitHub.mints.some((mint) => values.includes(mint.token)),
+        "a token among the sandbox's variables",
+      ).toBe(false);
 
       const issued = await askApp<CloudSessionPass>('POST', `/api/cloud-sessions/${id}/pass`);
       expect(issued.status).toBe(200);
@@ -1034,7 +1268,7 @@ describe('a cloud session', () => {
         ),
       );
 
-      // The app told the runner, which stopped the sandbox: its replayed host is gone.
+      // The runner heard the stop on its poll and stopped the sandbox: its replayed host is gone.
       await noneAlive(sandbox, "the sandbox's processes to end");
       expect(await readSession(id)).toMatchObject({
         status: 'stopped',
@@ -1057,15 +1291,52 @@ describe('a cloud session', () => {
 
       const { runner } = current();
       runner.child.kill('SIGTERM');
-      // The runner says each session's end on its socket, stops its sandboxes, then closes.
+      // The runner says each session's end, stops its sandboxes, seals their records and lets
+      // their leases go, then exits.
       expect(await runner.exited).toEqual({ code: 0, signal: null });
       await noneAlive(sandbox, "the sandbox's processes to end");
-      // The app kept the end the runner said before it closed: not running, not failed.
+      // The app kept the end the runner said before it exited: not running, not failed.
       expect(await sessionOnceNot(id, 'running')).toMatchObject({
         status: 'stopped',
         error: null,
         errorCode: null,
       });
+      expectNothingSecretPrinted([]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  itOn(
+    { leaseSeconds: ROTATING_LEASE_SECONDS, tokenLifetimeMs: ROTATING_TOKEN_LIFETIME_MS },
+    "has a fresh git token put in its sandbox's file at its lease's renewals, and none printed",
+    async () => {
+      const { id } = await startSession();
+      expect(await sessionOnceNot(id, 'starting')).toMatchObject({ status: 'running' });
+      const sandbox = sandboxProcesses();
+      expect(sandbox.length).toBeGreaterThan(0);
+      const first = sessionMints()[0]?.token;
+      // Each renewal (about every 4 s) finds the session's token with less than fifteen minutes
+      // left, and brings a fresh one, which the runner writes over the token's file: the newest
+      // minted is what the file holds, once the runner has written it.
+      const newest = await waitFor(() => {
+        const minted = sessionMints();
+        const last = minted.at(-1);
+        if (minted.length < 2 || last === undefined) return undefined;
+        return gitTokenInSandbox() === `${last.token}\n` ? last.token : undefined;
+      }, "a renewal's fresh token in the sandbox's file");
+      expect(newest === first, "the claim's token still in the sandbox's file").toBe(false);
+
+      const stopped = await askApp<CloudSession>('POST', `/api/cloud-sessions/${id}/stop`);
+      expect(stopped.status).toBe(202);
+      await noneAlive(sandbox, "the sandbox's processes to end");
+      expect(await sessionOnceNot(id, 'running')).toMatchObject({
+        status: 'stopped',
+        error: null,
+        errorCode: null,
+      });
+      // Every token the stand-in minted, the claim's and each renewal's, is among what may never
+      // show in a log, a record or an answer.
+      expect(sessionMints().length).toBeGreaterThanOrEqual(2);
       expectNothingSecretPrinted([]);
     },
     TEST_TIMEOUT_MS,
@@ -1352,20 +1623,27 @@ if (!LOCALHOST_RESOLVES) {
   );
 }
 
-/** Stops the app and starts it again on its port, as a deploy does; the runner dials it again. */
+/**
+ * Stops the app and starts it again on its port, as a deploy does; the runner's calls fail
+ * meanwhile, and it makes them again until the app answers.
+ */
 const restartApp = async (gateway: AppGateway): Promise<App> => {
   const running = current();
   await stopApp(running.app);
   const app = await startApp(
     running.machine,
-    { workspaceId: running.signedIn.workspaceId, passPrivateKey: running.passPrivateKey },
+    {
+      passPrivateKey: running.passPrivateKey,
+      gitHub: running.gitHub,
+      leaseSeconds: running.settings.leaseSeconds,
+    },
     { port: running.app.port, gateway },
   );
   cloud = { ...running, app };
   await waitFor(async () => {
     const answer = await askApp<unknown>('GET', '/api/cloud-sessions/options');
     return answer.status === 200 ? true : undefined;
-  }, 'the runner to connect to the app again');
+  }, 'the app to offer sessions again');
   return app;
 };
 
@@ -1672,34 +1950,8 @@ describe('a sandbox link through the session gateway', () => {
   );
 });
 
-/** The GitHub App's installation the workspace holds: an id of the test's, for `sprocket`. */
-const INSTALLATION_ID = 4_242_001;
 /** The pull request whose event starts the agent run, at a head of the test's. */
 const PULL_REQUEST = { number: 7, head: 'a'.repeat(40) } as const;
-
-/**
- * Writes the GitHub App's installation the workspace holds into the app's folder, with the app
- * stopped, as the app's own connect writes it once GitHub answered (`github_installation`).
- */
-const writeInstallation = async (database: string, workspaceId: string) => {
-  const db = new PGlite(database);
-  try {
-    await db.query(
-      'insert into github_installation (installation_id, workspace_id, account_id, account_login, account_type, connected_by, connected_at) values ($1, $2, $3, $4, $5, $6, $7)',
-      [
-        INSTALLATION_ID,
-        workspaceId,
-        9001,
-        'sprocket',
-        'Organization',
-        PERSON.id,
-        new Date().toISOString(),
-      ],
-    );
-  } finally {
-    await db.close();
-  }
-};
 
 /**
  * The factory's agent team: an orchestrator that names the `tracker` server bare (so its read-only
@@ -1741,7 +1993,7 @@ const deliverPullRequest = async (app: App) => {
       labels: [],
     },
     repository: { full_name: REPOSITORY },
-    installation: { id: INSTALLATION_ID },
+    installation: { id: STAND_IN_INSTALLATION.id },
   });
   const signature = createHmac('sha256', WEBHOOK_SECRET).update(body).digest('hex');
   const response = await fetch(`${app.url}/api/github/webhooks`, {
@@ -1843,8 +2095,8 @@ describe("a cloud agent run's MCP servers", () => {
       before.runner.child.kill('SIGTERM');
       expect(await before.runner.exited).toEqual({ code: 0, signal: null });
       await stopApp(before.app);
-      const { machine: on, signedIn, passPrivateKey } = before;
-      await writeInstallation(on.database, signedIn.workspaceId);
+      // The workspace holds the stand-in GitHub's installation already, and its model key.
+      const { machine: on, passPrivateKey, gitHub, settings } = before;
 
       const stub = await startStubMcpServer({
         tools: ['list_issues', 'get_issue', 'save_comment'],
@@ -1882,7 +2134,7 @@ describe("a cloud agent run's MCP servers", () => {
 
         const app = await startApp(
           on,
-          { workspaceId: signedIn.workspaceId, passPrivateKey },
+          { passPrivateKey, gitHub, leaseSeconds: settings.leaseSeconds },
           {
             port: appPort,
             extra: {

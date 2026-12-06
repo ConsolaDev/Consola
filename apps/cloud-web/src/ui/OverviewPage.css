@@ -1,7 +1,8 @@
 /* The Overview, in the desktop's shapes: the workspace's icon in a 44px tile beside its name, over
-   a monospace row of its facts (General's manifest); then groups drawn as Connections draws them,
-   a quiet label over a bordered, rounded box. The one bold thing is the region's map, its own
-   region lit in the accent, once, as the page opens (and not at all under reduced motion). */
+   a monospace row of its facts (General's manifest); then its runs, a strip of tiles and the Runs
+   list's own rows; then groups drawn as Connections draws them, a quiet label over a bordered,
+   rounded box. The one bold thing is the region's map, its own region lit in the accent, once, as
+   the page opens (and not at all under reduced motion). */
 
 .overview-head {
   display: flex;
@@ -121,6 +122,343 @@
 .slug-refused {
   color: var(--text-2);
   font-family: var(--font-sans);
+}
+
+/* ---- The workspace's runs ---- */
+
+/* Close under the workspace's name, as its state is part of it, and a step apart from the groups
+   below. It sizes its parts by its own width, so the tiles fold two by two in a narrow column. */
+.overview-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  margin: -8px 0 8px;
+  container-type: inline-size;
+}
+
+/* One strip of tiles, parted by hairlines (the strip's own colour showing between them), so it
+   reads as one instrument rather than four cards. */
+.overview-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--gray-a5);
+  border-radius: var(--radius-group);
+  background: var(--gray-a5);
+  list-style: none;
+}
+
+.overview-stats > li {
+  display: flex;
+  min-width: 0;
+}
+
+.overview-stat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--gray-2);
+  color: var(--text);
+  text-decoration: none;
+  transition: background 100ms ease;
+}
+
+.overview-stat:hover {
+  background: var(--gray-3);
+}
+
+.overview-stat:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.overview-stat-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+}
+
+/* The glyph a run of the phase wears in the list, quiet until its phase has runs in it now. */
+.overview-stat-glyph {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-3);
+  transition: color var(--shell-duration) var(--shell-ease);
+}
+
+.overview-stat[data-lit][data-look="running"] .overview-stat-glyph {
+  color: var(--cyan);
+}
+
+/* What waits on a person is the one count that asks for a look, in the Runs chips' yellow. */
+.overview-stat[data-lit][data-look="needs-you"] .overview-stat-glyph,
+.overview-stat[data-lit][data-look="needs-you"] .overview-stat-count {
+  color: var(--warning);
+}
+
+/* The number, and beside it the time it covers: "5 now", "56 all time". */
+.overview-stat-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.overview-stat-span {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Where the tile leads, said as the pointer or the keyboard reaches it. */
+.overview-stat-go {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-3);
+  opacity: 0;
+  transform: translateX(-3px);
+  transition:
+    opacity 120ms ease,
+    transform var(--shell-duration) var(--shell-ease);
+}
+
+.overview-stat:hover .overview-stat-go,
+.overview-stat:focus-visible .overview-stat-go {
+  opacity: 1;
+  transform: none;
+}
+
+.overview-stat-count {
+  display: block;
+  flex: none;
+  height: 1.2em;
+  color: var(--text);
+  font-size: 24px;
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  transition: color var(--shell-duration) var(--shell-ease);
+}
+
+/* A count not read yet holds the number's place with a still bone. */
+.overview-stat-count[data-pending] {
+  display: flex;
+  align-items: center;
+  align-self: center;
+}
+
+.overview-stat-bone {
+  width: 28px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--hover);
+}
+
+/* A count a read moved rolls in from the side it came from, once. */
+.overview-stat-count[data-move="up"] {
+  animation: overview-count-up var(--shell-duration) var(--shell-ease) both;
+}
+
+.overview-stat-count[data-move="down"] {
+  animation: overview-count-down var(--shell-duration) var(--shell-ease) both;
+}
+
+@keyframes overview-count-up {
+  from {
+    opacity: 0;
+    transform: translateY(40%);
+  }
+}
+
+@keyframes overview-count-down {
+  from {
+    opacity: 0;
+    transform: translateY(-40%);
+  }
+}
+
+/* The newest runs, in the Runs list's own rows (`RunsList.css`), between two hairlines. */
+.overview-recent {
+  /* A row's hover, as a solid colour, as the Runs list has it. */
+  --row-hover-solid: color-mix(in srgb, rgb(17 17 17) 10%, var(--bg));
+
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .overview-recent {
+    --row-hover-solid: color-mix(in srgb, rgb(255 255 255) 10%, var(--bg));
+  }
+}
+
+.overview-recent-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.overview-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: -2px -4px -2px 0;
+  padding: 2px 4px 2px 6px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  text-decoration: none;
+}
+
+.overview-all:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.overview-all:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 0;
+}
+
+.overview-all svg {
+  transition: transform 150ms var(--shell-ease);
+}
+
+.overview-all:hover svg {
+  transform: translateX(2px);
+}
+
+.overview-stale {
+  margin: 0;
+  padding-inline: 2px;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+}
+
+.overview-recent-list {
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+/* A run a read brought slides in at the top, as the list's row washes in. */
+.overview-recent .runs-entry:has(> .runs-row[data-arrived]) {
+  animation: overview-row-in var(--shell-duration) var(--shell-ease) both;
+}
+
+@keyframes overview-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+.overview-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--gray-a5);
+  border-radius: var(--radius-group);
+  background: var(--gray-2);
+  font-size: var(--font-size-md);
+}
+
+.overview-notice p {
+  margin: 0;
+}
+
+/* No runs yet: a place for them, drawn dashed as a run still to start is, with where the first
+   one comes from. Its ring turns a notch, one dash, toward the way in when that is pointed at. */
+.overview-first {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 18px 20px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-group);
+}
+
+.overview-first-glyph {
+  display: inline-flex;
+  color: var(--text-3);
+}
+
+.overview-first-glyph svg {
+  transition: transform var(--shell-duration) var(--shell-ease);
+}
+
+.overview-first:has(.overview-first-go:hover, .overview-first-go:focus-visible)
+  .overview-first-glyph
+  svg {
+  transform: rotate(45deg);
+}
+
+.overview-first-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.overview-first-title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.overview-first-words {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.overview-first-go {
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+@container (max-width: 480px) {
+  .overview-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .overview-first {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .overview-first-go {
+    grid-column: 2;
+    justify-self: start;
+    margin-top: 8px;
+  }
+}
+
+/* As the Runs list does: a narrow page keeps a row's title, its starter and its time. */
+@media (max-width: 620px) {
+  .overview-recent .runs-tag {
+    display: none;
+  }
 }
 
 /* ---- Where the workspace is ---- */
@@ -264,11 +602,19 @@
 
 @media (prefers-reduced-motion: reduce) {
   .region-map-lit circle,
-  .slug[data-copied] .slug-icon svg {
+  .slug[data-copied] .slug-icon svg,
+  .overview-stat-count[data-move],
+  .overview-recent .runs-entry:has(> .runs-row[data-arrived]) {
     animation: none;
   }
 
-  .slug-icon {
+  .slug-icon,
+  .overview-stat,
+  .overview-stat-glyph,
+  .overview-stat-go,
+  .overview-stat-count,
+  .overview-all svg,
+  .overview-first-glyph svg {
     transition: none;
   }
 }

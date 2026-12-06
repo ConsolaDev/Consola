@@ -1,4 +1,4 @@
-import { isShellShortcut } from '../../utils/shellShortcut';
+import { isNewShellShortcut, isShellShortcut } from '../../utils/shellShortcut';
 import { isBrowserShortcut, matchWorkspaceShortcut } from '../../utils/platform';
 import { isInfoPanelShortcut } from '../../utils/infoPanelShortcut';
 import { isOpenInShortcut } from '../../utils/openInShortcut';
@@ -171,6 +171,7 @@ export function useTerminal({
       // sending numeric control sequences into the terminal.
       if (
         isShellShortcut(event) ||
+        isNewShellShortcut(event) ||
         isBrowserShortcut(event) ||
         isSidePanelShortcut(event) ||
         isInfoPanelShortcut(event) ||

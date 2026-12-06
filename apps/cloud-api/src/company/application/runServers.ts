@@ -4,7 +4,7 @@ import { CELL_FAILURE_CODES, transition } from '../domain/cloudSession.js';
 import type { CellFailureCode, CloudSession } from '../domain/cloudSession.js';
 import { RUN_SERVERS_WORDS, runServersProblem, serversOfRun } from '../domain/runServers.js';
 import type { AgentServers } from '../domain/runServers.js';
-import { handToRunner } from './cloudSessions.js';
+import { queueOnPool } from './cloudSessions.js';
 import type { AgentRunPorts } from './ports.js';
 
 /*
@@ -30,23 +30,23 @@ export function checkRunServers(
 }
 
 /**
- * Hands a recorded `starting` agent run to its runner (`handToRunner`), with its way to its MCP
+ * Hands a recorded `starting` agent run to the pool (`queueOnPool`), with its way to its MCP
  * servers when its agents use any: for each agent that names a server, a token of its own, made
  * now and kept as its hash, which reaches that agent's servers and no other agent's. A run whose
  * agents use none is handed over as it is, and no token is made. A run that uses some and cannot be
  * given its way to them ends `failed` with why, and nothing is sent: it never starts with fewer
- * servers than its agents' files name. The tokens are in the start alone, never in a row, a report
- * or an error. Answers the row as it is now.
+ * servers than its agents' files name. The tokens are in the start alone, never in a row in the
+ * clear, a report or an error: the shared pool keeps them sealed with the start's lease until a
+ * runner claims it (`queueStart`). Answers the row as it is now.
  */
 export async function handAgentRun(
-  ports: Pick<AgentRunPorts, 'sessions' | 'runners' | 'clock' | 'relay' | 'report'>,
+  ports: Pick<AgentRunPorts, 'sessions' | 'pool' | 'clock' | 'relay' | 'report'>,
   session: CloudSession,
-  runnerId: string,
   start: AgentRun,
   servers: { factoryId: string; resolved: AgentServers },
 ): Promise<CloudSession> {
   const given = serversOfRun(start, servers.resolved);
-  if (given.length === 0) return handToRunner(ports, session, runnerId, { agentRun: start });
+  if (given.length === 0) return queueOnPool(ports, session, start);
 
   const problem = checkRunServers(ports, start, session.harness, servers.resolved);
   const { relay } = ports;
@@ -91,8 +91,7 @@ export async function handAgentRun(
     ports.report(`The agent run ${session.id} did not start: the protocol refuses its relay.`);
     return endUnsent(ports, session, CELL_FAILURE_CODES.agentRunInvalid, null);
   }
-  const agentRun = read.value;
-  return handToRunner(ports, session, runnerId, { agentRun });
+  return queueOnPool(ports, session, read.value);
 }
 
 /** Ends a `starting` session that was sent to no runner, with why. Answers the row as it is now. */

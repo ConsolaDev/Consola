@@ -48,20 +48,21 @@ const filesCalling = (callee: string, matching: (call: Call) => boolean = () => 
   ].sort();
 
 describe('every start of an agent run', () => {
-  it('reaches its runner through `handToRunner`, the one caller of the runner channel', () => {
-    const channel = (call: Call) => call.args.length === 2;
-    expect(filesCalling('startSession', channel)).toEqual(['application/cloudSessions.ts']);
+  it('reaches the pool through `queueOnPool`, the one caller of the pool’s queue', () => {
+    // The `SessionPool`'s `queue(session, agentRun)`, never the lease store's own `queue(start)`.
+    const pool = (call: Call) => call.args.length === 2;
+    expect(filesCalling('queue', pool)).toEqual(['application/cloudSessions.ts']);
   });
 
   it('is handed over by `handAgentRun` alone, which gives it its servers', () => {
-    // `startSession`, a person's session on a repository, is no agent run: it hands over nothing more.
+    // `startSession`, a person's session on a repository, is no agent run: it queues none.
     const bare = CALLS.filter(
-      (call) => call.callee === 'handToRunner' && call.file !== 'application/runServers.ts',
+      (call) => call.callee === 'queueOnPool' && call.file !== 'application/runServers.ts',
     );
     expect(bare.map(({ file, args }) => [file, args.at(-1)])).toEqual([
-      ['application/cloudSessions.ts', '{}'],
+      ['application/cloudSessions.ts', 'null'],
     ]);
-    expect(filesCalling('handToRunner')).toEqual([
+    expect(filesCalling('queueOnPool')).toEqual([
       'application/cloudSessions.ts',
       'application/runServers.ts',
     ]);
@@ -103,13 +104,9 @@ describe('every start of an agent run', () => {
   });
 
   it('is found by this test as it would be written', () => {
-    const forgetful = 'await handToRunner(ports, session, runnerId, { agentRun: start });';
+    const forgetful = 'await queueOnPool(ports, session, start);';
     expect(callsIn('x.ts', forgetful)).toEqual([
-      {
-        file: 'x.ts',
-        callee: 'handToRunner',
-        args: ['ports', 'session', 'runnerId', '{ agentRun: start }'],
-      },
+      { file: 'x.ts', callee: 'queueOnPool', args: ['ports', 'session', 'start'] },
     ]);
   });
 });

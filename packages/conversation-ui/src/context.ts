@@ -1,9 +1,12 @@
 import type { InlineSkill } from '@consola/conversation-client/shared/inline-skills';
-import type { ChatAttachment } from '@consola/conversation';
+import type { ChatAttachment, RunId } from '@consola/conversation';
 import { createContext, useContext } from 'react';
 
 import type { ConversationAppHost } from './apps/appHost.ts';
+import type { CurrentFailure } from './items/failure.ts';
 import type { HostMessagePresenter } from './items/hostMessages.ts';
+import type { ConversationItemSource, OpenFileChange } from './items/itemSource.ts';
+import type { ConversationSignIn } from './items/signIn.ts';
 import type { ConversationSandboxLinks } from './links/sandboxLinks.ts';
 import { NO_IMAGES } from './markdown/imagePolicy.ts';
 import type { ImagePolicy } from './markdown/imagePolicy.ts';
@@ -17,6 +20,22 @@ export interface ConversationViewSettings {
    * it answers is ignored, and without it an attachment is drawn as its name and size.
    */
   readonly attachmentPreviewUrl?: ((attachment: ChatAttachment) => string | undefined) | undefined;
+  /**
+   * Reads a picture an answer embeds by its absolute path on the conversation's own computer, as its
+   * bytes (a raster image); undefined, or a rejection, when there is none. The path is untrusted: the
+   * app decides which files it reads. Keep it the same function across renders. Without it, such an
+   * image is not loaded.
+   */
+  readonly loadLocalImage?: ((path: string) => Promise<Blob | undefined>) | undefined;
+  /**
+   * Loads an image a message carries, as its bytes (a PNG, JPEG, GIF or WebP), for one
+   * `attachmentPreviewUrl` answers nothing for; undefined, or a rejection, when there is none. It
+   * is asked each time the message is drawn, so the app keeps what it loaded. While it loads, the
+   * image's place is held; one that does not load is drawn as its name and size.
+   */
+  readonly loadAttachmentImage?:
+    | ((attachment: ChatAttachment) => Promise<Blob | undefined>)
+    | undefined;
   /**
    * Where MCP apps' documents are served and how their requests run (`apps/appHost.ts`). Without
    * it, a tool with an app is drawn as a plain row.
@@ -43,6 +62,29 @@ export interface ConversationViewSettings {
    * with it is told it opens the thread (`HostMessage.first`).
    */
   readonly firstMessageId?: string | undefined;
+  /** The thread's first message is a subagent's task, of this name: one line until it is opened. */
+  readonly taskTitle?: string | undefined;
+  /**
+   * Reads what the projection leaves out of an item, for a row the person opens
+   * (`items/itemSource.ts`). Without it, an opened row says its output was not kept.
+   */
+  readonly itemSource?: ConversationItemSource | undefined;
+  /** Shows a file an edit changed in the app's own view. Without it, no row offers to. */
+  readonly onOpenFileChange?: ((change: OpenFileChange) => void) | undefined;
+  /** The folder the session works in, which paths are shortened against. */
+  readonly workspaceRoot?: string | undefined;
+  /**
+   * The failure that ended the thread's latest run, which the timeline reads from the projection
+   * (`currentFailure`): the one failed row that offers a way on. Every other is history.
+   */
+  readonly currentFailure?: CurrentFailure | null | undefined;
+  /**
+   * How a run that failed because its agent is signed out is fixed (`items/signIn.ts`). Without
+   * it, the row says what happened and offers no sign-in.
+   */
+  readonly signIn?: ConversationSignIn | undefined;
+  /** Sends a failed run's message again. Without it, no row offers to. */
+  readonly onTryAgain?: ((runId: RunId) => Promise<void>) | undefined;
 }
 
 const DEFAULT_SETTINGS: ConversationViewSettings = { imagePolicy: NO_IMAGES };

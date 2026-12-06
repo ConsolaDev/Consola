@@ -9,7 +9,7 @@ import type {
   FactoryVersion,
   TemplatesAnswer,
 } from '../domain/factories';
-import type { factoryCheckOf } from '../domain/factoryCheck';
+import type { checkFactory } from '../domain/factoryCheck';
 import {
   afterSave,
   broughtIn,
@@ -39,6 +39,7 @@ import {
   bodyLine,
   checkNaming,
   FACTORY_YML_SKELETON,
+  holdsAgent,
   nameFactsOf,
   namingStart,
   skeletonFor,
@@ -90,7 +91,6 @@ import { readMarkdownView, writeMarkdownView } from '../services/markdownView';
 import { CodeEditor } from './CodeEditor';
 import { EditorTabs } from './EditorTabs';
 import { FactoryFileTree } from './FactoryFileTree';
-import { FactoryTile } from './FactoryTile';
 import { keepDefinition, keptDefinition } from './factoryDrafts';
 import { MarkdownViewToggle } from './MarkdownViewToggle';
 import { ProblemsPanel } from './ProblemsPanel';
@@ -102,10 +102,11 @@ import './FactoryDefinition.css';
  * are made and kept. It takes the whole width of the page's sheet: a bar with the factory, its
  * version, what Save will do, "Add a template" and Save; the banner, until hidden; then the files
  * beside the editor, its tabs and the problems under it. A Markdown file opens rendered, edited
- * as it reads, or as source, as this browser last chose (`MarkdownViewToggle`). Files are added by kind (an automation,
- * an agent, a skill, a file inside a skill, `factory.yml`) or from a template, renamed and
- * removed in the tree, and edited in the editor, all a draft until Save sends the whole set as
- * the next version. A factory with no files offers the first ones where the editor would be.
+ * as it reads, or as source, as this browser last chose (`MarkdownViewToggle`). Files are added by kind (an agent,
+ * an automation, a skill, a file inside a skill, `factory.yml`: an agent team's) or from a
+ * template, renamed and removed in the tree, and edited in the editor, all a draft until Save sends
+ * the whole set as the next version. A factory with no files offers the first ones where the
+ * editor would be.
  *
  * The files are read from the API as the page opens (`GET /api/factories/{factoryId}`). A
  * factory the API no longer shows the person reads the panel's list again (`onChanged`), which
@@ -181,7 +182,7 @@ export function FactoryDefinitionPage({
 }
 
 /** The checker, loaded late: it carries the YAML parser and the schema. */
-type Checker = { check: typeof factoryCheckOf } | 'loading' | 'failed';
+type Checker = { check: typeof checkFactory } | 'loading' | 'failed';
 
 /** A naming field open in the tree: what it makes or renames, and what is typed. */
 type Naming = { target: NamingTarget; text: string };
@@ -262,7 +263,6 @@ function Workbench({
   const revealSeq = useRef(0);
   const [said, setSaid] = useState('');
   const [naming, setNaming] = useState<Naming | null>(null);
-  const [definedAutomations, setDefinedAutomations] = useState<string[]>([]);
   const [editorMoves, setEditorMoves] = useState<EditorMoves | null>(null);
   const [templates, setTemplates] = useState<Templates>({ kind: 'closed' });
   const [templateAdded, setTemplateAdded] = useState<string | null>(null);
@@ -293,7 +293,7 @@ function Workbench({
       })),
     [draft],
   );
-  const facts = useMemo(() => nameFactsOf(draft, definedAutomations), [draft, definedAutomations]);
+  const facts = useMemo(() => nameFactsOf(draft), [draft]);
   const canAddFactoryYml = !heldPaths(draft).has('factory.yml');
   const problems = useMemo(
     () => sortedProblems(fromApi ?? checked, paths),
@@ -314,7 +314,7 @@ function Workbench({
   useEffect(() => {
     let live = true;
     import('../domain/factoryCheck').then(
-      (module) => live && setChecker({ check: module.factoryCheckOf }),
+      (module) => live && setChecker({ check: module.checkFactory }),
       () => live && setChecker('failed'),
     );
     return () => {
@@ -328,13 +328,8 @@ function Workbench({
     if (typeof checker !== 'object') return;
     const timer = window.setTimeout(
       () => {
-        const { problems: found, definedAutomations: defined } = checker.check(filesOf(draft));
+        const found = checker.check(filesOf(draft));
         setChecked(found);
-        setDefinedAutomations((current) =>
-          current.length === defined.length && current.every((name, at) => name === defined[at])
-            ? current
-            : defined,
-        );
         const count = ownProblems(found).length;
         if (lastOwn.current !== null && lastOwn.current > 0 && count === 0) setCleared(true);
         if (lastOwn.current !== null && lastOwn.current !== count) setSaid(problemsCount(count));
@@ -579,7 +574,9 @@ function Workbench({
     switch (target.type) {
       case 'new':
       case 'new-in-skill': {
-        const content = skeletonFor(target.type === 'new' ? target.kind : 'skill-file', text);
+        const kind = target.type === 'new' ? target.kind : 'skill-file';
+        const firstAgent = !holdsAgent(pathsOf(draftRef.current));
+        const content = skeletonFor(kind, text, { firstAgent });
         const made = apply((current) => withFileAdded(current, check.path, content));
         if (pathsOf(made).includes(check.path)) openMade(check.path, content);
         return;
@@ -843,16 +840,16 @@ function Workbench({
                 <button
                   type="button"
                   className="button"
-                  onClick={() => startNaming({ type: 'new', kind: 'automation' })}
+                  onClick={() => startNaming({ type: 'new', kind: 'agent' })}
                 >
-                  {NEW_LABELS.automation}
+                  {NEW_LABELS.agent}
                 </button>
                 <button
                   type="button"
                   className="button"
-                  onClick={() => startNaming({ type: 'new', kind: 'agent' })}
+                  onClick={() => startNaming({ type: 'new', kind: 'automation' })}
                 >
-                  {NEW_LABELS.agent}
+                  {NEW_LABELS.automation}
                 </button>
                 {canAddFactoryYml && (
                   <button type="button" className="button" onClick={addFactoryYml}>
@@ -955,17 +952,15 @@ function TemplatesStrip({
   );
 }
 
-/** The page's bar: the factory, then what the page puts at its end. */
+/**
+ * The page's bar: what the page puts at its end (the version, Save). The breadcrumb bar above it
+ * names the factory and the page, which is still the page's one heading, for a screen reader.
+ */
 function DefinitionBar({ factory, children }: { factory: Factory; children?: ReactNode }) {
   return (
     <header className="definition-bar">
-      <h1 className="definition-crumbs">
-        <FactoryTile factory={factory} size={20} />
-        <span className="definition-crumb-factory">{factory.name}</span>
-        <span className="definition-crumb-sep" aria-hidden="true">
-          /
-        </span>
-        <span className="definition-crumb-page">{FACTORY_PAGE_LABELS.definition}</span>
+      <h1 className="sr-only">
+        {factory.name}: {FACTORY_PAGE_LABELS.definition}
       </h1>
       {children && <div className="definition-tools">{children}</div>}
     </header>

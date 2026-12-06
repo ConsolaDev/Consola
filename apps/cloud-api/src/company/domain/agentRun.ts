@@ -30,14 +30,15 @@ import type { AgentRun, AgentRunCheckout, Harness } from '@consola/runner-protoc
 import type { CellFailureCode, CloudSession, SessionOrigin, WebOrigin } from './cloudSession.js';
 import { CONTROLS, cutTo, firstLineOf, oneLineOf } from './oneLine.js';
 import { forRunOf } from './plugins.js';
-import { isoOfSeconds, REQUEST_TEXT_MAX_BYTES, stepRecordOf, WEB_TRIGGER_DETAIL } from './run.js';
-import type { RunItem, RunStatus, RunWrite, StepStatus, WaitingOn } from './run.js';
+import { isoOfSeconds, REQUEST_TEXT_MAX_BYTES, WEB_TRIGGER_DETAIL } from './run.js';
+import type { RunItem, RunStatus, RunWrite } from './run.js';
 
 /**
- * Agent runs: a software factory led by one agent, an alternative to the steps design. A GitHub event
- * fires an automation of a factory's team, which starts a cloud session nobody types into, whose
- * first agent is the automation's (by default the team's orchestrator). These are the rules the app
- * keeps about one: what it is called, where it came from, and the start it hands the runner.
+ * Agent runs: a software factory led by one agent. A GitHub event fires an automation of a
+ * factory's team, which starts a cloud session nobody types into, whose first agent is the
+ * automation's (by default the team's orchestrator); a person in Slack or in the web app starts
+ * one for the orchestrator. These are the rules the app keeps about one: what it is called, where
+ * it came from, the start it hands the runner, and the run it is in Runs.
  */
 
 /** The longest an agent run's title may be, in characters. */
@@ -327,10 +328,15 @@ export const FAILURE_WORDS: Record<CellFailureCode, string> = {
   runner_unreachable: 'The cell could not hand this run to its runner.',
   runner_failed: 'The runner says the run failed, and gave no reason.',
   runner_unavailable: 'No runner was connected for this workspace, so nothing ran.',
-  repository_not_offered: 'The runner does not offer this repository, so nothing ran.',
-  harness_not_offered: "The runner does not offer the first agent's harness, so nothing ran.",
+  repository_not_offered:
+    "Consola cannot work on this repository: neither the workspace's runner nor its GitHub connection offers it.",
+  harness_not_offered: "No runner ran the first agent's harness at the time, so nothing ran.",
   agent_run_invalid: 'The run could not be planned from its factory files, so nothing ran.',
   connections_unresolved: "An agent's MCP servers do not all resolve, so nothing ran.",
+  runner_lost: 'The runner running this run went away, and no other took it over, so it ended.',
+  start_waited_too_long: 'No runner had room for this run in time, so nothing ran.',
+  no_model_key: "The workspace has no model key for the first agent's harness, so nothing ran.",
+  github_unavailable: 'GitHub did not answer when this run started, so nothing ran.',
 };
 
 /**
@@ -370,28 +376,30 @@ function failureSaid(summary: string | undefined): string | null {
   return summaryLine(summary.slice(AGENT_RUN_FAILED_PREFIX.length));
 }
 
-/** Where an agent run stands: as a run, what it waits on, and as its one step. */
-export type Standing = { status: RunStatus; waitingOn: WaitingOn | null; step: StepStatus };
-
-/** Where an agent run stands, by its session and the runner's last report of it. */
-export function standingOf(session: CloudSession): Standing {
+/**
+ * Where an agent run stands, by its session and the runner's last report of it: `queued` while
+ * its session starts; while it runs, the report's `working` (`running`), `waiting` (on a person's
+ * answer), `done` (`completed`) or `failed`; once its session stopped, `completed` or `failed` by
+ * the report, else `cancelled`; `failed` when its session failed.
+ */
+export function standingOf(session: CloudSession): RunStatus {
   const state = session.agentRun?.state;
   switch (session.status) {
     case 'starting':
-      return { status: 'queued', waitingOn: null, step: 'queued' };
+      return 'queued';
     case 'running':
-      if (state === 'waiting') return { status: 'waiting', waitingOn: 'person', step: 'waiting' };
-      if (state === 'done') return { status: 'completed', waitingOn: null, step: 'completed' };
-      if (state === 'failed') return { status: 'failed', waitingOn: null, step: 'failed' };
-      return { status: 'running', waitingOn: null, step: 'running' };
+      if (state === 'waiting') return 'waiting';
+      if (state === 'done') return 'completed';
+      if (state === 'failed') return 'failed';
+      return 'running';
     case 'stopped':
       // The host stops once its run is over and nobody is connected: a stop after a finished run
       // is the run's end, not a cancel.
-      if (state === 'done') return { status: 'completed', waitingOn: null, step: 'completed' };
-      if (state === 'failed') return { status: 'failed', waitingOn: null, step: 'failed' };
-      return { status: 'cancelled', waitingOn: null, step: 'failed' };
+      if (state === 'done') return 'completed';
+      if (state === 'failed') return 'failed';
+      return 'cancelled';
     case 'failed':
-      return { status: 'failed', waitingOn: null, step: 'failed' };
+      return 'failed';
   }
 }
 
@@ -401,7 +409,7 @@ export function standingOf(session: CloudSession): Standing {
  * agent says so. Null while it has not failed.
  */
 export function agentRunError(session: CloudSession): string | null {
-  if (standingOf(session).status !== 'failed') return null;
+  if (standingOf(session) !== 'failed') return null;
   return (
     session.error ??
     (session.errorCode === null ? null : FAILURE_WORDS[session.errorCode]) ??
@@ -459,19 +467,17 @@ function itemOf(origin: SessionOrigin): RunItem | null {
 }
 
 /**
- * An agent run as the Runs pages show it: a **request** (the orchestrator spec, "A request is a
- * run"), since an automation of a team hands its event to an agent (by default the orchestrator)
- * rather than running steps of its own, and a request from Slack hands a person's message to the
- * orchestrator, as a session a person starts with a factory from the web app does. Its one step is
- * that agent (`orchestrator`), its trigger `event` (`pull_request`, `slack_mention`, `slack_dm`
- * and `slack_reply`), or `manual` for a request from the web app (`web`, a private run), its item the pull request or the Slack message (a
- * request from the web app has none, and is called by its origin's title instead), its text what
- * the agent was sent, who started it (the person who asked in Slack or on the web, else nobody),
- * and its
- * conversation the cloud session the agent works in. Its id is the session's. Where it stands
- * follows the session and the runner's last report (`standingOf`); an error is the runner's
- * message or the app's sentence for its own code (`agentRunError`). Null for a session that is no
- * agent run.
+ * An agent run as the Runs pages show it: a request handed to an agent of the factory's team (by
+ * default the orchestrator), by an automation of the team on a pull request's event, by a person
+ * in Slack, or by a person who started a session with the factory from the web app. Its agent is
+ * the one that takes the first turn, its trigger `event` (`pull_request`, `slack_mention`,
+ * `slack_dm` and `slack_reply`), or `manual` for a request from the web app (`web`, a private
+ * run), its item the pull request or the Slack message (a request from the web app has none, and
+ * is called by its origin's title instead), its request what the agent was sent, who started it
+ * (the person who asked in Slack or on the web, else nobody), and its conversation the cloud
+ * session the agent works in. Its id is the session's. Where it stands follows the session and
+ * the runner's last report (`standingOf`); an error is the runner's message or the app's sentence
+ * for its own code (`agentRunError`). Null for a session that is no agent run.
  */
 export function agentRunRecord(
   session: CloudSession,
@@ -480,7 +486,7 @@ export function agentRunRecord(
 ): RunWrite | null {
   const { origin } = session;
   if (origin === null) return null;
-  const { status, waitingOn, step } = standingOf(session);
+  const status = standingOf(session);
   const ended = status === 'completed' || status === 'failed' || status === 'cancelled';
   const error = agentRunError(session);
   const startedAt = session.status === 'starting' ? null : isoOfSeconds(session.createdAt);
@@ -489,37 +495,15 @@ export function agentRunRecord(
     id: session.id,
     factoryId: origin.factoryId,
     factoryVersion: facts.factoryVersion,
-    parent: null,
-    automation: null,
+    agent: origin.agent,
     status,
-    waitingOn,
     trigger: triggerOf(origin),
     triggerDetail: triggerDetailOf(origin),
     startedBy: facts.startedBy ?? null,
     item: itemOf(origin),
     ...(origin.kind === 'web' ? { title: origin.title } : {}),
     runner: 'cloud',
-    steps: [
-      stepRecordOf({
-        id: 'orchestrator',
-        kind: 'orchestrator',
-        status: step,
-        attempt: 1,
-        agent: origin.agent,
-        model: null,
-        startedAt,
-        finishedAt,
-        costUsd: null,
-        error,
-        skipped: null,
-      }),
-    ],
-    request: {
-      text: fitRequestText(facts.text),
-      budget: null,
-      spent: { usd: 0, runs: 0 },
-      question: null,
-    },
+    request: { text: fitRequestText(facts.text) },
     conversation: session.id,
     summary: ended ? summaryLine(session.agentRun?.summary) : null,
     error,

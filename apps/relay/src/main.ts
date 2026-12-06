@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { startRelay, systemClock } from './compose.js';
+import { CannotListen, startRelay, startedWords, systemClock } from './compose.js';
 import type { RunningRelay } from './compose.js';
 import { ConfigError, loadConfig } from './config.js';
 import type { RelayConfig } from './config.js';
@@ -9,10 +9,6 @@ import type { RelayConfig } from './config.js';
 const ENV_FILE = fileURLToPath(new URL('../.env', import.meta.url));
 
 if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
-
-/** A host and a port as an address names them: an IPv6 address in brackets. */
-const where = (host: string, port: number): string =>
-  `${host.includes(':') ? `[${host}]` : host}:${port}`;
 
 function cannotStart(problems: string[]): never {
   console.error(['The relay cannot start:', ...problems.map((p) => `  ${p}`)].join('\n'));
@@ -34,19 +30,16 @@ try {
     clock: systemClock,
   });
 } catch (error) {
-  // A port in use, say: the error's code, never anything of the configuration.
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
-      ? ` (${error.code})`
-      : '';
+  // A port in use, say: the door that failed, never anything else of the configuration. Any other
+  // failure is said by its name alone, since its message could quote the configuration.
   cannotStart([
-    `It could not listen on ${where(config.host, config.runPort)} and ${where(config.internalHost, config.internalPort)}${code}.`,
+    error instanceof CannotListen
+      ? error.message
+      : `It failed as it started (${error instanceof Error ? error.name : 'unknown'}).`,
   ]);
 }
 
-console.info(
-  `Consola relay: the run door on http://${where(config.host, running.runPort)}, the internal door on http://${where(config.internalHost, running.internalPort)}, for the API at ${config.apiUrl}${config.allowLoopback ? ' (loopback allowed)' : ''}`,
-);
+console.info(startedWords(running, config));
 
 let stopping = false;
 function stop() {

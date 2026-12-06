@@ -1,10 +1,12 @@
-import { RunId } from '@consola/conversation';
+import { NodeId, ProviderDriverKind, ProviderTurnId, RunId } from '@consola/conversation';
 import { describe, expect, it } from 'vite-plus/test';
 
+import type { ItemOf } from '../items/messages.tsx';
 import {
   assistantMessage,
   FIXTURE_AT,
   FIXTURE_THREAD,
+  itemBase,
   ITEM_FIXTURES,
   projectionOf,
   userMessage,
@@ -57,5 +59,80 @@ describe('timelineRows', () => {
   it('draws an item the host lists twice once', () => {
     const message = userMessage('twice', 0, 'Fix it.');
     expect(timelineRows(projectionOf([message, message]))).toHaveLength(1);
+  });
+
+  it('leaves out the active usage-limit rows when the composer strip shows the same stop', () => {
+    const limitedRun = RunId.make('run-limited');
+    const rootNodeId = NodeId.make('node-root');
+    const providerTurnId = ProviderTurnId.make('provider-turn-1');
+    const prompt = {
+      ...userMessage('prompt', 0, 'Fix it.'),
+      runId: limitedRun,
+      nodeId: rootNodeId,
+    };
+    const syntheticNotice = {
+      ...assistantMessage(
+        'claude-limit-msg',
+        1,
+        "You've hit your 5-hour limit · resets 3:20pm (Europe/Stockholm)",
+      ),
+      runId: limitedRun,
+      nodeId: rootNodeId,
+      providerTurnId,
+    };
+    const claudePauseNotice: ItemOf<'system_notice'> = {
+      ...itemBase('claude-pause', 2),
+      runId: limitedRun,
+      nodeId: rootNodeId,
+      providerTurnId,
+      nativeItemRef: {
+        driver: ProviderDriverKind.make('claudeAgent'),
+        nativeId: `usage-limit:${providerTurnId}:1`,
+        strength: 'weak',
+      },
+      type: 'system_notice',
+      message: 'Claude paused for a usage limit.',
+    };
+    const limitError: ItemOf<'error'> = {
+      ...itemBase('limit-error', 3, 'failed'),
+      runId: limitedRun,
+      nodeId: rootNodeId,
+      providerTurnId,
+      type: 'error',
+      failure: {
+        class: 'usage_limit',
+        message: 'Claude API rate limit reached. Try again later.',
+        code: 'api_error_429',
+        retryable: false,
+        resetAt: '2026-12-02T14:20:00.000Z',
+      },
+    };
+    const base = projectionOf([prompt, syntheticNotice, claudePauseNotice, limitError]);
+    const projection = {
+      ...base,
+      runs: [
+        {
+          ...({} as (typeof base.runs)[number]),
+          id: limitedRun,
+          threadId: FIXTURE_THREAD,
+          ordinal: 1,
+          rootNodeId,
+          status: 'failed' as const,
+          requestedAt: FIXTURE_AT,
+          startedAt: FIXTURE_AT,
+          completedAt: FIXTURE_AT,
+        },
+      ],
+    };
+
+    expect(timelineRows(projection).map((row) => row.item.id)).toEqual([
+      'prompt',
+      'claude-limit-msg',
+      'claude-pause',
+      'limit-error',
+    ]);
+    expect(
+      timelineRows(projection, { hideUsageLimitNotice: true }).map((row) => row.item.id),
+    ).toEqual(['prompt']);
   });
 });

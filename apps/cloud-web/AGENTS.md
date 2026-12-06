@@ -28,6 +28,8 @@ The app is built in layers, and imports point inward only.
   `SendCodeAnswer`, `CodeAnswer`); the sentences (`messages.ts`) for a
   failed sign-in or sign-out, a code not sent or refused, for each problem with a new workspace, a taken
   slug, a failed switch, an icon not set and the create form's hints;
+  model keys (`modelKeys.ts`: `ModelKeys`, `ModelKeyView`, `MODEL_KEY_WORDS`,
+  `MODEL_KEY_STATE_WORDS`, `MODEL_KEY_PROBLEM_WORDS`);
   connections (`connections.ts`: the answers of `/api/connections`, a
   Connect's results and what the callback sent the page back with,
   `readGitHubReturn`, the choice of an installation and its answers), the
@@ -50,23 +52,31 @@ The app is built in layers, and imports point inward only.
   factory's files (`factoryProblems.ts`: `FactoryProblem`, `problemOf`,
   `problemPath`, `problemCounts`, `ownProblems`, `sortedProblems`,
   `messageParts`) and the check that finds it as the person edits
-  (`factoryCheck.ts`, factory-spec's parser: see "Factories"), a person's
+  (`factoryCheck.ts`, factory-spec's `checkAgentTeamFiles`: see "Factories"), a person's
   changes over a version (`factoryDraft.ts`: `FactoryDraft`, `draftOf`,
   `withEdit`, `withFileAdded`, `withFiles` (a template's files),
   `withRenamed`, `withSkillRenamed`, `withRemoved`, `withSkillRemoved`, `withRestored`, `discarded`, `filesOf`,
   `fileMarks`, `changeSummary`, `pathMoves`, `broughtIn`, `afterSave`), the
   kinds of file a factory holds, their names and skeletons
-  (`factoryKinds.ts`: `NAME_RULE`, `pathFor`, `skeletonFor`, `checkNaming`,
-  `NamingTarget`), the files open as tabs (`factoryTabs.ts`) and how a
+  (`factoryKinds.ts`: `NAME_RULE`, `pathFor`, `holdsAgent`, `skeletonFor`,
+  `checkNaming`, `NamingTarget`), the files open as tabs (`factoryTabs.ts`) and how a
   Markdown file is shown and edited drawn (`markdownView.ts`: `MarkdownView`,
   `MARKDOWN_VIEWS`, `isMarkdownPath`, a list item's line, `listLineOf`, with
   what Enter and Backspace do there, `listContinuation` and `listMarkerAt`,
   `toggledTaskBox` and `linkTarget`), how
   the panel and the address name them (`factoryNav.ts`:
   `FACTORY_PAGES`, `DEFAULT_FACTORY_PAGE`, `factoryRouteOfHash`,
-  `hashOfFactoryPage`, `factoryLanding`, the fold rules `isUnfolded` and
-  `withFold`, and a tile's colour, `factoryHue`) and their sentences
-  (`factoryMessages.ts`); a session a person starts with a factory from its
+  `hashOfFactoryPage` and a tile's colour, `factoryHue`), which factory the
+  panel shows and the picker's rules (`factoryPicker.ts`: `currentFactoryOf`,
+  where a pick leads, `destinationOfPick`, a factory's runs,
+  `hashOfFactoryRuns`, finding one by what is typed, `factoriesNamed`,
+  `factoriesMatching` and `matchIn`, a new one by that name,
+  `newFactoryNameOf`, and the one last picked as this browser keeps it,
+  `readPickedText`) and their sentences (`factoryMessages.ts`); where the
+  dashboard is (`dashboardPlace.ts`: `DashboardPlace`, `placeOf`, the factory
+  the address names, `factoryNamedBy`, and the panel's row for the page on
+  screen, `openRowsOf`) and the breadcrumb bar it shows (`crumbs.ts`: `Crumb`,
+  `crumbsOf`, `RunCrumbFacts`); a session a person starts with a factory from its
   New session page (`factorySession.ts`: `FactorySessionRefusal`,
   `FactorySessionAnswer`, `isBlankMessage`, `opensStartedSession`) and its
   sentences (`factorySessionMessages.ts`); runs
@@ -75,11 +85,8 @@ The app is built in layers, and imports point inward only.
   filters (`runFilters.ts`), where the section is (`runsRoute.ts`, with where
   the Sessions section's old addresses lead, `runsHashOfOldSession`), how a run
   is said (`runWords.ts`, a request from the web app's `isWebRequest`
-  included), how a step is traced (`stepTrace.ts`), the file
-  behind a run (`runFile.ts`, shaded by the desktop's YAML tokenizer,
-  `yamlTokens.ts`), approving one (`runApproval.ts`), how a run ran as its
-  info panel says it (`runFacts.ts`: `harnessFacts`, `usageFacts`,
-  `placesOf`, `momentsOf`, `stepsFacts`, the chat's `ChatFacts` and
+  included), how a run ran as its info panel says it (`runFacts.ts`:
+  `harnessFacts`, `usageFacts`, `placesOf`, `momentsOf`, the chat's `ChatFacts` and
   `ThreadFacts`, `mergeChatFacts`, a model's name, `modelName` and
   `sameModel`, and `tokensInWords`; see "How a run ran") and the pages'
   sentences (`runMessages.ts`; see "Runs"); the cloud sessions runs'
@@ -178,8 +185,9 @@ The app is built in layers, and imports point inward only.
   (`threadFacts.ts`: `threadFactsOf`, see "How a run ran"); `oldChatLeftovers.ts`: `sweepOldChatLeftovers`, what the
   chat before it kept in the browser; `slack.ts`: `slackService`; `members.ts`: `membersService`; `invites.ts`: `previewInvitation`,
   `acceptInvitation`, `declineInvitation`, `loadMyInvitations`;
-  `mcpConnections.ts`: `mcpConnectionsService`; `plugins.ts`:
-  `pluginsService`; `sandboxLinks.ts`: `sandboxLinksService`), Better
+  `mcpConnections.ts`: `mcpConnectionsService`; `modelKeys.ts`:
+  `modelKeysService`; `plugins.ts`: `pluginsService`; `sandboxLinks.ts`:
+  `sandboxLinksService`), Better
   Auth's client (`authClient.ts`: `signInWith` a provider, `sendSignInCode`,
   `signInWithCode`, `enterAfterSignIn`, `lastSignInMethod`, `signOut`,
   `signInWithAnotherAccount`), the
@@ -192,9 +200,8 @@ The app is built in layers, and imports point inward only.
   `currentSettingsPageId`, `openSettingsPage`, `onSettingsPageChange`;
   `gitHubRedirect.ts`: `takeGitHubReturn`, `goToGitHub`;
   `connectionsAddress.ts`: `connectionPageReturnedTo`; `runsAddress.ts`:
-  `currentRunsHash`, `onRunsAddressChange`, `showRunsFilters`,
-  `showRunPlace`; `inviteAddress.ts`: `currentInviteToken`, `onInviteChange`,
-  `leaveInvite`; `slackAddress.ts`: `currentSlackLinkToken`,
+  `currentRunsHash`, `onRunsAddressChange`, `showRunsFilters`;
+  `inviteAddress.ts`: `currentInviteToken`, `onInviteChange`, `leaveInvite`; `slackAddress.ts`: `currentSlackLinkToken`,
   `onSlackLinkChange`, `leaveSlackLink`, `takeSlackResult`, `goToSlack`;
   `linkAddress.ts`: `currentLinkRoute`, `onLinkRouteChange`, `goToLink`;
   `mcpSignInAddress.ts`: `takeMcpSignInResult`, `goToSignIn`, `onStillHere`), whether the
@@ -204,7 +211,8 @@ The app is built in layers, and imports point inward only.
   `shortcutModifier`, `⌘` or `Ctrl+`, the panel's shortcut as it is said,
   `panelShortcutWords` and `panelShortcutAria`, the page's own keys,
   `onPanelShortcut` and `onEscape`, and `holdEscape`), and the browser's storage, for a
-  convenience only (`foldStore.ts`: `readUnfolded`, `writeUnfolded`;
+  convenience only (`pickedFactoryStore.ts`: `readPickedFactory`,
+  `writePickedFactory`, the factory last picked in each workspace;
   `panelStore.ts`: `readPanelShown`, `writePanelShown`, whether the panel
   beside the rail is shown;
   `runPagePrefs.ts`, what this browser keeps of a run's page;
@@ -222,14 +230,14 @@ The app is built in layers, and imports point inward only.
   `SignOutButton`, and its workspace menu, `WorkspaceSwitcher`), the
   dashboard (`Dashboard.tsx` in its shell: the rail, `Rail.tsx`, with its
   sections, `railSections.tsx`, and the workspace and account menu at its
-  foot, `WorkspaceAccountMenu.tsx`; the panel's toggle and the notch the
-  sheet makes around it, `PanelToggle.tsx`; and the open rail section's
+  foot, `WorkspaceAccountMenu.tsx`; the panel's toggle,
+  `PanelToggle.tsx`; the breadcrumb bar, `Crumbs.tsx`; and the open rail section's
   panel, `SectionPanel.tsx`; with
   the switch and the invites' answers both workspace menus share,
   `useWorkspaceSwitch.ts` and `useInviteAnswers.ts`), its list
   of sections `sections.tsx` with each section's page, such as
-  `OverviewPage.tsx` with `RegionMap` and `CopySlug`, and `RunsSection.tsx`
-  with the list and a run's page (see "Runs"), which holds a request's session
+  `OverviewPage.tsx` with `OverviewRuns`, `RegionMap` and `CopySlug`, and `RunsSection.tsx`
+  with the list and a run's page (see "Runs"), which holds a run's session
   through `useCloudSession`, stops it with `RunStop` and shows it with
   `SessionConversation`, whose chat, `SessionChat` (with the per-session drafts
   of `composerDrafts.ts` and the starred models of `useModelFavourites.ts`),
@@ -245,9 +253,14 @@ The app is built in layers, and imports point inward only.
   `CodeReader.tsx`, and the hooks `usePlugins.ts`, `useOpenedPlugin.ts` and `useReading.ts`; and
   `SkillsPage.tsx`; see
   "Plugins"), and
-  its Factories group
-  `FactoriesNav.tsx` with `FactoryTile`, `useFactories`, `NewFactoryDialog`
-  and a factory's pages, `FactoryView.tsx` with `FactorySessionPage` (the
+  the breadcrumb bar on every page, `Crumbs.tsx`, with what it knows of each
+  run, `runCrumbs.ts`; the Agents panel's Factory group `FactoryGroup.tsx`,
+  with the picker,
+  `FactoryPicker.tsx`, `FactoryTile`, `Highlighted` (the part of a name that
+  matched), `useFactories`, the list handed to the pages that show it,
+  `factoriesContext.ts`, `NewFactoryDialog`, the Factories page,
+  `FactoriesPage.tsx`, and a factory's pages, `FactoryView.tsx` with
+  `FactorySessionPage` (the
   text it holds per factory while the person is away,
   `factorySessionDrafts.ts`, and the start on its way,
   `factorySessionStarts.ts`), `FactoryDefinitionPage` (its
@@ -261,7 +274,7 @@ The app is built in layers, and imports point inward only.
   with `WorkspaceIconPicker`, `ConnectionsPage.tsx` with
   `ConnectionsOverview.tsx`, `GitHubConnectionPage.tsx` and
   `SlackConnectionPage.tsx`, drawn with `ConnectionParts.tsx`,
-  `MembersPage.tsx`, and `TeamsPage.tsx` with
+  `ModelKeysPage.tsx`, `MembersPage.tsx`, and `TeamsPage.tsx` with
   `TeamCard.tsx` and `TeamNameForm.tsx`), the pieces they share (`Avatar`,
   `WorkspaceIcon`, `BrandMark` on the sign-in screen) and `styles.css`. A hook
   goes beside them (`usePoll.ts`: `usePoll`, `useNow`; `useSandboxLinks.ts`,
@@ -440,15 +453,16 @@ The section needs the API running (`pnpm dev:cloud`).
 The workspace's factories live in the API with their files
 (`apps/cloud-api/AGENTS.md`, "Factories"), and the dashboard reaches them
 as Teams does (above, and "What a workspace holds": the workspace named on
-every call, the states the API answers). They are no section: the Agents
-panel lists them in a group of their own under its pages, each with its pages
-under it, as Warp lists its factories, drawn as the desktop app draws its
-sidebar.
+every call, the states the API answers). The Agents panel shows one factory
+at a time, after Entire's projects: a picker for the current factory, with only
+that factory's pages under it, drawn as the desktop app draws its sidebar; the
+Factories page lists them all.
 
-- **Read once, for the panel and the page alike.** `useFactories`
+- **Read once, for every place that shows them.** `useFactories`
   (`Dashboard`) reads `GET /api/factories` and `GET /api/teams` together, so
-  the panel's names and the factory page open always agree, and reads them
-  again after any create, rename or move.
+  the panel, the picker, the breadcrumb bar, the Factories page
+  (`factoriesContext.ts`) and the factory page open always agree, and reads
+  them again after any create, rename or move.
 - **The API decides who sees which factory**: owners and admins every
   factory, a member the factories of the teams they are in. The page shows
   the list exactly as it comes and never filters it; nothing on the page
@@ -458,29 +472,71 @@ sidebar.
   it is made and when it moves: exactly the teams the API lets the person
   make a factory for, or move one to. A team the list does not hold (read
   between a change and the next load) is "Another team", never an id.
-- **The panel's group** (`FactoriesNav`): the heading Factories, with +
-  for New factory; under it every factory, a row of its tile (its initial on
-  a square its id colours, `factoryHue`, so it keeps it when renamed), its
-  name and a chevron. The row opens the factory's definition and unfolds it;
-  the chevron folds or unfolds any factory, the open one included, labelled
-  "Show/Hide <name>'s sections". Arriving at a factory (its row, a link, the
-  address) unfolds it; folded, the factory open marks its own row. Which
-  factories are unfolded is kept per workspace in the browser's storage
-  (`foldStore.ts`), read defensively and only a convenience. What could not
-  be listed is one quiet line under the heading (loading, Consola Cloud
-  not answering, another workspace open, signed out), with
-  Try again where it helps; no factory is "No factories yet", with + still
-  there.
+- **The panel's group** (`FactoryGroup`), under Overview, Runs and
+  Factories, which stay whatever factory is picked: the heading Factory, with
+  + for New factory; under it the picker's trigger, the current factory's
+  tile (its initial on a square its id colours, `factoryHue`, so it keeps it
+  when renamed), its name and the up-and-down chevrons, nothing else (no
+  team: "Team / Factory" read as one name); under that only the current
+  factory's rows: New session, Runs (the Runs list narrowed to it,
+  `#/runs?factory=<id>`, `hashOfFactoryRuns`), Factory definition and
+  Settings. When another factory is picked, its tile and name come into the
+  trigger quickly where the last one's were. What could not be listed is one
+  quiet line under the heading (loading, Consola Cloud not answering, another
+  workspace open, signed out), with Try again where it helps; no factory is
+  "No factories yet", with New factory beside it and + still there.
+- **The current factory** (`currentFactoryOf`) is the one the address names
+  (`factoryNamedBy`): a factory's page, the Runs list narrowed to one
+  factory, or a run once its record (or the list that showed it) says its
+  factory; else the one the person last picked in this workspace, as this
+  browser keeps it (`pickedFactoryStore.ts`, read defensively, only a
+  convenience); else the first listed. A factory the address names becomes the
+  one last picked, so Overview, the Factories page and MCPs keep showing the
+  factory the person was just in. One the list does not hold (gone, or now
+  another team's) is passed over.
+- **The picker** (`FactoryPicker`, a Radix Popover in the app's look, wider
+  than the panel's trigger so a name is read whole, a long one on two lines
+  with all of it in the row's title) opens from the panel's trigger and from
+  the chevron beside the factory in the breadcrumb bar, lined up with the
+  factory's name there. Its search field ("Switch to…") takes the keyboard and
+  narrows the factories as it is typed (`factoriesNamed`: by name alone, the
+  names that start with it first, then those with a word that does, the part
+  that matched set in full weight, `Highlighted`), each a row of its tile and
+  its whole name, ✓ on the current one. It is a combobox over one listbox: the
+  arrows, Home and End move through the rows while the keyboard stays in the
+  field, Enter takes one, Escape and Tab close it and hand the keyboard back
+  to what opened it, and a click outside closes it. At its foot, in view
+  however long the list: All factories (the Factories page) and New factory.
+  Typing a name no factory has offers "New factory named “…”"
+  (`newFactoryNameOf`), which opens New factory with that name filled in.
+- **Picking keeps the kind of page** (`destinationOfPick`): on a factory's
+  page, the same page of the picked factory; on Runs (narrowed or not, its
+  other filters kept, as the list's own factory chip keeps them) or a run, the
+  picked factory's runs; anywhere else (Overview, Factories, MCPs) its
+  definition.
+- **The Factories page** (`FactoriesPage`, `#/factories`, the third of the
+  Agents panel's pages), after Entire's Projects page: "Search factories…" at
+  the top left (`/` puts the keyboard there, as on Runs) and New factory at
+  the right, then a row for each factory the API lists, in its order: its
+  tile, its name over its team, and quiet facts at the right that the list
+  itself says (where its files come from, its latest version and when that was
+  saved), which give way first when the column is narrow. No count of its
+  runs: that would take a read of Runs per factory. A row opens the factory's
+  definition. The search narrows the rows by a factory's name or its team's
+  (`factoriesMatching`), the part that matched marked. Its states: loading
+  (still rows), unavailable with Try again, no factory yet (what a factory is,
+  and New factory), and no match (New factory named “…”, and Clear search).
 - **A factory has three pages, and only those**, at
   `#/factories/<id>/<page>` (`factoryRouteOfHash`, `hashOfFactoryPage`), in
   the panel's order (`FACTORY_PAGES`): New session (`session`), Factory
-  definition and Settings. A page comes with its own epic; never list one
-  that does nothing. A factory with no page named, or one this build does not
-  have, opens its definition (`DEFAULT_FACTORY_PAGE`), though New session is
-  listed first: it is where a person starts something with the factory, the
-  other two what it is made of. `#/factories` alone lands, in place of itself
-  (`replaceHash`), on the first factory's definition, or Overview when there
-  is none (`factoryLanding`).
+  definition and Settings; the panel lists the factory's Runs between the
+  first two, the Runs list narrowed to it, no page of its own. A page comes
+  with its own epic; never list one that does nothing. A factory with no
+  page named, or one this build does not have, opens its definition
+  (`DEFAULT_FACTORY_PAGE`), though New session is listed first: it is where a
+  person starts something with the factory, the other two what it is made of.
+  `#/factories` alone is the Factories page, and so is an id that cannot be
+  read; every factory address made before still opens its page.
 - **A factory's page** (`FactoryView`) sets its tile and name over a row of
   its facts (its team, where its files come from), then the page; New session
   and the definition lay themselves out on the whole sheet
@@ -489,8 +545,8 @@ sidebar.
 - **New session** (`FactorySessionPage`, `FactorySession.css`) starts a
   session with the factory, for its orchestrator, with the person's first
   message (`apps/cloud-api/AGENTS.md`, "Requests from the web"), as canvas
-  option G draws it: a centred column of at most 760px whose first row sits
-  below the panel toggle's notch, the factory's tile at 40px beside its name,
+  option G draws it: a centred column of at most 760px whose first row is
+  the factory's tile at 40px beside its name,
   then a plain text area that grows with what is typed ("Message <name>…";
   Enter sends, Shift+Enter breaks the line, and Enter while an input method
   composes does neither), over a row with the "Private to you" chip (a lock;
@@ -516,7 +572,11 @@ sidebar.
   empty, too long or unsendable, the factory gone, no orchestrator in its
   files, connections that do not resolve in the API's own words, files that
   cannot be turned into a session, a repository or harness the runner does
-  not offer, no runner, a session that could not be saved), and so does a
+  not offer, no model key for the harness its orchestrator runs on, which the
+  409 names ("This workspace has no Claude Code key. An owner or admin can
+  add one in Settings › Model keys."), no runner, GitHub not answering ("GitHub
+  didn’t answer. Try again in a moment."), a session that could not be
+  saved), and so does a
   start the API recorded but that ended `failed` at once because its runner
   could not be told, or its way to its MCP servers could not be made
   (`opensStartedSession`, `startEndedWords`), and the
@@ -526,50 +586,71 @@ sidebar.
   The page's words name the factory and say "session"; none says "agent".
 - **Factory definition** (`FactoryDefinitionPage`, CON-74, CON-133) is where
   a factory's files are made and kept, in the browser, with no clone: files
-  are added, renamed, removed and edited here, all a draft until Save. It
+  are added, renamed, removed and edited here, all a draft until Save. A
+  factory is an agent team (`apps/cloud-api/AGENTS.md`, "Factories"): the
+  steps design was dropped on 2026-11-28, and nothing of it is made or offered
+  here. It
   stays at the level of files; forms over a file come later, on pages beside
   it. It takes the whole width of the page's sheet
   (`factoryLayout`) and loads only when it opens (`React.lazy`), since it
-  carries the editor. A bar (the factory, "Version N, saved <when>", "by
-  you" when it was the person, `savedWords`; what Save will do,
-  `changeLine`; Add a template, Discard and Save), the banner until it is
+  carries the editor. A bar under the breadcrumb bar, which names the
+  factory and the page ("Version N, saved <when>", "by you" when it was the
+  person, `savedWords`; what Save will do, `changeLine`; Add a template,
+  Discard and Save), the banner until it is
   hidden for good in this browser, then the files beside the editor:
   - **The files** (`FactoryFileTree`) as the folder holds them
-    (`fileGroups`): `factory.yml`, then `automations/`, `agents/` and
+    (`fileGroups`): `factory.yml`, then `agents/`, `automations/` and
     `skills/`, which always show, empty or not, a skill's files under the
     skill. A filter by path (`/` puts the keyboard there) hides the folders
     with no match. A file the person changed has a dot, one the saved
     version lacks "new", one renamed "renamed" with its old path in the
-    title; its own problems a red count. A file in a folder of its folder
-    (`orchestrator/agent.md` under `agents`, an agent team's layout) sets that
-    inner folder quieter, and it gives way first when the row is narrow. A
-    factory with no files shows its empty folders, and offers New automation, New agent, `factory.yml` and
-    Add a template where the editor would be.
+    title; its own problems a red count. An agent's or automation's row
+    (`orchestrator/agent.md` under `agents`) leads with its folder's name, the
+    one that tells it apart, and its file's name after it is quieter and gives
+    way first when the row is narrow; a file deeper in a skill
+    (`refs/queries.md`) sets its inner folder quieter instead, and that gives
+    way first. A factory with no files shows its empty folders, and offers New
+    agent, New automation, `factory.yml` and Add a template where the editor
+    would be, under a line that says the first agent leads the factory.
   - **New by kind, never by path** (`factoryKinds.ts`). The + at the tree's
-    top offers New automation, New agent, New skill, and `factory.yml` while
-    there is none; each format folder's + makes its kind, a skill's + a file
-    inside it. The person types a name in a field with the path's fixed
-    parts around it (`agents/ [reviewer] .md`), checked as it is typed
-    (`checkNaming`: the name rule, a path the draft holds or holds under
-    Removed, an automation `factory.yml` defines as the latest check read
-    it, a skill's file path as a factory path), with one sentence under it
-    (`nameSentence`). Enter makes the file from its kind's skeleton, which
-    passes the checker (an automation's is `on: manual`, so it never starts
-    a run by itself), and opens it in front with the caret in its body. The
-    name rule is a copy of factory-spec's, pinned by `factoryKinds.test.ts`
-    through the checker, so the page's bundle never loads factory-spec
-    early. Environments are not offered: a stored factory refuses them.
+    top offers New agent, New automation, New skill, and `factory.yml` while
+    there is none; each folder's + makes its kind, a skill's + a file inside
+    it. Each kind is a folder: an agent is `agents/<name>/agent.md`, an
+    automation `automations/<name>/automation.md`, a skill
+    `skills/<name>/SKILL.md`. The person types a name in a field with the
+    path's fixed parts around it (`agents/ [reviewer] /agent.md`; they give
+    way to the name when the row is narrow, what follows it first), checked as
+    it is typed (`checkNaming`: the name rule, a folder the draft holds a file
+    in or holds one in under Removed, a skill's file path as a factory path),
+    with one sentence under it (`nameSentence`). Enter makes the file from its
+    kind's skeleton and opens it in front with the caret in its body. A
+    factory's first agent is its orchestrator (`agentType: ORCHESTRATOR`,
+    `holdsAgent`), a later one an agent it dispatches (`CUSTOM`); an
+    automation's skeleton names no `agent:`, so it goes to the orchestrator,
+    takes an opened pull request, and is `enabled: false`, so it starts no
+    run until the person turns it on; `factory.yml`'s holds `version: 1` and
+    an empty `repos:`, said in a comment. Each passes the checker, but an
+    automation in a factory with no orchestrator yet, which the problems say.
+    The name rule is the narrowest of factory-spec's (an agent's or
+    automation's folder and a skill's), copied and pinned by
+    `factoryKinds.test.ts` through the checker, so the page's bundle never
+    loads factory-spec early.
   - **Rename and delete** from each file's ⋯, also on a right-click, and F2
-    and Delete on the row (`factory.yml` deletes only; a skill's `SKILL.md`
-    neither, its skill's ⋯ acting on the folder). A rename keeps the file's
-    text and its tab's place, and renaming it back leaves no change;
-    renaming a skill moves its folder and its `SKILL.md`'s `name:`, nothing
-    else (a reference elsewhere shows as a problem). A delete asks nothing:
+    and Delete on the row (`factory.yml` deletes only, and so does any file
+    the team does not read, a steps file among them; a skill's `SKILL.md`
+    neither, its skill's ⋯ acting on the folder). Renaming an agent or an
+    automation renames its folder (`agents/ [reviewer] /agent.md`). A rename
+    keeps the file's text and its tab's place, and renaming it back leaves no
+    change; renaming a skill moves its folder and its `SKILL.md`'s `name:`,
+    and renaming an agent moves nothing else either (an automation's
+    `agent:`, or a `spawnableBy`, naming it shows as a problem). A delete asks nothing:
     the file, or the whole skill as one entry, waits under "Removed on save"
     with the person's text, and Restore brings it back as it was (off, and
     saying why, while a file holds a path it would take).
   - **The editor** (`CodeEditor`, CodeMirror 6) shows the files open as tabs
-    (`EditorTabs`, `factoryTabs.ts`; closing one keeps its edits), each file
+    (`EditorTabs`, `factoryTabs.ts`; closing one keeps its edits; a tab names
+    a file in a folder of its folder by that folder too, `review/agent.md`,
+    since every agent's file is an `agent.md`), each file
     keeping its own undo history and place, which follow it when it is
     renamed (`pathMoves`); a change is always the shown file's, at the path
     it has now. YAML, and Markdown with YAML
@@ -600,13 +681,17 @@ sidebar.
     shows its description, never its picture. Turning the view keeps the line
     at the editor's top where it was.
   - **Problems as the person types.** `factoryCheck.ts` runs factory-spec's
-    `parseFactory` over the set as the API reads it (`storedFactoryFiles`),
-    shortly after typing stops. A set holding an agent team (`hasAgentTeam`)
-    is checked as the API's `checkFactoryFiles` checks it, a rule kept in
-    step by hand: the team's trees (`agents/<n>/…`, `automations/<n>/…`) are
-    left out of that parse, and `parseAgentTeam`'s issues, each on its file,
-    join the problems. It is loaded with `import()` once the page
-    opens: it carries YAML and zod. factory-spec is built as CommonJS, so
+    `checkAgentTeamFiles` over the set shortly after typing stops: the very
+    function the API's `checkFactoryFiles` checks a save with, so the two
+    never drift. It reads `factory.yml` (`version: 1`, `repos:`), every
+    agent, automation and skill and the references across them, and says of
+    any other path what it is: a file in the old steps format
+    (`automations/<name>.yaml`, `agents/<name>.md`, `environments/…`,
+    `factory.yml`'s `automations:` and `mcpServers:`) says where the team
+    keeps the same thing, so a factory saved before the design was dropped
+    opens with its steps files named as problems, each to move or delete. A
+    blank factory, or one with `factory.yml` alone, has none. It is loaded
+    with `import()` once the page opens: it carries YAML and zod. factory-spec is built as CommonJS, so
     `vite.config.ts` has the dev server pre-bundle it and the build convert
     it (`COMMONJS_LINKED`). A problem shows in the panel under the
     editor (`ProblemsPanel`), as a wavy line and a red line number, and in
@@ -615,7 +700,8 @@ sidebar.
     the line once. Save stays off while any problem of the files' own
     stands; ⌘S then lights the panel's head and says why.
   - **Save** sends every file as the next version, from the version they
-    were read from (`POST /api/factories/{factoryId}/versions`), adds,
+    were read from (`POST /api/factories/{factoryId}/versions`, which
+    answers the version it saved and nothing beside it), adds,
     renames and removals being only a different set: no service, route or
     contract knows of them. The API checks again and is the authority:
     what it finds that the page did not (its limits on the set) shows in the
@@ -632,8 +718,8 @@ sidebar.
     "Removed on save". Discard returns to the saved version: new files go,
     removed ones come back, renames are undone.
   - **Add a template**, in the bar (and in a factory with no files), reads
-    `GET /api/factory-templates` as it opens and lists each template (the
-    code review team, an agent team) with Add, which merges its files into
+    `GET /api/factory-templates` as it opens and lists each template, agent
+    teams alone (today the code review team), with Add, which merges its files into
     the draft (`withFiles`): a file at the same path takes the template's
     text, a path the draft lacks is a new file, and one the person removed
     stays under "Removed on save". A strip says how many were added,
@@ -661,14 +747,16 @@ sidebar.
   are the servers the factory's agents may use and what their files ask of
   them.
 - **New factory** is a dialog over the dashboard (`NewFactoryDialog`, a
-  native modal `<dialog>` drawn as the desktop's dialogs): a name
+  native modal `<dialog>` drawn as the desktop's dialogs), opened from the
+  group's +, the picker's foot, the Factories page, or a name typed that no
+  factory has (filled in, `newFactoryDraft`), the keyboard in the name: a name
   (`checkFactoryName`, the API's rule), the team that owns it (chosen for
   the person when they are in one only) and where its files come from:
   stored by Consola, with a GitHub repository shown as coming later and never
   chosen. Every problem is said under its field (`messagesForFactoryChange`).
   Someone the API lists in no team is told to ask an owner or admin to add
   them to one. Once made, it closes, the list is read again, and the new
-  factory's definition opens.
+  factory, now the current one, opens on its definition.
 
 ## Runs
 
@@ -678,63 +766,59 @@ The Runs section (`#/runs`, `ui/RunsSection.tsx`, a `wide` entry of
 (`services/runs.ts`), naming the workspace on every call as Teams and
 Factories do. The API decides
 everything: which runs a person sees (a member, those of their teams'
-factories), each run's phase (a request rolls up to `needs-you` while one of
-its automations does), the chips' counts and what the menus offer
-(`facets`). The page never derives a phase. A request is a run whose step is
-the factory's orchestrator; the automations it starts are its children.
+factories), each run's phase, the chips' counts and the factories the picker
+offers (`facets`). The page never derives a phase.
+
+Every run is an agent run (below, "Agent runs"): a request handed to an
+agent of a factory's team (`RunDetail.agent`, by default its orchestrator),
+whose `conversation` is a cloud session it works in, started by a pull
+request's event, a message in Slack or a person's New session. The steps
+engine, whose runs had step traces, approvals and the automations a request
+started, went on 2026-11-28; the API keeps nothing of it either
+(`apps/cloud-api/AGENTS.md`, "Runs"), and nothing on these pages draws it.
 
 - **The address holds the place.** The list is `#/runs`, its filters after
   `?` (`runFilters.ts`: `filtersOfQuery`, `queryOfFilters`, one order for one
-  set, `background=1` for the three background triggers, an unknown value
-  dropped); a run is `#/runs/<id>` (`runsRoute.ts`), and where on its page
-  after `?`: the view (`view=file` for an automation run's file,
-  `view=automations` for a request's automations; none is the page's first,
-  its steps or its conversation), the step chosen (`step=<id>`) and the
-  automation opened (`run=<id>`, `placeOfQuery`). A run opens as a new history entry
-  (its row is a link); a filter, a view or a step chosen replaces the entry
-  (`showRunsFilters`, `showRunPlace`, which tell their listeners, since
-  `replaceState` fires no `hashchange`). The run's page leads back to the
-  list as the section last showed it.
+  set, an unknown value dropped, an older link's `automation`, `trigger` and
+  `background` among them); a run is `#/runs/<id>` (`runsRoute.ts`), and
+  whatever follows its `?` (a view, a step or an automation an older build
+  kept there) is let go. A run opens as a new history entry (its row is a
+  link); a filter changed replaces the entry (`showRunsFilters`, which tells
+  its listeners, since `replaceState` fires no `hashchange`; the dashboard is
+  one, so the bar and the panel follow a factory picked in the list). The
+  run's page leads back to the list as the section last showed it.
 - **Filters**: the factory picker (every factory, a team's, or one, under
   their teams: `factoriesByTeam`), My runs, a chip per phase with the API's
   count (Running, Complete, Failed, Blocked for `needs-you`, Cancelled for
-  `stopped`; several at once are any of them), Background runs, the Filter
-  menu (an automation, how runs were started) and search, which the list
-  follows once typing settles (`/` puts the keyboard there). My runs and
-  Background runs exclude each other; an automation is sent with its factory,
-  since the API matches its name in every factory otherwise.
-- **The list reads itself again** (`usePoll`): every 5 s while a run shown,
-  the opened requests' automations included, can change, every 30 s once none
-  can, never while the tab is hidden (`pageVisibility.ts`), and at once when
-  it shows again. One read at a time; a new filter starts again, and a read
-  for the old one is never shown. A refresh asks for the newest runs, as many
-  as are shown (`refreshLimit`, up to 100), and `mergeRefresh` lays them over
-  the rows, keeping any pushed past its end, so Load more goes on after them.
-  A refresh that fails keeps the rows and says when they were read.
-- **A row** is Warp's: the status (a request's with a badge counting the
-  automations it started, coloured by the one most worth a look), the title,
+  `stopped`; several at once are any of them), and search, which the list
+  follows once typing settles (`/` puts the keyboard there). Clear, at the
+  chips' end, shows while any is set.
+- **The list reads itself again** (`usePoll`): every 5 s while a run shown
+  can change, every 30 s once none can, never while the tab is hidden
+  (`pageVisibility.ts`), and at once when it shows again. One read at a time;
+  a new filter starts again, and a read for the old one is never shown. A
+  refresh asks for the newest runs, as many as are shown (`refreshLimit`, up
+  to 100), and `mergeRefresh` lays them over the rows, keeping any pushed past
+  its end, so Load more goes on after them. A refresh that fails keeps the
+  rows and says when they were read.
+- **A row** is Warp's, and a link to the run's page: the status, the title,
   the item and factory as tags, who started it (a member's picture, someone
-  who left, or a schedule, event or poll's mark: `starterOf`) and when. A
-  request's chevron opens its automations under it, read from its run's
-  answer and again with the list while they can change.
-- **A run's page** is the desktop's session: its header ("Runs / request /
-  name", the name in the accent, a status chip, Stop, the item's link and the
-  info panel's toggle), the main pane, and the info panel (`ui/InfoPanel.tsx`, the
-  desktop's sections, rows and folds, redrawn; `ui/RunInfoPanel.tsx`). A
-  request's sections are Request (its status, who or what started it, the
-  automation that fired, its factory and version, a link to the factory's
-  definition, the agent that takes the first turn, its item, and when it
-  started and ended), then, for an agent run, Harness and model, Usage,
-  Sandbox and Agents (below, "How a run ran"), then Automations (each live; a
-  row opens that automation in the request's Automations tab, scrolled to,
-  and a modifier-click its own page) and Budget, which an agent run with no
-  budget says in Usage instead; an automation run's are Run (linking its
-  request, with when it started and ended and where it ran), Usage (its agent
-  steps together) and Definition. It
-  reads the run again every 3 s while it or an automation it started works,
-  every 15 s while it waits on someone, and not at all once nothing can change.
-  Whether the panel shows and which sections are folded are kept in this
-  browser (`runPagePrefs.ts`).
+  who left, or an event's mark: `starterOf`) and when. The Overview's Recent
+  runs are the same rows.
+- **A run's page** is the desktop's session: its header (a status chip, Stop,
+  the item's link and the info panel's toggle, under the breadcrumb bar,
+  which names the run under its own factory, "Consola / factory / Runs /
+  name", however it was opened: see "The dashboard"), the main pane, its
+  conversation (`ui/RunPane.tsx`), and the info panel (`ui/InfoPanel.tsx`,
+  the desktop's sections, rows and folds, redrawn; `ui/RunInfoPanel.tsx`).
+  Its first section is Request: its status, who or what started it, the
+  automation of its team that fired, its factory and version, a link to the
+  factory's definition, the agent that takes the first turn
+  (`RunDetail.agent`), its item, and when it started and ended; then Harness
+  and model, Usage, Sandbox and Agents (below, "How a run ran"), unless its
+  session could not be read. It reads the run again every 3 s while it works, every 15 s while it
+  waits on someone, and not at all once it has ended. Whether the panel shows
+  and which sections are folded are kept in this browser (`runPagePrefs.ts`).
 - **How a run ran** (`domain/runFacts.ts`, drawn by `RunInfoPanel`'s
   `InfoFacts` and `InfoFact`: a quiet name and the fact at the row's end,
   cut with an ellipsis, the whole in its `title`). Each fact comes from what
@@ -756,26 +840,20 @@ the factory's orchestrator; the automations it starts are its children.
   - **Usage**: the thread's turns (one per message it worked on), how long
     they took together, the tokens its ended turns used ("At least" when one
     did not report all of it), its context as last reported, the harness's
-    own subagents, the run's cost when one was reported, and Budget "None"
-    for a request with none. What the agents it dispatched used is in their
-    own conversations, which nothing reads: Agents says so.
+    own subagents, and the run's cost when one was reported. What the agents
+    it dispatched used is in their own conversations, which nothing reads:
+    Agents says so.
   - **Sandbox**: the repository (a link to it on GitHub), the commit a pull
     request's run checks out (a link) or "Default branch" (which commit is not
     recorded) or "Empty folder", and where it runs.
-  - **Agents**: what the runner reported of each dispatched agent (above,
+  - **Agents**: what the runner reported of each dispatched agent (below,
     "The agents it dispatched"), with the model its file asks for.
-  - **An automation run's Usage** adds up its agent steps: the models their
-    turns reported (`StepSummary.model`, a step no turn reported on saying
-    nothing), the agents that ran, their turns with retries, and the cost.
   - **Live, then ended.** The chat reads the facts from the thread it shows,
     live or from the record (`SessionChatView.facts`, kept as one object
     until it says something new, so a reply streaming changes nothing), and
     tells the page (`SessionChat`'s `onFacts`); `useCloudSession` keeps them
-    (`facts`, `mergeChatFacts`), so they stay while another tab is in front,
-    and what only a live host says (the CLI's version, the model's levels)
-    stays once the record takes the chat's place. Behind the Automations tab
-    the chat is not open, so a run whose facts were never read says to open
-    the Conversation tab (`CONVERSATION_AWAY_WORDS`).
+    (`facts`, `mergeChatFacts`), so what only a live host says (the CLI's
+    version, the model's levels) stays once the record takes the chat's place.
   - **No row jumps.** A fact still to come keeps its row with a dash ("Not
     known yet" for a screen reader); a fact that will never come is left
     out: a session that never ran has no model settings or usage, and a
@@ -784,7 +862,7 @@ the factory's orchestrator; the automations it starts are its children.
     drawn as text, and a link is made only from what reads as a GitHub
     repository and a 40-character commit (`gitHubUrl`). The facts are the
     run's page's, so a private request's reach nobody but its person.
-- **Stop** (`RunStop`, in the header) shows while the session a request's
+- **Stop** (`RunStop`, in the header) shows while the session a run's
   conversation is held in starts or runs, to whoever the API shows that
   session to: a request from Slack or an automation's, any member; one from
   the web app, its person. It asks first, in place ("Stop this run?", Keep it,
@@ -792,67 +870,14 @@ the factory's orchestrator; the automations it starts are its children.
   `cloudSessionsService.stopSession`, shows the session ended at once
   (`showStopped`) and reads the run again. A stop that failed leaves Stop
   there and says why in a line under the header (`messageForStopAnswer`).
-- **An automation run's steps are the desktop's trace** (`ui/StepTrace.tsx`,
-  its words in `domain/stepTrace.ts`, after the desktop's `StepsRunView`,
-  `StepDetailView` and `stepDetail.ts`): the steps in the file's order, each a
-  row of its status, id, kind, a line of what it did (`stepSummary`: what it
-  set or wrote, what it printed, its error, why it did not run, a running
-  command's last line) and its time and facts (`rowFacts`), opening in place.
-  A step that failed, runs or waits opens by itself and stays open; the
-  person's choice wins, and Expand all and Collapse all set every step. Open,
-  a step shows what it was asked (the prompt or action, or the command and its
-  env, as written in the factory version the run executed, and the file it is
-  in), what it is doing or did (turns against the cap, model, denied tools,
-  the attempts line; a command's result and the end of its output, kept
-  scrolled to its end while the person has not scrolled up) and what it
-  produced (the error, outputs, artifacts by name and size). A failed run's
-  note says where it broke, and the step's name opens it, scrolls to it and
-  lights it once. What a command printed is cleaned of the terminal's codes
-  (`cleanOutput`: every escape sequence, every control character but a
-  newline and a tab, and the characters that reorder text; a carriage return
-  redraws its line). Nothing opens a session or an artifact's content yet,
-  and an agent step says its conversation comes later.
-- **The file behind a run** (`ui/RunFileView.tsx`, the design mock's File
-  view, with no lines drawn between steps): when the API holds it
-  (`RunDetail.source`), Steps and File are a tablist at the trace's head.
-  File shows the automation's file at the version the run executed, shaded
-  (`yamlTokens`), numbered, with its path, `v<n> · latest` or `latest is
-  v<m>`, and Copy; in a `factory.yml` that holds others, the automation's own
-  lines are whole and the rest quieter. The steps it holds are named above
-  it, the keyboard's way to them. The chosen step's lines are lit; a click on
-  a step's lines chooses it and offers Show in steps; an open step offers
-  "View in file · lines a–b", which shows and lights its lines once. An
-  address naming a step arrives at it once, in either view.
-- **Definition** (the info panel, after Run, only for a run with a `source`):
-  the file (a link to File), the version against the latest, the trigger,
-  the mode and what it applies to (`runFile.ts`).
-- **Approving a run** (`ui/ApprovalCard.tsx`, at the top of either pane while
-  `RunDetail.approval` is set): the API's reason, what approving lets run
-  (each command, each agent with its prompt's first line; a request has
-  none), and "Anyone on <team> can approve this." Anyone on the factory's
-  owning team (the API's `mayAnswer`) gets Approve and Dismiss, which asks
-  once, in place; everyone else reads the card alone. `approveRun` sends
-  `POST /api/runs/{runId}/approval` for the version asked about; the API
-  records the first answer for that version and the run's runner acts on
-  it, so the card becomes a one-line receipt ("Approved by you · 2m ago. It
-  starts when its runner picks it up.") and the page reads the run again.
-  Every refusal (not on the team, the run gone, not waiting, answered first,
-  the version moved, the API's own states) has its own sentence
-  (`messageForApproveAnswer`) and reads the run again. This is the one thing
-  on the pages that writes.
-- **A request's pane is two tabs** (`RequestPane`, under the approval card):
-  Conversation, first and shown unless the address says otherwise, and
-  Automations with their count. Choosing one, or opening an automation,
-  replaces the address's entry (`showRunPlace`).
-- **A request's conversation is its cloud session's, once it has one.** An
-  agent run is a request whose `conversation` names its session (see
-  "A run's session", "Agent runs"). The page reads that session for itself
-  (`useCloudSession`, from `RunPage`'s `WithHeldSession`, keyed by the
-  session), whichever tab is in front, so the header's Stop and the info panel
-  follow it and a tab switch reads nothing again; its Conversation tab shows
-  it (`SessionConversation`).
+- **A run's conversation is its cloud session's.** An agent run is a request
+  whose `conversation` names its session (see "A run's session", "Agent
+  runs"). The page reads that session for itself (`useCloudSession`, from
+  `RunPage`'s `WithHeldSession`, keyed by the session), so the header's Stop
+  and the info panel follow it; its main pane shows it (`RunPane`, through
+  `SessionConversation`).
   - **One conversation.** Once the chat has a conversation to show, live or
-    read from the session's record, the tab is the chat alone
+    read from the session's record, the pane is the chat alone
     (`SessionChat`, see "A run's session"): no report above it (the orchestrator's
     result is its last message), no line of where the run came from (the
     info panel and the header say it), no warning about unpushed changes
@@ -864,18 +889,16 @@ the factory's orchestrator; the automations it starts are its children.
     shows the conversation; an ended one whose record is still read, or was
     never kept, keeps a frame of its own height under the request): the page
     is the window's height (`.run-page:has(…)`), the pane drops its gutter,
-    and the chat spans it whole, with no box of its own, so its scrollbar sits
-    at the pane's edge beside the info panel; conversation-ui centres the
-    items in the conversation's measure (`--cui-content-width`, 52rem) and the
-    composer under them, 96px wider (`--cui-composer-width`), and the tabs,
-    the approval card and a stale read's line keep the items' column above it
-    (`.run-request-pane` is 52rem wide whatever its tab shows, so the tabs
-    never move). It opens at its latest message. Nothing in the pane reaches
-    past it (`overflow-x: clip`),
-    so the info panel keeps its 300px in the window at every width. At 960px
-    and narrower, where the info panel stands above the pane, the page
-    scrolls again and the chat keeps a window's height less the header and
-    the tabs.
+    and the chat spans it whole, from the header down, with no box of its
+    own, so its scrollbar sits at the pane's edge beside the info panel;
+    conversation-ui centres the items in the conversation's measure
+    (`--cui-content-width`, 52rem) and the composer under them, 96px wider
+    (`--cui-composer-width`), and a stale read's line keeps the items' column
+    above it. It opens at its latest message. Nothing in the pane reaches past
+    it (`overflow-x: clip`), so the info panel keeps its 300px in the window
+    at every width. At 960px and narrower, where the info panel stands above
+    the pane, the page scrolls again and the chat keeps a window's height less
+    the header.
   - **Its first message is the request** (`requestFramingOf`, see "Agent
     runs").
   - **The agents it dispatched** are the info panel's Agents section, after
@@ -897,25 +920,13 @@ the factory's orchestrator; the automations it starts are its children.
     only the words stand there: the whole prompt would fill the page, then fold.
   - **Every step of loading keeps one column**: the run's loading bars, the
     words before the chat and the chat's own loading line all start at the
-    tabs' left edge (`RunPage.css`), and only the words change between steps.
-
-  A request no person started says who handed it over by its trigger
-  ("Event"). Any other request (`conversation === null`) shows the request as
-  the person gave it and says what will join it. An open question's words are
-  not in the API, so the page says when it was asked and its deadline.
-- **The automations a request started** (`ui/RequestAutomations.tsx`, the
-  Automations tab): `RunDetail.children` in the order the orchestrator
-  started them, numbered so, each a row of its status, its automation, where
-  it is (`childStateWords`: the step it is on, what it waits for, or how it
-  ended) and when it started, how long it worked and what it cost
-  (`childFactsWords`), live with the page's reads. A row opens in place onto
-  that run's own step trace (`StepTrace`, its Steps and File its own, never
-  the address's), read from `GET /api/runs/{id}` as it opens and again while
-  it can change, with "Open run" to its page; one that waits for approval
-  says to answer it there. An automation that failed, works or waits opens
-  by itself; the person's choice wins. The info panel's rows and an address
-  naming one open it, scroll to it and light it once (`reveal.ts`). No line
-  is drawn from one automation to another: no flow graph, by decision.
+    conversation's left edge (`RunPage.css`), and only the words change
+    between steps.
+- **A run's status** is one of the API's six (`statusWords`, `lookOf`):
+  queued, running, waiting ("Waiting for an answer": an agent run waits on a
+  person alone), completed, failed or cancelled; a word a newer API sends is
+  said as it sent it, and drawn by its phase. A run starts on an event or by a
+  person (`triggerWords`).
 - **A request from Slack** (CON-144) says so wherever its item would show: its
   item is the message (`kind: 'slack'`, its permalink and first line, no
   `repo` or `number`), its `triggerDetail` says how it came (`slack_mention`,
@@ -924,7 +935,7 @@ the factory's orchestrator; the automations it starts are its children.
   finds Slack by either sign: the row's tag is Slack's mark and "Slack", the
   info panel's row "Mentioned in Slack", "Direct message in Slack" or "Reply in
   a Slack thread" with Open in Slack,
-  and the header's link opens the message. Its Conversation tab says none of
+  and the header's link opens the message. Its conversation says none of
   it again: the info panel's Sandbox section names the repository it works in
   once the session is read, or "No repository" for a factory that names none
   (CON-166), and its chat opens on what the person asked (see "Agent runs").
@@ -941,10 +952,9 @@ the factory's orchestrator; the automations it starts are its children.
   you" for a pointer and a screen reader), the info panel's row "Started in
   Consola" with "Private to you", and the request as it was sent, before the
   chat has a conversation, is "From you, privately" over its first line, the
-  prompt folded under it (`requestFramingOf`). Its Conversation tab holds its
-  session as any agent run's does. Its trigger is `manual`, so the Filter
-  menu's "By a person" and My runs hold it, and Background runs and Event
-  never do (a request from Slack stays `event`).
+  prompt folded under it (`requestFramingOf`). Its page holds its session as
+  any agent run's does. Its trigger is `manual`, so My runs holds it (a
+  request from Slack stays `event`).
 - **A session's origin is read by its kind, never assumed.** An agent run is
   started by an automation on a pull request (`kind: 'automation'`, with an
   `item`), by a request from Slack (`kind: 'slack'`: its factory, its
@@ -960,8 +970,7 @@ the factory's orchestrator; the automations it starts are its children.
 - **Type is the scale's** (`--font-size-xs` to `--font-size-xl`, the weights
   and line heights in `styles.css`), never pixels: 14px for titles, names,
   fields, buttons and chips, 12px for what supports them (meta lines, the
-  info panel's rows), 11px only for tags, the steps' model and a status's
-  count badge.
+  info panel's rows), 11px only for tags.
 - **States** are the API's, as Teams has them (`messageForRefusal`),
   with `invalid` (filters the API could not read: Clear filters) and a run
   not found (none, or one of another team's factories: the API says the
@@ -969,16 +978,16 @@ the factory's orchestrator; the automations it starts are its children.
   offers to clear them.
 
 The section needs the API running (`pnpm dev:cloud`);
-`pnpm --filter @consola/cloud-api db:seed` writes demo runs into a local
-database.
+`pnpm --filter @consola/cloud-api db:seed` writes demo agent runs into a local
+database: one finished, and two that never ran.
 
 ## A run's session
 
-A request's conversation is held in a cloud session: a sandbox the workspace's
+A run's conversation is held in a cloud session: a sandbox the workspace's
 runner runs, with an agent CLI working in it (`apps/cloud-api/AGENTS.md`,
 "Cloud sessions"). Its run's page is the one place the web app shows it, in
-the Conversation tab (`SessionConversation`, `SessionConversation.css`), from
-the session `useCloudSession` holds. It reaches the API through
+its main pane (`SessionConversation`, `SessionConversation.css`), from the
+session `useCloudSession` holds. It reaches the API through
 `cloudSessionsService` (`services/cloudSessions.ts`), naming the workspace as
 Runs does, and the API decides everything: who sees a session (any member an
 automation's or a Slack request's, only its person one from the web app), and
@@ -996,7 +1005,13 @@ every status.
   unpushed-changes warning, the model picker and the sandbox links' cards. Side
   chats are too: an agent run's host offers none.
 - **What shows** is `sessionScreen`'s. Starting: its words, read again every
-  2 s, over the runner's last report (`AgentRunReport`). Running: the chat,
+  2 s, over the runner's last report (`AgentRunReport`): `STARTING_WORDS`,
+  or, while its start waits in the shared pool's line, why, by the session's
+  `waiting` (`WAITING_WORDS`: `workspace_cap`, "This workspace runs as many
+  sessions at once as Consola’s pool allows. This one starts when one of them
+  ends."; `runner_room`, "Waiting for a runner with room…"). The services read
+  `waiting` strictly (`isWaiting`): a reason the page does not know, or none
+  from an older API, reads as null, so the sandbox is starting. Running: the chat,
   read again every 5 s (every 10 s for a session with no run, under the warning
   that changes not pushed to a branch are lost: nobody types changes into an
   agent run, so one has none). Stopped or failed: the conversation read from
@@ -1005,7 +1020,9 @@ every status.
   (`.session-ended`), a stop's do not. A session that never ran has its words
   alone (below). A failure says the runner's message as it came, or the
   sentence for the API's code (`runner_restarted`, `runner_unreachable`,
-  `runner_failed`, and an agent run's four: see "Agent runs"), never a code.
+  `runner_failed`, the shared pool's `runner_lost`, `start_waited_too_long`,
+  `no_model_key`, which names the harness, and `github_unavailable`, and an
+  agent run's four: see "Agent runs"), never a code.
 - **The chat** (`ui/SessionChat.tsx`) is `@consola/conversation-ui`'s
   `ConversationTimeline` and, below it, its `ConversationComposer`, with the
   package's stylesheet, inside the page's Radix `Theme`. It fills
@@ -1037,6 +1054,19 @@ every status.
   the composer's commands run through it (`composerCommand` with
   `conversation.command`), so `ui` holds no socket and no runtime. The runtime
   provides the page's `crypto` (`SecureRandom`, a command's id).
+- **An opened step is read over the chat's connection** while the session
+  runs (`SessionChatView.itemSource`, `conversation-client`'s
+  `makeItemSource`): a command's output, an edit's change, an image, by the
+  row's thread and item, so a side chat's rows read through it too. A command's
+  output is followed as it runs only once the host's config says it streams one.
+  Once the page reads the session ended, and for one that had ended before,
+  there is no source (`null`), so an opened row says its output was not kept.
+  Paths are shortened against the sandbox's folder
+  (`SessionChatView.workspaceRoot`, the config's `cwd`; null until it comes, and
+  for a session read from its record alone). No row offers to open a file, since
+  the app has no view of a checkout, and every step is drawn: the app keeps no
+  display settings of a person's. A step's images are `blob:` URLs, which the
+  page's content security policy allows already.
 - **MCP apps** (42.45, CON-213). The chat hands the timeline an app host
   (`appHostOf`, `SessionChat.tsx`): each app's document is drawn only from an
   address the API gives as its frame opens, asked anew each time
@@ -1146,8 +1176,8 @@ every status.
   composer's bottom row (`controls`, `ModelControls` in `SessionChat.tsx`),
   while a session with no run runs (an agent run says its model instead, see
   "Agent runs", so no page shows the picker today): a chip naming the model the next message runs on,
-  which opens the panel of its models, their thinking levels and the thread's
-  access mode (`conversation-ui`'s `AGENTS.md`, "The model picker").
+  which opens the panel of its models, and their thinking levels, with
+  the thread's access mode beside it (`conversation-ui`'s `AGENTS.md`, "The model picker").
   - **One provider.** A session keeps its harness, so the service hands the
     page the thread's own provider instance as its host lists it
     (`SessionChatView.provider`: `providerOf`, over the config the host
@@ -1161,8 +1191,8 @@ every status.
     only the options that model offers with a value it takes, so a thinking
     level goes only with a model that has one. With no pick, nothing is sent
     and the thread keeps its model and options.
-  - **The access mode** (`SessionChatView.runtimeMode`) is said in the
-    panel's foot, in t3's words (Supervised, Full access…), never offered:
+  - **The access mode** (`SessionChatView.runtimeMode`) is said beside
+    the picker's chip, in t3's words (Supervised, Full access…), never offered:
     the session host takes no change of a running thread's mode (only the
     desktop's machine host does, from its permissions switcher), since a
     cloud session's mode is to be set by its factory, not in its chat, and an
@@ -1229,7 +1259,7 @@ every status.
 - **A read that fails keeps the page only for a while** (`keepsShownOn`):
   while the API is out (`unavailable`) a session stays as last read, saying
   when. Signed out, with another workspace open, or with the session gone, the
-  tab says so instead, and its chat unmounts, live or read from the record:
+  pane says so instead, and its chat unmounts, live or read from the record:
   nobody goes on using a session the page can no longer vouch for. The rest of
   the run's page, which only reads, stays through all of these; the chat is
   with an agent that has a shell.
@@ -1250,8 +1280,8 @@ write in it as it runs, its answer in its conversation.
 
 - **It is in Runs.** The API lists each agent run as a run, a request whose
   `conversation` is its session (`apps/cloud-api/AGENTS.md`, "Agent runs"), so
-  it shows in the Runs list with every other run, and its run's Conversation
-  tab holds the session (see "Runs").
+  it shows in the Runs list with every other run, and its run's page holds
+  the session (see "Runs").
 - **What its runner reported** (`AgentRunReport`): the orchestrator's result
   (`agentRun.summary`, as text with its line breaks kept: no Markdown
   renderer) and each dispatched agent, folded, opening on its report. It
@@ -1316,8 +1346,8 @@ write in it as it runs, its answer in its conversation.
   known or that has no text to carry, a workspace package with no `LICENSE`
   included.
 
-The section needs the API running with a runner connected (`pnpm dev:cloud`,
-and `apps/cloud-api/AGENTS.md`, "The runner's socket").
+The section needs the API running with a runner on its shared pool
+(`pnpm dev:cloud:all`, and `apps/cloud-api/AGENTS.md`, "The runner pool").
 
 ## Signing in
 
@@ -1404,34 +1434,37 @@ and the page sits on a sheet beside it:
   rail as the eye reads it, from the window's edge to the sheet or to the
   panel's divider, so everything in it centres there.
 - **The panel** (`SectionPanel`) beside the rail lists the open rail
-  section's pages, laid out as the desktop's sidebar: for Agents, Overview
-  and Runs, then the Factories group (see "Factories"); for
+  section's pages, laid out as the desktop's sidebar: for Agents, Overview,
+  Runs and Factories, then the Factory group, the picker and the current
+  factory's rows (see "Factories"); for
   Customize, Plugins, Skills (see "Plugins") and MCPs (see "MCP
   connections"); under a head
   row that holds the toggle's place and the section's name. A hairline parts
   it from the rail while it shows, fading at its ends (`.panel::before`, in
-  `--line`); hidden, the sheet's own edge does. The C and the toggle share the
-  head row (`--head-height`, 40px); under it the rail's sections and the
+  `--line`); hidden, the sheet's own edge does. The C, the toggle, the
+  section's name and the breadcrumb bar share the head row (`--head-height`,
+  40px), on the chrome, as Entire keeps its "Browse" and its breadcrumbs on
+  one line; under it the rail's sections and the
   panel's rows keep one rhythm (`--shell-rows-top`, `--shell-row-height`,
   `--shell-row-gap`: 2px under the head row, 30px tall, 2px apart), so a rail
   section sits level with the panel's row at its index, Agents with Overview.
 - **The toggle** (`PanelToggle`) is one button in one place, at the top just
   right of the rail, as Amp keeps its sidebar's toggle: it heads the panel
-  while the panel shows, and the sheet wraps around it while it hides. It
-  never moves or remounts, so focus, its tip and ⌘\ always find it.
-- **The page** sits on a sheet of its own (`.content`), the same gap from the
-  window's top, right and bottom, its corners rounded and its edge a hairline
-  (`--sheet-edge`, the hairline as one solid colour). While the panel hides,
-  the sheet reaches the rail and gives its top-left corner back to the chrome
-  around the toggle: the notch (`SheetNotch`, an SVG of the shape and its
-  edge, drawn over the sheet's corner and clipped to where the sheet is, so
-  its edge meets the sheet's with no seam). A page's first row makes room for
-  it with `--notch-inset` (44px while the panel hides, none while it shows),
-  added to its left padding: a run's header, the definition's bar, the Runs
-  list and the factory's waiting frame; the reading column starts under it. The sheet scrolls on its own, so
-  a page's own header sticks to its top while the chrome stays put; a page as
-  tall as the sheet takes `--page-height` (a run with its chat, a factory's
-  definition), never the window's height.
+  while the panel shows, and the breadcrumb bar makes room for it while the
+  panel hides. It never moves or remounts, so focus, its tip and ⌘\ always
+  find it.
+- **The breadcrumb bar** (`Crumbs`, below) is outside the page, on the
+  chrome in the head row, over every page: it starts just past the panel
+  while the panel shows and just past the toggle while it hides
+  (`--crumbs-start`, 44px then), moving with the panel on the one motion.
+- **The page** sits on a sheet of its own (`.content`), under the head row and
+  the same gap from the window's right and bottom, its corners rounded and
+  its edge a hairline (`--sheet-edge`, the hairline as one solid colour).
+  While the panel hides, the sheet reaches the rail, under the toggle. The page
+  scrolls on its own (`.content-scroll`), so a page's own header sticks to its
+  top while the chrome stays put; a page as tall as what scrolls takes
+  `--page-height` (a run with its chat, a factory's definition), the sheet's
+  height inside its edge, never the window's height.
 
 Sign-in, the create form and the notices stay in the narrow column (`.page`,
 `.main`), under a topbar of their own, whose workspace menu is
@@ -1440,8 +1473,8 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
 - **The rail's sections are one list.** `ui/railSections.tsx` holds
   `RAIL_SECTIONS` (`{ id, label, icon, factories?, foot? }`), their ids in
   `domain/shell.ts`'s `RAIL_SECTION_IDS`. Each page of the dashboard names
-  the rail section that lists it (`Section.rail`), and one section lists the
-  factories (`factories`). A `foot` section's button (Customize) sits at the
+  the rail section that lists it (`Section.rail`), and one section shows the
+  Factory group under its pages (`factories`). A `foot` section's button (Customize) sits at the
   rail's foot, directly above the workspace and account menu: the rail's one
   navigation runs its height and holds two lists, the top one and the foot
   one (`.rail-list-foot`, pushed down by its own margin). Agents keeps the
@@ -1458,19 +1491,20 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   in it; hiding it with the keyboard inside hands the keyboard to the toggle.
 - **Hiding and showing it is one motion** (`--shell-duration`, 240ms, and
   `--shell-ease`, the quartic ease-out, which every part uses): the panel's
-  track moves the sheet's edge, the notch (`--notch-reveal`, a registered
-  property on the notch alone) shows only where the sheet has reached and
-  only once the sheet's edge has passed its right side, so it forms as the
-  sheet arrives, the panel's rows slide 12px and fade, the pages' first rows
-  make room for the notch, and the toggle's pane fills or drains. Only the
+  track moves the sheet's edge and the breadcrumb bar, the panel's rows slide
+  12px and fade, the bar makes room for the toggle, and the toggle's pane
+  fills or drains. Only the
   track is layout; the page under it is memoised (`SheetPage`), so a heavy
   page (the definition's editor, a chat) is not rendered again. Under
   `prefers-reduced-motion` the duration is none and it lands at once.
 - **A narrow window** (760px and under, `viewport.ts`) keeps the rail and
-  gives the page the rest. The sheet keeps its notch, and the panel starts
-  hidden and opens over the page, under the toggle, which stays to close it,
-  with a shade over the page; a page chosen in it, Escape or the shade closes
-  it. None of it touches what is kept for a wide window.
+  gives the page the rest. The breadcrumb bar always makes room for the
+  toggle, and the panel starts hidden and opens over the page, under the toggle, which stays to close it,
+  with a shade over the page; a page chosen in it, a factory picked, Escape or
+  the shade closes it (the picker opens above it, and its Escape closes only
+  the picker). The bar keeps the workspace's icon without its name, and a
+  run's request steps out of it. None of it touches what is kept for a wide
+  window.
 - **The workspace and account menu** (`WorkspaceAccountMenu`) opens beside
   the rail's foot, as Notion's workspace menu holds its accounts: who the
   workspace is (its icon, name, region and the person's role); Settings…
@@ -1486,6 +1520,26 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   sign-out is on its way. There is no "Sign in with another account": with
   one session per browser it would only sign out.
 
+- **One breadcrumb bar on every page** (`Crumbs`, its crumbs from
+  `crumbsOf`), on the chrome in the head row, outside the page's sheet, level
+  with the panel's name and the toggle: the workspace (its icon and
+  name, to the dashboard's first page, Overview), the factory the page belongs
+  to (its tile and name, to its definition, with the picker's chevron beside
+  it), the page, and the item on it: `Consola / Overview`, `Consola / Runs`,
+  `Consola / Software Factory / Runs` for Runs narrowed to one factory,
+  `Consola / Software Factory / Runs / <run>` for a run, which
+  always sits under its own factory however it was opened, `Consola / Software
+  Factory / Factory definition`, `Consola / Factories`, `Consola / MCPs`. It is
+  a `nav` labelled Breadcrumb holding an ordered list, the slashes drawn and
+  never read, and the last crumb is the page on screen (`aria-current`). Each
+  crumb is a pill that fills when pointed at; the workspace, the factory and
+  Runs hold their width, and the page on screen keeps a few letters. What is
+  still being read keeps a crumb's room, a quiet bar, and fades in where it
+  was once known; the bar learns a run from its record and from every list
+  that showed it (`runCrumbs.ts`, in the page's memory), so a run opened from
+  the list is named at once. The pages' own crumbs are gone: a run's header and the
+  definition's bar keep their status and controls, each page keeps one `h1`,
+  visually hidden where the bar states the title.
 - **One list of sections.** `ui/sections.tsx` holds `SECTIONS`, in the
   panel's order. A section is `{ id, label, icon, rail, View }` (the icon from
   the desktop's set, `lucide-react`), with `layout: 'wide'` for a page that
@@ -1501,7 +1555,8 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   changes. The first entry, Overview, is what an address naming no section
   opens.
 - **The address picks the page.** A section is `#/<id>` (`hashOfSection`),
-  and a factory's page `#/factories/<id>/<page>`, so a reload, a shared link
+  the Factories page among them (`#/factories`), and a factory's page
+  `#/factories/<id>/<page>`, so a reload, a shared link
   and the browser's back and forward land where they point. The rail and the
   panel are plain links, and `Dashboard` follows the hash (`onHashChange`). An id never
   changes once a link may hold it: the API's GitHub callback sends a person back to
@@ -1527,20 +1582,48 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   and shown at the rail's foot, in its menu and on the Overview.
 - **The Overview** sets the workspace's icon and name over a monospace row of
   its facts, its slug copying itself (`CopySlug`, through `copyText`, saying
-  so when the browser refuses); then its region on a map of dots
-  (`RegionMap`, from the hand-editable mask in `ui/worldDots.ts`), the
-  region's own lit in the accent; then the person, with their role.
+  so when the browser refuses); then its runs (`OverviewRuns`, its rules in
+  `domain/overview.ts`), from one read of `GET /api/runs` with no filter
+  through `runsService`, read again as the Runs list is
+  (`overviewPollDelay`: every 5 s while a run it lists or counts can change,
+  every 30 s once none can, never while the tab is hidden); then its region
+  on a map of dots (`RegionMap`, from the hand-editable mask in
+  `ui/worldDots.ts`), the region's own lit in the accent; then the person,
+  with their role.
+  - **The tiles** (`OVERVIEW_TILES`) are one strip, parted by hairlines:
+    Running, Needs you, Completed and Failed, each the API's count for its
+    phase, the glyph its runs wear in the list, and a link to the Runs list
+    narrowed to it (`hashOfPhase`). The counts cover every top-level run the
+    person sees, by the phase it is in now, since the workspace began, so the
+    live phases say "now" and the ended ones "all time", never "today";
+    stopped runs are left to the list. Only a live phase with runs in it
+    wears its colour (`tileIsLit`: the accent for Running, yellow for Needs
+    you), and a count a read moves rolls in from the side it came from
+    (`countMove`).
+  - **Recent runs** are the newest `RECENT_RUNS` (6), drawn with the Runs
+    list's own `RunRow`, who started each looked up as the list does, under
+    All runs (`#/runs`). A row opens its run. A run a read brought slides in,
+    and one seen ending draws its check.
+  - **States.** Before the first answer the tiles hold their numbers' place
+    and the rows stand as still bones in theirs. A refusal is
+    `messageForRefusal`'s, with Try again while the API is out; a refresh that
+    fails keeps what was read and says when. A workspace with no runs yet
+    shows one dashed place for them, with the glyph of a run still to start
+    (it turns one dash as its link is pointed at), and where the first comes
+    from (`firstRunOf`): the one factory the person sees, straight to its New
+    session, or the factories (`#/factories`), to pick one or make the first.
 - **The panel is the desktop's sidebar** (`Sidebar/styles.css`), measure for
-  measure, in `.sidebar`'s own variables: rows 28px tall (`.nav-row`), the
-  rows you start from 30px (`.nav-row-front`, as the desktop's Automations
-  row), 4px by 8px inside, 13px text (14px and medium for Overview), group
-  headings 11px medium in the secondary colour with 20px icon buttons
+  measure, in `.sidebar`'s own variables: every row (`.nav-row`) 30px tall
+  with 14px medium text, as the desktop's Automations row, so Overview, Runs
+  and Factories and the current factory's rows are one size; 4px by 8px
+  inside, group headings 11px medium in the secondary colour with 20px icon buttons
   (`.sidebar-group-*`), 14px icons in the secondary colour, 3px corners
   (Settings' 6px, as the desktop's settings button), the hover fill at 10%
-  and the open row's at 15%, focus drawn 1px inside the row, and the fold a
-  12px chevron that turns 90° in 200ms. A factory's pages sit under its name,
-  past its 18px tile, with the desktop tree's line down the tile's middle.
-  Nothing slides between rows: the open row is told by its fill alone.
+  and the open row's at 15%, and focus drawn 1px inside the row. The Factory
+  group's picker trigger is the one control drawn as a field (32px, the
+  page's surface, a hairline, its 18px tile, its name and the chevrons), with
+  the current factory's rows under it as the panel's other rows. Nothing
+  slides between rows: the open row is told by its fill alone.
 - **Styles are the desktop app's.** `styles.css` declares its tokens on
   `:root` for both schemes, with the desktop themes' own values (`--bg`
   #050505, `--bg-sidebar` #111111, `--bg-pop` #1e1e1e for menus, `--hover`
@@ -1561,37 +1644,40 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   uppercase group labels and the smallest metadata (a monospace fact row, a
   chip, the footer). Nothing is smaller. The sidebar's rows, and Settings'
   list of pages, run at the desktop sidebar's 13px (`--sidebar-font-size`).
-  The one size outside the scale is the Overview's region code, 24px. Its
-  shapes too: 3px rows, 6px controls, 12px groups drawn as
+  The one size outside the scale is the Overview's, 24px: its region code and
+  its runs' counts. Its shapes too: 3px rows, 6px controls, 12px groups drawn as
   Connections draws them (`.group`, `.group-label`, `.group-box`). A
   rail or sidebar icon is never coloured, the open one's included: it is marked by
   `--active` alone. A factory's tile is the one colour in the sidebar, as
   its initial's square (`.factory-tile`). Type is Geist for the interface
   and JetBrains Mono (the desktop's) for what a person would type, both
   bundled (`@fontsource-variable/*`), so every system shows the same type.
-  The shell's classes (`.shell`, `.rail-*`, `.panel-toggle`, `.sheet-notch`,
+  The shell's classes (`.shell`, `.rail-*`, `.panel-toggle`,
   `.panel`, `.panel-head`, `.sidebar`, `.nav-row`, `.sidebar-group`,
-  `.factory-row`, `.content`, and
+  `.factory-trigger`, `.factory-picker`, `.content`, `.crumbs`, and
   the narrow page's `.switcher-trigger` and `.workspace-menu`) sit beside the
   shared ones (`.card`, `.heading`, `.muted`, `.error`, `.button`, `.avatar`,
   `.workspace-icon`). A page's own styles go in a stylesheet beside it
-  (`ui/OverviewPage.css`, `ui/FactoryView.css`, `ui/FactorySession.css`, `ui/FactoryDefinition.css`,
+  (`ui/OverviewPage.css`, `ui/FactoriesPage.css`, `ui/FactoryView.css`, `ui/FactorySession.css`, `ui/FactoryDefinition.css`,
   `ui/NewFactoryDialog.css`,
   `ui/SourceChoice.css`, `ui/FactorySlack.css`, `ui/SlackLinkPage.css`, `ui/InvitePage.css`,
   `ui/ActAs.css`, `ui/McpConnections.css`, `ui/Plugins.css`, `ui/CodeReader.css`,
   `ui/MarkdownViewToggle.css`,
   `ui/GeneralPage.css`,
-  `ui/ConnectionsPage.css`,
+  `ui/ConnectionsPage.css`, `ui/ModelKeysPage.css`,
   `ui/TeamsPage.css`, `ui/MembersPage.css`, `ui/RunsList.css`, `ui/RunFileView.css`,
   `ui/ApprovalCard.css`, `ui/RequestAutomations.css`, `ui/SessionConversation.css`,
   `ui/SignIn.css`),
   imported by the page.
 - **Motion plays once, or answers the person.** The map's region ripples on as
-  the page opens, the panel slides shut or open as the toggle is pressed (the
-  sheet gliding with it, the notch forming around the toggle as the sheet
-  arrives, and the toggle's pane filling or draining in step),
-  a rail section's bar stands up as it opens, a factory's chevron turns as it
-  folds, a new icon pops into its tile, the slug's icon
+  the page opens, an Overview count rolls up or down as a read moves it and a
+  run that arrives slides into its Recent runs, the panel slides shut or open
+  as the toggle is pressed (the sheet and the breadcrumb bar gliding with
+  it, and the toggle's pane filling or draining in step),
+  a rail section's bar stands up as it opens, another factory's tile and name
+  come into the picker's trigger as it is picked, a crumb still being read
+  (a run's title) fades in where the bar kept its room, a new icon pops into
+  its tile, the slug's icon
   turns to a check when copied, and the sign-in screen's C blinks its cursor
   three times as the screen opens (the rail's C blinks it when pointed at). On
   the sign-in screen, "Last used" pops
@@ -1773,6 +1859,11 @@ the server refuses anyone else whatever the page shows.
   `unavailable`. Both still show, so they can be disconnected. The page
   counts an installation's repositories and never lists them: their names
   are GitHub's to show, behind "Choose repositories".
+- While an account's owner has not accepted Consola's Workflows permission
+  (`workflows: 'pending'`), its row says agents can't change workflow files
+  there until they accept it on GitHub (`WORKFLOWS_PENDING_WORDS`, through
+  `workflowsNote`), to every member. Nothing is said once it is `accepted`,
+  when GitHub did not say (`unknown`), or for an installation that is `gone`.
 - **GitHub is read again as the page comes back into view**
   (`onPageVisibilityChange`), most often after the person changed an
   installation's repositories in GitHub's tab, but not within
@@ -1808,6 +1899,42 @@ the server refuses anyone else whatever the page shows.
   the success check drawing itself, the connected dot's ping), and none plays
   under `prefers-reduced-motion`. Escape inside Disconnect's question answers
   Keep instead of closing Settings.
+
+### Model keys
+
+Settings' Model keys page (`ui/ModelKeysPage.tsx`, with `ModelKeysPage.css`, at
+`#/settings/model-keys`, right after Connections) shows the API key each
+harness's sessions run on in the workspace: for each of Claude Code and Codex
+its words (`MODEL_KEY_WORDS`, which provider's key and where it is made) over
+its state (`MODEL_KEY_STATE_WORDS`: set, with the date it was entered; not set,
+so sessions on that harness can't start; or needs entering, which is what a
+stored key reads once the server's `CONNECTION_SECRETS_KEY` changed). The page
+says the key is used only for this workspace's sessions, is kept sealed, and
+that the agent in a session can read it, since its CLI needs it inside the
+sandbox. It reads `GET /api/model-keys` through `services/modelKeys.ts`
+(`load`, `set` and `remove`), which answers in domain types and never throws.
+In the shared pool a runner's claim reads the key (`cloud-api`'s `AGENTS.md`,
+"Model keys"); on the runner's socket the runner holds its own, and no session
+reads the workspace's.
+
+- **Only an owner or admin changes a key** (the server's `canManage`, and the
+  server refuses anyone else whatever the page shows). They get a password
+  field with a label, Save and, once a key is kept, Remove. A member sees the
+  states only.
+- **The key goes out once and is never kept.** It is typed into the field,
+  sent in the body of one `PUT /api/model-keys/{harness}` (never an address or
+  a header), and the field is cleared as the request leaves, whatever the answer
+  is. The field is read-only, never disabled, while the request is on its way,
+  so the keyboard stays on it after Save and after Remove, whatever the answer;
+  the page then loads the states again. The page is keyed by the workspace, so
+  a switch drops the list read and any key typed for the other workspace. No
+  answer holds a key, and the page puts it in no store, storage, address or
+  log. A key the API refuses (`invalid_key`) is said under the field
+  by its problem (`MODEL_KEY_PROBLEM_WORDS`: empty, too short, too long, not
+  text).
+- **`configured: false` means the server has no `CONNECTION_SECRETS_KEY`,** so
+  it cannot seal a key: the page says model keys are off on this server and
+  offers no field. A key stored before then reads `needs entering`.
 
 ## Slack
 

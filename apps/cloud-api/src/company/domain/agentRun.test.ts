@@ -84,7 +84,7 @@ describe('agentRunRecord, for a request from Slack', () => {
       id: 'session-1',
       factoryId: 'factory-1',
       factoryVersion: 2,
-      automation: null,
+      agent: 'orchestrator',
       status: 'running',
       trigger: 'event',
       triggerDetail: 'slack_mention',
@@ -103,7 +103,7 @@ describe('agentRunRecord, for a request from Slack', () => {
     const checked = checkRun(record);
     expect(checked).toMatchObject({
       ok: true,
-      run: { kind: 'request', title: 'Price the catalog in euros' },
+      run: { title: 'Price the catalog in euros' },
     });
   });
 
@@ -158,7 +158,7 @@ describe('a session with a factory, from the web app', () => {
     const record = agentRunRecord(webSession(), facts, '2026-11-27T10:00:01.000Z');
     expect(record).toMatchObject({
       id: 'session-1',
-      automation: null,
+      agent: 'orchestrator',
       trigger: 'manual',
       triggerDetail: 'web',
       startedBy: 'person-alice',
@@ -172,7 +172,7 @@ describe('a session with a factory, from the web app', () => {
     // Its text is the prompt Consola composed: the title is the person's line, not the prompt's.
     expect(checkRun(record)).toMatchObject({
       ok: true,
-      run: { kind: 'request', title: 'Price the catalog in euros' },
+      run: { title: 'Price the catalog in euros' },
     });
   });
 

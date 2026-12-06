@@ -52,7 +52,7 @@
 }
 
 .plugins-filter:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 0;
 }
 
@@ -348,7 +348,7 @@
 }
 
 .plugins-link:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -499,7 +499,7 @@
 
 .plugins-problems summary:focus-visible,
 .plugins-fold summary:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -574,7 +574,7 @@
 }
 
 .plugins-row-open:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -698,7 +698,7 @@
 }
 
 .plugins-from:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -881,7 +881,7 @@
 }
 
 .plugins-group > summary:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 

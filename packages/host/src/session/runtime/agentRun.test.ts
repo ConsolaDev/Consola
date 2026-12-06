@@ -3,10 +3,12 @@ import { ProjectId, ThreadId } from '@consola/conversation';
 import type {
   ModelSelection,
   OrchestrationV2Command,
+  OrchestrationV2Run,
   OrchestrationV2StoredEvent,
 } from '@consola/conversation';
 // @effect-diagnostics nodeBuiltinImport:off - A follow-up's ids carry a SHA-256 of its message.
 import { createHash } from 'node:crypto';
+import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
@@ -16,7 +18,7 @@ import * as TestClock from 'effect/testing/TestClock';
 import { describe, expect, it } from 'vite-plus/test';
 import type { ToolAnswer } from '../core/agentRunTools.ts';
 import { followUpMessage } from '../core/followUp.ts';
-import { FOLLOW_UP_START_WAIT, openAgentRun } from './agentRun.ts';
+import { FOLLOW_UP_START_WAIT, lastRunStatus, openAgentRun } from './agentRun.ts';
 import type { AgentRunInput } from './agentRun.ts';
 import { readableThread } from '../../runtime/threadRuntime.ts';
 import type { ThreadHandle } from '../../runtime/threadRuntime.ts';
@@ -548,4 +550,36 @@ describe('openAgentRun', () => {
       expect(readableThread(session, ORCHESTRATOR, 'session-sprocket-other')).toBeUndefined();
       expect(readableThread({ ...session, children: null }, ORCHESTRATOR, childId)).toBeUndefined();
     }).pipe(Effect.scoped, Effect.runPromise));
+});
+
+describe('lastRunStatus', () => {
+  const at = (minute: number) => DateTime.makeUnsafe(Date.UTC(2026, 11, 3, 9, minute));
+  const run = (
+    ordinal: number,
+    status: OrchestrationV2Run['status'],
+    startedAt: DateTime.Utc | null,
+    completedAt: DateTime.Utc | null,
+  ) => ({ ordinal, status, startedAt, completedAt }) as OrchestrationV2Run;
+
+  it('is the turn that ran last, whatever its place in the queue was', () => {
+    const first = run(1, 'completed', at(0), at(1));
+    expect(
+      lastRunStatus([first, run(2, 'failed', at(3), at(4)), run(3, 'completed', at(1), at(2))]),
+    ).toBe('failed');
+    expect(
+      lastRunStatus([first, run(2, 'completed', at(3), at(4)), run(3, 'failed', at(1), at(2))]),
+    ).toBe('completed');
+  });
+
+  it('never reads a queued run, nor one cancelled before it started while another ran', () => {
+    expect(
+      lastRunStatus([
+        run(1, 'completed', at(0), at(1)),
+        run(2, 'cancelled', null, at(0)),
+        run(3, 'queued', null, null),
+      ]),
+    ).toBe('completed');
+    expect(lastRunStatus([run(1, 'cancelled', null, at(0))])).toBe('cancelled');
+    expect(lastRunStatus([])).toBeNull();
+  });
 });

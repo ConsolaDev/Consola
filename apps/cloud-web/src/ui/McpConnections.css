@@ -267,7 +267,7 @@
 }
 
 .mcp-segments label:has(input:focus-visible) {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -1px;
 }
 
@@ -437,7 +437,7 @@
 }
 
 .mcp-ghost:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -562,6 +562,6 @@
 
 .mcp-link:focus-visible {
   border-radius: var(--radius-sm);
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }

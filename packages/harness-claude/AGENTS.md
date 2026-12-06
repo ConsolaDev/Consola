@@ -201,6 +201,52 @@ held to the recording (`@consola/host`'s `testing/relayCliSession.ts`).
 Tests: "gives a session's other servers beside Consola's own" and "MCP servers
 a session alone may use" in `ClaudeAdapterV2.test.ts` (the spawn holds
 `--strict-mcp-config` and the connectors off, and no token).
+### Command titles
+
+Claude says what a command is for in its tool's `description` (`Bash` and
+`Monitor`). The adapter makes it the item's title from the moment the call
+starts (harness-core's `commandDescription`: one line, no control or invisible
+characters, at most 200 characters), so a conversation's row reads "Run the
+tests" rather than the command. The command stays the item's `input`.
+The title is the agent's own words: a label to show, never a reason to trust
+the command. An approval always shows the command itself.
+
+### What an edit changed, and how a command failed
+
+- **An edit's lines** (`additions` and `deletions`, `server/claudeEditCounts.ts`)
+  are set on an edit that went well, and only when its count is sure. They come
+  from the patch in Claude's structured result. A new file's come from its
+  content, and a notebook cell's from its source before and after. A subagent's
+  edit has no structured result: its two texts are counted only where nothing
+  around them could change the count. Everything else (an edit held for review,
+  a file too large for Claude to compare, several edits with no patch) has none.
+  The work is bounded.
+- **A failed command's `exitCode`** is read from Claude's own form alone: a Bash
+  result that is an error and whose first line is `Exit code N`, from 1 to 255.
+  A command that was stopped or refused has none. Readers trust it over the
+  output's text (`commandIndicatesFailure`), so nothing else sets it.
+
+### Commands Claude leaves running
+
+- **Their output is read on demand** from Claude's output file
+  (`server/ClaudeTaskOutputTail.ts`). A command the turn waits on is followed as
+  it runs and ends with its call, as before. One left running, from the start or
+  moved there while it ran (`task_updated`, the roster, or its result's
+  `backgroundTaskId`), is read only while somebody follows it, from the last 256
+  KiB (`commandOutput`), until its task ends: its notification, gone from the
+  roster, or the process ending. `command_output.background` tells the
+  orchestration it goes on past its settled item (`CommandOutputHub.background`).
+- **A moved command is on the roster before its call settles**, so it never reads
+  as ended in between, as Claude's own roster lists it next: nothing is awaited.
+- **Which command a process is part of** (`traceAgentCommands`): the one whose
+  output file it, or what started it, prints to.
+- **One is stopped alone** (`stopCommand`, the SDK's `stopTask`), only when
+  Claude's own roster lists it as a background command or monitor. Its end wakes
+  nobody: the notification is neither buffered nor held. One that has just ended
+  needs no stop. A foreground command is refused, since nobody has checked that
+  Claude can end one alone.
+- **A command that ended** while Claude has still to be told of it stays on the
+  thread's roster, marked `ended`.
 
 ### The Claude Agent SDK
 

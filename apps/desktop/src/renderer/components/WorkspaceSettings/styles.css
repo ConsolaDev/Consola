@@ -153,7 +153,7 @@
 
 .ws-icon-trigger:focus-visible,
 .ws-icon-picker :focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -482,7 +482,7 @@
 }
 
 .ws-harness-option:has(.ws-harness-input:focus-visible) {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 

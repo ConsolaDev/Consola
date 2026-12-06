@@ -60,7 +60,7 @@
 }
 
 .act-as-card:has(input:focus-visible) {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -369,7 +369,7 @@
 }
 
 .act-as-how > summary:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -410,7 +410,7 @@
 }
 
 .act-as-page:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 

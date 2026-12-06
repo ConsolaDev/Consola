@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vite-plus/test';
  * Keeps the runner's two rules. It loads no agent code: no file, tests included, imports t3's
  * packages, an agent SDK, the orchestration, a harness or a conversation package, and only a test
  * may reach `@consola/host` (`isAgentCode`, `HOST`). And imports point inward only: `core` holds
- * the pure decisions, `adapters` what touches the outside (the cell's socket, the sandboxes),
+ * the pure decisions, `adapters` what touches the outside (the cell's routes, the sandboxes),
  * `bin.ts` is the one place they are wired together and `main.ts` the bin that loads it. `core`
  * also reaches no global that touches the machine (`process`, `fetch`, `WebSocket`, timers). Test
  * files are exempt from the layer rules, since they wire real pieces together the way the ring
@@ -99,7 +99,7 @@ const LAYERS: Layer[] = [
     // Pure decisions: nothing that reaches the machine or the network.
     at: 'core',
     reaches: ['core'],
-    refuses: [NODE_BUILTINS, 'effect/process', '@effect/platform-node', 'ws'],
+    refuses: [NODE_BUILTINS, 'effect/process', '@effect/platform-node', 'openapi-fetch'],
     noGlobals: MACHINE_GLOBALS,
     // The protocol's types and readers, never the sandboxes: starting one is the adapters'.
     consola: [RUNNER_PROTOCOL],
@@ -393,24 +393,24 @@ describe('the dependency rule', () => {
   });
 
   it('the checker reports an outward import', () => {
-    expect(violationsOf('core/x.ts', "import { serve } from '../adapters/cellSocket.js';")).toEqual(
-      ['core/x.ts imports ../adapters/cellSocket.js'],
-    );
-    expect(violationsOf('core/x.ts', "import { WebSocket } from 'ws';")).toEqual([
-      'core/x.ts imports ws',
+    expect(
+      violationsOf('core/x.ts', "import { makeCellApi } from '../adapters/cellApi.js';"),
+    ).toEqual(['core/x.ts imports ../adapters/cellApi.js']);
+    expect(violationsOf('core/x.ts', "import createClient from 'openapi-fetch';")).toEqual([
+      'core/x.ts imports openapi-fetch',
     ]);
   });
 
   it.each([
-    ['import type', "import type { WebSocket } from 'ws';"],
-    ['export … from', "export { WebSocket } from 'ws';"],
-    ['export * from', "export * from 'ws';"],
-    ['a side-effect import', "import 'ws';"],
-    ['dynamic import()', "const loaded = await import('ws');"],
-    ['typeof import()', "let loaded: typeof import('ws');"],
-    ['require()', "const loaded = require('ws');"],
+    ['import type', "import type { Client } from 'openapi-fetch';"],
+    ['export … from', "export { default } from 'openapi-fetch';"],
+    ['export * from', "export * from 'openapi-fetch';"],
+    ['a side-effect import', "import 'openapi-fetch';"],
+    ['dynamic import()', "const loaded = await import('openapi-fetch');"],
+    ['typeof import()', "let loaded: typeof import('openapi-fetch');"],
+    ['require()', "const loaded = require('openapi-fetch');"],
   ])('the checker reads %s', (_spelling, source) => {
-    expect(violationsOf('core/x.ts', source)).toEqual(['core/x.ts imports ws']);
+    expect(violationsOf('core/x.ts', source)).toEqual(['core/x.ts imports openapi-fetch']);
   });
 
   // One case for each rule in LAYERS, NEVER, HOST and the agent code.
@@ -420,32 +420,32 @@ describe('the dependency rule', () => {
     ['core/x.ts', 'node:crypto', false],
     ['core/x.ts', 'effect/process', false],
     ['core/x.ts', '@effect/platform-node/NodeRuntime', false],
-    ['core/x.ts', 'ws', false],
-    ['core/x.ts', '../adapters/cellSocket.ts', false],
+    ['core/x.ts', 'openapi-fetch', false],
+    ['adapters/x.ts', 'openapi-fetch', true],
+    ['core/x.ts', '../adapters/cellApi.ts', false],
     ['core/x.ts', '../bin.ts', false],
     ['core/x.ts', './y.test.ts', false],
     ['core/x.ts', '../../../host/src/session/bin.ts', false],
     ['adapters/x.ts', '../core/runnerDecisions.ts', true],
     ['adapters/x.ts', './sandboxSessions.ts', true],
-    ['adapters/x.ts', 'ws', true],
     ['adapters/x.ts', 'node:fs', true],
     ['adapters/x.ts', '../bin.ts', false],
     ['adapters/x.ts', '../testing/localProvider.ts', false],
     ['bin.ts', './core/runnerDecisions.ts', true],
-    ['bin.ts', './adapters/cellSocket.ts', true],
+    ['bin.ts', './adapters/cellApi.ts', true],
     ['bin.ts', '@effect/platform-node/NodeRuntime', true],
     ['bin.ts', './testing/localProvider.ts', false],
     ['testing/x.ts', '../core/runnerDecisions.ts', true],
     ['testing/x.ts', '../bin.ts', true],
     ['testing/x.ts', './localProvider.ts', true],
-    ['testing/x.ts', '../adapters/cellSocket.ts', false],
+    ['testing/x.ts', '../adapters/cellApi.ts', false],
     ['main.ts', './bin.ts', true],
     ['main.ts', './core/runnerDecisions.ts', false],
-    ['main.ts', './adapters/cellSocket.ts', false],
+    ['main.ts', './adapters/cellApi.ts', false],
     ['main.ts', 'effect', false],
     ['main.ts', 'node:process', false],
     ['main.ts', '@consola/runner-protocol', false],
-    ['core/x.test.ts', '../adapters/cellSocket.ts', true],
+    ['core/x.test.ts', '../adapters/cellApi.ts', true],
     // The two Consola packages the runner builds on: the runner protocol in every ring, the
     // sandbox interface outside `core`, each by its own name only.
     ['core/x.ts', '@consola/runner-protocol', true],
@@ -584,13 +584,13 @@ describe('the package', () => {
     }
   });
 
-  it('runs on the protocol, the sandbox interface, Effect and ws, and never on the host', () => {
+  it('runs on the protocol, the sandbox interface, Effect and openapi-fetch, and never on the host or a socket', () => {
     expect(Object.keys(manifest.dependencies ?? {}).sort()).toEqual([
       '@consola/runner-protocol',
       '@consola/sandbox',
       '@effect/platform-node',
       'effect',
-      'ws',
+      'openapi-fetch',
     ]);
   });
 });

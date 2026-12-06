@@ -4,13 +4,15 @@ import type { AgentRun, Harness } from '@consola/runner-protocol';
 import { agentRunRecord, FAILURE_WORDS, pluginsLeftOutLine } from '../domain/agentRun.js';
 import type { AgentRunFacts } from '../domain/agentRun.js';
 import { CELL_FAILURE_CODES, transition } from '../domain/cloudSession.js';
-import type { CellFailureCode, CloudSession, SessionOrigin } from '../domain/cloudSession.js';
+import type { CloudSession, SessionOrigin } from '../domain/cloudSession.js';
 import type { Factory } from '../domain/factory.js';
 import { checkRun, isoOfSeconds } from '../domain/run.js';
+import { coveredSpelling, REFUSAL_CODES, startRefusal } from '../domain/runnerLease.js';
+import type { RefusalCode } from '../domain/runnerLease.js';
 import type { AgentServers } from '../domain/runServers.js';
 import { readInstalledSkills, recordAgentRun } from './agentRuns.js';
 import type { InstalledRead, RunKeeping } from './agentRuns.js';
-import type { AgentRunPorts, CloudSessionPorts, Offer } from './ports.js';
+import type { AgentRunPorts, CloudSessionPorts } from './ports.js';
 import { checkRunServers, handAgentRun } from './runServers.js';
 import { whatFailed } from './slackEvents.js';
 
@@ -33,14 +35,15 @@ export type OrchestratorStart = {
   /** Its orchestrator, which takes the request. */
   orchestrator: TeamAgent;
   /**
-   * The repository the request works in, as the runner offers it: the first `factory.yml`'s
-   * `repos:` lists, or null when it lists none (an empty folder, with no git token).
+   * The repository the request works in, as the pool's facts spell it (the runner's offer, or
+   * GitHub's listing): the first `factory.yml`'s `repos:` lists, or null when it lists none (an
+   * empty folder, with no git token).
    */
   repository: string | null;
   /** The orchestrator's harness, `claude` when it names none. */
   harness: Harness;
-  /** What the workspace's connected runner offers: the start is handed to it. */
-  offer: Offer;
+  /** The runner the pool assigns the start, which the session's row names; none in the shared pool. */
+  assignedRunner: string | null;
   /** What the servers the team's agents name resolved to: the start gives its run's agents theirs. */
   resolved: AgentServers;
   /** The skills of the plugins installed for the workspace: the start's plan carries those that fit. */
@@ -50,20 +53,18 @@ export type OrchestratorStart = {
 /**
  * Why a request for a factory's orchestrator cannot start: its latest files hold no agent team
  * with no issues and an orchestrator (`no-orchestrator`); a server its agents name does not
- * resolve (`connections`, with the first problem's sentence); no runner is connected
- * (`runner_unavailable`); the runner does not offer the repository or the harness; or the plugins
+ * resolve (`connections`, with the first problem's sentence); the pool's facts refuse it
+ * (`startRefusal`, in its code, `REFUSAL_CODES`): no runner online (`runner_unavailable`), GitHub
+ * not answering (`github_unavailable`), the repository not offered, no model key for the
+ * orchestrator's harness (`no_model_key`, naming it), or the harness not run; or the plugins
  * installed for the workspace could not be read (`plugins-unread`).
  */
 export type OrchestratorRefusal =
   | { kind: 'no-orchestrator' }
   | { kind: 'connections'; message: string }
   | { kind: 'plugins-unread' }
-  | {
-      kind: Extract<
-        CellFailureCode,
-        'runner_unavailable' | 'repository_not_offered' | 'harness_not_offered'
-      >;
-    };
+  | { kind: Exclude<RefusalCode, 'no_model_key'> }
+  | { kind: 'no_model_key'; harness: Harness };
 
 /**
  * The checks every request for a factory's orchestrator passes before anything is recorded or
@@ -74,16 +75,16 @@ export type OrchestratorRefusal =
  *    is what the person hears;
  * 3. the request works in the first repository the factory lists (`factory.yml`'s `repos:`), or
  *    in none when it lists none;
- * 4. a runner is connected for the workspace, and offers that repository, if there is one (in any
- *    case, answered as the runner spells it), and the orchestrator's harness (`claude` when it
- *    names none);
+ * 4. the pool's facts take it (`startRefusal`): a runner online, that repository covered, if
+ *    there is one (in any case, answered as the facts spell it), a model key for the
+ *    orchestrator's harness (`claude` when it names none), and a runner that runs it;
  * 5. the plugins installed for the workspace are read (`readInstalledSkills`, which logs a failure
  *    as `about` says): a run never starts with fewer skills than its workspace installed.
  */
 export async function prepareOrchestratorStart(
   ports: Pick<
     AgentRunPorts,
-    'factories' | 'serversForRun' | 'runners' | 'installedPlugins' | 'report'
+    'factories' | 'serversForRun' | 'pool' | 'installedPlugins' | 'report'
   >,
   workspaceId: string,
   factory: Factory,
@@ -110,22 +111,24 @@ export async function prepareOrchestratorStart(
   // A factory that lists no repository works in none: nothing to clone, and no git token.
   const wanted = team.repositories.at(0) ?? null;
   const harness = orchestrator.harness ?? 'claude';
-  const offer = ports.runners.connected(workspaceId);
-  if (!offer) return refuse({ kind: CELL_FAILURE_CODES.runnerUnavailable });
-  let repository: string | null = null;
-  if (wanted !== null) {
-    const offered = offer.repositories.find((each) => each.toLowerCase() === wanted.toLowerCase());
-    if (offered === undefined) return refuse({ kind: CELL_FAILURE_CODES.repositoryNotOffered });
-    repository = offered;
-  }
-  if (!offer.harnesses.includes(harness)) {
-    return refuse({ kind: CELL_FAILURE_CODES.harnessNotOffered });
-  }
+  const facts = await ports.pool.startFacts(workspaceId);
+  const refusal = startRefusal(facts, { repository: wanted, harness });
+  if (refusal === 'no_model_key') return refuse({ kind: REFUSAL_CODES.no_model_key, harness });
+  if (refusal !== null) return refuse({ kind: REFUSAL_CODES[refusal] });
+  const repository = wanted === null ? null : (coveredSpelling(facts, wanted) ?? wanted);
   const installed = await readInstalledSkills(ports, workspaceId, `Did not start ${about}`);
   if (!installed.ok) return refuse({ kind: 'plugins-unread' });
   return {
     ok: true,
-    value: { team, orchestrator, repository, harness, offer, resolved, installed },
+    value: {
+      team,
+      orchestrator,
+      repository,
+      harness,
+      assignedRunner: facts.assignedRunner,
+      resolved,
+      installed,
+    },
   };
 }
 
@@ -170,7 +173,7 @@ export type OrchestratorSessionStart = {
   about: string;
   workspaceId: string;
   factory: Factory;
-  /** What the checks found (`prepareOrchestratorStart`): the repository, harness and runner. */
+  /** What the checks found (`prepareOrchestratorStart`): the repository, harness and runner, if any. */
   prepared: OrchestratorStart;
   /** The person the session is, or null for one no person owns (a request from Slack's). */
   personId: string | null;
@@ -190,7 +193,7 @@ export type ServersRefusal = Extract<OrchestratorRefusal, { kind: 'connections' 
 /**
  * What became of a start: `connections`, not recorded and nothing sent, because its run cannot
  * reach the servers its agents use (`unreachedServers`); `started`, recorded and handed to the
- * runner (or ended `failed` because the runner could not be told, or its way to its servers could
+ * pool (or ended `failed` because the pool could not take it, or its way to its servers could
  * not be made, which `handAgentRun` answers); or `start-failed`, recorded and ended `failed` with
  * `runner_unreachable` because what followed the record threw (`failStart`).
  */
@@ -216,14 +219,14 @@ function unreachedServers(
 function handedOverWords({ status, errorCode }: CloudSession): string {
   if (status !== 'failed') return '';
   return errorCode === CELL_FAILURE_CODES.runnerUnreachable
-    ? ', which its runner could not be told of'
+    ? ', which the pool could not take'
     : `, which ended at once: ${errorCode ?? 'failed'}`;
 }
 
 /** What a start records: its session, and what its run says that the session does not. */
 type StartRecord = { session: CloudSession; facts: AgentRunFacts };
 
-/** What a start records: a session `starting` on the runner the checks found, and its run's facts. */
+/** What a start records: a session `starting` on the runner the pool assigned, and its run's facts. */
 function recordOf(start: OrchestratorSessionStart): StartRecord {
   const { id, now, workspaceId, factory, prepared } = start;
   return {
@@ -238,7 +241,7 @@ function recordOf(start: OrchestratorSessionStart): StartRecord {
       hostUrl: null,
       error: null,
       errorCode: null,
-      runnerId: prepared.offer.runnerId,
+      runnerId: prepared.assignedRunner,
       createdAt: now,
       endedAt: null,
       origin: start.origin,
@@ -254,10 +257,10 @@ function recordOf(start: OrchestratorSessionStart): StartRecord {
 }
 
 /**
- * Hands a recorded session's start to its runner, after `first`, with its way to the MCP servers
- * its agents use when they use any (`handAgentRun`). A failure of either ends the session `failed`
- * (`failStart`), so it is never left `starting`. The log hears ids and the outcome alone, and first
- * which installed plugins' skills the start left out, in one line.
+ * Hands a recorded session's start to the pool, after `first`, with its way to the MCP servers
+ * its agents use when they use any (`handAgentRun`, which queues it, `queueOnPool`). A failure of
+ * either ends the session `failed` (`failStart`), so it is never left `starting`. The log hears ids
+ * and the outcome alone, and first which installed plugins' skills the start left out, in one line.
  */
 async function handStart(
   ports: AgentRunPorts,
@@ -271,7 +274,7 @@ async function handStart(
   let held: CloudSession;
   try {
     await first?.();
-    held = await handAgentRun(ports, session, prepared.offer.runnerId, start.agentRun, {
+    held = await handAgentRun(ports, session, start.agentRun, {
       factoryId: factory.id,
       resolved: prepared.resolved,
     });
@@ -289,7 +292,7 @@ async function handStart(
  * or sent). It records its session, then what the caller records with it (`afterInsert`: a request from Slack's thread, whose
  * foreign key needs the session's row; a throw fails the start), then its run (a request its
  * person started, `recordAgentRun`, which logs a run it cannot record and goes on), and hands the
- * start to the runner (`handStart`).
+ * start to the pool (`handStart`).
  */
 export async function startOrchestratorSession(
   ports: AgentRunPorts,
@@ -308,8 +311,8 @@ export async function startOrchestratorSession(
 /**
  * Starts a request whose session is reached only through its run (one from the web app), with the
  * same last check as `startOrchestratorSession` (`connections`): saves the two together
- * (`saveWithRun`), and only then hands the start to the runner (`handStart`). `not-saved` when they
- * could not be saved: no session and no run is held, and the runner heard nothing.
+ * (`saveWithRun`), and only then hands the start to the pool (`handStart`). `not-saved` when they
+ * could not be saved: no session and no run is held, and the pool heard nothing.
  */
 export async function startOrchestratorSessionWithRun(
   ports: AgentRunPorts,

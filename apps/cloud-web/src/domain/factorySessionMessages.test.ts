@@ -50,10 +50,20 @@ describe('the sentences', () => {
     );
     expect(said({ code: 'agent_run_invalid' })).toContain('Code review’s files');
     expect(said({ code: 'repository_not_offered' })).toContain('Code review’s repository');
-    expect(said({ code: 'harness_not_offered' })).toContain('no API key');
+    expect(said({ code: 'repository_not_offered' })).toContain('GitHub connection');
+    expect(said({ code: 'harness_not_offered' })).toBe(
+      'No runner runs the harness Code review’s orchestrator runs on right now, so this can’t start.',
+    );
     expect(said({ code: 'no_runner' })).toContain('No runner is connected');
     expect(said({ code: 'plugins_unread' })).toBe(
       'The plugins installed for this workspace couldn’t be read, so nothing started. Try again.',
+    );
+    expect(said({ code: 'no_model_key', harness: 'claude' })).toBe(
+      'This workspace has no Claude Code key. An owner or admin can add one in Settings › Model keys.',
+    );
+    expect(said({ code: 'no_model_key', harness: 'codex' })).toContain('has no Codex key');
+    expect(said({ code: 'github_unavailable' })).toBe(
+      'GitHub didn’t answer. Try again in a moment.',
     );
     expect(said({ code: 'not_saved' })).toBe(
       'This session couldn’t be saved, so nothing started. Try again.',

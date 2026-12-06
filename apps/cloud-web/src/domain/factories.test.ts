@@ -91,6 +91,10 @@ describe('a new factory', () => {
     expect(newFactoryDraft([])).toEqual({ name: '', teamId: null });
   });
 
+  it('starts from the name typed where no factory matched it, when there is one', () => {
+    expect(newFactoryDraft([general], 'Releases')).toEqual({ name: 'Releases', teamId: 't-1' });
+  });
+
   it('is a good name and one of the teams the API lists for the person', () => {
     expect(checkNewFactory({ name: ' Releases ', teamId: 't-2' }, [general, platform])).toEqual({
       ok: true,
@@ -151,31 +155,35 @@ describe('where the files come from', () => {
 describe("a factory's files", () => {
   const paths = (list: string[]) => list.map((path) => ({ path }));
 
-  it('are grouped as the folder holds them: its top, then automations, agents and skills', () => {
+  it('are grouped as the folder holds them: its top, then agents, automations and skills', () => {
     const groups = fileGroups(
       paths([
         'skills/release/SKILL.md',
-        'agents/reviewer.md',
+        'agents/reviewer/agent.md',
         'environments/ci.yaml',
-        'automations/nightly.yaml',
+        'automations/nightly/automation.md',
         'factory.yml',
-        'automations/deploy.yaml',
+        'automations/deploy/automation.md',
+        'agents/orchestrator/agent.md',
         'skills/release/notes/template.md',
       ]),
     );
     expect(groups).toEqual([
       { folder: null, files: [{ path: 'factory.yml', name: 'factory.yml' }], skills: [] },
       {
-        folder: 'automations',
+        folder: 'agents',
         files: [
-          { path: 'automations/deploy.yaml', name: 'deploy.yaml' },
-          { path: 'automations/nightly.yaml', name: 'nightly.yaml' },
+          { path: 'agents/orchestrator/agent.md', name: 'orchestrator/agent.md' },
+          { path: 'agents/reviewer/agent.md', name: 'reviewer/agent.md' },
         ],
         skills: [],
       },
       {
-        folder: 'agents',
-        files: [{ path: 'agents/reviewer.md', name: 'reviewer.md' }],
+        folder: 'automations',
+        files: [
+          { path: 'automations/deploy/automation.md', name: 'deploy/automation.md' },
+          { path: 'automations/nightly/automation.md', name: 'nightly/automation.md' },
+        ],
         skills: [],
       },
       {
@@ -223,8 +231,8 @@ describe("a factory's files", () => {
 
   it('list the format’s folders when asked, empty or not', () => {
     expect(fileGroups([], { formatFolders: true })).toEqual([
-      { folder: 'automations', files: [], skills: [] },
       { folder: 'agents', files: [], skills: [] },
+      { folder: 'automations', files: [], skills: [] },
       { folder: 'skills', files: [], skills: [] },
     ]);
     expect(fileGroups(paths(['agents/a.md']))).toEqual([

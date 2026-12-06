@@ -574,6 +574,32 @@ function violationsOf(file: string, source: string): string[] {
   return [...imports, ...members, ...globals.map((name) => `${file} uses ${name}`), ...keys];
 }
 
+/**
+ * What each source file on disk imports, and how it breaks the rule, each read once: every entry
+ * point's walk reaches most of the same files, and parsing them again for each one is what made
+ * the walk slow (45 entry points).
+ */
+const importsOnDisk = new Map<string, readonly string[]>();
+const violationsOnDisk = new Map<string, readonly string[]>();
+
+function importsOfFile(file: string): readonly string[] {
+  let found = importsOnDisk.get(file);
+  if (found === undefined) {
+    found = importsOf(readFileSync(join(SRC, file), 'utf8'), file);
+    importsOnDisk.set(file, found);
+  }
+  return found;
+}
+
+function violationsOfFile(file: string): readonly string[] {
+  let found = violationsOnDisk.get(file);
+  if (found === undefined) {
+    found = violationsOf(file, readFileSync(join(SRC, file), 'utf8'));
+    violationsOnDisk.set(file, found);
+  }
+  return found;
+}
+
 /** Every source file under `src/`, relative to it. */
 function sourceFiles(dir = ''): string[] {
   return readdirSync(join(SRC, dir), { withFileTypes: true }).flatMap((entry) => {
@@ -590,7 +616,7 @@ function reachedFrom(entry: string): { files: Set<string>; packages: Set<string>
   const walk = (file: string): void => {
     if (files.has(file)) return;
     files.add(file);
-    for (const specifier of importsOf(readFileSync(join(SRC, file), 'utf8'), file)) {
+    for (const specifier of importsOfFile(file)) {
       if (specifier.startsWith('.')) walk(`${targetOf(file, specifier)}.ts`);
       else packages.add(specifier);
     }
@@ -606,9 +632,7 @@ const entryFiles = Object.values(packageJson.exports).map((target) =>
 
 describe('the package is a client a browser loads: the wire, harness client sides and effect', () => {
   it('every source file keeps the rule', () => {
-    const violations = sourceFiles().flatMap((file) =>
-      violationsOf(file, readFileSync(join(SRC, file), 'utf8')),
-    );
+    const violations = sourceFiles().flatMap((file) => violationsOfFile(file));
     expect(violations).toEqual([]);
   });
 
@@ -618,7 +642,7 @@ describe('the package is a client a browser loads: the wire, harness client side
       for (const file of files) {
         expect(existsSync(join(SRC, file)), `${entry} reaches ${file}`).toBe(true);
         expect(isTestCode(file), `${entry} reaches ${file}`).toBe(false);
-        expect(violationsOf(file, readFileSync(join(SRC, file), 'utf8')), file).toEqual([]);
+        expect(violationsOfFile(file), file).toEqual([]);
       }
       for (const specifier of packages) {
         const allowed =

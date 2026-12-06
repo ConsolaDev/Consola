@@ -2982,7 +2982,7 @@ export interface paths {
         put?: never;
         /**
          * Save a factory's files as its next version
-         * @description The files must keep the factory schema (`packages/factory-spec`), and `baseVersion` must still be the latest version. Whoever sees the factory may save it.
+         * @description The files must be an agent team factory-spec's `checkAgentTeamFiles` finds no problem in (`factory.yml`, `agents/<name>/agent.md`, `automations/<name>/automation.md`, `skills/<name>/…`; a file of the old steps format is refused), and `baseVersion` must still be the latest version. Whoever sees the factory may save it.
          */
         post: {
             parameters: {
@@ -3008,7 +3008,7 @@ export interface paths {
                         "application/json": components["schemas"]["SavedFactoryVersion"];
                     };
                 };
-                /** @description The files fail the factory schema (`invalid_files`), or the body is not what the route takes. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                /** @description The files are refused, each problem naming its file (`invalid_files`), or the body is not what the route takes. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -3204,25 +3204,21 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The top-level runs the caller sees, newest first
-         * @description A request is one run; the automation runs it started are not listed here but in its own answer. Filters combine; the values of one filter are alternatives.
+         * The runs the caller sees, newest first
+         * @description Filters combine; the values of one filter are alternatives.
          */
         get: {
             parameters: {
                 query?: {
                     /** @description Only runs in one of these phases. Repeat it for several. */
                     phase?: components["schemas"]["Phase"][];
-                    /** @description Only runs started one of these ways; "background runs" are `cron`, `event` and `poll`. */
-                    trigger?: components["schemas"]["RunTrigger"][];
                     /** @description Only this factory's runs; one the caller does not see gives an empty page. */
                     factoryId?: string;
                     /** @description Only runs of the factories this team owns now. */
                     teamId?: string;
-                    /** @description Only runs of this automation, and requests that started one, in every factory unless `factoryId` narrows it. */
-                    automation?: string;
                     /** @description `true`: only runs the caller started. */
                     mine?: "true" | "false";
-                    /** @description Text the title or the automation's name holds, in any case. */
+                    /** @description Text the title holds, in any case. */
                     q?: string;
                     /** @description The page before's `nextCursor`. */
                     cursor?: string;
@@ -3243,7 +3239,7 @@ export interface paths {
                         "application/json": components["schemas"]["RunList"];
                     };
                 };
-                /** @description A phase or trigger Consola does not know, a cursor it did not give, a `limit` out of range or a `q` too long. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                /** @description A phase Consola does not know, a cursor it did not give, a `limit` out of range or a `q` too long. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -3304,141 +3300,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/runs/{runId}/approval": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Approve or dismiss a run that waits for approval
-         * @description Anyone on the run's factory's owning team may answer, whatever their workspace role, and the first answer for a version is the one kept. Consola records it and does not change the run: its runner acts on it.
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    runId: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["ApprovalAnswer"];
-                };
-            };
-            responses: {
-                /** @description The answer is recorded. */
-                201: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["RunApproval"];
-                    };
-                };
-                /** @description The body is not what the route takes. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            error: "invalid_request";
-                        };
-                    };
-                };
-                /** @description No session: the person is signed out. */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            error: "signed_out";
-                        };
-                    };
-                };
-                /** @description The caller sees the run, but is not on its factory's owning team (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            error: "not_allowed";
-                        } | {
-                            /** @enum {string} */
-                            error: "not_a_member";
-                        } | {
-                            /** @enum {string} */
-                            error: "bad_origin";
-                        };
-                    };
-                };
-                /** @description The workspace has no run with that id that the caller sees. */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            error: "run_not_found";
-                        };
-                    };
-                };
-                /** @description The run is not waiting for approval (`not_waiting`), this version was answered already (`already_answered`: the first answer stands), or the version is not the run's (`version_moved`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            error: "not_waiting";
-                        } | {
-                            /** @enum {string} */
-                            error: "already_answered";
-                        } | {
-                            /** @enum {string} */
-                            error: "version_moved";
-                        } | {
-                            /** @enum {string} */
-                            error: "no_active_workspace";
-                        } | {
-                            /** @enum {string} */
-                            error: "workspace_switched";
-                        };
-                    };
-                };
-                /** @description The body is not JSON (`Content-Type: application/json`). */
-                415: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            error: "unsupported_media_type";
-                        };
-                    };
-                };
-            };
-        };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/runs/{runId}": {
         parameters: {
             query?: never;
@@ -3446,7 +3307,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One run: its steps, and a request’s facts and the runs it started */
+        /** One run: its first agent, its request, its conversation and its team’s agents */
         get: {
             parameters: {
                 query?: never;
@@ -3503,7 +3364,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The workspace has no run with that id that the caller sees: none, or one of a factory of a team a member is not in. */
+                /** @description The workspace has no run with that id that the caller sees: none, one of a factory of a team a member is not in, or another person’s private run. */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -3547,7 +3408,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What the workspace's runner offers a new session */
+        /** What a new session in the workspace can start on */
         get: {
             parameters: {
                 query?: never;
@@ -3557,7 +3418,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description What the connected runner offers. */
+                /** @description Where a session can start, and with what. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -3617,7 +3478,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No runner is configured or connected for the workspace (`no_runner`). */
+                /** @description No runner is configured or online for the workspace (`no_runner`), or GitHub did not answer, so the repositories could not be read (`github_unavailable`). */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -3626,6 +3487,9 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "no_runner";
+                        } | {
+                            /** @enum {string} */
+                            error: "github_unavailable";
                         };
                     };
                 };
@@ -3723,8 +3587,8 @@ export interface paths {
         };
         put?: never;
         /**
-         * Start a cloud session on the workspace’s runner
-         * @description Nothing is recorded or sent unless the connected runner offers both the repository and the harness. The session starts as `starting`; the runner moves it on.
+         * Start a cloud session on a runner: the workspace’s own, or one of the shared pool
+         * @description Nothing is recorded or sent unless a runner is online, the repository is one a session may start on, the workspace has a model key for the harness, and a runner runs it. The session starts as `starting`, and says why it still waits (`waiting`); its runner moves it on.
          */
         post: {
             parameters: {
@@ -3739,7 +3603,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description The session, recorded and handed to the runner. */
+                /** @description The session, recorded and handed on. */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -3748,7 +3612,7 @@ export interface paths {
                         "application/json": components["schemas"]["CloudSession"];
                     };
                 };
-                /** @description The runner does not offer the repository (`repository_not_offered`) or the harness (`harness_not_offered`), or the body is not exactly `{ repository, harness }`, each valid (`invalid_request`). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                /** @description The repository is not one a session may start on (`repository_not_offered`), no runner runs the harness (`harness_not_offered`), or the body is not exactly `{ repository, harness }`, each valid (`invalid_request`). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -3793,13 +3657,21 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description The workspace has no model key for the harness (`no_model_key`, naming it): nothing was recorded. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": {
+                            /** @enum {string} */
+                            error: "no_model_key";
+                            /**
+                             * @description The harness the workspace has no key for.
+                             * @enum {string}
+                             */
+                            harness: "claude" | "codex";
+                        } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
                         } | {
@@ -3820,7 +3692,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No runner is configured or connected for the workspace (`no_runner`): nothing was recorded. */
+                /** @description No runner is configured or online for the workspace (`no_runner`), or GitHub did not answer when the repository had to be checked (`github_unavailable`): nothing was recorded. */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -3829,6 +3701,9 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "no_runner";
+                        } | {
+                            /** @enum {string} */
+                            error: "github_unavailable";
                         };
                     };
                 };
@@ -4071,7 +3946,7 @@ export interface paths {
         put?: never;
         /**
          * Stop one of the caller’s own cloud sessions, or one of the workspace’s agent runs
-         * @description The session ends at once, whether or not its runner is connected; the runner is told when it is. Stopping an ended session changes nothing.
+         * @description The session ends at once, whether or not a runner holds it or can be told. The runner that holds it is told: on the runner’s socket when it is connected, in the shared pool on its next poll or renewal; a start still in line leaves the line. Stopping an ended session changes nothing.
          */
         post: {
             parameters: {
@@ -4822,7 +4697,7 @@ export interface paths {
         put?: never;
         /**
          * Start a session with a factory, for its orchestrator, private to the caller
-         * @description Every check comes before anything is recorded or sent: the message, the factory seen, the factory's team and orchestrator, its servers (each resolves, and the run can reach it), the runner's offer of its repository and harness, and the plugins installed for the workspace. The session and its run are the caller's alone, and saved together before the runner hears of them: when they cannot be saved, nothing starts (`not_saved`). A start the runner could not be told of is still 201, with the session `failed` (`runner_unreachable`), and so is one whose way to its servers could not be made (`connections_unresolved`, why in `error`).
+         * @description Every check comes before anything is recorded or sent: the message, the factory seen, the factory's team and orchestrator, its servers (each resolves, and the run can reach it), whether its repository and its orchestrator's harness can start (a runner online, the repository one a session may start on, a model key for the harness and a runner that runs it), and the plugins installed for the workspace. The session and its run are the caller's alone, and saved together before a runner hears of them: when they cannot be saved, nothing starts (`not_saved`). A start that could not be handed on is still 201, with the session `failed` (`runner_unreachable`), and so is one whose way to its servers could not be made (`connections_unresolved`, why in `error`).
          */
         post: {
             parameters: {
@@ -4839,7 +4714,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description The session, recorded and handed to the runner. */
+                /** @description The session, recorded and handed on, with why it still waits. */
                 201: {
                     headers: {
                         [name: string]: unknown;
@@ -4848,7 +4723,7 @@ export interface paths {
                         "application/json": components["schemas"]["CloudSession"];
                     };
                 };
-                /** @description The message is refused (`invalid_text`: `empty`, `too_long` or `invalid`), the runner does not offer the factory's repository (`repository_not_offered`) or its orchestrator's harness (`harness_not_offered`), or the body is not `{ text }`. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                /** @description The message is refused (`invalid_text`: `empty`, `too_long` or `invalid`), the factory's repository is not one a session may start on (`repository_not_offered`), no runner runs its orchestrator's harness (`harness_not_offered`), or the body is not `{ text }`. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -4910,7 +4785,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The factory's latest files hold no agent team with no issues and an orchestrator (`no_orchestrator`), a server one of its agents names does not resolve or cannot be reached by the run (`connections_unresolved`, the first problem in `message`), or Consola could not compose a start the runner reads from its files (`agent_run_invalid`). Nothing was recorded. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description The factory's latest files hold no agent team with no issues and an orchestrator (`no_orchestrator`), a server one of its agents names does not resolve or cannot be reached by the run (`connections_unresolved`, the first problem in `message`), Consola could not compose a start the runner reads from its files (`agent_run_invalid`), or the workspace has no model key for its orchestrator's harness (`no_model_key`, naming it). Nothing was recorded. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4926,6 +4801,14 @@ export interface paths {
                         } | {
                             /** @enum {string} */
                             error: "agent_run_invalid";
+                        } | {
+                            /** @enum {string} */
+                            error: "no_model_key";
+                            /**
+                             * @description The harness the workspace has no key for.
+                             * @enum {string}
+                             */
+                            harness: "claude" | "codex";
                         } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
@@ -4947,7 +4830,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No runner is configured or connected for the workspace (`no_runner`), the plugins installed for the workspace could not be read (`plugins_unread`), or the session and its run could not be saved (`not_saved`): nothing was recorded, and nothing was sent. */
+                /** @description No runner is configured or online for the workspace (`no_runner`), GitHub did not answer when the repository had to be checked (`github_unavailable`), the plugins installed for the workspace could not be read (`plugins_unread`), or the session and its run could not be saved (`not_saved`): nothing was recorded, and nothing was sent. */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -4956,6 +4839,9 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "no_runner";
+                        } | {
+                            /** @enum {string} */
+                            error: "github_unavailable";
                         } | {
                             /** @enum {string} */
                             error: "plugins_unread";
@@ -9686,6 +9572,314 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/model-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The workspace’s model keys
+         * @description Whether each harness has a key, and when it was entered; never the key. Any member may read it.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One entry per harness. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ModelKeys"];
+                    };
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description The person is not a member of the workspace their session has active, or no longer. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/model-keys/{harness}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a harness’s model key
+         * @description Seals the key for the workspace and the harness and keeps it, replacing any. Only an owner or admin may.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    harness: "claude" | "codex";
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetModelKey"];
+                };
+            };
+            responses: {
+                /** @description The key is kept. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ModelKey"];
+                    };
+                };
+                /** @description The key is not acceptable (`invalid_key`). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the harness is not one, or the body is not `{ key }`. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvalidModelKey"] | {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description Model keys are off on this server: it has no `CONNECTION_SECRETS_KEY` to seal a key with. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "keys_not_configured";
+                        };
+                    };
+                };
+            };
+        };
+        post?: never;
+        /**
+         * Remove a harness’s model key
+         * @description Forgets the key, if one is kept. Only an owner or admin may.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    harness: "claude" | "codex";
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Removed, or there was none. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the harness is not one. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No session: the person is signed out. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "signed_out";
+                        };
+                    };
+                };
+                /** @description Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`). */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "not_allowed";
+                        } | {
+                            /** @enum {string} */
+                            error: "not_a_member";
+                        } | {
+                            /** @enum {string} */
+                            error: "bad_origin";
+                        };
+                    };
+                };
+                /** @description The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "no_active_workspace";
+                        } | {
+                            /** @enum {string} */
+                            error: "workspace_switched";
+                        };
+                    };
+                };
+                /** @description Model keys are off on this server: it has no `CONNECTION_SECRETS_KEY` to seal a key with. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "keys_not_configured";
+                        };
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/gateway/sessions/{sessionId}/route": {
         parameters: {
             query?: never;
@@ -10346,6 +10540,911 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runner/work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A runner's long poll for work
+         * @description Notes that the runner asked (what it runs, its free slots, whether it takes over sessions), so the pool reads online, then answers its next work: a stop it was not told yet, a takeover if it takes them, or the oldest start it can run within its workspace's cap. With none, the call is held and looked at again on every change this copy of the app makes, and at least every second, for up to 25 seconds, then answered 204. A runner that went away stops it. A look that fails is 503, whenever it fails.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description The runner, as it names itself in every call: a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`. */
+                    runnerId: string;
+                    /** @description How many more sessions the runner can run now, a whole number from 0 to 1000. */
+                    slots: string;
+                    /** @description The harnesses it runs, comma-separated, each once. */
+                    harnesses: string;
+                    /** @description `1` when it takes over sessions; left out when not. */
+                    takeovers?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Work for the runner. */
+                200: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RunnerWork"];
+                    };
+                };
+                /** @description No work within 25 seconds: the runner asks again. Answered at once, with `Connection: close`, while this copy of the app shuts down. */
+                204: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        /** @description Sent only while this copy of the app shuts down: the connection ends with the answer, and the runner asks again on a new one. */
+                        Connection?: "close";
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description A query or a body the protocol's reader refuses: a field it does not name or of another shape, or a message about another session than the path names. Why is logged, never what was sent. */
+                400: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                401: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "runner_refused";
+                        };
+                    };
+                };
+                /** @description The database does not answer. The runner calls again. */
+                503: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unavailable";
+                        };
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runner/sessions/{sessionId}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A runner claims the session it was offered
+         * @description At the number it was offered. The answer holds the session's start, the workspace's model key and, for a session with a repository, a git token for it. The same runner's claim made again (its answer lost on the wire) is answered the same lease, with a token minted again. A start whose credentials are missing or refused ends at its claim (`session_ended`): no model key ends it `no_model_key`, a repository the workspace's installations no longer cover `repository_not_offered`; GitHub not answering is `unavailable` until half a lease term (45 seconds by default) passed since the claim, then it ends `github_unavailable`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The session the call is about; a message the call carries may speak of no other. */
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RunnerLeaseCall"];
+                };
+            };
+            responses: {
+                /** @description The runner holds the lease, and runs the session. */
+                200: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RunnerSessionClaim"];
+                    };
+                };
+                /** @description A query or a body the protocol's reader refuses: a field it does not name or of another shape, or a message about another session than the path names. Why is logged, never what was sent. */
+                400: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                401: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "runner_refused";
+                        };
+                    };
+                };
+                /** @description Another runner claimed it first, the number moved on, or its workspace has no free slot: the runner asks for work again. */
+                409: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "lease_taken";
+                        };
+                    };
+                };
+                /** @description The session ended, at its claim or before (a person stopped it), or the app holds none: the runner drops it. */
+                410: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "session_ended";
+                        };
+                    };
+                };
+                /** @description A body over what the app reads. */
+                413: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_large";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description The database or GitHub does not answer: the runner claims again, at the same number. */
+                503: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unavailable";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runner/sessions/{sessionId}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A runner renews the lease it holds
+         * @description For a lease term (90 seconds by default) from now. `stop` says to stop the session. A fresh git token comes once the last one runs low; a token GitHub refuses because the repository is no longer the workspace's ends the session `repository_not_offered`, with `stop`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The session the call is about; a message the call carries may speak of no other. */
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RunnerLeaseCall"];
+                };
+            };
+            responses: {
+                /** @description The lease is renewed. */
+                200: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RunnerRenewal"];
+                    };
+                };
+                /** @description A query or a body the protocol's reader refuses: a field it does not name or of another shape, or a message about another session than the path names. Why is logged, never what was sent. */
+                400: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                401: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "runner_refused";
+                        };
+                    };
+                };
+                /** @description The runner does not hold the lease at that number: another runner took the session over, or the lease was let go. Nothing changed: the runner drops the session. */
+                409: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "lease_lost";
+                        };
+                    };
+                };
+                /** @description A body over what the app reads. */
+                413: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_large";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description The database does not answer. The runner calls again. */
+                503: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unavailable";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runner/sessions/{sessionId}/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A runner reports a session it holds
+         * @description Applied as the runner socket's `session.update` is, for the session the path names alone, with the sandbox it runs in kept on its lease when the call names one.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The session the call is about; a message the call carries may speak of no other. */
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RunnerUpdateCall"];
+                };
+            };
+            responses: {
+                /** @description Applied. */
+                204: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description A query or a body the protocol's reader refuses: a field it does not name or of another shape, or a message about another session than the path names. Why is logged, never what was sent. */
+                400: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                401: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "runner_refused";
+                        };
+                    };
+                };
+                /** @description The runner does not hold the lease at that number: another runner took the session over, or the lease was let go. Nothing changed: the runner drops the session. */
+                409: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "lease_lost";
+                        };
+                    };
+                };
+                /** @description A body over what the app reads. */
+                413: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_large";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description The database does not answer. The runner calls again. */
+                503: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unavailable";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runner/sessions/{sessionId}/record/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A runner copies out a numbered batch of a session's record
+         * @description Kept as the runner socket keeps one, under the lease, which is checked again in the write: a runner the session was taken from never lands one.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The session the call is about; a message the call carries may speak of no other. */
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RunnerBatchCall"];
+                };
+            };
+            responses: {
+                /** @description The app's answer, as the runner's socket gives it. */
+                200: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RunnerRecordAnswer"];
+                    };
+                };
+                /** @description A query or a body the protocol's reader refuses: a field it does not name or of another shape, or a message about another session than the path names. Why is logged, never what was sent. */
+                400: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                401: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "runner_refused";
+                        };
+                    };
+                };
+                /** @description The runner does not hold the lease at that number: another runner took the session over, or the lease was let go. Nothing changed: the runner drops the session. */
+                409: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "lease_lost";
+                        };
+                    };
+                };
+                /** @description A body over what the app reads. */
+                413: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_large";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description The database does not answer, or the copy moved meanwhile: nothing was kept, and the runner sends it again. */
+                503: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unavailable";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runner/sessions/{sessionId}/record/seal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A runner seals a session's record
+         * @description Kept as a batch is: as the runner socket keeps a seal, under the lease.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The session the call is about; a message the call carries may speak of no other. */
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RunnerSealCall"];
+                };
+            };
+            responses: {
+                /** @description The app's answer, as the runner's socket gives it. */
+                200: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RunnerRecordAnswer"];
+                    };
+                };
+                /** @description A query or a body the protocol's reader refuses: a field it does not name or of another shape, or a message about another session than the path names. Why is logged, never what was sent. */
+                400: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                401: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "runner_refused";
+                        };
+                    };
+                };
+                /** @description The runner does not hold the lease at that number: another runner took the session over, or the lease was let go. Nothing changed: the runner drops the session. */
+                409: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "lease_lost";
+                        };
+                    };
+                };
+                /** @description A body over what the app reads. */
+                413: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_large";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description The database does not answer, or the copy moved meanwhile: nothing was kept, and the runner sends it again. */
+                503: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unavailable";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runner/sessions/{sessionId}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A runner lets go of the lease it holds
+         * @description Once it is done with the session. A session still live then ends `runner_lost`, since its runner gave it up without saying how it ended, and a record the app holds unsealed is sealed `unfinished`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The session the call is about; a message the call carries may speak of no other. */
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RunnerLeaseCall"];
+                };
+            };
+            responses: {
+                /** @description Let go. */
+                204: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description A query or a body the protocol's reader refuses: a field it does not name or of another shape, or a message about another session than the path names. Why is logged, never what was sent. */
+                400: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                401: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "runner_refused";
+                        };
+                    };
+                };
+                /** @description The runner does not hold the lease at that number: another runner took the session over, or the lease was let go. Nothing changed: the runner drops the session. */
+                409: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "lease_lost";
+                        };
+                    };
+                };
+                /** @description A body over what the app reads. */
+                413: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_large";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description The database does not answer. The runner calls again. */
+                503: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unavailable";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -10675,7 +11774,7 @@ export interface components {
             files: components["schemas"]["FactoryFile"][];
         };
         FactoryFile: {
-            /** @description Its path inside the factory's folder: `factory.yml`, `automations/<name>.yaml`, `agents/<name>.md`, `skills/<name>/…`. */
+            /** @description Its path inside the factory's folder, an agent team's: `factory.yml`, `agents/<name>/agent.md`, `automations/<name>/automation.md`, `skills/<name>/…`. */
             path: string;
             /** @description Its text. */
             content: string;
@@ -10687,35 +11786,28 @@ export interface components {
             /** @description The id of the team that owns it from now on. */
             teamId?: string;
         };
-        /** @description The version saved, and what to know about it. */
+        /** @description The version saved. */
         SavedFactoryVersion: {
             version: components["schemas"]["FactoryVersion"];
-            notices: components["schemas"]["FactoryNotice"][];
         };
-        /** @description Something the factory schema says about the files that refuses nothing, such as a folder a later slice reads. */
-        FactoryNotice: {
-            message: string;
-            file?: string;
-            line?: number;
-        };
-        /** @description Files that fail the factory schema: every problem, each naming its file. Nothing is saved. */
+        /** @description Files that are not an agent team factory-spec reads with no problem: every problem, each naming its file. Nothing is saved. */
         InvalidFiles: {
             /** @enum {string} */
             error: "invalid_files";
             issues: components["schemas"]["FactoryIssue"][];
         };
-        /** @description A problem with the files, as the factory schema words it. */
+        /** @description A problem with the files, as factory-spec's agent team check (`checkAgentTeamFiles`) words it. */
         FactoryIssue: {
             message: string;
             /** @description The file the problem is in; absent for a problem with the set as a whole. */
             file?: string;
-            /** @description Where in the file, as a dotted path into its document (`automations[0].mode`); empty for the whole file. */
+            /** @description Where in the file, as a dotted path into its document (`repos[1]` in `factory.yml`); empty for the whole file or where the file's place has no path. */
             path: string;
             /** @description The line, from 1, when known. */
             line?: number;
             /** @description The automation the problem belongs to, when it has a name. */
             automation?: string;
-            /** @description The file (or skill's folder) whose own problems this one only shows through: a step's agent, an agent's skill. */
+            /** @description The file (or skill's folder) whose own problems this one only shows through, where it names one: the problem is counted there. */
             cause?: string;
         };
         /** @description The latest version is no longer `baseVersion`: someone saved since. Nothing is saved. */
@@ -10742,13 +11834,13 @@ export interface components {
             /** @description Its files, by path inside a factory's folder, to merge into a factory through the ordinary save. */
             files: components["schemas"]["FactoryFile"][];
         };
-        /** @description Top-level runs (none a request started) the caller sees, newest first: every run for owners and admins, the runs of their teams’ factories for a member. */
+        /** @description The runs the caller sees, newest first: every run for owners and admins, the runs of their teams’ factories for a member, and a private run for its person alone. */
         RunList: {
             runs: components["schemas"]["RunSummary"][];
             /** @description The next page's `cursor`; null on the last page. */
             nextCursor: string | null;
             counts: components["schemas"]["PhaseCounts"];
-            /** @description What the filters offer, whatever the query's filters: the factories and teams the caller sees, by name, and the automations their runs ran, children's included. */
+            /** @description What the filters offer, whatever the query's filters: the factories and teams the caller sees, by name. */
             facets: {
                 factories: {
                     id: string;
@@ -10760,25 +11852,16 @@ export interface components {
                     id: string;
                     name: string;
                 }[];
-                automations: {
-                    factoryId: string;
-                    name: string;
-                }[];
             };
         };
         RunSummary: {
+            /** @description Its id, which is its session’s. */
             id: string;
-            kind: components["schemas"]["RunKind"];
-            /** @description A request: its item's title, else its text's first line; an automation run: its item's title, else its automation's name. At most 120 characters, on one line. */
+            /** @description Its item's title, else its request's first line; for a request from the web app, the first line of the person's message. At most 120 characters, on one line. */
             title: string;
             status: components["schemas"]["RunStatus"];
             phase: components["schemas"]["Phase"];
-            /**
-             * @description What a waiting run waits on; set exactly while it is `waiting`.
-             * @enum {string|null}
-             */
-            waitingOn: "run" | "person" | null;
-            /** @description Its factory, and the version of it the run executed. */
+            /** @description Its factory, and the version of it the run started from. */
             factory: {
                 id: string;
                 name: string;
@@ -10786,37 +11869,18 @@ export interface components {
             };
             /** @description The team that owns the run's factory now. */
             teamId: string;
-            /** @description The automation's name; null exactly for a request. */
-            automation: string | null;
-            /** @description The request that started it, on an automation run one did. */
-            parentId: string | null;
             trigger: components["schemas"]["RunTrigger"];
-            /** @description What the trigger was: the event's name (`pull_request.opened`; for a request from Slack, `slack_mention`, `slack_dm` or `slack_reply`), the cron schedule, or the poll's check. */
+            /** @description What the trigger was: the event (`pull_request`), how a request from Slack came (`slack_mention`, `slack_dm` or `slack_reply`), or `web`, a request a person made in Consola, which only they see. */
             triggerDetail: string | null;
             /** @description The id of the person who started it, who may no longer be a member; null for a run no person started. */
             startedBy: string | null;
             item: components["schemas"]["RunItem"] | null;
             /** @description Which runner ran it: `cloud` for now. */
             runner: string;
-            /** @description An automation run's steps; null for a request. */
-            progress: {
-                total: number;
-                /** @description Steps that have ended. */
-                done: number;
-                /** @description The id of the first step running or waiting. */
-                current: string | null;
-            } | null;
-            /** @description The automation runs a request started, by phase; null otherwise. */
-            children: {
-                total: number;
-                active: number;
-                needsYou: number;
-                failed: number;
-            } | null;
             /** @description One sentence once it ends. */
             summary: string | null;
             error: string | null;
-            /** @description The CLI's estimate, in dollars; a request's counts its runs too. Null while none was reported. */
+            /** @description The CLI's estimate, in dollars. Null while none was reported. */
             costUsd: number | null;
             /** @description When it was made, as an ISO 8601 time. */
             createdAt: string;
@@ -10824,40 +11888,35 @@ export interface components {
             startedAt: string | null;
             /** @description When it ended, as an ISO 8601 time. */
             finishedAt: string | null;
-            /** @description When its runner last recorded it, as an ISO 8601 time. */
+            /** @description When it last changed, as an ISO 8601 time. */
             updatedAt: string;
         };
         /**
-         * @description A `request`, whose one step is its factory’s orchestrator, or an `automation` run, with steps.
+         * @description A run's status: `queued` while its session starts, `running`, `waiting` for a person's answer, `completed`, `failed`, or `cancelled` (its session stopped before its agent said it was done).
          * @enum {string}
          */
-        RunKind: "request" | "automation";
+        RunStatus: "queued" | "running" | "waiting" | "completed" | "failed" | "cancelled";
         /**
-         * @description A run's status. The set only grows.
-         * @enum {string}
-         */
-        RunStatus: "queued" | "running" | "needs-approval" | "completed" | "failed" | "rejected" | "waiting" | "expired" | "cancelled";
-        /**
-         * @description Consola's grouping of a run's status, which the list filters and counts by: `active` (queued, running, waiting on a run), `needs-you` (needs approval, waiting on a person, or a request at work one of whose runs needs someone), `completed`, `failed` (failed, expired) and `stopped` (cancelled, rejected).
+         * @description Consola's grouping of a run's status, which the list filters and counts by: `active` (queued, running), `needs-you` (waiting for a person's answer), `completed`, `failed` and `stopped` (cancelled).
          * @enum {string}
          */
         Phase: "active" | "needs-you" | "completed" | "failed" | "stopped";
         /**
-         * @description How a run was started: a schedule (`cron`), an event, a poll, or someone’s act (`manual`). A run a request started is `manual`.
+         * @description How a run was started: on an event (a pull request’s, a Slack message), or by a person’s act in Consola (`manual`).
          * @enum {string}
          */
-        RunTrigger: "cron" | "event" | "poll" | "manual";
-        /** @description The pull request or issue a run is about, or the Slack message a request came from. */
+        RunTrigger: "event" | "manual";
+        /** @description The pull request a run is about, or the Slack message a request came from. */
         RunItem: {
             /** @description Its page, an https address: for a Slack message, its permalink. */
             url: string;
             /** @description Written by its author: text, never markup. For a Slack message, its first line. */
             title: string;
             /**
-             * @description `pr`, `issue`, or `slack`: the Slack message a request came from, with no `repo` or `number`.
+             * @description `pr`, or `slack`: the Slack message a request came from, with no `repo` or `number`.
              * @enum {string|null}
              */
-            kind: "pr" | "issue" | "slack" | null;
+            kind: "pr" | "slack" | null;
             /** @description `owner/name`, when known. */
             repo: string | null;
             number: number | null;
@@ -10870,218 +11929,23 @@ export interface components {
             failed: number;
             stopped: number;
         };
-        /** @description A run's request to be approved: present while the run needs approval, and once answered. Consola records the answer; the run's runner acts on it. */
-        RunApproval: {
-            /** @description The version an answer applies to: the run's factory version. */
-            version: number;
-            /** @description Why it asks, in one plain sentence. */
-            reason: string;
-            /** @description Who may answer: anyone on the factory's owning team. */
-            team: {
-                id: string;
-                name: string;
-            };
-            /** @description Whether the caller is on that team. */
-            mayAnswer: boolean;
-            /** @description What approving lets run, as the definition writes it: each command and each agent step. Empty for a request. */
-            will: {
-                commands: {
-                    step: string;
-                    command: string;
-                }[];
-                agents: {
-                    step: string;
-                    agent: string | null;
-                    prompt: string | null;
-                }[];
-            };
-            /** @description The answer for this version: the first one given. */
-            answer: {
-                /** @enum {string} */
-                decision: "approved" | "dismissed";
-                /** @description The id of the person who answered. */
-                by: string;
-                /** @description When, as an ISO 8601 time. */
-                at: string;
-            } | null;
-        };
-        /** @description Approve or dismiss a run waiting for approval, at the version the caller was shown: the run's factory version. */
-        ApprovalAnswer: {
-            /** @enum {string} */
-            decision: "approve" | "dismiss";
-            version: number;
-        };
         RunDetail: {
             run: components["schemas"]["RunSummary"];
-            /** @description The request that started it, which whoever sees the run sees. */
-            parent: {
-                id: string;
-                title: string;
-            } | null;
-            /** @description An automation run's steps, in file order; a request's one `orchestrator` step. */
-            steps: components["schemas"]["StepSummary"][];
-            /** @description A request's own facts; null for an automation run. */
+            /** @description The agent of the factory’s team that takes the first turn, by name: by default the orchestrator. */
+            agent: string;
+            /** @description The request the run was handed. */
             request: {
-                /** @description The request as the person gave it. Untrusted (it may be a pasted ticket): show it as plain text only. */
+                /** @description What that agent was sent: Consola’s prompt, with the event or the person’s message. Untrusted (it may quote a pull request or a pasted ticket): show it as plain text only. */
                 text: string;
-                budget: {
-                    usd: number;
-                    runs: number;
-                } | null;
-                /** @description Its turns and its runs, as the engine sums them; runs it started. */
-                spent: {
-                    usd: number;
-                    runs: number;
-                };
-                /** @description The orchestrator's open question: when it was asked, and its deadline. Its text is not in Consola. */
-                question: {
-                    at: string;
-                    until: string;
-                } | null;
-            } | null;
-            /** @description The automation runs a request started, in the order it started them. */
-            children: components["schemas"]["RunSummary"][];
-            /** @description The cloud session holding a request's conversation with its orchestrator, once there is one: an agent run's. Null for an automation run. */
+            };
+            /** @description The cloud session holding its conversation. */
             conversation: {
                 sessionId: string;
-            } | null;
-            source: components["schemas"]["RunSource"] | null;
-            /** @description The agents of the factory's team, for an agent run (a request with a `conversation`): the one that takes the first turn and those it may dispatch, among others. Empty for any other run. */
-            agents: components["schemas"]["RunAgent"][];
-            approval: components["schemas"]["RunApproval"] | null;
-        };
-        StepSummary: {
-            /** @description The step's id in its automation, or `orchestrator`. */
-            id: string;
-            kind: components["schemas"]["StepKind"];
-            status: components["schemas"]["StepStatus"];
-            /** @description From 1: the nth time it ran in this run. */
-            attempt: number;
-            /** @description The agent file it names (`agents/<name>.md`), if any. */
-            agent: string | null;
-            model: string | null;
-            startedAt: string | null;
-            finishedAt: string | null;
-            costUsd: number | null;
-            error: string | null;
-            /** @description Why it was skipped. */
-            skipped: string | null;
-            /** @description The latest execution's outputs, checked against their types. */
-            outputs: {
-                [key: string]: string | number | boolean;
-            } | null;
-            /** @description The documents it wrote; empty when none. */
-            artifacts: {
-                name: string;
-                bytes: number;
-            }[];
-            /** @description An agent step's turns, summed over its latest attempt. */
-            turn: {
-                /** @description The turns it took. */
-                turns: number | null;
-                /** @description Its own cap, if any. */
-                maxTurns: number | null;
-                /** @description Tools a turn was refused, each once, in first-seen order. */
-                deniedTools: string[];
-            } | null;
-            /** @description A command step's result; null for an agent step, or before it ran. */
-            command: {
-                exitCode: number | null;
-                signal: string | null;
-                stdoutBytes: number | null;
-                stderrBytes: number | null;
-                /** @description Whether its output was cut. */
-                truncated: boolean;
-            } | null;
-            /** @description Its earlier attempts in this run, oldest first; empty when none. */
-            previous: {
-                attempt: number;
-                status: components["schemas"]["StepStatus"];
-                error: string | null;
-                finishedAt: string | null;
-                costUsd: number | null;
-                turns: number | null;
-            }[];
-            /** @description Whether Consola reminded the agent to finish its step. */
-            reminded: boolean;
-            /** @description The end of what its latest attempt printed, as its runner last sent it: at most 16 KiB of each. Untrusted: show it as plain text. */
-            output: {
-                stdout: string;
-                stderr: string;
-                /** @description Whether more came before what is kept. */
-                truncated: boolean;
-            } | null;
-            definition: components["schemas"]["StepDefinition"] | null;
-        };
-        /** @enum {string} */
-        StepKind: "agent" | "run" | "orchestrator";
-        /**
-         * @description A step's status. The set only grows.
-         * @enum {string}
-         */
-        StepStatus: "pending" | "queued" | "running" | "completed" | "failed" | "skipped" | "reported" | "not-run" | "waiting";
-        /** @description What a step was asked, as its automation's file says at the factory version the run executed. */
-        StepDefinition: {
-            /** @enum {string} */
-            kind: "agent" | "run";
-            /** @description The prompt as written: a template, never rendered. */
-            prompt: string | null;
-            action: string | null;
-            /** @description The agent it runs as (`agents/<name>.md`). */
-            agent: string | null;
-            /** @description The command, as written. */
-            run: string | null;
-            /** @description The command's environment, as written (templates). */
-            env: {
-                name: string;
-                value: string;
-            }[];
-            /** @description Its condition, as written. */
-            if: string | null;
-            /** @description The outputs it declares, each type in words (`one of: a, b`). */
-            outputs: {
-                name: string;
-                type: string;
-            }[];
-            /** @description The artifacts it declares. */
-            artifacts: string[];
-            maxTurns: number | null;
-            /** @description A command's time limit. */
-            timeoutMs: number | null;
-            /** @description The file it is written in, in the factory. */
-            file: string;
-            /** @description The factory version it was read from. */
-            version: number;
-            /** @description The step's lines in its run's `source.text`; null when they are not known. */
-            range: components["schemas"]["LineRange"] | null;
-        };
-        /** @description Lines of a file, from 1, both ends included. */
-        LineRange: {
-            start: number;
-            end: number;
-        };
-        /** @description The file behind an automation run, at the factory version it executed, and the automation's own lines in it (`range`: the whole file for `automations/<name>.yaml`). Null for a request (its orchestrator has no file in Consola yet), and when that version does not define the automation. */
-        RunSource: {
-            /** @description The file the automation is written in: `automations/<name>.yaml`, or `factory.yml`. */
-            path: string;
-            /** @description The factory version the run executed. */
-            version: number;
-            /** @description The factory's latest version now. */
-            latestVersion: number;
-            /** @description The whole file, at that version. */
-            text: string;
-            range: components["schemas"]["LineRange"];
-            trigger: {
-                kind: components["schemas"]["RunTrigger"];
-                /** @description The cron schedule, the event(s), or the poll's check, as written. */
-                detail: string | null;
             };
-            /** @enum {string} */
-            mode: "auto" | "confirm" | "notify";
-            /** @description Which items a run on demand takes; empty when none. */
-            appliesTo: ("pr" | "issue")[];
+            /** @description The agents of the factory's team: the one that takes the first turn and those it may dispatch, among others. Empty when the version the run started from holds no team. */
+            agents: components["schemas"]["RunAgent"][];
         };
-        /** @description An agent of the team that takes an agent run, as its file says at the factory version the run executed. */
+        /** @description An agent of the team that takes a run, as its file says at the factory version the run started from. */
         RunAgent: {
             /** @description Its name in the factory. */
             name: string;
@@ -11090,10 +11954,11 @@ export interface components {
             /** @description The model its file asks for, as written: never what it ran on. Null when its file names none, so it runs on its harness’s default. */
             model: string | null;
         };
-        /** @description What the workspace's connected runner offers: where a session can start, and with what. */
+        /** @description Where a new session in the workspace can start, and with what: the runner's offer on its socket, or the repositories the workspace's GitHub installations cover in the shared pool. */
         CloudSessionOptions: {
             /** @description Each as `owner/name`. */
             repositories: string[];
+            /** @description Those a runner online runs that the workspace has a model key for. */
             harnesses: ("claude" | "codex")[];
         };
         /** @description A cloud session: a sandbox the workspace's runner runs for a person, or an agent run an automation started, which nobody types into. */
@@ -11121,11 +11986,11 @@ export interface components {
             /** @description The message the runner reported for a failure (its provider’s or its start script’s), shown as it came. A failed session has this or `errorCode`, never both. */
             error: string | null;
             /**
-             * @description A failure Consola decided itself, which the web app words: the runner restarted, could not be reached, or failed without a message; for an agent run, also no runner connected (`runner_unavailable`), its repository or harness not offered, or a start Consola could not compose (`agent_run_invalid`).
+             * @description A failure Consola decided itself, which the web app words and never shows as a code: `runner_restarted` (the runner restarted, and the sandbox is gone), `runner_unreachable` (Consola could not hand the start on, or no runner ever held it) or `runner_failed` (the runner reported a failure with no message of its own); for an agent run that never started, also `runner_unavailable` (no runner online), `repository_not_offered`, `harness_not_offered`, `agent_run_invalid` (a start Consola could not compose from the factory’s files) and `connections_unresolved` (an agent’s MCP server does not resolve); and the shared pool’s `runner_lost` (the runner holding the session went away, and no other took it over), `start_waited_too_long` (no runner took the start in time), `no_model_key` (the workspace had no model key for the harness) and `github_unavailable` (GitHub did not answer when the start needed it), which an agent run that never started can carry too.
              * @enum {string|null}
              */
-            errorCode: "runner_restarted" | "runner_unreachable" | "runner_failed" | "runner_unavailable" | "repository_not_offered" | "harness_not_offered" | "agent_run_invalid" | "connections_unresolved" | null;
-            /** @description The runner the start was handed to; null for an agent run no runner took, which ended as it was recorded. */
+            errorCode: "runner_restarted" | "runner_unreachable" | "runner_failed" | "runner_unavailable" | "repository_not_offered" | "harness_not_offered" | "agent_run_invalid" | "connections_unresolved" | "runner_lost" | "start_waited_too_long" | "no_model_key" | "github_unavailable" | null;
+            /** @description The runner the start was handed to on the runner's socket; null in the shared pool, where the runner that claims the session's lease runs it and none is named here, and for an agent run that ended as it was recorded. */
             runnerId: string | null;
             /** @description When it was started, in epoch seconds. */
             createdAt: number;
@@ -11135,6 +12000,11 @@ export interface components {
             origin: components["schemas"]["CloudSessionOrigin"] | components["schemas"]["SlackSessionOrigin"] | components["schemas"]["WebSessionOrigin"] | null;
             /** @description The runner's last report of an agent run; null until it sent one. */
             agentRun: components["schemas"]["AgentRunReport"] | null;
+            /**
+             * @description Why a `starting` session’s start still waits in the shared pool’s line: `workspace_cap`, the workspace runs as many sessions at once as the pool allows it, and this one starts when one of them ends; `runner_room`, no runner has had room for it yet. Null for any other session, and for every session on a runner’s socket.
+             * @enum {string|null}
+             */
+            waiting: "workspace_cap" | "runner_room" | null;
         };
         /** @description What started an agent run: an automation of a factory's agent team, on an item. */
         CloudSessionOrigin: {
@@ -11218,7 +12088,7 @@ export interface components {
         };
         /** @description Exactly these two fields: a body naming anything else, a workspace above all, is refused. */
         NewCloudSession: {
-            /** @description One the runner offers, as `owner/name`; its name may not start with a dot. */
+            /** @description One the options list, as `owner/name`, in any case: the runner's offer on its socket, or one the workspace's GitHub installations cover in the shared pool. Its name may not start with a dot. */
             repository: string;
             /**
              * @description The agent CLI the session runs.
@@ -11336,6 +12206,11 @@ export interface components {
             /** @description Where on GitHub its repositories are chosen, and it is uninstalled. */
             settingsUrl: string;
             repositories: components["schemas"]["GitHubRepositories"];
+            /**
+             * @description Whether the owner of its account accepted Consola’s Workflows permission on GitHub: `accepted`, so a session’s token may change workflow files; `pending`, not accepted yet, so session tokens are minted without it; `unknown` when GitHub did not say (it did not answer, no longer has the installation, or the app is not configured here). Asked of GitHub, and kept a minute.
+             * @enum {string}
+             */
+            workflows: "accepted" | "pending" | "unknown";
         };
         /** @description The GitHub account, an organisation or a person, the app is installed on. */
         GitHubAccount: {
@@ -12471,6 +13346,40 @@ export interface components {
                 title: string;
             }[];
         };
+        /** @description A workspace’s model keys. No answer holds a key. */
+        ModelKeys: {
+            /** @description Whether this server can keep a key (`CONNECTION_SECRETS_KEY` is set). */
+            configured: boolean;
+            /** @description The caller may set and remove keys. */
+            canManage: boolean;
+            /** @description One per harness. */
+            keys: components["schemas"]["ModelKey"][];
+        };
+        /** @description Whether a harness has a key, and when it was entered. Never the key. */
+        ModelKey: {
+            /** @enum {string} */
+            harness: "claude" | "codex";
+            /**
+             * @description `set`: a key is kept and opens. `not_set`: none. `needs_entering`: one is kept that no longer opens (the server’s secrets key changed), so it is entered again.
+             * @enum {string}
+             */
+            state: "set" | "not_set" | "needs_entering";
+            /** @description When the key was entered, in epoch seconds, or null when none is kept. */
+            setAt: number | null;
+        };
+        InvalidModelKey: {
+            /** @enum {string} */
+            error: "invalid_key";
+            /**
+             * @description `empty`; `too_short` or `too_long` (8 to 512 characters); `not_text` (not visible ASCII with no space).
+             * @enum {string}
+             */
+            problem: "empty" | "too_short" | "too_long" | "not_text";
+        };
+        /** @description The key to keep for the harness, as entered. */
+        SetModelKey: {
+            key: string;
+        };
         /** @description Where the gateway forwards a running session's traffic. */
         GatewayRoute: {
             /** @description The origin the session's host listens on, as its runner reported it. */
@@ -12594,6 +13503,156 @@ export interface components {
                 /** @description The SHA-256, in hex, of the tool list this request read live, hashed as the probe hashes a checked one, dated by the list's `startedAt`; null for any other request. A hash on a call (`tool` set) is not noted. */
                 liveHash: string | null;
             }[];
+        };
+        /** @description The runner's next work, the protocol's `RunnerWork`: a start to claim (a session's start, or a takeover), offered to this runner alone for 10 seconds, or a stop for a session it holds. */
+        RunnerWork: {
+            /** @enum {string} */
+            kind: "start";
+            /** @description The session. */
+            sessionId: string;
+            /** @description The lease's number: it moves on with every claim and every offer for takeover, so a call at a number the lease left changes nothing. */
+            lease: number;
+            /** @description Whether it takes over a session whose runner went away, in the sandbox it runs in. */
+            takeover: boolean;
+        } | {
+            /** @enum {string} */
+            kind: "stop";
+            /** @description The session. */
+            sessionId: string;
+            /** @description The lease's number: it moves on with every claim and every offer for takeover, so a call at a number the lease left changes nothing. */
+            lease: number;
+        };
+        /** @description All a runner needs to run a session it claimed, the protocol's `SessionClaim`. */
+        RunnerSessionClaim: {
+            /** @description The lease's number: it moves on with every claim and every offer for takeover, so a call at a number the lease left changes nothing. */
+            lease: number;
+            /** @description When the lease runs out unless it is renewed. */
+            leaseExpiresAt: number;
+            /** @description The session's start, the protocol's `session.start`. */
+            start: {
+                /** @enum {string} */
+                type: "session.start";
+                /** @description The session. */
+                sessionId: string;
+                workspaceId: string;
+                /** @description As `owner/name`; left out for a session with none, which gets no git token. */
+                repository?: string;
+                /**
+                 * @description The agent CLI the session runs.
+                 * @enum {string}
+                 */
+                harness: "claude" | "codex";
+                /** @description The public key the session's host checks passes with: never a secret. */
+                passPublicKeyPem: string;
+                /** @description For an agent run, the protocol's `AgentRun` it was queued with: its first agent, prompt, agents, files and checkout. */
+                agentRun?: {
+                    [key: string]: unknown;
+                };
+            };
+            /** @description The workspace's model key for the session's harness. A secret: handed to the harness's CLI in the sandbox alone, never logged. */
+            modelKey: string;
+            /** @description Exactly when `start` names a repository. */
+            gitToken: components["schemas"]["RunnerGitToken"] | null;
+            /** @description For a takeover, the session the runner takes over in its sandbox; else null. */
+            takeover: {
+                sandboxId: string;
+                /** @description When the session started. */
+                startedAt: number;
+                /** @description Where the app's copy of the record stands, the protocol's `RecordCopyPoint`; null when it is sealed already. */
+                copy: {
+                    /** @description The numbered messages the app holds. */
+                    held: number;
+                    bytes: number;
+                    events: number;
+                    appDocuments: number;
+                } | null;
+            } | null;
+        };
+        /** @description A short-lived GitHub token for the session's one repository, with when it runs out. */
+        RunnerGitToken: {
+            /** @description A secret: kept in the sandbox alone, never logged. */
+            token: string;
+            /** @description In whole seconds since the epoch. */
+            expiresAt: number;
+        };
+        /** @description What every call about a session carries: the runner, and the lease's number it holds (for a claim, the number it was offered). */
+        RunnerLeaseCall: {
+            /** @description The runner, as it names itself in every call: a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`. */
+            runnerId: string;
+            /** @description The lease's number: it moves on with every claim and every offer for takeover, so a call at a number the lease left changes nothing. */
+            lease: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description A lease's renewal, the protocol's `Renewal`. */
+        RunnerRenewal: {
+            /** @description When the lease now runs out. */
+            leaseExpiresAt: number;
+            /** @description Whether to stop the session: a person stopped it, or it ended. */
+            stop: boolean;
+            gitToken?: components["schemas"]["RunnerGitToken"] & unknown;
+        };
+        /** @description The runner's report of a session it holds. */
+        RunnerUpdateCall: {
+            /** @description The runner, as it names itself in every call: a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`. */
+            runnerId: string;
+            /** @description The lease's number: it moves on with every claim and every offer for takeover, so a call at a number the lease left changes nothing. */
+            lease: number;
+            /** @description The sandbox the session runs in, once the runner has made it. */
+            sandboxId?: string;
+            /** @description A `session.update`, as the protocol's runner socket carries one. */
+            update: {
+                [key: string]: unknown;
+            };
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description What the app answers a batch or a seal, the protocol's `RecordAnswer`, as the runner's socket answers it: `record.ack` (held up to `sequence`), `record.resend` (send again from `sequence`) or `record.refused` (the app keeps no more of the record). */
+        RunnerRecordAnswer: {
+            /** @enum {string} */
+            type: "record.ack";
+            /** @description The session. */
+            sessionId: string;
+            sequence: number;
+        } | {
+            /** @enum {string} */
+            type: "record.resend";
+            /** @description The session. */
+            sessionId: string;
+            sequence: number;
+        } | {
+            /** @enum {string} */
+            type: "record.refused";
+            /** @description The session. */
+            sessionId: string;
+            sequence: number;
+            reason: string;
+        };
+        /** @description A numbered batch of a session's record. */
+        RunnerBatchCall: {
+            /** @description The runner, as it names itself in every call: a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`. */
+            runnerId: string;
+            /** @description The lease's number: it moves on with every claim and every offer for takeover, so a call at a number the lease left changes nothing. */
+            lease: number;
+            /** @description A `record.batch`, as the protocol's runner socket carries one: its `part` is read as the record's reader reads it. */
+            batch: {
+                [key: string]: unknown;
+            };
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description A session's record's seal. */
+        RunnerSealCall: {
+            /** @description The runner, as it names itself in every call: a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`. */
+            runnerId: string;
+            /** @description The lease's number: it moves on with every claim and every offer for takeover, so a call at a number the lease left changes nothing. */
+            lease: number;
+            /** @description A `record.seal`, as the protocol's runner socket carries one: its `end` says how the record ends. */
+            seal: {
+                [key: string]: unknown;
+            };
+        } & {
+            [key: string]: unknown;
         };
     };
     responses: never;

@@ -99,6 +99,13 @@ function fakeGitHub(
       const installation = reachable.find((each) => each.id === installationId) ?? null;
       return { kind: 'read', facts: factsOf(installation) };
     },
+    async installationPermissions(installationId) {
+      if (installationId === acmeOrg.id) return { kind: 'gone' };
+      return {
+        kind: 'ok',
+        permissions: { contents: 'write', metadata: 'read', workflows: 'write' },
+      };
+    },
     async installationsOf(code) {
       asked.push(code);
       if (code !== 'good-code' || used.has(code)) return { kind: 'code-refused' };
@@ -797,6 +804,7 @@ describe('listing connections', () => {
               kind: 'listed',
               repositories: [expect.objectContaining({ fullName: 'sprocket/catalog-portal' })],
             },
+            workflows: 'accepted',
           },
         ],
       },
@@ -813,7 +821,10 @@ describe('listing connections', () => {
       at: new Date(),
     });
     const answer = await listConnections(ports(), callerOf('dana'));
-    expect(answer.github.installations[0]?.repositories).toEqual({ kind: 'gone' });
+    expect(answer.github.installations[0]).toMatchObject({
+      repositories: { kind: 'gone' },
+      workflows: 'unknown',
+    });
   });
 
   it('still lists what is recorded when the app is not configured here', async () => {
@@ -825,7 +836,10 @@ describe('listing connections', () => {
     });
     const answer = await listConnections(ports(null), callerOf('dana'));
     expect(answer).toMatchObject({
-      github: { configured: false, installations: [{ repositories: { kind: 'unavailable' } }] },
+      github: {
+        configured: false,
+        installations: [{ repositories: { kind: 'unavailable' }, workflows: 'unknown' }],
+      },
     });
   });
 

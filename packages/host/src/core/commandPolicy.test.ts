@@ -9,6 +9,8 @@ import {
   MACHINE_HOST_COMMANDS,
   hostRefusalWords,
   NO_LONGER_QUEUED,
+  TURN_TAKES_NO_MESSAGE,
+  waitsOnPerson,
   USAGE_LIMIT_HOLDS_QUEUE,
   HOST_ID_PREFIX,
   hostCommandId,
@@ -23,27 +25,27 @@ describe('decideCommand', () => {
     expect(decideCommand('message.dispatch')).toBe('run');
   });
 
-  it.each(['queue.resume', 'queued-run.start', 'queued-run.cancel'])(
-    'runs %s, the queue behind a turn',
+  it.each([
+    'queue.resume',
+    'queued-run.start',
+    'queued-run.cancel',
+    'queued-message.promote-to-steer',
+  ])('runs %s, the queue behind a turn', (type) => {
+    expect(decideCommand(type)).toBe('run');
+  });
+
+  it.each(['thread.fork', 'checkpoint.rollback', 'queued-run.edit', 'queued-run.reorder'])(
+    'does not offer %s',
     (type) => {
-      expect(decideCommand(type)).toBe('run');
+      expect(decideCommand(type)).toBe('not-offered');
     },
   );
 
-  it.each([
-    'thread.fork',
-    'checkpoint.rollback',
-    'queued-run.edit',
-    'queued-message.promote-to-steer',
-    'queued-run.reorder',
-  ])('does not offer %s', (type) => {
-    expect(decideCommand(type)).toBe('not-offered');
-  });
-
-  it('offers exactly the seven commands of one session', () => {
+  it('offers exactly the eight commands of one session', () => {
     expect([...OFFERED_COMMANDS].sort()).toEqual([
       'message.dispatch',
       'queue.resume',
+      'queued-message.promote-to-steer',
       'queued-run.cancel',
       'queued-run.start',
       'run.interrupt',
@@ -157,6 +159,16 @@ describe('decideQueuedRun', () => {
   });
 });
 
+describe('waitsOnPerson', () => {
+  const request = (status: string, type: string) => ({ status, responseCapability: { type } });
+  it('is a request the provider holds open, not one a message answers', () => {
+    expect(waitsOnPerson([request('pending', 'live')])).toBe(true);
+    expect(waitsOnPerson([request('resolved', 'live')])).toBe(false);
+    expect(waitsOnPerson([request('pending', 'message')])).toBe(false);
+    expect(waitsOnPerson([])).toBe(false);
+  });
+});
+
 describe('hostRefusalWords', () => {
   it('words t3’s refusals that name a control Consola does not offer, or a run’s id', () => {
     expect(hostRefusalWords('Continue the limited thread before resuming its queue.')).toBe(
@@ -165,6 +177,25 @@ describe('hostRefusalWords', () => {
     expect(hostRefusalWords('Run run:thread:session-sprocket:ordinal:2 is not queued.')).toBe(
       NO_LONGER_QUEUED,
     );
+  });
+
+  it.each([
+    'Target run run:thread:session-sprocket:ordinal:1 was not found.',
+    'Target run run:thread:session-sprocket:ordinal:1 is completed and cannot be steered.',
+    'Target run run:thread:session-sprocket:ordinal:1 is stopping and cannot be steered.',
+    'Wait for context compaction to finish before steering the thread.',
+    'claudeAgent cannot redirect an active run. Stop it first, then send the message.',
+    'No running provider turn found for active run run:thread:session-sprocket:ordinal:1.',
+    'Provider session provider-session-1 is not active.',
+    'Provider thread provider-thread-1 has no active provider session for steering.',
+  ])('words a turn that takes no message without naming its ids: %s', (words) => {
+    expect(hostRefusalWords(words)).toBe(TURN_TAKES_NO_MESSAGE);
+  });
+
+  it('says a message that left the queue before it was sent is no longer queued', () => {
+    expect(
+      hostRefusalWords('Queued run run:thread:session-sprocket:ordinal:2 is not queued.'),
+    ).toBe(NO_LONGER_QUEUED);
   });
 
   it('keeps every other refusal in t3’s words', () => {

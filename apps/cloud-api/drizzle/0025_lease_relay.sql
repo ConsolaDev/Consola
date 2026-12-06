@@ -1,0 +1,1 @@
+ALTER TABLE "runner_lease" ADD COLUMN "relay_sealed" text;

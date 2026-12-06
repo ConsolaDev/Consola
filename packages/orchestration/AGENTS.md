@@ -197,6 +197,40 @@ was the last to import it, so 42.56, CON-224, then removed the copy):
 - **Issue trackers** (`issue-tracker-linear`, `issue-tracker-jira`): nothing
   imported them any more, and they went.
 
+## The port scanner
+
+`preview/PortScanner.ts` finds the servers agents start. What an agent runs
+carries `CONSOLA_THREAD_ID`, its thread (`AGENT_THREAD_ENV`): a CLI started for
+one thread has it and hands it on, and Codex, whose one `codex app-server` runs
+every thread, sets it on each shell it starts and does not carry it itself. While
+something holds the scanner, every 3 s it lists the listening ports (`lsof`, or
+`/proc` on Linux) and reads that variable from each new listener. It makes no
+HTTP request unless a caller names addresses, and no caller of Consola's does.
+
+- **macOS hides the environment of Apple's own programs** (`/usr/bin/ruby`,
+  `/usr/bin/nc`), so a listener with no mark takes it from the nearest process
+  above it that has one (`searchedParents`): at most 32 up, never the host
+  itself or launchd. Two stay missed: an Apple program Codex runs, since
+  nothing above it has a mark that can be read, and one whose parents have all
+  exited.
+- **Which command runs a server** is the harness's to say
+  (`traceAgentCommands`, `ProviderHost`): the scanner reads, once per new
+  listener, the files it and what started it print to (`lsof -d 1,2`) and the
+  variables the harnesses name their commands by, and asks on every scan. Claude
+  knows the output file it gave the command, and Codex its `CODEX_TOOL_CALL_ID`.
+  The scanner names no harness.
+- **A machine that cannot be read** (`lsof` or `ps` fails or times out) keeps the
+  last known list for 30 s: unknown is not empty. `check` fails instead, which a
+  stop uses.
+- **Never listed:** an agent CLI itself (the host started it directly) and a
+  browser an agent drives (`--remote-debugging-port`).
+- **A stop** reads the machine again, signals only a server on the list, never
+  one a command runs, and never a group that holds the host, an agent CLI or a
+  shell the host started (`stoppable` says so on the list).
+
+Only the machine host composes it (`packages/host/AGENTS.md`, "What the agent
+has running").
+
 ## The rule
 
 `src/boundary.test.ts` enforces it from the syntax tree:

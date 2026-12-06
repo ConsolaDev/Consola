@@ -20,8 +20,11 @@ import {
   ProviderInstanceId,
   WsThreadRpcGroup,
 } from '@consola/conversation';
+import { AttachmentReadRpcGroup } from '@consola/conversation/attachmentRead';
 import { AttachmentUploadRpcGroup } from '@consola/conversation/attachmentUpload';
+import { RunningRpcGroup } from '@consola/conversation/running';
 import { SideChatsRpcGroup } from '@consola/conversation/sideChats';
+import { TurnItemImageRpcGroup } from '@consola/conversation/turnItemImage';
 import { ProviderSetupError, ServerProvider } from '@consola/harness-core';
 import * as Schema from 'effect/Schema';
 import * as Rpc from 'effect/rpc/Rpc';
@@ -39,10 +42,15 @@ export const HOST_WS_METHODS = {
  * conversation reads them. `freshContext`: a message sent with `freshContext: true` starts a new
  * provider session in the same thread (the composer's `/clear`). `sideChats`: the host forks the
  * session's thread into side chats and serves them (`/side` and `/btw`, CON-262).
+ * `subagentThreads`: the host lets the threads of the session's subagents be followed and read, not
+ * written. `commandOutputStreaming`: the host streams a command's output
+ * (`subscribeCommandOutput`). An older host says none of them.
  */
 export const HostEnvironmentCapabilities = Schema.Struct({
   freshContext: Schema.optionalKey(Schema.Boolean),
   sideChats: Schema.optionalKey(Schema.Boolean),
+  subagentThreads: Schema.optionalKey(Schema.Boolean),
+  commandOutputStreaming: Schema.optionalKey(Schema.Boolean),
 });
 export type HostEnvironmentCapabilities = typeof HostEnvironmentCapabilities.Type;
 
@@ -182,8 +190,11 @@ export const WsProjectsSearchEntriesRpc = Rpc.make(HOST_WS_METHODS.projectsSearc
 
 /**
  * Every method the client calls: the thread's, the session's two, the composer's two, an
- * attachment's upload (`@consola/conversation/attachmentUpload`) and the session's side chats
- * (`@consola/conversation/sideChats`), the last two Consola's own: a host without one refuses it.
+ * attachment's upload (`@consola/conversation/attachmentUpload`), an attached image's read
+ * (`@consola/conversation/attachmentRead`), an item's images
+ * (`@consola/conversation/turnItemImage`), the session's side chats
+ * (`@consola/conversation/sideChats`) and what its agent has running
+ * (`@consola/conversation/running`), the last five Consola's own: a host without one refuses it.
  */
 export const ConversationRpcGroup = WsThreadRpcGroup.add(
   WsServerProbeRpc,
@@ -192,7 +203,10 @@ export const ConversationRpcGroup = WsThreadRpcGroup.add(
   WsProjectsSearchEntriesRpc,
 )
   .merge(AttachmentUploadRpcGroup)
-  .merge(SideChatsRpcGroup);
+  .merge(AttachmentReadRpcGroup)
+  .merge(TurnItemImageRpcGroup)
+  .merge(SideChatsRpcGroup)
+  .merge(RunningRpcGroup);
 
 /** t3's `AuthWebSocketTicketUse`: the socket's ticket is asked for the RPC socket. */
 export type AuthWebSocketTicketUse = 'rpc' | 'media';

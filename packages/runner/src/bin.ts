@@ -1,45 +1,54 @@
 // @effect-diagnostics nodeBuiltinImport:off - The wiring reads the command line.
 /**
- * `consola-runner`: a workspace's runner. It dials its cell, the cloud app's runner socket, and
- * runs each session the cell asks for in a sandbox of its own, whose template's start script runs
- * the session's host (`consola-host session`, `@consola/host`). It runs no conversation itself.
+ * `consola-runner`: a pool runner. It calls the cloud API over HTTPS (never a socket), takes the
+ * sessions it is offered from the shared pool, and runs each in a sandbox of its own, whose
+ * template's start script runs the session's host (`consola-host session`, `@consola/host`). It
+ * runs no conversation itself, and holds no workspace's credential: each session's model key and
+ * git token come with its claim.
  *
- *   consola-runner --cell-url <wss://…/api/runner> --runner-id <id>
+ *   consola-runner --api-url <https://… | http://127.0.0.1:<port>> [--runner-id <id>]
+ *     [--slots <n, default 10>] [--harnesses <claude,codex>]
  *     [--idle-minutes <n, default 10>] [--max-session-minutes <n, default 480>]
  *
- * It prints nothing on stdout: what it says goes to the cell, and its log, scrubbed of its
- * secrets, to stderr. It exits 0 on SIGTERM or SIGINT once its sandboxes are stopped; 1, with a
- * message on stderr, when it cannot start, when another runner replaced it, or when stopping
- * outlasts its grace.
- *
- * This is the runner's only wiring: `runnerCommand` takes the sandbox provider from a factory,
- * and `main` (which the bin, `main.ts`, calls) passes production's. A test entry
- * (`testing/localRunner.ts`) runs the same command on local sandboxes.
+ * It prints nothing on stdout: its log, scrubbed of its secrets, goes to stderr. It exits 0 on
+ * SIGTERM or SIGINT once its sandboxes are stopped and its leases let go, or left to the cell's
+ * sweep (`SHUTDOWN_RELEASE_BY`); 1, with a message on stderr scrubbed the same way, when it cannot
+ * start, when it fails, or when stopping outlasts its grace. The design is "Cloud · Design: Shared
+ * runner pools", https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38.
  */
+import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime';
 import { sandboxesFrom } from '@consola/sandbox';
 import type { SandboxProvider } from '@consola/sandbox';
 import * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import * as Logger from 'effect/Logger';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
-import { makeCellSocket } from './adapters/cellSocket.ts';
+import type * as Scope from 'effect/Scope';
+import { HARNESSES, isHarness, isRunnerId, RUNNER_SLOTS_MAX } from '@consola/runner-protocol';
+import type { Harness } from '@consola/runner-protocol';
+import { makeCellApi } from './adapters/cellApi.ts';
 import { makeRecordCopier } from './adapters/recordCopies.ts';
 import { makeSandboxSessions } from './adapters/sandboxSessions.ts';
+import { makeUpdateSender, makeWork } from './adapters/work.ts';
+import { LeaseBook } from './core/leases.ts';
 import {
-  cellUrlProblem,
-  HARNESS_API_KEYS,
-  harnessesFromEnv,
-  readRepositories,
+  apiUrlProblem,
+  leftoverVariables,
+  safeReason,
   scrubSecrets,
   secretValuesOf,
   sessionTemplateFrom,
 } from './core/runnerDecisions.ts';
-import type { RunnerOffer, SandboxSecrets } from './core/runnerDecisions.ts';
+import { makeSessionSecrets } from './core/sessionSecrets.ts';
+import type { SessionSecrets } from './core/sessionSecrets.ts';
 
 /** What the runner's stderr lines begin with, its log and its failures alike. */
 const PREFIX = 'consola-runner';
@@ -49,13 +58,21 @@ export const DEFAULT_IDLE_MINUTES = 10;
 /** The longest a runner lets a session's sandbox run, whatever it does: eight hours. */
 export const DEFAULT_MAX_SESSION_MINUTES = 480;
 
+/** How many sessions a runner takes at once, unless `--slots` says. */
+export const DEFAULT_SLOTS = 10;
+/** The harnesses a runner offers, unless `--harnesses` says. */
+export const DEFAULT_HARNESSES: readonly Harness[] = ['claude', 'codex'];
+
 const USAGE = `Usage:
-  consola-runner --cell-url <wss://…/api/runner, or ws: to loopback> --runner-id <id>
+  consola-runner --api-url <https://…, or http://127.0.0.1:<port>> [--runner-id <id>]
+    [--slots <n, default ${DEFAULT_SLOTS}, at most ${RUNNER_SLOTS_MAX}>] [--harnesses <${DEFAULT_HARNESSES.join(',')}: the default>]
     [--idle-minutes <n, default ${DEFAULT_IDLE_MINUTES}: the session hosts'>] [--max-session-minutes <n, default ${DEFAULT_MAX_SESSION_MINUTES}>]
 
-  It reads CONSOLA_RUNNER_SECRET, CONSOLA_RUNNER_REPOSITORIES (owner/name, comma-separated),
-  GIT_TOKEN, ANTHROPIC_API_KEY (offers claude), OPENAI_API_KEY (offers codex), E2B_API_KEY
-  (its sandboxes' provider) and CONSOLA_SESSION_TEMPLATE (default consola-session).`;
+  --runner-id names this runner (default runner-<12 hex>, new each start: the lease decides who
+  seals a session, so it need not stay the same).
+  It reads CONSOLA_RUNNER_SECRET (the pool's secret), E2B_API_KEY (its sandboxes' provider) and
+  CONSOLA_SESSION_TEMPLATE (default consola-session). A session's model key and git token come
+  with its claim from the API, never from this environment.`;
 
 /** The command line did not say what to run. `problem` names what is wrong, never a secret. */
 export class UsageError extends Schema.TaggedError<UsageError>()('UsageError', {
@@ -75,19 +92,34 @@ export class StartFailed extends Schema.TaggedError<StartFailed>()('StartFailed'
   }
 }
 
+/**
+ * The runner failed while it ran (a defect in its work or its copies). `problem` is what failed,
+ * scrubbed of every secret the runner held then.
+ */
+export class RunnerFailed extends Schema.TaggedError<RunnerFailed>()('RunnerFailed', {
+  problem: Schema.String,
+}) {
+  override get message(): string {
+    return this.problem;
+  }
+}
+
 /** What `consola-runner` was asked to run: its flags, and what it read of its environment. */
 export type RunnerArgs = {
-  /** The cell's runner socket, checked by `cellUrlProblem`. */
-  readonly cellUrl: string;
+  /** The cloud API's origin, checked by `apiUrlProblem`. */
+  readonly apiUrl: string;
   readonly runnerId: string;
-  /** `CONSOLA_RUNNER_SECRET`, sent in the socket's upgrade only. */
+  /** `CONSOLA_RUNNER_SECRET`, sent in a header only. */
   readonly secret: string;
-  /** The repositories it offers and the harnesses its API keys offer. */
-  readonly offer: RunnerOffer;
-  /** What a sandbox is given: the git token and its harness's key. */
-  readonly secrets: SandboxSecrets;
-  /** The values of `RUNNER_SECRET_VARIABLES`, taken out of whatever it reports or logs. */
-  readonly secretValues: readonly string[];
+  /** How many sessions it takes at once. */
+  readonly slots: number;
+  /** The harnesses it offers, each once. */
+  readonly harnesses: readonly Harness[];
+  /**
+   * The secrets the runner scrubs: its own (`RUNNER_SECRET_VARIABLES`) now, and each held
+   * session's key and tokens added at its claim and forgotten at its release.
+   */
+  readonly secrets: SessionSecrets;
   /** A session host's idle minutes. */
   readonly idleMinutes: number;
   /** The lifetime cap of a session's sandbox, in minutes. */
@@ -99,7 +131,7 @@ export type RunnerArgs = {
 /** The runner's environment, as `process.env` holds it. */
 export type RunnerEnv = Readonly<Record<string, string | undefined>>;
 
-/** Printable ASCII with no space, as the cell asks of `RUNNER_SECRET`: it goes in a header. */
+/** Printable ASCII with no space, as the API asks of `RUNNER_SECRET`: it goes in a header. */
 const isHeaderSafe = (value: string): boolean => /^[\x21-\x7e]+$/.test(value);
 
 const positiveMinutes = (value: string | undefined, fallback: number): number | null => {
@@ -107,14 +139,24 @@ const positiveMinutes = (value: string | undefined, fallback: number): number | 
   return Number.isFinite(minutes) && minutes > 0 ? minutes : null;
 };
 
+/** Says a line on stderr, as the runner's own. */
+const writeWarning = (line: string): void => {
+  process.stderr.write(`${PREFIX}: ${line}\n`);
+};
+
+/** `runner-` and twelve hex digits of a random UUID: a runner that did not choose its name. */
+const newRunnerId = (): string => `runner-${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+
 /**
  * Reads its flags (`argv` without node and the script) and its environment. A flag that is wrong
  * is a `UsageError`; a variable that is missing or wrong a `StartFailed`. Neither ever quotes a
- * secret.
+ * secret. A variable an earlier runner read (`NO_LONGER_READ`) that is still set (even empty) gets
+ * one line through `warn` (stderr by default) naming it, never its value, before anything else is decided.
  */
 export const parseRunnerArgs = (
   argv: readonly string[],
   env: RunnerEnv,
+  warn: (line: string) => void = writeWarning,
 ): Effect.Effect<RunnerArgs, UsageError | StartFailed> =>
   Effect.gen(function* () {
     const refuse = (problem: string) => Effect.fail(new UsageError({ problem }));
@@ -126,8 +168,10 @@ export const parseRunnerArgs = (
           strict: true,
           allowPositionals: true,
           options: {
-            'cell-url': { type: 'string' },
+            'api-url': { type: 'string' },
             'runner-id': { type: 'string' },
+            slots: { type: 'string' },
+            harnesses: { type: 'string' },
             'idle-minutes': { type: 'string' },
             'max-session-minutes': { type: 'string' },
           },
@@ -135,16 +179,45 @@ export const parseRunnerArgs = (
       catch: (error) =>
         new UsageError({ problem: error instanceof Error ? error.message : String(error) }),
     });
+    // Said right after argv parses, so it shows beside any start failure below.
+    yield* Effect.sync(() => {
+      for (const name of leftoverVariables(env)) {
+        warn(
+          `${name} is set but no longer read: a session's keys and tokens come with its claim from the API.`,
+        );
+      }
+    });
     if (parsed.positionals.length > 0) {
       return yield* refuse(`Unexpected argument ${parsed.positionals.join(' ')}.`);
     }
     const values = parsed.values;
-    const cellUrl = values['cell-url'];
-    if (cellUrl === undefined || cellUrl === '') return yield* refuse('--cell-url is required.');
-    const urlProblem = cellUrlProblem(cellUrl);
+    const apiUrl = values['api-url'];
+    if (apiUrl === undefined || apiUrl === '') return yield* refuse('--api-url is required.');
+    const urlProblem = apiUrlProblem(apiUrl);
     if (urlProblem !== null) return yield* refuse(urlProblem);
-    const runnerId = values['runner-id'];
-    if (runnerId === undefined || runnerId === '') return yield* refuse('--runner-id is required.');
+    const givenId = values['runner-id'];
+    if (givenId !== undefined && !isRunnerId(givenId)) {
+      return yield* refuse(
+        '--runner-id must be letters, digits, ., _ or -, starting with a letter or digit, 64 at most.',
+      );
+    }
+    const runnerId = givenId ?? newRunnerId();
+    const slotsText = values.slots ?? String(DEFAULT_SLOTS);
+    const slots = /^[0-9]+$/.test(slotsText) ? Number(slotsText) : 0;
+    if (!Number.isSafeInteger(slots) || slots < 1 || slots > RUNNER_SLOTS_MAX) {
+      return yield* refuse(`--slots must be a whole number from 1 to ${RUNNER_SLOTS_MAX}.`);
+    }
+    const harnessNames = (values.harnesses ?? DEFAULT_HARNESSES.join(',')).split(',');
+    const unknown = harnessNames.find((name) => !isHarness(name));
+    if (unknown !== undefined) {
+      return yield* refuse(
+        `--harnesses names "${safeReason(unknown)}", which is not a harness (${HARNESSES.join(', ')}).`,
+      );
+    }
+    if (new Set(harnessNames).size !== harnessNames.length) {
+      return yield* refuse('--harnesses names a harness twice.');
+    }
+    const harnesses = harnessNames.filter(isHarness);
     const idleMinutes = positiveMinutes(values['idle-minutes'], DEFAULT_IDLE_MINUTES);
     if (idleMinutes === null) {
       return yield* refuse('--idle-minutes must be a number of minutes above 0.');
@@ -160,34 +233,21 @@ export const parseRunnerArgs = (
     const secret = env.CONSOLA_RUNNER_SECRET ?? '';
     if (secret === '') {
       return yield* startFails(
-        'CONSOLA_RUNNER_SECRET is not set: the runner connects to its cell with it.',
+        'CONSOLA_RUNNER_SECRET is not set: the runner calls the API with it.',
       );
     }
     if (!isHeaderSafe(secret)) {
       return yield* startFails('CONSOLA_RUNNER_SECRET must be printable characters with no space.');
     }
-    const repositories = readRepositories(env.CONSOLA_RUNNER_REPOSITORIES);
-    if (!repositories.ok) return yield* startFails(repositories.problem);
     const template = sessionTemplateFrom(env);
     if (!template.ok) return yield* startFails(template.problem);
-    const harnesses = harnessesFromEnv(env);
-    if (harnesses.length === 0) {
-      return yield* startFails(
-        `The runner offers no harness: set ${HARNESS_API_KEYS.claude} (claude) or ${HARNESS_API_KEYS.codex} (codex).`,
-      );
-    }
-    const gitToken = env.GIT_TOKEN === '' ? undefined : env.GIT_TOKEN;
-    const apiKeys = {
-      ...(env.ANTHROPIC_API_KEY ? { claude: env.ANTHROPIC_API_KEY } : {}),
-      ...(env.OPENAI_API_KEY ? { codex: env.OPENAI_API_KEY } : {}),
-    };
     const args: RunnerArgs = {
-      cellUrl,
+      apiUrl,
       runnerId,
       secret,
-      offer: { repositories: repositories.repositories, harnesses },
-      secrets: { gitToken, apiKeys },
-      secretValues: secretValuesOf(env),
+      slots,
+      harnesses,
+      secrets: makeSessionSecrets(secretValuesOf(env)),
       idleMinutes,
       maxSessionMinutes,
       template: template.template,
@@ -195,20 +255,11 @@ export const parseRunnerArgs = (
     return args;
   });
 
-/** Another runner with this one's secret said hello to the cell, which closed this one's socket. */
-export class RunnerReplaced extends Schema.TaggedError<RunnerReplaced>()('RunnerReplaced', {
-  problem: Schema.String,
-}) {
-  override get message(): string {
-    return this.problem;
-  }
-}
-
 /**
- * What the runner does as it begins to stop, whatever stops it (a signal, a replacement, a
- * failure). Under `runRunnerProcess` it arms the forced exit, `SHUTDOWN_GRACE` later, so stopping
- * that hangs (a sandbox's provider, say) cannot keep the process alive; anywhere else (a test
- * running the runner in its own process) it does nothing.
+ * What the runner does as it begins to stop, whatever stops it (a signal or a failure). Under
+ * `runRunnerProcess` it arms the forced exit, `SHUTDOWN_GRACE` later, so stopping that hangs (a
+ * sandbox's provider, say) cannot keep the process alive; anywhere else (a test running the
+ * runner in its own process) it does nothing.
  */
 export const RunnerStopping = Context.Reference<Effect.Effect<void>>(
   '@consola/runner/RunnerStopping',
@@ -239,79 +290,140 @@ export const productionProvider: ProviderFor = async (env) => {
 };
 
 /**
- * Runs the runner until it is stopped: its sessions (`makeSandboxSessions`) and its socket to the
- * cell (`makeCellSocket`), the cell's messages handed to the sessions. On SIGTERM, or once another
- * runner replaced it, every sandbox is stopped and its end told to the cell while the socket is
- * still open; then the socket closes. However it stops, `RunnerStopping` comes first. It logs to
- * stderr, scrubbed of its secrets, and never its environment; stdout stays empty.
+ * How long the runner may take to stop after a signal before it gives up (`runRunnerProcess`):
+ * the sandboxes' stops fit in it (`SHUTDOWN_STOP_TIMEOUT`, `adapters/sandboxSessions.ts`), and so
+ * do the leases' release (`SHUTDOWN_RELEASE_BY`).
+ */
+const SHUTDOWN_GRACE = Duration.seconds(15);
+
+/**
+ * How long after it began to stop the runner waits for its leases to be let go: each session's
+ * end taken and its record's seal answered first (`work.ts`). What is still held then is left to
+ * the cell's sweep, which ends it and seals what it holds `unfinished` once its lease runs out.
+ * Two seconds inside `SHUTDOWN_GRACE`, for the scope's close.
+ */
+export const SHUTDOWN_RELEASE_BY = Duration.seconds(13);
+
+/** What `runUntilStopped` runs, and what it scrubs a failure of. */
+export type RunUntilStopped = {
+  /** The work's long poll and claims (`Work.run`), on the runner's own fiber. */
+  readonly work: Effect.Effect<never>;
+  /** The records' copies' batches (`RecordCopier.run`), forked into the runner's scope. */
+  readonly copies: Effect.Effect<never>;
+  /** The runner's stop, run once either ends, or the runner is interrupted. */
+  readonly stop: Effect.Effect<void>;
+  /** The secrets a failure's text is scrubbed of, as they are when it fails. */
+  readonly secrets: () => readonly string[];
+};
+
+/**
+ * Runs `work` and `copies` for the runner's life, the copies watched (a fiber nobody joins would
+ * die unseen, its copies stuck `copying` and their leases renewed for good): a defect in either
+ * ends the runner with a `RunnerFailed`, its text scrubbed of `secrets` as they are then, before
+ * `stop` lets any session's go. Whatever ends it (that, or an interrupt: a signal), the work is let
+ * go of and `stop` runs while the scope is still open, so the copies, the keepers and the senders
+ * forked into it go on through the stop and end only with the scope: an interrupt ends the wait on
+ * the copies, never them.
+ */
+export const runUntilStopped = (
+  run: RunUntilStopped,
+): Effect.Effect<never, RunnerFailed, Scope.Scope> =>
+  Effect.gen(function* () {
+    const copying = yield* Effect.forkScoped(run.copies);
+    return yield* Effect.raceFirst(run.work, Fiber.join(copying)).pipe(
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterruptsOnly(cause),
+        (cause) =>
+          Effect.fail(
+            new RunnerFailed({ problem: scrubSecrets(Cause.pretty(cause), run.secrets()) }),
+          ),
+      ),
+      Effect.ensuring(run.stop),
+    );
+  });
+
+/**
+ * Runs the runner until it is stopped, on the shared pool over HTTPS: one lease book, the cell's
+ * client (`makeCellApi`) with the pool's token, the update sender, the records' copies, the
+ * sessions' sandboxes and the work, all in one scope, in that order (each takes what came before
+ * it), then the work's long poll and the copies' batches for the runner's life. It never takes
+ * over a session (`takeovers: false`).
+ *
+ * However it stops (a signal interrupts it, or a failure), `RunnerStopping` comes first, then: no
+ * more polls or claims (`stopTakingWork`); every sandbox stopped, a ready host asked to finish
+ * first, each session's end said and its record sealed (`stopAll`); then the leases let go, waited
+ * for until `SHUTDOWN_RELEASE_BY` after the stop began (`allReleased`); then the scope closes. It
+ * logs to stderr, scrubbed of every secret it holds (`SessionSecrets.values()`), and never its
+ * environment; stdout stays empty.
  */
 export const runRunner = (
   args: RunnerArgs,
   provider: SandboxProvider,
-): Effect.Effect<void, RunnerReplaced> =>
+): Effect.Effect<void, RunnerFailed> =>
   Effect.gen(function* () {
     const log = (message: string) =>
       Effect.sync(() => {
-        process.stderr.write(`${PREFIX}: ${scrubSecrets(message, args.secretValues)}\n`);
+        process.stderr.write(`${PREFIX}: ${scrubSecrets(message, args.secrets.values())}\n`);
       });
-    const { socket, sessions, records } = yield* Effect.acquireRelease(
-      Effect.gen(function* () {
-        const socket = yield* makeCellSocket({
-          url: args.cellUrl,
-          secret: args.secret,
-          runnerId: args.runnerId,
-          offer: args.offer,
-          log,
-        });
-        const records = yield* makeRecordCopier({
-          send: socket.sendRecord,
-          log,
-          secretValues: args.secretValues,
-        });
-        const sessions = yield* makeSandboxSessions({
-          sandboxes: sandboxesFrom(provider),
-          template: args.template,
-          offer: args.offer,
-          secrets: args.secrets,
-          secretValues: args.secretValues,
-          idleMinutes: args.idleMinutes,
-          maxLifetime: Duration.minutes(args.maxSessionMinutes),
-          report: socket.send,
-          records,
-          log,
-        });
-        return { socket, sessions, records };
-      }),
-      // Every sandbox first, its end said and its record sealed on the open socket; the socket
-      // last.
-      ({ socket, sessions }) => sessions.stopAll.pipe(Effect.andThen(socket.close)),
-    );
-    // Batches that waited, answers overdue, copies given up: for the runner's life.
-    yield* Effect.forkScoped(records.run);
-    // Added last, so the first to run as the scope closes: the forced exit is armed before any
-    // sandbox is asked to stop, on a replacement or a failure as on a signal.
-    const stopping = yield* RunnerStopping;
-    yield* Effect.addFinalizer(() => stopping);
-    yield* log(
-      `runner ${args.runnerId} offers ${args.offer.repositories.join(', ')} with ${args.offer.harnesses.join(', ')} on template ${args.template}; dialling ${args.cellUrl}`,
-    );
-    yield* socket.connect({
-      live: sessions.liveNow,
-      onMessage: (message) => {
-        if (message.type === 'session.start') return sessions.start(message);
-        // A stop waits for the sandbox; the socket's next message does not.
-        if (message.type === 'session.stop') {
-          return sessions.stop(message.sessionId).pipe(Effect.forkDetach, Effect.asVoid);
-        }
-        // A record's ack, resend or refusal, for the copy of the session it names.
-        return records.answer(message);
-      },
-      records: records.onSocket,
+    const book = new LeaseBook(args.runnerId);
+    const cell = makeCellApi({ apiUrl: args.apiUrl, token: args.secret, log });
+    const say = yield* makeUpdateSender({ cell, book, log });
+    const records = yield* makeRecordCopier({ cell, leases: book, secrets: args.secrets, log });
+    const sessions = yield* makeSandboxSessions({
+      sandboxes: sandboxesFrom(provider),
+      template: args.template,
+      harnesses: args.harnesses,
+      secrets: args.secrets,
+      idleMinutes: args.idleMinutes,
+      maxLifetime: Duration.minutes(args.maxSessionMinutes),
+      say,
+      records,
+      log,
     });
-    yield* socket.replaced;
-    return yield* new RunnerReplaced({
-      problem:
-        'Another runner connected to the cell with this secret and replaced this one, which has stopped its sandboxes. Run one runner per secret.',
+    const work = yield* makeWork({
+      cell,
+      sessions,
+      secrets: args.secrets,
+      book,
+      copies: records,
+      runnerId: args.runnerId,
+      slots: args.slots,
+      harnesses: args.harnesses,
+      takeovers: false,
+      say,
+      log,
+    });
+    const stopping = yield* RunnerStopping;
+
+    // Run while the scope is still open: the keepers, the senders and the copies it waits on were
+    // forked into it, and its close would end them.
+    const stop = Effect.gen(function* () {
+      yield* stopping;
+      const beganMs = yield* Clock.currentTimeMillis;
+      yield* log(`runner ${args.runnerId} is stopping: its sandboxes, then its leases`);
+      yield* work.stopTakingWork;
+      yield* sessions.stopAll;
+      const leftMs =
+        beganMs + Duration.toMillis(SHUTDOWN_RELEASE_BY) - (yield* Clock.currentTimeMillis);
+      const released = yield* work.allReleased.pipe(
+        Effect.timeoutOption(Duration.millis(Math.max(0, leftMs))),
+      );
+      if (Option.isNone(released)) {
+        const held = work.held().map((each) => each.sessionId);
+        yield* log(
+          `not let go within ${Duration.format(SHUTDOWN_RELEASE_BY)}, left to the cell's sweep: ${held.join(', ') || 'a claim under way'}`,
+        );
+      }
+    });
+
+    yield* log(
+      `runner ${args.runnerId} takes up to ${args.slots} sessions (${args.harnesses.join(', ')}) on template ${args.template} from ${new URL(args.apiUrl).origin}`,
+    );
+    return yield* runUntilStopped({
+      work: work.run,
+      copies: records.run,
+      stop,
+      secrets: () => args.secrets.values(),
     });
   }).pipe(Effect.scoped);
 
@@ -323,7 +435,7 @@ export const runnerCommand = (
   argv: readonly string[],
   env: RunnerEnv,
   providerFor: ProviderFor,
-): Effect.Effect<void, UsageError | StartFailed | RunnerReplaced> =>
+): Effect.Effect<void, UsageError | StartFailed | RunnerFailed> =>
   Effect.gen(function* () {
     const args = yield* parseRunnerArgs(argv, env);
     const provider = yield* Effect.promise(() => providerFor(env));
@@ -337,17 +449,19 @@ export const runnerCommand = (
   });
 
 /**
- * How long the runner may take to stop after a signal before it gives up: the sandboxes' stops
- * and the socket's close fit in it (`SHUTDOWN_STOP_TIMEOUT`, `adapters/sandboxSessions.ts`).
+ * What stderr says when the runner stops on a failure, scrubbed of the runner's own secrets (the
+ * values its environment gives `RUNNER_SECRET_VARIABLES`: the pool's secret and the E2B key). A
+ * failure while it ran is a `RunnerFailed`, scrubbed already of every secret it held then, a
+ * session's model key and git tokens among them (`runUntilStopped`).
  */
-const SHUTDOWN_GRACE = Duration.seconds(15);
-
-/** What stderr says when the runner stops on a failure. */
 const describeFailure = (cause: Cause.Cause<unknown>): string => {
   const error = Cause.squash(cause);
-  if (Schema.is(UsageError)(error)) return `${error.message}\n\n${USAGE}`;
-  if (Schema.is(StartFailed)(error) || Schema.is(RunnerReplaced)(error)) return error.message;
-  return Cause.pretty(cause);
+  const said = Schema.is(UsageError)(error)
+    ? `${error.message}\n\n${USAGE}`
+    : Schema.is(StartFailed)(error) || Schema.is(RunnerFailed)(error)
+      ? error.message
+      : Cause.pretty(cause);
+  return scrubSecrets(said, secretValuesOf(process.env));
 };
 
 /**

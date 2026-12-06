@@ -5,11 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import type { Database } from '../adapters/persistence/database.js';
 import { createCloudSessionStore } from '../adapters/persistence/cloudSessions.js';
+import { socketPool } from '../adapters/runner/socketPool.js';
 import { createSecretSealer } from '../adapters/sealing/secretSealer.js';
+import { belongsToRunner } from '../domain/cloudSession.js';
+import type { CloudSession } from '../domain/cloudSession.js';
 import { gatewayAddressOf } from '../domain/sessionGateway.js';
 import type { Caller } from '../domain/caller.js';
+import type { StartRefusal, Waiting } from '../domain/runnerLease.js';
 import { openHostHeaders } from './hostHeaders.js';
 import { callerAs } from './membership.test-helpers.js';
+import { fakePool, REFUSED_BY } from './sessionPool.test-helpers.js';
+import type { FakeFacts } from './sessionPool.test-helpers.js';
 import {
   applyRunnerUpdate,
   endSessionsOfFormerMember,
@@ -50,14 +56,23 @@ const offer: Offer = {
 
 /** The runner `offer` names, serving `acme`. */
 const RUNNER: RunnerIdentity = { workspaceId: 'acme', runnerId: 'runner-1' };
+/** What runner-1's socket holds: its own sessions, in its workspace. */
+const OWN = (session: CloudSession) => belongsToRunner(session, RUNNER);
 
 /** Signs nothing: a pass here is its claims, as JSON, so a test can read what was signed. */
 const passSigner: PassSigner = { sign: async (claims) => `pass:${JSON.stringify(claims)}` };
 
-type Fake = { ports: CloudSessionPorts; channel: RunnerChannel; now: { value: number } };
+type Fake = {
+  ports: CloudSessionPorts;
+  channel: RunnerChannel;
+  now: { value: number };
+  /** Every line the use cases logged. */
+  lines: string[];
+};
 
 function setup(connected: Offer | null = offer, passes: PassSigner | null = passSigner): Fake {
   const now = { value: 1000 };
+  const lines: string[] = [];
   let next = 0;
   const channel: RunnerChannel = {
     connected: vi.fn(() => connected),
@@ -66,37 +81,38 @@ function setup(connected: Offer | null = offer, passes: PassSigner | null = pass
   };
   const ports: CloudSessionPorts = {
     sessions: createCloudSessionStore(db),
-    runners: channel,
+    pool: socketPool(channel),
     ids: { newId: () => `session-${++next}` },
     clock: { nowSeconds: () => now.value },
     passes,
     hosts: { sendFollowUp: async () => 'failed' },
     sessionSecrets: null,
     gateway: null,
+    report: (line) => lines.push(line),
   };
-  return { ports, channel, now };
+  return { ports, channel, now, lines };
 }
 
 const request = { repository: 'sprocket/catalog-portal', harness: 'claude' } as const;
 
 describe('sessionOptions', () => {
-  it('is what the connected runner offers', () => {
+  it('is what the connected runner offers', async () => {
     const { ports } = setup();
-    expect(sessionOptions(ports, caller())).toEqual({
+    expect(await sessionOptions(ports, caller())).toEqual({
       kind: 'ok',
       repositories: offer.repositories,
       harnesses: offer.harnesses,
     });
   });
 
-  it('is no_runner when none is connected', () => {
+  it('is no_runner when none is connected', async () => {
     const { ports } = setup(null);
-    expect(sessionOptions(ports, caller())).toEqual({ kind: 'no_runner' });
+    expect(await sessionOptions(ports, caller())).toEqual({ kind: 'no_runner' });
   });
 
-  it("asks for the caller's own workspace", () => {
+  it("asks for the caller's own workspace", async () => {
     const { ports, channel } = setup();
-    sessionOptions(ports, caller('person-1', 'globex'));
+    await sessionOptions(ports, caller('person-1', 'globex'));
     expect(channel.connected).toHaveBeenCalledWith('globex');
   });
 });
@@ -149,6 +165,25 @@ describe('startSession', () => {
     expect(answer).toEqual({ kind: 'repository_not_offered' });
     expect(await ports.sessions.listOwn('acme', 'person-1')).toEqual([]);
     expect(channel.startSession).not.toHaveBeenCalled();
+  });
+
+  it('takes a repository named in another case, recorded and sent as the runner spells it', async () => {
+    const { ports, channel } = setup();
+    const answer = await startSession(ports, caller(), {
+      ...request,
+      repository: 'Sprocket/Catalog-Portal',
+    });
+    expect(answer).toMatchObject({
+      kind: 'ok',
+      session: { status: 'starting', repository: 'sprocket/catalog-portal' },
+    });
+    expect(await ports.sessions.find('session-1')).toMatchObject({
+      repository: 'sprocket/catalog-portal',
+    });
+    expect(channel.startSession).toHaveBeenCalledWith(
+      'runner-1',
+      expect.objectContaining({ repository: 'sprocket/catalog-portal' }),
+    );
   });
 
   it('refuses a harness the offer lacks, sending and recording nothing', async () => {
@@ -214,7 +249,7 @@ describe('stopSession', () => {
   it('marks the session stopped and tells its connected runner', async () => {
     const { ports, channel, now } = setup();
     await startSession(ports, caller(), request);
-    await applyRunnerUpdate(ports, RUNNER, {
+    await applyRunnerUpdate(ports, OWN, {
       type: 'session.update',
       sessionId: 'session-1',
       status: 'running',
@@ -237,11 +272,13 @@ describe('stopSession', () => {
   // only if it is connected, and when it comes back its `hello` finds the row ended and stops
   // the sandbox (Review Focus 7).
   it('while the runner is disconnected still ends the row, and sends nothing', async () => {
-    const { ports } = setup();
+    const { ports, channel } = setup();
     await startSession(ports, caller(), request);
-    const down = { ...ports, runners: { ...ports.runners, connected: () => null } };
     const send = vi.fn(async () => {});
-    down.runners.stopSession = send;
+    const down = {
+      ...ports,
+      pool: socketPool({ ...channel, connected: () => null, stopSession: send }),
+    };
     const answer = await stopSession(down, caller(), 'session-1');
     expect(answer).toMatchObject({ kind: 'ok', session: { status: 'stopped' } });
     expect(send).not.toHaveBeenCalled();
@@ -254,7 +291,7 @@ describe('stopSession', () => {
     await startSession(ports, caller(), request);
     const other = {
       ...ports,
-      runners: { ...channel, connected: () => ({ ...offer, runnerId: 'runner-3' }) },
+      pool: socketPool({ ...channel, connected: () => ({ ...offer, runnerId: 'runner-3' }) }),
     };
     await stopSession(other, caller(), 'session-1');
     expect(channel.stopSession).not.toHaveBeenCalled();
@@ -298,7 +335,7 @@ describe('endSessionsOfFormerMember', () => {
   it('stops their running and starting sessions and tells the runner of each', async () => {
     const { ports, channel, now } = setup();
     await startSession(ports, caller(), request);
-    await applyRunnerUpdate(ports, RUNNER, {
+    await applyRunnerUpdate(ports, OWN, {
       type: 'session.update',
       sessionId: 'session-1',
       status: 'running',
@@ -326,7 +363,7 @@ describe('endSessionsOfFormerMember', () => {
   it('leaves an ended session as it ended, and tells nobody of it', async () => {
     const { ports, channel, now } = setup();
     await startSession(ports, caller(), request);
-    await applyRunnerUpdate(ports, RUNNER, {
+    await applyRunnerUpdate(ports, OWN, {
       type: 'session.update',
       sessionId: 'session-1',
       status: 'failed',
@@ -373,7 +410,7 @@ describe('endSessionsOfFormerMember', () => {
     await startSession(ports, caller(), request);
     const other = {
       ...ports,
-      runners: { ...channel, connected: () => ({ ...offer, runnerId: 'runner-3' }) },
+      pool: socketPool({ ...channel, connected: () => ({ ...offer, runnerId: 'runner-3' }) }),
     };
 
     await endSessionsOfFormerMember(other, lee);
@@ -422,7 +459,7 @@ describe('applyRunnerUpdate', () => {
 
   it('stores a title', async () => {
     const { ports } = await started();
-    await applyRunnerUpdate(ports, RUNNER, update({ title: 'Fix the cart total' }));
+    await applyRunnerUpdate(ports, OWN, update({ title: 'Fix the cart total' }));
     expect(await ports.sessions.find('session-1')).toMatchObject({
       title: 'Fix the cart total',
       status: 'starting',
@@ -433,7 +470,7 @@ describe('applyRunnerUpdate', () => {
     const { ports } = await started();
     await applyRunnerUpdate(
       ports,
-      RUNNER,
+      OWN,
       update({ status: 'running', hostUrl: 'https://3000-abc.e2b.example' }),
     );
     expect(await ports.sessions.find('session-1')).toMatchObject({
@@ -450,7 +487,7 @@ describe('applyRunnerUpdate', () => {
     const headers = { 'e2b-traffic-access-token': 'token-of-sbx-sprocket-1' };
     await applyRunnerUpdate(
       sealing,
-      RUNNER,
+      OWN,
       update({ status: 'running', hostUrl: 'https://3000-abc.e2b.example', hostHeaders: headers }),
     );
     const found = await ports.sessions.findWithHost('session-1');
@@ -464,7 +501,7 @@ describe('applyRunnerUpdate', () => {
     expect(openHostHeaders(secrets, found?.hostHeaders ?? null)).toEqual(headers);
     expect(await ports.sessions.find('session-1')).not.toHaveProperty('hostHeaders');
     // A later update without an address leaves them; one with an address and none drops them.
-    await applyRunnerUpdate(sealing, RUNNER, update({ title: 'Fix the cart' }));
+    await applyRunnerUpdate(sealing, OWN, update({ title: 'Fix the cart' }));
     expect(
       openHostHeaders(
         secrets,
@@ -473,7 +510,7 @@ describe('applyRunnerUpdate', () => {
     ).toEqual(headers);
     await applyRunnerUpdate(
       sealing,
-      RUNNER,
+      OWN,
       update({ status: 'running', hostUrl: 'https://3000-abc.e2b.example', hostHeaders: {} }),
     );
     expect((await ports.sessions.findWithHost('session-1'))?.hostHeaders).toBeNull();
@@ -482,7 +519,7 @@ describe('applyRunnerUpdate', () => {
   it("keeps a runner's failure message in error, with no code of the app's", async () => {
     const { ports, now } = await started();
     now.value = 1200;
-    await applyRunnerUpdate(ports, RUNNER, update({ status: 'failed', error: 'clone-failed' }));
+    await applyRunnerUpdate(ports, OWN, update({ status: 'failed', error: 'clone-failed' }));
     expect(await ports.sessions.find('session-1')).toMatchObject({
       status: 'failed',
       error: 'clone-failed',
@@ -494,7 +531,7 @@ describe('applyRunnerUpdate', () => {
   it("gives a failure the runner left unexplained the app's code runner_failed", async () => {
     const { ports, now } = await started();
     now.value = 1300;
-    await applyRunnerUpdate(ports, RUNNER, update({ status: 'failed' }));
+    await applyRunnerUpdate(ports, OWN, update({ status: 'failed' }));
     expect(await ports.sessions.find('session-1')).toMatchObject({
       status: 'failed',
       error: null,
@@ -520,7 +557,7 @@ describe('applyRunnerUpdate', () => {
     };
     await applyRunnerUpdate(
       { ...ports, sessions: racing },
-      RUNNER,
+      OWN,
       update({ title: 'Fix the cart total', hostUrl: 'https://3000-abc.e2b.example' }),
     );
     expect(await real.find('session-1')).toMatchObject({
@@ -544,7 +581,7 @@ describe('applyRunnerUpdate', () => {
         return real.update(sessionId, expected, changes);
       },
     };
-    await applyRunnerUpdate({ ...ports, sessions: racing }, RUNNER, update({ title: 'late' }));
+    await applyRunnerUpdate({ ...ports, sessions: racing }, OWN, update({ title: 'late' }));
     expect(await real.find('session-1')).toMatchObject({
       status: 'stopped',
       endedAt: 1100,
@@ -556,7 +593,7 @@ describe('applyRunnerUpdate', () => {
     const { ports } = await started();
     await applyRunnerUpdate(
       ports,
-      { workspaceId: 'globex', runnerId: 'runner-1' },
+      (session) => belongsToRunner(session, { workspaceId: 'globex', runnerId: 'runner-1' }),
       update({ status: 'running', hostUrl: 'https://evil.example', title: 'x' }),
     );
     expect(await ports.sessions.find('session-1')).toMatchObject({
@@ -570,7 +607,7 @@ describe('applyRunnerUpdate', () => {
     const { ports } = await started();
     await applyRunnerUpdate(
       ports,
-      { workspaceId: 'acme', runnerId: 'runner-2' },
+      (session) => belongsToRunner(session, { workspaceId: 'acme', runnerId: 'runner-2' }),
       update({ status: 'running', hostUrl: 'https://evil.example', title: 'x' }),
     );
     expect(await ports.sessions.find('session-1')).toMatchObject({
@@ -586,7 +623,7 @@ describe('applyRunnerUpdate', () => {
     const before = await ports.sessions.find('session-1');
     await applyRunnerUpdate(
       ports,
-      RUNNER,
+      OWN,
       update({ status: 'failed', error: 'late', title: 'late', hostUrl: 'https://late.example' }),
     );
     expect(await ports.sessions.find('session-1')).toEqual(before);
@@ -595,7 +632,7 @@ describe('applyRunnerUpdate', () => {
   it('ignores a session it does not know', async () => {
     const { ports } = await started();
     await expect(
-      applyRunnerUpdate(ports, RUNNER, update({ sessionId: 'nope', status: 'running' })),
+      applyRunnerUpdate(ports, OWN, update({ sessionId: 'nope', status: 'running' })),
     ).resolves.toBeUndefined();
   });
 });
@@ -603,7 +640,7 @@ describe('applyRunnerUpdate', () => {
 describe('issuePass', () => {
   async function running(fake: Fake = setup()) {
     await startSession(fake.ports, caller(), request);
-    await applyRunnerUpdate(fake.ports, RUNNER, {
+    await applyRunnerUpdate(fake.ports, OWN, {
       type: 'session.update',
       sessionId: 'session-1',
       status: 'running',
@@ -658,7 +695,7 @@ describe('issuePass', () => {
   it('is not_found for a running session whose host has no address yet', async () => {
     const { ports } = setup();
     await startSession(ports, caller(), request);
-    await applyRunnerUpdate(ports, RUNNER, {
+    await applyRunnerUpdate(ports, OWN, {
       type: 'session.update',
       sessionId: 'session-1',
       status: 'running',
@@ -722,7 +759,7 @@ describe('issuePass', () => {
         ports: { ...fake.ports, ids: { newId: () => 'Session-Upper' } },
       };
       await startSession(capitals.ports, caller(), request);
-      await applyRunnerUpdate(capitals.ports, RUNNER, {
+      await applyRunnerUpdate(capitals.ports, OWN, {
         type: 'session.update',
         sessionId: 'Session-Upper',
         status: 'running',
@@ -734,6 +771,186 @@ describe('issuePass', () => {
       expect(await getSession(capitals.ports, caller(), 'Session-Upper')).toMatchObject({
         session: { hostUrl: null },
       });
+    });
+  });
+});
+
+describe('through the session pool', () => {
+  /** The cloud session ports over a fake pool that answers `facts`, and says `waiting` of its ids. */
+  function onPool(facts: Partial<FakeFacts> = {}, waiting = new Map<string, Waiting>()) {
+    const fake = setup();
+    const held = fakePool(facts, waiting);
+    return { ...fake, ...held, ports: { ...fake.ports, pool: held.pool } };
+  }
+
+  describe('sessionOptions', () => {
+    it('offers the repositories, and the harnesses a runner runs that the workspace has a key for', async () => {
+      const { ports, pool } = onPool({
+        harnessesRun: ['claude', 'codex'],
+        harnessesWithKeys: ['codex'],
+        repositories: ['sprocket/catalog-portal', 'sprocket/billing'],
+      });
+      expect(await sessionOptions(ports, caller('person-1', 'globex'))).toEqual({
+        kind: 'ok',
+        repositories: ['sprocket/catalog-portal', 'sprocket/billing'],
+        harnesses: ['codex'],
+      });
+      expect(pool.startFacts).toHaveBeenCalledWith('globex');
+    });
+
+    it('is no_runner while the pool is offline, and github_unavailable when GitHub does not answer', async () => {
+      expect(await sessionOptions(onPool(REFUSED_BY.runners_offline).ports, caller())).toEqual({
+        kind: 'no_runner',
+      });
+      expect(await sessionOptions(onPool(REFUSED_BY.github_unavailable).ports, caller())).toEqual({
+        kind: 'github_unavailable',
+      });
+    });
+  });
+
+  describe("a person's start", () => {
+    const refused: Array<[StartRefusal, unknown]> = [
+      ['runners_offline', { kind: 'no_runner' }],
+      ['github_unavailable', { kind: 'github_unavailable' }],
+      ['repository_not_covered', { kind: 'repository_not_offered' }],
+      ['no_model_key', { kind: 'no_model_key', harness: 'claude' }],
+      ['harness_not_run', { kind: 'harness_not_offered' }],
+    ];
+    it.each(refused)(
+      'answers %s as %o, recording and queueing nothing',
+      async (refusal, answer) => {
+        const { ports, queued } = onPool(REFUSED_BY[refusal]);
+        expect(await startSession(ports, caller(), request)).toEqual(answer);
+        expect(await ports.sessions.listOwn('acme', 'person-1')).toEqual([]);
+        expect(queued).toEqual([]);
+      },
+    );
+
+    it('records it starting on no runner, spelled as the pool lists it, and queues it', async () => {
+      const { ports, queued, pool } = onPool({ repositories: ['Sprocket/Catalog-Portal'] });
+      const answer = await startSession(ports, caller(), request);
+      expect(answer).toMatchObject({
+        kind: 'ok',
+        session: {
+          id: 'session-1',
+          repository: 'Sprocket/Catalog-Portal',
+          status: 'starting',
+          runnerId: null,
+          waiting: null,
+        },
+      });
+      expect(queued).toHaveLength(1);
+      expect(queued[0]?.session).toMatchObject({ id: 'session-1', status: 'starting' });
+      expect(queued[0]?.agentRun).toBeNull();
+      expect(pool.waiting).toHaveBeenCalledWith(['session-1']);
+    });
+
+    it('names the runner the pool assigns', async () => {
+      const { ports } = onPool({ assignedRunner: 'runner-7' });
+      expect(await startSession(ports, caller(), request)).toMatchObject({
+        session: { runnerId: 'runner-7' },
+      });
+      expect(await ports.sessions.find('session-1')).toMatchObject({ runnerId: 'runner-7' });
+    });
+
+    it('answers a start over the workspace’s cap starting, and waiting for it', async () => {
+      const { ports } = onPool({}, new Map([['session-1', 'workspace_cap']]));
+      expect(await startSession(ports, caller(), request)).toMatchObject({
+        kind: 'ok',
+        session: { status: 'starting', waiting: 'workspace_cap' },
+      });
+    });
+
+    it('ends the row failed, runner_unreachable, when the pool cannot take it, and says so by its id', async () => {
+      const { ports, state, pool, lines } = onPool();
+      state.unreachable = true;
+      expect(await startSession(ports, caller(), request)).toMatchObject({
+        kind: 'ok',
+        session: { status: 'failed', errorCode: 'runner_unreachable', waiting: null },
+      });
+      expect(pool.waiting).not.toHaveBeenCalled();
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('session-1');
+      // What the pool threw is never said: a store's error can quote what it was writing.
+      expect(lines[0]).not.toContain('nothing took the start');
+    });
+  });
+
+  describe('reading', () => {
+    it('says why each starting session waits, asking only of those', async () => {
+      const waiting = new Map<string, Waiting>([
+        ['session-1', 'runner_room'],
+        ['session-2', 'workspace_cap'],
+      ]);
+      const { ports, pool, now } = onPool({}, waiting);
+      await startSession(ports, caller(), request);
+      now.value = 1010;
+      await startSession(ports, caller(), request);
+      await ports.sessions.update('session-2', 'starting', { status: 'running' });
+      pool.waiting.mockClear();
+
+      const listed = await listSessions(ports, caller());
+      expect(listed.map((s) => [s.id, s.waiting])).toEqual([
+        ['session-2', null],
+        ['session-1', 'runner_room'],
+      ]);
+      expect(pool.waiting).toHaveBeenCalledTimes(1);
+      expect(pool.waiting).toHaveBeenCalledWith(['session-1']);
+      expect(await getSession(ports, caller(), 'session-1')).toMatchObject({
+        session: { waiting: 'runner_room' },
+      });
+    });
+
+    it('asks nothing of the pool for a session the caller does not see, or one that is not starting', async () => {
+      const { ports, pool } = onPool({}, new Map([['session-1', 'runner_room']]));
+      await startSession(ports, caller(), request);
+      pool.waiting.mockClear();
+      expect(await getSession(ports, caller('person-2'), 'session-1')).toEqual({
+        kind: 'not_found',
+      });
+      expect(await listSessions(ports, caller('person-2'))).toEqual([]);
+      await ports.sessions.update('session-1', 'starting', { status: 'running' });
+      expect(await getSession(ports, caller(), 'session-1')).toMatchObject({
+        session: { waiting: null },
+      });
+      expect(pool.waiting).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a stop', () => {
+    it('ends the row, then has the pool stop it, and answers it ended', async () => {
+      const { ports, pool, stopped } = onPool({}, new Map([['session-1', 'workspace_cap']]));
+      await startSession(ports, caller(), request);
+      vi.mocked(pool.stop).mockImplementation(async (session) => {
+        // The row is ended by the time the pool hears of it.
+        expect((await ports.sessions.find(session.id))?.status).toBe('stopped');
+        stopped.push(session);
+      });
+      expect(await stopSession(ports, caller(), 'session-1')).toMatchObject({
+        kind: 'ok',
+        session: { status: 'stopped', waiting: null },
+      });
+      expect(stopped.map((session) => session.id)).toEqual(['session-1']);
+    });
+
+    it('asks the pool nothing for an ended session, or one the caller does not see', async () => {
+      const { ports, pool } = onPool();
+      await startSession(ports, caller(), request);
+      expect(await stopSession(ports, caller('person-2'), 'session-1')).toEqual({
+        kind: 'not_found',
+      });
+      await stopSession(ports, caller(), 'session-1');
+      pool.stop.mockClear();
+      await stopSession(ports, caller(), 'session-1');
+      expect(pool.stop).not.toHaveBeenCalled();
+    });
+
+    it('has the pool stop each session of someone who left', async () => {
+      const { ports, stopped } = onPool();
+      await startSession(ports, caller(), request);
+      await startSession(ports, caller(), request);
+      await endSessionsOfFormerMember(ports, { workspaceId: 'acme', personId: 'person-1' });
+      expect(stopped.map((session) => session.id).sort()).toEqual(['session-1', 'session-2']);
     });
   });
 });

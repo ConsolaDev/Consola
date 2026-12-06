@@ -34,7 +34,7 @@ test('a push to main checks everything', () => {
   );
 });
 
-test('a change to the cloud API checks the web app, the session gateway and the relay too, whose API types are generated from it', () => {
+test('a change to the cloud API checks the web app, the session gateway, the relay and the runner too, whose API types are generated from it', () => {
   for (const file of ['apps/cloud-api/openapi.json', 'apps/cloud-api/src/main.ts']) {
     assert.deepEqual(checks(pr([file], ['@consola/cloud-api'])), {
       desktop: false,
@@ -43,6 +43,7 @@ test('a change to the cloud API checks the web app, the session gateway and the 
         '@consola/cloud-api',
         '@consola/cloud-web',
         '@consola/relay',
+        '@consola/runner',
         '@consola/session-gateway',
       ],
     });
@@ -146,6 +147,14 @@ test("the website's deploy settings check the website", () => {
 
 test("the Website job's copy of what Vercel uploads checks the website", () => {
   assert.deepEqual(checks(pr(['tools/vercel-upload.mjs'])), {
+    desktop: false,
+    website: true,
+    packages: [],
+  });
+});
+
+test("the first half of Vercel's install checks the website", () => {
+  assert.deepEqual(checks(pr(['tools/vercel-prune.mjs'])), {
     desktop: false,
     website: true,
     packages: [],

@@ -1,10 +1,19 @@
-import type { RuntimeMode } from '@consola/conversation';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import type { ChatAttachment, RunId, RuntimeMode } from '@consola/conversation';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   ConversationComposer,
   ConversationDropArea,
   ConversationTimeline,
   ModelPicker,
+  SubagentStage,
 } from '@consola/conversation-ui';
 import type {
   ComposerMenusSource,
@@ -13,7 +22,8 @@ import type {
 } from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
 import { CONVERSATION_IMAGE_ORIGINS } from '../../../shared/machineConversation';
-import type { Session } from '../../../shared/workspace';
+import type { TabFacts } from '../../sidePanel/tabKinds';
+import { conversationBridge } from '../../services/conversationBridge';
 import { showConversation } from '../../services/conversationRegistry';
 import { preferencesBridge } from '../../services/preferencesBridge';
 import { conversationKey, sessionConversationFor } from '../../services/sessionConversation';
@@ -23,11 +33,23 @@ import type {
   SessionConversationView,
 } from '../../services/sessionConversation';
 import { useModelFavouritesStore } from '../../stores/modelFavouritesStore';
-import { useSidePanelStore } from '../../stores/sidePanelStore';
+import { useNewSessionPicksStore } from '../../stores/newSessionPicksStore';
+import { useSettingsStore } from '../../stores/settingsStore';
 import { isMac } from '../../utils/platform';
-import { useComposerDraft } from './composerDrafts';
+import { swallowHeldKeyRepeats } from '../SidePanel/keyboardAfterClose';
+import { useComposerDraft, useQuestionDrafts } from './composerDrafts';
 import { FolderQuestion } from './FolderQuestion';
+import { rememberedSelection, useModelPick } from './modelPicks';
+import { sendAgain } from './sendAgain';
+import { OpenSubagentView } from './OpenSubagent';
+import { useSessionFolder } from './sessionFolder';
+import type { SessionFolder } from './sessionFolder';
+import { startSideChatIn } from './sideChatStart';
+import { useConversationSignIn } from './signIn';
 import { useComposerUsageLimit } from './usageLimit';
+
+/** What the stage calls the conversation itself, beside its subagents' threads. */
+const THE_CONVERSATION = 'conversation';
 
 /** What the pane says above the conversation when the host refused its thread. */
 export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
@@ -48,9 +70,10 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * own window. Nothing here listens to the page's messages: a frame can post to the window.
  *
  * The composer's bottom row holds the model picker (`ModelControls`): the thread's own provider's
- * models as the host lists them (a session keeps its harness), their thinking levels, and in its
- * foot the permissions switcher of the thread's access mode. The pick goes with the next message
- * (`modelSelection`); with none, the thread keeps its model. While its panel is open, ⌘1–9 pick
+ * models as the host lists them (a session keeps its harness), their thinking levels, and beside it
+ * the permissions switcher of the thread's access mode. The pick goes with the next message
+ * (`modelSelection`) and is remembered for its harness, so a conversation with no messages yet
+ * starts on the last one (`modelPicks.ts`); with none, the thread keeps its model. While its panel is open, ⌘1–9 pick
  * there and go no further, so the window's workspace chord (`useKeyboardShortcuts`, on `window`)
  * does not fire too. A change of the access mode goes to the machine host at once
  * (`set-runtime-mode`, which it applies from the next message), and once the host took it main
@@ -61,16 +84,31 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * harness's CLI, and Snooze until reset (or Wake now) through main's snoozer, as the terminal's
  * strip offers it.
  *
+ * A run that failed because its agent is signed out offers Sign in on its row
+ * (`useConversationSignIn`): main runs the CLI's own sign-in for the session's harness, which opens
+ * the person's browser, and the row then offers Resend message, which sends that run's message
+ * again (`sendAgain`). Nothing is started or sent but on the person's press.
+ *
  * `/side` and `/btw` (CON-262) start a side chat of the thread through the conversation
  * (`startSideChat`), in the thread's access mode and on the next message's model, and bring the
- * side panel's Side chats tab forward on it; the keyboard stays in this composer.
+ * Side chats tab forward on it in this session's side panel; the keyboard stays in this composer.
+ *
+ * A subagent's row opens its own thread in the conversation's place (`OpenSubagentView`), where the
+ * host serves one. Which are open belongs to the held conversation (`conversationSubagents.ts`), so
+ * the pane shown again finds them open. The conversation's timeline and composer are away
+ * meanwhile: the draft and a half-filled answer are held apart, and the model picked stays here.
+ * Going back opens the timeline where it was left, with the keyboard on the subagent's row. A key
+ * held down as either takes the keyboard repeats nothing there. The pane shown again with a
+ * subagent open takes the keyboard too, to that subagent's list.
+ *
+ * The timeline's rows are read over the conversation once they are opened (`view.itemSource`),
+ * shorten their paths against the session's own checkout, and open an edited file in the side
+ * panel's Changes tab (`useSessionFolder`). Which steps are drawn is the person's setting
+ * (`settingsStore.toolCallVisibility`), applied as it changes.
  */
-export default function ConversationPane({
-  session,
-}: {
-  session: Pick<Session, 'id' | 'claudeSessionId'>;
-}) {
-  const { id, claudeSessionId } = session;
+export default function ConversationPane({ facts }: { facts: TabFacts }) {
+  const { id, claudeSessionId, harnessId } = facts.session;
+  const folder = useSessionFolder(facts);
   const key = conversationKey({ id, claudeSessionId });
   const conversation = useMemo(
     () => sessionConversationFor({ id, claudeSessionId }),
@@ -80,21 +118,77 @@ export default function ConversationPane({
     if (conversation.view().access.kind === 'refused') conversation.retry();
     return showConversation(key);
   }, [key, conversation]);
-  return <ConversationView key={key} sessionId={id} conversation={conversation} />;
+  return (
+    <ConversationView
+      key={key}
+      sessionId={id}
+      sessionName={facts.session.name}
+      harnessId={harnessId}
+      conversation={conversation}
+      folder={folder}
+    />
+  );
 }
 
 function ConversationView({
   sessionId,
+  sessionName,
+  harnessId,
   conversation,
+  folder,
 }: {
   sessionId: string;
+  sessionName: string;
+  harnessId: string;
   conversation: SessionConversation;
+  folder: SessionFolder;
 }) {
   const view = useSyncExternalStore(conversation.subscribe, conversation.view);
+  const subagents = useSyncExternalStore(
+    conversation.subagents.subscribe,
+    conversation.subagents.view,
+  );
+  const depth = subagents.path.length;
+  const shown = subagents.path.at(-1);
+  const viewKey = shown?.threadId ?? THE_CONVERSATION;
+  // What is shown as the pane mounts takes the keyboard: its composer, or a subagent's list. What
+  // the person goes to from there has it by its own rule (the way back, the row come back to).
+  const [firstShown] = useState(viewKey);
+  const [moved, setMoved] = useState(false);
+  if (viewKey !== firstShown && !moved) setMoved(true);
+  // The key whose press moved the keyboard may still be down: its repeats press nothing there.
+  const viewBefore = useRef(viewKey);
+  useLayoutEffect(() => {
+    if (viewBefore.current === viewKey) return;
+    viewBefore.current = viewKey;
+    swallowHeldKeyRepeats();
+  }, [viewKey]);
+  // What asked for the keyboard has it once it is drawn.
+  const { takesKeyboard } = subagents;
+  useEffect(() => {
+    if (takesKeyboard) conversation.subagents.shown();
+  }, [conversation, takesKeyboard]);
+  const { provider } = view;
+  const providers = useMemo(() => (provider === null ? [] : [provider]), [provider]);
   const [draft, changeDraft] = useComposerDraft(sessionId);
+  const [questionDrafts, changeQuestionDrafts] = useQuestionDrafts(
+    sessionId,
+    view.conversation?.threadId ?? THE_CONVERSATION,
+  );
   // The harness stopped on its usage limit, as main learned it from the harness's CLI.
   const usageLimit = useComposerUsageLimit(sessionId);
+  const toolCallVisibility = useSettingsStore((state) => state.toolCallVisibility);
   const appHost = useMemo(() => appHostOf(conversation), [conversation]);
+  const loadLocalImage = useCallback(
+    (path: string) => conversationBridge.readImage(sessionId, path),
+    [sessionId],
+  );
+  const threadId = view.conversation?.threadId;
+  const loadAttachmentImage = useCallback(
+    async (attachment: ChatAttachment) =>
+      threadId === undefined ? undefined : conversation.loadAttachmentImage(threadId, attachment),
+    [conversation, threadId],
+  );
   // The composer's `/`, `$` and `@` menus, over the host (CON-262).
   const providerDriver = view.provider?.driver;
   const menus = useMemo<ComposerMenusSource | undefined>(
@@ -111,14 +205,21 @@ function ConversationView({
           },
     [conversation, providerDriver, view.composerCatalog, view.freshContext],
   );
-  const [picked, setPicked] = useState<ModelPickerProps['selection'] | null>(null);
+  const [picked, setPicked] = useModelPick(sessionId, harnessId);
+  const remembered = useNewSessionPicksStore((store) => store.models[harnessId]);
   const { access } = view;
   const state = view.conversation;
   // The person's pick goes with the next message while the thread's provider still offers it;
-  // with none, the thread's model stays.
-  const modelSelection = picked === null ? undefined : conversation.modelSelection(picked);
+  // with none, a conversation with no messages yet starts on the model last picked on its harness,
+  // and any other keeps its thread's model.
+  const started = state?.stream.projection;
+  const fresh = started?.runs.length === 0 && started.messages.length === 0;
+  const threadModel = view.threadModel;
+  const wanted = picked ?? (fresh ? rememberedSelection(threadModel, remembered) : null);
+  const modelSelection = wanted === null ? undefined : conversation.modelSelection(wanted);
   // `/side` and `/btw` (CON-262): a side chat on the thread's access mode and the next message's
-  // model, shown in the side panel's Side chats tab once started (the keyboard stays here).
+  // model, shown in this session's Side chats tab once started (the keyboard stays here), even if
+  // the person has moved to another session while the host answered (`startSideChatIn`).
   const sideChatsOffered = view.sideChatsOffered;
   const threadMode = view.runtimeMode;
   const sideChat = useMemo<ComposerMenusSource['sideChat']>(
@@ -130,20 +231,28 @@ function ConversationView({
             ? null
             : 'This conversation’s host does not offer side chats.',
       start: async (message) => {
-        const started = await conversation.startSideChat({
+        const started = await startSideChatIn(sessionId, conversation, {
           message,
           runtimeMode: threadMode ?? 'approval-required',
           modelSelection,
         });
-        if (started.started) useSidePanelStore.getState().openKind('side-chats');
         return started.started ? { started: true } : started;
       },
     }),
-    [conversation, sideChatsOffered, threadMode, modelSelection],
+    [conversation, sessionId, sideChatsOffered, threadMode, modelSelection],
   );
   const composerMenus = useMemo(
     () => (menus === undefined ? undefined : { ...menus, sideChat }),
     [menus, sideChat],
+  );
+
+  // A run that failed signed out offers the CLI's own sign-in, and then the message again.
+  const projection = state?.stream.projection ?? null;
+  const live = state?.phase === 'live';
+  const signIn = useConversationSignIn(sessionId, projection, live);
+  const tryAgain = useCallback(
+    (runId: RunId) => sendAgain(conversation, runId, modelSelection),
+    [conversation, modelSelection],
   );
 
   if (access.kind === 'question') {
@@ -172,7 +281,19 @@ function ConversationView({
     );
   }
 
-  const projection = state?.stream.projection ?? null;
+  // What the conversation's timeline and a subagent's share.
+  const timeline = {
+    imageOrigins: CONVERSATION_IMAGE_ORIGINS,
+    loadLocalImage,
+    skills: view.composerCatalog.skills,
+    itemSource: view.itemSource,
+    toolCallVisibility,
+    providers,
+    onOpenSubagent: subagents.offered ? conversation.subagents.open : undefined,
+    returnToSubagent: subagents.returnTo ?? undefined,
+    onReturned: conversation.subagents.returned,
+    ...folder,
+  };
   // The pane is the conversation's drop area: files dropped anywhere on it join the composer's
   // draft, and none is left for the window to load. An image's lightbox draws on the dialogs'
   // layer (`--cui-overlay-layer` in `tokens.css`), above a shown page of the in-app browser.
@@ -187,46 +308,67 @@ function ConversationView({
           </button>
         </div>
       )}
-      <div className="conversation-pane-timeline">
-        <ConversationTimeline
-          projection={projection}
-          status={state === null ? 'loading' : (state.thread ?? undefined)}
-          error={state?.error ?? null}
-          imageOrigins={CONVERSATION_IMAGE_ORIGINS}
-          appHost={appHost}
-          skills={view.composerCatalog.skills}
-        />
-      </div>
-      {state && (
-        <div className="conversation-pane-composer">
-          <ConversationComposer
-            threadId={state.threadId}
-            projection={projection}
-            phase={state.phase}
-            status={state.thread}
-            runCommand={conversation.runCommand}
-            modelSelection={modelSelection}
-            draft={draft}
-            onDraftChange={changeDraft}
-            allowAttachments
-            autoFocus
-            menus={state.phase === 'live' ? composerMenus : undefined}
-            usageLimit={usageLimit}
-            controls={
-              state.phase === 'live' ? (
-                <ModelControls
-                  view={view}
-                  selection={modelSelection ?? view.threadModel}
-                  onPick={setPicked}
-                  onRuntimeModeChange={(mode) =>
-                    changeRuntimeMode(conversation, state.threadId, mode)
+      <SubagentStage depth={depth} viewKey={viewKey}>
+        {shown === undefined ? (
+          <>
+            <div className="conversation-pane-timeline">
+              <ConversationTimeline
+                projection={projection}
+                status={state === null ? 'loading' : (state.thread ?? undefined)}
+                error={state?.error ?? null}
+                loadAttachmentImage={loadAttachmentImage}
+                appHost={appHost}
+                hideUsageLimitNotice={live && usageLimit !== null}
+                signIn={signIn}
+                onTryAgain={live ? tryAgain : undefined}
+                {...timeline}
+              />
+            </div>
+            {state && (
+              <div className="conversation-pane-composer">
+                <ConversationComposer
+                  threadId={state.threadId}
+                  projection={projection}
+                  phase={state.phase}
+                  status={state.thread}
+                  runCommand={conversation.runCommand}
+                  modelSelection={modelSelection}
+                  draft={draft}
+                  onDraftChange={changeDraft}
+                  allowAttachments
+                  questionDrafts={questionDrafts}
+                  onQuestionDraftsChange={changeQuestionDrafts}
+                  autoFocus={!moved || takesKeyboard}
+                  keys={isMac ? 'mac' : 'other'}
+                  menus={state.phase === 'live' ? composerMenus : undefined}
+                  usageLimit={usageLimit}
+                  controls={
+                    state.phase === 'live' ? (
+                      <ModelControls
+                        view={view}
+                        selection={modelSelection ?? view.threadModel}
+                        onPick={setPicked}
+                        onRuntimeModeChange={(mode) =>
+                          changeRuntimeMode(conversation, state.threadId, mode)
+                        }
+                      />
+                    ) : undefined
                   }
                 />
-              ) : undefined
-            }
+              </div>
+            )}
+          </>
+        ) : (
+          <OpenSubagentView
+            conversation={conversation}
+            view={view}
+            subagents={subagents}
+            shown={shown}
+            sessionName={sessionName}
+            timeline={{ ...timeline, autoFocus: !moved }}
           />
-        </div>
-      )}
+        )}
+      </SubagentStage>
     </ConversationDropArea>
   );
 }
@@ -269,7 +411,7 @@ async function changeRuntimeMode(
 
 /**
  * The model picker of the composer's bottom row: the thread's own provider's models (a session
- * keeps its harness), the person's favourites (`modelFavouritesStore`) and, in its foot, the
+ * keeps its harness), the person's favourites (`modelFavouritesStore`) and, beside its chip, the
  * permissions switcher of the thread's access mode, of the modes the provider offers. Nothing
  * until the thread and its provider are known.
  */

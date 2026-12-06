@@ -26,13 +26,27 @@ export function relaySkipped(apiEnv, apiEnvFile, flags, shellEnv = process.env) 
   return null;
 }
 
-/** The relay's environment, from the API's .env: the shared secret, where the API is, the ports. */
-export function relayEnv(apiEnv, apiPort, shellEnv = process.env) {
+/**
+ * Where an app of dev:cloud:all listens: what its own .env says (`HOST`, say), else 127.0.0.1.
+ * Never what the shell says, since some (tcsh, conda) export a HOST of their own, and the app would
+ * listen there instead of where everything else looks for it.
+ */
+export function listenHost(ownEnv, name) {
+  return ownEnv[name] || '127.0.0.1';
+}
+
+/**
+ * The relay's environment, from the API's .env: the shared secret, where the API is, the ports;
+ * and from `relayOwnEnv`, apps/relay/.env if there is one, where its two doors listen.
+ */
+export function relayEnv(apiEnv, apiPort, shellEnv = process.env, relayOwnEnv = {}) {
   const env = effectiveEnv(apiEnv, shellEnv);
   return {
     RELAY_SECRET: env.RELAY_SECRET,
     API_URL: `http://127.0.0.1:${apiPort}`,
+    HOST: listenHost(relayOwnEnv, 'HOST'),
     RUN_PORT: RELAY_RUN_PORT,
+    INTERNAL_HOST: listenHost(relayOwnEnv, 'INTERNAL_HOST'),
     INTERNAL_PORT: RELAY_INTERNAL_PORT,
     // Both apps take the same values, so the API's setting goes through as it is.
     RELAY_ALLOW_LOOPBACK: env.RELAY_ALLOW_LOOPBACK || 'false',

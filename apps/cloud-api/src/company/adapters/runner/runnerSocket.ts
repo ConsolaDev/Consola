@@ -27,7 +27,11 @@ import type {
 } from '../../application/ports.js';
 import { runnerConnected } from '../../application/runners.js';
 import { keepSandboxLink } from '../../application/sandboxLinks.js';
-import { receiveRecordMessage, sealUnclaimedRecords } from '../../application/sessionRecords.js';
+import {
+  receiveRecordMessage,
+  sealUnclaimedRecords,
+  socketWriter,
+} from '../../application/sessionRecords.js';
 import { noRunner } from './noRunner.js';
 
 /** Where a workspace's runner opens its socket, with `Authorization: Bearer <RUNNER_SECRET>`. */
@@ -48,11 +52,12 @@ export const RUNNER_FRAME_LIMIT_BYTES = RUNNER_SOCKET_FRAME_LIMIT_BYTES;
  * sends. It is counted per runner, never per socket: a socket that closes leaves its frames in the
  * queue, still counted, and its runner's next socket sends what was not answered again.
  *
- * It is three times what a runner keeps of its records out unanswered on a connection, 16 MiB
- * (`@consola/runner`'s `RECORD_IN_FLIGHT_MAX_BYTES`), and the two move together: room for a window
- * still waiting in the queue, the probes a runner sends while its answers are overdue (one message
- * a round), and, after the socket drops and comes back, the next window while the last one's
- * frames still wait. So an honest runner never reaches it.
+ * It is three times what a socket's runner kept of its records out unanswered on a connection,
+ * 16 MiB (its `RECORD_IN_FLIGHT_MAX_BYTES`, gone from `@consola/runner` now that it copies each
+ * record over the pool's calls, one message at a time): room for a window still waiting in the
+ * queue, the probes it sent while its answers were overdue (one message a round), and, after the
+ * socket drops and comes back, the next window while the last one's frames still wait. So an
+ * honest runner never reached it.
  */
 export const RUNNER_QUEUED_MAX_BYTES = 48 * 1024 * 1024;
 
@@ -309,13 +314,13 @@ export function createRunnerSocket(deps: {
     }
     const runner = { workspaceId, runnerId: connection.offer.runnerId };
     try {
-      await applyRunnerUpdate(ports, runner, message);
+      await applyRunnerUpdate(ports, (session) => belongsToRunner(session, runner), message);
       // A link rides beside the update's other fields, under the same rule: the session's own
       // runner, read again by `keepSandboxLink`.
       if (message.link !== undefined) {
         await keepSandboxLink(
           { ...ports, links: deps.links, report },
-          runner,
+          (session) => belongsToRunner(session, runner),
           message.sessionId,
           message.link,
         );
@@ -345,16 +350,17 @@ export function createRunnerSocket(deps: {
       report(`The cell dropped a ${message.type} from a runner's socket that no longer serves it.`);
       return;
     }
-    let answer: CellMessage | null;
+    let answer: CellMessage | 'lease-lost' | null;
     try {
       const runner = { workspaceId, runnerId: connection.offer.runnerId };
-      answer = await receiveRecordMessage(recordPorts, runner, message);
+      answer = await receiveRecordMessage(recordPorts, socketWriter(runner), message);
     } catch (error) {
       // Kept nothing, or nothing it can answer for: the runner sends it again.
       report(`The cell could not keep a runner's ${message.type}: ${describe(error)}`);
       return;
     }
-    if (answer === null) return;
+    // The socket's writes hold no lease, so none is ever lost: nothing to answer either way.
+    if (answer === null || answer === 'lease-lost') return;
     try {
       send(connection, answer);
     } catch {

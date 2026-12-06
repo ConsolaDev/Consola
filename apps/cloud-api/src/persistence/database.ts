@@ -79,23 +79,9 @@ export function openDatabase(url: string): OpenDatabase {
   if (url.startsWith(PGLITE_PREFIX)) {
     const location = url.slice(PGLITE_PREFIX.length);
     if (location === '') throw new Error('A pglite: database needs "memory" or a folder path.');
-    let client: PGlite;
-    if (location === 'memory') {
-      client = new PGlite();
-    } else {
-      mkdirSync(dirname(location), { recursive: true });
-      client = new PGlite(location);
-    }
-    const opened: OpenDatabase = {
-      accounts: drizzlePglite(client, { schema: accountsSchema }),
-      company: drizzlePglite(client, { schema: companySchema }),
-      catalog: drizzlePglite(client, { schema: catalogSchema }),
-      close: () => client.close(),
-    };
-    migrators.set(opened, () =>
-      migratePglite(drizzlePglite(client), { migrationsFolder: MIGRATIONS_FOLDER }),
-    );
-    return opened;
+    if (location === 'memory') return openPgliteDatabase(new PGlite());
+    mkdirSync(dirname(location), { recursive: true });
+    return openPgliteDatabase(new PGlite(location));
   }
 
   if (url.startsWith('postgres://') || url.startsWith('postgresql://')) {
@@ -121,6 +107,24 @@ export function openDatabase(url: string): OpenDatabase {
   throw new Error(
     `Unsupported database scheme "${scheme}". Use pglite:memory, pglite:<path>, postgres:// or postgresql://.`,
   );
+}
+
+/**
+ * The one database on a PGlite client already made, as `openDatabase` opens a `pglite:` one. The
+ * HTTP suites hand it a client loaded from a migrated database's data (`src/testing/harness.ts`),
+ * since starting Postgres afresh for every test is most of what a test costs.
+ */
+export function openPgliteDatabase(client: PGlite): OpenDatabase {
+  const opened: OpenDatabase = {
+    accounts: drizzlePglite(client, { schema: accountsSchema }),
+    company: drizzlePglite(client, { schema: companySchema }),
+    catalog: drizzlePglite(client, { schema: catalogSchema }),
+    close: () => client.close(),
+  };
+  migrators.set(opened, () =>
+    migratePglite(drizzlePglite(client), { migrationsFolder: MIGRATIONS_FOLDER }),
+  );
+  return opened;
 }
 
 /** Applies every migration of the one chain the database does not have yet. */

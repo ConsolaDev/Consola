@@ -12,6 +12,7 @@ import {
   STARTING_WORDS,
   STOPPED_WORDS,
   UNPUSHED_CHANGES_WARNING,
+  WAITING_WORDS,
 } from './cloudSessionMessages';
 import { SLACK_VIA_WORDS } from './runWords';
 
@@ -36,6 +37,11 @@ export type CloudSessionStatus = CloudSession['status'];
 export type Harness = CloudSession['harness'];
 /** A failure the API decided itself, which the page words (never shows as a code). */
 export type CellFailureCode = NonNullable<CloudSession['errorCode']>;
+/**
+ * Why a starting session's start still waits in the shared pool's line, as the API says: the
+ * workspace runs as many sessions as the pool allows it, or no runner has room yet.
+ */
+export type WaitingReason = NonNullable<CloudSession['waiting']>;
 
 /** What started an agent run: an automation of a factory's agent team, on a pull request. */
 export type AutomationOrigin = Schemas['CloudSessionOrigin'];
@@ -155,6 +161,11 @@ export function isHarness(value: unknown): value is Harness {
 
 export function isSessionStatus(value: unknown): value is CloudSessionStatus {
   return typeof value === 'string' && Object.hasOwn(SESSION_STATUS_WORDS, value);
+}
+
+/** Whether a value is a reason the API gives for a start that waits, one the page words. */
+export function isWaiting(value: unknown): value is WaitingReason {
+  return typeof value === 'string' && Object.hasOwn(WAITING_WORDS, value);
 }
 
 /** Where a pass's address leads, as the API says: the session gateway, or the host's own. */
@@ -279,7 +290,10 @@ export function keepsShownOn(answer: { kind: Refusal['kind'] | 'not-found' }): b
 
 /** What a run's page shows of its session. */
 export type SessionScreen =
-  /** The sandbox is starting: the words alone, read again shortly. */
+  /**
+   * The sandbox is starting, or its start waits in the pool's line (why, in words): the words
+   * alone, read again shortly.
+   */
   | { kind: 'starting'; words: string }
   /** The chat, with the warning above it for a session no factory started. */
   | { kind: 'running'; warning: string }
@@ -291,11 +305,18 @@ export type SessionScreen =
   | { kind: 'failed'; words: string };
 
 export function sessionScreen(
-  session: Pick<CloudSession, 'status' | 'error' | 'errorCode' | 'repository' | 'harness'>,
+  session: Pick<
+    CloudSession,
+    'status' | 'error' | 'errorCode' | 'repository' | 'harness' | 'waiting'
+  >,
 ): SessionScreen {
   switch (session.status) {
     case 'starting':
-      return { kind: 'starting', words: STARTING_WORDS };
+      // A start still in the pool's line says why it waits; any other is the sandbox starting.
+      return {
+        kind: 'starting',
+        words: isWaiting(session.waiting) ? WAITING_WORDS[session.waiting] : STARTING_WORDS,
+      };
     case 'running':
       return { kind: 'running', warning: UNPUSHED_CHANGES_WARNING };
     case 'stopped':

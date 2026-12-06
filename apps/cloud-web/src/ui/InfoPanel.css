@@ -48,7 +48,7 @@
 }
 
 .info-section-toggle:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -103,11 +103,6 @@
   color: var(--danger);
 }
 
-.info-row[data-tone="warning"] .info-row-icon,
-.info-row[data-tone="warning"] .info-row-value {
-  color: var(--warning);
-}
-
 /* A row with a page behind it: a link, which is what takes the hover. */
 a.info-row {
   cursor: pointer;
@@ -118,7 +113,7 @@ a.info-row:hover {
 }
 
 a.info-row:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 

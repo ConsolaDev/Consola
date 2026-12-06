@@ -4,6 +4,7 @@ import { createRunServer } from './adapters/mcp/runServer.js';
 import { guardedFetch, publicHost } from './adapters/net/guardedFetch.js';
 import { oauthHttp } from './adapters/net/oauthHttp.js';
 import { runTokenCheck, sha256 } from './adapters/node/hasher.js';
+import { withHealth } from './adapters/node/health.js';
 import { BODY_MAX, createInternalDoor } from './adapters/node/internalDoor.js';
 import { serveRelay } from './adapters/node/server.js';
 import {
@@ -24,6 +25,9 @@ import { createRunDoor } from './application/runDoor.js';
 import type { RelayConfig } from './config.js';
 import { LIMITS } from './domain/limits.js';
 
+// What `main.ts` prints: it imports only this file and `config.ts`.
+export { CannotListen, startedWords } from './domain/doors.js';
+
 /** The machine's clock, its timers never holding the process up. */
 export const systemClock: Clock = {
   now: () => Date.now(),
@@ -42,15 +46,18 @@ export const systemClock: Clock = {
  */
 export const SWEEP_EVERY_MS = 30_000;
 
-/** A running relay: where its doors listen, and how to stop it. */
+/** A running relay: where its doors really listen, and how to stop it. */
 export type RunningRelay = {
+  runHost: string;
   runPort: number;
+  internalHost: string;
   internalPort: number;
   /** Sends the API the calls held now, without waiting for the reporter's turn. */
   flush(): Promise<void>;
   /**
-   * Stops it: every session ends, with its server's (a `DELETE` each, within its time), then
-   * both doors, then the calls held are reported.
+   * Stops it, in this order: both doors answer `/healthz` with 503; every session ends, with its
+   * server's (a `DELETE` each, within its time), while the doors still listen; both doors stop;
+   * the calls held are reported.
    */
   close(): Promise<void>;
 };
@@ -116,26 +123,28 @@ export async function startRelay(
     },
     log,
   });
+  // Made before the doors listen, since their health checks read it.
+  let stopped = false;
+  const stopping = (): boolean => stopped;
   // The run door on `HOST`, for sandboxes; the internal door on `INTERNAL_HOST`, loopback unless
   // set, for the API alone.
   const served = await serveRelay({
     run: {
       host: config.host,
       port: config.runPort,
-      handle: run.handle,
+      handle: withHealth(run.handle, stopping),
       maxBytes: LIMITS.messageBytes,
     },
     internal: {
       host: config.internalHost,
       port: config.internalPort,
-      handle: internal,
+      handle: withHealth(internal, stopping),
       maxBytes: BODY_MAX,
     },
     log,
   });
 
   let stopSweep: (() => void) | undefined;
-  let stopped = false;
   const sweepLater = (): void => {
     if (stopped) return;
     stopSweep = clock.after(SWEEP_EVERY_MS, () => {
@@ -149,7 +158,9 @@ export async function startRelay(
   sweepLater();
 
   return {
+    runHost: served.runHost,
     runPort: served.runPort,
+    internalHost: served.internalHost,
     internalPort: served.internalPort,
     flush: () => reporter.flush(),
     close: async () => {

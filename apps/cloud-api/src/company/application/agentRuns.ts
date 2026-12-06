@@ -29,6 +29,8 @@ import { CELL_FAILURE_CODES } from '../domain/cloudSession.js';
 import type { CellFailureCode, CloudSession } from '../domain/cloudSession.js';
 import type { Factory } from '../domain/factory.js';
 import { isoOfSeconds } from '../domain/run.js';
+import { coveredSpelling, REFUSAL_CODES, startRefusal } from '../domain/runnerLease.js';
+import type { StartFacts } from '../domain/runnerLease.js';
 import type { AgentServers } from '../domain/runServers.js';
 import type { GitHubEvent } from '../domain/webhooks.js';
 import type { AgentRunPorts, Clock, CloudSessionStore, RunStore } from './ports.js';
@@ -36,14 +38,14 @@ import { recordRun } from './runs.js';
 import { checkRunServers, handAgentRun } from './runServers.js';
 
 /*
- * Agent runs: a software factory led by one agent, beside the steps design. A GitHub `pull_request`
+ * Agent runs: a software factory led by one agent. A GitHub `pull_request`
  * event fires the automations of a workspace's factories' agent teams whose triggers match it,
  * and each starts an agent run: a cloud session no person started or types into, whose first
- * agent is the automation's. The app records it, hands its start to the workspace's runner, and
- * keeps what the runner reports (`applyRunnerUpdate`).
+ * agent is the automation's. The app records it, hands its start to the pool that runs the
+ * workspace's sessions (`SessionPool`), and keeps what the runner reports (`applyRunnerUpdate`).
  *
- * Each agent run is also a run of the Runs pages: a request whose orchestrator is its first agent
- * and whose conversation is its session (`agentRunRecord`). The app records that run itself, as
+ * Each agent run is also a run of the Runs pages: a request handed to its first agent, whose
+ * conversation is its session (`agentRunRecord`). The app records that run itself, as
  * it starts the session, and again after every change to the session (`keepingRunsInStep`):
  * in this experiment the app, not a runner, decides that a run starts, so it is the run's writer.
  */
@@ -222,29 +224,31 @@ async function teamServers(
  *
  * 1. an agent names an MCP server that does not resolve, or that the run cannot reach
  *    (`checkRunServers`: no relay is set up, or its harness takes none) (`connections_unresolved`,
- *    why in its error);
- * 2. the workspace has no connected runner, or it does not offer the event's repository or the first
- *    agent's harness, `claude` when it names none (`runner_unavailable`, `repository_not_offered`,
- *    `harness_not_offered`);
+ *    why in its error), checked before the pool is asked anything;
+ * 2. the pool's facts do not take the event's repository and the first agent's harness (`claude`
+ *    when it names none; `startRefusal`), by the app's code for it (`REFUSAL_CODES`:
+ *    `runner_unavailable`, `github_unavailable`, `repository_not_offered`, `no_model_key`,
+ *    `harness_not_offered`); facts that cannot be read (a store that failed) are
+ *    `runner_unavailable`, the nearest code: the pool could not say whether a runner would take it;
  * 3. the workspace's plugins could not be read (`agent_run_invalid`, with `PLUGINS_UNREAD_WORDS` its
  *    error), which are read only now;
  * 4. the protocol refuses its start (`agent_run_invalid`, its reason logged).
  *
  * The start carries the skills of the installed plugins that fit; the others are named in one log
- * line. The run is then recorded `starting` and handed to the runner, with its way to its agents'
- * servers (`handAgentRun`).
+ * line. The run is then recorded `starting`, on the runner the pool assigns (none in the shared
+ * pool), and queued with its way to its agents' servers (`handAgentRun`, then `queueOnPool`), as a
+ * person's session is.
  */
 export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promise<CloudSession> {
   const { workspaceId, factory, team, automation, event, resolved } = firing;
   const id = ports.ids.newId();
   const now = ports.clock.nowSeconds();
   const harness = agentRunHarness(team, automation);
-  const offer = ports.runners.connected(workspaceId);
-  const wanted = event.repository.toLowerCase();
-  const repository = offer?.repositories.find((offered) => offered.toLowerCase() === wanted);
+  const about = `The agent run ${id} of automation ${automation.name} (factory ${factory.id})`;
 
   let code: CellFailureCode | null = null;
   let error: string | null = null;
+  let facts: (StartFacts & { assignedRunner: string | null }) | null = null;
   const planned = (skills: InstalledSkills) => agentRunStart(team, automation, event, id, skills);
   // Who is in the run does not turn on its skills, so its servers are checked before they are read.
   const bare = planned(installedSkillsOf([]));
@@ -253,12 +257,20 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
   if (blockedBy !== null) {
     code = CELL_FAILURE_CODES.connectionsUnresolved;
     error = blockedBy;
-    ports.report(
-      `The agent run ${id} of automation ${automation.name} (factory ${factory.id}) did not start: it cannot reach its agents' servers.`,
-    );
-  } else if (!offer) code = CELL_FAILURE_CODES.runnerUnavailable;
-  else if (repository === undefined) code = CELL_FAILURE_CODES.repositoryNotOffered;
-  else if (!offer.harnesses.includes(harness)) code = CELL_FAILURE_CODES.harnessNotOffered;
+    ports.report(`${about} did not start: it cannot reach its agents' servers.`);
+  } else {
+    try {
+      facts = await ports.pool.startFacts(workspaceId);
+    } catch {
+      // What failed is never said: a store's error can quote what it was reading.
+      code = CELL_FAILURE_CODES.runnerUnavailable;
+      ports.report(`${about} did not start: the pool's facts could not be read.`);
+    }
+    if (facts !== null) {
+      const refusal = startRefusal(facts, { repository: event.repository, harness });
+      if (refusal !== null) code = REFUSAL_CODES[refusal];
+    }
+  }
 
   // Only a run that can start reads the plugins: what one that cannot says has none of them.
   const installed = code === null ? await firing.installed() : null;
@@ -267,27 +279,26 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
     code = CELL_FAILURE_CODES.agentRunInvalid;
     error = PLUGINS_UNREAD_WORDS;
     ports.report(
-      `The agent run ${id} of automation ${automation.name} (factory ${factory.id}) did not start: the plugins installed for its workspace could not be read.`,
+      `${about} did not start: the plugins installed for its workspace could not be read.`,
     );
   } else if (code === null && !start.ok) {
     code = CELL_FAILURE_CODES.agentRunInvalid;
-    ports.report(
-      `The agent run ${id} of automation ${automation.name} (factory ${factory.id}) did not start: ${start.reason}`,
-    );
+    ports.report(`${about} did not start: ${start.reason}`);
   }
 
   const session: CloudSession = {
     id,
     workspaceId,
     personId: null,
-    repository: repository ?? event.repository,
+    repository:
+      (facts === null ? null : coveredSpelling(facts, event.repository)) ?? event.repository,
     harness,
     status: code === null ? 'starting' : 'failed',
     title: agentRunTitle(automation.name, event),
     hostUrl: null,
     error,
     errorCode: code,
-    runnerId: code === null && offer ? offer.runnerId : null,
+    runnerId: code === null ? (facts?.assignedRunner ?? null) : null,
     createdAt: now,
     endedAt: code === null ? null : now,
     origin: agentRunOrigin(factory, automation, event),
@@ -299,13 +310,10 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
     text: start.ok ? start.value.prompt : automation.prompt,
     createdAt: isoOfSeconds(now),
   });
-  if (code !== null || !offer || !start.ok) return session;
+  if (code !== null || !start.ok) return session;
   const leftOut = installed?.ok ? pluginsLeftOutLine(id, start.plugins, installed.names) : null;
   if (leftOut !== null) ports.report(leftOut);
-  return handAgentRun(ports, session, offer.runnerId, start.value, {
-    factoryId: factory.id,
-    resolved,
-  });
+  return handAgentRun(ports, session, start.value, { factoryId: factory.id, resolved });
 }
 
 /** What keeping an agent run's run needs: the runs, the clock, and the log. */
@@ -371,7 +379,7 @@ async function followSession(
     if (session === null || session.origin === null) return;
     // The app's own read: it keeps every agent run's run, a private one included.
     const found = await ports.runs.get(session.workspaceId, session.id, null);
-    if (found === null || found.request === null) {
+    if (found === null) {
       ports.report(`Agent run ${session.id} changed, but the cell holds no run of it to follow.`);
       return;
     }

@@ -1,11 +1,13 @@
-import { LayoutGrid, Puzzle, Server, Sparkles, Zap } from 'lucide-react';
+import { Factory, LayoutGrid, Puzzle, Server, Sparkles, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { FACTORIES_ID } from '../domain/factoryNav';
 import { MCPS_SECTION_ID } from '../domain/mcpConnections';
 import type { Me } from '../domain/me';
 import { PLUGINS_SECTION_ID, SKILLS_SECTION_ID } from '../domain/pluginsRoute';
 import type { RailSectionId } from '../domain/shell';
 import type { MyWorkspace } from '../domain/workspace';
+import { FactoriesPage } from './FactoriesPage';
 import { McpsPage } from './McpsPage';
 import { OverviewPage } from './OverviewPage';
 import { PluginsPage } from './PluginsPage';
@@ -42,12 +44,12 @@ export type Section = {
 /**
  * The dashboard's sections, in the panel's order, and the one list of them: a new page of the
  * workspace's own is one entry here, naming the rail section it belongs to. The first is the one
- * an address naming no section opens. The factories are no section: the Agents panel lists them
- * in a group of their own, each with its pages (`FactoriesNav`, `#/factories/<id>/<page>`).
- * Customize lists what the workspace adds to its agents: Plugins, which are found and
- * installed there; Skills, which lists those every installed plugin brought; and MCPs, where the
- * workspace's remote MCP servers are connected and granted to its factories, the installed plugins'
- * among them.
+ * an address naming no section opens. Agents lists Overview, Runs and Factories (every factory,
+ * `#/factories`); under them the panel's Factory group shows one factory, the current one, with
+ * its own pages (`FactoryGroup`, `#/factories/<id>/<page>`), which are no sections. Customize
+ * lists what the workspace adds to its agents: Plugins, which are found and installed there;
+ * Skills, which lists those every installed plugin brought; and MCPs, where the workspace's remote
+ * MCP servers are connected and granted to its factories, the installed plugins' among them.
  *
  * Every member of the workspace sees every section. What a person may do on a page is the
  * page's to show or hide, by what the server answers. Settings is no section: it is a dialog
@@ -56,6 +58,7 @@ export type Section = {
 export const SECTIONS: readonly [Section, ...Section[]] = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid, rail: 'agents', View: OverviewPage },
   { id: 'runs', label: 'Runs', icon: Zap, rail: 'agents', View: RunsSection, layout: 'wide' },
+  { id: FACTORIES_ID, label: 'Factories', icon: Factory, rail: 'agents', View: FactoriesPage },
   { id: PLUGINS_SECTION_ID, label: 'Plugins', icon: Puzzle, rail: 'customize', View: PluginsPage },
   { id: SKILLS_SECTION_ID, label: 'Skills', icon: Sparkles, rail: 'customize', View: SkillsPage },
   { id: MCPS_SECTION_ID, label: 'MCPs', icon: Server, rail: 'customize', View: McpsPage },

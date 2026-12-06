@@ -15,6 +15,10 @@ import type { RefObject } from 'react';
  * at launch: in that commit its layout effects run before the side panel's
  * own group has laid the side panel out. So this asks a `ResizeObserver`,
  * whose answer comes after layout, never the box as the effects find it.
+ *
+ * The side panel's box stays mounted when the session changes with the side
+ * panel open on both sides, so its answer stays true, and the new session's
+ * groups mount at once, in a box already laid out at its size.
  */
 export function useSized(ref: RefObject<HTMLElement | null>): boolean {
   const [sized, setSized] = useState(false);

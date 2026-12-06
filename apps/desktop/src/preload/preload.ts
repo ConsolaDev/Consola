@@ -27,6 +27,7 @@ import type { SessionCheckout, CheckoutContext, CheckoutInfo } from '../shared/s
 import type { BranchFacts } from '../shared/branchFacts';
 import type { BranchPullRequestAnswer } from '../shared/branchPullRequest';
 import type { OpenInAPI } from '../shared/openIn';
+import type { ConversationSignInChange } from '../shared/harnessSignIn';
 import { CONVERSATION_PORT_MESSAGE } from '../shared/machineConversation';
 import type { ConversationAPI } from '../shared/machineConversation';
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
@@ -101,8 +102,12 @@ contextBridge.exposeInMainWorld('appUpdateAPI', {
 contextBridge.exposeInMainWorld('shellAPI', {
   attach: (options) => ipcRenderer.invoke(IPC_CHANNELS.SHELL_ATTACH, options),
   restart: (options) => ipcRenderer.invoke(IPC_CHANNELS.SHELL_RESTART, options),
-  input: (id, data) => ipcRenderer.send(IPC_CHANNELS.SHELL_INPUT, id, data),
-  resize: (id, cols, rows) => ipcRenderer.send(IPC_CHANNELS.SHELL_RESIZE, id, cols, rows),
+  input: (id, terminalId, data) => ipcRenderer.send(IPC_CHANNELS.SHELL_INPUT, id, terminalId, data),
+  resize: (id, terminalId, cols, rows) =>
+    ipcRenderer.send(IPC_CHANNELS.SHELL_RESIZE, id, terminalId, cols, rows),
+  processes: (id, terminalId) => ipcRenderer.invoke(IPC_CHANNELS.SHELL_PROCESSES, id, terminalId),
+  close: (id, terminalId, expected) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SHELL_CLOSE, id, terminalId, expected),
   onData: (callback) => subscribe(IPC_CHANNELS.SHELL_DATA, callback),
   onExit: (callback) => subscribe(IPC_CHANNELS.SHELL_EXIT, callback),
 } satisfies ShellAPI);
@@ -800,6 +805,16 @@ contextBridge.exposeInMainWorld('conversationAPI', {
     ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_ANSWER_FOLDER, sessionId, answer),
   appDocumentAddress: (sessionId, attachmentId) =>
     ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_APP_DOCUMENT_ADDRESS, sessionId, attachmentId),
+  readImage: (sessionId, path) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_READ_IMAGE, sessionId, path),
+  signIn: (sessionId, runId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_SIGN_IN, sessionId, runId),
+  cancelSignIn: (sessionId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_CANCEL_SIGN_IN, sessionId),
+  signInState: (sessionId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_SIGN_IN_STATE, sessionId),
+  onSignInChanged: (callback) =>
+    subscribe<ConversationSignInChange>(IPC_CHANNELS.CONVERSATION_SIGN_IN_CHANGED, callback),
 } satisfies ConversationAPI);
 
 // Electron's bridge cannot pass a MessagePort, so a conversation's port goes on to the page from

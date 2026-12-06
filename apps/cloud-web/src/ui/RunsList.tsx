@@ -1,9 +1,8 @@
 import { SearchX, Zap } from 'lucide-react';
-import { useCallback, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { hasFilters, NO_FILTERS, queryOfFilters } from '../domain/runFilters';
 import type { RunFilters } from '../domain/runFilters';
 import {
-  messageForRunAnswer,
   messageForRunsAnswer,
   NO_MATCH_TITLE,
   NO_MATCH_WORDS,
@@ -23,8 +22,8 @@ import type { WorkspaceMember } from '../domain/teams';
 import type { MyWorkspace } from '../domain/workspace';
 import { runsService } from '../services/runs';
 import { showRunsFilters } from '../services/runsAddress';
+import { noteRunsListed } from './runCrumbs';
 import { RunRow } from './RunRow';
-import type { ChildrenView } from './RunRow';
 import { RunsToolbar } from './RunsToolbar';
 import { useNow, usePoll } from './usePoll';
 import './RunsList.css';
@@ -94,9 +93,6 @@ function shownAfter(previous: ListView, query: string, list: RunList): Shown {
  * again while the page shows: every few seconds while a run shown can still change, now and then
  * once none can, never while the tab is hidden. A refresh reads every row shown again, so a run
  * that ends changes in place, and one that arrives washes in at the top.
- *
- * A request's row opens to the automations it started, read from its own page's answer and read
- * again with the list while they can change.
  */
 export function RunsList({
   workspace,
@@ -111,70 +107,28 @@ export function RunsList({
   const [view, setView] = useState<ListView>({ kind: 'loading' });
   // The chips' numbers and the menus, kept while new filters load, so the row does not jump.
   const [toolbar, setToolbar] = useState<{ counts: PhaseCounts; facets: RunFacets } | null>(null);
-  const [open, setOpen] = useState<string[]>([]);
-  const [childrenOf, setChildrenOf] = useState<Record<string, ChildrenView>>({});
-  const [endedChildren, setEndedChildren] = useState<ReadonlySet<string>>(new Set());
   const [more, setMore] = useState<{ loading: boolean; failed: string | null }>({
     loading: false,
     failed: null,
   });
   const now = useNow(30_000);
 
-  // What the reads see as they start: the rows shown, and the requests opened.
-  const latest = useRef({ view, open, childrenOf, query, filters });
-  latest.current = { view, open, childrenOf, query, filters };
-
-  /** Reads a request's automations, and shows them under its row. */
-  const readChildren = useCallback(
-    async (requestId: string, current: () => boolean = () => true) => {
-      const answer = await runsService.loadRun(workspace, requestId);
-      if (!current()) return null;
-      if (answer.kind === 'found') {
-        const runs = answer.detail.children;
-        const before = latest.current.childrenOf[requestId];
-        if (before?.kind === 'shown') {
-          const { ended } = changesBetween(before.runs, runs);
-          if (ended.length) setEndedChildren((all) => new Set([...all, ...ended]));
-        }
-        setChildrenOf((previous) => ({ ...previous, [requestId]: { kind: 'shown', runs } }));
-        return runs;
-      }
-      setChildrenOf((previous) =>
-        // A refresh that fails keeps what was read; only a first read says why it failed.
-        previous[requestId]?.kind === 'shown'
-          ? previous
-          : {
-              ...previous,
-              [requestId]: { kind: 'failed', message: messageForRunAnswer(answer) },
-            },
-      );
-      return null;
-    },
-    [workspace],
-  );
+  // What the reads see as they start: the rows shown, and the filters asked for.
+  const latest = useRef({ view, query });
+  latest.current = { view, query };
 
   const readNow = usePoll(`${workspace.id} ${query}`, async (current) => {
-    const { view: shownView, open: opened, childrenOf: known } = latest.current;
+    const shownView = latest.current.view;
     const shown =
       shownView.kind === 'shown' && shownView.shown.query === query ? shownView.shown : null;
-    // An opened request is read again while it, or an automation it started, can change, or
-    // after a read of it failed; never while its first read is still under way.
-    const liveRequest = (id: string) => {
-      const entry = known[id];
-      if (entry?.kind === 'loading') return false;
-      if (entry?.kind !== 'shown') return true;
-      const row = shown?.runs.find((run) => run.id === id);
-      return (row ? isLive(row) : false) || entry.runs.some(isLive);
-    };
-    const [answer, childRuns] = await Promise.all([
-      runsService.loadRuns(workspace, filters, { limit: refreshLimit(shown?.runs.length ?? 0) }),
-      Promise.all(opened.filter(liveRequest).map((id) => readChildren(id, current))),
-    ]);
+    const answer = await runsService.loadRuns(workspace, filters, {
+      limit: refreshLimit(shown?.runs.length ?? 0),
+    });
     if (!current()) return null;
     if (answer.kind === 'listed') {
       setToolbar({ counts: answer.list.counts, facets: answer.list.facets });
       setView((previous) => ({ kind: 'shown', shown: shownAfter(previous, query, answer.list) }));
-      return listPollDelay([...answer.list.runs, ...childRuns.flatMap((runs) => runs ?? [])]);
+      return listPollDelay(answer.list.runs);
     }
     if (shown) {
       // Rows already shown stay, saying when they were read; the next read may work.
@@ -196,18 +150,6 @@ export function RunsList({
   });
 
   const change = (next: RunFilters) => showRunsFilters(next);
-
-  const toggle = (run: RunSummary) => {
-    if (open.includes(run.id)) {
-      setOpen(open.filter((id) => id !== run.id));
-      return;
-    }
-    setOpen([...open, run.id]);
-    if (childrenOf[run.id]?.kind !== 'shown') {
-      setChildrenOf((previous) => ({ ...previous, [run.id]: { kind: 'loading' } }));
-      void readChildren(run.id);
-    }
-  };
 
   const loadMore = async (shown: Shown) => {
     if (!shown.nextCursor || more.loading) return;
@@ -240,6 +182,12 @@ export function RunsList({
   const shown = view.kind === 'shown' && view.shown.query === query ? view.shown : null;
   const refused = view.kind === 'refused' && view.query === query ? view.answer : null;
   const narrowed = hasFilters(filters);
+
+  // The bar names a run opened from here at once, under its factory, from what the list read.
+  const listed = shown?.runs;
+  useEffect(() => {
+    if (listed) noteRunsListed(workspace.id, listed);
+  }, [workspace.id, listed]);
 
   return (
     <div className="runs">
@@ -303,12 +251,8 @@ export function RunsList({
                 run={run}
                 members={members}
                 now={now}
-                open={open.includes(run.id)}
-                childrenView={childrenOf[run.id]}
                 arrived={shown.arrived.has(run.id)}
                 ended={shown.ended.has(run.id)}
-                endedChildren={endedChildren}
-                onToggle={() => toggle(run)}
               />
             ))}
           </ul>

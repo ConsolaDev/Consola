@@ -11,8 +11,8 @@ import type { Log } from '../../application/ports.js';
 import { badGateway, badRequest } from '../../domain/answers.js';
 import { SOCKET_BUFFER_MAX_BYTES, SOCKET_FRAME_MAX_BYTES } from '../../domain/limits.js';
 
-/** A `Host` header the gateway reads: a host name, and a port. Anything else is no session's. */
-const HOST_HEADER = /^[a-z0-9.-]{1,253}(?::\d{1,5})?$/i;
+/** A `Host` header the gateway reads: a host name, IP literal, and optional port. */
+const HOST_HEADER = /^(?:[a-z0-9.-]{1,253}|\[[0-9a-f:.]{2,45}\])(?::\d{1,5})?$/i;
 
 /** How long a session's host has to finish a socket's handshake, in milliseconds. */
 const HOST_HANDSHAKE_TIMEOUT_MS = 15_000;

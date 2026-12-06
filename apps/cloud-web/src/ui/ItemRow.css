@@ -125,7 +125,7 @@
 }
 
 .item-row .item-name:focus-visible::after {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -158,7 +158,7 @@
 }
 
 .item-state-link:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -276,7 +276,7 @@
 }
 
 .item-button:focus-visible {
-  outline: 2px solid var(--accent-8);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 

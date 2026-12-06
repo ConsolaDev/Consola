@@ -145,4 +145,39 @@ describe('HarnessCapabilitiesCache', () => {
     await cache.get(driver, config());
     expect(cache.peek(driver, config())).toBeUndefined();
   });
+
+  it('forgets one harness, so its next ask probes again and others keep their answers', async () => {
+    const probe = vi.fn(async () => EMPTY);
+    const cache = new HarnessCapabilitiesCache();
+    const driver = fakeDriver(probe);
+    const work = config({ configDir: '/home/alice/.claude-work' });
+    await cache.get(driver, config());
+    await cache.get(driver, work);
+
+    cache.forget(driver, config());
+    expect(cache.peek(driver, config())).toBeUndefined();
+    expect(cache.peek(driver, work)).toBeDefined();
+    await cache.get(driver, config());
+    expect(probe).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not keep an answer that was on its way when the harness was forgotten', async () => {
+    const releases: Array<(value: HarnessCapabilities) => void> = [];
+    const probe = vi.fn(
+      () => new Promise<HarnessCapabilities>((resolve) => releases.push(resolve)),
+    );
+    const cache = new HarnessCapabilitiesCache();
+    const driver = fakeDriver(probe);
+    const before = cache.get(driver, config());
+    cache.forget(driver, config());
+    const after = cache.get(driver, config());
+    expect(probe).toHaveBeenCalledTimes(2);
+
+    releases[0]({ models: [], account: { signedIn: false } });
+    await before;
+    expect(cache.peek(driver, config())).toBeUndefined();
+    releases[1]({ models: [], account: { signedIn: true } });
+    await after;
+    expect(cache.peek(driver, config())).toMatchObject({ account: { signedIn: true } });
+  });
 });

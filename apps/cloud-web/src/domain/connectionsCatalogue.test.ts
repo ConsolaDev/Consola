@@ -111,6 +111,7 @@ const installation = (id: number): GitHubConnection => ({
   connectedAt: '2026-11-27T10:00:00.000Z',
   settingsUrl: `https://github.com/organizations/sprocket/settings/installations/${id}`,
   repositories: { kind: 'listed', repositories: [] },
+  workflows: 'accepted',
 });
 
 describe('GitHub’s status', () => {

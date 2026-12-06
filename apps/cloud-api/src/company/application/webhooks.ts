@@ -158,7 +158,7 @@ export async function recordGitHubEvent(
  *
  * An event that says its installation changed (`changesInstallation`: `installation` or
  * `installation_repositories`, any action) makes the GitHub App forget what it keeps of that
- * installation, its repositories and its token, as soon as the installation is read and before
+ * installation, its repositories, its permissions and its token, as soon as the installation is read and before
  * anything is recorded, whether or not a workspace holds it: Connections then lists what GitHub
  * says now, rather than what it said up to a minute before.
  */

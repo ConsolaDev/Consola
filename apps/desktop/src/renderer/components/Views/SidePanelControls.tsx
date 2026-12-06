@@ -34,7 +34,7 @@ export function SidePanelControls({ facts }: { facts: TabFacts }) {
       ))}
       {/* An <hr> is a separator to assistive tech; this one stands upright. */}
       <hr aria-orientation="vertical" className="side-panel-controls-separator" />
-      <InfoPanelToggle />
+      <InfoPanelToggle sessionId={facts.session.id} />
       <SidePanelToggle facts={facts} headerKinds={kinds} />
     </div>
   );

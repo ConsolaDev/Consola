@@ -73,9 +73,13 @@ and `runtime`, `session/adapters` all three; the pure ring is held to what
   `listenSessionHost`, over the core's `listenHost`), verifying a pass's
   signature (`passVerifier.ts`), the socket's tickets (`socketTickets.ts`), the
   dev pass (`devPass.ts`), the lines on stdout (`stdoutEvents.ts`) and the
-  session's record among them (`stdoutRecord.ts`, "The record"), Consola's MCP
-  server at `/mcp` (the core's `adapters/mcpHttp.ts`) and an agent run's
-  follow-ups (`followUpHttp.ts`).
+  session's record among them (`stdoutRecord.ts`, "The record"), the one output
+  they all go through (`hostOutput.ts`, "A reader that goes away"), what has
+  been said of the session for a new reader (`sessionLines.ts`) and the follow
+  socket a runner that takes the session over reads them on again
+  (`followServer.ts`, "Following the session again"), Consola's MCP server at
+  `/mcp` (the core's `adapters/mcpHttp.ts`) and an agent run's follow-ups
+  (`followUpHttp.ts`).
 - `session/main.ts` is the session host's entry: the package's `consola-host`
   bin and the entry its bundle is built from ("The bundle and the session
   template"). It listens for SIGTERM and SIGINT, then imports `bin.ts` beside it
@@ -116,7 +120,9 @@ No ring of either program reaches the other's, and no core ring reaches either.
 - `src/testing/` is what tests share: `machine.ts` (a machine of a test's own,
   with fake CLIs), `setup.ts` (Vitest's setup file, which isolates the whole
   test process; "Tests" below), `replay.ts` (sessions whose Claude driver
-  replays one of t3's recorded fixtures), `hostClient.ts` (a raw RPC client
+  replays one of t3's recorded fixtures; `loadCodexReplay` and
+  `replayCodexDriver` do the same for Codex, on
+  `@consola/harness-codex/testing`'s replay adapter), `hostClient.ts` (a raw RPC client
   of the host's wire, `WsRpcGroup`, with none of `@consola/conversation-client`'s
   checks, connected as t3's client connected: a ticket for the pass, then the
   socket; the host's own tests and `@consola/conversation-ui`'s use it, and a
@@ -133,7 +139,11 @@ No ring of either program reaches the other's, and no core ring reaches either.
   `CONSOLA_TEST_MCP_APP=<file>`, or for the MCP app fixture, every instance's
   CLI answers its MCP connection for the stand-in server, as
   `replaySession.ts` does: the machine host's app document route's test and
-  the desktop's `mcp-app.spec.ts` use it),
+  the desktop's `mcp-app.spec.ts` use it; and with
+  `CONSOLA_TEST_TOOL_CALLS=<file>` its Claude makes the tool calls that file
+  holds before it answers, `toolCallReplay.ts`, as the desktop's
+  `open-in-changes.spec.ts` asks; the fixture `subagent`, paced, is a turn
+  whose two Claude subagents are seen working, then done),
   `cellPass.ts` (a pass signed as the cell's `passSigner` signs one) and
   `conversationRecord.ts` (a session's stored events kept as an ended session's
   record in JSON, read back and folded as a client folds the live stream, with
@@ -448,6 +458,7 @@ type ThreadHandle = {
   stop: Effect<number, ThreadRuntimeError>; // closes it early, ends its run, answers its last sequence
   children: ChildThreads | null; // threads a program's addition started (an agent run's agents)
   sideChats: SideChats | null; // the session's side chats (CON-262), null for an agent run's session
+  subagents: SubagentThreads | null; // its subagents' threads, read-only, null for an agent run's session
 };
 
 type ThreadServerView = {
@@ -478,7 +489,8 @@ type ThreadServerView = {
   `queued-run.start` (letting the queue a stop held go, or one run of it) and
   `queued-run.cancel` (removing a queued message), which
   `threadRuntime.test.ts` runs on a queue the `turn_interrupt` replay's stop
-  held. Editing a queued message and steering with one are not. The machine
+  held, and `queued-message.promote-to-steer` (sending one into the turn under
+  way, its `message_steering` replay). Editing a queued message is not. The machine
   host adds the person's change of the thread's access mode
   (`MACHINE_HOST_COMMANDS`: `thread.runtime-mode.set`, "The host never moves a
   thread's access mode" below), which is refused with
@@ -487,10 +499,15 @@ type ThreadServerView = {
   fresh snapshot): t3's orchestrator ends such a session for the change, which
   would end the turn with it. A command
   that takes an id the host keeps for its own (`claimsHostId`, "Agent runs") is
-  refused with `HostIdRefused`; a `queued-run.cancel` or `queued-run.start`
-  whose run carries a message that is not a person's (`decideQueuedRun`: the
+  refused with `HostIdRefused`; a `queued-run.cancel`, `queued-run.start` or
+  `queued-message.promote-to-steer` whose run carries a message that is not a person's (`decideQueuedRun`: the
   host's own, a subagent's report, a provider's notification; read from a
-  fresh snapshot) with `QueuedRunRefused`; one whose `modelSelection` (a
+  fresh snapshot) with `QueuedRunRefused`; a
+  `queued-message.promote-to-steer` whose `targetRunId` is not the thread's
+  active run with `NotTheTurnUnderWay`, and one into a turn that waits on the
+  person's answer (`waitsOnPerson`: a pending `live` request) with
+  `TurnWaitsOnPerson`, where a `message.dispatch` that would join it queues
+  instead; one whose `modelSelection` (a
   message's, or `thread.model-selection.set`'s) or `providerInstanceId` names a
   provider instance other than the thread's own, the one it opened on
   (`otherInstanceNamed`), with
@@ -533,6 +550,11 @@ type ThreadServerView = {
   `ws.ts` does, `projectTurnItemForDetail`): what the thread's projection
   leaves out, such as the result an MCP app's tool returned, which its frame
   hands the app.
+- `commandOutput(itemId)` is one of the thread's commands' output (the
+  orchestration's `CommandOutputHub`): the bounded tail, what the command
+  prints as it runs, then its final output, which ends the stream.
+- `turnItemImage(itemId, image, offset)` is one image of one of the thread's
+  items ("An item's images", below).
 - `appDocument(attachmentId)` is an MCP app's document as the orchestration
   saved it (`McpAppSnapshot`, under its state folder's `userdata/attachments`,
   found as its attachment store finds one, `resolveAttachmentPathById`): its
@@ -583,6 +605,27 @@ type ThreadServerView = {
   lets a closed session's side chats' provider sessions go with its own; the
   session host's record holds the session's own thread alone, so an ended
   cloud session's record carries no side chat.
+- `subagents` are the threads of the session's subagents: each subagent an
+  agent starts (Claude's Agent tool, Codex's collaboration tools) has a thread
+  of its own in the record, with no runs (its work is a root turn with none). A
+  thread is one when the record says so as it is asked
+  (`makeSubagentThreads`): its lineage is a subagent's
+  (`relationshipToParent`), and its parents lead, through subagents alone, to
+  the session's own thread or one of its side chats. A deleted thread on the
+  way, a chain that comes back to itself and one over `MAX_SUBAGENT_DEPTH`
+  lead nowhere, so neither another session's subagent, a fork nor an id a
+  client made up reads as one. A client reads one as it reads a side chat
+  (`readable`, `items`: `ReadableThreads`, which both are), and writes nothing
+  to it: every command naming one is `ThreadNotServed`, and no upload or MCP
+  app's request reaches one. A subagent's approvals are asked on the thread that
+  holds the turn it was started in, where they can be answered, and so are
+  Claude's questions (`subagentThreads.test.ts` answers a Codex subagent's
+  approval). Two cases are not: Claude denies a background subagent that asks
+  after that turn ended, and a Codex subagent's question is put on the
+  subagent's own thread, which nothing can answer. Claude keeps a subagent's own subagents on the thread
+  whose turn they run in, beside the one that started them, and Codex keeps
+  each on the thread of the one that started it. `null` for a session a program
+  added threads to (an agent run's).
 
 ## The WebSocket server
 
@@ -671,11 +714,12 @@ port does not close an idle chat.
   (its `AGENTS.md`, "How it connects").
 - **What is served** is `SERVED_METHODS`, the one list, with why each is
   there and who calls it: what `@consola/conversation-client` calls, and
-  nothing else. t3's client also called `orchestration.subscribeCommandOutput`
-  and `orchestration.subscribeShell`, which the host served until no client
-  called them (42.55, CON-223, removed it) and refuses like any other method
-  since (CON-222). It refused `server.refreshProviders` from CON-222 too, until
-  the composer's menus came back (CON-262, below). The list:
+  nothing else. t3's client also called `orchestration.subscribeShell`, which
+  the host served until no client called it (42.55, CON-223, removed it) and
+  refuses like any other method since (CON-222). It refused
+  `server.refreshProviders` from CON-222 too, until the composer's menus came
+  back (CON-262, below), and `orchestration.subscribeCommandOutput`, until the
+  work log drew a command's output as it runs. The list:
   `orchestration.subscribeThread` and `orchestration.dispatchCommand` (the
   thread), `subscribeServerConfig`
   (a client's session, `@consola/conversation-client`'s `rpc/session.ts` as
@@ -687,9 +731,13 @@ port does not close an idle chat.
   app drawn in the session's own thread; another thread, or a context for
   another conversation, is `McpAppRequestError` `not-an-app` before the
   orchestration is asked), and `orchestration.getTurnItem` (one of the
-  session's thread's items read whole, `ThreadHandle.turnItem`: the frame
-  reads the result an app's tool returned, which the projection leaves out;
-  another thread is t3's typed not-found error), and the two the composer's
+  session's thread's items read whole, `ThreadHandle.turnItem`: what the
+  projection leaves out, for a row the person opens, and for an app's frame,
+  which hands the app the result its tool returned; another thread is t3's
+  typed not-found error), `orchestration.subscribeCommandOutput` (one
+  command's output while its row is open, `ThreadHandle.commandOutput`: live
+  as it runs, then its final output; another thread is t3's
+  `OrchestrationV2CommandOutputError`), and the two the composer's
   menus read (CON-262): `server.refreshProviders` (the slash commands and
   skills of the session's folder, which the `/` and `$` menus list:
   `refreshSessionProviders`, one scan of the session's own folder on the
@@ -714,19 +762,23 @@ port does not close an idle chat.
   (`@consola/conversation/sideChats`, CON-262: the session's side chats, then
   the list again as it changes, `ThreadHandle.sideChats`; none for a session
   that offers none), which a client finds them by, since t3's client read
-  them from its shell, which the host no longer serves. Nothing else of t3's
+  them from its shell, which the host no longer serves; and
+  `running.subscribeServers`, `running.stopServer` and `running.stopCommand`
+  ("What the agent has running", below). Nothing else of t3's
   `projects.*` is served: no content search,
   listing or write. Whether a tool that writes may run is the person's,
   asked by the frame (`@consola/conversation-ui`, "MCP apps"); the host checks
-  what an app may reach. Consola's own, beside t3's group, is
-  `attachments.upload` ("Attachments", below). Each of t3's follows its
+  what an app may reach. Consola's own, beside t3's group, are
+  `attachments.upload` and `attachments.read` ("Attachments", below) and
+  `turnItems.readImage` ("An item's images", below). Each of t3's follows its
   `ws.ts` handler; what the host leaves out is named at the handler
   (keybindings, themes, usage-limit sources, host pressure, bounded history
   windows, on-demand machine catalogs). Only the session's own thread is
   served (and, read-only, an agent run's dispatched agents' threads, "Agent
-  runs", and, read and written, the session's side chats,
-  `ThreadHandle.sideChats`): another thread id is t3's typed not-found error,
-  and a command naming one is refused (`ThreadNotServed`). A
+  runs", and the session's subagents', `ThreadHandle.subagents`, and, read and
+  written, the session's side chats, `ThreadHandle.sideChats`): another thread
+  id is t3's typed not-found error, and a command naming one is refused
+  (`ThreadNotServed`). A
   command t3's orchestrator refuses is answered as `ws.ts` answers it: t3's
   `userFacingDispatchErrorMessage` of the refusal in `message` and `detail`,
   except where t3's words for the queue's commands name what Consola does not
@@ -748,10 +800,12 @@ port does not close an idle chat.
   session id, it advertises no optional capability but `freshContext` (a
   message sent with `freshContext: true` starts a new provider session in the
   same thread, which the composer's `/clear` arms, CON-262; `message.dispatch`
-  carries it to the orchestration as it is) and, where the session offers
-  them, `sideChats` (`/side` and `/btw`, `ThreadHandle.sideChats`; an agent
-  run's session does not): what the host does not serve, a client does not
-  offer. Its auth descriptor is its access's (the session
+  carries it to the orchestration as it is), `commandOutputStreaming` (it
+  serves `orchestration.subscribeCommandOutput`) and, where the session offers
+  them, `sideChats` (`/side` and `/btw`, `ThreadHandle.sideChats`) and
+  `subagentThreads` (its subagents' threads may be followed and their items
+  read, `ThreadHandle.subagents`; an agent run's session offers neither): what
+  the host does not serve, a client does not offer. Its auth descriptor is its access's (the session
   host's says a bearer pass lets a client in).
 - **Before the socket** (`src/adapters/hostHttp.ts`). A client connects to a
   backend on another origin as t3's web app connected to a desktop's secondary
@@ -894,6 +948,18 @@ The bytes are the person's and untrusted:
   defect), the attachments are kept for as long as the host runs, a message
   queued behind a long turn included; only a refusal lets them go, and a
   failed read of the thread after the dispatch keeps them.
+- **Reading one back.** `attachments.read`
+  (`@consola/conversation/attachmentRead`) answers an image's bytes, a chunk at
+  a time, for a client that draws the message carrying it. Only an image a
+  message of the thread asked about shows (`core/attachmentRead.ts`,
+  `sentImageOf`: a person's message or an answer, a PNG, JPEG, GIF or WebP, never
+  a file), for the session's thread or one of its side chats, whose id the host
+  made for one of those threads (`runtime/attachmentReads.ts`, since the machine
+  host's sessions share one attachments folder), from a regular file of the size
+  the message says, no link followed. Anything else is `not-found`, whichever it
+  was. It reads the thread's record, never the upload store, so an image shows
+  after a restart; and reads it anew when its own snapshot does not show the
+  image, since a client asks as soon as it hears of the message.
 - **Per session.** Each session has a store of its own, opened in the
   session's scope (`openSessionIn`): closing the session drops its partial
   files and the uploads no message named (nothing could name them now), and
@@ -908,6 +974,7 @@ The bytes are the person's and untrusted:
 
 `core/attachmentUpload.test.ts` holds the decisions (a message's limits on
 what the host stored, an attachment named twice or a thousand times),
+`core/attachmentRead.test.ts` and `runtime/attachmentReads.test.ts` which image is read back and from what file,
 `runtime/attachmentUploads.test.ts` the store on disk (chunks in order, a
 resend answered, an SVG refused as an image with nothing left and stored as
 unchecked bytes as a file, a link at the part's place
@@ -928,6 +995,87 @@ message naming it twice refused, and one naming it once reaching the thread,
 with Claude's harness reading the stored file into its prompt (an image block
 of its bytes, among the frames `CONSOLA_TEST_OUTBOUND_FILE` records) and no
 failure but the replay's own at that prompt frame.
+
+### An item's images
+
+A row can show the image its tool opened, or the images its result holds. A
+client asks for one with `turnItems.readImage`
+(`@consola/conversation/turnItemImage`), naming the thread, the item and which
+image, never a path. It gets the bytes a chunk at a time
+(`TURN_ITEM_IMAGE_CHUNK_MAX_BYTES`, 1 MiB). Both programs serve it.
+
+- **Which threads:** the session's own, its side chats and its subagents'. Not
+  an agent run's dispatched agents' threads, as for
+  `orchestration.getTurnItem`.
+- **Which file:** the path in the item's own stored record (`viewedImagePath`),
+  read against the session's folder when it is relative. In a subagent's thread
+  a relative path is not read: the subagent may work in a worktree of its own,
+  and the same path in the session's folder is another file. Only a tool call that
+  completed counts: one the person refused, or that failed, opened nothing
+  (`core/turnItemImage.ts`).
+- **What is read** (`runtime/turnItemImages.ts`): links are resolved, then the
+  file they lead to must be a regular file, opened without following a link,
+  and still the file that was looked at. Its first bytes must be PNG, JPEG, GIF
+  or WebP, whatever its name says (no SVG), and it holds at most 10 MiB
+  (`PROVIDER_SEND_TURN_MAX_IMAGE_BYTES`). An image in a result is checked the
+  same way, and decoded once for all its chunks: a thread keeps at most four of
+  them, until the last chunk is read or five seconds pass (`OutputImages`). A
+  reading from the start decodes it anew.
+- **Anything else is `not-found`**, in the same words, so the answer says
+  nothing about another thread or a file. `failed` is the host's own failure to
+  read its record.
+
+The agent picks the path, so it can name any file. That gains it nothing. The
+bytes go to the person's client and to nobody else: no tool, model or thread
+sees them. The host runs as the same user as the agent, which is the person on
+their Mac, or the sandbox's user in a cloud session, so it opens no file that
+user could not. A file may have changed since the agent read it: what is shown
+is the file now, checked again on every chunk.
+
+### What the agent has running
+
+`ThreadHandle.running` (`runtime/running.ts`), the machine host's alone
+(`OpenPolicy.running`, `machine`), and null for a session with an addition. The
+session host composes no scanner and stops nothing: its subscription answers one
+empty list, and both stops are refused.
+
+- **The servers** (`running.subscribeServers`,
+  `@consola/conversation/running`) are the ports the session's agent has open,
+  as the port scanner reads them (`packages/orchestration/AGENTS.md`, "The port
+  scanner"). A server is the session's when the agent that started it runs the
+  session's thread or a side chat's, asked of the record each time, so no
+  session is ever sent another's. What a subagent starts carries its parent's
+  thread, since it runs in its parent's CLI. The machine is read every 3 s, and
+  only while a client follows: t3 also waited for a client to report itself in
+  front, which no client of the host's does, so `layerPortScanner` takes the
+  host's own power state in its place.
+- **A server names the command that runs it** where its harness can tell, and
+  whether a stop can end it: through that command once the agent does not wait on
+  it, else by itself, unless it shares the agent's own processes (an MCP server).
+- **A server's stop** (`running.stopServer`) names the process and the port it
+  was listed with. The host reads the machine again and refuses anything that is
+  not on its list for this session (another session's reads as `not-running`, as
+  one that ended does); when the machine cannot be read it says so. One a command
+  runs is stopped through the command, in the thread that runs it, so the agent
+  is not woken by an end it cannot explain. Only a server nobody's command runs is
+  signaled, and the scanner reads the machine once more first.
+- **A command's stop** (`running.stopCommand`) names a background task, or a
+  command's item by its native id, in the session's thread or a side chat's:
+  never a process. `runningCommandsOf` over the record says whether it runs in
+  the background now; the harness that runs it (`stopCommand` on its adapter)
+  stops it and nothing else. A command the turn waits on is refused: the
+  composer's Stop is its stop. One that has just ended needs no stop, so it is
+  no failure.
+- **A command's output past its call** is read only while a client follows it
+  with `background` (`orchestration.subscribeCommandOutput`): `alone` (the info
+  panel), or `after-result`, under the call's own result (the desktop's chat).
+  It is served for the session's thread and its side chats, so not for a
+  subagent's command, whose item is in the subagent's thread.
+  Without it, as for every client of the session host, the call's result ends
+  the stream as it always did.
+
+`machineServer.test.ts` runs the servers end to end with real processes, and
+`running.test.ts` the rules.
 
 ### The host never moves a thread's access mode
 
@@ -1259,9 +1407,11 @@ version that keeps what is built on it working.
   `config.ts` `layerEmbedded`; its paths are t3's `deriveServerPaths`).
 - `HostPowerMonitor` from t3's own `make()`, with no desktop app reporting the
   host's power state (t3's `layer` reads a desktop telemetry channel).
-- `PortScanner.layerTest`, t3's `Layer.mock`: `trackAgent` and
+- `PortScanner.layerTest`, t3's `Layer.mock`, where the composition scans no
+  ports (`CompositionOptions.ports` `none`, the session host's): `trackAgent` and
   `watchAgentCommandStops` do nothing; `scan` and `subscribe` are not
-  implemented and die if called (only t3's preview RPC calls them).
+  implemented and die if called (nothing there calls them). The machine host's
+  is the real scanner ("What the agent has running", below).
 - `ProviderEventLoggers.NoOpProviderEventLoggers`, t3's no-op value.
 
 Not composed: t3's HTTP server and routes, keybindings, legacy thread import, the settings watcher
@@ -1352,6 +1502,9 @@ consola-host session --session-id <id> --harness <claude|codex|opencode|pi|acp> 
   [--idle-minutes <n, default 10; fractions allowed>] [--state-dir <dir>]
   [--agent-run <JSON file: an AgentRun; never with --dev>]
   [--agent-run-relay-tokens <file: its agents' relay tokens, read once and deleted>]
+  [--follow-socket <path: a Unix socket a runner that takes the session over follows it on>]
+
+CONSOLA_FOLLOW_FROM=<RecordCopyPoint as JSON> consola-host follow --socket <path>
 ```
 
 The runner (`@consola/runner`, "The runner") starts it in a sandbox and reads its stdout. It
@@ -1359,8 +1512,9 @@ opens the session's thread (`openSession`, over `ThreadRuntime.open`, or `openWi
 run), then listens (`listenSessionHost`), so `ready` means a client can connect now.
 
 - **Stdout is JSON lines and nothing else** (`@consola/runner-protocol`'s
-  `HostLine`, printed by `session/adapters/stdoutEvents.ts`; the runner reads them
-  with the protocol's `readHostLine`), each flushed before the next is written:
+  `HostLine`, printed by `session/adapters/stdoutEvents.ts` through the host's
+  one output, below; the runner reads them with the protocol's `readHostLine`),
+  each flushed before the next is written:
   `{"type":"ready","port":<n>}` (the port it got), with `--dev`
   `{"type":"dev-pass","pass":"<jwt>","expiresInSeconds":43200}`, then
   `{"type":"title","title":"…"}` and
@@ -1376,6 +1530,43 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   `packages/runner/AGENTS.md`'s ("What a line becomes"). Every Effect log goes
   to stderr
   (`Logger.LogToStderr` over the whole program), and so does every error.
+- **A reader that goes away** (`session/adapters/hostOutput.ts`). Every line
+  (`ready`, `dev-pass`, `status`, `title`, `agent-run`, `sandbox-link`, the
+  record, `record-done`, `exit`) goes through one output, `makeHostOutput` over
+  `stdoutSink()`, made as `runSession` starts; nothing writes `process.stdout`
+  directly. Its text and order are as before.
+  - **Gone.** stdout's `'error'` has a listener, so a broken pipe (EPIPE, or any
+    other error, or a stream that closed or throws on a write) never ends the
+    host as an unhandled `'error'`. The output drops its reader: the line in
+    hand resumes, and every line after it resolves at once and is dropped,
+    never queued in Node's buffer. The host keeps serving its clients, and a
+    signal or an idle exit ends it as before, exit 0. One warning on stderr
+    says the lines have no reader any more, with the error's code alone when
+    an error took the reader away (`EPIPE`, `EIO`, …).
+  - **There, but taking nothing** (a pipe nobody drains). Every line written
+    meanwhile waits: the record printer's line in hand, and each of the
+    session's lines (`status`, `title`, `agent-run`, `sandbox-link`), said one
+    at a time behind the speaker's lock ("Following the session again"), so a
+    turn's `sandbox-link` ask waits on it too. The record's end (`record.done`,
+    "The record") counts a line in hand as not printed, so its catch-up
+    (`RECORD_CATCH_UP`) waits for it. Once the catch-up is over, the end lets
+    the printer finish its line in hand for `HOST_END_WRITE_WAIT` (2 s) at
+    most; past that it lets the reader go (`HostOutput.letGo`, logged on
+    stderr): every line in hand resumes, the printer ends at once, and every
+    line after it, `record-done` and `exit` included, is dropped. `record-done`,
+    and the idle exit's `exit` line, each wait for their reader
+    `HOST_END_WRITE_WAIT` at most. So neither holds up the record's end or the
+    host's exit: an idle exit ends within the catch-up and up to three such
+    waits (the printer's last line, `record-done`, `exit`), about the catch-up
+    and 6 s, and a signal within the 15 s grace.
+  - On E2B the sandbox's daemon keeps taking a command's output whoever reads
+    it, so there this is a backstop. Locally a broken pipe ended the host, and a
+    pipe nobody drained held the idle exit for good.
+  - A follower can take stdout's place (`HostOutput.switchTo`, a `LineSink`):
+    the reader before it is let go (its lines in hand resume; a follower's
+    socket is closed, and stdout is only let go: nothing more is written to it,
+    and it stays open), and every later line goes to the new one ("Following
+    the session again").
 - **The folder warning.** One line on stderr as it starts, once `--cwd` is known to be a folder
   and before any CLI runs: `consola-host: warning: turns in <cwd> load its project settings and
   hooks with no trust prompt (…), and t3 writes checkpoint refs (…) into its git repository.`
@@ -1404,12 +1595,14 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   `JSON.stringify({ type, … })`, `type` first, as the runner reads a record
   line up to its cap only when it starts `{"type":"record-`. As the session
   stops, however it stops (`record.done` before the `exit` line of an idle
-  exit, the printer's scope finalizer for a signal or a failure, which runs
-  before the thread closes), it stops the thread first (`ThreadHandle.stop`:
+  exit, the record's scope finalizer for a signal or a failure, which runs
+  before the thread closes, each on the printer printing then: stdout's, or the
+  last follower's, `followRecord`), it stops the thread first (`ThreadHandle.stop`:
   no command a client sends reaches it from then on, and t3's shutdown stores
   what it stores as it ends a run), prints what the thread stored to its end,
   the last sequence the stop read, and then `record-done` with the copy and how
-  many event and document lines it printed, the stop
+  many event and document lines the record holds (its totals: after a print
+  from a point, those before the point too), the stop
   and the printing within `RECORD_CATCH_UP` (8 s, under the runner's 10 s wait
   for it), and nothing of the record after it. So whole means to the thread's
   end, not to a moment: a message or an approval's answer a client sent as the
@@ -1450,7 +1643,8 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
     and buffers what a subscriber has not taken, up to 1,000 events or 8 MiB,
     and fails a subscriber past that, never the thread. Each line is handed to
     stdout once the one before it is written, so a pipe the runner reads slowly
-    slows the copy alone. A subscription that fails stops the copy there, and
+    slows the copy alone, and one nobody reads holds up its end only so long
+    ("A reader that goes away"). A subscription that fails stops the copy there, and
     `record-done` says `fell-behind`; so does one that has not printed what was
     stored when `RECORD_CATCH_UP` runs out, or whose stop did not answer by
     then (a stop under way is let finish, since t3's shutdown is not cut
@@ -1461,8 +1655,31 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
     stops the copy before it: `record-done` says `too-large`. Either way the
     events printed are the first of the thread's, in order.
   - **One line at a time, counted whole.** An event's lines are printed
-    uninterruptibly, so the copy's end waits for the line in hand and
-    `record-done`'s counts are the lines printed.
+    uninterruptibly, so the copy's end waits for the line in hand, and
+    `record-done` counts no line still in hand: its counts are the record's
+    totals, the lines this print printed and those before its point. It waits
+    `HOST_END_WRITE_WAIT` past the catch-up at most: a reader that took nothing
+    by then is let go, and gets no `record-done`.
+  - **Printed again from a point.** `printRecord`'s `from` is the counts of what
+    cloud-api already holds of the record (`RecordCopyPoint`), for a runner that
+    takes the session over (`skipped`, `session/core/recordCopy.ts`). The head
+    is printed only when `held` is 0, and the first `from.events` events and
+    `from.appDocuments` documents are read, admitted and counted as a first
+    print counts them (`admitEvent`, `admitAppDocument`, `entered`, `sent`) but
+    not printed. So the caps and `record-done`'s counts are the record's
+    totals, and everything after the point is printed as the first print would
+    have. After a print from a point, `record-done`'s counts are the point's
+    counts plus the `record-event` and `record-app-document` lines the follower
+    received: that is what a runner that took the session over checks them
+    against. A document among the first is never printed again, its chunks
+    included, even when the point cut them: the cell leaves such a document out
+    and names it at the seal, so its tool shows as a plain row. (A later
+    document with the same bytes prints no chunks either, as in a first print,
+    so when the point cut the first one's chunks, the later one is left out,
+    and named, too.)
+    `testing/conversationRecord.ts`'s `printPoints` and
+    `sealedPrintedRecordTwice` seal two prints joined as two runners would. A
+    follower's takeover prints it so ("Following the session again").
   - **On E2B the runner asks first.** E2B's stop destroys the sandbox at once,
     so the runner asks the host to finish before it: the template's
     `consola-session-finish` sends the host SIGTERM ("Signals", below), on
@@ -1473,7 +1690,8 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   `connectedClients()`, whether a turn runs (`working`), and the last activity:
   the thread's (`lastActivityMs`) or the last moment a client was connected,
   whichever is later; becoming ready counts as activity. When it holds, the
-  host prints `exit`, closes the session and exits 0. Closing has the
+  host prints `exit` (waiting `HOST_END_WRITE_WAIT` at most for its reader),
+  closes the session and exits 0. Closing has the
   shutdown's grace too: however a session ends (idle, a failure, a signal),
   `runSession` arms the forced exit (`HostStopping`) before anything it
   started is closed, so a stop that hangs (a provider session's, say) ends in
@@ -1486,8 +1704,8 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   running, the host exits once the idle minutes pass, and the request, the
   thread and its history (t3's in-memory SQLite) go with it.
 - **Signals.** SIGTERM and SIGINT interrupt the program: its scope closes
-  (`record-done` first, then the server, the thread, the provider session and
-  the CLI it runs), then the process exits 0 (1, with a message, if that takes over 15 seconds). That
+  (the follow socket first, then `record-done`, then the server, the thread,
+  the provider session and the CLI it runs), then the process exits 0 (1, with a message, if that takes over 15 seconds). That
   holds from the first moment: loading the program takes seconds, and the bin
   (`session/main.ts`) listens for both before it loads anything, so a signal that
   comes meanwhile never ends the process by the signal. Node hands it over
@@ -1506,9 +1724,13 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   last line on stderr, which the runner reports as the session's `failed`
   error (`session/bin.test.ts`, with `CONSOLA_TEST_EVENT_STREAM=ends`).
 - **Start failures** (a bad flag, a key file that cannot be read or is not an
-  Ed25519 public key, `--cwd` not a folder, a port taken): a message on stderr
-  (`consola-host: …`, with the usage for a bad flag), exit 1, nothing on
-  stdout. The key is read and checked before any CLI starts.
+  Ed25519 public key, `--cwd` not a folder, a port taken, a `--follow-socket`
+  it cannot listen on): a message on stderr (`consola-host: …`, with the usage
+  for a bad flag), exit 1. The key and the follow socket's path are checked
+  before any CLI starts, and before anything is printed, so a failure there
+  leaves nothing on stdout. The follow socket listens, and is sealed `0600`,
+  only after `ready`, once the record prints: a failure there leaves `ready`,
+  and what followed it, on stdout.
 - **`--dev`** stands in for the cell: an Ed25519 key pair made in memory
   (`session/adapters/devPass.ts`), whose private key is never returned, printed or
   written, and one pass signed with it as the cell signs one (EdDSA, `typ`
@@ -1552,13 +1774,30 @@ idle exit's `exit` line, seals whole to the turn the session showed. Stopped
 mid-turn (each recorded frame paced, `CONSOLA_TEST_REPLAY_PACE_MS`, the replay
 `CONSOLA_TEST_REPLAY_CUT_SHORT`, so its close does not fail on the frames left
 unplayed), the record still seals whole, to the run as t3's shutdown ended it
-(`cancelled`), never as it was running when the host was asked to stop.
+(`cancelled`), never as it was running when the host was asked to stop. With
+the test's end of stdout closed after `ready`, the host still answers a
+client's message and exits 0 on SIGTERM; with stdout a pipe the test stops
+reading after `dev-pass`, and a record far past what the pipe holds (the MCP
+app replay, its document past 512 KiB, `CONSOLA_TEST_MCP_APP`), the idle exit
+ends 0, never through the forced exit, within the bound the waits above add up
+to (the idle minutes, an idle check, the catch-up, three waits on the reader
+and the shutdown's grace).
+`session/adapters/hostOutput.test.ts` holds the output's own cases: a line its
+reader never takes resumes when the reader is let go and when another takes
+over, which gets every line after it; and over a stream that is never drained,
+a broken pipe resumes the line in hand, reaches no one as unhandled, and no
+line after it reaches the stream, nor after a write that throws.
 `session/adapters/stdoutRecord.test.ts` holds the record's own cases over the
 `tool_call_denied_write` replay: sealed, it folds to what a client watching from
 the start folded, through the thread's end, with a command after the stop
 refused (`SessionClosed`); what is stored when it starts; `too-large` at either
 cap; `fell-behind` for a subscription that fails and for a catch-up that runs
-out; and no record for a thread with no event. Over the MCP app replay
+out; and no record for a thread with no event. Over a reader the test holds,
+the copy's end: one that takes its line in hand after the catch-up, within
+`HOST_END_WRITE_WAIT`, still gets `record-done` and is never let go; one that
+never takes it is let go after that wait and gets no `record-done`, the end
+within the catch-up and two such waits; and a let-go that frees nothing ends
+with no `record-done`, in time. Over the MCP app replay
 (`withAppReplay`), a document past a chunk's 512 KiB, with characters of
 every UTF-8 length at the cuts, is printed after the event that names it and
 kept by the seal as the cell keeps it (`sealedPrintedRecord` gathers and
@@ -1570,6 +1809,107 @@ gone. The replay's document starts with a byte order mark, which the seal's
 hash check keeps. `session/core/recordCopy.test.ts` holds `admitAppDocument`'s
 rules, and `runtime/savedAppDocument.test.ts` the reader's (no link followed,
 nothing past the cap).
+
+### Following the session again
+
+A runner that takes a session over (the shared runner pools, "Cloud · Design:
+Shared runner pools",
+https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38)
+reads the session's lines again from inside the sandbox, in stdout's place
+(`session/adapters/followServer.ts`).
+
+- **The flag.** `--follow-socket <path>`: the host listens there on a Unix
+  socket, made in a `0700` folder (`prepareSocketPath`) and sealed `0600`
+  (`sealSocket`) before it reads a request, as the machine host's socket is.
+  Its path is checked before any CLI starts (a start failure, above), and the
+  socket listens once the record prints. Without the flag nothing listens, and
+  stdout is as before. Cloud sessions are to use `/workspace/.consola/host.sock`;
+  the template's start script passes `--follow-socket /workspace/.consola/host.sock`
+  and makes `/workspace/.consola` `0700` for it every time (the runner may have
+  made it at `0755`, which the host refuses and never changes).
+- **The request.** A follower connects and writes one line, a
+  `HostFollowRequest` (`{"type":"follow","from":<RecordCopyPoint>}`), read with
+  the protocol's `readHostFollowRequest`: at most `FOLLOW_REQUEST_MAX_BYTES`
+  (4 KiB), within `FOLLOW_REQUEST_WAIT` (5 s). A line that is late, too long,
+  not UTF-8 JSON or not a follow request closes the socket, and stdout keeps
+  the lines. The host never logs what a follower sent. What it sends after its
+  line is read as nothing. At most 16 connections at once; a connection the
+  socket cannot take (`EMFILE`, say) is logged on stderr by its error's code.
+- **What a follower gets, in order.** The host lets the reader before go
+  (stdout, or the last follower, whose socket it closes): a line in hand to it
+  resumes, and nothing more goes there. Then, with no line said meanwhile, the
+  record's printer hands the copy over without ending it
+  (`RecordPrinter.handOver`: the thread is not stopped, no `record-done`), the
+  socket becomes the output (`HostOutput.switchTo`), and it is told where the
+  session stands (`linesForNewReader`, `sessionLines.ts`): `ready` with the
+  port, `status`, `title`, the last `agent-run` report if any, and a
+  `sandbox-link` per port asked, so the new runner exposes them again. Then a
+  printer of its own prints the record from the request's point
+  (`followRecord`, `printRecord`'s `from`), and every line after reaches it,
+  until `record-done` and, on an idle exit, `exit`. A signal prints no `exit`
+  line, as on stdout: the follower's last line is `record-done`. Its socket
+  closes as the host ends.
+- **One follower at a time** holds the output. A second one takes it over the
+  same way, and the first one's socket is closed. Each line of the session's
+  (`ready`, `status`, `title`, `agent-run`, `sandbox-link`) is said through one
+  speaker (`makeSessionSpeaker`), which keeps what was said and writes the
+  line as one step, under a lock a takeover holds through the switch and what
+  it tells the new reader, so no line is lost, said twice or told out of
+  order. A takeover lets the reader before go before it takes the lock, so a
+  line in hand to a reader that takes nothing never holds it up.
+- **The session's end reaches the follower.** Before the record's end the host
+  stops taking followers (the follow socket closes and is removed; a
+  connection that has not taken over is closed), so no takeover comes during
+  it. The follower that holds the output keeps it: `record-done`, and the idle
+  exit's `exit`, reach it, from the printer printing then. A takeover that
+  races the session's end may let the reader before it go and then do nothing
+  (the copy has ended, or the shutdown interrupts it before the switch): then
+  neither that reader nor the follower gets `record-done`.
+- **The follower is untrusted.** Anything in the sandbox can connect, the agent
+  included. The socket gives nothing the agent could not read there already:
+  the record is its own conversation. Its lines stay untrusted for whoever
+  reads them, as stdout's are ("Anything that runs in the sandbox can print
+  the same lines", `HostLine`). A follower that misbehaves never ends the host.
+  One that reads nothing is a reader that takes nothing ("A reader that goes
+  away"): the lines written meanwhile wait on it, as on a pipe nobody drains,
+  a turn's `sandbox-link` ask included, until the next follower or the
+  session's end lets it go. One that closes is gone.
+- **Whoever connects last holds the lines**, the agent in the sandbox included:
+  an agent that connects cuts the runner off until the runner follows again.
+  The design accepts it ("An agent that keeps taking the stream over can stop
+  the copy, as it can already stop the host"). Two followers that come at
+  once can stall the second: it lets the reader before it go before the first
+  has switched the output to itself, and a line queued meanwhile then goes to
+  the first, and waits there if the first reads nothing, holding the speaker's
+  lock the second needs, until the session's end lets the first go.
+- **`consola-host follow --socket <path>`** is the runner's end
+  (`followSessionHost`). It reads its point from `CONSOLA_FOLLOW_FROM`, a
+  `RecordCopyPoint` as JSON, and refuses one that is missing, not JSON or that
+  `readRecordCopyPoint` refuses, before it connects: a message on stderr that
+  names the variable, never its value, the usage, exit 1. It writes the
+  request, copies every byte it reads to stdout and nothing else, and exits 0
+  once the host closes the socket and stdout has taken all of it. With nothing
+  listening at the path it prints `consola-host: no session host is listening
+  at <path>.` on stderr and exits 1. It loads the session host's program, so it
+  starts in seconds.
+
+Tests: `session/adapters/followServer.test.ts` (over a fake record: the state
+lines first, in order, then the record, stdout let go; a late request, and
+each line that is no request, closed with stdout keeping the lines; a second
+follower closing the first; a follower that reads nothing let go by the next,
+who is told every line said meanwhile; one that goes away; the listener's
+close leaving the follower its socket; `followSessionHost`'s copy and its
+refusal with nothing listening), `session/adapters/stdoutRecord.test.ts`
+(`followRecord`: the printer before ends nothing, the next prints from the
+point, the end reaches it, and nothing follows the end) and `session/bin.test.ts`
+(over the `multi_turn` replay, paced: a follower takes the session over from a
+point after the first turn, gets `ready` on the same port, `status` and `title`,
+then the record from the point; stdout gets nothing more; the second turn
+reaches the follower; on SIGTERM its last line is `record-done`, both exit 0,
+and stdout's record through the point joined to the follower's seals whole;
+over `simple`, a follower from the start hears the idle exit, `record-done`
+then `exit`; `follow` with no host exits 1, and with a point it refuses, before
+connecting).
 
 ## Agent runs
 
@@ -1671,10 +2011,12 @@ and nobody approves.
   `status` line and the idle exit count every thread the same way (`currentStatus`).
 - **Known gap: the sandbox trusts the pull request.** Every thread runs in full access, in a
   checkout of the pull request's head, whose `.claude` settings, hooks and `CLAUDE.md` the CLI
-  loads, and the sandbox holds the runner's own git token as `GH_TOKEN` (today a person's), whoever
-  opened the pull request. Nothing skips a fork or an author outside the organisation. So a runner
-  serves agent runs only on repositories whose contributors are trusted, until runs get a
-  short-lived token of their own and untrusted heads are refused.
+  loads, and the sandbox holds the session's git token, in the file git and `gh` read
+  (`CONSOLA_GIT_TOKEN_FILE`, `CONSOLA_GH_TOKEN_FILE`): narrowed to the run's one repository, with
+  write to its contents and pull requests, and to its workflows where the installation accepted
+  that, for an hour and renewed while it runs, whoever opened the pull request. Nothing skips a
+  fork or an author outside the organisation. So a runner serves agent runs only on repositories
+  whose contributors are trusted, until untrusted heads are refused.
 - **No repository, no checkout.** A run of a factory that names no repository (a request from
   Slack, say) starts with no `--cwd` checkout: its folder is `SESSION_REPOSITORY_DIR`, made empty
   by the start script, and its sandbox has no git token. The host's agent-run code assumes no
@@ -1713,13 +2055,16 @@ and nobody approves.
   did.
 - **The host's queued messages are its own.** A report or a follow-up waits in the orchestrator's
   queue behind a running turn (`queue_after_active`), and the evaluator marks a report delivered
-  as it queues it. So a client's `queued-run.cancel` or `queued-run.start` is refused, with
+  as it queues it. So a client's `queued-run.cancel`, `queued-run.start` or
+  `queued-message.promote-to-steer` is refused, with
   `QueuedRunRefused`, when its run carries a message under the prefix, a subagent's report or a
   provider's notification (`decideQueuedRun`, checked in `ThreadHandle.dispatch` against a fresh
   snapshot): removed, the orchestrator would never read it; started, it would run out of its
   order. Letting the whole queue go (`queue.resume`) is not checked: it only releases a stop's
   hold, which the host's queued messages want too. `@consola/conversation-ui`'s composer offers
-  no Remove on such a message (its `composerFacts`' `own`).
+  no Remove or Send now on such a message (its `composerFacts`' `own`). A person's own queued
+  message removed, or sent into the turn, leaves a newer run cancelled before it started, which
+  says nothing of the run's result (`lastRunStatus`).
 - **What a browser reads**: the dispatched agents' threads, read-only (`subscribeThread`;
   `readableThread`). Commands still reach only the session's thread.
 
@@ -1868,12 +2213,13 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
 
 ## The runner
 
-A workspace's runner, `consola-runner`, is `@consola/runner`
-(`packages/runner/AGENTS.md`): it dials the cell, makes each session's sandbox
+The runner, `consola-runner`, is `@consola/runner`
+(`packages/runner/AGENTS.md`), which serves every workspace: it asks the
+cell's shared pool for work over HTTPS, makes each session it claims a sandbox
 from the `consola-session` template, whose start script runs this host
 (`consola-host session`), reads the host's stdout, and stops the sandbox. It
-was this package's `consola-host runner` until CON-184 split it out, so that
-it loads no agent code and none of its code rides into a sandbox in the host's
+was this package's `consola-host runner` until CON-184 split it out, so that it
+loads no agent code and none of its code rides into a sandbox in the host's
 bundle.
 
 The two share no code, only contracts: `@consola/runner-protocol` (the lines
@@ -1953,9 +2299,10 @@ own the same way.
 - **The template**, `sandbox-template/`: a `Dockerfile` in the format
   `@consola/sandbox/e2b` builds (one stage; `packages/sandbox/AGENTS.md`,
   "Templates") holding Node 26.13.1, git, `gh`, the Claude Code and Codex CLIs at
-  pinned versions, the session host's bundle (`dist/session/`'s two files) in
+  pinned versions (`gh` in `/usr/local/lib/gh/`, behind a wrapper at
+  `/usr/local/bin/gh`), the session host's bundle (`dist/session/`'s two files) in
   `/opt/consola`, and
-  `consola-session-start`. No version goes in an `ARG`, which E2B keeps as a
+  `consola-session-start`, `-finish` and `-follow`. No version goes in an `ARG`, which E2B keeps as a
   variable of every command the sandbox runs, and it writes no t3 settings: a
   `launchArgs` there would override the host's approval mode ("The host never
   moves a thread's access mode"). `pnpm --filter @consola/host template:build`
@@ -1969,21 +2316,31 @@ own the same way.
   nothing and makes `/workspace/repo` empty, and refuses a
   `CONSOLA_CHECKOUT_REF` (on stderr, exit 1); otherwise it clones `https://github.com/$CONSOLA_REPOSITORY.git` into
   `/workspace/repo` (the whole URL, so an owner starting with `-` is no option)
-  with a credential helper for github.com that answers with `$GIT_TOKEN` as the
-  environment holds it, so the token is never in a URL, on a command line, in
-  `.git/config` or in git's error text; the repository keeps that helper (an
+  with a credential helper for github.com that answers with the first line,
+  trimmed, of the file `$CONSOLA_GIT_TOKEN_FILE` names when it is readable and
+  not empty (read afresh at every call: the runner writes the session's token
+  to `/workspace/.consola/git-token` before the script runs and replaces it
+  before its hour runs out, which a running process's environment could not
+  show; a template built before reads none), else with `$GIT_TOKEN` as the
+  environment holds it, else with nothing, so the token is never in a URL, on a
+  command line, in `.git/config` or in git's error text; the repository keeps that helper (an
   empty one first, so no helper of the machine's is asked or stores the token),
   `user.name` `Consola session` and `user.email` `session@consola.invalid`. A
   failed clone prints one `clone-failed` line (`StartScriptLine`), git's words
-  with the token, as it is and URL-encoded, taken out by `node -e`, and exits 1.
+  with the token (the file's and `$GIT_TOKEN`, each as it is and URL-encoded)
+  taken out by `node -e`, and exits 1.
   With `CONSOLA_CHECKOUT_REF` (an agent run's) it then fetches that ref, checks
   `CONSOLA_CHECKOUT_SHA` out detached and requires `HEAD` to be it, a failure
-  printing the same one line. It writes `$CONSOLA_PASS_PUBLIC_KEY` to `/workspace/.consola/pass-public-key.pem`,
+  printing the same one line. It makes `/workspace/.consola` `0700`, every
+  time (the runner may have made it already, at `0755`, for `agent-run.json`,
+  and the host refuses a socket folder others may open), writes
+  `$CONSOLA_PASS_PUBLIC_KEY` to `/workspace/.consola/pass-public-key.pem`,
   signs Codex in for a Codex session (`codex login --with-api-key`, the key on
   stdin: Codex reads no API key from its environment, where Claude Code reads
   `ANTHROPIC_API_KEY`), and then `exec`s `node /opt/consola/consola-host.mjs
   session … --cwd /workspace/repo --bind 0.0.0.0 --port 7420 --pass-public-key
-  … --idle-minutes ${CONSOLA_SESSION_IDLE_MINUTES:-10}`, with `--agent-run
+  … --idle-minutes ${CONSOLA_SESSION_IDLE_MINUTES:-10} --follow-socket
+  /workspace/.consola/host.sock`, with `--agent-run
   "$CONSOLA_AGENT_RUN"` added for an agent run (the file must be there), and
   `--agent-run-relay-tokens "$CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE"` for one whose agents name MCP
   servers (that file must be there too; "Agent runs"), having
@@ -1998,6 +2355,20 @@ own the same way.
   file, or a pid that is no positive whole number (`0` would signal its own
   process group) or no process, it signals nothing and exits 1. A template built before it has no such script, and its stops seal
   `unfinished`. `scripts/build-template.ts` stages it with the start script.
+- **The follow script**, `consola-session-follow` (POSIX `sh`): `exec node
+  /opt/consola/consola-host.mjs follow --socket
+  "${CONSOLA_WORKSPACE:-/workspace}/.consola/host.sock"`, which a runner that
+  takes a session over runs ("Following the session again"). Stdout is the
+  runner's. A template built before it has none (exit 127), cannot be taken
+  over, and its sessions are sealed instead.
+- **The `gh` wrapper**, `/usr/local/bin/gh` (POSIX `sh`), over the real `gh` in
+  `/usr/local/lib/gh/gh`, which it runs by that absolute path, never itself.
+  With `GH_TOKEN` unset or empty and `$CONSOLA_GH_TOKEN_FILE` a readable file,
+  it exports `GH_TOKEN` from the file's first line, trimmed, for that call
+  alone; the token is never an argument, and the variable it reads it into is
+  unset before the real `gh` runs. Only an agent run's sandbox gets that
+  variable, and a runner gives it instead of `GH_TOKEN`, never both: a set
+  `GH_TOKEN` wins, and goes stale after its hour.
 - **Tests** (`src/session/bundle.test.ts`) build the bundle, read its metafile (only
   Node's modules imported, no module of Cursor's harness's Node side or its SDK,
   Claude's SDK in,
@@ -2327,7 +2698,15 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   a chunked one past the cap). `runtime/threadRuntime.test.ts` holds the side chats' rules (a
   start listed and served, a message to it alone, a used one kept; every other fork refused; an
   unused one deleted and nothing else; none in a session a program added threads to) and
-  `core/commandPolicy.test.ts` the decisions. That a no's turn hands the SDK `settingSources:
+  `core/commandPolicy.test.ts` the decisions. A session's subagents' threads, of the paced
+  `subagent` replay: one seen working then done and read on its own session's socket, refused on
+  another's, never opened as a session, and read again after a restart.
+  `runtime/subagentThreads.test.ts` holds their rules over Claude's and Codex's recordings (each
+  depth read, each command refused, a deleted one and one below it gone, a Codex subagent's
+  approval asked and answered on the session's thread) and over made-up records (another session's,
+  a fork's, a loop, one too deep), and `adapters/rpcServer.test.ts` the socket (one followed as it
+  works, its items and an image it opened read, a relative path's not, uploads and app requests
+  refused). That a no's turn hands the SDK `settingSources:
   ["user"]` is harness-claude's test (`ClaudeAdapterV2.test.ts`, with title generation's in
   `ClaudeTextGeneration.test.ts`): the replay stands in for the adapter here.
   `machine/machineBundle.test.ts` builds the
@@ -2370,11 +2749,11 @@ cloud session demo", below), and the machine host's in the desktop app, which st
 ## Local cloud session demo
 
 A cloud session by hand, on this Mac: the cloud app (`apps/cloud-api`) and its
-web app run locally, and the runner starts each session in an E2B sandbox. The
-automated version, with no credential and no provider, is
-`packages/cloud-session-e2e`. Every secret below lives in a local `.env`, which
-git ignores (`.env*`) and which is never committed; `pnpm install` links a
-worktree's to the main checkout's.
+web app run locally, and the runner, on the app's shared pool, starts each
+session in an E2B sandbox. The automated version, with no credential and no
+provider, is `packages/cloud-session-e2e`. Every secret below lives in a local
+`.env`, which git ignores (`.env*`) and which is never committed; `pnpm install`
+links a worktree's to the main checkout's.
 
 Each process reads its own `.env`, made by copying the `.env.example` beside
 it, which says what every line is for, how to make its value, and which value
@@ -2382,29 +2761,34 @@ must match another file's:
 
 | File | Process | For the demo |
 | --- | --- | --- |
-| `apps/cloud-api/.env` | the API (3100) and the web app (5175), `pnpm dev:cloud` | its REQUIRED block (Google sign-in) and its RUNNER block: `RUNNER_SECRET`, `RUNNER_WORKSPACE_ID`, `PASS_PRIVATE_KEY` |
-| `packages/runner/.env` | the runner, through Node's `--env-file` (step 2) | `CONSOLA_RUNNER_SECRET`, `CONSOLA_RUNNER_REPOSITORIES`, `E2B_API_KEY`, `ANTHROPIC_API_KEY`, `GIT_TOKEN` |
+| `apps/cloud-api/.env` | the API (3100) and the web app (5175), `pnpm dev:cloud` | its REQUIRED block (Google sign-in), Consola's GitHub App (`apps/cloud-api/README.md`, "Connect GitHub"), `CONNECTION_SECRETS_KEY`, and its RUNNER block: `RUNNER_SECRET`, `PASS_PRIVATE_KEY` and `SESSION_SECRETS_KEY`, with `RUNNER_WORKSPACE_ID` unset |
+| `packages/runner/.env` | the runner, through Node's `--env-file` (step 3) | `CONSOLA_RUNNER_SECRET`, `E2B_API_KEY` |
 | `packages/sandbox/.env` | `template:build`, the sandbox package's live tests | `E2B_API_KEY`, only to rebuild the `consola-session` template |
 
 The web app has no `.env`: it reaches the API on 3100. One value is shared:
-the runner's `CONSOLA_RUNNER_SECRET` is the API's `RUNNER_SECRET`. The
-template is already built on Consola's account (`sandbox-template/README.md`
-records its id); rebuild it only after changing the host's code or the
-template.
+the runner's `CONSOLA_RUNNER_SECRET` is the API's `RUNNER_SECRET`. The runner
+holds no workspace's credential: each session's model key and git token come
+with its claim. The template is built on Consola's account
+(`sandbox-template/README.md` records its id); rebuild it after changing the
+host's code or the template, and once from this host before a runner of the
+pool starts a session on it, since its start script reads the session's git
+token from the file the runner writes
+(`pnpm --filter @consola/host template:build`, "The bundle and the session
+template").
 
 Then, from the repository root:
 
 1. `pnpm dev:cloud` (the API on 3100, the web app on
-   `http://localhost:5175`). Sign in with Google and make a workspace. Its id
-   is in `http://localhost:5175/api/workspaces`, opened in the signed-in
-   browser: put it in the API's `RUNNER_WORKSPACE_ID`, with its other two
-   RUNNER settings (all three or none, or the API refuses to start), and start
-   `pnpm dev:cloud` again.
-2. `pnpm exec turbo run build --filter=@consola/runner^...` once, then
-   `node --env-file=packages/runner/.env packages/runner/src/main.ts --cell-url ws://127.0.0.1:3100/api/runner --runner-id demo-runner`
-   (`pnpm dev:cloud:all` does both). Its log on stderr says `connected to the
-   cell` once it is.
-3. In the web app, make a factory (the + beside Factories), and on its
+   `http://localhost:5175`). Sign in with Google and make a workspace.
+2. In its Settings, connect GitHub (an installation that covers the test
+   repository), and enter the workspace's Anthropic key in Model keys: the
+   pool offers Claude only with one, and hands it to the runner with each
+   session, beside a git token it mints for the session's repository.
+3. `pnpm exec turbo run build --filter=@consola/runner^...` once, then
+   `node --env-file=packages/runner/.env packages/runner/src/main.ts --api-url http://127.0.0.1:3100`
+   (`pnpm dev:cloud:all` does both). Its log on stderr says, as it starts,
+   `runner runner-<id> takes up to 10 sessions (claude, codex) on template consola-session from http://127.0.0.1:3100`.
+4. In the web app, make a factory (the + beside Factories), and on its
    definition Add a template (the code review team, whose orchestrator takes
    the message) and a `factory.yml` whose `repos:` lists the test repository,
    then Save. Open its New session and ask for something. The run it opens says
@@ -2417,11 +2801,11 @@ Then, from the repository root:
 
 The check: ask it to add a line to the README and push a branch named
 `consola/demo` (a factory's agents run in full access, so it asks for no
-approval); the branch appears on GitHub. Close the page, since a connected chat
-keeps the host from going idle. After 10 minutes, reopening the run shows its
-conversation with no composer ("This conversation has ended…"), and E2B's
-dashboard lists no sandbox still running. Stop, in the run's header, ends it
-at once.
+approval); the branch appears on GitHub, pushed with the session's own token.
+Close the page, since a connected chat keeps the host from going idle. After 10
+minutes, reopening the run shows its conversation with no composer ("This
+conversation has ended…"), and E2B's dashboard lists no sandbox still running.
+Stop, in the run's header, ends it at once.
 
 ## Licensing
 

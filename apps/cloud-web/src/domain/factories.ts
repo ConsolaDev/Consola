@@ -59,12 +59,13 @@ export function checkFactoryName(
 export type FactoryDraft = { name: string; teamId: string | null };
 
 /**
- * A new factory's draft before anything is typed: no name, and the team chosen for the person
+ * A new factory's draft before anything is typed: no name, or the one the person typed where no
+ * factory matched it (the picker's "New factory named …"), and the team chosen for the person
  * when there is only one they could choose.
  */
-export function newFactoryDraft(teams: readonly Team[]): FactoryDraft {
+export function newFactoryDraft(teams: readonly Team[], name = ''): FactoryDraft {
   const [only, ...others] = teams;
-  return { name: '', teamId: only && others.length === 0 ? only.id : null };
+  return { name, teamId: only && others.length === 0 ? only.id : null };
 }
 
 /**
@@ -186,8 +187,8 @@ export type FactorySave =
   | { kind: 'signed-out' }
   | { kind: 'unavailable' };
 
-/** The folders a factory's files sit in, in the order a factory folder is read. */
-const FOLDER_ORDER = ['automations', 'agents', 'skills'];
+/** The folders an agent team's files sit in, in the order the tree lists them. */
+const FOLDER_ORDER = ['agents', 'automations', 'skills'];
 
 /** A file in the tree, named inside its folder (or its skill). */
 export type FileEntry = { path: string; name: string };
@@ -207,10 +208,11 @@ export type FileGroup = {
 
 /**
  * A factory's files grouped as its folder holds them: the files at its top (`factory.yml`)
- * first, then `automations/`, `agents/` and `skills/`, then any other folder by name. Each file
- * is named by its path inside its folder, a skill's inside its skill (`refs/queries.md` under
- * `triage`), and listed by it. With `formatFolders`, the format's three folders are listed even
- * when they hold nothing, so the tree shows where each kind of file goes.
+ * first, then `agents/`, `automations/` and `skills/`, then any other folder by name. Each file
+ * is named by its path inside its folder (an agent's `orchestrator/agent.md`), a skill's inside
+ * its skill (`refs/queries.md` under `triage`), and listed by it. With `formatFolders`, the
+ * team's three folders are listed even when they hold nothing, so the tree shows where each kind
+ * of file goes.
  */
 export function fileGroups(
   files: ReadonlyArray<{ path: string }>,

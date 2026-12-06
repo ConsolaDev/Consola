@@ -138,7 +138,7 @@ export function factoryRoutes(
       );
       switch (answer.kind) {
         case 'saved':
-          return c.json({ version: answer.version, notices: answer.notices }, 201);
+          return c.json({ version: answer.version }, 201);
         case 'invalid':
           return c.json({ error: 'invalid_files', issues: answer.issues } as const, 400);
         case 'not-found':

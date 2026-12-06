@@ -12,9 +12,14 @@
  * minutes from the variables the runner gives a sandbox, as the template's start script does, and
  * listens on a free port of loopback, which `exposePort` answers as `http://127.0.0.1:<port>`.
  * The template's finish script (`consola-session-finish`, `SESSION_FINISH_ARGV`) sends the session
- * host SIGTERM, as the template's does, and answers 1 when no host runs; a sandbox's stop sends
+ * host SIGTERM, as the template's does, and answers 1 when no host runs; `mv -f FROM TO` moves a
+ * file within the sandbox, as its shell does (the runner puts a session's git token in place so,
+ * `GIT_TOKEN_MOVE_ARGV`); a sandbox's stop sends
  * SIGTERM to what still runs that was not asked to finish, or SIGKILL with `stopKillsForTests`,
- * as a provider that ends a sandbox at once (E2B) would.
+ * as a provider that ends a sandbox at once (E2B) would. With `recordEnvForTests`, and only then,
+ * the variables a sandbox was made with are written, as JSON, to `LOCAL_SANDBOX_ENV_FILE` in its
+ * folder (readable by this user alone, gone with the sandbox), so a test outside the runner's
+ * process can check what a sandbox was given.
  *
  * `bin.test.ts` runs a runner on it (`localRunner.ts`), and so does `@consola/cloud-session-e2e`,
  * against the built cell. It need not pass the whole sandbox contract; `sandboxesFrom` takes its
@@ -22,7 +27,7 @@
  */
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { SandboxError } from '@consola/sandbox';
@@ -38,11 +43,20 @@ import { SESSION_TEMPLATE } from '@consola/runner-protocol';
 import { SESSION_FINISH_ARGV, SESSION_START_ARGV } from '../core/runnerDecisions.ts';
 
 /**
- * The runner's secret variables (`core/runnerDecisions.ts`), for a test outside this package that
- * starts a runner over this provider: `@consola/cloud-session-e2e` keeps the developer's own out
- * of it.
+ * The runner's secret variables, and the ones it no longer reads (`core/runnerDecisions.ts`), for
+ * a test outside this package that starts a runner over this provider: `@consola/cloud-session-e2e`
+ * keeps the developer's own out of it.
  */
-export { RUNNER_SECRET_VARIABLES } from '../core/runnerDecisions.ts';
+export { NO_LONGER_READ, RUNNER_SECRET_VARIABLES } from '../core/runnerDecisions.ts';
+
+/**
+ * Where, in a local sandbox's folder, the variables it was made with are written, as a JSON object
+ * of names and values, when a test asks for it (`recordEnvForTests`): for
+ * `@consola/cloud-session-e2e`, which reads that a session's sandbox got the workspace's model key
+ * and no token. Never by default: they hold the model key, and `scripts/agent-run-smoke.ts` can run
+ * `localRunner.ts` with a real one. A provider's sandbox writes no such file.
+ */
+export const LOCAL_SANDBOX_ENV_FILE = 'local-sandbox-env.json';
 
 /** The session host a sandbox runs unless a test names another: a stand-in, with no agent. */
 export const STAND_IN_HOST: readonly string[] = [join(import.meta.dirname, 'standInHost.ts')];
@@ -105,6 +119,11 @@ export type LocalProviderOptions = {
    * that was not asked to finish first prints nothing more.
    */
   readonly stopKillsForTests?: boolean;
+  /**
+   * Writes the variables each sandbox is made with (its model key among them) to
+   * `LOCAL_SANDBOX_ENV_FILE` in its folder, for a test to read. Off unless a test asks.
+   */
+  readonly recordEnvForTests?: boolean;
 };
 
 export class LocalProvider implements SandboxProvider {
@@ -129,6 +148,13 @@ export class LocalProvider implements SandboxProvider {
       stopped: false,
     };
     this.sandboxes.push(record);
+    if (this.options.recordEnvForTests === true) {
+      writeFileSync(
+        join(record.folder, LOCAL_SANDBOX_ENV_FILE),
+        JSON.stringify({ ...options.env }),
+        { mode: 0o600 },
+      );
+    }
     const sandbox = new LocalSandbox(
       record,
       { ...options.env },
@@ -219,6 +245,23 @@ class LocalSandbox implements ProviderSandbox {
     return join(this.record.folder, path);
   }
 
+  /**
+   * `mv -f FROM TO` within the sandbox's folder, as its shell runs it: exit 0, or 1 with mv's
+   * complaint when there is nothing to move. Null for any other command.
+   */
+  private moved(argv: readonly string[]): { exitCode: number; stderr: string } | null {
+    const [program, force, from, to] = argv;
+    if (argv.length !== 4 || program !== 'mv' || force !== '-f') return null;
+    if (from === undefined || to === undefined) return null;
+    try {
+      mkdirSync(dirname(this.pathOf(to)), { recursive: true });
+      renameSync(this.pathOf(from), this.pathOf(to));
+      return { exitCode: 0, stderr: '' };
+    } catch {
+      return { exitCode: 1, stderr: `mv: cannot move ${from} to ${to}\n` };
+    }
+  }
+
   async start(command: Command): Promise<ProviderCommand> {
     this.ensureRunning();
     const env = localProcessEnv(process.env, { ...this.env, ...command.env });
@@ -230,10 +273,12 @@ class LocalSandbox implements ProviderSandbox {
       command.argv.length === SESSION_FINISH_ARGV.length &&
       command.argv.every((arg, index) => arg === SESSION_FINISH_ARGV[index]);
     const finished = isFinish ? this.finishSessionHost() : null;
+    const moved = this.moved(command.argv);
     const keyFile = this.pathOf('pass-public-key.pem');
     if (isSessionStart) writeFileSync(keyFile, env.CONSOLA_PASS_PUBLIC_KEY ?? '');
-    // `printenv` prints the command's variables, a line each, as a sandbox's would. Anything else
-    // but the start script is not on this template, as in a shell: exit 127.
+    // `printenv` prints the command's variables, a line each, as a sandbox's would; `mv -f` has
+    // moved its file already. Anything else but the start script is not on this template, as in
+    // a shell: exit 127.
     const argv = isSessionStart
       ? [
           ...this.sessionHost,
@@ -263,10 +308,15 @@ class LocalSandbox implements ProviderSandbox {
           ]
         : finished !== null
           ? ['-e', `process.exit(${finished})`]
-          : [
-              '-e',
-              `process.stderr.write(${JSON.stringify(`${command.argv[0]}: not found\n`)}); process.exit(127)`,
-            ];
+          : moved !== null
+            ? [
+                '-e',
+                `process.stderr.write(${JSON.stringify(moved.stderr)}); process.exit(${moved.exitCode})`,
+              ]
+            : [
+                '-e',
+                `process.stderr.write(${JSON.stringify(`${command.argv[0]}: not found\n`)}); process.exit(127)`,
+              ];
     const child = spawn(process.execPath, argv, {
       cwd: this.record.folder,
       env,

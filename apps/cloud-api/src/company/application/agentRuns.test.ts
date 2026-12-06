@@ -16,14 +16,17 @@ import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../adapters/persistence/database.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
+import { socketPool } from '../adapters/runner/socketPool.js';
 import {
   makeTestWorkspace,
   openTestDatabase,
 } from '../adapters/persistence/database.test-helpers.js';
 import { FAILURE_WORDS, PLUGINS_UNREAD_WORDS } from '../domain/agentRun.js';
+import { belongsToRunner } from '../domain/cloudSession.js';
 import type { Caller } from '../domain/caller.js';
 import type { FactoryFile } from '../domain/factory.js';
 import type { ResolvedServer, ServerProblem } from '../domain/mcpConnections.js';
+import type { StartRefusal } from '../domain/runnerLease.js';
 import { RUN_SERVERS_WORDS } from '../domain/runServers.js';
 import { keepingRunsInStep, startAgentRunsFor } from './agentRuns.js';
 import type { GitHubEvent } from './agentRuns.js';
@@ -40,6 +43,8 @@ import type {
 import { pluginHeld } from '../domain/agentRun.test-helpers.js';
 import type { InstalledForRun } from './pluginPorts.js';
 import { readRun } from './runs.js';
+import { fakePool, REFUSED_BY } from './sessionPool.test-helpers.js';
+import type { FakeFacts } from './sessionPool.test-helpers.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
 
@@ -141,7 +146,7 @@ function portsFor(connected: Offer | null = offer) {
   const ports: AgentRunPorts & CloudSessionPorts = {
     // As `compose.ts` wires it: every change to a session moves its run.
     sessions: keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, report }),
-    runners: channel,
+    pool: socketPool(channel),
     ids: { newId: () => `run-${++next}` },
     clock,
     passes: null,
@@ -922,7 +927,7 @@ describe("an agent run's life", () => {
   it("keeps the runner's latest report, and never takes its title", async () => {
     const { ports } = await started();
     const title = 'review-pull-requests · sprocket/catalog-portal#7 Price the catalog in euros';
-    await applyRunnerUpdate(ports, RUNNER, {
+    await applyRunnerUpdate(ports, (session) => belongsToRunner(session, RUNNER), {
       type: 'session.update',
       sessionId: 'run-1',
       status: 'running',
@@ -934,7 +939,7 @@ describe("an agent run's life", () => {
       title,
       agentRun: { state: 'working', agents: [{ id: 'c-1', agent: 'review', status: 'working' }] },
     });
-    await applyRunnerUpdate(ports, RUNNER, {
+    await applyRunnerUpdate(ports, (session) => belongsToRunner(session, RUNNER), {
       type: 'session.update',
       sessionId: 'run-1',
       title: 'Something else',
@@ -950,7 +955,7 @@ describe("an agent run's life", () => {
     const { ports } = await started();
     await applyRunnerUpdate(
       ports,
-      { workspaceId: 'acme', runnerId: 'runner-2' },
+      (session) => belongsToRunner(session, { workspaceId: 'acme', runnerId: 'runner-2' }),
       { type: 'session.update', sessionId: 'run-1', agentRun: { state: 'failed' } },
     );
     expect((await ports.sessions.find('run-1'))?.agentRun).toBeNull();
@@ -1010,18 +1015,15 @@ describe("an agent run's run", () => {
     return { ...fake, factory };
   }
 
-  it('is a request of the Runs pages: the orchestrator its one step, the pull request its item, the session its conversation', async () => {
+  it('is a run of the Runs pages: the orchestrator its first agent, the pull request its item, the session its conversation', async () => {
     const { factory, starts } = await started();
     const read = await runOf('run-1');
     expect(read.run).toMatchObject({
       id: 'run-1',
-      kind: 'request',
       title: 'Price the catalog in euros',
       status: 'queued',
       phase: 'active',
       factory: { id: factory.id, name: 'Reviews', version: 2 },
-      automation: null,
-      parentId: null,
       trigger: 'event',
       triggerDetail: 'pull_request',
       startedBy: null,
@@ -1036,19 +1038,20 @@ describe("an agent run's run", () => {
       startedAt: null,
       finishedAt: null,
     });
-    expect(read.steps).toMatchObject([
-      { id: 'orchestrator', kind: 'orchestrator', status: 'queued', agent: 'orchestrator' },
-    ]);
-    // Its text is what the orchestrator is sent, and its conversation the session it works in.
-    expect(read.request?.text).toBe(starts[0]?.[1].agentRun?.prompt);
+    expect(read.agent).toBe('orchestrator');
+    // Its request is what the orchestrator is sent, and its conversation the session it works in.
+    expect(read.request.text).toBe(starts[0]?.[1].agentRun?.prompt);
     expect(read.conversation).toBe('run-1');
-    expect(read.children).toEqual([]);
   });
 
   it('follows its session: at work, waiting on a question, then done with the orchestrator’s first line', async () => {
     const { ports } = await started();
     const update = (over: Record<string, unknown>) =>
-      applyRunnerUpdate(ports, RUNNER, { type: 'session.update', sessionId: 'run-1', ...over });
+      applyRunnerUpdate(ports, (session) => belongsToRunner(session, RUNNER), {
+        type: 'session.update',
+        sessionId: 'run-1',
+        ...over,
+      });
 
     await update({ status: 'running', agentRun: { state: 'working' } });
     expect((await runOf('run-1')).run).toMatchObject({
@@ -1058,11 +1061,7 @@ describe("an agent run's run", () => {
     });
 
     await update({ agentRun: { state: 'waiting' } });
-    expect((await runOf('run-1')).run).toMatchObject({
-      status: 'waiting',
-      waitingOn: 'person',
-      phase: 'needs-you',
-    });
+    expect((await runOf('run-1')).run).toMatchObject({ status: 'waiting', phase: 'needs-you' });
 
     await update({
       agentRun: { state: 'done', summary: '\nPosted a comment review on #7.\nTwo findings.' },
@@ -1074,7 +1073,6 @@ describe("an agent run's run", () => {
       summary: 'Posted a comment review on #7.',
       finishedAt: null,
     });
-    expect(done.steps).toMatchObject([{ status: 'completed' }]);
 
     // The host stops once nobody is connected: the run stays done, and says when it ended.
     await update({ status: 'stopped' });
@@ -1086,7 +1084,7 @@ describe("an agent run's run", () => {
 
   it('is cancelled when a person stops it before it is done', async () => {
     const { ports } = await started();
-    await applyRunnerUpdate(ports, RUNNER, {
+    await applyRunnerUpdate(ports, (session) => belongsToRunner(session, RUNNER), {
       type: 'session.update',
       sessionId: 'run-1',
       status: 'running',
@@ -1098,20 +1096,16 @@ describe("an agent run's run", () => {
 
   it("fails with the runner's message, or the app's sentence for its own code", async () => {
     const { ports } = await started();
-    await applyRunnerUpdate(ports, RUNNER, {
+    await applyRunnerUpdate(ports, (session) => belongsToRunner(session, RUNNER), {
       type: 'session.update',
       sessionId: 'run-1',
       status: 'failed',
       error: 'The sandbox was not made within 60 s.',
     });
-    const read = await runOf('run-1');
-    expect(read.run).toMatchObject({
+    expect((await runOf('run-1')).run).toMatchObject({
       status: 'failed',
       error: 'The sandbox was not made within 60 s.',
     });
-    expect(read.steps).toMatchObject([
-      { status: 'failed', error: 'The sandbox was not made within 60 s.' },
-    ]);
   });
 
   it('is recorded failed when nothing ran, saying why', async () => {
@@ -1125,12 +1119,114 @@ describe("an agent run's run", () => {
   it('leaves a session it holds no run of alone, and says so', async () => {
     const { ports, lines } = await started();
     await db.execute(sql`delete from run where run_id = 'run-1'`);
-    await applyRunnerUpdate(ports, RUNNER, {
+    await applyRunnerUpdate(ports, (session) => belongsToRunner(session, RUNNER), {
       type: 'session.update',
       sessionId: 'run-1',
       status: 'running',
     });
     expect((await ports.sessions.find('run-1'))?.status).toBe('running');
     expect(lines.join('\n')).toContain('the cell holds no run of it to follow');
+  });
+});
+
+describe("an agent run's start, through the session pool", () => {
+  /** The agent run ports over a fake pool that answers `facts`. */
+  function onPool(facts: Partial<FakeFacts> = {}) {
+    const fake = portsFor();
+    const held = fakePool(facts);
+    return { ...fake, ...held, ports: { ...fake.ports, pool: held.pool } };
+  }
+
+  const refused: Array<[StartRefusal, string]> = [
+    ['runners_offline', 'runner_unavailable'],
+    ['github_unavailable', 'github_unavailable'],
+    ['repository_not_covered', 'repository_not_offered'],
+    ['no_model_key', 'no_model_key'],
+    ['harness_not_run', 'harness_not_offered'],
+  ];
+  it.each(refused)('records %s failed as %s, and queues nothing', async (refusal, code) => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    const { ports, queued, pool } = onPool(REFUSED_BY[refusal]);
+    expect(await startAgentRunsFor(ports, eventOf())).toHaveLength(1);
+    expect(await agentRunSessions()).toMatchObject([
+      { status: 'failed', errorCode: code, error: null, runnerId: null, endedAt: 1000 },
+    ]);
+    expect(pool.startFacts).toHaveBeenCalledWith('acme');
+    expect(queued).toEqual([]);
+    // Its run says why, in the app's words for the code.
+    expect((await runOf('run-1')).run).toMatchObject({ status: 'failed' });
+  });
+
+  it('queues a start the pool takes with its plan, on no runner, spelled as the pool lists it', async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    const { ports, queued } = onPool({ repositories: ['Sprocket/Catalog-Portal'] });
+    await startAgentRunsFor(ports, eventOf());
+    expect(await agentRunSessions()).toMatchObject([
+      { status: 'starting', runnerId: null, repository: 'Sprocket/Catalog-Portal' },
+    ]);
+    expect(queued).toHaveLength(1);
+    expect(queued[0]?.session).toMatchObject({ id: 'run-1', status: 'starting' });
+    expect(queued[0]?.agentRun).toMatchObject({
+      agent: 'orchestrator',
+      checkout: { ref: 'refs/pull/7/head', sha: HEAD },
+    });
+  });
+
+  it('ends a start the pool cannot take failed, runner_unreachable, and says so by its id', async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    const { ports, state, lines } = onPool();
+    state.unreachable = true;
+    await startAgentRunsFor(ports, eventOf());
+    expect(await agentRunSessions()).toMatchObject([
+      { status: 'failed', errorCode: 'runner_unreachable' },
+    ]);
+    const said = lines.filter((line) => line.includes('run-1'));
+    expect(said).toHaveLength(1);
+    // What the pool threw is never said.
+    expect(said[0]).not.toContain('nothing took the start');
+  });
+
+  it('records a run whose servers do not resolve as such, and never asks the pool', async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    serverProblems.set('review', [
+      { server: 'linear', code: 'not_connected', message: 'Not connected.' },
+    ]);
+    const { ports, queued, pool } = onPool(REFUSED_BY.runners_offline);
+    await startAgentRunsFor(ports, eventOf());
+    expect(await agentRunSessions()).toMatchObject([
+      {
+        status: 'failed',
+        errorCode: 'connections_unresolved',
+        error: 'Not connected.',
+        repository: 'sprocket/catalog-portal',
+      },
+    ]);
+    expect(pool.startFacts).not.toHaveBeenCalled();
+    expect(queued).toEqual([]);
+  });
+
+  it('records a run whose start facts cannot be read failed, runner_unavailable, and queues nothing', async () => {
+    await holdAcme();
+    await factoryWith(CODE_REVIEW_TEAM_FILES);
+    const { ports, queued, pool, lines } = onPool();
+    pool.startFacts.mockRejectedValueOnce(new Error('the database did not answer'));
+    expect(await startAgentRunsFor(ports, eventOf())).toHaveLength(1);
+    expect(await agentRunSessions()).toMatchObject([
+      {
+        status: 'failed',
+        errorCode: 'runner_unavailable',
+        error: null,
+        runnerId: null,
+        repository: 'sprocket/catalog-portal',
+        endedAt: 1000,
+      },
+    ]);
+    expect(queued).toEqual([]);
+    expect((await runOf('run-1')).run).toMatchObject({ status: 'failed' });
+    expect(lines.join('\n')).not.toContain('the database did not answer');
   });
 });

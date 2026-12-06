@@ -122,7 +122,7 @@
   background: var(--nw-location-bg);
 }
 .nw-location:has(.nw-location-input:focus-visible) {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 3px;
 }
 /* Not yet: a dashed outline says "coming", and the words stay readable. */
@@ -387,7 +387,6 @@
   padding-inline: 16px;
   border-radius: 7px;
   font-size: 13px;
-  color: var(--color-accent-text);
   gap: 8px;
   transition:
     background 160ms ease-out,
@@ -434,7 +433,7 @@
 .nw-add:focus-visible,
 .nw-folder-remove:focus-visible,
 .nw-close:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-focus);
   outline-offset: 3px;
 }
 

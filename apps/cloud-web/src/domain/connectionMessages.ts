@@ -5,6 +5,7 @@ import type {
   ChooseAnswer,
   ConnectAnswer,
   DisconnectAnswer,
+  GitHubConnection,
   GitHubResult,
 } from './connections';
 import type { ConnectionPageId } from './connectionsCatalogue';
@@ -151,6 +152,21 @@ export const INSTALLATION_GONE =
 
 /** What an installation says when GitHub did not list its repositories. */
 export const REPOSITORIES_UNAVAILABLE = 'GitHub didn’t list the repositories just now.';
+
+/** What an installation says while its owner has not accepted Consola's Workflows permission. */
+export const WORKFLOWS_PENDING_WORDS =
+  'Agents can’t change workflow files in this account’s repositories yet. Accept Consola’s new permission on GitHub, under Choose repositories, to let them.';
+
+/**
+ * What an installation's row says of agents changing its repositories' workflow files: only
+ * while the account's owner has not accepted the Workflows permission (`pending`), and not for
+ * an installation GitHub no longer has, which only Disconnect helps. Every member is told: it is
+ * true whoever reads it.
+ */
+export function workflowsNote(installation: GitHubConnection): string | null {
+  if (installation.repositories.kind === 'gone') return null;
+  return installation.workflows === 'pending' ? WORKFLOWS_PENDING_WORDS : null;
+}
 
 /** The sentence for how a Connect that GitHub sent back ended. */
 export function messageForGitHubResult(result: GitHubResult | 'unknown'): string {

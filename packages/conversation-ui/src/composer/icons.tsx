@@ -6,7 +6,7 @@
 import type { ReactNode } from 'react';
 
 /** A 16-pixel icon, hidden from a screen reader. */
-function Icon({ children }: { readonly children: ReactNode }) {
+export function Icon({ children }: { readonly children: ReactNode }) {
   return (
     <svg aria-hidden="true" focusable="false" height="16" viewBox="0 0 16 16" width="16">
       {children}
@@ -14,7 +14,7 @@ function Icon({ children }: { readonly children: ReactNode }) {
   );
 }
 
-const stroke = {
+export const stroke = {
   fill: 'none',
   stroke: 'currentColor',
   strokeLinecap: 'round',
@@ -40,6 +40,15 @@ export function ArrowUpIcon() {
   return (
     <Icon>
       <path {...stroke} d="M8 13V3M3.75 7.25 8 3l4.25 4.25" strokeWidth={1.8} />
+    </Icon>
+  );
+}
+
+/** Remove: a cross. */
+export function CrossIcon() {
+  return (
+    <Icon>
+      <path {...stroke} d="m4.75 4.75 6.5 6.5M11.25 4.75l-6.5 6.5" strokeWidth={1.5} />
     </Icon>
   );
 }

@@ -1,4 +1,5 @@
 import type { WorkspaceRole } from '../../shared/workspaceRole.js';
+import { grants } from './gitHubTokens.js';
 
 /**
  * Who may connect a workspace to another service, and disconnect it: its owners and admins.
@@ -54,6 +55,29 @@ export function installationSettingsUrl(installation: {
 
 /** A repository an installation covers. */
 export type GitHubRepository = { id: number; fullName: string; private: boolean; url: string };
+
+/**
+ * Whether the owner of an installation's account accepted Consola's Workflows permission on
+ * GitHub: `accepted`, so a cloud session's token may change workflow files; `pending`, not yet,
+ * so session tokens are minted without it; `unknown` when GitHub did not say.
+ */
+export type WorkflowsAcceptance = 'accepted' | 'pending' | 'unknown';
+
+/**
+ * Whether an installation's permissions, as GitHub lists them now, hold Workflows at the level a
+ * session's token asks for it, by the rule the mint asks by (`grants`), so the two never
+ * disagree. Permissions that were not read (GitHub no longer has the installation, or did not
+ * answer) are `unknown`.
+ */
+export function workflowsAcceptance(
+  read:
+    | { kind: 'ok'; permissions: Readonly<Record<string, string>> }
+    | { kind: 'gone' }
+    | { kind: 'unavailable' },
+): WorkflowsAcceptance {
+  if (read.kind !== 'ok') return 'unknown';
+  return grants(read.permissions, 'workflows', 'write') ? 'accepted' : 'pending';
+}
 
 /**
  * What GitHub says of the person who came back from a Connect, about the one installation the

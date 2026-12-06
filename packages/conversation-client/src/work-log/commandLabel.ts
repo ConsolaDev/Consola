@@ -282,6 +282,12 @@ type ShellQuote = '"' | "'" | "$'";
 
 const REDIRECTION_TOKEN_PREFIX = /^(?:(?:\d+|\*|\{[A-Za-z_][A-Za-z0-9_]*\})?[<>]*|&>?)$/u;
 
+/** A redirection's marks and number are a few characters; more of them are text. */
+const MAX_REDIRECTION_PREFIX = 32;
+
+const isRedirectionPrefix = (token: string): boolean =>
+  token.length <= MAX_REDIRECTION_PREFIX && REDIRECTION_TOKEN_PREFIX.test(token);
+
 function tokenizeShellCommand(command: string): string[] | null {
   const input = command.trim();
   const tokens: string[] = [];
@@ -421,7 +427,7 @@ function tokenizeShellCommand(command: string): string[] | null {
       parameterExpansionDepth === 0 &&
       tokenStarted &&
       (((character === '<' || character === '>') &&
-        (tokenHasQuotes || !REDIRECTION_TOKEN_PREFIX.test(current))) ||
+        (tokenHasQuotes || !isRedirectionPrefix(current))) ||
         (character === '&' && input[index + 1] === '>'))
     ) {
       tokens.push(current);
@@ -1542,7 +1548,11 @@ export function commandProgramName(command: string, depth = 0): string | null {
 // and carriage return lay out as whitespace, so CRLF scripts stay unmarked.
 const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu;
 
+/** A longer command is shown as it is: reading it as a shell would takes time, and it is cut anyway. */
+const MAX_READ_COMMAND_CHARS = 20_000;
+
 export function commandDisplayText(command: string): string {
+  if (command.length > MAX_READ_COMMAND_CHARS) return withVisibleControlCharacters(command.trim());
   return withVisibleControlCharacters(withoutShellWrapper(command));
 }
 
@@ -1611,7 +1621,8 @@ function isPowerShellCmdlet(word: string): boolean {
   return cmdlet !== null && POWERSHELL_VERBS.has(cmdlet[1]!);
 }
 
-export function commandHighlightLanguage(command: string): 'powershell' | 'shellscript' {
+export function commandHighlightLanguage(whole: string): 'powershell' | 'shellscript' {
+  const command = whole.slice(0, MAX_READ_COMMAND_CHARS);
   const program = /^(?:&\s*)?(?:"([^"]*)"|'([^']*)'|(\S+))/u.exec(command.trim());
   const name = (program?.[1] ?? program?.[2] ?? program?.[3] ?? '')
     .split(/[\\/]/u)

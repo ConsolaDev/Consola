@@ -1,3 +1,8 @@
+import type {
+  ConversationSignInAnswer,
+  ConversationSignInChange,
+  HarnessSignInState,
+} from '../../shared/harnessSignIn';
 import { CONVERSATION_PORT_MESSAGE } from '../../shared/machineConversation';
 import type {
   ConversationFolderAnswer,
@@ -12,7 +17,8 @@ import type {
  * the open from its own records and relays the port to the host's socket for that session) and
  * takes the port the preload posts to the window; and it asks where an MCP app's saved document
  * is served for this window (`appDocumentAddress`), by the session and the attachment its tool
- * row names, never a path.
+ * row names, never a path. A picture an answer embeds by its path on this computer is main's to
+ * read (`readImage`), since main decides which files it reads.
  *
  * - **The port must come from main.** A frame inside the page (an MCP app's) can post to the
  *   window too, so only a message whose source is the window itself, of the preload's type and
@@ -162,5 +168,37 @@ export const conversationBridge = {
   async appDocumentAddress(sessionId: string, attachmentId: string): Promise<string | undefined> {
     const address = await window.conversationAPI.appDocumentAddress(sessionId, attachmentId);
     return typeof address === 'string' ? address : undefined;
+  },
+
+  /**
+   * A picture on this computer that the session's conversation embeds by its absolute path, as
+   * main read it; undefined when there is none to draw.
+   */
+  async readImage(sessionId: string, path: string): Promise<Blob | undefined> {
+    const image = await window.conversationAPI.readImage(sessionId, path);
+    return image ? new Blob([new Uint8Array(image.bytes)], { type: image.type }) : undefined;
+  },
+
+  /**
+   * Starts the CLI's own sign-in for the session's harness, from the run that failed signed out.
+   * The window names the session and the run; main does the rest.
+   */
+  signIn(sessionId: string, runId: string): Promise<ConversationSignInAnswer> {
+    return window.conversationAPI.signIn(sessionId, runId);
+  },
+
+  /** Gives up a sign-in that waits for the person's browser. */
+  cancelSignIn(sessionId: string): Promise<void> {
+    return window.conversationAPI.cancelSignIn(sessionId);
+  },
+
+  /** Where the session's harness's sign-in stands now. */
+  signInState(sessionId: string): Promise<HarnessSignInState> {
+    return window.conversationAPI.signInState(sessionId);
+  },
+
+  /** Hears each change of a sign-in, for this window's sessions. Returns the unsubscribe. */
+  onSignInChanged(callback: (change: ConversationSignInChange) => void): () => void {
+    return window.conversationAPI.onSignInChanged(callback);
   },
 };

@@ -116,6 +116,12 @@ export interface CompositionOptions {
    * `ServerConfig.dbPath`), kept from one start to the next.
    */
   readonly record: 'memory' | 'file';
+  /**
+   * Whether the machine's listening ports are read for the servers its agents start: `scanned` on
+   * the machine host, while a client asks to see them; `none` on the session host, whose sandbox
+   * is nobody's machine (its agent asks for a link to a port instead: `sandboxLinks.ts`).
+   */
+  readonly ports: 'scanned' | 'none';
   /** As `OrchestrationOptions.mcp`. */
   readonly mcp?: typeof HostStandIns.layerMcp;
 }
@@ -245,8 +251,8 @@ const layerTaskFolders = TaskFolders.layer.pipe(
 /**
  * What t3's `server.ts` builds beneath the runtime for its providers and settings: the server's
  * config, in-memory SQLite, settings, t3's provider host and the services the provider drivers
- * read. All t3's own, but the secret store (`standIns.ts`), the event loggers (t3's no-op) and
- * the port scanner (t3's mock).
+ * read. All t3's own, but the secret store (`standIns.ts`), the event loggers (t3's no-op) and,
+ * where no ports are scanned, the port scanner (t3's mock).
  */
 /** t3's config, persistence, settings and background policy beneath its provider services. */
 const layerServerBase = (stateDir: string, record: CompositionOptions['record']) =>
@@ -268,6 +274,26 @@ const layerServerBase = (stateDir: string, record: CompositionOptions['record'])
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Layer.provideMerge(layerHarnessKnowledge),
   );
+
+/**
+ * t3's port scanner, which reads the machine's listeners only while a client holds it. t3 also
+ * waits for a client to report itself in front, which no client of the host's does, so here being
+ * held is enough, while the machine itself allows it (asleep, low on power).
+ */
+const layerPortScanner = PortScanner.layer.pipe(
+  Layer.provide(
+    Layer.effect(
+      BackgroundPolicy.BackgroundPolicy,
+      Effect.map(BackgroundPolicy.BackgroundPolicy, (policy) =>
+        BackgroundPolicy.BackgroundPolicy.of({
+          ...policy,
+          shouldRunOpportunisticWork: policy.shouldRunHostWork,
+        }),
+      ),
+    ),
+  ),
+  Layer.provide(ProcessRunner.layer),
+);
 
 const layerServerInfrastructure = (options: CompositionOptions) =>
   OpenCodeRuntime.layer.pipe(
@@ -298,8 +324,7 @@ const layerServerInfrastructure = (options: CompositionOptions) =>
     Layer.provideMerge(ResetCreditCoordinator.layer),
     Layer.provideMerge(ProviderLatestVersions.layer),
     Layer.provideMerge(ProviderInstallationGate.layer),
-    // The host previews no ports, so it tracks no agent's listeners.
-    Layer.provideMerge(PortScanner.layerTest),
+    Layer.provideMerge(options.ports === 'scanned' ? layerPortScanner : PortScanner.layerTest),
     Layer.provideMerge(
       Layer.succeed(
         ProviderEventLoggers.ProviderEventLoggers,
@@ -362,6 +387,7 @@ const sessionComposition = (options: OrchestrationOptions): CompositionOptions =
   stateDir: options.stateDir,
   instances: { harness: options.harness },
   record: 'memory',
+  ports: 'none',
   ...(options.mcp === undefined ? {} : { mcp: options.mcp }),
 });
 

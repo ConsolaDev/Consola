@@ -393,7 +393,7 @@ test.describe('⌘Q and ⌘W with the keyboard in the browser', () => {
     expect(b.url).toBe(fixtures.url('/b.html'));
   });
 
-  test('⌘W in the terminal closes no browser tab', async () => {
+  test('⌘W in the terminal closes no web page: the side panel’s Browser tab goes, its pages stay', async () => {
     await openTabs(page, sessionId, ['/a.html']);
     const tabs = await tabsOf(page, sessionId);
 
@@ -403,10 +403,12 @@ test.describe('⌘Q and ⌘W with the keyboard in the browser', () => {
       .toContain('xterm-helper-textarea');
     await page.keyboard.press('Meta+w');
 
-    // Give a close every chance to land before saying none did.
+    // The nearest thing is the side panel's front tab, the Browser tab,
+    // which holds no page: it goes, and every page stays the session's.
+    await expect(panel(page)).toHaveCount(0);
+    // Give a page's close every chance to land before saying none did.
     await page.waitForTimeout(500);
     expect(await tabsOf(page, sessionId)).toEqual(tabs);
-    await expect(panel(page)).toBeVisible();
     expect(await windowCount(app)).toBe(1);
   });
 

@@ -1484,14 +1484,12 @@ test.describe('info panel', () => {
     // One read, for the section and the tab together.
     await expect.poll(detailReadsOf51).toBe(1);
 
-    // Away to a session whose tab has no item, so the pane goes, and back
-    // within the interval: the pane, mounted afresh with no details to
-    // show, says the failure again rather than drawing blank, and nothing
-    // reads #51 again, a failed read being as fresh as an answer.
+    // Away to another session, whose own side panel is hidden, so the pane
+    // goes, and back within the interval: the pane, mounted afresh with no
+    // details to show, says the failure again rather than drawing blank, and
+    // nothing reads #51 again, a failed read being as fresh as an answer.
     await openSession('Review notes');
-    await expect(page.getByTestId('side-panel')).toContainText(
-      'This session is not linked to a pull request or issue.',
-    );
+    await expect(page.getByTestId('side-panel')).toHaveCount(0);
     await expect(page.getByTestId('work-item-panel')).toHaveCount(0);
     await openSession(FIX_CI);
     await expect(said).toHaveText(/^Could not refresh details: /);

@@ -3,7 +3,27 @@ export {
   type ConversationTimelineProps,
   FOLLOW_SLACK_PX,
 } from './timeline/ConversationTimeline.tsx';
-export { type TimelineRow, timelineRows } from './timeline/rows.ts';
+export {
+  type FoldEntry,
+  type ItemEntry,
+  type LiveStep,
+  type SignInGroupEntry,
+  type StepImage,
+  THINKING,
+  type ThinkingEntry,
+  type TimelineEntriesInput,
+  timelineEntries,
+  type TimelineEntry,
+  type WorkEntry,
+  type WorkingEntry,
+} from './timeline/entries.ts';
+export type { WorkStep } from './timeline/nodes.ts';
+export {
+  type McpSignInNoticeItem,
+  type TimelineRow,
+  type TimelineRowsOptions,
+  timelineRows,
+} from './timeline/rows.ts';
 export {
   DRAWN_KINDS,
   ITEM_VIEWS,
@@ -17,6 +37,22 @@ export {
   type HostMessagePresentation,
   type HostMessagePresenter,
 } from './items/hostMessages.ts';
+export { type CurrentFailure, currentFailure } from './items/failure.ts';
+export { resendCommand } from './items/resend.ts';
+export type { ConversationSignIn, ConversationSignInState } from './items/signIn.ts';
+export { ShowMessageMetaContext } from './items/messageParts.tsx';
+export { CodeBlock, type CodeBlockProps } from './code/CodeBlock.tsx';
+export { CodeTokens, type CodeTokensProps } from './code/CodeTokens.tsx';
+export { type CodeLanguage, codeLanguage, languageOfPath } from './code/languages.ts';
+export type {
+  CommandOutputUpdate,
+  ConversationItemSource,
+  OpenFileChange,
+  TurnItemImage,
+  TurnItemRef,
+} from './items/itemSource.ts';
+export { NOT_KEPT_WORDS } from './log/CommandOutput.tsx';
+export { Elapsed } from './log/Elapsed.tsx';
 export { Markdown, type MarkdownProps } from './markdown/Markdown.tsx';
 export {
   allowedSrcset,
@@ -41,6 +77,7 @@ export {
   KEEP_SESSION_WORDS,
   SIDE_CHAT_NOT_STARTED,
 } from './composer/ConversationComposer.tsx';
+export type { ComposerKeys } from './composer/keys.ts';
 export { type ComposerCommandRunner, refusalText } from './composer/runner.ts';
 export { ASK_ANYTHING, composerPlaceholder, QUEUE_FOR_AFTER_TURN } from './composer/placeholder.ts';
 export {
@@ -70,6 +107,28 @@ export {
   SideChatView,
   type SideChatViewProps,
 } from './sideChats/SideChatView.tsx';
+export { SubagentAvatar, type SubagentAvatarProps } from './subagents/SubagentAvatar.tsx';
+export { SubagentElapsed, type SubagentElapsedProps } from './subagents/SubagentElapsed.tsx';
+export {
+  elapsedWords,
+  isSubagentActive,
+  type SubagentMoment,
+  type SubagentStatus,
+  subagentStatusWord,
+  type SubagentTiming,
+} from './subagents/status.ts';
+export { type SubagentModel, subagentModel } from './subagents/agents.ts';
+export { subagentTimingOf } from './subagents/runless.ts';
+export { SubagentStage, type SubagentStageProps } from './subagents/SubagentStage.tsx';
+export { SubagentView, type SubagentViewProps } from './subagents/SubagentView.tsx';
+export {
+  ANSWER_IT,
+  CONVERSATION_WAITS,
+  OPEN_PARENT,
+  RUNS_ON_ITS_OWN,
+  SubagentBar,
+  type SubagentBarProps,
+} from './subagents/SubagentBar.tsx';
 export { ComposerChips, FileChip, SkillChip } from './composer/chips.tsx';
 export {
   type ComposerAttachment,
@@ -84,6 +143,13 @@ export {
   typed,
   type UnconfirmedMessage,
 } from './composer/draft.ts';
+export {
+  NO_QUESTION_DRAFTS,
+  QUESTION_DRAFTS_KEPT,
+  type QuestionDraft,
+  type QuestionDrafts,
+  type QuestionDraftsUpdate,
+} from './composer/questionDrafts.ts';
 export { attachFiles, composerAttachmentOf } from './composer/attachments.tsx';
 export {
   ConversationDropArea,

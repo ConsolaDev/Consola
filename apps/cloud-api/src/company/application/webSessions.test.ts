@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../adapters/persistence/database.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
+import { socketPool } from '../adapters/runner/socketPool.js';
 import type { Factory } from '../domain/factory.js';
 import type { ResolvedServer, ServerProblem } from '../domain/mcpConnections.js';
+import type { StartRefusal, Waiting } from '../domain/runnerLease.js';
 import { RUN_SERVERS_WORDS } from '../domain/runServers.js';
 import { WEB_REQUEST_TEXT_MAX } from '../domain/webRequests.js';
 import { keepingRunsInStep } from './agentRuns.js';
@@ -18,6 +20,8 @@ import { pluginHeld } from '../domain/agentRun.test-helpers.js';
 import type { InstalledForRun } from './pluginPorts.js';
 import type { Offer, RunnerChannel, SessionStartRequest } from './ports.js';
 import { listRuns, readRun } from './runs.js';
+import { fakePool, REFUSED_BY } from './sessionPool.test-helpers.js';
+import type { FakeFacts } from './sessionPool.test-helpers.js';
 import { holdSprocket } from './slack.test-helpers.js';
 import { startWebSession } from './webSessions.js';
 import type { WebSessionPorts } from './webSessions.js';
@@ -70,9 +74,9 @@ afterEach(async () => {
   await close();
 });
 
-function ports(connected: Offer | null = offer): WebSessionPorts {
-  const stores = createDrizzleStores(db);
-  const runners: RunnerChannel = {
+/** The runner's socket with `connected` connected, recording what it is handed. */
+function channelOf(connected: Offer | null = offer): RunnerChannel {
+  return {
     connected: () => connected,
     startSession: async (runnerId, request) => {
       if (unreachable) throw new Error('The socket is closed.');
@@ -82,12 +86,19 @@ function ports(connected: Offer | null = offer): WebSessionPorts {
       stops.push(sessionId);
     },
   };
+}
+
+function ports(
+  connected: Offer | null = offer,
+  runners: RunnerChannel = channelOf(connected),
+): WebSessionPorts {
+  const stores = createDrizzleStores(db);
   const clock = { nowSeconds: () => NOW };
   const report = (line: string) => lines.push(line);
   return {
     // Every writer of a session moves its run with it, as the composition wires the store.
     sessions: keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, report }),
-    runners,
+    pool: socketPool(runners),
     ids: { newId: () => `session-${++sessionIds}` },
     clock,
     factories: stores.factories,
@@ -232,7 +243,6 @@ describe('startWebSession', () => {
     const stores = createDrizzleStores(db);
     const run = await stores.runs.get('sprocket', 'session-1', 'person-fay');
     expect(run?.run).toMatchObject({
-      kind: 'request',
       title: 'Why does the checkout test flake?',
       trigger: 'manual',
       triggerDetail: 'web',
@@ -549,16 +559,16 @@ describe('a session and its run are saved together, or nothing starts', () => {
   it('hands the start to the runner only once both are held', async () => {
     const stores = createDrizzleStores(db);
     const held: unknown[] = [];
-    const built = ports();
+    const socket = channelOf();
     const runners: RunnerChannel = {
-      ...built.runners,
+      ...socket,
       startSession: async (runnerId, request) => {
         held.push((await stores.cloudSessions.find(request.sessionId))?.status);
         held.push((await stores.runs.get('sprocket', request.sessionId, null))?.run.status);
-        await built.runners.startSession(runnerId, request);
+        await socket.startSession(runnerId, request);
       },
     };
-    const answer = await startWebSession({ ...built, runners }, fay(), factory.id, TEXT);
+    const answer = await startWebSession(ports(offer, runners), fay(), factory.id, TEXT);
     expect(answer.kind).toBe('ok');
     expect(held).toEqual(['starting', 'queued']);
     expect(starts).toHaveLength(1);
@@ -639,10 +649,8 @@ describe('a session with a factory is its person’s alone', () => {
     const stores = createDrizzleStores(db);
     const query = {
       phases: [],
-      triggers: [],
       factoryId: null,
       teamId: null,
-      automation: null,
       mine: false,
       q: null,
       cursor: null,
@@ -673,27 +681,20 @@ describe('a session with a factory is its person’s alone', () => {
     expect(await stores.cloudSessions.findSeen('sprocket', 'person-dana', 'session-1')).toBeNull();
   });
 
-  it('is filtered as started by a person, never as a background run', async () => {
+  it('is a run the person started by hand, which My runs holds', async () => {
     await startWebSession(ports(), fay(), factory.id, TEXT);
     const stores = createDrizzleStores(db);
-    const ids = async (triggers: Array<'cron' | 'event' | 'poll' | 'manual'>) => {
-      const listing = await listRuns(stores.teams, stores.factories, stores.runs, fay(), {
-        phases: [],
-        triggers,
-        factoryId: null,
-        teamId: null,
-        automation: null,
-        mine: false,
-        q: null,
-        cursor: null,
-        limit: 50,
-      });
-      if (listing.kind !== 'listed') throw new Error(listing.kind);
-      return listing.runs.map((run) => run.id);
-    };
-    expect(await ids(['manual'])).toEqual(['session-1']);
-    expect(await ids(['cron', 'event', 'poll'])).toEqual([]);
-    expect(await ids(['event'])).toEqual([]);
+    const listing = await listRuns(stores.teams, stores.factories, stores.runs, fay(), {
+      phases: [],
+      factoryId: null,
+      teamId: null,
+      mine: true,
+      q: null,
+      cursor: null,
+      limit: 50,
+    });
+    if (listing.kind !== 'listed') throw new Error(listing.kind);
+    expect(listing.runs.map((run) => [run.id, run.trigger])).toEqual([['session-1', 'manual']]);
   });
 
   it('ends when its person leaves the workspace, and no one else’s does', async () => {
@@ -706,5 +707,72 @@ describe('a session with a factory is its person’s alone', () => {
     await endSessionsOfFormerMember(ports(), { workspaceId: 'sprocket', personId: 'person-fay' });
     expect((await stores.cloudSessions.find('session-1'))?.status).toBe('stopped');
     expect((await stores.cloudSessions.find('session-2'))?.status).toBe('starting');
+  });
+});
+
+describe('a session with a factory, through the session pool', () => {
+  /** The ports over a fake pool that answers `facts`, and says `waiting` of its ids. */
+  function onPool(facts: Partial<FakeFacts> = {}, waiting = new Map<string, Waiting>()) {
+    const held = fakePool(facts, waiting);
+    return { ...held, ports: { ...ports(), pool: held.pool } };
+  }
+
+  const refused: Array<[StartRefusal, unknown]> = [
+    ['runners_offline', { kind: 'no_runner' }],
+    ['github_unavailable', { kind: 'github_unavailable' }],
+    ['repository_not_covered', { kind: 'repository_not_offered' }],
+    ['no_model_key', { kind: 'no_model_key', harness: 'claude' }],
+    ['harness_not_run', { kind: 'harness_not_offered' }],
+  ];
+  it.each(refused)('answers %s as %o, recording and queueing nothing', async (refusal, answer) => {
+    const { ports: onIt, queued, pool } = onPool(REFUSED_BY[refusal]);
+    expect(await startWebSession(onIt, fay(), factory.id, TEXT)).toEqual(answer);
+    expect(pool.startFacts).toHaveBeenCalledWith('sprocket');
+    expect(queued).toEqual([]);
+    expect(await createDrizzleStores(db).cloudSessions.find('session-1')).toBeNull();
+    expect(await heldSessions()).toBe(0);
+  });
+
+  it('queues the orchestrator’s start on no runner, and answers why it waits', async () => {
+    const { ports: onIt, queued } = onPool({}, new Map([['session-1', 'workspace_cap']]));
+    const answer = await startWebSession(onIt, fay(), factory.id, TEXT);
+    expect(answer).toMatchObject({
+      kind: 'ok',
+      session: {
+        id: 'session-1',
+        status: 'starting',
+        runnerId: null,
+        repository: 'sprocket/catalog-portal',
+        waiting: 'workspace_cap',
+      },
+    });
+    expect(queued).toHaveLength(1);
+    expect(queued[0]?.agentRun).toMatchObject({ agent: 'orchestrator' });
+  });
+
+  it('starts a factory that lists no repository while GitHub does not answer', async () => {
+    const stores = createDrizzleStores(db);
+    const saved = await stores.factories.save('sprocket', factory.id, {
+      baseVersion: factory.latestVersion,
+      files: CODE_REVIEW_TEAM_FILES,
+      personId: 'person-dana',
+    });
+    if (saved.kind !== 'saved') throw new Error(saved.kind);
+    const plain = { ...factory, latestVersion: saved.version.version };
+    const { ports: onIt, queued } = onPool(REFUSED_BY.github_unavailable);
+    expect(await startWebSession(onIt, fay(), plain.id, TEXT)).toMatchObject({
+      kind: 'ok',
+      session: { status: 'starting', repository: null, waiting: null },
+    });
+    expect(queued).toHaveLength(1);
+  });
+
+  it('ends a start the pool cannot take failed, runner_unreachable, and still answers it', async () => {
+    const { ports: onIt, state } = onPool();
+    state.unreachable = true;
+    expect(await startWebSession(onIt, fay(), factory.id, TEXT)).toMatchObject({
+      kind: 'ok',
+      session: { status: 'failed', errorCode: 'runner_unreachable', waiting: null },
+    });
   });
 });

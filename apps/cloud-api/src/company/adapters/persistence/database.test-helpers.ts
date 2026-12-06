@@ -17,15 +17,35 @@ const statements: Promise<string[]> = generateMigration(
 );
 
 /**
+ * The data of an in-memory database holding company's tables, made once in each test process, so
+ * each database a test opens loads it rather than starting Postgres from nothing (its `initdb`,
+ * about half a second, most of what a test costs) and making the tables again.
+ */
+let tablesData: Promise<File | Blob> | undefined;
+
+function companyTablesData(): Promise<File | Blob> {
+  tablesData ??= (async () => {
+    const client = new PGlite();
+    try {
+      for (const statement of await statements) await client.exec(statement);
+      return await client.dumpDataDir('none');
+    } finally {
+      await client.close();
+    }
+  })();
+  return tablesData;
+}
+
+/**
  * A fresh in-memory database holding company's tables and no other, for the tests of its stores
  * and use cases. The tables are made from `tables.ts` itself, by the statements a migration of it
  * would hold, so a test reads and writes exactly the tables the stores are typed over, and none of
  * accounts' (the app's one chain, `drizzle/`, holds both parts', and `migrateDatabase` applies it).
+ * Each is a database of its own, loaded from the same empty tables (`companyTablesData`).
  * Never for anything but a test: drizzle-kit is a development dependency.
  */
 export async function openTestDatabase(): Promise<OpenDatabase> {
-  const client = new PGlite();
-  for (const statement of await statements) await client.exec(statement);
+  const client = new PGlite({ loadDataDir: await companyTablesData() });
   const db = drizzle(client, { schema }) as unknown as Database;
   return { db, close: () => client.close() };
 }

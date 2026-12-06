@@ -44,6 +44,7 @@ import {
   ProviderInstanceId,
   ProviderDriverKind,
   ProviderSessionId,
+  PROVIDER_SIGNED_OUT_CODE,
   ProviderTurnId,
   RunAttemptId,
   RunId,
@@ -108,6 +109,7 @@ import {
   PULL_REQUEST_LINKING_INSTRUCTIONS as PULL_REQUEST_LINKING,
 } from '@consola/harness-core/server/runtimeInstructions';
 import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
+import type { AgentCommandTracer } from '@consola/harness-core/server/ProviderHost';
 import type * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
 import {
   makeProviderFailure,
@@ -1426,7 +1428,10 @@ describe('ClaudeAdapterV2 Auto-accept edits', () => {
         Stream.runCollect,
         Effect.forkScoped,
       );
-      const command = { command: "node -e 'console.log(42)'" };
+      const command = {
+        command: "node -e 'console.log(42)'",
+        description: 'Check the Node runtime',
+      };
       const decision = yield* Effect.promise(() =>
         canUseTool!('Bash', command, {
           signal: new AbortController().signal,
@@ -1448,6 +1453,8 @@ describe('ClaudeAdapterV2 Auto-accept edits', () => {
         approval?.turnItem.type === 'approval_request' ? approval.turnItem.prompt : undefined,
         command.command,
       );
+      // The approval never says what the command is for in the command's place.
+      assert.notInclude(JSON.stringify(approval), command.description);
 
       yield* runtime.respondToRuntimeRequest({
         requestId: event!.runtimeRequest.id,
@@ -4129,12 +4136,21 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           Extract<ProviderAdapter.ProviderAdapterV2Event, { type: 'provider_thread.updated' }>
         >();
       let openedOptions: ClaudeAdapterV2.ClaudeAgentSdkQueryOptions | undefined;
+      const tracers: AgentCommandTracer[] = [];
+      const hostOptions = yield* makeTestClaudeAdapterHost(attachmentsDir);
       const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
         instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
         settings: options?.settings ?? DEFAULT_CLAUDE_SETTINGS,
         ...(options?.modelCatalog === undefined ? {} : { modelCatalog: options.modelCatalog }),
         environment: options?.environment ?? {},
-        ...(yield* makeTestClaudeAdapterHost(attachmentsDir)),
+        ...hostOptions,
+        host: {
+          ...hostOptions.host,
+          traceAgentCommands: (tracer) =>
+            Effect.sync(() => {
+              tracers.push(tracer);
+            }),
+        },
         fileSystem,
         path: yield* Path.Path,
         random: yield* SecureRandom.SecureRandom,
@@ -4324,6 +4340,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         processQueues,
         offerAndWait,
         offeredMessages,
+        tracers,
         promptUuid: (index: number) => {
           const uuid = offeredMessages[index]?.uuid;
           if (uuid === undefined) throw new Error(`No prompt offered at index ${index}.`);
@@ -8033,67 +8050,222 @@ describe('ClaudeAdapterV2 background wake turns', () => {
     ),
   );
 
-  it.effect('asks to sign in to a configured MCP server, but not to a claude.ai connector', () =>
-    Effect.gen(function* () {
-      const harness = yield* makeWakeHarnessWithOptions({
-        mcp: {
-          mcpServerStatus: Effect.succeed([
-            { name: 'linear', status: 'needs-auth' },
-            { name: 'claude.ai Gmail', status: 'needs-auth', scope: 'claudeai' },
-            { name: 'docs', status: 'connected' },
-          ]),
-          readMcpResource: () => Effect.die('unexpected MCP resource read'),
-          callMcpTool: () => Effect.die('unexpected MCP tool call'),
-        },
-      });
-      yield* harness.runtime.startTurn(
-        makeClaudeTestTurnInput({
-          threadId: harness.threadId,
-          providerThread: harness.providerThread,
-          now: yield* DateTime.now,
-          attemptId: RunAttemptId.make('mcp-sign-in'),
-          text: 'Plan the sprint',
-          attachments: [],
-        }),
-      );
-      // Remote servers are still connecting at init; whether they need a sign-in settles later.
-      yield* harness.offerAndWait(
-        claudeSdkFrame({
-          type: 'system',
-          subtype: 'init',
-          uuid: 'mcp-sign-in-init',
-          session_id: WAKE_NATIVE_SESSION,
-          mcp_servers: [
-            { name: 'linear', status: 'pending' },
-            { name: 'claude.ai Gmail', status: 'needs-auth' },
-            { name: 'docs', status: 'connected' },
-          ],
-        }),
-      );
-      yield* Queue.offer(
-        harness.sdkMessages,
-        makeResultFrame({ uuid: 'mcp-sign-in-result', result: 'Planned' }),
-      );
-      yield* Queue.take(harness.terminalReceipts);
-      const signIns = harness.events.flatMap((event) =>
-        event.type === 'turn_item.updated' &&
-        event.turnItem.type === 'system_notice' &&
-        event.turnItem.mcpSignIn !== undefined
-          ? [event.turnItem.mcpSignIn.server]
-          : [],
-      );
-      assert.deepEqual(signIns, ['linear']);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          NodeServices.layer,
-          NodeCrypto.layer,
+  it.effect(
+    'asks to sign in to a configured MCP server, but not to claude.ai connectors or plugin servers',
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarnessWithOptions({
+          mcp: {
+            mcpServerStatus: Effect.succeed([
+              { name: 'linear', status: 'needs-auth' },
+              { name: 'claude.ai Gmail', status: 'needs-auth', scope: 'claudeai' },
+              { name: 'gmail-connector', status: 'needs-auth', source: 'claudeai' },
+              { name: 'plugin:supabase:supabase', status: 'needs-auth', source: 'plugin' },
+              { name: 'plugin:vercel:vercel', status: 'needs-auth' },
+              { name: 'bundled-tool', status: 'needs-auth', source: 'plugin' },
+              { name: 'docs', status: 'connected' },
+            ]),
+            readMcpResource: () => Effect.die('unexpected MCP resource read'),
+            callMcpTool: () => Effect.die('unexpected MCP tool call'),
+          },
+        });
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make('mcp-sign-in'),
+            text: 'Plan the sprint',
+            attachments: [],
+          }),
+        );
+        // Remote servers are still connecting at init; whether they need a sign-in settles later.
+        yield* harness.offerAndWait(
+          claudeSdkFrame({
+            type: 'system',
+            subtype: 'init',
+            uuid: 'mcp-sign-in-init',
+            session_id: WAKE_NATIVE_SESSION,
+            mcp_servers: [
+              { name: 'linear', status: 'pending' },
+              { name: 'claude.ai Gmail', status: 'needs-auth' },
+              { name: 'gmail-connector', status: 'needs-auth', source: 'claudeai' },
+              { name: 'plugin:supabase:supabase', status: 'needs-auth', source: 'plugin' },
+              { name: 'plugin:vercel:vercel', status: 'pending' },
+              { name: 'docs', status: 'connected' },
+            ],
+          }),
+        );
+        yield* Queue.offer(
+          harness.sdkMessages,
+          makeResultFrame({ uuid: 'mcp-sign-in-result', result: 'Planned' }),
+        );
+        yield* Queue.take(harness.terminalReceipts);
+        const signIns = harness.events.flatMap((event) =>
+          event.type === 'turn_item.updated' &&
+          event.turnItem.type === 'system_notice' &&
+          event.turnItem.mcpSignIn !== undefined
+            ? [event.turnItem.mcpSignIn.server]
+            : [],
+        );
+        assert.deepEqual(signIns, ['linear']);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
         ),
       ),
-    ),
+  );
+
+  it.effect(
+    'skips querying mcpServerStatus when only plugin or claude.ai servers are pending or needs-auth',
+    () =>
+      Effect.gen(function* () {
+        let statusCalls = 0;
+        const harness = yield* makeWakeHarnessWithOptions({
+          mcp: {
+            mcpServerStatus: Effect.sync(() => {
+              statusCalls += 1;
+              return [];
+            }),
+            readMcpResource: () => Effect.die('unexpected MCP resource read'),
+            callMcpTool: () => Effect.die('unexpected MCP tool call'),
+          },
+        });
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make('mcp-sign-in-skip-plugins'),
+            text: 'Plan the sprint',
+            attachments: [],
+          }),
+        );
+        yield* harness.offerAndWait(
+          claudeSdkFrame({
+            type: 'system',
+            subtype: 'init',
+            uuid: 'mcp-sign-in-skip-plugins-init',
+            session_id: WAKE_NATIVE_SESSION,
+            mcp_servers: [
+              { name: 'plugin:supabase:supabase', status: 'needs-auth', source: 'plugin' },
+              { name: 'plugin:cloudflare:cloudflare', status: 'pending' },
+              { name: 'claude.ai Notion', status: 'needs-auth' },
+              { name: 'docs', status: 'connected' },
+            ],
+          }),
+        );
+        yield* Queue.offer(
+          harness.sdkMessages,
+          makeResultFrame({ uuid: 'mcp-sign-in-skip-plugins-result', result: 'Planned' }),
+        );
+        yield* Queue.take(harness.terminalReceipts);
+        assert.strictEqual(statusCalls, 0);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
+  it.effect(
+    'does not announce MCP sign-ins on a failed turn, and checks on the next completed turn',
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarnessWithOptions({
+          mcp: {
+            mcpServerStatus: Effect.succeed([{ name: 'notion', status: 'needs-auth' }]),
+            readMcpResource: () => Effect.die('unexpected MCP resource read'),
+            callMcpTool: () => Effect.die('unexpected MCP tool call'),
+          },
+        });
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make('mcp-sign-in-failed-turn'),
+            text: 'Plan the sprint',
+            attachments: [],
+          }),
+        );
+        yield* harness.offerAndWait(
+          claudeSdkFrame({
+            type: 'system',
+            subtype: 'init',
+            uuid: 'mcp-sign-in-failed-init',
+            session_id: WAKE_NATIVE_SESSION,
+            mcp_servers: [{ name: 'notion', status: 'needs-auth' }],
+          }),
+        );
+        yield* Queue.offer(
+          harness.sdkMessages,
+          makeResultFrame({
+            uuid: 'mcp-sign-in-failed-result',
+            isError: true,
+            apiErrorStatus: 429,
+            terminalReason: 'api_error',
+            result: "You've hit your 5-hour limit",
+          }),
+        );
+        yield* Queue.take(harness.terminalReceipts);
+        const signInsAfterFailure = harness.events.flatMap((event) =>
+          event.type === 'turn_item.updated' &&
+          event.turnItem.type === 'system_notice' &&
+          event.turnItem.mcpSignIn !== undefined
+            ? [event.turnItem.mcpSignIn.server]
+            : [],
+        );
+        assert.deepEqual(signInsAfterFailure, []);
+
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make('mcp-sign-in-next-turn'),
+            providerTurnOrdinal: 2,
+            nativeThreadHasTurns: true,
+            text: 'Try again',
+            attachments: [],
+          }),
+        );
+        yield* Queue.offer(
+          harness.sdkMessages,
+          makeResultFrame({ uuid: 'mcp-sign-in-next-result', result: 'Planned' }),
+        );
+        yield* Queue.take(harness.terminalReceipts);
+        const signInsAfterSuccess = harness.events.flatMap((event) =>
+          event.type === 'turn_item.updated' &&
+          event.turnItem.type === 'system_notice' &&
+          event.turnItem.mcpSignIn !== undefined
+            ? [event.turnItem.mcpSignIn.server]
+            : [],
+        );
+        assert.deepEqual(signInsAfterSuccess, ['notion']);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
   );
 
   it.effect(
@@ -9229,6 +9401,123 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         { effortLevel: 'high', fastMode: null, ultracode: null },
       ]);
       assert.lengthOf(harness.offeredMessages, 2);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  // Claude Code keeps a prompt's effort until the prompt ends.
+  it.effect.each([
+    { steered: 'xhigh', pauses: true },
+    { steered: 'low', pauses: false },
+  ])('pauses after the running tools for a steer at $steered effort: $pauses', (testCase) =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarness;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const at = (effort: string) =>
+        ({
+          instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+          model: 'claude-opus-5-5',
+          options: [{ id: 'effort', value: effort }],
+        }) satisfies ModelSelection;
+      const input = makeClaudeTestTurnInput({
+        threadId: harness.threadId,
+        providerThread: harness.providerThread,
+        now: yield* DateTime.now,
+        attemptId: RunAttemptId.make('attempt-steer-effort-change'),
+        text: 'Run the slow build.',
+        attachments: [],
+        modelSelection: at('low'),
+      });
+      yield* harness.runtime.startTurn(input);
+      const toolsEnd = (agentId?: string) =>
+        Effect.promise(() =>
+          Promise.all(
+            (harness.getOpenedOptions()?.hooks?.PostToolBatch ?? []).flatMap((matcher) =>
+              matcher.hooks.map((hook) =>
+                hook(
+                  {
+                    hook_event_name: 'PostToolBatch',
+                    tool_calls: [],
+                    session_id: WAKE_NATIVE_SESSION,
+                    transcript_path: '/transcript.jsonl',
+                    cwd: '/workspace',
+                    ...(agentId === undefined ? {} : { agent_id: agentId }),
+                  },
+                  undefined,
+                  { signal: new AbortController().signal },
+                ),
+              ),
+            ),
+          ),
+        );
+      assert.deepEqual(yield* toolsEnd(), [{}]);
+
+      yield* harness.runtime.steerTurn({
+        threadId: harness.threadId,
+        runId: input.runId,
+        providerThread: harness.providerThread,
+        providerTurnId: idAllocator.derive.providerTurn({
+          driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+          nativeTurnId: `turn:${input.attemptId}`,
+        }),
+        modelSelection: at(testCase.steered),
+        message: {
+          createdBy: 'user',
+          creationSource: 'web',
+          messageId: MessageId.make('steer-effort-change'),
+          text: 'Think harder.',
+          attachments: [],
+        },
+      });
+      // A subagent's tools never pause it.
+      assert.deepEqual(yield* toolsEnd('agent-1'), [{}]);
+      const [paused] = yield* toolsEnd();
+      assert.equal(paused !== undefined && 'continue' in paused, testCase.pauses);
+      if (!testCase.pauses) return;
+      assert.propertyVal(paused, 'continue', false);
+
+      // The pause's result leaves the turn open: Claude still holds the steer, and starts it next.
+      const promptUuid = harness.promptUuid(0);
+      const steerUuid = harness.promptUuid(1);
+      const result = (index: number, text: string, echoed: string, reason: string) =>
+        harness.offerAndWait(
+          claudeSdkFrame({
+            ...makeResultFrame({
+              uuid: `00000000-0000-4000-8000-00000000e00${index}`,
+              result: text,
+            }),
+            terminal_reason: reason,
+            user_message_uuid: echoed,
+          }),
+        );
+      yield* result(1, '', promptUuid, 'hook_stopped');
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: 'command_lifecycle',
+          command_uuid: steerUuid,
+          state: 'started',
+          uuid: '00000000-0000-4000-8000-00000000e002',
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      yield* harness.until(() =>
+        harness.events.some(
+          (event) => event.type === 'steer.updated' && event.status === 'completed',
+        ),
+      );
+      assert.equal(yield* Queue.size(harness.terminalReceipts), 0);
+      // Nothing is left to pause for.
+      assert.deepEqual(yield* toolsEnd(), [{}]);
+      yield* result(3, 'Done.', steerUuid, 'completed');
+      assert.equal((yield* Queue.take(harness.terminalReceipts)).status, 'completed');
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -10410,10 +10699,12 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       const terminal = yield* Queue.take(harness.terminalReceipts);
       assert.equal(terminal.status, 'failed');
       if (terminal.status !== 'failed') return;
-      assert.include(terminal.failure.message, 'run `claude auth login`');
-      assert.include(terminal.failure.message, configDir);
-      assert.include(terminal.failure.message, JSON.stringify(cwd));
-      assert.notInclude(terminal.failure.message, 'repeated API errors');
+      assert.equal(
+        terminal.failure.message,
+        `Claude is signed out. Run \`claude auth login\` with CLAUDE_CONFIG_DIR set to ${JSON.stringify(configDir)} on this machine, then send the message again. If you use an API key, check this profile's key instead.`,
+      );
+      assert.equal(terminal.failure.code, PROVIDER_SIGNED_OUT_CODE);
+      assert.equal(terminal.failure.class, 'provider_error');
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
@@ -10425,6 +10716,96 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       ),
     ),
   );
+
+  describe('a turn after one that failed signed out', () => {
+    const startTurn = Effect.fnUntraced(function* (
+      harness: Effect.Success<ReturnType<typeof makeWakeHarnessWithOptions>>,
+      ordinal: number,
+    ) {
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make(`attempt-claude-signed-out-${ordinal}`),
+          providerTurnOrdinal: ordinal,
+          text: 'Continue.',
+          attachments: [],
+        }),
+      );
+    });
+    const failSignedOut = Effect.fnUntraced(function* (
+      harness: Effect.Success<ReturnType<typeof makeWakeHarnessWithOptions>>,
+      apiErrorStatus?: number,
+    ) {
+      yield* Queue.offerAll(harness.sdkMessages, [
+        makeAssistantErrorFrame({
+          uuid: '00000000-0000-4000-8000-000000000616',
+          error: 'authentication_failed',
+        }),
+        makeResultFrame({
+          uuid: '00000000-0000-4000-8000-000000000617',
+          result: 'Not logged in.',
+          isError: true,
+          terminalReason: 'api_error',
+          ...(apiErrorStatus === undefined ? {} : { apiErrorStatus }),
+        }),
+      ]);
+      const terminal = yield* Queue.take(harness.terminalReceipts);
+      assert.equal(terminal.status, 'failed');
+    });
+    const provided = Effect.provide(
+      Layer.mergeAll(
+        IdAllocator.layer,
+        McpProviderSessions.layer,
+        NodeServices.layer,
+        NodeCrypto.layer,
+      ),
+    );
+
+    it.effect('starts a fresh process that resumes the conversation, to read the new sign-in', () =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarnessWithOptions({ freshQueueOnReopen: true });
+        yield* startTurn(harness, 1);
+        yield* failSignedOut(harness);
+        assert.lengthOf(harness.processQueues, 1);
+
+        yield* startTurn(harness, 2);
+        assert.lengthOf(harness.processQueues, 2);
+        assert.equal(harness.getOpenedOptions()?.resume, WAKE_NATIVE_SESSION);
+
+        yield* harness.offerAndWait(makeResultFrame({ uuid: 'signed-in-result', result: 'Done.' }));
+        const terminal = yield* Queue.take(harness.terminalReceipts);
+        assert.equal(terminal.status, 'completed');
+
+        // It is signed in now: the next turn reuses the process.
+        yield* startTurn(harness, 3);
+        assert.lengthOf(harness.processQueues, 2);
+      }).pipe(provided),
+    );
+
+    it.effect('keeps a process that runs background work', () =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarnessWithOptions({ freshQueueOnReopen: true });
+        yield* startTurn(harness, 1);
+        yield* harness.offerAndWait(wakeTaskStarted);
+        yield* failSignedOut(harness);
+        assert.isTrue(yield* harness.hasPendingBackgroundWork);
+        yield* startTurn(harness, 2);
+        assert.lengthOf(harness.processQueues, 1);
+      }).pipe(provided),
+    );
+
+    it.effect('reuses the process after a 403, which signing in does not fix', () =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarnessWithOptions({ freshQueueOnReopen: true });
+        yield* startTurn(harness, 1);
+        yield* failSignedOut(harness, 403);
+        yield* startTurn(harness, 2);
+        assert.lengthOf(harness.processQueues, 1);
+      }).pipe(provided),
+    );
+  });
 
   it.effect('shows a 403 permission error instead of the login hint', () =>
     Effect.gen(function* () {
@@ -15443,6 +15824,14 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           yield* Queue.offer(harness.sdkMessages, frame);
         }
         yield* harness.awaitTerminal(1);
+        assert.deepEqual(
+          harness.events.flatMap((event) =>
+            event.type === 'turn_item.updated' && event.turnItem.type === 'dynamic_tool'
+              ? [`${event.turnItem.toolName} ${event.turnItem.status}: ${event.turnItem.title}`]
+              : [],
+          ),
+          ['Monitor running: line monitor', 'Monitor completed: line monitor'],
+        );
 
         yield* harness.offerAndWait(wakeTurnInit);
         yield* harness.offerAndWait(
@@ -16372,6 +16761,15 @@ describe('ClaudeAdapterV2 background wake turns', () => {
           event.type === 'command_output.delta' ? [event.chunk] : [],
         );
         assert.deepEqual(chunks, ['line 1\n']);
+        // Claude's description titles the command while it runs and after.
+        assert.deepEqual(
+          harness.events.flatMap((event) =>
+            event.type === 'turn_item.updated' && event.turnItem.type === 'command_execution'
+              ? [`${event.turnItem.status}: ${event.turnItem.title}: ${event.turnItem.input}`]
+              : [],
+          ),
+          ['running: Build: vp run build', 'completed: Build: vp run build'],
+        );
       }).pipe(
         Effect.provideService(HostProcess.Platform, 'linux'),
         Effect.provide(
@@ -16384,6 +16782,523 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         ),
       ),
   );
+
+  describe('commands Claude leaves running', () => {
+    const TOOL_USE_ID = 'toolu_left_running';
+    const TASK_ID = 'left-running-task';
+
+    const bashCall = (input: { readonly background: boolean; readonly command?: string }) =>
+      claudeSdkFrame({
+        type: 'assistant',
+        message: {
+          model: 'claude-sonnet-4-6',
+          id: 'msg_left_running',
+          type: 'message',
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool_use',
+              id: TOOL_USE_ID,
+              name: 'Bash',
+              input: {
+                command: input.command ?? 'pnpm dev',
+                description: 'Start the dev server',
+                ...(input.background ? { run_in_background: true } : {}),
+              },
+            },
+          ],
+          stop_reason: null,
+          stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 1 },
+        },
+        parent_tool_use_id: null,
+        uuid: '00000000-0000-4000-8000-000000000c01',
+        session_id: WAKE_NATIVE_SESSION,
+      });
+    const taskStarted = (input: { readonly background: boolean }) =>
+      claudeSdkFrame({
+        type: 'system',
+        subtype: 'task_started',
+        task_id: TASK_ID,
+        tool_use_id: TOOL_USE_ID,
+        description: 'Start the dev server',
+        is_backgrounded: input.background,
+        task_type: 'local_bash',
+        uuid: '00000000-0000-4000-8000-000000000c02',
+        session_id: WAKE_NATIVE_SESSION,
+      });
+    const callResult = (input: { readonly leftRunning: boolean }) =>
+      claudeSdkFrame({
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: TOOL_USE_ID,
+              content: input.leftRunning
+                ? `Command running in background with ID: ${TASK_ID}.`
+                : 'ready',
+            },
+          ],
+        },
+        parent_tool_use_id: null,
+        uuid: '00000000-0000-4000-8000-000000000c03',
+        session_id: WAKE_NATIVE_SESSION,
+        tool_use_result: {
+          stdout: '',
+          stderr: '',
+          interrupted: false,
+          ...(input.leftRunning ? { backgroundTaskId: TASK_ID } : {}),
+        },
+      });
+    const roster = (taskIds: readonly string[]) =>
+      claudeSdkFrame({
+        type: 'system',
+        subtype: 'background_tasks_changed',
+        tasks: taskIds.map((taskId) => ({
+          task_id: taskId,
+          task_type: 'local_bash',
+          description: 'Start the dev server',
+        })),
+        uuid: '00000000-0000-4000-8000-000000000c04',
+        session_id: WAKE_NATIVE_SESSION,
+      });
+    const notification = (status: 'completed' | 'stopped') =>
+      claudeSdkFrame({
+        type: 'system',
+        subtype: 'task_notification',
+        task_id: TASK_ID,
+        tool_use_id: TOOL_USE_ID,
+        status,
+        output_file: `/tmp/claude-replay/tasks/${TASK_ID}.output`,
+        summary: `Start the dev server ${status}`,
+        uuid: '00000000-0000-4000-8000-000000000c05',
+        session_id: WAKE_NATIVE_SESSION,
+      });
+    const turnResult = makeResultFrame({
+      uuid: '00000000-0000-4000-8000-000000000c06',
+      result: 'It is up.',
+    });
+
+    /** A harness whose Claude prints to a file here, and a turn under way on it. */
+    const startedHarness = Effect.fnUntraced(function* (
+      options?: Parameters<typeof makeWakeHarnessWithOptions>[0],
+    ) {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: 'consola-claude-left-' });
+      const harness = yield* makeWakeHarnessWithOptions({
+        ...options,
+        environment: { TMPDIR: root },
+      });
+      const tasks = path.join(
+        root,
+        `claude-${process.getuid?.()}`,
+        'project',
+        WAKE_NATIVE_SESSION,
+        'tasks',
+      );
+      yield* fileSystem.makeDirectory(tasks, { recursive: true });
+      const outputFile = path.join(tasks, `${TASK_ID}.output`);
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make('attempt-claude-left-running'),
+          text: 'Start the dev server.',
+          attachments: [],
+          runtimePolicy: { ...CLAUDE_TEST_RUNTIME_POLICY, cwd: root },
+        }),
+      );
+      const print = (text: string) => fileSystem.writeFileString(outputFile, text, { flag: 'a' });
+      return { harness, print };
+    });
+    type StartedHarness = Effect.Success<ReturnType<typeof startedHarness>>['harness'];
+
+    /** What a client hears: the output a turn waits for, and whether a command goes on past it. */
+    const heard = (harness: StartedHarness) =>
+      harness.events.flatMap((event) =>
+        event.type === 'command_output.delta'
+          ? [event.chunk]
+          : event.type === 'command_output.background'
+            ? [event.live ? 'goes on' : 'ended']
+            : event.type === 'turn_item.updated' &&
+                event.turnItem.type === 'command_execution' &&
+                event.turnItem.status === 'completed'
+              ? ['call settled']
+              : [],
+      );
+    const untilTrue = (holds: () => boolean): Effect.Effect<void> =>
+      Effect.suspend(() =>
+        holds() ? Effect.void : Effect.sleep('20 millis').pipe(Effect.andThen(untilTrue(holds))),
+      );
+    /** Follows a command that goes on, as the host does while somebody looks at it. */
+    const following = (harness: StartedHarness) =>
+      Effect.gen(function* () {
+        const commandOutput = harness.runtime.commandOutput;
+        if (commandOutput === undefined) throw new Error('Claude must say what a command prints.');
+        const left = harness.events.findLast((event) => event.type === 'command_output.background');
+        if (left?.type !== 'command_output.background') throw new Error('No command goes on.');
+        const printed: string[] = [];
+        const fiber = yield* commandOutput({ threadId: left.threadId, itemId: left.itemId }).pipe(
+          Stream.runForEach((chunk) =>
+            Effect.sync(() => {
+              printed.push(chunk);
+            }),
+          ),
+          Effect.forkScoped,
+        );
+        return { printed, fiber, until: (line: string) => untilTrue(() => printed.includes(line)) };
+      });
+    const untilHeard = (harness: StartedHarness, line: string) =>
+      harness.until(() => heard(harness).includes(line));
+
+    const layerLeftRunning = Layer.mergeAll(
+      IdAllocator.layer,
+      McpProviderSessions.layer,
+      NodeServices.layer,
+      NodeCrypto.layer,
+    );
+    const leftRunning = <E>(
+      name: string,
+      body: () => Effect.Effect<
+        void,
+        E,
+        Layer.Success<typeof layerLeftRunning> | Effect.Services<ReturnType<typeof startedHarness>>
+      >,
+    ) =>
+      it.live.skipIf(process.getuid === undefined)(name, () =>
+        body().pipe(
+          Effect.provideService(HostProcess.Platform, 'linux'),
+          Effect.provide(layerLeftRunning),
+        ),
+      );
+
+    leftRunning(
+      'reads what a background command prints only while it is followed, past its call',
+      () =>
+        Effect.gen(function* () {
+          const { harness, print } = yield* startedHarness();
+          yield* print('starting\n');
+          yield* harness.offerAndWait(bashCall({ background: true }));
+          yield* harness.offerAndWait(taskStarted({ background: true }));
+          yield* harness.offerAndWait(roster([TASK_ID]));
+          yield* harness.offerAndWait(callResult({ leftRunning: true }));
+          yield* harness.offerAndWait(turnResult);
+          yield* harness.awaitTerminal(1);
+          yield* print('quiet\n');
+          yield* Effect.sleep('400 millis');
+          // Nobody follows it, so nothing of it was read.
+          assert.deepEqual(heard(harness), ['goes on', 'call settled']);
+
+          // The first follow reads the last part of what it printed, then the rest as it comes.
+          const first = yield* following(harness);
+          yield* first.until('starting\nquiet\n');
+          yield* print('ready\n');
+          yield* first.until('ready\n');
+          yield* Fiber.interrupt(first.fiber);
+
+          // So does the next, whose last read comes as the task ends.
+          const second = yield* following(harness);
+          yield* second.until('starting\nquiet\nready\n');
+          yield* print('bye\n');
+          yield* harness.offerAndWait(notification('completed'));
+          yield* untilHeard(harness, 'ended');
+          yield* Fiber.join(second.fiber);
+          assert.deepEqual(second.printed, ['starting\nquiet\nready\n', 'bye\n']);
+          assert.deepEqual(heard(harness), ['goes on', 'call settled', 'ended']);
+        }),
+    );
+
+    leftRunning('reads no more than the last part of a command that printed a lot', () =>
+      Effect.gen(function* () {
+        const { harness, print } = yield* startedHarness();
+        yield* print(`first\n${'x'.repeat(400 * 1024)}\nlast\n`);
+        yield* harness.offerAndWait(bashCall({ background: true }));
+        yield* harness.offerAndWait(taskStarted({ background: true }));
+        yield* harness.offerAndWait(callResult({ leftRunning: true }));
+        yield* untilHeard(harness, 'goes on');
+        const { printed } = yield* following(harness);
+        yield* untilTrue(() => printed.length > 0);
+        assert.isBelow(printed[0]!.length, 257 * 1024);
+        assert.isTrue(printed[0]!.endsWith('\nlast\n'));
+      }),
+    );
+
+    leftRunning(
+      'lists a command moved to the background before its call settles, awaited by nobody',
+      () =>
+        Effect.gen(function* () {
+          const { harness, print } = yield* startedHarness();
+          yield* print('starting\n');
+          yield* harness.offerAndWait(bashCall({ background: false, command: 'sleep 600' }));
+          yield* harness.offerAndWait(taskStarted({ background: false }));
+          // While the turn waits on it, its output comes by itself.
+          yield* untilHeard(harness, 'starting\n');
+          // Its call's own result is the first to say it goes on.
+          yield* harness.offerAndWait(callResult({ leftRunning: true }));
+          yield* untilHeard(harness, 'call settled');
+          const order = harness.events.flatMap((event) =>
+            event.type === 'provider_thread.updated' &&
+            (event.providerThread.pendingBackgroundTasks ?? []).some(
+              (task) => task.taskId === TASK_ID,
+            )
+              ? ['listed']
+              : event.type === 'turn_item.updated' &&
+                  event.turnItem.type === 'command_execution' &&
+                  event.turnItem.status === 'completed'
+                ? ['settled']
+                : [],
+          );
+          assert.deepEqual(order, ['listed', 'settled']);
+          assert.deepInclude(publishedRoster(harness)[0], {
+            taskId: TASK_ID,
+            kind: 'command',
+            command: 'sleep 600',
+            nativeItemId: TOOL_USE_ID,
+            sourceThreadId: harness.threadId,
+          });
+          assert.isUndefined(publishedRoster(harness)[0]?.awaited);
+          assert.deepEqual(heard(harness), ['starting\n', 'goes on', 'call settled']);
+
+          const { printed, until } = yield* following(harness);
+          yield* until('starting\n');
+          yield* print('ready\n');
+          yield* until('ready\n');
+          yield* harness.offerAndWait(roster([TASK_ID]));
+          assert.deepInclude(publishedRoster(harness)[0], { command: 'sleep 600' });
+          yield* harness.offerAndWait(roster([]));
+          yield* untilHeard(harness, 'ended');
+          assert.deepEqual(printed, ['starting\n', 'ready\n']);
+        }),
+    );
+
+    leftRunning('ends with its call a command the turn waited on', () =>
+      Effect.gen(function* () {
+        const { harness, print } = yield* startedHarness();
+        yield* print('one\n');
+        yield* harness.offerAndWait(bashCall({ background: false }));
+        yield* harness.offerAndWait(taskStarted({ background: false }));
+        // Another command's roster says nothing of this one.
+        yield* harness.offerAndWait(roster(['another-task']));
+        yield* harness.offerAndWait(callResult({ leftRunning: false }));
+        yield* print('never shown\n');
+        yield* harness.offerAndWait(turnResult);
+        yield* harness.awaitTerminal(1);
+        assert.deepEqual(heard(harness), ['one\n', 'call settled']);
+      }),
+    );
+
+    leftRunning('ends a background command with the Claude process that ran it', () =>
+      Effect.gen(function* () {
+        const { harness, print } = yield* startedHarness();
+        yield* print('starting\n');
+        yield* harness.offerAndWait(bashCall({ background: true }));
+        yield* harness.offerAndWait(taskStarted({ background: true }));
+        yield* harness.offerAndWait(callResult({ leftRunning: true }));
+        yield* untilHeard(harness, 'goes on');
+        const { fiber } = yield* following(harness);
+        yield* Queue.shutdown(harness.sdkMessages);
+        yield* untilHeard(harness, 'ended');
+        yield* Fiber.join(fiber);
+      }),
+    );
+
+    leftRunning('says a command that ended is over while Claude has still to be told', () =>
+      Effect.gen(function* () {
+        const { harness } = yield* startedHarness();
+        yield* harness.offerAndWait(bashCall({ background: true }));
+        yield* harness.offerAndWait(taskStarted({ background: true }));
+        yield* harness.offerAndWait(callResult({ leftRunning: true }));
+        yield* harness.offerAndWait(turnResult);
+        yield* harness.awaitTerminal(1);
+        assert.deepEqual(
+          publishedRoster(harness).map((task) => [task.taskId, task.ended]),
+          [[TASK_ID, undefined]],
+        );
+        yield* harness.offerAndWait(notification('completed'));
+        yield* harness.until(() => publishedRoster(harness)[0]?.ended === true);
+        assert.deepEqual(
+          publishedRoster(harness).map((task) => task.taskId),
+          [TASK_ID],
+        );
+      }),
+    );
+
+    /** A harness that records which tasks Claude was asked to stop. */
+    const stoppingHarness = Effect.fnUntraced(function* (
+      stopTask?: NonNullable<Parameters<typeof makeWakeHarnessWithOptions>[0]>['stopTask'],
+    ) {
+      const stopped: string[] = [];
+      let interrupted = 0;
+      const { harness } = yield* startedHarness({
+        stopTask: (taskId) =>
+          Effect.sync(() => stopped.push(taskId)).pipe(
+            Effect.andThen(stopTask?.(taskId) ?? Effect.void),
+          ),
+        interrupt: Effect.sync(() => {
+          interrupted += 1;
+        }),
+      });
+      const stopCommand = harness.runtime.stopCommand;
+      if (stopCommand === undefined) throw new Error('Claude must stop one command by itself.');
+      const refusal = (
+        taskId: string,
+        providerThread: OrchestrationV2ProviderThread = harness.providerThread,
+      ) => stopCommand({ providerThread, taskId }).pipe(Effect.flip);
+      const stop = (taskId: string) =>
+        stopCommand({ providerThread: harness.providerThread, taskId });
+      return { harness, stopped, stop, refusal, interrupts: () => interrupted };
+    });
+
+    leftRunning('stops the one background command it is asked to, and wakes nobody for it', () =>
+      Effect.gen(function* () {
+        const { harness, stopped, stop, interrupts } = yield* stoppingHarness();
+        yield* harness.offerAndWait(bashCall({ background: true }));
+        yield* harness.offerAndWait(taskStarted({ background: true }));
+        yield* harness.offerAndWait(callResult({ leftRunning: true }));
+        yield* harness.offerAndWait(turnResult);
+        yield* harness.awaitTerminal(1);
+
+        yield* stop(TASK_ID);
+        assert.deepEqual(stopped, [TASK_ID]);
+        // Claude drops it from its roster, then says it was stopped, and starts no turn.
+        yield* harness.offerAndWait(roster([]));
+        yield* harness.offerAndWait(notification('stopped'));
+        yield* harness.until(() => publishedRoster(harness).length === 0);
+        assert.isFalse(yield* harness.hasPendingBackgroundWork);
+        assert.deepEqual(harness.continuationRequests, []);
+        assert.equal(interrupts(), 0);
+      }),
+    );
+
+    leftRunning('stops one while a turn runs, which goes on and is owed nothing after', () =>
+      Effect.gen(function* () {
+        const { harness, stop, interrupts } = yield* stoppingHarness();
+        yield* harness.offerAndWait(bashCall({ background: true }));
+        yield* harness.offerAndWait(taskStarted({ background: true }));
+        yield* harness.offerAndWait(callResult({ leftRunning: true }));
+        yield* stop(TASK_ID);
+        yield* harness.offerAndWait(notification('stopped'));
+        yield* harness.until(() => publishedRoster(harness).length === 0);
+        assert.equal(harness.terminalEvents().length, 0);
+        yield* harness.offerAndWait(turnResult);
+        yield* harness.awaitTerminal(1);
+        assert.equal(harness.terminalEvents()[0]?.status, 'completed');
+        assert.deepEqual(publishedRoster(harness), []);
+        assert.isFalse(yield* harness.hasPendingBackgroundWork);
+        assert.equal(interrupts(), 0);
+      }),
+    );
+
+    leftRunning('refuses a command the turn waits on, and another thread', () =>
+      Effect.gen(function* () {
+        const { harness, stopped, refusal } = yield* stoppingHarness();
+        yield* harness.offerAndWait(bashCall({ background: false }));
+        yield* harness.offerAndWait(taskStarted({ background: false }));
+        yield* refusal(TASK_ID);
+        yield* harness.offerAndWait(roster([TASK_ID]));
+        yield* refusal(TASK_ID, {
+          ...harness.providerThread,
+          nativeThreadRef: {
+            driver: harness.providerThread.driver,
+            nativeId: 'another-session',
+            strength: 'strong',
+          },
+        });
+        assert.deepEqual(stopped, []);
+      }),
+    );
+
+    leftRunning('tells which of its commands a process is part of, by the file it prints to', () =>
+      Effect.gen(function* () {
+        const { harness } = yield* startedHarness();
+        const [tracer] = harness.tracers;
+        if (tracer === undefined) throw new Error('Claude must trace its commands.');
+        const asked = (...outputs: string[]) => tracer.commandOf({ outputs, variable: undefined });
+        // As macOS spells the folder, wherever it is.
+        const file = `/private/tmp/claude-1/p/${WAKE_NATIVE_SESSION}/tasks/${TASK_ID}.output`;
+        assert.isUndefined(yield* asked(file));
+        yield* harness.offerAndWait(bashCall({ background: false }));
+        yield* harness.offerAndWait(taskStarted({ background: false }));
+        const waited = yield* asked('/some/other.log', file);
+        assert.deepInclude(waited, {
+          threadId: harness.threadId,
+          taskId: TASK_ID,
+          background: false,
+        });
+        // Another command's file, another session's, and none.
+        for (const outputs of [
+          [file.replace(TASK_ID, 'another')],
+          [file.replace(WAKE_NATIVE_SESSION, 'another-session')],
+          [],
+        ]) {
+          assert.isUndefined(yield* asked(...outputs));
+        }
+        yield* harness.offerAndWait(roster([TASK_ID]));
+        assert.equal((yield* asked(file))?.background, true);
+        assert.equal((yield* asked(file))?.itemId, waited?.itemId);
+        yield* harness.offerAndWait(callResult({ leftRunning: true }));
+        // It ended, and a server it started may run on: nobody's command now.
+        yield* harness.offerAndWait(notification('completed'));
+        assert.isUndefined(yield* asked(file));
+      }),
+    );
+
+    leftRunning('stops nothing, and fails at nothing, for a command that has just ended', () =>
+      Effect.gen(function* () {
+        // Claude refuses to stop a task that has ended, whose end comes as it is asked.
+        const ending = yield* Deferred.make<StartedHarness>();
+        const { harness, stopped, stop } = yield* stoppingHarness((taskId) =>
+          Effect.gen(function* () {
+            const running = yield* Deferred.await(ending);
+            yield* running.offerAndWait(notification('completed'));
+            return yield* new ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError({
+              cause: `Task ${taskId} already completed`,
+              method: 'stopTask',
+            });
+          }),
+        );
+        yield* harness.offerAndWait(bashCall({ background: true }));
+        yield* harness.offerAndWait(taskStarted({ background: true }));
+        yield* harness.offerAndWait(callResult({ leftRunning: true }));
+        yield* harness.offerAndWait(turnResult);
+        yield* harness.awaitTerminal(1);
+        yield* stop('a-task-long-gone');
+        assert.deepEqual(stopped, []);
+        yield* Deferred.succeed(ending, harness);
+        yield* stop(TASK_ID);
+        assert.deepEqual(stopped, [TASK_ID]);
+      }),
+    );
+
+    leftRunning('wakes Claude as ever for a command whose stop did not work', () =>
+      Effect.gen(function* () {
+        const { harness, refusal } = yield* stoppingHarness((taskId) =>
+          Effect.fail(
+            new ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerError({
+              cause: `cannot stop ${taskId}`,
+              method: 'stopTask',
+            }),
+          ),
+        );
+        yield* harness.offerAndWait(bashCall({ background: true }));
+        yield* harness.offerAndWait(taskStarted({ background: true }));
+        yield* harness.offerAndWait(callResult({ leftRunning: true }));
+        yield* harness.offerAndWait(turnResult);
+        yield* harness.awaitTerminal(1);
+        yield* refusal(TASK_ID);
+        yield* harness.offerAndWait(notification('completed'));
+        yield* harness.offerAndWait(wakeAssistant);
+        assert.deepEqual(
+          harness.continuationRequests.map((request) => request.detail),
+          ['Start the dev server completed'],
+        );
+      }),
+    );
+  });
 
   it.effect('lets the native SDK acknowledge Stop before closing its own query', () =>
     Effect.gen(function* () {
@@ -17726,6 +18641,190 @@ describe('ClaudeAdapterV2 background wake turns', () => {
 
   it.effect.each([
     {
+      case: 'a command that failed',
+      toolName: 'Bash',
+      content: 'Exit code 1\nExpected 3 results, received 2',
+      isError: true,
+      exitCode: 1,
+    },
+    {
+      case: 'a failed command that printed nothing',
+      toolName: 'Bash',
+      content: 'Exit code 127',
+      isError: true,
+      exitCode: 127,
+    },
+    {
+      case: 'a failed command whose result is a text block',
+      toolName: 'Bash',
+      content: [{ type: 'text', text: 'Exit code 2\nusage: sprocket' }],
+      isError: true,
+      exitCode: 2,
+    },
+    {
+      case: 'a command that went well and prints the words',
+      toolName: 'Bash',
+      content: 'Exit code 1\nis what the last run ended with',
+      isError: false,
+      exitCode: undefined,
+    },
+    {
+      case: 'a failure that has the words further down',
+      toolName: 'Bash',
+      content: 'The build failed.\nExit code 1',
+      isError: true,
+      exitCode: undefined,
+    },
+    {
+      case: 'a failure whose first line says more',
+      toolName: 'Bash',
+      content: 'Exit code 1 from the hook',
+      isError: true,
+      exitCode: undefined,
+    },
+    {
+      case: 'an error with no failing code',
+      toolName: 'Bash',
+      content: 'Exit code 0\nok',
+      isError: true,
+      exitCode: undefined,
+    },
+    {
+      case: 'a code no process ends with',
+      toolName: 'Bash',
+      content: 'Exit code 999',
+      isError: true,
+      exitCode: undefined,
+    },
+    {
+      case: 'a command the person stopped',
+      toolName: 'Bash',
+      content: 'Exit code 137\n[Request interrupted by user for tool use]',
+      isError: true,
+      exitCode: undefined,
+    },
+    {
+      case: 'a command Claude says was interrupted',
+      toolName: 'Bash',
+      content: 'Exit code 143\nstopped',
+      isError: true,
+      nonExecutionKind: 'interrupted',
+      exitCode: undefined,
+    },
+    {
+      case: 'a command the person refused',
+      toolName: 'Bash',
+      content: 'Exit code 1\nnot run',
+      isError: true,
+      nonExecutionKind: 'user-rejected',
+      exitCode: undefined,
+    },
+    {
+      case: 'another tool that failed',
+      toolName: 'Grep',
+      content: 'Exit code 1\nno',
+      isError: true,
+      exitCode: undefined,
+    },
+  ])('says the exit code Claude says: $case', (testCase) =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarness;
+      const toolUseId = 'toolu_01ExitCode';
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make('attempt-claude-exit-code'),
+          text: 'Run it.',
+          attachments: [],
+        }),
+      );
+      yield* Queue.offer(
+        harness.sdkMessages,
+        claudeSdkFrame({
+          type: 'assistant',
+          message: {
+            model: 'claude-sonnet-4-6',
+            id: 'msg_exit_code',
+            type: 'message',
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool_use',
+                id: toolUseId,
+                name: testCase.toolName,
+                input: { command: 'pnpm test', pattern: 'x' },
+              },
+            ],
+          },
+          parent_tool_use_id: null,
+          uuid: '00000000-0000-4000-8000-000000000796',
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      yield* Queue.offer(
+        harness.sdkMessages,
+        claudeSdkFrame({
+          type: 'user',
+          message: {
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: toolUseId,
+                content: testCase.content,
+                is_error: testCase.isError,
+              },
+            ],
+          },
+          parent_tool_use_id: null,
+          uuid: '00000000-0000-4000-8000-000000000797',
+          session_id: WAKE_NATIVE_SESSION,
+          // Real Claude's structured result of a failed command is its text, after "Error: ".
+          tool_use_result:
+            typeof testCase.content === 'string' ? `Error: ${testCase.content}` : undefined,
+          ...('nonExecutionKind' in testCase
+            ? {
+                tool_result_meta: [
+                  { id: toolUseId, non_execution_kind: testCase.nonExecutionKind },
+                ],
+              }
+            : {}),
+        }),
+      );
+      yield* Queue.offer(
+        harness.sdkMessages,
+        makeResultFrame({ uuid: '00000000-0000-4000-8000-000000000798', result: 'Done.' }),
+      );
+      yield* harness.awaitTerminal(1);
+
+      const ended = harness.events.findLast(
+        (event) =>
+          event.type === 'turn_item.updated' &&
+          event.turnItem.nativeItemRef?.nativeId === toolUseId,
+      );
+      const item = ended?.type === 'turn_item.updated' ? ended.turnItem : undefined;
+      assert.equal(item?.type, testCase.toolName === 'Bash' ? 'command_execution' : 'dynamic_tool');
+      assert.equal(
+        item?.type === 'command_execution' ? item.exitCode : undefined,
+        testCase.exitCode,
+      );
+      assert.equal(item !== undefined && 'exitCode' in item, testCase.exitCode !== undefined);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect.each([
+    {
       case: 'an Edit',
       toolName: 'Edit',
       toolInput: {
@@ -17757,6 +18856,8 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       },
       diffStr:
         '--- /workspace/src/math.ts\n+++ /workspace/src/math.ts\n@@ -1,3 +1,3 @@\n export function add(a: number, b: number) {\n-  return a - b;\n+  return a + b;\n }\n',
+      additions: 1,
+      deletions: 1,
     },
     {
       case: 'a Write that creates a file',
@@ -17771,6 +18872,8 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         userModified: false,
       },
       diffStr: '--- /dev/null\n+++ /workspace/notes.md\n@@ -0,0 +1,3 @@\n+# Notes\n+\n+Ship it.\n',
+      additions: 3,
+      deletions: 0,
     },
     {
       case: 'a Write that creates an empty file',
@@ -17785,8 +18888,26 @@ describe('ClaudeAdapterV2 background wake turns', () => {
         userModified: false,
       },
       diffStr: undefined,
+      additions: undefined,
+      deletions: undefined,
     },
-  ])('stores the diff panel patch for $case', (testCase) =>
+    {
+      case: 'a Write over a file too large to compare',
+      toolName: 'Write',
+      toolInput: { file_path: '/workspace/data.json', content: '{}\n' },
+      toolUseResult: {
+        type: 'update',
+        filePath: '/workspace/data.json',
+        content: '{}\n',
+        structuredPatch: [],
+        originalFile: null,
+        userModified: false,
+      },
+      diffStr: undefined,
+      additions: undefined,
+      deletions: undefined,
+    },
+  ])('stores the diff panel patch for $case, and the lines it counts', (testCase) =>
     Effect.gen(function* () {
       const harness = yield* makeWakeHarness;
       const toolUseId = `toolu_01${testCase.toolName}Patch`;
@@ -17857,9 +18978,17 @@ describe('ClaudeAdapterV2 background wake turns', () => {
       );
       assert.deepEqual(
         fileChange?.type === 'turn_item.updated' && fileChange.turnItem.type === 'file_change'
-          ? { diffStr: fileChange.turnItem.diffStr }
+          ? {
+              diffStr: fileChange.turnItem.diffStr,
+              additions: fileChange.turnItem.additions,
+              deletions: fileChange.turnItem.deletions,
+            }
           : undefined,
-        { diffStr: testCase.diffStr },
+        {
+          diffStr: testCase.diffStr,
+          additions: testCase.additions,
+          deletions: testCase.deletions,
+        },
       );
     }).pipe(
       Effect.provide(

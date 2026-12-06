@@ -1,4 +1,4 @@
-/* A cloud session as its run's Conversation tab shows it (`SessionConversation`): the words for
+/* A cloud session as its run's page shows it (`SessionConversation`): the words for
    where it stands, the chat that fills the rest of the pane, and, until there is a chat, what the
    runner last reported of the run. An agent's status is a dot: the accent while it works, green
    once done, red once failed. Nothing loops. */
@@ -264,7 +264,7 @@
 }
 
 .agent-run-agent > summary:focus-visible {
-  outline: 2px solid var(--cyan);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 

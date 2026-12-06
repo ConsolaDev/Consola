@@ -7,8 +7,8 @@ import {
 } from '@consola/runner-protocol';
 import type { HostHeaders, SandboxLinkReport } from '@consola/runner-protocol';
 import type { Caller } from '../domain/caller.js';
-import { belongsToRunner, isAgentRun } from '../domain/cloudSession.js';
-import type { RunnerIdentity } from '../domain/cloudSession.js';
+import { isAgentRun } from '../domain/cloudSession.js';
+import type { CloudSession } from '../domain/cloudSession.js';
 import { hostAddressAllowed } from '../domain/hostAddress.js';
 import {
   keepsSandboxLinks,
@@ -28,21 +28,22 @@ import type { GatewayPorts, SandboxLinkPorts, SandboxLinkReportPorts } from './p
  */
 
 /**
- * Keeps a runner's report of a link (`session.update`'s `link`): only from the session's own
- * runner (`belongsToRunner`), for a person's session that runs (`keepsSandboxLinks`), and at most
- * `SANDBOX_LINKS_PER_SESSION_MAX` ports a session. A port reported again keeps who may open it:
- * nothing a runner says changes that. The sandbox's headers are sealed under
- * `SESSION_SECRETS_KEY`, as a host's are. A report that is not kept is logged by the session's id
- * alone, never its address or headers.
+ * Keeps a runner's report of a link (`session.update`'s `link`): only for a session the runner
+ * holds (`holds`: on the runner's socket, the session's own runner, `belongsToRunner`; for a
+ * pool's runner, the session its lease holds), for a person's session that runs
+ * (`keepsSandboxLinks`), and at most `SANDBOX_LINKS_PER_SESSION_MAX` ports a session. A port
+ * reported again keeps who may open it: nothing a runner says changes that. The sandbox's headers
+ * are sealed under `SESSION_SECRETS_KEY`, as a host's are. A report that is not kept is logged by
+ * the session's id alone, never its address or headers.
  */
 export async function keepSandboxLink(
   ports: SandboxLinkReportPorts,
-  runner: RunnerIdentity,
+  holds: (session: CloudSession) => boolean,
   sessionId: string,
   link: SandboxLinkReport,
 ): Promise<void> {
   const session = await ports.sessions.find(sessionId);
-  if (!session || !belongsToRunner(session, runner)) return;
+  if (!session || !holds(session)) return;
   if (!keepsSandboxLinks(session)) {
     if (session.personId === null || isAgentRun(session)) {
       ports.report(

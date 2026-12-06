@@ -5,22 +5,30 @@
 //   pnpm dev:cloud:all --no-tunnel        leave the tunnel out
 //   pnpm dev:cloud:all --no-relay         leave the relay out
 //
-//   api     apps/cloud-api on 127.0.0.1:3100, restarting on every edit (tsx watch)
+//   api     apps/cloud-api on 127.0.0.1:3100, restarting on every edit (tsx watch). It is always on
+//           127.0.0.1 here, whatever API_HOST says, since everything below looks for it there
 //   web     apps/cloud-web on http://localhost:5175 (Vite)
 //   gateway apps/session-gateway on the port of the API's SESSION_GATEWAY_URL (3200), restarting
 //           on every edit: only when apps/cloud-api/.env sets GATEWAY_SECRET and
 //           SESSION_GATEWAY_URL. Its settings come from that .env (the public half of
 //           PASS_PRIVATE_KEY, never the private one), so it needs no .env of its own
-//   runner  `consola-runner` (packages/runner), once the API answers: only when
-//           packages/runner/.env exists and apps/cloud-api/.env sets RUNNER_SECRET (a runner's
-//           .env still at packages/host/.env, where it lived before the runner was a package of
-//           its own, is read there, with a line saying to move it)
+//   runner  `consola-runner` (packages/runner) on the shared pool, once the API answers, calling
+//           its runner routes at http://127.0.0.1:<its port> (tools/dev-runner.mjs): only when
+//           packages/runner/.env exists and apps/cloud-api/.env sets RUNNER_SECRET and
+//           CONNECTION_SECRETS_KEY and no RUNNER_WORKSPACE_ID (a runner's .env still at
+//           packages/host/.env, where it lived before the runner was a package of its own, is read
+//           there, with a line saying to move it). Each session's model key is its workspace's,
+//           set in Settings › Model keys, and its git token comes from the workspace's GitHub
+//           installation: both reach the runner with the session, never from its .env
 //   relay   apps/relay on 3300 (the run door) and 3301 (the internal door), restarting on every
 //           edit: only when apps/cloud-api/.env sets RELAY_SECRET, RELAY_URL and
 //           RELAY_INTERNAL_URL. Its settings come from that .env, so it needs no .env of its own
 //   tunnel  the Cloudflare tunnel that brings GitHub's and Slack's hooks to the API: only when
 //           apps/cloud-api/.env sets CLOUDFLARE_TUNNEL_TOKEN and no cloudflared tunnel is
 //           running already (one started by hand is left alone)
+//
+// The gateway and the relay listen on 127.0.0.1, or where a HOST in their own .env says (the
+// relay's INTERNAL_HOST too), never where the shell's HOST does.
 //
 // It builds the workspace packages they load first (Turborepo's cache makes that quick after
 // the first time). Each line is labelled with the process it came from. Ctrl+C stops everything
@@ -31,18 +39,21 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { relayEnv, relaySkipped } from './dev-relay.mjs';
+import { listenHost, relayEnv, relaySkipped } from './dev-relay.mjs';
+import {
+  OLD_RUNNER_ENV,
+  RUNNER_ENV,
+  RUNNER_NEEDS_A_KEY,
+  runnerArgs,
+  runnerEnvFile,
+  runnerSkipped,
+} from './dev-runner.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const API_ENV = 'apps/cloud-api/.env';
-const RUNNER_ENV = 'packages/runner/.env';
-/** Where the runner's .env lived while the runner was a command of the host's. */
-const OLD_RUNNER_ENV = 'packages/host/.env';
-const runnerEnvFile = existsSync(`${ROOT}/${RUNNER_ENV}`)
-  ? RUNNER_ENV
-  : existsSync(`${ROOT}/${OLD_RUNNER_ENV}`)
-    ? OLD_RUNNER_ENV
-    : null;
+const GATEWAY_ENV = 'apps/session-gateway/.env';
+const RELAY_ENV = 'apps/relay/.env';
+const runnerEnv = runnerEnvFile((path) => existsSync(`${ROOT}/${path}`));
 
 const flags = new Set(process.argv.slice(2));
 const apiEnv = readEnv(API_ENV);
@@ -66,18 +77,6 @@ const say = (line) => log('dev', line);
 function readEnv(path) {
   const file = `${ROOT}/${path}`;
   return existsSync(file) ? parseEnv(readFileSync(file, 'utf8')) : {};
-}
-
-/** Why the runner stays out, or null when it starts. */
-function runnerSkipped() {
-  if (flags.has('--no-runner')) return 'left out (--no-runner)';
-  if (runnerEnvFile === null) {
-    // A worktree links the main checkout's .env files (pnpm link-env): a link to a .env that has
-    // moved there reads as none, and linking again picks up its new place.
-    return `skipped: no ${RUNNER_ENV} (copy its .env.example; in a worktree, pnpm link-env links the main checkout's)`;
-  }
-  if (!apiEnv.RUNNER_SECRET) return `skipped: ${API_ENV} sets no RUNNER_SECRET`;
-  return null;
 }
 
 /** Why the gateway stays out, or null when it starts. */
@@ -113,6 +112,7 @@ function gatewayEnv() {
     SESSION_GATEWAY_URL: template,
     API_URL: `http://127.0.0.1:${port}`,
     PASS_PUBLIC_KEY: publicKey,
+    HOST: listenHost(readEnv(GATEWAY_ENV), 'HOST'),
     PORT: gatewayPort,
     // Saved MCP app documents, each session's on an origin of its own, framed by the web app
     // alone: both or neither, as the API sets APP_DOCUMENTS_URL.
@@ -221,7 +221,7 @@ if (!existsSync(`${ROOT}/${API_ENV}`)) {
   process.exit(1);
 }
 
-const runnerWhy = runnerSkipped();
+const runnerWhy = runnerSkipped(apiEnv, API_ENV, runnerEnv, flags);
 const tunnelWhy = tunnelSkipped();
 const gatewayWhy = gatewaySkipped();
 const relayWhy = relaySkipped(apiEnv, API_ENV, flags);
@@ -253,15 +253,20 @@ say(`web     http://localhost:5175`);
 say(`api     http://127.0.0.1:${port}`);
 say(`gateway ${gatewayWhy ?? `${apiEnv.SESSION_GATEWAY_URL} (each session at its own address)`}`);
 say(`relay   ${relayWhy ?? 'http://127.0.0.1:3300 (run door), 3301 (internal door)'}`);
-say(`runner  ${runnerWhy ?? 'starts once the API answers'}`);
-if (!runnerWhy && runnerEnvFile === OLD_RUNNER_ENV) {
+say(`runner  ${runnerWhy ?? 'starts once the API answers, on the shared pool'}`);
+if (!runnerWhy) say(`runner  ${RUNNER_NEEDS_A_KEY}`);
+if (!runnerWhy && runnerEnv === OLD_RUNNER_ENV) {
   say(
     `runner  reads ${OLD_RUNNER_ENV}: move it to ${RUNNER_ENV}, where the runner's settings live now`,
   );
 }
 say(`tunnel  ${tunnelWhy ?? `starting (${apiEnv.CLOUDFLARE_TUNNEL_HOSTNAME || 'named tunnel'})`}`);
 
-start('api', 'pnpm', ['--filter', '@consola/cloud-api', 'run', 'dev'], { essential: true });
+start('api', 'pnpm', ['--filter', '@consola/cloud-api', 'run', 'dev'], {
+  essential: true,
+  // Over the .env's, which the API's loader never lets replace a variable that is set.
+  env: { API_HOST: '127.0.0.1' },
+});
 start('web', 'pnpm', ['--filter', '@consola/cloud-web', 'run', 'dev'], { essential: true });
 
 if (!gatewayWhy) {
@@ -272,7 +277,7 @@ if (!gatewayWhy) {
 
 if (!relayWhy) {
   start('relay', 'pnpm', ['--filter', '@consola/relay', 'run', 'dev'], {
-    env: relayEnv(apiEnv, port),
+    env: relayEnv(apiEnv, port, process.env, readEnv(RELAY_ENV)),
   });
 }
 
@@ -284,14 +289,7 @@ if (!tunnelWhy) {
 
 if (!runnerWhy) {
   if (await apiAnswers()) {
-    start('runner', process.execPath, [
-      `--env-file=${runnerEnvFile}`,
-      'packages/runner/src/main.ts',
-      '--cell-url',
-      `ws://127.0.0.1:${port}/api/runner`,
-      '--runner-id',
-      'demo-runner',
-    ]);
+    start('runner', process.execPath, runnerArgs(runnerEnv, port));
   } else if (!stopping) {
     say(`the API never answered on ${port}/api/health, so the runner was not started`);
   }

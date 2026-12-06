@@ -21,6 +21,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   ProviderInstanceId,
   ThreadId,
+  TurnItemId,
 } from '@consola/conversation';
 import { WS_METHODS } from '@consola/orchestration/serverWire.ts';
 import { readMachineRefusal } from '@consola/runner-protocol';
@@ -29,8 +30,12 @@ import type {
   OrchestrationV2Command,
   OrchestrationV2ThreadProjection,
 } from '@consola/conversation';
+import { ATTACHMENT_READ_WS_METHODS } from '@consola/conversation/attachmentRead';
 import { ATTACHMENT_UPLOAD_WS_METHODS } from '@consola/conversation/attachmentUpload';
+import { RUNNING_WS_METHODS } from '@consola/conversation/running';
+import type { RunningServer } from '@consola/conversation/running';
 import { SIDE_CHATS_WS_METHODS } from '@consola/conversation/sideChats';
+import { TURN_ITEM_IMAGE_WS_METHODS } from '@consola/conversation/turnItemImage';
 import { mcpAppDocumentResponse } from '@consola/conversation/mcpApp';
 import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
 import { resolveAttachmentPathById } from '@consola/orchestration/attachmentStore.ts';
@@ -47,7 +52,10 @@ import { isolateMachine, readCalls, writeFakeClis } from '../../testing/machine.
 import { loadReplay, replayTitleOn, sendMessage, statuses } from '../../testing/replay.ts';
 import {
   connectMachineSession,
+  connectMachineItemImages,
   connectMachineSideChats,
+  connectMachineReads,
+  connectMachineRunning,
   connectMachineUploads,
   machineSocketUrl,
 } from '../../testing/hostClient.ts';
@@ -1019,9 +1027,51 @@ describe('the machine host', () => {
             threadId: sideChatId,
             onlyIfUnused: true,
           }).pipe(Effect.flip);
-          return { read, write, remove };
+          // Nor does it follow a command's output there, or in the other session's own thread.
+          const outputs = yield* Effect.forEach(
+            [sideChatId, ThreadId.make('session-sprocket-asks')],
+            (threadId) =>
+              client.client[ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]({
+                threadId,
+                itemId: TurnItemId.make('item:sprocket:1'),
+              }).pipe(
+                Stream.runDrain,
+                Effect.flip,
+                Effect.map((error) => error.message),
+              ),
+          );
+          return { read, write, remove, outputs };
         }),
       );
+      expect(foreign.outputs).toEqual([
+        `This host serves one thread, not ${sideChatId}.`,
+        'This host serves one thread, not session-sprocket-asks.',
+      ]);
+      // Nor is an image of either thread's items found from there.
+      const images = await Effect.runPromise(
+        Effect.scoped(
+          connectMachineItemImages(socketPath, 'session-sprocket-elsewhere').pipe(
+            Effect.flatMap((client) =>
+              Effect.forEach([sideChatId, ThreadId.make('session-sprocket-asks')], (threadId) =>
+                client[TURN_ITEM_IMAGE_WS_METHODS.read]({
+                  threadId,
+                  itemId: TurnItemId.make('item:sprocket:1'),
+                  image: { kind: 'viewed' },
+                  offset: 0,
+                }).pipe(
+                  Effect.flip,
+                  Effect.map((error) => error.message),
+                ),
+              ),
+            ),
+            Effect.timeout(Duration.seconds(60)),
+          ),
+        ),
+      );
+      expect(images).toEqual([
+        'The conversation has no such image.',
+        'The conversation has no such image.',
+      ]);
       expect(String(foreign.read)).toContain(sideChatId);
       for (const refusal of [foreign.write, foreign.remove]) {
         expect(refusal.message).toBe(
@@ -1044,6 +1094,233 @@ describe('the machine host', () => {
       folders.set(sideChatId, folders.get('session-sprocket-asks') ?? '');
       expect((await open(sideChatId)).status).not.toBe(201);
       expect(await stopMachine(again)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "serves a session's subagents' threads on its own socket alone, as they work, and again after a restart",
+    async () => {
+      const scope = await Effect.runPromise(Scope.make());
+      onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+      const replay = await Effect.runPromise(loadReplay('subagent').pipe(Scope.provide(scope)));
+      const model = replay.variant.modelSelection.model;
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      writeFileSync(join(own, 'calls.tsv'), '');
+      writeFakeClis(own, join(own, 'calls.tsv'), ['claude']);
+      const harness = {
+        id: 'personal',
+        driverId: 'claude',
+        binaryPath: join(own, 'claude'),
+        configDir: join(machine.home(), '.claude-personal'),
+        extraArgs: [],
+      };
+      const open = (sessionId: string) =>
+        call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+          sessionId,
+          cwd: replay.cwd,
+          harness,
+          model,
+          folderAnswer: 'yes',
+        });
+      const spec: SessionSpec = {
+        sessionId: 'session-sprocket-asks',
+        harness: 'claude',
+        cwd: replay.cwd,
+      };
+
+      // Paced, as a desktop test watches a subagent work.
+      const started = await startMachine(stateDir, socketPath, 'subagent', {
+        CONSOLA_TEST_REPLAY_PACE_MS: '50',
+      });
+      expect((await open(spec.sessionId)).status).toBe(201);
+      expect((await open('session-sprocket-elsewhere')).status).toBe(201);
+      const seen = await withSession(socketPath, spec.sessionId, (client) =>
+        Effect.gen(function* () {
+          expect(client.initialConfig.environment.capabilities.subagentThreads).toBe(true);
+          yield* client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand](
+            sendMessage(spec, replay.text, {
+              instanceId: ProviderInstanceId.make('harness-personal'),
+              model,
+            }),
+          );
+          const states: string[] = [];
+          for (;;) {
+            const { subagents, runs } = yield* projectionOf(client, spec.sessionId);
+            states.push(...subagents.map((subagent) => subagent.status));
+            const child = subagents[0]?.childThreadId;
+            if (child != null && runs[0]?.status === 'completed') {
+              return { child, states, thread: yield* projectionOf(client, child) };
+            }
+            yield* Effect.sleep(Duration.millis(50));
+          }
+        }),
+      );
+      // It is seen working, then done.
+      expect(seen.states).toContain('running');
+      expect(seen.states.at(-1)).toBe('completed');
+      expect(seen.thread.thread.lineage).toMatchObject({
+        parentThreadId: spec.sessionId,
+        relationshipToParent: 'subagent',
+      });
+      expect(conversationOf(seen.thread).map((said) => said.type)).toEqual([
+        'user_message',
+        'assistant_message',
+      ]);
+
+      // Another session's socket reads nothing of it.
+      const foreign = await withSession(socketPath, 'session-sprocket-elsewhere', (client) =>
+        Effect.gen(function* () {
+          const followed = yield* projectionOf(client, seen.child).pipe(Effect.flip);
+          const item = yield* client.client[ORCHESTRATION_V2_WS_METHODS.getTurnItem]({
+            threadId: seen.child,
+            itemId: seen.thread.turnItems[0]?.id ?? TurnItemId.make('item:sprocket:none'),
+          }).pipe(Effect.flip);
+          return [followed, item].map(String);
+        }),
+      );
+      for (const refusal of foreign) expect(refusal).toContain(seen.child);
+      // Nor does a subagent's thread open as a session of its own.
+      expect((await open(seen.child)).status).not.toBe(201);
+      expect(await stopMachine(started)).toBe(0);
+
+      const again = await startMachine(stateDir, socketPath, 'none');
+      expect((await open(spec.sessionId)).status).toBe(201);
+      const reread = await withSession(socketPath, spec.sessionId, (client) =>
+        projectionOf(client, seen.child),
+      );
+      expect(conversationOf(reread)).toEqual(conversationOf(seen.thread));
+      expect(await stopMachine(again)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "lists the servers a session's agent has open on its own socket alone, and stops one only for it",
+    async () => {
+      const stateDir = offlineState();
+      const socketPath = join(folder('mh-'), 's', 'host.sock');
+      const own = folder('mh-clis-');
+      writeFileSync(join(own, 'calls.tsv'), '');
+      writeFakeClis(own, join(own, 'calls.tsv'), ['claude']);
+      const configDir = join(machine.home(), '.claude-personal');
+      mkdirSync(configDir, { recursive: true });
+      const harness = {
+        id: 'personal',
+        driverId: 'claude',
+        binaryPath: join(own, 'claude'),
+        configDir,
+        extraArgs: [],
+      };
+      const open = (sessionId: string) =>
+        call(socketPath, 'POST', MACHINE_SESSIONS_PATH, {
+          sessionId,
+          cwd: folder('mh-run-'),
+          harness,
+          folderAnswer: 'no',
+        });
+      const withRunning = <A, E>(
+        sessionId: string,
+        use: (
+          client: Effect.Success<ReturnType<typeof connectMachineRunning>>,
+        ) => Effect.Effect<A, E, Scope.Scope>,
+      ) =>
+        Effect.runPromise(
+          Effect.scoped(
+            connectMachineRunning(socketPath, sessionId).pipe(
+              Effect.flatMap(use),
+              Effect.timeout(Duration.seconds(60)),
+            ),
+          ),
+        );
+      const serversOf = (sessionId: string) =>
+        withRunning(sessionId, (client) =>
+          client[RUNNING_WS_METHODS.subscribeServers]({}).pipe(
+            Stream.runHead,
+            Effect.map((head) => Option.getOrThrow(head).servers),
+          ),
+        );
+      // A server as an agent's command would have started it: in a group of its own, marked with
+      // the thread that the harness gives the CLI.
+      const listening = (threadId: string) =>
+        new Promise<{ readonly child: ChildProcess; readonly port: number }>((resolve, reject) => {
+          const child = spawn(
+            process.execPath,
+            [
+              '-e',
+              "const s = require('node:http').createServer().listen(0, '127.0.0.1', () => console.log(s.address().port));",
+            ],
+            {
+              env: { ...process.env, CONSOLA_THREAD_ID: threadId },
+              stdio: ['ignore', 'pipe', 'ignore'],
+              detached: true,
+            },
+          );
+          onTestFinished(() => {
+            child.kill('SIGKILL');
+          });
+          child.once('error', reject);
+          child.stdout?.once('data', (chunk: Buffer) =>
+            resolve({ child, port: Number(chunk.toString()) }),
+          );
+        });
+
+      const mine = await listening('session-sprocket-runs');
+      const theirs = await listening('session-sprocket-other');
+      // macOS keeps `lsof` in /usr/sbin, which the fakes' PATH leaves out.
+      const started = await startMachine(stateDir, socketPath, 'none', {
+        PATH: `${process.env.PATH ?? ''}:/usr/sbin`,
+      });
+      expect((await open('session-sprocket-runs')).status).toBe(201);
+      expect((await open('session-sprocket-other')).status).toBe(201);
+
+      const listed = await serversOf('session-sprocket-runs');
+      expect(listed).toEqual([
+        {
+          pid: mine.child.pid,
+          port: mine.port,
+          url: `http://localhost:${mine.port}`,
+          processName: expect.any(String),
+          // No harness here runs it, and it is in a group of its own.
+          command: null,
+          canStop: true,
+        },
+      ]);
+      const others = await serversOf('session-sprocket-other');
+      expect(others.map(({ port }) => port)).toEqual([theirs.port]);
+
+      // The other session's socket cannot stop it, even naming it as this one's list does.
+      const server = { pid: mine.child.pid ?? 0, port: mine.port };
+      const refused = await withRunning('session-sprocket-other', (client) =>
+        client[RUNNING_WS_METHODS.stopServer](server).pipe(Effect.flip),
+      );
+      expect(refused).toMatchObject({ _tag: 'RunningStopError', reason: 'not-running' });
+      expect(mine.child.exitCode).toBeNull();
+      expect(mine.child.signalCode).toBeNull();
+
+      // Its own does, and the list that is being followed says so.
+      const seen = await withRunning('session-sprocket-runs', (client) =>
+        Effect.gen(function* () {
+          const lists: RunningServer[][] = [];
+          yield* client[RUNNING_WS_METHODS.subscribeServers]({}).pipe(
+            Stream.tap(({ servers }) =>
+              Effect.gen(function* () {
+                lists.push([...servers]);
+                if (lists.length === 1) yield* client[RUNNING_WS_METHODS.stopServer](server);
+              }),
+            ),
+            Stream.takeUntil(({ servers }) => servers.length === 0),
+            Stream.runDrain,
+          );
+          return lists.map((list) => list.map(({ port }) => port));
+        }),
+      );
+      expect(seen).toEqual([[mine.port], []]);
+      expect(mine.child.signalCode).toBe('SIGTERM');
+      expect(theirs.child.exitCode).toBeNull();
+      expect(await stopMachine(started)).toBe(0);
     },
     TEST_TIMEOUT_MS,
   );
@@ -1164,19 +1441,68 @@ describe('the machine host', () => {
             attachments: [uploaded, uploaded],
           } as OrchestrationV2Command);
           expect(twice).toMatch(/twice/);
-          yield* client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+          // A window asks for the image as soon as it hears of the message, which the host's own
+          // snapshot of the thread may not hold yet.
+          const reads = yield* connectMachineReads(socketPath, spec.sessionId);
+          const readAtOnce = client.client[ORCHESTRATION_V2_WS_METHODS.subscribeThread]({
+            threadId: upload.threadId,
+          }).pipe(
+            Stream.filter((item) => JSON.stringify(item).includes(uploaded.id)),
+            Stream.take(1),
+            Stream.mapEffect(() =>
+              reads[ATTACHMENT_READ_WS_METHODS.read]({
+                threadId: upload.threadId,
+                attachmentId: uploaded.id,
+                offset: 0,
+              }),
+            ),
+            Stream.runHead,
+          );
+          const dispatched = client.client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
             ...sendMessage(spec, 'Look at this.', modelSelection),
             attachments: [uploaded],
-          } as OrchestrationV2Command);
+          } as OrchestrationV2Command).pipe(Effect.delay(Duration.millis(500)));
+          const [read] = yield* Effect.all([readAtOnce, dispatched], { concurrency: 'unbounded' });
+          expect(Option.getOrThrow(read).data).toEqual(bytes);
           for (;;) {
             const current = yield* projectionOf(client, spec.sessionId);
             if (current.turnItems.some((item) => item.type === 'user_message')) return current;
             yield* Effect.sleep(Duration.millis(100));
           }
-        }),
+        }).pipe(Effect.scoped),
       );
       const sent = projection.turnItems.find((item) => item.type === 'user_message');
       expect(sent?.type === 'user_message' && sent.attachments).toEqual([uploaded]);
+      // The sent image is read back on its own session's socket, from any byte, and on no other's.
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const own = yield* connectMachineReads(socketPath, spec.sessionId);
+            const read = own[ATTACHMENT_READ_WS_METHODS.read];
+            const asked = { threadId: upload.threadId, attachmentId: uploaded.id };
+            expect(yield* read({ ...asked, offset: 0 })).toEqual({
+              data: bytes,
+              sizeBytes: bytes.length,
+            });
+            expect((yield* read({ ...asked, offset: 600 })).data).toEqual(bytes.subarray(600));
+            const elsewhere = yield* connectMachineReads(socketPath, other.sessionId);
+            const readOther = elsewhere[ATTACHMENT_READ_WS_METHODS.read];
+            const refusals = [
+              // Another session's thread, and an id its own thread never sent.
+              yield* readOther({ ...asked, offset: 0 }).pipe(Effect.flip),
+              yield* readOther({
+                ...asked,
+                threadId: ThreadId.make(other.sessionId),
+                offset: 0,
+              }).pipe(Effect.flip),
+              yield* read({ ...asked, attachmentId: `${uploaded.id}0`, offset: 0 }).pipe(
+                Effect.flip,
+              ),
+            ];
+            for (const refusal of refusals) expect(refusal).toMatchObject({ reason: 'not-found' });
+          }),
+        ).pipe(Effect.timeout(Duration.seconds(60))),
+      );
       // Claude's harness read the stored file into its prompt: an image block of its bytes.
       const imageData = Buffer.from(bytes).toString('base64');
       const promptWithImage = () =>

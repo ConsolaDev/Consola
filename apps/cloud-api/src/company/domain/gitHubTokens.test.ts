@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   GITHUB_TOKEN_PURPOSES,
   grantedAsAsked,
+  grants,
   isGitHubTokenPurpose,
   scopeFor,
   TOKEN_PURPOSES,
@@ -55,12 +56,88 @@ describe('TOKEN_PURPOSES', () => {
     });
   });
 
-  it('never gives administration, workflows, secrets or anything beyond its purpose', () => {
-    for (const { permissions } of Object.values(TOKEN_PURPOSES)) {
-      expect(
-        Object.keys(permissions).every((name) => ['contents', 'pull_requests'].includes(name)),
-      ).toBe(true);
+  it('gives a session one repository, and workflows only where the installation granted it', () => {
+    expect(TOKEN_PURPOSES.session).toEqual({
+      permissions: { contents: 'write', pull_requests: 'write', workflows: 'write' },
+      maxRepositories: 1,
+      optional: ['workflows'],
+    });
+  });
+
+  it('never gives administration, secrets or anything beyond its purpose, workflows to a session alone', () => {
+    for (const [purpose, { permissions }] of Object.entries(TOKEN_PURPOSES)) {
+      const allowed =
+        purpose === 'session'
+          ? ['contents', 'pull_requests', 'workflows']
+          : ['contents', 'pull_requests'];
+      expect(Object.keys(permissions).every((name) => allowed.includes(name))).toBe(true);
     }
+  });
+});
+
+describe('grants', () => {
+  it('counts a permission at the level asked, or above it', () => {
+    expect(grants({ workflows: 'write' }, 'workflows', 'write')).toBe(true);
+    expect(grants({ workflows: 'admin' }, 'workflows', 'write')).toBe(true);
+    expect(grants({ workflows: 'read' }, 'workflows', 'read')).toBe(true);
+    expect(grants({ workflows: 'write' }, 'workflows', 'read')).toBe(true);
+  });
+
+  it('does not count a lower level, an unknown one, or no permission', () => {
+    expect(grants({ workflows: 'read' }, 'workflows', 'write')).toBe(false);
+    expect(grants({ workflows: 'banana' }, 'workflows', 'write')).toBe(false);
+    expect(grants({ contents: 'write' }, 'workflows', 'write')).toBe(false);
+    expect(grants({}, 'workflows', 'read')).toBe(false);
+  });
+});
+
+describe('scopeFor a session', () => {
+  const installation = { contents: 'write', pull_requests: 'write', metadata: 'read' };
+
+  it('asks for workflows where the installation granted it', () => {
+    expect(scopeFor(ask('session', [7]), { ...installation, workflows: 'write' })).toEqual({
+      ok: true,
+      withheld: [],
+      scope: {
+        installationId: 41,
+        repositoryIds: [7],
+        permissions: { contents: 'write', pull_requests: 'write', workflows: 'write' },
+      },
+    });
+  });
+
+  it('leaves workflows out, and says so, where it was not granted', () => {
+    expect(scopeFor(ask('session', [7]), installation)).toEqual({
+      ok: true,
+      withheld: ['workflows'],
+      scope: {
+        installationId: 41,
+        repositoryIds: [7],
+        permissions: { contents: 'write', pull_requests: 'write' },
+      },
+    });
+    expect(scopeFor(ask('session', [7]))).toMatchObject({ withheld: ['workflows'] });
+  });
+
+  it('leaves workflows out when it was granted only to read', () => {
+    expect(scopeFor(ask('session', [7]), { ...installation, workflows: 'read' })).toMatchObject({
+      withheld: ['workflows'],
+      scope: { permissions: { contents: 'write', pull_requests: 'write' } },
+    });
+  });
+
+  it('refuses two repositories', () => {
+    expect(scopeFor(ask('session', [7, 8]), installation)).toEqual({
+      ok: false,
+      problems: ['too-many-repositories'],
+    });
+  });
+
+  it('asks the other purposes for all they need, whatever was granted', () => {
+    expect(scopeFor(ask('factory-save', [7]), { workflows: 'write' })).toMatchObject({
+      withheld: [],
+      scope: { permissions: { contents: 'write' } },
+    });
   });
 });
 
@@ -68,6 +145,7 @@ describe('scopeFor', () => {
   it('is the installation, the repositories in order, and the purpose’s permissions', () => {
     expect(scopeFor(ask('review-run', [412, 410]))).toEqual({
       ok: true,
+      withheld: [],
       scope: {
         installationId: 41,
         repositoryIds: [410, 412],
@@ -132,6 +210,24 @@ describe('uncoveredRepositories', () => {
   it('names each repository the installation does not cover', () => {
     expect(uncoveredRepositories(scope, [{ id: 410 }])).toEqual([412]);
     expect(uncoveredRepositories(scope, [])).toEqual([410, 412]);
+  });
+});
+
+describe('grantedAsAsked for a narrowed scope', () => {
+  it('takes a token minted without workflows when the scope left it out', () => {
+    const narrowed: TokenScope = {
+      installationId: 41,
+      repositoryIds: [7],
+      permissions: { contents: 'write', pull_requests: 'write' },
+    };
+    const got = {
+      repositoryIds: [7],
+      permissions: { contents: 'write', pull_requests: 'write', metadata: 'read' },
+    };
+    expect(grantedAsAsked(narrowed, got)).toBe(true);
+    expect(
+      grantedAsAsked(narrowed, { ...got, permissions: { ...got.permissions, workflows: 'write' } }),
+    ).toBe(false);
   });
 });
 

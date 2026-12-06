@@ -1,13 +1,14 @@
 /**
  * The side panel for callers outside a component: window chords, the palette.
- * Each reads the stores when it is called, as a component would on render.
+ * Each reads the stores when it is called, as a component would on render,
+ * and acts on the side panel of the session on screen then.
  */
 import { checkoutPathForSession } from '../../shared/workspace';
 import {
   keyboardInSidePanel,
   keyboardToConversation,
 } from '../components/SidePanel/keyboardAfterClose';
-import { isInFront } from '../sidePanel/layout';
+import { isKindInFront } from '../sidePanel/layout';
 import { shortcutActs, tabFactsFor, tabKind } from '../sidePanel/tabKinds';
 import type { TabFacts, TabKindId } from '../sidePanel/tabKinds';
 import { foundPullRequestNow } from '../stores/branchPullRequestStore';
@@ -15,7 +16,7 @@ import { useCheckoutStore } from '../stores/checkoutStore';
 import { infoPanelShownNow, toggleInfoPanel } from '../stores/infoPanelRoomStore';
 import { useNavigationStore } from '../stores/navigationStore';
 import { usePreviewTabStore } from '../stores/previewTabStore';
-import { useSidePanelStore } from '../stores/sidePanelStore';
+import { layoutOf, useSidePanelStore } from '../stores/sidePanelStore';
 import { useWorkspaceStore } from '../stores/workspaceStore';
 
 /**
@@ -46,8 +47,9 @@ function appliesTo(kind: TabKindId, facts: TabFacts): boolean {
 }
 
 /**
- * What the kind's header button does, for its chord: opens its tab, or hides
- * the side panel while that tab is in front on screen. It acts when the
+ * What the kind's header button does, for its chord: opens its tab (a
+ * numbered kind's last used, else a new one), or hides the side panel while
+ * a tab of the kind is in front on screen. It acts when the
  * button would (`shortcutActs`): a kind in front is always pressed, even one
  * that does not apply to the session, because pressing it only hides the
  * panel. Does nothing, and answers false, with no session on screen, or for
@@ -58,11 +60,27 @@ export function pressShortcutOnScreen(kind: TabKindId): boolean {
   const facts = currentTabFacts();
   const entry = tabKind(kind);
   if (!facts || !entry) return false;
-  const { layout, pressShortcut } = useSidePanelStore.getState();
-  if (!shortcutActs(entry, facts, isInFront(layout, kind))) return false;
-  const handOn = keyboardIfSidePanelHides();
-  pressShortcut(kind);
+  const sessionId = facts.session.id;
+  const sidePanel = useSidePanelStore.getState();
+  if (!shortcutActs(entry, facts, isKindInFront(layoutOf(sidePanel, sessionId), kind))) {
+    return false;
+  }
+  const handOn = keyboardIfSidePanelHides(sessionId);
+  sidePanel.pressShortcut(sessionId, kind);
   handOn();
+  return true;
+}
+
+/**
+ * Makes a new tab of a numbered kind in the side panel of the session on
+ * screen, beside the one of it last used (Ctrl+Shift+` for Terminal), and
+ * gives it the keyboard as it attaches. Does nothing, and answers false,
+ * with no session on screen or for a kind that does not apply to it.
+ */
+export function openNewTabOnScreen(kind: TabKindId): boolean {
+  const facts = currentTabFacts();
+  if (!facts || !appliesTo(kind, facts)) return false;
+  useSidePanelStore.getState().openNewTab(facts.session.id, kind);
   return true;
 }
 
@@ -72,9 +90,10 @@ export function pressShortcutOnScreen(kind: TabKindId): boolean {
  * the Inbox or Automations included, since there is no side panel there.
  */
 export function toggleSidePanelOnScreen(): boolean {
-  if (!currentTabFacts()) return false;
-  const handOn = keyboardIfSidePanelHides();
-  useSidePanelStore.getState().toggleVisible();
+  const sessionId = currentTabFacts()?.session.id;
+  if (sessionId === undefined) return false;
+  const handOn = keyboardIfSidePanelHides(sessionId);
+  useSidePanelStore.getState().toggleVisible(sessionId);
   handOn();
   return true;
 }
@@ -91,44 +110,42 @@ export function toggleSidePanelOnScreen(): boolean {
  * the keyboard to the conversation, never to the body.
  */
 export function toggleInfoPanelOnScreen(): boolean {
-  if (!currentTabFacts()) return false;
+  const sessionId = currentTabFacts()?.session.id;
+  if (sessionId === undefined) return false;
   const wasInInfoPanel = !!document.activeElement?.closest('.info-panel');
-  toggleInfoPanel();
-  if (wasInInfoPanel && !infoPanelShownNow()) {
+  toggleInfoPanel(sessionId);
+  if (wasInInfoPanel && !infoPanelShownNow(sessionId)) {
     requestAnimationFrame(() => keyboardToConversation());
   }
   return true;
 }
 
 /**
- * For a chord that may hide the side panel: call it before the chord acts,
- * and what it returns after. Should the side panel have hidden with the
- * keyboard in it, or in a page, the keyboard goes to the conversation once
- * that has rendered (`keyboardToConversation`). From anywhere else it stays.
+ * For a chord that may hide the session's side panel: call it before the
+ * chord acts, and what it returns after. Should the side panel have hidden
+ * with the keyboard in it, or in a page, the keyboard goes to the
+ * conversation once that has rendered (`keyboardToConversation`). From
+ * anywhere else it stays.
  */
-function keyboardIfSidePanelHides(): () => void {
+function keyboardIfSidePanelHides(sessionId: string): () => void {
   const wasInSidePanel = keyboardInSidePanel();
   return () => {
-    if (wasInSidePanel && !useSidePanelStore.getState().layout.visible) {
+    if (wasInSidePanel && !layoutOf(useSidePanelStore.getState(), sessionId).visible) {
       requestAnimationFrame(() => keyboardToConversation());
     }
   };
 }
 
 /**
- * Whether the kind's view is on screen: a session is showing, the kind is in
- * front in a group on screen, and it applies to that session. A kind in front
- * that does not apply shows only why, with its view unmounted.
+ * Opens a changed file's diff as a preview, and brings the Files tab, where
+ * previews show, to the front in the session the file was chosen for.
  */
-export function kindOnScreen(kind: TabKindId): boolean {
-  const facts = currentTabFacts();
-  return (
-    facts !== null && isInFront(useSidePanelStore.getState().layout, kind) && appliesTo(kind, facts)
-  );
-}
-
-/** Opens a changed file's diff as a preview, and brings the Files tab, where previews show, to the front. */
-export function openDiffInFilesTab(rootPath: string, relativePath: string, staged: boolean): void {
+export function openDiffInFilesTab(
+  sessionId: string,
+  rootPath: string,
+  relativePath: string,
+  staged: boolean,
+): void {
   usePreviewTabStore.getState().openDiff(rootPath, relativePath, staged);
-  useSidePanelStore.getState().openKind('files');
+  useSidePanelStore.getState().openKind(sessionId, 'files');
 }

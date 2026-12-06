@@ -474,14 +474,13 @@ describe('a request from Slack, as the web app reads it', () => {
     const read = await harness.app.request(`/api/cloud-sessions/${session.id}`, {
       headers: owner.headers,
     });
-    expect(await answered(read, getCloudSession)).toEqual([200, session]);
+    expect(await answered(read, getCloudSession)).toEqual([200, { ...session, waiting: null }]);
 
     const run = await harness.app.request(`/api/runs/${session.id}`, { headers: owner.headers });
     const [status, body] = await answered(run, getRun);
     expect(status).toBe(200);
     expect(body).toMatchObject({
       run: {
-        kind: 'request',
         trigger: 'event',
         triggerDetail: 'slack_dm',
         startedBy: owner.personId,

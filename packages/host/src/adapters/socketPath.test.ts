@@ -48,6 +48,7 @@ const session: ServedSession = {
     sessionId: 'session-sprocket-socket',
     namesMachine: true,
     sideChats: false,
+    subagentThreads: false,
   }),
   runtime: {} as ThreadHandle,
 };

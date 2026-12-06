@@ -3,12 +3,20 @@
  * at the end and follows the end while the person is there, stays where they scrolled to, and
  * says where the thread stands.
  */
+import { NodeId, ProviderTurnId, RunId } from '@consola/conversation';
 import type { OrchestrationV2TurnItem } from '@consola/conversation';
 import { act } from 'react';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vite-plus/test';
 
-import { assistantMessage, projectionOf, userMessage } from '../testing/items.ts';
+import {
+  assistantMessage,
+  FIXTURE_AT,
+  FIXTURE_THREAD,
+  itemBase,
+  projectionOf,
+  userMessage,
+} from '../testing/items.ts';
 import { frames, render } from '../testing/render.tsx';
 import { ConversationTimeline } from './ConversationTimeline.tsx';
 
@@ -143,6 +151,144 @@ describe('a long conversation', () => {
   });
 });
 
+describe('the position rail', () => {
+  const part = (container: HTMLElement, selector: string) =>
+    container.querySelector<HTMLElement>(`.cui-rail-${selector}`) as HTMLElement;
+  const key = async (element: HTMLElement, name: string) =>
+    act(async () => {
+      element.dispatchEvent(
+        new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }),
+      );
+    });
+  /** Waits until the message that says `words` is drawn where a jump leaves it. */
+  const landsOn = async (container: HTMLElement, words: string) =>
+    expect
+      .poll(
+        async () => {
+          await frames();
+          const row = [...container.querySelectorAll('.cui-timeline-row')].find(
+            (candidate) =>
+              candidate.querySelector('.cui-user-message')?.textContent?.startsWith(words) === true,
+          );
+          if (row === undefined) return Number.POSITIVE_INFINITY;
+          const top = scrollerOf(container).getBoundingClientRect().top;
+          return Math.abs(row.getBoundingClientRect().top - top - 24);
+        },
+        { timeout: 15_000 },
+      )
+      .toBeLessThan(3);
+  const opened = async (count = 400) => {
+    const view = await render(
+      <ConversationTimeline projection={projectionOf(conversation(count))} />,
+    );
+    await settledAtEnd(scrollerOf(view.container));
+    return view;
+  };
+
+  it('previews on hover and goes to a message on a press, leaving the keyboard alone', async () => {
+    const { container } = await opened();
+    const strip = part(container, 'strip');
+    const box = strip.getBoundingClientRect();
+    const at = (type: string) =>
+      new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: box.left + 4,
+        clientY: box.top + box.height / 2,
+      });
+    await act(async () => void strip.dispatchEvent(at('mousemove')));
+    expect(part(container, 'preview').textContent).toContain('Question 200');
+    const before = document.activeElement;
+    await act(async () => void strip.dispatchEvent(at('click')));
+    await landsOn(container, 'Question 200');
+    expect(container.querySelector('.cui-to-end')).not.toBeNull();
+    expect(document.activeElement).toBe(before);
+    // Every row is measured: each starts where the one before it ends, with no gap.
+    await expect
+      .poll(async () => {
+        await frames();
+        const boxes = [...container.querySelectorAll('.cui-timeline-row')].map((row) =>
+          row.getBoundingClientRect(),
+        );
+        return Math.max(
+          ...boxes.slice(1).map((next, index) => Math.abs(next.top - (boxes[index]?.bottom ?? 0))),
+        );
+      })
+      .toBeLessThan(2);
+  });
+
+  it('previews with the arrows, and goes there with Enter', async () => {
+    const { container } = await opened();
+    const strip = part(container, 'strip');
+    const top = scrollerOf(container).scrollTop;
+    await act(async () => strip.focus());
+    await key(strip, 'End');
+    await key(strip, 'ArrowUp');
+    expect(strip.getAttribute('aria-label')).toBe('Jump to message: Question 396');
+    expect(scrollerOf(container).scrollTop).toBe(top);
+    await key(strip, 'Escape');
+    expect(part(container, 'preview')).toBeNull();
+    await key(strip, 'Home');
+    await key(strip, 'Enter');
+    await expect
+      .poll(
+        async () => {
+          await frames();
+          return scrollerOf(container).scrollTop;
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(0);
+  });
+
+  it('goes a turn at a time with Previous and Next', async () => {
+    const { container } = await opened();
+    const strip = part(container, 'strip');
+    const step = (direction: string) =>
+      container.querySelector<HTMLButtonElement>(
+        `.cui-rail-step[data-direction="${direction}"]`,
+      ) as HTMLButtonElement;
+    expect(step('next').disabled).toBe(true);
+    const box = strip.getBoundingClientRect();
+    await act(
+      async () =>
+        void strip.dispatchEvent(
+          new MouseEvent('click', { bubbles: true, clientY: box.top + box.height / 2 }),
+        ),
+    );
+    await landsOn(container, 'Question 200');
+    // The scroll has ended: the view knows where it stands.
+    await expect.poll(() => step('next').disabled).toBe(false);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+    await act(async () => step('next').click());
+    await landsOn(container, 'Question 202');
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+    await act(async () => step('previous').click());
+    await landsOn(container, 'Question 200');
+  });
+
+  it('stays away until there are two messages', async () => {
+    const one = await render(<ConversationTimeline projection={projectionOf(conversation(2))} />);
+    expect(one.container.querySelector('.cui-rail')).toBeNull();
+    const two = await render(<ConversationTimeline projection={projectionOf(conversation(4))} />);
+    await frames();
+    expect(two.container.querySelectorAll('.cui-rail-bar').length).toBe(2);
+  });
+
+  it.each([
+    [1400, '1'],
+    [600, '0'],
+  ])('shows at rest only where the margin has room: %ipx wide', async (width, opacity) => {
+    const { container } = await render(
+      <div style={{ width, height: 600 }}>
+        <ConversationTimeline projection={projectionOf(conversation(8))} />
+      </div>,
+    );
+    await frames();
+    expect(getComputedStyle(container.querySelector('.cui-rail') as Element).opacity).toBe(opacity);
+  });
+});
+
 describe('for a screen reader', () => {
   it('is a list, not a live region, and announces a summary of each new item', async () => {
     const items = conversation(4);
@@ -151,7 +297,7 @@ describe('for a screen reader', () => {
     const list = view.container.querySelector('.cui-timeline-rows');
     expect(list?.tagName).toBe('UL');
     expect(list?.closest('[aria-live]')).toBeNull();
-    const live = view.container.querySelector('[aria-live="polite"]');
+    const live = view.container.querySelector('.cui-timeline-frame > [aria-live="polite"]');
     // What was there when the view opened is not read out.
     expect(live?.textContent).toBe('');
 
@@ -276,5 +422,158 @@ describe('where the thread stands', () => {
     await frames();
     const scroller = scrollerOf(view.container);
     expect(scroller.scrollHeight).toBe(scroller.clientHeight);
+  });
+});
+
+describe('usage limits and MCP sign-in notices', () => {
+  it('collapses adjacent MCP sign-in notices into one expandable row', async () => {
+    const notices: OrchestrationV2TurnItem[] = [
+      userMessage('u1', 0, 'Hi'),
+      {
+        ...itemBase('sign-in-1', 1),
+        type: 'system_notice',
+        message: 'The notion MCP server needs a sign-in before Claude can use it.',
+        mcpSignIn: { server: 'notion' },
+      },
+      {
+        ...itemBase('sign-in-2', 2),
+        type: 'system_notice',
+        message: 'The miro MCP server needs a sign-in before Claude can use it.',
+        mcpSignIn: { server: 'miro' },
+      },
+    ];
+    const { container } = await render(<ConversationTimeline projection={projectionOf(notices)} />);
+    await frames();
+    const rows = container.querySelectorAll('.cui-timeline-row');
+    expect(rows).toHaveLength(2);
+    const details = container.querySelector<HTMLDetailsElement>('details.cui-disclosure');
+    expect(details?.open).toBe(false);
+    expect(details?.querySelector('summary')?.textContent).toBe('2 MCP servers need a sign-in');
+    await act(async () => {
+      details?.querySelector('summary')?.click();
+    });
+    expect(details?.open).toBe(true);
+    expect(details?.textContent).toContain('notion');
+    expect(details?.textContent).toContain('miro');
+  });
+
+  it('hides duplicate usage-limit rows when the composer strip shows the active stop', async () => {
+    const runId = RunId.make('run-limit');
+    const rootNodeId = NodeId.make('node-root');
+    const providerTurnId = ProviderTurnId.make('turn-limit');
+    const base = projectionOf([
+      { ...userMessage('u1', 0, 'Hi'), runId, nodeId: rootNodeId },
+      {
+        ...assistantMessage(
+          'a1',
+          1,
+          "You've hit your 5-hour limit · resets 3:20pm (Europe/Stockholm)",
+        ),
+        runId,
+        nodeId: rootNodeId,
+        providerTurnId,
+      },
+      {
+        ...itemBase('e1', 2, 'failed'),
+        runId,
+        nodeId: rootNodeId,
+        providerTurnId,
+        type: 'error',
+        failure: {
+          class: 'usage_limit',
+          message: 'Claude API rate limit reached. Try again later.',
+          code: 'api_error_429',
+          retryable: false,
+          resetAt: '2026-12-02T14:20:00.000Z',
+        },
+      },
+    ]);
+    const projection = {
+      ...base,
+      runs: [
+        {
+          ...({} as (typeof base.runs)[number]),
+          id: runId,
+          threadId: FIXTURE_THREAD,
+          ordinal: 1,
+          rootNodeId,
+          status: 'failed' as const,
+          requestedAt: FIXTURE_AT,
+          startedAt: FIXTURE_AT,
+          completedAt: FIXTURE_AT,
+        },
+      ],
+    };
+    const { container, rerender } = await render(
+      <ConversationTimeline hideUsageLimitNotice projection={projection} />,
+    );
+    await frames();
+    expect(container.querySelectorAll('.cui-timeline-row')).toHaveLength(1);
+    expect(container.textContent).not.toContain('5-hour limit');
+    expect(container.textContent).not.toContain('rate limit reached');
+
+    await rerender(<ConversationTimeline hideUsageLimitNotice={false} projection={projection} />);
+    await frames();
+    expect(container.querySelectorAll('.cui-timeline-row')).toHaveLength(3);
+  });
+});
+
+describe('pictures on the conversation’s own computer', () => {
+  it('load without moving what the person reads, scrolling up, down and up again', async () => {
+    const canvas = new OffscreenCanvas(1600, 1000);
+    canvas.getContext('2d')?.fillRect(0, 0, 1600, 1000);
+    const picture = await canvas.convertToBlob({ type: 'image/png' });
+    const loadLocalImage = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      return picture;
+    };
+    const items = conversation(60).map((item, index) =>
+      index % 6 === 0
+        ? userMessage(`user-${index}`, index, `A picture\n\n![shot](/tmp/${index}.png)`)
+        : item,
+    );
+    const { container } = await render(
+      <ConversationTimeline loadLocalImage={loadLocalImage} projection={projectionOf(items)} />,
+    );
+    const scroller = scrollerOf(container);
+    const loaded = async () => {
+      await expect
+        .poll(async () => {
+          await frames(2);
+          return container.querySelector('[data-loading-image]');
+        })
+        .toBeNull();
+    };
+    await loaded();
+    await settledAtEnd(scroller);
+    expect(container.querySelector('img')).not.toBeNull();
+
+    const rowsInView = () => {
+      const view = scroller.getBoundingClientRect();
+      const tops = new Map<string | undefined, number>();
+      for (const row of container.querySelectorAll<HTMLElement>('.cui-timeline-row')) {
+        const { top, bottom } = row.getBoundingClientRect();
+        if (bottom > view.top && top < view.bottom) tops.set(row.dataset.index, top);
+      }
+      return tops;
+    };
+    let compared = 0;
+    for (const step of [-150, 150, -150]) {
+      for (let moves = 0; moves < 10; moves += 1) {
+        const before = rowsInView();
+        await act(async () => {
+          scroller.scrollTop += step;
+          scroller.dispatchEvent(new Event('scroll'));
+        });
+        await loaded();
+        for (const [index, top] of rowsInView()) {
+          const was = before.get(index);
+          if (was === undefined) continue;
+          compared += 1;
+          expect(Math.abs(top - (was - step)), `row ${index}`).toBeLessThanOrEqual(2);
+        }
+      }
+    }
+    expect(compared).toBeGreaterThan(30);
   });
 });

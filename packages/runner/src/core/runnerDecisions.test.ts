@@ -12,23 +12,22 @@ import {
   AGENT_RUN_FILE,
   AGENT_RUN_RELAY_TOKENS_FILE,
   agentRunFilesFor,
-  cellUrlProblem,
-  EndedSessions,
+  apiUrlProblem,
   HostLineBuffer,
-  harnessesFromEnv,
+  GIT_TOKEN_FILE,
+  harnessRefusal,
   JsonScrubber,
+  leftoverVariables,
   lifetimeStopAfterMs,
-  MAX_ENDED_SESSIONS,
   MAX_ERROR_LENGTH,
   MAX_LINE_BYTES,
   MAX_OTHER_LINE_BYTES,
-  offerRefusal,
-  Pings,
-  RECONNECT_CAP_MS,
+  NO_LONGER_READ,
   RECORD_LINE_START,
+  TOO_LONG_RECORD_LINE,
   RUNNER_SECRET_VARIABLES,
-  readRepositories,
-  reconnectDelayMs,
+  SAFE_REASON_MAX,
+  safeReason,
   SANDBOX_LEASE_RENEW_SECONDS,
   SANDBOX_LEASE_SECONDS,
   SESSION_START_ARGV,
@@ -49,88 +48,6 @@ import {
 import type { SandboxEnd } from './runnerDecisions.ts';
 
 const ID = 'session-sprocket-1';
-
-describe('harnessesFromEnv', () => {
-  it('offers claude for an Anthropic key', () => {
-    expect(harnessesFromEnv({ ANTHROPIC_API_KEY: 'k' })).toEqual(['claude']);
-  });
-
-  it('offers codex for an OpenAI key', () => {
-    expect(harnessesFromEnv({ OPENAI_API_KEY: 'k' })).toEqual(['codex']);
-  });
-
-  it('offers both for both keys, in the protocol order', () => {
-    expect(harnessesFromEnv({ OPENAI_API_KEY: 'o', ANTHROPIC_API_KEY: 'a' })).toEqual([
-      'claude',
-      'codex',
-    ]);
-  });
-
-  it('offers nothing with no key, or an empty one', () => {
-    expect(harnessesFromEnv({})).toEqual([]);
-    expect(harnessesFromEnv({ ANTHROPIC_API_KEY: '', OPENAI_API_KEY: undefined })).toEqual([]);
-  });
-});
-
-describe('readRepositories', () => {
-  it('reads a comma-separated list of owner/name, trimming spaces', () => {
-    expect(readRepositories('sprocket/catalog-portal, sprocket/acme.web')).toEqual({
-      ok: true,
-      repositories: ['sprocket/catalog-portal', 'sprocket/acme.web'],
-    });
-  });
-
-  it('keeps each repository once', () => {
-    expect(readRepositories('sprocket/a,sprocket/a')).toEqual({
-      ok: true,
-      repositories: ['sprocket/a'],
-    });
-  });
-
-  it.each([
-    ['nothing', undefined],
-    ['an empty list', ' , '],
-  ])('refuses %s', (_case, value) => {
-    expect(readRepositories(value)).toMatchObject({ ok: false });
-  });
-
-  it.each(['sprocket', 'sprocket/..', 'sprocket/.git', 'https://github.com/sprocket/a'])(
-    'refuses %s, naming it',
-    (repository) => {
-      const read = readRepositories(`sprocket/a,${repository}`);
-      expect(read.ok).toBe(false);
-      if (!read.ok) expect(read.problem).toContain(repository);
-    },
-  );
-});
-
-describe('cellUrlProblem', () => {
-  it.each([
-    'wss://eu.cells.sprocket.test/api/runner',
-    'ws://127.0.0.1:3101/api/runner',
-    'ws://127.4.5.6/api/runner',
-    'ws://localhost:3101/api/runner',
-    'ws://[::1]:3101/api/runner',
-  ])('takes %s', (url) => {
-    expect(cellUrlProblem(url)).toBeNull();
-  });
-
-  it.each([
-    ['ws: to a host that is not loopback', 'ws://eu.cells.sprocket.test/api/runner', /loopback/],
-    ['ws: to a LAN address', 'ws://192.168.1.20:3101/api/runner', /loopback/],
-    ['http:', 'https://eu.cells.sprocket.test/api/runner', /wss:/],
-    ['no address at all', 'sprocket', /--cell-url/],
-    ['user info', 'wss://runner:secret@eu.cells.sprocket.test/api/runner', /credentials/],
-    ['a query', 'wss://eu.cells.sprocket.test/api/runner?token=sprocket', /query/],
-    ['a fragment', 'wss://eu.cells.sprocket.test/api/runner#sprocket', /fragment/],
-  ])('refuses %s', (_case, url, problem) => {
-    expect(cellUrlProblem(url)).toMatch(problem);
-  });
-
-  it('never quotes user info it refuses', () => {
-    expect(cellUrlProblem('wss://runner:s3cret@eu.cells.sprocket.test/x')).not.toContain('s3cret');
-  });
-});
 
 describe('HostLineBuffer', () => {
   it('joins a line split across chunks', () => {
@@ -217,6 +134,30 @@ describe('HostLineBuffer', () => {
       expect(inChunks(title, size)).toEqual([title, '{"type":"ready","port":4}']);
       expect(inChunks(`${title}x`, size)).toEqual(['{"type":"ready","port":4}']);
     }
+  });
+
+  it('says where it dropped a record line for its length, among the lines it read, and nothing of any other line', () => {
+    const buffer = new HostLineBuffer({ recordMaxBytes: 40, otherMaxBytes: 30 });
+    const record = `${RECORD_LINE_START}event","event":1}`;
+    const long = `${RECORD_LINE_START}event","event":"${'x'.repeat(40)}"}`;
+    const ready = '{"type":"ready","port":1}';
+    expect(buffer.read(`${record}\n${long}\n${ready}\n`)).toEqual([
+      record,
+      TOO_LONG_RECORD_LINE,
+      ready,
+    ]);
+    // In chunks: said once, as it grows too long, and the line after it read.
+    expect(buffer.read(long.slice(0, 30))).toEqual([]);
+    expect(buffer.read(long.slice(30))).toEqual([TOO_LONG_RECORD_LINE]);
+    expect(buffer.read('more')).toEqual([]);
+    expect(buffer.read(`\n${record}\n`)).toEqual([record]);
+    // Any other line too long is dropped with no word: the start script and the agent print
+    // what they like.
+    expect(buffer.read(`{"type":"title","title":"${'t'.repeat(40)}"}\n${ready}\n`)).toEqual([
+      ready,
+    ]);
+    // `push` hands on the lines alone.
+    expect(buffer.push(`${long}\n${record}\n`)).toEqual([record]);
   });
 
   it('counts a line in bytes of UTF-8, never in UTF-16 code units', () => {
@@ -397,14 +338,24 @@ describe('updateForExit', () => {
     });
   });
 
-  it('is stopped whenever the cell asked for the stop, ready or not', () => {
-    for (const ready of [true, false]) {
-      expect(
-        updateForExit(
-          ID,
-          ended({ exitCode: null, stoppedByRunner: true, stopRequested: true, ready }),
-        ),
-      ).toMatchObject({ status: 'stopped' });
+  it('is stopped when the cell asked for the stop once the session was ready', () => {
+    expect(
+      updateForExit(ID, ended({ exitCode: null, stoppedByRunner: true, stopRequested: true })),
+    ).toEqual({ type: 'session.update', sessionId: ID, status: 'stopped' });
+  });
+
+  it('is failed, never stopped, when the cell asked for the stop before the session was ready', () => {
+    for (const end of [
+      { exitCode: null, stoppedByRunner: true },
+      { exitCode: 0, sawExitLine: true },
+      { exitCode: 1, lastStderrLine: 'fatal: no repo' },
+    ]) {
+      expect(updateForExit(ID, ended({ ...end, stopRequested: true, ready: false }))).toEqual({
+        type: 'session.update',
+        sessionId: ID,
+        status: 'failed',
+        error: 'The session was stopped before it was ready.',
+      });
     }
   });
 
@@ -728,31 +679,64 @@ describe('scrubUpdate', () => {
   });
 });
 
-describe('offerRefusal', () => {
-  const offer = { repositories: ['sprocket/catalog-portal'], harnesses: ['claude' as const] };
+describe('harnessRefusal', () => {
+  it('takes a harness the runner runs', () => {
+    expect(harnessRefusal(['claude', 'codex'], 'codex')).toBeNull();
+  });
 
-  it('takes a repository and a harness the runner offers', () => {
+  it('refuses a harness it does not run, naming it', () => {
+    expect(harnessRefusal(['claude'], 'codex')).toBe('This runner does not run codex.');
+  });
+});
+
+describe('apiUrlProblem', () => {
+  it.each([
+    'https://api.sprocket.test',
+    'https://api.sprocket.test/',
+    'https://api.sprocket.test:8443',
+    'http://127.0.0.1:3100',
+    'http://localhost:3100',
+    'http://[::1]:3100',
+  ])('takes %s', (url) => {
+    expect(apiUrlProblem(url)).toBeNull();
+  });
+
+  it.each([
+    ['http://example.test', /loopback/],
+    ['https://api.sprocket.test/api', /no path/],
+    ['https://api.sprocket.test/?token=x', /query/],
+    ['https://api.sprocket.test/#frag', /query or a fragment/],
+    ['https://runner@api.sprocket.test', /credentials/],
+    ['not a url', /address of the cloud API/],
+    ['ftp://api.sprocket.test', /https:/],
+    ['wss://api.sprocket.test/api/runner', /no longer dials a socket/],
+    ['ws://127.0.0.1:3100/api/runner', /--api-url takes the API's address/],
+  ])('refuses %s', (url, problem) => {
+    expect(apiUrlProblem(url)).toMatch(problem);
+  });
+
+  it('never quotes an address that carries user info', () => {
+    for (const url of [
+      'https://runner:s3cret@api.sprocket.test',
+      'wss://runner:s3cret@api.sprocket.test/x',
+      'http://runner:s3cret@example.test',
+    ]) {
+      expect(apiUrlProblem(url)).not.toContain('s3cret');
+    }
+  });
+});
+
+describe('leftoverVariables', () => {
+  it('names each variable of NO_LONGER_READ that is set, even to nothing, never its value', () => {
     expect(
-      offerRefusal(offer, { repository: 'sprocket/catalog-portal', harness: 'claude' }),
-    ).toBeNull();
-  });
-
-  it('refuses a repository it does not offer, naming it', () => {
-    expect(offerRefusal(offer, { repository: 'sprocket/other', harness: 'claude' })).toMatch(
-      /sprocket\/other/,
-    );
-  });
-
-  it('refuses a harness it does not offer, naming it', () => {
-    expect(
-      offerRefusal(offer, { repository: 'sprocket/catalog-portal', harness: 'codex' }),
-    ).toMatch(/codex/);
-  });
-
-  it('takes a start with no repository, checking its harness alone', () => {
-    expect(offerRefusal(offer, { harness: 'claude' })).toBeNull();
-    expect(offerRefusal({ ...offer, repositories: [] }, { harness: 'claude' })).toBeNull();
-    expect(offerRefusal(offer, { harness: 'codex' })).toMatch(/codex/);
+      leftoverVariables({
+        GIT_TOKEN: 'ghp_x',
+        ANTHROPIC_API_KEY: '',
+        OPENAI_API_KEY: 'k',
+        PATH: '/',
+      }),
+    ).toEqual(['GIT_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY']);
+    expect(leftoverVariables({ CONSOLA_RUNNER_SECRET: 's' })).toEqual([]);
   });
 });
 
@@ -765,34 +749,43 @@ describe('sandboxEnvFor', () => {
     harness,
     passPublicKeyPem: '-----BEGIN PUBLIC KEY-----\nMCow\n-----END PUBLIC KEY-----\n',
   });
-  const secrets = {
-    gitToken: 'ghp_sprocket',
-    apiKeys: { claude: 'sk-ant-sprocket', codex: 'sk-openai-sprocket' },
-  };
+  const KEY = 'sk-ant-sprocket';
 
-  it('gives a claude session its variables and the Anthropic key only', () => {
-    expect(sandboxEnvFor(start('claude'), secrets, 10)).toEqual({
+  it('gives a claude session its variables, a pointer to the token file, and the Anthropic key only', () => {
+    expect(sandboxEnvFor(start('claude'), KEY, 10)).toEqual({
       CONSOLA_SESSION_ID: ID,
       CONSOLA_HARNESS: 'claude',
       CONSOLA_REPOSITORY: 'sprocket/catalog-portal',
       CONSOLA_PASS_PUBLIC_KEY: start('claude').passPublicKeyPem,
       CONSOLA_SESSION_IDLE_MINUTES: '10',
-      GIT_TOKEN: 'ghp_sprocket',
-      ANTHROPIC_API_KEY: 'sk-ant-sprocket',
+      CONSOLA_GIT_TOKEN_FILE: GIT_TOKEN_FILE,
+      ANTHROPIC_API_KEY: KEY,
     });
+    expect(GIT_TOKEN_FILE).toBe('/workspace/.consola/git-token');
   });
 
-  it('gives a codex session the OpenAI key only', () => {
-    const env = sandboxEnvFor(start('codex'), secrets, 2.5);
+  it('gives a codex session the model key under the OpenAI name only', () => {
+    const env = sandboxEnvFor(start('codex'), 'sk-openai-sprocket', 2.5);
     expect(env.OPENAI_API_KEY).toBe('sk-openai-sprocket');
     expect(env).not.toHaveProperty('ANTHROPIC_API_KEY');
     expect(env.CONSOLA_SESSION_IDLE_MINUTES).toBe('2.5');
   });
 
-  it('gives no git token when the runner has none', () => {
-    expect(
-      sandboxEnvFor(start('claude'), { ...secrets, gitToken: undefined }, 10),
-    ).not.toHaveProperty('GIT_TOKEN');
+  it('gives no key variable for an empty model key', () => {
+    expect(sandboxEnvFor(start('claude'), '', 10)).not.toHaveProperty('ANTHROPIC_API_KEY');
+  });
+
+  it('never gives a token, in any variable, for any kind of session', () => {
+    const { checkout: _checkout, ...noCheckout } = run;
+    for (const session of [
+      start('claude'),
+      { ...start('claude'), agentRun: run },
+      { ...start('claude'), agentRun: noCheckout },
+    ]) {
+      const env = sandboxEnvFor(session, KEY, 10);
+      expect(env).not.toHaveProperty('GIT_TOKEN');
+      expect(env).not.toHaveProperty('GH_TOKEN');
+    }
   });
 
   it('names the session template and its start command', () => {
@@ -808,37 +801,33 @@ describe('sandboxEnvFor', () => {
     files: [{ path: 'agents/reviewer.md', content: '# Reviewer\n' }],
   };
 
-  it('gives an agent run where its run is, the commit to check out, and the git token for gh', () => {
-    expect(sandboxEnvFor({ ...start('claude'), agentRun: run }, secrets, 10)).toEqual({
-      ...sandboxEnvFor(start('claude'), secrets, 10),
+  it('gives an agent run where its run is, the commit to check out, and the token file for gh', () => {
+    expect(sandboxEnvFor({ ...start('claude'), agentRun: run }, KEY, 10)).toEqual({
+      ...sandboxEnvFor(start('claude'), KEY, 10),
       CONSOLA_AGENT_RUN: AGENT_RUN_FILE,
       CONSOLA_CHECKOUT_REF: 'refs/pull/12/head',
       CONSOLA_CHECKOUT_SHA: 'a'.repeat(40),
-      GH_TOKEN: 'ghp_sprocket',
+      CONSOLA_GH_TOKEN_FILE: GIT_TOKEN_FILE,
     });
     expect(AGENT_RUN_FILE).toBe('/workspace/.consola/agent-run.json');
   });
 
-  it('gives an agent run with no checkout and no git token neither', () => {
+  it('gives an agent run with no checkout no checkout variables', () => {
     const { checkout: _checkout, ...noCheckout } = run;
-    const env = sandboxEnvFor(
-      { ...start('claude'), agentRun: noCheckout },
-      { ...secrets, gitToken: undefined },
-      10,
-    );
+    const env = sandboxEnvFor({ ...start('claude'), agentRun: noCheckout }, KEY, 10);
     expect(env.CONSOLA_AGENT_RUN).toBe(AGENT_RUN_FILE);
-    for (const name of ['CONSOLA_CHECKOUT_REF', 'CONSOLA_CHECKOUT_SHA', 'GH_TOKEN', 'GIT_TOKEN']) {
+    for (const name of ['CONSOLA_CHECKOUT_REF', 'CONSOLA_CHECKOUT_SHA']) {
       expect(env).not.toHaveProperty(name);
     }
   });
 
   it("gives an ordinary session none of an agent run's variables", () => {
-    const env = sandboxEnvFor(start('claude'), secrets, 10);
+    const env = sandboxEnvFor(start('claude'), KEY, 10);
     for (const name of [
       'CONSOLA_AGENT_RUN',
       'CONSOLA_CHECKOUT_REF',
       'CONSOLA_CHECKOUT_SHA',
-      'GH_TOKEN',
+      'CONSOLA_GH_TOKEN_FILE',
     ]) {
       expect(env).not.toHaveProperty(name);
     }
@@ -887,10 +876,10 @@ describe('sandboxEnvFor', () => {
   });
 
   it('names where the relay tokens are, never a token, and only for a run with a relay', () => {
-    const env = sandboxEnvFor({ ...start('claude'), agentRun: { ...run, relay } }, secrets, 10);
+    const env = sandboxEnvFor({ ...start('claude'), agentRun: { ...run, relay } }, KEY, 10);
     expect(env.CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE).toBe(AGENT_RUN_RELAY_TOKENS_FILE);
     for (const token of relayTokens) expect(JSON.stringify(env)).not.toContain(token);
-    expect(sandboxEnvFor({ ...start('claude'), agentRun: run }, secrets, 10)).not.toHaveProperty(
+    expect(sandboxEnvFor({ ...start('claude'), agentRun: run }, KEY, 10)).not.toHaveProperty(
       'CONSOLA_AGENT_RUN_RELAY_TOKENS_FILE',
     );
   });
@@ -903,31 +892,40 @@ describe('sandboxEnvFor', () => {
     expect(sessionSecretValuesOf(start('claude'))).toEqual([]);
   });
 
-  it('gives a session with no repository no repository and no git token, so it can push nowhere', () => {
+  it('gives a session with no repository no repository and no token file, so it can push nowhere', () => {
     const { repository: _repository, ...withNone } = start('claude');
     const { checkout: _checkout, ...onNoCheckout } = run;
     for (const session of [withNone, { ...withNone, agentRun: onNoCheckout }]) {
-      const env = sandboxEnvFor(session, secrets, 10);
-      for (const name of ['CONSOLA_REPOSITORY', 'GIT_TOKEN', 'GH_TOKEN']) {
+      const env = sandboxEnvFor(session, KEY, 10);
+      for (const name of [
+        'CONSOLA_REPOSITORY',
+        'CONSOLA_GIT_TOKEN_FILE',
+        'CONSOLA_GH_TOKEN_FILE',
+      ]) {
         expect(env).not.toHaveProperty(name);
       }
-      // Nothing the sandbox is given holds the token, under any name.
-      expect(Object.values(env)).not.toContain(secrets.gitToken);
       expect(env.CONSOLA_HARNESS).toBe('claude');
-      expect(env.ANTHROPIC_API_KEY).toBe('sk-ant-sprocket');
+      expect(env.ANTHROPIC_API_KEY).toBe(KEY);
     }
-    expect(sandboxEnvFor({ ...withNone, agentRun: onNoCheckout }, secrets, 10)).toEqual({
+    expect(sandboxEnvFor({ ...withNone, agentRun: onNoCheckout }, KEY, 10)).toEqual({
       CONSOLA_SESSION_ID: ID,
       CONSOLA_HARNESS: 'claude',
       CONSOLA_PASS_PUBLIC_KEY: withNone.passPublicKeyPem,
       CONSOLA_SESSION_IDLE_MINUTES: '10',
-      ANTHROPIC_API_KEY: 'sk-ant-sprocket',
+      ANTHROPIC_API_KEY: KEY,
       CONSOLA_AGENT_RUN: AGENT_RUN_FILE,
     });
   });
 
-  it('lists GH_TOKEN among the secrets, so its value is scrubbed like the git token', () => {
-    expect(RUNNER_SECRET_VARIABLES).toContain('GH_TOKEN');
+  it("lists only the runner's own secrets, and the variables an earlier runner read apart", () => {
+    expect([...RUNNER_SECRET_VARIABLES]).toEqual(['CONSOLA_RUNNER_SECRET', 'E2B_API_KEY']);
+    expect([...NO_LONGER_READ]).toEqual([
+      'CONSOLA_RUNNER_REPOSITORIES',
+      'GIT_TOKEN',
+      'GH_TOKEN',
+      'ANTHROPIC_API_KEY',
+      'OPENAI_API_KEY',
+    ]);
   });
 });
 
@@ -1008,126 +1006,21 @@ describe('lifetimeStopAfterMs', () => {
   });
 });
 
-describe('reconnectDelayMs', () => {
-  it('grows with each failure and stays within half to all of its step', () => {
-    expect(reconnectDelayMs(0, 0)).toBe(250);
-    expect(reconnectDelayMs(0, 0.999999)).toBeCloseTo(500, 0);
-    expect(reconnectDelayMs(3, 0)).toBe(2000);
+describe('safeReason', () => {
+  it('leaves a plain reason as it is', () => {
+    expect(safeReason('`lease` is not a whole number from 0')).toBe(
+      '`lease` is not a whole number from 0',
+    );
   });
 
-  it('is capped at 30 seconds', () => {
-    expect(RECONNECT_CAP_MS).toBe(30_000);
-    expect(reconnectDelayMs(50, 0.999999)).toBeLessThanOrEqual(30_000);
-    expect(reconnectDelayMs(50, 0)).toBe(15_000);
-  });
-});
-
-describe('EndedSessions', () => {
-  const stopped = (sessionId: string) => ({ sessionId, status: 'stopped' as const });
-
-  it('keeps an end for the next hello until it is sent', () => {
-    const ends = new EndedSessions();
-    ends.add(stopped('a'));
-    ends.add({ sessionId: 'b', status: 'failed', error: 'Repository not found' });
-    expect(ends.forHello()).toEqual([
-      stopped('a'),
-      { sessionId: 'b', status: 'failed', error: 'Repository not found' },
-    ]);
+  it('takes out every control character, line and paragraph separators included', () => {
+    expect(safeReason('a\nb\r\tc\u0000d\u007fe\u0085f\u009fg\u2028h\u2029i')).toBe('abcdefghi');
   });
 
-  it('takes an end as heard once the pong of the ping that followed it comes back', () => {
-    const ends = new EndedSessions();
-    ends.add(stopped('a'));
-    ends.sent(['a'], 1, 3);
-    expect(ends.forHello()).toEqual([]);
-    ends.heard(1, 2);
-    expect(ends.size).toBe(1);
-    ends.heard(1, 3);
-    expect(ends.size).toBe(0);
-    ends.closed(1);
-    expect(ends.forHello()).toEqual([]);
+  it('cuts a long reason to the cap, marking the cut', () => {
+    const cut = safeReason('x'.repeat(500));
+    expect([...cut]).toHaveLength(SAFE_REASON_MAX);
+    expect(cut.endsWith('…')).toBe(true);
+    expect(safeReason('x'.repeat(SAFE_REASON_MAX))).toBe('x'.repeat(SAFE_REASON_MAX));
   });
-
-  it('sends an end again when its connection closed before its ping was answered, however long it was open', () => {
-    const ends = new EndedSessions();
-    ends.add(stopped('a'));
-    ends.sent(['a'], 1, 1);
-    ends.closed(1);
-    expect(ends.forHello()).toEqual([stopped('a')]);
-  });
-
-  it('leaves alone ends sent on another connection', () => {
-    const ends = new EndedSessions();
-    ends.add(stopped('a'));
-    ends.sent(['a'], 2, 1);
-    ends.heard(1, 5);
-    ends.closed(1);
-    expect(ends.forHello()).toEqual([]);
-    expect(ends.size).toBe(1);
-  });
-
-  it('keeps one end per session, the latest', () => {
-    const ends = new EndedSessions();
-    ends.add(stopped('a'));
-    ends.add({ sessionId: 'a', status: 'failed', error: 'late' });
-    expect(ends.forHello()).toEqual([{ sessionId: 'a', status: 'failed', error: 'late' }]);
-  });
-
-  it('holds a bounded number, dropping the oldest', () => {
-    const ends = new EndedSessions();
-    for (let each = 0; each <= MAX_ENDED_SESSIONS; each += 1) ends.add(stopped(`s-${each}`));
-    const held = ends.forHello();
-    expect(held).toHaveLength(MAX_ENDED_SESSIONS);
-    expect(held[0]?.sessionId).toBe('s-1');
-  });
-});
-
-describe('Pings', () => {
-  const timing = { intervalMs: 100, timeoutMs: 50 };
-
-  it('numbers its pings from 1, and pings again an interval after the last', () => {
-    const pings = new Pings(0, timing);
-    expect(pings.step(0)).toEqual({ kind: 'wait', ms: 100 });
-    expect(pings.step(100)).toEqual({ kind: 'ping' });
-    expect(pings.next(100)).toBe(1);
-    expect(pings.answer('1')).toBe(1);
-    expect(pings.step(150)).toEqual({ kind: 'wait', ms: 50 });
-    expect(pings.next(200)).toBe(2);
-  });
-
-  it('drops the socket once a ping has gone unanswered for the timeout', () => {
-    const pings = new Pings(0, timing);
-    pings.next(0);
-    expect(pings.step(49)).toEqual({ kind: 'wait', ms: 1 });
-    expect(pings.step(50)).toEqual({ kind: 'drop' });
-  });
-
-  it('counts the timeout from the oldest ping not answered', () => {
-    const pings = new Pings(0, timing);
-    pings.next(0);
-    pings.next(40);
-    expect(pings.answer('1')).toBe(1);
-    expect(pings.step(60)).toEqual({ kind: 'wait', ms: 30 });
-    expect(pings.step(90)).toEqual({ kind: 'drop' });
-  });
-
-  it('takes an answer to a ping as answering every ping before it', () => {
-    const pings = new Pings(0, timing);
-    pings.next(0);
-    pings.next(10);
-    expect(pings.answer('2')).toBe(2);
-    expect(pings.answer('1')).toBeNull();
-    expect(pings.step(60)).toEqual({ kind: 'wait', ms: 50 });
-  });
-
-  it.each(['', '0', '01', '3', '1.0', ' 1', 'x', '9'.repeat(20)])(
-    'ignores a pong carrying %j, which names no ping it is waiting on',
-    (payload) => {
-      const pings = new Pings(0, timing);
-      pings.next(0);
-      pings.next(1);
-      expect(pings.answer(payload)).toBeNull();
-      expect(pings.step(50)).toEqual({ kind: 'drop' });
-    },
-  );
 });

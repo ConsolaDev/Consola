@@ -5,6 +5,7 @@ import type { FactorySessionRefusal, FactorySessionTextProblem } from './factory
 
 type Start = paths['/api/factories/{factoryId}/sessions']['post'];
 type Refused = Start['responses'][400]['content']['application/json'];
+type Conflict = Start['responses'][409]['content']['application/json'];
 
 describe("the API's contract", () => {
   it('is what the page names: the problems with a message, and what a 503 says', () => {
@@ -12,8 +13,15 @@ describe("the API's contract", () => {
       Extract<Refused, { error: 'invalid_text' }>['problem']
     >();
     expectTypeOf<Start['responses'][503]['content']['application/json']['error']>().toEqualTypeOf<
-      Extract<FactorySessionRefusal['code'], 'no_runner' | 'plugins_unread' | 'not_saved'>
+      Extract<
+        FactorySessionRefusal['code'],
+        'no_runner' | 'github_unavailable' | 'plugins_unread' | 'not_saved'
+      >
     >();
+    expectTypeOf<Extract<Conflict, { error: 'no_model_key' }>>().toEqualTypeOf<{
+      error: 'no_model_key';
+      harness: Extract<FactorySessionRefusal, { code: 'no_model_key' }>['harness'];
+    }>();
     expectTypeOf<Start['requestBody']['content']['application/json']>().toEqualTypeOf<{
       text: string;
     }>();

@@ -111,6 +111,8 @@ export interface WorkspacePaletteItem extends PaletteItemBase {
 export interface FilePaletteItem extends PaletteItemBase {
   kind: 'file';
   section: 'files';
+  /** The session the file was listed for, whose Files tab shows its diff. */
+  sessionId: string;
   rootPath: string;
   relativePath: string;
   status: GitFileStatus;

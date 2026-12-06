@@ -221,7 +221,10 @@ function submit(instanceId: string, input: string) {
       instanceId,
       `${green('✓')} Added the retry guard and regression test.\r\n${green('✓')} 8 tests passed.\r\n\r\nThe sample changes are ready in Git Changes.\r\n`,
     );
-    document.dispatchEvent(new CustomEvent('demo:changes', { detail: cwd }));
+    // The session the message was typed in, whose side panel shows the changes.
+    const sessionId =
+      workspaces.flatMap((w) => w.sessions).find((s) => s.instanceId === instanceId)?.id ?? null;
+    document.dispatchEvent(new CustomEvent('demo:changes', { detail: { cwd, sessionId } }));
   } else if (/test/i.test(message)) {
     write(
       instanceId,
@@ -760,14 +763,18 @@ export function installMock() {
       cwd: cwdFor(instanceId),
     }),
     restart: async (options) => shellAPI.attach(options),
-    input: (instanceId, data) => {
+    input: (instanceId, terminalId, data) => {
       shellEvents.emit({
         instanceId,
+        terminalId,
         data: data === '\r' ? '\r\nThis sample shell does not execute commands.\r\n$ ' : data,
         sequence: ++sequence,
       });
     },
     resize: () => {},
+    // A sample shell runs nothing, so a terminal's tab always closes without asking.
+    processes: async () => [],
+    close: async () => ({ closed: true }),
     onData: shellEvents.subscribe,
     onExit: noSubscription,
   };
@@ -969,6 +976,13 @@ export function installMock() {
     }),
     // No host runs, so no app document is served.
     appDocumentAddress: async () => null,
+    // The page reads no file of the visitor's computer.
+    readImage: async () => null,
+    // No agent runs, so none is signed out: nothing offers to sign one in.
+    signIn: async () => ({ status: 'refused', reason: 'The demo runs no agent.' }),
+    cancelSignIn: async () => undefined,
+    signInState: async () => ({ phase: 'signed_out' }),
+    onSignInChanged: () => () => {},
   };
   // The demo has no secrets: no automation names one, and nothing is bound.
   const secretsAPI: Window['secretsAPI'] = {

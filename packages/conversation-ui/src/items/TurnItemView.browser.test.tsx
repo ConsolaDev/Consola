@@ -18,12 +18,12 @@ const SHOWN: Record<keyof typeof ITEM_FIXTURES, string> = {
   notification: 'The catalog-portal build finished',
   user_message: 'failing-run.png',
   assistant_message: 'The test waits on a timer.',
-  reasoning: 'Thought',
+  reasoning: 'The failure only shows on a slow machine, so the timer is the suspect.',
   proposed_plan: 'Replace the real timer with the test clock.',
   todo_list: '1 of 3 done',
   user_input_request: 'Should I change only',
   file_change: 'src/catalog/search.test.ts',
-  command_execution: '$ pnpm --filter catalog-portal test',
+  command_execution: 'pnpm --filter catalog-portal test',
   file_search: 'sleep(',
   web_search: 'vitest fake timers advance',
   approval_request: 'git push origin fix/flaky-search',
@@ -39,7 +39,7 @@ const SHOWN: Record<keyof typeof ITEM_FIXTURES, string> = {
   secret_request: 'SPROCKET_NPM_TOKEN',
   link_request: 'Runs the benchmark on the build machine.',
   feedback_request: 'The search tool skips test files',
-  subagent: 'Read 12 files',
+  subagent: 'Two tests sleep: search.test.ts and index.test.ts.',
   dynamic_tool: 'sprocket.lookup_ticket',
 };
 
@@ -76,6 +76,40 @@ describe('every item kind', () => {
     expect(container.querySelector('[data-mcp-app]')).toBeNull();
     expect(container.querySelector('iframe')).toBeNull();
     expect(container.textContent).toContain('sprocket.show_dashboard');
+  });
+
+  it('draws an MCP sign-in notice once without repeating the server line', async () => {
+    const notice: OrchestrationV2TurnItem = {
+      ...itemBase('mcp-sign-in', 0),
+      type: 'system_notice',
+      message: 'The notion MCP server needs a sign-in before Claude can use it.',
+      mcpSignIn: { server: 'notion' },
+    };
+    const { container } = await render(<TurnItemView item={notice} />);
+    expect(container.textContent).toBe('notion needs a sign-in before Claude can use it.');
+    // Words of the host's own say more than the view's: they stay.
+    const said = 'The notion MCP server asks for a new sign-in: its token expired.';
+    const other = await render(<TurnItemView item={{ ...notice, message: said }} />);
+    expect(other.container.textContent).toBe(said);
+  });
+
+  it('draws a usage-limit error in warning tone with a formatted reset time', async () => {
+    const errorItem: OrchestrationV2TurnItem = {
+      ...itemBase('limit-error', 0, 'failed'),
+      type: 'error',
+      failure: {
+        class: 'usage_limit',
+        message: 'Claude API rate limit reached. Try again later.',
+        code: 'api_error_429',
+        retryable: false,
+        resetAt: '2026-12-02T14:20:00.000Z',
+      },
+    };
+    const { container } = await render(<TurnItemView item={errorItem} />);
+    expect(container.querySelector('.cui-failure')?.getAttribute('data-tone')).toBe('warning');
+    expect(container.textContent).not.toContain('api_error_429');
+    expect(container.textContent).not.toContain('2026-12-02T14:20:00.000Z');
+    expect(container.textContent).toContain('Resets at');
   });
 
   it('opens a link in a row apart from the page, naming its host', async () => {

@@ -1,23 +1,10 @@
 import type { Caller } from '../domain/caller.js';
-import type { Automation } from '@consola/factory-spec';
-import { automationsOf, factoriesSeenBy } from '../domain/factory.js';
+import { factoriesSeenBy } from '../domain/factory.js';
 import type { Factory } from '../domain/factory.js';
-import { checkRun, decodeCursor, encodeCursor, NO_RUNS, stepDefinitionOf } from '../domain/run.js';
-import type {
-  Phase,
-  PhaseCounts,
-  RunProblem,
-  RunSummary,
-  RunTrigger,
-  RunWrite,
-  StepSummary,
-} from '../domain/run.js';
+import { checkRun, decodeCursor, encodeCursor, NO_RUNS } from '../domain/run.js';
+import type { Phase, PhaseCounts, RunProblem, RunSummary, RunWrite } from '../domain/run.js';
 import { runAgentsOf } from '../domain/runAgents.js';
 import type { RunAgent } from '../domain/runAgents.js';
-import { approvalOf, DECISION_OF, judgeAnswer } from '../domain/runApproval.js';
-import type { ApprovalChoice, ApprovalRun, RunApproval } from '../domain/runApproval.js';
-import { sourceOf } from '../domain/runSource.js';
-import type { RunSource } from '../domain/runSource.js';
 import { teamsSeenBy } from '../domain/team.js';
 import type { Team } from '../domain/team.js';
 import type {
@@ -36,8 +23,7 @@ import type {
  * factories' use cases judge it: owners and admins every run, a member the runs of their teams'
  * factories. A private run (a request a person made from the web app, `isPrivateRun`) is seen by
  * its starter alone, owners and admins included: the store reads every run for the caller
- * (`viewerId`). A run the caller does not see is never listed, counted or offered as a facet, and
- * its id is not found, its approval included.
+ * (`viewerId`). A run the caller does not see is never listed or counted, and its id is not found.
  *
  * The order of the checks: what was sent (the cursor), then what the caller sees, then what the
  * store finds.
@@ -60,11 +46,8 @@ async function seenBy(
 export type RunsQuery = {
   /** Only runs in one of these phases; empty: any. */
   phases: readonly Phase[];
-  /** Only runs started one of these ways; empty: any. */
-  triggers: readonly RunTrigger[];
   factoryId: string | null;
   teamId: string | null;
-  automation: string | null;
   /** Only runs the caller started. */
   mine: boolean;
   q: string | null;
@@ -77,7 +60,6 @@ export type RunsQuery = {
 export type RunFacets = {
   factories: Array<{ id: string; name: string; teamId: string; latestVersion: number }>;
   teams: Array<{ id: string; name: string }>;
-  automations: Array<{ factoryId: string; name: string }>;
 };
 
 export type RunsListing =
@@ -92,9 +74,9 @@ export type RunsListing =
   | { kind: 'invalid-cursor' };
 
 /**
- * A page of the top-level runs the caller sees, newest first, with how many each phase holds
- * under the same filters (but the phases, the cursor and the limit) and what the filters offer.
- * A factory or team the caller does not see narrows the page to nothing, never to an error.
+ * A page of the runs the caller sees, newest first, with how many each phase holds under the same
+ * filters (but the phases, the cursor and the limit) and what the filters offer. A factory or team
+ * the caller does not see narrows the page to nothing, never to an error.
  */
 export async function listRuns(
   teams: TeamStore,
@@ -116,14 +98,6 @@ export async function listRuns(
       latestVersion,
     })),
     teams: seen.teams.map(({ id, name }) => ({ id, name })),
-    automations:
-      seen.factories.length === 0
-        ? []
-        : await runs.automations(
-            workspaceId,
-            seen.factories.map((factory) => factory.id),
-            caller.personId,
-          ),
   };
 
   const factoryIds = seen.factories
@@ -137,8 +111,6 @@ export async function listRuns(
   const filter: RunFilter = {
     factoryIds,
     viewerId: caller.personId,
-    triggers: query.triggers,
-    automation: query.automation,
     startedBy: query.mine ? caller.personId : null,
     q: query.q === null || query.q.trim() === '' ? null : query.q.trim(),
   };
@@ -157,100 +129,13 @@ export async function listRuns(
 }
 
 export type RunRead =
-  | ({ kind: 'found' } & Omit<RunFound, 'steps'> & {
-        steps: StepSummary[];
-        source: RunSource | null;
-        agents: RunAgent[];
-        approval: RunApproval | null;
-      })
+  | ({ kind: 'found' } & RunFound & { agents: RunAgent[] })
   | { kind: 'not-found' };
 
-/** A run the caller sees, with its factory as they see it now, or why there is none for them. */
-type Seen = { found: RunFound; factory: Factory; team: Team };
-
 /**
- * The run, if the caller sees it: its factory is one they see. Its factory's owning team is the
- * one that may answer its approval.
- */
-async function seenRun(
-  teams: TeamStore,
-  factories: FactoryStore,
-  runs: RunStore,
-  caller: Caller,
-  runId: string,
-): Promise<Seen | null> {
-  const found = await runs.get(caller.workspaceId, runId, caller.personId);
-  if (!found) return null;
-  const seen = await seenBy(teams, factories, caller);
-  const factory = seen.factories.find((candidate) => candidate.id === found.run.factory.id);
-  const team = factory && seen.teams.find((candidate) => candidate.id === factory.teamId);
-  return factory && team ? { found, factory, team } : null;
-}
-
-/**
- * The automation an automation run ran, as the factory version it executed defines it, and the
- * file behind it; null for a request (its orchestrator has no file in Consola yet), and when the
- * version does not define the automation (a run recorded against files it did not come from).
- */
-async function automationOf(
-  factories: FactoryStore,
-  workspaceId: string,
-  seen: Seen,
-): Promise<{ automation: Automation; file: ReturnType<typeof sourceOf> } | null> {
-  const { run } = seen.found;
-  if (run.automation === null) return null;
-  const version = await factories.version(workspaceId, run.factory.id, run.factory.version);
-  const automation = version
-    ? automationsOf(version.files).find((candidate) => candidate.name === run.automation)
-    : undefined;
-  if (!version || !automation) return null;
-  const file = sourceOf(automation, version.files, version.version, seen.factory.latestVersion);
-  return { automation, file };
-}
-
-/**
- * The agents of the team an agent run is taken by (a request whose conversation is a cloud
- * session's), as the factory version it executed defines them; none for any other run.
- */
-async function agentsOf(
-  factories: FactoryStore,
-  workspaceId: string,
-  { run, conversation }: RunFound,
-): Promise<RunAgent[]> {
-  if (conversation === null) return [];
-  const version = await factories.version(workspaceId, run.factory.id, run.factory.version);
-  return version ? runAgentsOf(version.files) : [];
-}
-
-/** The run's approval, as `approvalOf` words it, with the answer its version has. */
-async function approvalFor(
-  runs: RunStore,
-  workspaceId: string,
-  seen: Seen,
-  automation: Automation | null,
-  personId: string,
-): Promise<RunApproval | null> {
-  const { run } = seen.found;
-  return approvalOf({
-    run: approvalRunOf(run),
-    automation,
-    team: seen.team,
-    personId,
-    answer: await runs.answerOf(workspaceId, run.id, run.factory.version),
-  });
-}
-
-const approvalRunOf = (run: RunSummary): ApprovalRun => ({
-  kind: run.kind,
-  status: run.status,
-  automation: run.automation,
-  version: run.factory.version,
-});
-
-/**
- * One run the caller sees, with its steps, each with what it was asked and its lines in the file
- * behind the run, that file, its approval while it waits for one or once it is answered, and a
- * request's facts, the runs it started and the agents of the team that takes it.
+ * One run the caller sees: its first agent, its request, the session holding its conversation,
+ * and the agents of the team that takes it, as the factory version it started from defines them
+ * (never the latest).
  */
 export async function readRun(
   teams: TeamStore,
@@ -260,82 +145,15 @@ export async function readRun(
   runId: string,
 ): Promise<RunRead> {
   const { workspaceId } = caller;
-  const seen = await seenRun(teams, factories, runs, caller, runId);
-  if (!seen) return { kind: 'not-found' };
-  const { found } = seen;
-  const read = await automationOf(factories, workspaceId, seen);
-  const steps = found.steps.map((step) => ({
-    ...step,
-    definition: read
-      ? stepDefinitionOf(
-          read.automation,
-          step.id,
-          found.run.factory.version,
-          read.file?.stepLines.get(step.id) ?? null,
-        )
-      : null,
-  }));
-  return {
-    kind: 'found',
-    ...found,
-    steps,
-    source: read?.file?.source ?? null,
-    agents: await agentsOf(factories, workspaceId, found),
-    approval: await approvalFor(runs, workspaceId, seen, read?.automation ?? null, caller.personId),
-  };
-}
-
-export type ApprovalAnswering =
-  | { kind: 'answered'; approval: RunApproval }
-  | { kind: 'not-found' }
-  /** The caller sees the run, but is not on its factory's owning team. */
-  | { kind: 'not-allowed' }
-  /** The run is not waiting for approval. */
-  | { kind: 'not-waiting' }
-  /** The version the caller answers is not the run's. */
-  | { kind: 'version-moved' }
-  /** The run's version has an answer: the first one stands. */
-  | { kind: 'already-answered' };
-
-/**
- * Records the caller's answer to a run waiting for approval, at the version they were shown.
- * Anyone on the run's factory's owning team may answer (`mayAnswer`), and the first answer for a
- * version stands. The app records it and does not change the run: its runner acts on it.
- *
- * In the order it checks: whether the caller sees the run (`not-found`, so a member of another
- * team learns nothing), whether they are on its team, then `judgeAnswer`'s waiting and version,
- * then the store's first answer.
- */
-export async function answerRunApproval(
-  teams: TeamStore,
-  factories: FactoryStore,
-  runs: RunStore,
-  caller: Caller,
-  runId: string,
-  input: { decision: ApprovalChoice; version: number },
-): Promise<ApprovalAnswering> {
-  const { workspaceId, personId } = caller;
-  const seen = await seenRun(teams, factories, runs, caller, runId);
-  if (!seen) return { kind: 'not-found' };
-  const judged = judgeAnswer(approvalRunOf(seen.found.run), seen.team, personId, input.version);
-  if (judged !== 'allowed') return { kind: judged };
-
-  const answer = await runs.answer(workspaceId, runId, {
-    version: input.version,
-    decision: DECISION_OF[input.decision],
-    personId,
-  });
-  if (typeof answer === 'string') return { kind: answer };
-  const read = await automationOf(factories, workspaceId, seen);
-  const approval = approvalOf({
-    run: approvalRunOf(seen.found.run),
-    automation: read?.automation ?? null,
-    team: seen.team,
-    personId,
-    answer,
-  });
-  if (!approval) throw new Error(`run ${runId} was answered but asks for no approval`);
-  return { kind: 'answered', approval };
+  const found = await runs.get(workspaceId, runId, caller.personId);
+  if (!found) return { kind: 'not-found' };
+  const seen = await seenBy(teams, factories, caller);
+  if (!seen.factories.some((factory) => factory.id === found.run.factory.id)) {
+    return { kind: 'not-found' };
+  }
+  const { factory } = found.run;
+  const version = await factories.version(workspaceId, factory.id, factory.version);
+  return { kind: 'found', ...found, agents: version ? runAgentsOf(version.files) : [] };
 }
 
 export type RunRecordAnswer =
@@ -344,9 +162,8 @@ export type RunRecordAnswer =
   | { kind: Exclude<RunRecording, 'recorded'> };
 
 /**
- * Records a run a runner reports for a workspace, if `checkRun` finds nothing wrong with it. No
- * person calls it: the seed, the tests and the app's agent runs (`agentRuns.ts`) do now, and a
- * runner's connection will.
+ * Records a run for a workspace, if `checkRun` finds nothing wrong with it. No person calls it:
+ * the app's agent runs (`agentRuns.ts`), the seed and the tests do.
  */
 export async function recordRun(
   runs: RunStore,

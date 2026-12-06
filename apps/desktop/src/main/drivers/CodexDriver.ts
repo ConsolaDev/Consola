@@ -394,6 +394,11 @@ export class CodexDriver implements HarnessDriver {
     return { models };
   }
 
+  /** `codex login`, which signs in with ChatGPT in the person's browser. */
+  public signInCommand(config: HarnessConfig): { binary: string; args: readonly string[] } {
+    return { binary: this.resolveBinary(config), args: ['login'] };
+  }
+
   public async probeHealth(config: HarnessConfig): Promise<HarnessProbeResult> {
     const resolvedBinary = this.resolveBinary(config);
     if (config.binaryPath && !isExecutable(config.binaryPath)) {

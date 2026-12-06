@@ -1257,7 +1257,7 @@ describe('changing a role, removing someone, leaving', () => {
     // Once company's side works again, the same removal goes through on the same rows: the
     // failed one left them as they were. The app holds the spy, so the real hook goes back
     // behind it.
-    vi.mocked(membershipChanges.onLeft as NonNullable<typeof leaving>).mockImplementation(leaving);
+    vi.mocked(membershipChanges.onLeft).mockImplementation(leaving);
     const again = await remove(lee.personId, dana, workspaceId);
     expect(again.status).toBe(200);
     expect((await rolesIn(workspaceId))[lee.personId]).toBeUndefined();
@@ -2898,7 +2898,6 @@ describe('routes', () => {
       'POST /api/factories/:factoryId/versions',
       'GET /api/factory-templates',
       'GET /api/runs',
-      'POST /api/runs/:runId/approval',
       'GET /api/runs/:runId',
       'GET /api/cloud-sessions/options',
       'POST /api/cloud-sessions',
@@ -2932,16 +2931,44 @@ describe('routes', () => {
       'GET /api/mcp-connections',
       'POST /api/mcp-connections',
       'PATCH /api/mcp-connections/:connectionId',
+      'PUT /api/mcp-connections/:connectionId/credentials',
       'PUT /api/mcp-connections/:connectionId/grants',
       'POST /api/mcp-connections/:connectionId/check',
       'DELETE /api/mcp-connections/:connectionId',
       'GET /api/factories/:factoryId/mcp-connections',
+      'POST /api/mcp-connections/sign-in-options',
+      'POST /api/mcp-connections/:connectionId/sign-in',
+      'GET /api/mcp-connections/oauth/callback',
+      'GET /api/mcp-connections/oauth/client-metadata.json',
+      'GET /api/plugins',
+      'GET /api/plugins/available',
+      'POST /api/plugin-links',
+      'GET /api/plugin-sources/:sourceId',
+      'POST /api/plugin-sources/:sourceId/sync',
+      'DELETE /api/plugin-sources/:sourceId',
+      'POST /api/plugin-sources/:sourceId/plugins/:name/read',
+      'GET /api/plugin-sources/:sourceId/plugins/:name',
+      'POST /api/plugin-sources/:sourceId/plugins/:name/install',
+      'GET /api/plugins/:installId',
+      'GET /api/plugins/:installId/update',
+      'POST /api/plugins/:installId/update',
+      'DELETE /api/plugins/:installId',
+      'GET /api/model-keys',
+      'PUT /api/model-keys/:harness',
+      'DELETE /api/model-keys/:harness',
       'GET /api/gateway/sessions/:sessionId/route',
       'GET /api/gateway/sessions/:sessionId/app-documents/:attachmentId',
       'GET /api/gateway/sessions/:sessionId/links/:port',
       'POST /api/gateway/sockets/check',
       'POST /api/relay/resolve',
       'POST /api/relay/calls',
+      'GET /api/runner/work',
+      'POST /api/runner/sessions/:sessionId/claim',
+      'POST /api/runner/sessions/:sessionId/renew',
+      'POST /api/runner/sessions/:sessionId/update',
+      'POST /api/runner/sessions/:sessionId/record/batches',
+      'POST /api/runner/sessions/:sessionId/record/seal',
+      'POST /api/runner/sessions/:sessionId/release',
       'GET /api/health',
       'GET /api/runner',
     ]);

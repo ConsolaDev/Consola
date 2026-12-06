@@ -6,13 +6,14 @@ import { isMac } from '../../utils/platform';
 
 /**
  * Shows or hides the info panel, as its chord does: the header's button
- * between the shortcuts and the side panel's toggle. Whether the panel shows
- * is the same for every session. It says what is on screen: while the panel
- * has stepped aside for a narrow window it reads Show, and pressing it shows
- * the panel anyway (`toggleInfoPanel`).
+ * between the shortcuts and the side panel's toggle. Whether the person
+ * wants the panel is the same for every session. It says what is on screen
+ * beside this session: while the panel has stepped aside for a narrow window
+ * it reads Show, and pressing it shows the panel anyway, kept in this
+ * session (`toggleInfoPanel`).
  */
-export function InfoPanelToggle() {
-  const visible = useInfoPanelShown();
+export function InfoPanelToggle({ sessionId }: { sessionId: string }) {
+  const visible = useInfoPanelShown(sessionId);
   const label = visible ? 'Hide info panel' : 'Show info panel';
 
   return (
@@ -25,7 +26,7 @@ export function InfoPanelToggle() {
             aria-label={label}
             aria-pressed={visible}
             aria-keyshortcuts={isMac ? 'Alt+Meta+J' : 'Control+Alt+J'}
-            onClick={toggleInfoPanel}
+            onClick={() => toggleInfoPanel(sessionId)}
           >
             <List size={14} aria-hidden="true" />
           </button>

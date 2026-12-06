@@ -1,5 +1,13 @@
+import { isIP } from 'node:net';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadConfig, seedRefusal } from './config.js';
+import {
+  ConfigError,
+  DEFAULT_HOST,
+  hostInUrl,
+  loadConfig,
+  seedProbeHosts,
+  seedRefusal,
+} from './config.js';
 
 const valid = {
   DATABASE_URL: 'pglite:memory',
@@ -25,11 +33,14 @@ describe('loadConfig', () => {
       databaseUrl: 'pglite:memory',
       authSecret: 'x'.repeat(32),
       publicUrl: 'http://localhost:5175',
+      host: DEFAULT_HOST,
       port: 3100,
+      trustedProxies: [],
       region: 'eu',
       google: { clientId: 'id.apps.googleusercontent.com', clientSecret: 's' },
       githubSignIn: null,
       github: null,
+      githubApiUrl: null,
       githubWebhookSecret: null,
       runner: null,
       gateway: null,
@@ -86,6 +97,62 @@ describe('loadConfig', () => {
       expect(failureOf({ ...valid, LOCAL_SANDBOXES: 'yes' }).problems).toEqual([
         'LOCAL_SANDBOXES: must be true or false',
       ]);
+    });
+  });
+
+  describe("GitHub's API address", () => {
+    it('is null when unset or empty', () => {
+      expect(loadConfig(valid).githubApiUrl).toBeNull();
+      expect(loadConfig({ ...valid, GITHUB_API_URL: '' }).githubApiUrl).toBeNull();
+    });
+
+    it('is refused without LOCAL_SANDBOXES=true, whatever its scheme', () => {
+      for (const GITHUB_API_URL of ['https://ghe.sprocket.example', 'http://127.0.0.1:4010']) {
+        const { problems } = failureOf({ ...valid, GITHUB_API_URL });
+        expect(problems).toHaveLength(1);
+        expect(problems[0]).toMatch(/^GITHUB_API_URL: .*tests/);
+        expect(problems[0]).not.toContain(GITHUB_API_URL);
+      }
+    });
+
+    it('takes an https origin with LOCAL_SANDBOXES=true, and keeps only the origin', () => {
+      const local = { ...valid, LOCAL_SANDBOXES: 'true' };
+      expect(
+        loadConfig({ ...local, GITHUB_API_URL: 'https://ghe.sprocket.example' }).githubApiUrl,
+      ).toBe('https://ghe.sprocket.example');
+      expect(
+        loadConfig({ ...local, GITHUB_API_URL: 'https://ghe.sprocket.example:8443/' }).githubApiUrl,
+      ).toBe('https://ghe.sprocket.example:8443');
+    });
+
+    it('takes http on loopback with LOCAL_SANDBOXES=true', () => {
+      for (const url of ['http://127.0.0.1:4010', 'http://localhost:4010', 'http://[::1]:4010']) {
+        expect(
+          loadConfig({ ...valid, GITHUB_API_URL: url, LOCAL_SANDBOXES: 'true' }).githubApiUrl,
+        ).toBe(url);
+      }
+    });
+
+    it.each([
+      ['another scheme', 'ftp://x.example'],
+      ['http off loopback', 'http://ghe.sprocket.example'],
+      ['no URL', 'not a url'],
+      ['a path', 'https://ghe.sprocket.example/api/v3'],
+      ['a query', 'https://ghe.sprocket.example/?a=1'],
+      ['a hash', 'https://ghe.sprocket.example/#a'],
+      ['a username', 'https://sprocket-user@ghe.sprocket.example'],
+      ['a password', 'https://sprocket-user:sprocket-pass@ghe.sprocket.example'],
+    ])('refuse %s, never quoting the value', (_, value) => {
+      const { problems } = failureOf({
+        ...valid,
+        GITHUB_API_URL: value,
+        LOCAL_SANDBOXES: 'true',
+      });
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toMatch(/^GITHUB_API_URL: /);
+      expect(problems[0]).not.toContain('sprocket-pass');
+      expect(problems[0]).not.toContain('sprocket-user');
+      expect(problems[0]).not.toContain(value);
     });
   });
 
@@ -195,6 +262,168 @@ describe('loadConfig', () => {
     });
   });
 
+  describe('API_HOST', () => {
+    it('is 127.0.0.1 when unset, empty or whitespace-only', () => {
+      expect(loadConfig(valid).host).toBe('127.0.0.1');
+      expect(loadConfig({ ...valid, API_HOST: '' }).host).toBe('127.0.0.1');
+      expect(loadConfig({ ...valid, API_HOST: '   \t ' }).host).toBe('127.0.0.1');
+    });
+
+    it('is the only setting read: a HOST, which some shells export, changes nothing', () => {
+      expect(loadConfig({ ...valid, HOST: '0.0.0.0' }).host).toBe('127.0.0.1');
+      expect(loadConfig({ ...valid, HOST: 'not a host' }).host).toBe('127.0.0.1');
+      expect(loadConfig({ ...valid, HOST: '0.0.0.0', API_HOST: '::1' }).host).toBe('::1');
+    });
+
+    const addresses = [
+      '0.0.0.0',
+      '127.0.0.1',
+      '10.1.2.3',
+      '::',
+      '::1',
+      'fe80::1',
+      'fe80::1%eth0',
+      '::ffff:10.0.0.1',
+      '2001:db8:0:0:0:0:0:7',
+    ];
+
+    it.each(addresses)('reads the address %s as it is', (host) => {
+      expect(isIP(host)).not.toBe(0);
+      expect(loadConfig({ ...valid, API_HOST: host }).host).toBe(host);
+    });
+
+    it.each([
+      [' 0.0.0.0 ', '0.0.0.0'],
+      ['localhost', 'localhost'],
+      ['api.internal', 'api.internal'],
+      ['api_1.consola_default', 'api_1.consola_default'],
+      ['api.internal.', 'api.internal.'],
+      ['3com.internal', '3com.internal'],
+      ['10.internal', '10.internal'],
+    ])('reads %s as %s', (raw, expected) => {
+      expect(loadConfig({ ...valid, API_HOST: raw }).host).toBe(expected);
+    });
+
+    it.each([
+      ['inner whitespace', '127.0.0.1 0.0.0.0'],
+      ['a tab inside', '0.0.0.0\t1'],
+      ['a scheme', 'http://0.0.0.0'],
+      ['a port', '0.0.0.0:3100'],
+      ['a hostname with a port', 'localhost:3100'],
+      ['a path', 'localhost/api'],
+      ['a query', 'localhost?x=1'],
+      ['brackets around IPv6', '[::1]'],
+      ['an out-of-range IPv4', '999.999.999.999'],
+      ['an empty label', 'foo..bar'],
+      ['two trailing dots', 'foo..'],
+      ['only a dot', '.'],
+      ['a label that starts with a dash', '-foo.bar'],
+      ['a bare zero, which binds 0.0.0.0', '0'],
+      ['a bare number', '3100'],
+      ['a leading zero in an IPv4', '010.0.0.1'],
+      ['a hex IPv4', '0x7f.1'],
+      ['a hex last label', 'foo.0x7f'],
+      ['an empty hex last label', 'foo.0x'],
+      ['a short IPv4', '127.1'],
+      ['a numeric last label', 'foo.1'],
+      ['a trailing dot after an IPv4', '127.0.0.1.'],
+      ['an IPv6 with two gaps', '1::2::3'],
+      ['an empty zone', 'fe80::1%'],
+      ['a zone with a path', 'fe80::1%eth0/x'],
+      ['a zone on an IPv4', '10.0.0.1%eth0'],
+      ['a zone on a name', 'localhost%eth0'],
+    ])('refuses an API_HOST with %s', (_what, host) => {
+      const failure = failureOf({ ...valid, API_HOST: host });
+      expect(failure.problems).toEqual([
+        'API_HOST: must be a host name or IP address with no scheme, port or spaces',
+      ]);
+    });
+
+    it.each([
+      ['127.0.0.1', '127.0.0.1'],
+      ['localhost', 'localhost'],
+      ['::1', '[::1]'],
+      ['fe80::1%eth0', '[fe80::1%25eth0]'],
+    ])('%s is written in an address as %s', (host, expected) => {
+      expect(hostInUrl(host)).toBe(expected);
+    });
+  });
+
+  describe('TRUSTED_PROXIES', () => {
+    it('is none when unset, empty or only commas and spaces', () => {
+      expect(loadConfig(valid).trustedProxies).toEqual([]);
+      expect(loadConfig({ ...valid, TRUSTED_PROXIES: '' }).trustedProxies).toEqual([]);
+      expect(loadConfig({ ...valid, TRUSTED_PROXIES: ' , ' }).trustedProxies).toEqual([]);
+    });
+
+    it('reads addresses and ranges separated by commas', () => {
+      expect(
+        loadConfig({
+          ...valid,
+          TRUSTED_PROXIES: ' 10.0.0.0/8,192.0.2.7 , 2001:db8::1,fd00::/8, ',
+        }).trustedProxies,
+      ).toEqual(['10.0.0.0/8', '192.0.2.7', '2001:db8::1', 'fd00::/8']);
+    });
+
+    it.each([
+      'proxy.internal',
+      '10.0.0.0/33',
+      '10.0.0.0/',
+      '10.0.0.0/8/8',
+      '10.0.0/8',
+      '010.0.0.1',
+      '10.0.0.1:443',
+      'fd00::/129',
+      '[fd00::1]',
+      'fe80::1%eth0',
+      '10.0.0.1 10.0.0.2',
+    ])('refuses %s, naming it', (entry) => {
+      const failure = failureOf({ ...valid, TRUSTED_PROXIES: `192.0.2.7,${entry}` });
+      expect(failure.problems).toEqual([
+        `TRUSTED_PROXIES: "${entry}" is not an IP address or a range of them (such as 10.0.4.0/28)`,
+      ]);
+    });
+
+    it.each(['0.0.0.0/0', '10.0.0.0/0', '::/0', 'fd00::/0', '::ffff:0.0.0.0/0'])(
+      'refuses %s, which trusts everybody',
+      (entry) => {
+        const failure = failureOf({ ...valid, TRUSTED_PROXIES: entry });
+        expect(failure.problems).toEqual([
+          `TRUSTED_PROXIES: "${entry}" trusts every address: name your own proxies alone`,
+        ]);
+      },
+    );
+
+    it.each(['::ffff:10.0.0.1', '::ffff:a00:1', '::ffff:10.0.0.0/104', '::ffff:0a00:0000/8'])(
+      'refuses %s, an IPv4 address written as IPv6',
+      (entry) => {
+        const failure = failureOf({ ...valid, TRUSTED_PROXIES: entry });
+        expect(failure.problems).toEqual([
+          `TRUSTED_PROXIES: "${entry}" is an IPv4 address written as IPv6: write it as IPv4`,
+        ]);
+      },
+    );
+
+    it.each([
+      ['64:ff9b::10.0.0.1', '64:ff9b::a00:1'],
+      ['64:ff9b::10.0.0.0/120', '64:ff9b::a00:0/120'],
+      ['::10.0.0.1', '::a00:1'],
+      ['2001:DB8:0:0:0:0:0:1', '2001:db8::1'],
+      // Better Auth reads this one, as written, as the IPv4 address 1.2.3.4.
+      ['2001:db8:0:0:0:ffff:1.2.3.4', '2001:db8::ffff:102:304'],
+    ])('reads the IPv6 %s in its one spelling, %s', (entry, expected) => {
+      const config = loadConfig({ ...valid, TRUSTED_PROXIES: entry });
+      expect(config.trustedProxies).toEqual([expected]);
+    });
+
+    it('names every entry that is wrong', () => {
+      expect(failureOf({ ...valid, TRUSTED_PROXIES: 'a,10.0.0.0/8,::/0' }).problems).toEqual([
+        'TRUSTED_PROXIES: "a" is not an IP address or a range of them (such as 10.0.4.0/28)',
+        'TRUSTED_PROXIES: "::/0" trusts every address: name your own proxies alone',
+      ]);
+    });
+  });
+
   describe('PORT', () => {
     it('reads PORT when set', () => {
       expect(loadConfig({ ...valid, PORT: '4000' }).port).toBe(4000);
@@ -271,15 +500,25 @@ describe('loadConfig', () => {
 const SECRET = 'sprocket-runner-secret-0123456789abcdef';
 const JWK = { kty: 'OKP', crv: 'Ed25519', x: 'x-of-the-key', d: 'd-of-the-key' };
 const SESSION_KEY = 'c3Byb2NrZXQtc2Vzc2lvbi1zZWNyZXRzLWtleS0wMTI=';
+const CONNECTION_KEY = 'c3Byb2NrZXQtY29ubmVjdGlvbi1zZWNyZXRzLWtleSE=';
+const PREVIOUS = 'sprocket-runner-previous-0123456789abcdef';
+// The runner's socket, for one workspace.
 const runner = {
   RUNNER_SECRET: SECRET,
   RUNNER_WORKSPACE_ID: 'acme',
   PASS_PRIVATE_KEY: JSON.stringify(JWK),
   SESSION_SECRETS_KEY: SESSION_KEY,
 };
+// The shared pool: no workspace, and the key that opens each claim's sealed model key.
+const pool = {
+  RUNNER_SECRET: SECRET,
+  PASS_PRIVATE_KEY: JSON.stringify(JWK),
+  SESSION_SECRETS_KEY: SESSION_KEY,
+  CONNECTION_SECRETS_KEY: CONNECTION_KEY,
+};
 
 describe('loadConfig, the runner and its passes', () => {
-  it('has no runner when none of its four settings is set, or each is empty', () => {
+  it('has no runner when none of its three settings is set, or each is empty', () => {
     expect(loadConfig(valid).runner).toBeNull();
     expect(
       loadConfig({
@@ -292,35 +531,154 @@ describe('loadConfig, the runner and its passes', () => {
     ).toBeNull();
   });
 
-  it('reads all four together, the key as the JSON object it holds', () => {
+  it("reads the runner's socket with its workspace, the key as the JSON object it holds", () => {
     expect(loadConfig({ ...valid, ...runner }).runner).toEqual({
-      secret: SECRET,
-      workspaceId: 'acme',
+      secrets: [SECRET],
       passPrivateKey: JWK,
       sessionSecretsKey: SESSION_KEY,
+      mode: { kind: 'socket', workspaceId: 'acme' },
     });
   });
 
-  it.each([
-    ['RUNNER_SECRET'],
-    ['RUNNER_WORKSPACE_ID'],
-    ['PASS_PRIVATE_KEY'],
-    ['SESSION_SECRETS_KEY'],
-  ] as const)('refuses the other three without %s, so no session starts without a key', (left) => {
-    for (const unset of [undefined, '']) {
-      const failure = failureOf({ ...valid, ...runner, [left]: unset });
-      expect(failure.problems).toEqual([expect.stringMatching(new RegExp(`^${left}: `))]);
-      expect(failure.message).not.toContain(SECRET);
-      expect(failure.message).not.toContain('d-of-the-key');
-      expect(failure.message).not.toContain(SESSION_KEY);
-    }
+  it('is the shared pool with no workspace, with the pool defaults', () => {
+    expect(loadConfig({ ...valid, ...pool }).runner).toEqual({
+      secrets: [SECRET],
+      passPrivateKey: JWK,
+      sessionSecretsKey: SESSION_KEY,
+      mode: {
+        kind: 'pool',
+        pool: { maxSessionsPerWorkspace: 5, startWaitSeconds: 900, leaseSeconds: 90 },
+      },
+    });
+    expect(loadConfig({ ...valid, ...pool, RUNNER_WORKSPACE_ID: '' }).runner?.mode.kind).toBe(
+      'pool',
+    );
   });
 
-  it('refuses one of the four alone, naming the three it needs', () => {
+  it("reads the pool's settings, the wait in seconds, and both secrets in order", () => {
+    const { runner: read } = loadConfig({
+      ...valid,
+      ...pool,
+      RUNNER_SECRET_PREVIOUS: PREVIOUS,
+      SHARED_POOL_MAX_SESSIONS: '100',
+      SHARED_POOL_START_WAIT_MINUTES: '120',
+      RUNNER_LEASE_SECONDS: '6',
+    });
+    expect(read?.secrets).toEqual([SECRET, PREVIOUS]);
+    expect(read?.mode).toEqual({
+      kind: 'pool',
+      pool: { maxSessionsPerWorkspace: 100, startWaitSeconds: 7200, leaseSeconds: 6 },
+    });
+  });
+
+  it('refuses the pool without CONNECTION_SECRETS_KEY, naming it', () => {
+    const failure = failureOf({ ...valid, ...pool, CONNECTION_SECRETS_KEY: undefined });
+    expect(failure.problems).toEqual([expect.stringMatching(/^CONNECTION_SECRETS_KEY: /)]);
+    // The runner's socket needs no such key.
+    expect(loadConfig({ ...valid, ...runner }).runner?.mode.kind).toBe('socket');
+  });
+
+  it.each([
+    ['SHARED_POOL_MAX_SESSIONS', '0'],
+    ['SHARED_POOL_MAX_SESSIONS', '101'],
+    ['SHARED_POOL_MAX_SESSIONS', '2.5'],
+    ['SHARED_POOL_START_WAIT_MINUTES', '0'],
+    ['SHARED_POOL_START_WAIT_MINUTES', '121'],
+    ['RUNNER_LEASE_SECONDS', '5'],
+    ['RUNNER_LEASE_SECONDS', '601'],
+    ['RUNNER_LEASE_SECONDS', 'soon'],
+  ])('refuses %s=%s', (name, value) => {
+    const failure = failureOf({ ...valid, ...pool, [name]: value });
+    expect(failure.problems).toEqual([expect.stringMatching(new RegExp(`^${name}: `))]);
+  });
+
+  it.each([
+    ['equal to RUNNER_SECRET', { RUNNER_SECRET_PREVIOUS: SECRET }, 'RUNNER_SECRET'],
+    [
+      'equal to GATEWAY_SECRET',
+      {
+        RUNNER_SECRET_PREVIOUS: PREVIOUS,
+        GATEWAY_SECRET: PREVIOUS,
+        SESSION_GATEWAY_URL: 'https://{session}.sessions.sprocket.test',
+      },
+      'GATEWAY_SECRET',
+    ],
+    [
+      'equal to RELAY_SECRET',
+      {
+        RUNNER_SECRET_PREVIOUS: PREVIOUS,
+        RELAY_SECRET: PREVIOUS,
+        RELAY_URL: 'https://relay.sprocket.test',
+        RELAY_INTERNAL_URL: 'https://relay.internal.sprocket.test',
+      },
+      'RELAY_SECRET',
+    ],
+  ])('refuses a RUNNER_SECRET_PREVIOUS %s, never quoting it', (_what, extra, other) => {
+    const failure = failureOf({ ...valid, ...pool, ...extra });
+    expect(failure.problems).toContainEqual(
+      expect.stringMatching(
+        new RegExp(`^RUNNER_SECRET_PREVIOUS: must not be the same value as ${other}`),
+      ),
+    );
+    expect(failure.message).not.toContain(PREVIOUS);
+    expect(failure.message).not.toContain(SECRET);
+  });
+
+  it('refuses a RUNNER_SECRET_PREVIOUS that is not a header-safe secret, never quoting it', () => {
+    const failure = failureOf({
+      ...valid,
+      ...pool,
+      RUNNER_SECRET_PREVIOUS: 'sprocket previous secret 0123456789abcdef',
+    });
+    expect(failure.problems).toEqual([expect.stringMatching(/^RUNNER_SECRET_PREVIOUS: /)]);
+    expect(failure.message).not.toContain('sprocket previous secret');
+  });
+
+  it('refuses a RUNNER_SECRET_PREVIOUS with no RUNNER_SECRET', () => {
+    const failure = failureOf({ ...valid, RUNNER_SECRET_PREVIOUS: PREVIOUS });
+    expect(failure.problems).toContainEqual(expect.stringMatching(/^RUNNER_SECRET_PREVIOUS: /));
+    expect(failure.message).not.toContain(PREVIOUS);
+  });
+
+  it.each([
+    ['RUNNER_SECRET_PREVIOUS', PREVIOUS],
+    ['SHARED_POOL_MAX_SESSIONS', '5'],
+    ['SHARED_POOL_START_WAIT_MINUTES', '15'],
+    ['RUNNER_LEASE_SECONDS', '90'],
+  ])("refuses %s beside the runner's socket: only the shared pool reads it", (name, value) => {
+    const failure = failureOf({ ...valid, ...runner, [name]: value });
+    expect(failure.problems).toEqual([
+      expect.stringMatching(new RegExp(`^${name}: only the shared pool reads it`)),
+    ]);
+    expect(failure.message).not.toContain(PREVIOUS);
+  });
+
+  it.each([['RUNNER_SECRET'], ['PASS_PRIVATE_KEY'], ['SESSION_SECRETS_KEY']] as const)(
+    'refuses the other two without %s, so no session starts without a key',
+    (left) => {
+      for (const unset of [undefined, '']) {
+        const failure = failureOf({ ...valid, ...runner, [left]: unset });
+        expect(failure.problems).toEqual([expect.stringMatching(new RegExp(`^${left}: `))]);
+        expect(failure.message).not.toContain(SECRET);
+        expect(failure.message).not.toContain('d-of-the-key');
+        expect(failure.message).not.toContain(SESSION_KEY);
+      }
+    },
+  );
+
+  it('refuses RUNNER_WORKSPACE_ID alone, naming the three the runner needs', () => {
+    const failure = failureOf({ ...valid, RUNNER_WORKSPACE_ID: 'acme' });
+    expect(failure.problems).toEqual([
+      expect.stringMatching(
+        /^RUNNER_WORKSPACE_ID: .*RUNNER_SECRET, PASS_PRIVATE_KEY and SESSION_SECRETS_KEY/,
+      ),
+    ]);
+  });
+
+  it('refuses one of the three alone, naming the two it needs', () => {
     const failure = failureOf({ ...valid, RUNNER_SECRET: SECRET });
     expect(failure.problems).toEqual([
-      expect.stringMatching(/^RUNNER_WORKSPACE_ID: .*all four/),
-      expect.stringMatching(/^PASS_PRIVATE_KEY: /),
+      expect.stringMatching(/^PASS_PRIVATE_KEY: .*all three/),
       expect.stringMatching(/^SESSION_SECRETS_KEY: /),
     ]);
     expect(failure.message).not.toContain(SECRET);
@@ -360,7 +718,6 @@ describe('loadConfig, the runner and its passes', () => {
     const failure = failureOf({ ...valid, BETTER_AUTH_SECRET: 'short', RUNNER_SECRET: SECRET });
     expect(failure.problems).toEqual([
       expect.stringMatching(/^BETTER_AUTH_SECRET: /),
-      expect.stringMatching(/^RUNNER_WORKSPACE_ID: /),
       expect.stringMatching(/^PASS_PRIVATE_KEY: /),
       expect.stringMatching(/^SESSION_SECRETS_KEY: /),
     ]);
@@ -785,6 +1142,24 @@ describe('seedRefusal', () => {
     ]) {
       expect([url, seedRefusal(url)]).toEqual([url, expect.any(String)]);
     }
+  });
+});
+
+describe('seedProbeHosts', () => {
+  it('asks both loopbacks, whatever the configured host is', () => {
+    expect(seedProbeHosts('10.1.2.3')).toEqual(['127.0.0.1', '::1', '10.1.2.3']);
+    expect(seedProbeHosts('localhost')).toEqual(['127.0.0.1', '::1', 'localhost']);
+    expect(seedProbeHosts('fe80::1%eth0')).toEqual(['127.0.0.1', '::1', 'fe80::1%eth0']);
+  });
+
+  it('asks each host once', () => {
+    expect(seedProbeHosts('127.0.0.1')).toEqual(['127.0.0.1', '::1']);
+    expect(seedProbeHosts('::1')).toEqual(['127.0.0.1', '::1']);
+  });
+
+  it('asks loopback for a host that means every address', () => {
+    expect(seedProbeHosts('0.0.0.0')).toEqual(['127.0.0.1', '::1']);
+    expect(seedProbeHosts('::')).toEqual(['127.0.0.1', '::1']);
   });
 });
 

@@ -19,6 +19,7 @@ import {
   isInfoSectionOpen,
   isShelfOpen,
   isSidebarDensity,
+  isToolCallVisibility,
   sanitizeShelfOpen,
   sanitizeInboxFilters,
   useSettingsStore,
@@ -27,6 +28,31 @@ import {
 describe('sidebar model visibility', () => {
   it('shows models by default', () => {
     expect(useSettingsStore.getInitialState().showSidebarModel).toBe(true);
+  });
+});
+
+describe('asking before closing a terminal', () => {
+  it('asks by default', () => {
+    expect(useSettingsStore.getInitialState().askBeforeClosingTerminal).toBe(true);
+  });
+
+  it('is written by its setter, and stored', () => {
+    useSettingsStore.getState().setAskBeforeClosingTerminal(false);
+    expect(useSettingsStore.getState().askBeforeClosingTerminal).toBe(false);
+    expect(JSON.parse(localStorage.getItem('consola-settings') ?? '{}').state).toMatchObject({
+      askBeforeClosingTerminal: false,
+    });
+    useSettingsStore.getState().setAskBeforeClosingTerminal(true);
+  });
+
+  it('reads anything but a stored boolean as asking', () => {
+    const merge = useSettingsStore.persist.getOptions().merge!;
+    const current = useSettingsStore.getInitialState();
+    expect(merge({ askBeforeClosingTerminal: false }, current).askBeforeClosingTerminal).toBe(
+      false,
+    );
+    expect(merge({ askBeforeClosingTerminal: 'no' }, current).askBeforeClosingTerminal).toBe(true);
+    expect(merge(undefined, current).askBeforeClosingTerminal).toBe(true);
   });
 });
 
@@ -47,6 +73,33 @@ describe('sidebar density', () => {
     useSettingsStore.getState().setSidebarDensity('compact');
     expect(useSettingsStore.getState().sidebarDensity).toBe('compact');
     useSettingsStore.getState().setSidebarDensity('detailed');
+  });
+});
+
+describe('which steps conversations list', () => {
+  it('lists every one by default', () => {
+    expect(useSettingsStore.getInitialState().toolCallVisibility).toBe('showAll');
+  });
+
+  it('is written by its setter, and kept', () => {
+    useSettingsStore.getState().setToolCallVisibility('zen');
+    expect(useSettingsStore.getState().toolCallVisibility).toBe('zen');
+    expect(useSettingsStore.persist.getOptions().partialize?.(useSettingsStore.getState())).toEqual(
+      expect.objectContaining({ toolCallVisibility: 'zen' }),
+    );
+    useSettingsStore.getState().setToolCallVisibility('showAll');
+  });
+
+  it('falls back to every one for a value of another build', () => {
+    expect(isToolCallVisibility('hideSuccessful')).toBe(true);
+    expect(isToolCallVisibility('hideAll')).toBe(true);
+    expect(isToolCallVisibility('hideSome')).toBe(false);
+    const { merge } = useSettingsStore.persist.getOptions();
+    const merged = (toolCallVisibility: unknown) =>
+      merge?.({ toolCallVisibility }, useSettingsStore.getInitialState()).toolCallVisibility;
+    expect(merged('hideAll')).toBe('hideAll');
+    expect(merged('hideSome')).toBe('showAll');
+    expect(merged(undefined)).toBe('showAll');
   });
 });
 

@@ -11,6 +11,7 @@ import type { Harness } from '../../shared/harness';
 import { CONVERSATION_REQUEST_ID, MCP_APP_DOCUMENT_SCHEME } from '../../shared/machineConversation';
 import type {
   ConversationFolderAnswerResult,
+  ConversationImage,
   ConversationPortAnswer,
 } from '../../shared/machineConversation';
 import type { NewSessionFields, Session, Workspace } from '../../shared/workspace';
@@ -27,6 +28,7 @@ import { FolderAnswerStore } from './FolderAnswerStore';
 import { loadFollowerModule } from './followerModule';
 import type { FolderAnswersStateFile } from './FolderAnswerStore';
 import { machineHostFolders, machineHostLogFile, machineHostProgram } from './hostProgram';
+import { readLocalImage } from './localImages';
 import { MachineHostProcess } from './MachineHostProcess';
 import { loadRunnerProtocol, machineHostCalls } from './machineHostClient';
 import { openRelay } from './relay';
@@ -34,11 +36,11 @@ import type { RelayPort } from './relay';
 
 /**
  * The Electron side of the machine host: it starts the host as Consola starts, stops it as
- * Consola quits, and answers the three calls a window makes (`conversation:open-port`,
- * `conversation:answer-folder`, `conversation:app-document-address`), each registered through
- * `guardedIpc`, so only a Consola window's main frame reaches them. A port goes to that frame
- * alone (`senderFrame.postMessage`), one end of a `MessageChannelMain` whose other end main
- * relays to the host (`relay.ts`). An MCP app's saved document is served on main's own scheme
+ * Consola quits, and answers the four calls a window makes (`conversation:open-port`,
+ * `conversation:answer-folder`, `conversation:app-document-address`, `conversation:read-image`),
+ * each registered through `guardedIpc`, so only a Consola window's main frame reaches them. A port
+ * goes to that frame alone (`senderFrame.postMessage`), one end of a `MessageChannelMain` whose
+ * other end main relays to the host (`relay.ts`). An MCP app's saved document is served on main's own scheme
  * (`MCP_APP_DOCUMENT_SCHEME`, registered privileged in `index.ts`, handled here on the windows'
  * session alone), to an address main made for one window (`appDocuments.ts`).
  */
@@ -70,6 +72,24 @@ export interface Conversations {
   /** A window left its workspace: its ports close, and its app documents' addresses. */
   detachWindow(contentsId: number): void;
   dispose(): void;
+}
+
+/**
+ * Where a picture a session's answer embeds may be: the person's home and temporary folders, where
+ * agents leave screenshots (often in another worktree than the session's), and the session's own,
+ * as the person's records name it: never one the agent reported it moved to (`agentCwd`).
+ */
+function imageFolders(workspaces: readonly Workspace[], sessionId: string): string[] {
+  const folders = [os.homedir(), os.tmpdir()];
+  if (process.platform !== 'win32') folders.push('/tmp', '/private/tmp');
+  for (const workspace of workspaces) {
+    const session = workspace.sessions.find((candidate) => candidate.id === sessionId);
+    if (session === undefined) continue;
+    for (const folder of [session.cwd, ...workspace.scopes.map((s) => s.path)]) {
+      if (folder) folders.push(folder);
+    }
+  }
+  return folders;
 }
 
 function windowOf(
@@ -280,6 +300,15 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     },
   );
 
+  guardedIpc.handle(
+    IPC_CHANNELS.CONVERSATION_READ_IMAGE,
+    async (event, sessionId: unknown, file: unknown): Promise<ConversationImage | null> => {
+      if (typeof sessionId !== 'string' || sessionId.length > SESSION_ID_MAX) return null;
+      if (!service.isDrawnIn(windowOf(event.sender, event.senderFrame), sessionId)) return null;
+      return readLocalImage(file, imageFolders(records.workspaces.getAll(), sessionId));
+    },
+  );
+
   host.start();
   // Quitting stops the host: SIGTERM now, and its stdin pipe closes as Consola's process ends.
   const stopHost = () => void host.stop();
@@ -313,6 +342,7 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
       stopPruning();
       guardedIpc.removeHandler(IPC_CHANNELS.CONVERSATION_OPEN_PORT);
       guardedIpc.removeHandler(IPC_CHANNELS.CONVERSATION_ANSWER_FOLDER);
+      guardedIpc.removeHandler(IPC_CHANNELS.CONVERSATION_READ_IMAGE);
       guardedIpc.removeHandler(IPC_CHANNELS.CONVERSATION_APP_DOCUMENT_ADDRESS);
       if (protocol.isProtocolHandled(MCP_APP_DOCUMENT_SCHEME)) {
         protocol.unhandle(MCP_APP_DOCUMENT_SCHEME);

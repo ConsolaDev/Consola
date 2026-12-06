@@ -70,6 +70,8 @@ const FAKE_CLAUDE = [
 ].join('\n');
 
 const pane = (page: Page) => page.locator('[data-conversation-pane]');
+/** An answer's own text (its Markdown), without the copy button and the time under it. */
+const answerText = (page: Page) => pane(page).locator('.cui-assistant-message > .cui-markdown');
 
 /** An app's row, checked to be drawn from main's scheme in a sandboxed frame, and its frame. */
 async function drawnApp(page: Page, tool: string): Promise<{ row: Locator; frame: Frame }> {
@@ -172,9 +174,7 @@ test("Consola's own apps draw a diff and a handover in their tools' place, and s
     await expect(pane(page)).toContainText('Nothing has been said yet.', { timeout: 60_000 });
     await composer.fill(MESSAGE);
     await composer.press('Enter');
-    await expect(pane(page).locator('.cui-assistant-message').last()).toHaveText(ANSWER, {
-      timeout: 90_000,
-    });
+    await expect(answerText(page).last()).toHaveText(ANSWER, { timeout: 90_000 });
 
     // The diff: the checkout's changes, file by file, every line of it as text.
     const changes = await drawnApp(page, 'consola_show_changes');

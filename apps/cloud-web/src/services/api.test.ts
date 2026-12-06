@@ -342,6 +342,7 @@ const connections = {
         connectedAt: '2026-11-22T09:00:00.000Z',
         settingsUrl: 'https://github.com/organizations/sprocket/settings/installations/41',
         repositories: { kind: 'listed', repositories: [] },
+        workflows: 'accepted',
       },
     ],
   },

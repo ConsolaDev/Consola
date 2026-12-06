@@ -44,7 +44,8 @@ contract other people build against (root `AGENTS.md`, "Licensing").
   - `@consola/harness-core/shared/<module>` (`src/shared/`): `shared`'s helpers
     that do no I/O, each an entry point of its own: model selections and
     options (`model.ts`), tool output and activity (`toolOutput.ts`,
-    `toolActivity.ts`), the text a tool row shows for its output
+    `toolActivity.ts`, with Consola's own `commandDescription`: what an agent
+    says a command is for, as a title), the text a tool row shows for its output
     (`toolOutputText.ts`, client-runtime's `dynamic_tool` case of
     `turnItemOutputText`, moved here by 42.24, CON-192, so
     `@consola/conversation-client` and `@consola/harness-pi`'s adapter test

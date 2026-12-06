@@ -46,6 +46,8 @@
   --color-accent: rgb(25, 170, 216);
   --color-accent-hover: rgb(117, 204, 231);
   --color-accent-text: #050505;
+  /* The keyboard's outline: the accent itself reads on every dark surface. */
+  --color-focus: rgb(25, 170, 216);
   /* Focus rings and selected-chip fills. Long referenced by dialog CSS but
      never defined, which silently voided every declaration using it. */
   --color-accent-muted: rgba(25, 170, 216, 0.25);

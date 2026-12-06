@@ -25,7 +25,7 @@ import {
 import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import type { ComposerCommand } from '@consola/conversation-client/operations';
 import { useState } from 'react';
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import { page, userEvent } from 'vite-plus/test/browser';
 
 import {
@@ -34,6 +34,7 @@ import {
   queuedMessage,
   RUN_ID,
   recordingRunner,
+  runningThread,
   runOf,
   runtimeRequestOf,
   threadWith,
@@ -51,6 +52,7 @@ import {
 import type { ConversationComposerProps } from './ConversationComposer.tsx';
 import { EMPTY_DRAFT } from './draft.ts';
 import type { ComposerDraft } from './draft.ts';
+import type { QuestionDrafts } from './questionDrafts.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -120,6 +122,33 @@ function HeldDraft({
   ) : null;
 }
 
+/** An app that holds the half-filled answers and unmounts the view, as the desktop does. */
+function HeldAnswers({
+  shown,
+  waiting,
+  seen,
+}: {
+  readonly shown: boolean;
+  /** The thread waits for the answer. */
+  readonly waiting: boolean;
+  readonly seen: (drafts: QuestionDrafts) => void;
+}) {
+  const [drafts, setDrafts] = useState<QuestionDrafts>({});
+  seen(drafts);
+  return shown ? (
+    <ConversationComposer
+      onQuestionDraftsChange={setDrafts}
+      projection={threadWith(waiting ? [QUESTIONS] : [], {
+        requests: waiting ? [runtimeRequestOf(QUESTIONS.requestId)] : [],
+      })}
+      questionDrafts={drafts}
+      runCommand={recordingRunner().run}
+      status="live"
+      threadId={FIXTURE_THREAD}
+    />
+  ) : null;
+}
+
 const sent = (command: ComposerCommand | undefined) => {
   if (command?.type !== 'send-message') throw new Error(`Not a message: ${command?.type}`);
   return command.input;
@@ -149,6 +178,33 @@ describe('sending a message', () => {
     await expect.poll(() => box.value).toBe('');
     // Nothing of the text was drawn as HTML.
     expect(container.querySelector('.cui-composer img, .cui-composer b')).toBeNull();
+  });
+
+  it('sends nothing on an Enter held down since before it had the keyboard', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(composer({ runCommand: runner.run }));
+    const box = boxIn(container);
+    await userEvent.fill(box, 'Fix the flaky test');
+    const press = (init: KeyboardEventInit) => {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+      box.dispatchEvent(event);
+      return event;
+    };
+    const held = press({ key: 'Enter', repeat: true });
+    await frames();
+    expect(runner.commands).toEqual([]);
+    // It breaks no line either; a held Shift+Enter still breaks them.
+    expect(held.defaultPrevented).toBe(true);
+    expect(press({ key: 'Enter', shiftKey: true, repeat: true }).defaultPrevented).toBe(false);
+    for (const modifier of ['metaKey', 'ctrlKey', 'altKey']) {
+      press({ key: 'Enter', repeat: true, [modifier]: true });
+    }
+    await frames();
+    expect(runner.commands).toEqual([]);
+    expect(press({ key: 'Enter', isComposing: true, repeat: true }).defaultPrevented).toBe(false);
+    box.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(1);
   });
 
   it("leaves an input method's Enter to the method, and sends nothing empty", async () => {
@@ -678,6 +734,163 @@ describe('the queue behind a turn', () => {
     expect(queuedRows(container)[1]?.querySelector('[role="alert"]')).toBeNull();
   });
 
+  /** A turn that runs on a provider that takes messages in it. */
+  const joinable = runningThread([second, third]);
+  const sendNowIn = (row: HTMLElement | undefined) =>
+    [...(row?.querySelectorAll('button') ?? [])].find(
+      (candidate) => candidate.textContent === 'Send now',
+    );
+  const mod = 'Control';
+
+  it('sends a queued message into the turn under way, once', async () => {
+    const runner = recordingRunner();
+    const { container, rerender } = await render(
+      composer({ projection: joinable, runCommand: runner.run }),
+    );
+    const button = sendNowIn(queuedRows(container)[1]);
+    if (button === undefined) throw new Error('No Send now');
+    const describedBy = button.getAttribute('aria-describedby') ?? '';
+    expect(container.ownerDocument.getElementById(describedBy)?.textContent).toBe(
+      'And tag the release',
+    );
+    button.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(1);
+    const command = runner.commands[0];
+    if (command?.type !== 'send-queued-now') throw new Error(`Not a send: ${command?.type}`);
+    expect(command.input).toEqual({
+      threadId: FIXTURE_THREAD,
+      queuedRunId: THIRD,
+      targetRunId: RUN_ID,
+      commandId: command.input.commandId,
+    });
+    expect(command.input.commandId).toMatch(UUID);
+    // Taken: the row says so, and the keyboard goes to the box rather than the page.
+    await expect.poll(() => queuedRows(container)[1]?.textContent).toContain('Sending…');
+    expect(sendNowIn(queuedRows(container)[1])).toBeUndefined();
+    expect(container.ownerDocument.activeElement).toBe(boxIn(container));
+    await rerender(
+      composer({
+        projection: runningThread([second]),
+        runCommand: runner.run,
+      }),
+    );
+    expect(queuedRows(container)).toHaveLength(1);
+  });
+
+  it('says a message is on its way from the press, and offers it again once refused', async () => {
+    let refuse: (() => void) | undefined;
+    const runner = recordingRunner(
+      () =>
+        new Promise((_, reject) => {
+          refuse = () => reject(refusal('The current turn can take no more messages.'));
+        }),
+    );
+    const { container } = await render(composer({ projection: joinable, runCommand: runner.run }));
+    sendNowIn(queuedRows(container)[0])?.click();
+    await expect.poll(() => queuedRows(container)[0]?.textContent).toContain('Sending…');
+    expect(queuedRows(container)[1]?.textContent).not.toContain('Sending…');
+    await expect.poll(() => refuse).toBeDefined();
+    refuse?.();
+    await expect.poll(() => sendNowIn(queuedRows(container)[0])).toBeDefined();
+    expect(queuedRows(container)[0]?.textContent).not.toContain('Sending…');
+  });
+
+  it("offers no Send now on a held queue, and shows the host's words when it refuses one", async () => {
+    const runner = recordingRunner(async () => {
+      throw refusal('The current turn can take no more messages.');
+    });
+    const { container, rerender } = await render(
+      composer({ projection: held, runCommand: runner.run }),
+    );
+    expect(sendNowIn(queuedRows(container)[0])).toBeUndefined();
+    await rerender(composer({ projection: joinable, runCommand: runner.run }));
+    sendNowIn(queuedRows(container)[0])?.click();
+    await expect
+      .poll(() => queuedRows(container)[0]?.querySelector('[role="alert"]')?.textContent)
+      .toBe('The current turn can take no more messages.');
+    expect(sendNowIn(queuedRows(container)[0])).toBeDefined();
+  });
+
+  it('sends what is typed with the modifier and Enter, and queues it with Enter alone', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(composer({ projection: joinable, runCommand: runner.run }));
+    await userEvent.fill(boxIn(container), 'Taller, not wider');
+    await userEvent.keyboard(`{${mod}>}{Enter}{/${mod}}`);
+    await expect.poll(() => runner.commands.length).toBe(1);
+    expect(sent(runner.commands[0]).dispatchMode).toBe('steer');
+    await userEvent.fill(boxIn(container), 'Then run the tests');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(2);
+    expect(sent(runner.commands[1]).dispatchMode).toBe('queue');
+    // A slash command joins no turn.
+    await userEvent.fill(boxIn(container), '/review it');
+    await userEvent.keyboard(`{${mod}>}{Enter}{/${mod}}`);
+    await expect.poll(() => runner.commands.length).toBe(3);
+    expect(sent(runner.commands[2]).dispatchMode).toBe('queue');
+  });
+
+  it('queues with the modifier too while the turn waits on an approval', async () => {
+    const runner = recordingRunner();
+    const { container } = await render(
+      composer({
+        projection: runningThread([second], { items: [APPROVAL] }),
+        runCommand: runner.run,
+      }),
+    );
+    expect(sendNowIn(queuedRows(container)[0])).toBeUndefined();
+    await userEvent.fill(boxIn(container), 'Taller, not wider');
+    await userEvent.keyboard(`{${mod}>}{Enter}{/${mod}}`);
+    await expect.poll(() => runner.commands.length).toBe(1);
+    expect(sent(runner.commands[0]).dispatchMode).toBe('queue');
+  });
+
+  it.each([
+    ['with Shift, past what is typed', 'A draft', `{${mod}>}{Shift>}{Enter}{/Shift}{/${mod}}`],
+    ['from an empty box', '', `{${mod}>}{Enter}{/${mod}}`],
+  ])('sends the first queued message by its keys, %s', async (_, text, keys) => {
+    const runner = recordingRunner();
+    const { container } = await render(composer({ projection: joinable, runCommand: runner.run }));
+    if (text !== '') await userEvent.fill(boxIn(container), text);
+    boxIn(container).focus();
+    await userEvent.keyboard(keys);
+    await expect.poll(() => runner.commands.length).toBe(1);
+    const command = runner.commands[0];
+    if (command?.type !== 'send-queued-now') throw new Error(`Not a send: ${command?.type}`);
+    expect(command.input.queuedRunId).toBe(second.run.id);
+    expect(boxIn(container).value).toBe(text);
+  });
+
+  it('keeps a message’s ids when a failure may have come after the host took it', async () => {
+    const runner = recordingRunner(async () => {
+      throw refusal('Failed to dispatch orchestration V2 command');
+    });
+    const { container } = await render(composer({ projection: joinable, runCommand: runner.run }));
+    await userEvent.fill(boxIn(container), 'Taller, not wider');
+    await userEvent.keyboard(`{${mod}>}{Enter}{/${mod}}`);
+    await expect.poll(() => buttonNamed(container, 'Send again')).toBeDefined();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(2);
+    expect(runner.commands[1]).toEqual(runner.commands[0]);
+  });
+
+  it('makes a message again once the host refused to send it into the turn', async () => {
+    const runner = recordingRunner(async () => {
+      throw refusal('The current turn can take no more messages.');
+    });
+    const { container } = await render(composer({ projection: joinable, runCommand: runner.run }));
+    await userEvent.fill(boxIn(container), 'Taller, not wider');
+    await userEvent.keyboard(`{${mod}>}{Enter}{/${mod}}`);
+    await expect
+      .poll(() => container.querySelector('.cui-composer-card [role="alert"]')?.textContent)
+      .toBe('The current turn can take no more messages.');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => runner.commands.length).toBe(2);
+    const [once, again] = [sent(runner.commands[0]), sent(runner.commands[1])];
+    expect(again.commandId).not.toBe(once.commandId);
+    expect(again.dispatchMode).toBe('queue');
+  });
+
   it('offers no Remove on a message the host queued itself, and says who sent it', async () => {
     const runner = recordingRunner();
     const report = queuedMessage('run-sprocket-4', 4, 'Report from agent `reviewer`: looks good.');
@@ -960,6 +1173,93 @@ describe('what a turn waits on', () => {
       [QUESTIONS.requestId, { scope: 'Only the search helper' }],
     ]);
     expect(answers[1]?.commandId).not.toBe(answers[0]?.commandId);
+  });
+
+  it('keeps a half-filled answer where the app holds it, until its request is gone', async () => {
+    const seen = vi.fn<(drafts: QuestionDrafts) => void>();
+    const app = (shown: boolean, waiting: boolean) => (
+      <HeldAnswers seen={seen} shown={shown} waiting={waiting} />
+    );
+    const { container, rerender } = await render(app(true, true));
+    const radios = () => [...container.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    const words = () => container.querySelector('input[type="text"]') as HTMLInputElement;
+    await userEvent.click(radios()[1] as HTMLInputElement);
+    expect(radios().map((radio) => radio.checked)).toEqual([false, true]);
+    await rerender(app(false, true));
+    await rerender(app(true, true));
+    expect(radios().map((radio) => radio.checked)).toEqual([false, true]);
+
+    await userEvent.fill(words(), 'Only the search');
+    await rerender(app(false, true));
+    await rerender(app(true, true));
+    expect(words().value).toBe('Only the search');
+    expect(Object.keys(seen.mock.lastCall?.[0] ?? {})).toEqual([QUESTIONS.requestId]);
+
+    // Answered, or gone: nothing is kept of it.
+    await rerender(app(true, false));
+    expect(seen).toHaveBeenLastCalledWith({});
+  });
+
+  it('forgets a half-filled answer only once the thread says its request is gone', async () => {
+    const onQuestionDraftsChange = vi.fn();
+    const props = {
+      runCommand: recordingRunner().run,
+      questionDrafts: { 'request-1': {} },
+      onQuestionDraftsChange,
+    };
+    const { rerender } = await render(composer({ ...props, projection: null, status: 'loading' }));
+    await rerender(composer({ ...props, projection: threadWith([]), status: 'synchronizing' }));
+    await rerender(composer({ ...props, projection: threadWith([]), status: 'reconnecting' }));
+    await rerender(composer({ ...props, projection: threadWith([]), status: 'failed' }));
+    expect(onQuestionDraftsChange).not.toHaveBeenCalled();
+    await rerender(composer({ ...props, projection: threadWith([]), status: 'live' }));
+    expect(onQuestionDraftsChange).toHaveBeenCalledOnce();
+  });
+
+  it('draws a recommended option as a badge, and sends its label whole', async () => {
+    const runner = recordingRunner();
+    const question = {
+      id: 'scope',
+      header: 'Scope',
+      question: 'Which packages?',
+      options: [
+        { label: 'Both (Recommended)', description: 'Fix the helper too' },
+        { label: '(Recommended)', description: 'A label of nothing else is left alone' },
+      ],
+    };
+    const projection = threadWith([{ ...QUESTIONS, questions: [question] }], {
+      requests: [runtimeRequestOf(QUESTIONS.requestId)],
+    });
+    const { container } = await render(composer({ projection, runCommand: runner.run }));
+    const form = container.querySelector('[data-request-kind="questions"]') as HTMLFormElement;
+    expect(
+      [...form.querySelectorAll('.cui-composer-choice-label')].map((label) => label.textContent),
+    ).toEqual(['Both Recommended', '(Recommended)']);
+    // The row is the target, not only its mark.
+    await userEvent.click(form.querySelector('.cui-composer-choice .cui-muted') as HTMLElement);
+    await userEvent.click(buttonNamed(form, 'Send the answer') as HTMLButtonElement);
+    await expect
+      .poll(() => runner.commands[0])
+      .toMatchObject({ input: { answers: { scope: 'Both (Recommended)' } } });
+  });
+
+  it('keeps the button and the message box in view under many questions', async () => {
+    const questions = Array.from({ length: 8 }, (_, index) => ({
+      id: `question-${index}`,
+      header: `Question ${index}`,
+      question: 'Which packages?',
+      options: [
+        { label: 'One', description: 'Only this one' },
+        { label: 'All', description: 'Every one' },
+      ],
+    }));
+    const projection = threadWith([{ ...QUESTIONS, questions }], {
+      requests: [runtimeRequestOf(QUESTIONS.requestId)],
+    });
+    const { container } = await render(composer({ projection, runCommand: recordingRunner().run }));
+    const list = container.querySelector('.cui-composer-questions') as HTMLElement;
+    expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+    expect(list.clientHeight).toBeLessThanOrEqual(window.innerHeight / 2);
   });
 
   it('answers questions the provider no longer waits on in place, a recovered one included', async () => {

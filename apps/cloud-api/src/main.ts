@@ -4,7 +4,7 @@ import { serve } from '@hono/node-server';
 import { GITHUB_WEBHOOK_PATH } from './company/adapters/http/gitHubContract.js';
 import { composeApi } from './compose.js';
 import type { Api } from './compose.js';
-import { ConfigError, loadConfig } from './config.js';
+import { ConfigError, hostInUrl, loadConfig } from './config.js';
 import type { CloudConfig } from './config.js';
 import { migrateDatabase, openDatabase } from './persistence/database.js';
 import type { OpenDatabase } from './persistence/database.js';
@@ -45,9 +45,11 @@ try {
   cannotStart(error.problems);
 }
 
-const server = serve({ fetch: api.app.fetch, hostname: '127.0.0.1', port: config.port }, (info) => {
+const listenHost = hostInUrl(config.host);
+
+const server = serve({ fetch: api.app.fetch, hostname: config.host, port: config.port }, (info) => {
   console.log(
-    `Consola Cloud API on http://127.0.0.1:${info.port}, in ${config.region} (web origin ${config.publicUrl})`,
+    `Consola Cloud API on http://${listenHost}:${info.port}, in ${config.region} (web origin ${config.publicUrl})`,
   );
   // How GitHub's webhooks get here in development: through a tunnel this process does not start.
   console.log(
@@ -56,11 +58,13 @@ const server = serve({ fetch: api.app.fetch, hostname: '127.0.0.1', port: config
       : `GitHub webhooks on ${GITHUB_WEBHOOK_PATH}. Bring them here through a tunnel with ` +
           '`pnpm --filter @consola/cloud-api webhooks:tunnel`.',
   );
-  if (config.runner === null) {
-    console.log(
-      'No runner is configured: RUNNER_SECRET, RUNNER_WORKSPACE_ID, PASS_PRIVATE_KEY and SESSION_SECRETS_KEY are unset.',
-    );
-  }
+  console.log(
+    config.runner === null
+      ? 'No runner is configured: RUNNER_SECRET, PASS_PRIVATE_KEY and SESSION_SECRETS_KEY are unset.'
+      : config.runner.mode.kind === 'socket'
+        ? `Runners: the runner's socket, for workspace ${config.runner.mode.workspaceId} (RUNNER_WORKSPACE_ID).`
+        : 'Runners: the shared pool (RUNNER_WORKSPACE_ID is unset).',
+  );
   console.log(
     config.gateway === null
       ? "No session gateway is configured (GATEWAY_SECRET, SESSION_GATEWAY_URL): a pass names a session's host where its runner reported it."
@@ -75,10 +79,14 @@ const stopPluginSyncs = api.startPluginSyncs();
 // Only a failure to start listening (the port in use, say); later server errors are not this.
 function cannotListen(error: Error) {
   const reason = describeStartupFailure(error, config);
-  cannotStart([`The API could not listen on 127.0.0.1:${config.port}: ${reason}`]);
+  cannotStart([`The API could not listen on ${listenHost}:${config.port}: ${reason}`]);
 }
 server.once('error', cannotListen);
-server.once('listening', () => server.off('error', cannotListen));
+server.once('listening', () => {
+  server.off('error', cannotListen);
+  // The pool's sweep starts once the app answers its runners, never before.
+  api.pool?.startSweeping();
+});
 
 /** How often what has expired is swept. */
 const SWEEP_EVERY_MS = 10 * 60 * 1000;
@@ -94,8 +102,11 @@ function stop() {
   // The server waits for every open socket, a runner's included, before it closes; the database
   // goes last, once nothing is left to ask it, a token's refresh under way included.
   api.closeRunnerSockets();
+  // Held polls are answered 204 and the sweep's run in flight ends first, or a runner's poll would
+  // hold the server open and a sweep would meet a closed database.
+  const poolClosed = api.pool?.close() ?? Promise.resolve();
   server.close(() => {
-    void api.settled().then(() => database.close());
+    void Promise.all([poolClosed, api.settled()]).then(() => database.close());
   });
 }
 

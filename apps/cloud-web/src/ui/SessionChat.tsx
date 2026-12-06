@@ -64,6 +64,11 @@ export type ChatSource = Extract<ChatAccess, { kind: 'live' | 'stored' }>;
  * one's timeline and composer, followed over the chat's own connection. The panel can be hidden,
  * and shown again while the session has side chats. An agent run's host offers none, and an ended
  * session's record keeps none.
+ *
+ * An opened row is read over the chat's connection while the session runs (`view.itemSource`, its
+ * side chats' rows too), and paths are shortened against the sandbox's folder
+ * (`view.workspaceRoot`). An ended session has no source, so its opened rows say the output was
+ * not kept. Every step is drawn: the app keeps no display settings of a person's.
  */
 export function SessionChat({
   sessionId,
@@ -335,6 +340,8 @@ function ChatView({
             sandboxLinks={sandboxLinks}
             skills={view.composerCatalog.skills}
             hostMessages={hostMessages}
+            itemSource={view.itemSource ?? undefined}
+            workspaceRoot={view.workspaceRoot ?? undefined}
           />
         </div>
         {conversation && (
@@ -435,6 +442,8 @@ function SideChatsPanel({
                   error: thread?.error ?? null,
                   imageOrigins: CONVERSATION_IMAGE_ORIGINS,
                   skills: view.composerCatalog.skills,
+                  itemSource: view.itemSource ?? undefined,
+                  workspaceRoot: view.workspaceRoot ?? undefined,
                   'aria-label': 'Side chat',
                 }
           }
@@ -529,7 +538,7 @@ function ConnectionLine({
 /**
  * What the composer's bottom row says of the model: an agent run's, said with the file that sets
  * it; for a person's session, the picker of the thread's own provider's models (a session keeps
- * its harness), with the thread's access mode said in its foot. Nothing until the thread and its
+ * its harness), with the thread's access mode said beside it. Nothing until the thread and its
  * provider are known.
  */
 function ModelControls({

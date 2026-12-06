@@ -7,7 +7,8 @@
  *   node src/testing/replaySession.ts <fixture> <runtime mode | default> session …
  *
  * It checks out the fixture's workspace and passes it as `--cwd`, and a state folder whose t3
- * settings check for no updates as `--state-dir` (the host titles threads with Claude itself). `default` keeps
+ * settings check for no updates as `--state-dir` (the host titles threads with Claude itself);
+ * every other flag (`--follow-socket` among them) goes to the command as given. `default` keeps
  * the host's runtime mode; a fixture recorded in another (`simple` was recorded in `full-access`)
  * names it, or its first frame would not match the recording. With
  * `CONSOLA_TEST_SESSION_STOP=hangs`, the session's thread never finishes closing, as a provider
