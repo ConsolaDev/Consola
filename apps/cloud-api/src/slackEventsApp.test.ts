@@ -298,7 +298,6 @@ describe('a mention in the thread of an open request, through the whole API', ()
     const passJwk = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
     const withRunner = await harness.restart({
       RUNNER_SECRET: 'sprocket-runner-secret-0123456789abcdef',
-      RUNNER_WORKSPACE_ID: owner.workspaceId,
       PASS_PRIVATE_KEY: JSON.stringify(passJwk),
       SESSION_SECRETS_KEY: randomBytes(32).toString('base64'),
     });
