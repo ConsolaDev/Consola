@@ -684,6 +684,21 @@ export class RecordCopies {
     return steps.result();
   }
 
+  /**
+   * `sessionId`'s session is left as the runner stops, for another runner to take over. A copy
+   * that holds its seal (sealed at a line it could not read, or its session ended) goes on, so the
+   * cell holds it sealed: a copy that is not whole, held unsealed, would be resumed by the runner
+   * that takes the session over. It is forgotten once the cell acknowledges its seal. Any other
+   * copy is dropped as `abandon` drops it, logged with `why`.
+   */
+  leave(sessionId: string, why: string): RecordStep {
+    const copy = this.copies.get(sessionId);
+    if (copy === undefined || copy.dropped || !copy.sealed) return this.abandon(sessionId, why);
+    copy.ended = true;
+    if (copy.held.length === 0) this.forget(copy, 'sealed');
+    return new Steps().result();
+  }
+
   /** What time alone moves: each batch whose first line has waited `batchWaitMs` is built. */
   tick(nowMs: number): RecordStep {
     const steps = new Steps();

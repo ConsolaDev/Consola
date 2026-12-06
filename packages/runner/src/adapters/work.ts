@@ -106,9 +106,9 @@ export type SandboxSessions = {
   /**
    * The runner is stopping: every session it holds is left for another runner to take over. Each
    * is read no more, its command let go of, its sandbox's lifetime renewed no more and its record's
-   * copy dropped with no seal; no end is said and no sandbox stopped (`endsUnsaid`: `leave`). A
-   * sandbox still being made, whose id no runner has, is stopped once made. Returns once every
-   * session's path here is over.
+   * copy dropped with no seal, but a seal on its way, which goes on; no end is said and no sandbox
+   * stopped (`endsUnsaid`: `leave`). A sandbox still being made, whose id no runner has, is stopped
+   * once made. Returns once every session's path here is over.
    */
   leaveAll: Effect.Effect<void>;
   /**
@@ -568,7 +568,9 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
      * end is taken, its session's path is over (`settled`) and its record's copy is over. A
      * session whose path ended saying no end (`endsUnsaid`) is let go at once (`release`: a
      * takeover that could not run) or forgotten with no call (`leave`: left as the runner stops,
-     * so its lease runs out at the cell). Nothing else ends it.
+     * so its lease runs out at the cell), once a seal its copy holds is answered. Once the runner
+     * stops taking work, a session whose end is not said and whose path here is over is being
+     * left: its lease is renewed no more, so the cell offers it the sooner. Nothing else ends it.
      */
     const keeper = (sessionId: string): Effect.Effect<void> =>
       Effect.gen(function* () {
@@ -579,7 +581,8 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           if (state === null) return;
           if (state === 'lost') return yield* abandon(sessionId, lostLine(sessionId));
           const unsaid = sessions.endsUnsaid(sessionId);
-          if (unsaid === 'leave') {
+          // Its seal, should its copy hold one, goes on under the lease first.
+          if (unsaid === 'leave' && COPY_OVER.has(copies.done(sessionId))) {
             yield* log(
               `session ${sessionId} is left for another runner to take over: its lease runs out at the cell`,
             );
@@ -593,8 +596,11 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
             return yield* release(sessionId);
           }
           const nowMs = yield* Clock.currentTimeMillis;
-          if (nowMs < next.at) {
-            yield* Effect.sleep(Duration.millis(Math.min(timing.lookMs, next.at - nowMs)));
+          const beingLeft =
+            state === 'none' && sessions.settled(sessionId) && (yield* Deferred.isDone(stopping));
+          if (beingLeft || nowMs < next.at) {
+            const waitMs = beingLeft ? timing.lookMs : Math.min(timing.lookMs, next.at - nowMs);
+            yield* Effect.sleep(Duration.millis(waitMs));
             continue;
           }
           next = yield* renew(sessionId, next.late);

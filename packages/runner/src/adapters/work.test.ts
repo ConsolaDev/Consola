@@ -1277,7 +1277,11 @@ describe('the update sender', () => {
           }
           yield* rig.say('s1', update('s1', { status: 'stopped' }));
           updates = 'applied';
-          yield* until('end applied', () => rig.book.endStateOf('s1') === 'applied');
+          // Taken, and perhaps released already: its keeper looks every 20 ms.
+          yield* until('end applied', () => {
+            const state = rig.book.endStateOf('s1');
+            return state === 'applied' || state === null;
+          });
 
           const taken = rig.cell
             .of('update', 's1')
@@ -1497,6 +1501,38 @@ describe('the work: a takeover', () => {
       }),
     ));
 
+  it('renews no lease of a session being left once the runner stops taking work, so the cell offers it the sooner', () =>
+    withWork((rig) =>
+      Effect.gen(function* () {
+        yield* holdS1(rig);
+        yield* until('renewed', () => rig.cell.of('renew', 's1').length > 0);
+        yield* rig.work.stopTakingWork;
+        // Left: its path here over, its end not said.
+        const renewals = rig.cell.of('renew', 's1').length;
+        // The two-second lease would be renewed twice over by now.
+        yield* pause(2000);
+        expect(rig.cell.of('renew', 's1').length).toBeLessThanOrEqual(renewals + 1);
+        expect(rig.cell.of('release')).toEqual([]);
+      }),
+    ));
+
+  it("forgets a left session's lease only once the seal its copy holds is answered, and never releases it", () =>
+    withWork((rig) =>
+      Effect.gen(function* () {
+        yield* holdS1(rig);
+        yield* rig.work.stopTakingWork;
+        rig.copies.set('s1', 'copying');
+        rig.sessions.unsaid.set('s1', 'leave');
+        yield* pause(300);
+        expect(rig.book.size()).toBe(1);
+        expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 4 });
+        rig.copies.set('s1', 'sealed');
+        yield* until('forgotten', () => rig.book.size() === 0);
+        expect(rig.cell.of('release')).toEqual([]);
+        expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
+      }),
+    ));
+
   it('claims no takeover of a session whose path here is not over, and claims it once it is', () =>
     withWork(
       (rig) =>
@@ -1564,6 +1600,8 @@ describe('the work: stopping', () => {
     withWork((rig) =>
       Effect.gen(function* () {
         yield* holdS1(rig);
+        // Its command still read: not being left.
+        rig.sessions.unsettled.add('s1');
         yield* rig.work.stopTakingWork;
         // A poll the loop had already begun may still reach the cell; none after it.
         const polls = rig.cell.of('work').length;
@@ -1571,6 +1609,7 @@ describe('the work: stopping', () => {
         yield* until('renewed after', () => rig.cell.of('renew', 's1').length > renewals);
         expect(rig.cell.of('work').length).toBeLessThanOrEqual(polls + 1);
         const settled = rig.cell.of('work').length;
+        rig.sessions.unsettled.delete('s1');
         yield* rig.say('s1', update('s1', { status: 'stopped' }));
         yield* until('released', () => rig.cell.of('release', 's1').length === 1);
         expect(rig.cell.of('work').length).toBe(settled);

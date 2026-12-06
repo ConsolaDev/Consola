@@ -900,6 +900,40 @@ describe('RecordCopies and an unreadable record line', () => {
   });
 });
 
+describe('RecordCopies as the runner stops', () => {
+  const LEFT = 'its session was left for another runner as this one stops';
+
+  it('keeps sending a seal its copy holds, sealed at its break or at its end, and forgets the copy once it is answered', () => {
+    const copies = copiesWith();
+    copies.take(SESSION, headLine(), 0);
+    copies.take(SESSION, eventLine(event(1)), 0);
+    copies.broken(SESSION, 'it is not JSON', BROKEN_AT, 1);
+    copies.take(OTHER, headLine(OTHER), 0);
+    copies.take(OTHER, doneLine('whole', 0), 0);
+    copies.end(OTHER, ENDED_AT, 1);
+    expect(copies.leave(SESSION, LEFT)).toEqual({ log: [] });
+    expect(copies.leave(OTHER, LEFT)).toEqual({ log: [] });
+    expect(sendAll(copies).map((message) => message.type)).toEqual(['record.batch', 'record.seal']);
+    expect(sendAll(copies, OTHER).at(-1)).toMatchObject({ type: 'record.seal', sequence: 1 });
+    for (const sessionId of [SESSION, OTHER]) {
+      expect(copies.done(sessionId)).toBe('sealed');
+      expect(copies.holds(sessionId)).toBe(false);
+    }
+  });
+
+  it('drops, with no word to the cell, a copy that holds no seal', () => {
+    const copies = copiesWith();
+    copies.take(SESSION, headLine(), 0);
+    copies.take(SESSION, eventLine(event(1)), 0);
+    expect(copies.leave(SESSION, LEFT).log).toEqual([
+      `session ${SESSION}: its record's copy is dropped: ${LEFT}`,
+    ]);
+    copies.tick(WAIT);
+    expect(copies.next(SESSION)).toBe(null);
+    expect(copies.done(SESSION)).toBe('dropped');
+  });
+});
+
 describe('RecordCopies resumed from where the cell holds it (a takeover)', () => {
   const POINT: RecordCopyPoint = { held: 3, bytes: 900, events: 5, appDocuments: 1 };
 

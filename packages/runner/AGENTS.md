@@ -495,7 +495,12 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
   on stderr; a signal from elsewhere is `failed` ("The session's sandbox
   ended."), and so is exit 0 with no `exit` line, since the host ends that way
   only when something in the sandbox stopped it. A provider's failure (quota, a
-  missing template's `not-found`) is `failed` with its message.
+  missing template's `not-found`) is `failed` with its message. So is a command
+  whose handle fails (E2B's on a stream reset, while the sandbox runs on): an
+  end of unknown cause, so a ready session's sandbox is stopped then only once
+  the cell took that end, as after a takeover's follow ends ("Taking a session
+  over"): a runner whose network went away is the one whose session another
+  runner takes over.
 - **A ready host finishes first.** Before the runner stops a ready session's
   sandbox for the cell's stop or the lifetime cap, it asks the host to finish
   (`finishHost`): it runs the template's finish script (`SESSION_FINISH_ARGV`,
@@ -558,15 +563,21 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
      never killed, all of it by `LEAVE_TIMEOUT`, 5 s, from the moment it
      began), its sandbox's lifetime renewed no more and its record's copy
      dropped with no seal; no end is said, no sandbox stopped and no lease
-     released. Its keeper forgets its lease with no call (`endsUnsaid`:
-     `leave`), so the lease runs out at the cell, whose sweep offers the
-     session for takeover (`apps/cloud-api/AGENTS.md`, "The runner pool"). A
+     released. A copy that holds its seal (sealed at a line it could not
+     read, or its session's end said and its copy ended) is the exception:
+     its seal goes on under the lease (`RecordCopier.leave`), so the cell
+     holds it sealed and no takeover resumes a copy that is not whole. Its
+     keeper renews the lease no more, and forgets it with no call once any
+     such seal is answered (`endsUnsaid`: `leave`), so the lease runs out at
+     the cell, whose sweep offers the session for takeover
+     (`apps/cloud-api/AGENTS.md`, "The runner pool"). A
      create still under way is left to finish, and the sandbox it makes is
      stopped once made: its id was never said, so no runner could take it
      over. A session asked to stop, or past its cap, while the runner runs is
      still stopped as before ("A ready host finishes first").
   4. It waits for the leases still held to be let go (`allReleased`): those of
      sessions that had ended, each once its end is taken and its record's seal
+     answered, and those of left sessions whose seal goes on, each once it is
      answered, until `SHUTDOWN_RELEASE_BY` (13 s, `bin.ts`) after it began to
      stop. A lease still held then is logged by its session's id and left to
      the cell's sweep, which ends the session and seals what the cell holds
@@ -763,11 +774,13 @@ in the runner's scope: a sender for each copy with something to send, and
   forgotten (sealed, or
   dropped once its session ended) is remembered by its outcome, the newest
   `REMEMBERED_COPIES_MAX` (4096).
-- **Let go** (`RecordCopier.drop`, from `abandon`, `leaveAll` or a takeover that
-  could not run: the session's lease is another runner's, or left for one, or
-  let go for the cell to end). Its copy is dropped with no word to the cell and
-  no seal, and nothing more of it is sent: a call already under way runs on, and
-  its answer moves nothing.
+- **Let go** (`RecordCopier.drop`, from `abandon` or a takeover that could not
+  run: the session's lease is another runner's, or let go for the cell to end).
+  Its copy is dropped with no word to the cell and no seal, and nothing more of
+  it is sent: a call already under way runs on, and its answer moves nothing.
+  **Left** (`RecordCopier.leave`, from `leaveAll`) is the same, but for a copy
+  that holds its seal (sealed at its break, or its session ended), which goes
+  on until the cell answers it.
 - **Resumed** (`RecordCopier.resume`, a takeover's). The copy goes on from the
   point where the cell's copy stands (the claim's `takeover.copy`): its next
   message is numbered the point's `held`, its batches count toward the
@@ -864,9 +877,10 @@ its sandbox and command are had differs (`followSandbox` where a start has
   hears `409 lease_lost` on its next renewal, update, batch or seal, each of
   which changes nothing at the cell; its keeper then lets the session go
   (`abandon`): its command let go of, never killed, and its sandbox never
-  stopped. A takeover's follow that the new runner's ended meanwhile has its
-  end said and refused, and waits for the cell to take it before any stop, so
-  the abandon comes first.
+  stopped. A takeover's follow that the new runner's ended meanwhile, or a
+  command whose handle failed as its network went away, has its end said and
+  refused, and waits for the cell to take it before any stop, so the abandon
+  comes first.
 
 ## Tests
 
@@ -925,9 +939,12 @@ followed from the cell's point, `running` at the same address on the follow's
 `ready`, its next batch numbered the point's held, its end the follow's, and
 none of a sealed record copied; a takeover whose sandbox is gone, whose follow
 ends 127 or 1 before `ready`, that the cell stops before `ready`, or that is past
-its cap, saying no end, its lease to be let go (`endsUnsaid`); its cap counted
-from `startedAt`; a takeover whose follow ended once another runner held its
-lease, its end never taken, stopping nothing; a session
+its cap, saying no end, its lease to be let go (`endsUnsaid`); a follow that
+does not start, an attach that does not answer in time; its cap counted from
+`startedAt`; a takeover whose follow ended, or a session whose command's handle
+failed, stopping its sandbox only once the cell took its end, and nothing when
+another runner holds its lease; a seal on its way kept as the runner leaves; a
+session
 not `settled` while its sandbox's stop, behind its end said, is still under
 way; a stop, an abandon or a token before the start began or while it runs; a
 session's record lines reach its own copy alone, scrubbed, and its end seals it, over a
@@ -942,7 +959,8 @@ judge as the cell keeps it: the batches, the scrub and the chunks; one message
 at a time, an ack, a resend, the waits after a failure, the sixtieth send, a
 refusal, `lost`, a refused call, answers held to what was sent, a session with
 no lease, the holds' cap, `done` through each state, a secret added once the
-copy began, a line it could not read sealing the copy at once, and a copy
+copy began, a line it could not read sealing the copy at once, a left copy
+keeping only a seal on its way, and a copy
 resumed from a point (its first batch numbered the point's held, a
 `record-done` counting the record's totals whole, the cap counted from the
 point's bytes). `adapters/recordCopies.test.ts` runs the copier over a
@@ -956,7 +974,9 @@ claims, keepers, releases and update sender, and the takeovers (one claimed
 and taken over, its key and token held first; one whose renewal is lost let go,
 never stopped or released; one that could not run released at once; one left
 as the runner stops forgotten with no call; one whose path here is not over
-not claimed; a late `lost` for the lease before leaving the one held now).
+not claimed; a late `lost` for the lease before leaving the one held now; no
+renewal of a session being left; a left session's lease forgotten only once its
+seal is answered).
 `@consola/cloud-session-e2e` runs the same runner against the built cloud app,
 end to end, its sandboxes running the real host, and the stand-in with
 `--record` for the case that reads a sealed record back from the app

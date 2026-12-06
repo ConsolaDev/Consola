@@ -38,6 +38,7 @@ import * as Fiber from 'effect/Fiber';
 import * as Queue from 'effect/Queue';
 import type * as Scope from 'effect/Scope';
 import { describe, expect, it } from 'vite-plus/test';
+import type { EndState } from '../core/leases.ts';
 import type { RecordCopyLimits } from '../core/recordCopies.ts';
 import { GIT_TOKEN_FILE, MAX_LINE_BYTES } from '../core/runnerDecisions.ts';
 import { makeSessionSecrets } from '../core/sessionSecrets.ts';
@@ -220,8 +221,8 @@ type Harnessed = {
   /** Every record message the sessions' copies sent the cell, parsed, in order. */
   readonly recorded: () => ReadonlyArray<Record<string, unknown>>;
   readonly records: RecordCopier;
-  /** The sessions whose lease the cell answers lost, as the work's book would hold them. */
-  readonly lostLeases: Set<string>;
+  /** Where each session's end stands at the cell, as the work's book holds it: `applied` unless set. */
+  readonly endStates: Map<string, EndState>;
 };
 
 const UPDATE_TIMEOUT = Duration.seconds(10);
@@ -284,6 +285,8 @@ const harness = Effect.fn('harness')(function* (
     readonly harnesses?: readonly Harness[];
     readonly template?: string;
     readonly recordLimits?: Partial<RecordCopyLimits>;
+    /** The cell answers each seal only once this settles. */
+    readonly sealsAnswered?: Promise<void>;
   } = {},
 ) {
   const fake = new FakeProvider({
@@ -299,11 +302,14 @@ const harness = Effect.fn('harness')(function* (
   const logged: string[] = [];
   const recordedTexts: string[] = [];
   const secrets = makeSessionSecrets([RUNNER_SECRET]);
-  /** The sessions whose lease the cell answers lost: their end is never taken. */
-  const lostLeases = new Set<string>();
+  /**
+   * Where each session's end stands at the cell, as the work's book holds it: `applied` (taken at
+   * once) unless a test says otherwise (`said`, not yet taken; `lost`, another runner's lease).
+   */
+  const endStates = new Map<string, EndState>();
   /**
    * The cell's record calls: each read from its wire form as the cell reads it, its message
-   * recorded, and acknowledged at once.
+   * recorded, and acknowledged at once (a seal once `sealsAnswered` opens, when a test gives it).
    */
   const cell: Pick<CellApi, 'batch' | 'seal'> = {
     batch: (sessionId, call) =>
@@ -318,8 +324,14 @@ const harness = Effect.fn('harness')(function* (
         const read = readSealCall(JSON.parse(JSON.stringify(call)), sessionId);
         if (!read.ok) unreadable.push(read.reason);
         recordedTexts.push(JSON.stringify(call.seal));
-        return { type: 'record.ack', sessionId, sequence: call.seal.sequence } as const;
-      }),
+      }).pipe(
+        Effect.andThen(
+          options.sealsAnswered === undefined
+            ? Effect.void
+            : Effect.promise(() => options.sealsAnswered ?? Promise.resolve()),
+        ),
+        Effect.as({ type: 'record.ack', sessionId, sequence: call.seal.sequence } as const),
+      ),
   };
   const records = yield* makeRecordCopier({
     cell,
@@ -364,8 +376,7 @@ const harness = Effect.fn('harness')(function* (
         Queue.offerUnsafe(updates, update);
       }),
     records,
-    // The cell takes every end at once, unless a test says the session's lease is lost.
-    leases: { endStateOf: (sessionId) => (lostLeases.has(sessionId) ? 'lost' : 'applied') },
+    leases: { endStateOf: (sessionId) => endStates.get(sessionId) ?? 'applied' },
     log: (message) => Effect.sync(() => logged.push(message)),
   });
   /** Every session the test started or took over, for `stopAll`. */
@@ -420,7 +431,7 @@ const harness = Effect.fn('harness')(function* (
       ),
     recorded: () => recordedTexts.map((text) => JSON.parse(text) as Record<string, unknown>),
     records,
-    lostLeases,
+    endStates,
   };
   return harnessed;
 });
@@ -1860,6 +1871,92 @@ describe('makeSandboxSessions, from a claim', () => {
     ));
 });
 
+describe('makeSandboxSessions, when its command handle fails', () => {
+  it('says the session failed and stops no sandbox until the cell took that end: one whose lease is lost is let go, its sandbox running', () =>
+    run(
+      Effect.gen(function* () {
+        const reset = gate();
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+          // The start script's handle fails while the sandbox runs on, as E2B's does when its
+          // stream resets.
+          provider: (fake) => ({
+            ...byId(fake),
+            create: async (options) => {
+              const sandbox = await fake.create(options);
+              return {
+                ...sandbox,
+                start: async (command) => {
+                  const running = await sandbox.start(command);
+                  if (command.argv[0] !== 'consola-session-start') return running;
+                  return {
+                    ...running,
+                    wait: async () => {
+                      await reset.opened;
+                      throw new SandboxError('provider', 'E2B: the stream was reset');
+                    },
+                  };
+                },
+              };
+            },
+          }),
+        });
+        yield* h.start(startOf('session-acme-reset'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        // This runner was cut off: another holds the session's lease now.
+        h.endStates.set('session-acme-reset', 'lost');
+        reset.open();
+        expect(yield* h.next).toEqual({
+          type: 'session.update',
+          sessionId: 'session-acme-reset',
+          status: 'failed',
+          error: 'E2B: the stream was reset',
+        });
+        yield* Effect.sleep(Duration.millis(300));
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+        expect(h.sessions.settled('session-acme-reset')).toBe(false);
+        yield* h.sessions.abandon('session-acme-reset');
+        expect(h.events.some((event) => event.kind === 'stop')).toBe(false);
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+        expectNoSecret(h);
+      }),
+    ));
+
+  it('stops the sandbox once the cell took the end of a session whose handle failed', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+          provider: (fake) => ({
+            ...byId(fake),
+            create: async (options) => {
+              const sandbox = await fake.create(options);
+              return {
+                ...sandbox,
+                start: async (command) => {
+                  const running = await sandbox.start(command);
+                  if (command.argv[0] !== 'consola-session-start') return running;
+                  return {
+                    ...running,
+                    wait: () =>
+                      Promise.reject(new SandboxError('provider', 'E2B: the stream was reset')),
+                  };
+                },
+              };
+            },
+          }),
+        });
+        yield* h.start(startOf('session-acme-reset-held'));
+        yield* h.untilEnded('session-acme-reset-held');
+        expect(finalsOf(h.sent, 'session-acme-reset-held')).toEqual([
+          expect.objectContaining({ status: 'failed', error: 'E2B: the stream was reset' }),
+        ]);
+        expect(h.fake.sandboxes[0]?.state).toBe('stopped');
+        expectNoSecret(h);
+      }),
+    ));
+});
+
 describe('makeSandboxSessions, when a stop, an abandon or a token comes around a start', () => {
   it('makes no sandbox for a session stopped before its start began, and says it failed', () =>
     run(
@@ -2978,7 +3075,7 @@ describe('makeSandboxSessions, taking a session over', () => {
         });
         expect(yield* h.next).toMatchObject({ status: 'running' });
         // This runner's lease was taken over: every call it makes is answered lost.
-        h.lostLeases.add('session-acme-cut-off');
+        h.endStates.set('session-acme-cut-off', 'lost');
         cutOff.open();
         // Its end is said, and refused at the cell; its sandbox is not stopped meanwhile.
         expect(yield* h.next).toMatchObject({ status: 'failed' });
@@ -2989,6 +3086,105 @@ describe('makeSandboxSessions, taking a session over', () => {
         yield* h.sessions.abandon('session-acme-cut-off');
         expect(h.events.some((event) => event.kind === 'stop')).toBe(false);
         expect(h.fake.sandboxes[0]?.state).toBe('running');
+        expectNoSecret(h);
+      }),
+    ));
+
+  it('stops the sandbox of a taken-over session whose follow ended only once the cell took its end', () =>
+    run(
+      Effect.gen(function* () {
+        const ended = gate();
+        const h = yield* harness({
+          fake: {
+            programs: {
+              'consola-session-follow': async (child) => {
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                await ended.opened;
+                child.stdout(line({ type: 'exit', reason: 'idle' }));
+                return 0;
+              },
+            },
+          },
+        });
+        const sandboxId = yield* leftBehind(h, 'session-acme-said');
+        yield* h.takeOver(startOf('session-acme-said'), {
+          sandboxId,
+          startedAt: yield* secondsAgo(60),
+          copy: POINT,
+        });
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        // The cell has not taken its end yet: the sandbox waits.
+        h.endStates.set('session-acme-said', 'said');
+        ended.open();
+        expect(yield* h.next).toMatchObject({ status: 'stopped' });
+        yield* Effect.sleep(Duration.millis(300));
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+        expect(h.sessions.settled('session-acme-said')).toBe(false);
+        h.endStates.set('session-acme-said', 'applied');
+        yield* h.untilEnded('session-acme-said');
+        expect(h.fake.sandboxes[0]?.state).toBe('stopped');
+        expectNoSecret(h);
+      }),
+    ));
+
+  it('says no end, and lets its lease go, for a takeover whose follow does not start', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          provider: (fake) => ({
+            ...byId(fake),
+            create: (options) => fake.create(options),
+            attach: async (sandboxId) => {
+              const sandbox = await fake.attach(sandboxId);
+              return {
+                ...sandbox,
+                start: async () => {
+                  throw new SandboxError('provider', 'E2B: the command was not started');
+                },
+              };
+            },
+          }),
+        });
+        const sandboxId = yield* leftBehind(h, 'session-acme-unfollowed');
+        yield* h.takeOver(startOf('session-acme-unfollowed'), {
+          sandboxId,
+          startedAt: yield* secondsAgo(60),
+          copy: POINT,
+        });
+        yield* h.untilEnded('session-acme-unfollowed');
+        expect(h.said).toEqual([]);
+        expect(h.sessions.endsUnsaid('session-acme-unfollowed')).toBe('release');
+        expect(h.logged).toContain(
+          'session session-acme-unfollowed: it could not be taken over (its host could not be followed: E2B: the command was not started); its lease is let go, and the cell ends it',
+        );
+        expect(h.records.done('session-acme-unfollowed')).toBe('dropped');
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+        expectNoSecret(h);
+      }),
+    ));
+
+  it('says no end, and lets its lease go, for a takeover whose sandbox does not answer in time', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          callTimeout: Duration.millis(300),
+          provider: (fake) => ({
+            ...byId(fake),
+            create: (options) => fake.create(options),
+            attach: () => new Promise(() => undefined),
+          }),
+        });
+        yield* h.takeOver(startOf('session-acme-unanswered'), {
+          sandboxId: 'fake-1',
+          startedAt: yield* secondsAgo(60),
+          copy: POINT,
+        });
+        yield* h.untilEnded('session-acme-unanswered');
+        expect(h.said).toEqual([]);
+        expect(h.sessions.endsUnsaid('session-acme-unanswered')).toBe('release');
+        expect(h.logged).toContain(
+          'session session-acme-unanswered: it could not be taken over (its sandbox fake-1 could not be reached: The sandbox did not answer within 0.3 s.); its lease is let go, and the cell ends it',
+        );
         expectNoSecret(h);
       }),
     ));
@@ -3248,6 +3444,111 @@ describe('makeSandboxSessions, leaving every session as the runner stops', () =>
         });
         expect(h.sessions.endsUnsaid('session-acme-after-taken')).toBe('leave');
         expect(h.events.slice(events)).toEqual([]);
+        expectNoSecret(h);
+      }),
+    ));
+
+  it('keeps sending, as the runner stops, a seal its copy holds: one sealed at a line it could not read, and one whose end was said', () =>
+    run(
+      Effect.gen(function* () {
+        const answered = gate();
+        const h = yield* harness({
+          sealsAnswered: answered.opened,
+          fake: {
+            capabilities: ['keepAlive'],
+            programs: {
+              'consola-session-start': async (child) => {
+                const id = child.env.CONSOLA_SESSION_ID ?? '';
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                child.stdout(line(recordHead(id)));
+                child.stdout(line({ type: 'record-event', event: storedEvent(1) }));
+                if (id === 'session-acme-left-broken') {
+                  child.stdout(line({ type: 'record-event' }));
+                  await child.killed;
+                  return;
+                }
+                child.stdout(line({ type: 'exit', reason: 'idle' }));
+                child.stdout(
+                  line({ type: 'record-done', copy: 'whole', events: 1, appDocuments: 0 }),
+                );
+              },
+            },
+          },
+          provider: (fake) => ({
+            ...byId(fake),
+            create: async (options) => {
+              const sandbox = await fake.create(options);
+              return {
+                ...sandbox,
+                // Its handle fails as its host ends, so its sandbox waits for the cell to take
+                // its end: its path is not over as the runner stops.
+                start: async (command) => {
+                  const running = await sandbox.start(command);
+                  if (command.argv[0] !== 'consola-session-start') return running;
+                  return {
+                    ...running,
+                    wait: async () => {
+                      const exitCode = await running.wait();
+                      if (exitCode === 0) {
+                        throw new SandboxError('provider', 'E2B: the stream was reset');
+                      }
+                      return exitCode;
+                    },
+                  };
+                },
+              };
+            },
+          }),
+        });
+        // Sealed at its break, its seal unanswered.
+        yield* h.start(startOf('session-acme-left-broken'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        yield* until(
+          () =>
+            h
+              .recorded()
+              .some(
+                (message) =>
+                  message.sessionId === 'session-acme-left-broken' &&
+                  message.type === 'record.seal',
+              ),
+          'the seal at the break',
+        );
+        // Its end said, not yet taken, its seal unanswered.
+        h.endStates.set('session-acme-left-ended', 'said');
+        yield* h.start(startOf('session-acme-left-ended'));
+        yield* until(
+          () =>
+            h
+              .recorded()
+              .some(
+                (message) =>
+                  message.sessionId === 'session-acme-left-ended' && message.type === 'record.seal',
+              ),
+          'the seal at the end',
+        );
+        expect(finalsOf(h.sent, 'session-acme-left-ended')).toMatchObject([{ status: 'failed' }]);
+
+        yield* h.sessions.leaveAll;
+        expect(h.records.done('session-acme-left-broken')).toBe('copying');
+        expect(h.records.done('session-acme-left-ended')).toBe('copying');
+        answered.open();
+        yield* until(
+          () =>
+            h.records.done('session-acme-left-broken') === 'sealed' &&
+            h.records.done('session-acme-left-ended') === 'sealed',
+          'both seals answered',
+        );
+        expect(h.recorded()).toContainEqual(
+          expect.objectContaining({
+            sessionId: 'session-acme-left-broken',
+            type: 'record.seal',
+            end: expect.objectContaining({ cutOff: 'copy-fell-behind' }),
+          }),
+        );
+        expect(h.sessions.endsUnsaid('session-acme-left-broken')).toBe('leave');
+        expect(h.sessions.endsUnsaid('session-acme-left-ended')).toBe(null);
+        expect(h.events.some((event) => event.kind === 'stop')).toBe(false);
         expectNoSecret(h);
       }),
     ));

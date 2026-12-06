@@ -197,9 +197,9 @@ export type SandboxSessionsOptions = {
    * Where a session's record lines go, to its own copy (`recordCopies.ts`); a record line it could
    * not read, which ends what the copy takes and seals it; its end, once every line is read, which
    * seals it; where a taken-over session's copy goes on from; and its drop, when the session is
-   * let go.
+   * let go, or left, which keeps a seal on its way.
    */
-  readonly records: Pick<RecordCopier, 'take' | 'broken' | 'end' | 'resume' | 'drop'>;
+  readonly records: Pick<RecordCopier, 'take' | 'broken' | 'end' | 'resume' | 'drop' | 'leave'>;
   /**
    * Where each session's end stands with the cell (the work's `LeaseBook`): a taken-over session's
    * sandbox is stopped after its follow ended only once the cell took its end.
@@ -277,7 +277,10 @@ type Held = {
    * stopped once made, since no runner could take it over.
    */
   creating: Promise<Sandbox> | null;
-  /** Its sandbox's id was said to the cell (a takeover's the cell has). */
+  /**
+   * The cell has its sandbox's id: said right after the create, or, for a takeover, the one its
+   * claim carried, set once attached.
+   */
   sandboxSaid: boolean;
   /**
    * Its command (the start script, or a takeover's follow), once its start was asked, null when it
@@ -656,14 +659,22 @@ export const makeSandboxSessions = (
         if (session.sandboxSaid || creating === null) return Effect.void;
         const { sessionId } = session.start;
         return attempt(() => creating).pipe(
-          Effect.flatMap((sandbox) =>
-            log(
-              `session ${sessionId}: its sandbox ${sandbox.id}, never said to the cell, is stopped`,
-            ).pipe(Effect.andThen(attempt(() => sandbox.stop()))),
-          ),
-          Effect.catchTag('SandboxCallFailed', (error) =>
-            log(`session ${sessionId}: a sandbox it asked for did not stop: ${error.problem}`),
-          ),
+          Effect.matchEffect({
+            // Nothing was made, so nothing is left running.
+            onFailure: (error) =>
+              log(`session ${sessionId}: the sandbox it asked for was not made: ${error.problem}`),
+            onSuccess: (sandbox) =>
+              log(
+                `session ${sessionId}: its sandbox ${sandbox.id}, never said to the cell, is stopped`,
+              ).pipe(
+                Effect.andThen(attempt(() => sandbox.stop())),
+                Effect.catchTag('SandboxCallFailed', (error) =>
+                  log(
+                    `session ${sessionId}: its sandbox ${sandbox.id} did not stop: ${error.problem}`,
+                  ),
+                ),
+              ),
+          }),
           Effect.forkDetach,
           Effect.asVoid,
         );
@@ -1173,6 +1184,8 @@ export const makeSandboxSessions = (
         );
         if (sandbox === null) return null;
         session.sandbox = sandbox;
+        // The cell has its id: the claim carried it.
+        session.sandboxSaid = true;
         yield* log(`session ${sessionId}: its sandbox ${sandbox.id} attached`);
         // A stop that came meanwhile (the cell's, or a cap already past): nothing is followed.
         if (yield* Deferred.isDone(session.stopSignal)) {
@@ -1254,15 +1267,24 @@ export const makeSandboxSessions = (
         const { command, chunks, stderr } = started;
         const reading = yield* readLines(session, sandbox, chunks).pipe(Effect.forkChild);
 
+        // How the command ended: its exit, the runner's stop, or its handle's failure (`unheard`:
+        // E2B's rejects on a stream reset while the sandbox runs on), an end of unknown cause.
+        type Outcome = {
+          readonly stop: StopReason | null;
+          readonly exitCode: number | null;
+          readonly unheard: string | null;
+        };
         const outcome = yield* Effect.raceFirst(
           attempt(() => command.wait()).pipe(
-            Effect.map((result) => ({ stop: null, exitCode: result.exitCode })),
+            Effect.map(
+              (result): Outcome => ({ stop: null, exitCode: result.exitCode, unheard: null }),
+            ),
+            Effect.catchTag('SandboxCallFailed', (error) =>
+              Effect.succeed<Outcome>({ stop: null, exitCode: null, unheard: error.problem }),
+            ),
           ),
           Deferred.await(session.stopSignal).pipe(
-            Effect.map((reason): { stop: StopReason; exitCode: null } => ({
-              stop: reason,
-              exitCode: null,
-            })),
+            Effect.map((reason): Outcome => ({ stop: reason, exitCode: null, unheard: null })),
           ),
         );
         let exitCode = outcome.exitCode;
@@ -1311,26 +1333,34 @@ export const makeSandboxSessions = (
         // A takeover's follow that ended before its host said `ready` (an older template's
         // missing script, a host gone): no end is said.
         if (takeover !== null && !session.ready) {
-          return yield* cannotTakeOver(session, followEnd(exitCode));
+          return yield* cannotTakeOver(session, outcome.unheard ?? followEnd(exitCode));
         }
         yield* endRecord(session);
         const reason = outcome.stop;
         if (reason?.kind === 'failed') return yield* failedWith(session, reason.error);
-        yield* send(
-          session,
-          updateForExit(sessionId, {
-            exitCode,
-            sawExitLine: session.sawExitLine,
-            stoppedByRunner: reason !== null,
-            lastStderrLine: stderr.lastLine(),
-            ready: session.ready,
-            stopRequested: reason?.kind === 'cell',
-          }),
-        );
-        // A follow that ended by itself is no proof its host did: the runner that took the
+        if (outcome.unheard !== null) {
+          yield* failedWith(session, outcome.unheard);
+        } else {
+          yield* send(
+            session,
+            updateForExit(sessionId, {
+              exitCode,
+              sawExitLine: session.sawExitLine,
+              stoppedByRunner: reason !== null,
+              lastStderrLine: stderr.lastLine(),
+              ready: session.ready,
+              stopRequested: reason?.kind === 'cell',
+            }),
+          );
+        }
+        // An end the runner did not make is no proof the host ended: the runner that took the
         // session over from this one, cut off, connects to the follow socket, and the host hands it
-        // the lines. The sandbox is stopped only once the cell took the end said.
-        if (takeover !== null && reason === null) yield* untilEndTaken(sessionId);
+        // a takeover's lines; and a handle that failed (a stream reset, as a network that went
+        // away resets it) says nothing of the sandbox. The sandbox of a ready session is stopped
+        // then only once the cell took the end said, which it takes from the lease's holder alone.
+        if (reason === null && session.ready && (takeover !== null || outcome.unheard !== null)) {
+          yield* untilEndTaken(sessionId);
+        }
       }).pipe(
         Effect.catchTag('SandboxCallFailed', (error) => failedOrUnsaid(session, error.problem)),
         Effect.catchDefect((defect) =>
@@ -1376,8 +1406,9 @@ export const makeSandboxSessions = (
 
     /**
      * Lets the session go (`abandon`) or leaves it as the runner stops (`leaveAll`, `left`): it is
-     * read no more, its record's copy is dropped with no word to the cell, and its path is cut short
-     * (`runSession`), which lets go of its command and stops nothing. One left whose end was not
+     * read no more, its record's copy is dropped with no word to the cell (one left keeps sending a
+     * seal on its way), and its path is cut short (`runSession`), which lets go of its command and
+     * stops nothing. One left whose end was not
      * said ends unsaid (`leave`), its lease to run out at the cell, which offers it to another
      * runner.
      */
@@ -1395,12 +1426,13 @@ export const makeSandboxSessions = (
             ? `session ${sessionId}: ${to} before its sandbox was made`
             : `session ${sessionId}: ${to}; its sandbox ${sandbox.id} is left running`,
         );
-        yield* options.records.drop(
-          sessionId,
-          left
-            ? 'its session was left for another runner as this one stops'
-            : 'its session was let go to another runner',
-        );
+        // A seal on its way goes on as the runner stops, so the cell holds the copy sealed.
+        yield* left
+          ? options.records.leave(
+              sessionId,
+              'its session was left for another runner as this one stops',
+            )
+          : options.records.drop(sessionId, 'its session was let go to another runner');
         yield* Deferred.succeed(session.abandonSignal, undefined);
       });
 
