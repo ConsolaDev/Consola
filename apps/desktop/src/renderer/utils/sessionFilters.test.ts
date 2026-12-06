@@ -8,6 +8,7 @@ import {
   facetValuesOf,
   hasActiveFilters,
   matchesFilters,
+  READ_ONLY_VALUE,
 } from './sessionFilters';
 
 function session(overrides: Partial<Session> = {}): Session {
@@ -25,7 +26,7 @@ function session(overrides: Partial<Session> = {}): Session {
 }
 
 describe('deriveFacets', () => {
-  it('reads harness, model, automation, repo and read-only off fields that already exist', () => {
+  it('reads model, automation, repo and read-only off fields that already exist', () => {
     const facets = deriveFacets([
       session({
         harnessId: 'claude',
@@ -37,14 +38,12 @@ describe('deriveFacets', () => {
       session({ harnessId: 'claude', model: 'opus' }),
       session({ harnessId: 'work' }),
     ]);
-    expect(facets.harness).toEqual([
-      { value: 'claude', count: 2 },
-      { value: 'work', count: 1 },
-    ]);
     expect(facets.model).toEqual([{ value: 'opus', count: 2 }]);
     expect(facets.automation).toEqual([{ value: 'Review', count: 1 }]);
     expect(facets.repo).toEqual([{ value: 'acme/api', count: 1 }]);
     expect(facets.readOnly).toEqual([{ value: 'read-only', count: 1 }]);
+    // A session's harness is not something the list is filtered by.
+    expect(facets).not.toHaveProperty('harness');
   });
 });
 
@@ -56,11 +55,13 @@ describe('the read-only filter (slice 3-B)', () => {
 
 describe('matchesFilters', () => {
   it('ORs values within a facet and ANDs across facets', () => {
-    const a = session({ harnessId: 'claude', model: 'opus' });
-    const b = session({ harnessId: 'work', model: 'opus' });
-    const c = session({ harnessId: 'work', model: 'haiku' });
+    const a = session({ model: 'opus', toolPolicy: 'read-only' });
+    const b = session({ model: 'sonnet', toolPolicy: 'read-only' });
+    const c = session({ model: 'opus' });
     expect(
-      [a, b, c].filter((s) => matchesFilters(s, { harness: ['claude', 'work'], model: ['opus'] })),
+      [a, b, c].filter((s) =>
+        matchesFilters(s, { model: ['opus', 'sonnet'], readOnly: [READ_ONLY_VALUE] }),
+      ),
     ).toEqual([a, b]);
   });
 

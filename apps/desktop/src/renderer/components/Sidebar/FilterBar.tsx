@@ -35,7 +35,6 @@ import { tildePath } from '../../utils/displayPath';
 const SEARCH_THRESHOLD = 8;
 
 const FACET_TITLES: Record<Exclude<FacetKey, 'label' | 'readOnly'>, string> = {
-  harness: 'Harness',
   model: 'Model',
   automation: 'Started by',
   repo: 'Repository',
@@ -43,7 +42,7 @@ const FACET_TITLES: Record<Exclude<FacetKey, 'label' | 'readOnly'>, string> = {
 
 /**
  * The one filter control for the session list, from two sources: facets
- * derived from fields a session already has (scope, harness, model, the
+ * derived from fields a session already has (scope, model, the
  * automation that started it, its work item's repo, read-only) and the
  * labels a person made. Scope is one facet among the rest; ScopesPanel is
  * where scopes are managed.
