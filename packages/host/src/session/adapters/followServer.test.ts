@@ -431,20 +431,24 @@ describe('followSessionHost', () => {
       expect(out.text()).toBe('');
     }).pipe(Effect.scoped, Effect.runPromise));
 
-  it('fails when the host closes the socket before sending anything', () =>
-    Effect.gen(function* () {
-      const socketPath = join(dirname(dirname(yield* socketFolder)), 'closing.sock');
-      const server = createServer((connection) => connection.end());
-      yield* Effect.callback<void>((resume) => {
-        server.listen(socketPath, () => resume(Effect.void));
-      });
-      yield* Effect.addFinalizer(() => Effect.sync(() => server.close()));
-      const out = collectingStream();
-      const failed = yield* Effect.flip(
-        followSessionHost({ socketPath, from: POINT, out: out.stream }),
-      );
-      expect(failed).toBeInstanceOf(FollowFailed);
-      expect(failed.message).toBe('the session host closed the socket before it sent anything.');
-      expect(out.text()).toBe('');
-    }).pipe(Effect.scoped, Effect.runPromise), TEST_TIMEOUT_MS);
+  it(
+    'fails when the host closes the socket before sending anything',
+    () =>
+      Effect.gen(function* () {
+        const socketPath = join(dirname(dirname(yield* socketFolder)), 'closing.sock');
+        const server = createServer((connection) => connection.end());
+        yield* Effect.callback<void>((resume) => {
+          server.listen(socketPath, () => resume(Effect.void));
+        });
+        yield* Effect.addFinalizer(() => Effect.sync(() => server.close()));
+        const out = collectingStream();
+        const failed = yield* Effect.flip(
+          followSessionHost({ socketPath, from: POINT, out: out.stream }),
+        );
+        expect(failed).toBeInstanceOf(FollowFailed);
+        expect(failed.message).toBe('the session host closed the socket before it sent anything.');
+        expect(out.text()).toBe('');
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
 });

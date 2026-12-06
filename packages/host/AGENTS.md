@@ -1907,16 +1907,17 @@ reads the session's lines again from inside the sandbox, in stdout's place
   A host that closes the socket before it sends anything (a request it refused,
   or a socket closing as the session ends) fails the same way: `consola-host:
   the session host closed the socket before it sent anything.` and exit 1. So
-  0 means only that the host sent lines and then closed. It loads the session host's program, so it
-  starts in seconds.
+  0 means only that the host sent lines and then closed. It loads the session
+  host's program, so it starts in seconds.
 
 Tests: `session/adapters/followServer.test.ts` (over a fake record: the state
 lines first, in order, then the record, stdout let go; a late request, and
 each line that is no request, closed with stdout keeping the lines; a second
 follower closing the first; a follower that reads nothing let go by the next,
 who is told every line said meanwhile; one that goes away; the listener's
-close leaving the follower its socket; `followSessionHost`'s copy and its
-refusal with nothing listening), `session/adapters/stdoutRecord.test.ts`
+close leaving the follower its socket; `followSessionHost`'s copy, its
+refusal with nothing listening, and its failure when the host closes the
+socket before sending anything), `session/adapters/stdoutRecord.test.ts`
 (`followRecord`: the printer before ends nothing, the next prints from the
 point, the end reaches it, and nothing follows the end) and `session/bin.test.ts`
 (over the `multi_turn` replay, paced: a follower takes the session over from a
