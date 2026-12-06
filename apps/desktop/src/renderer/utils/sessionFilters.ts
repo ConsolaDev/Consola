@@ -1,12 +1,12 @@
-import type { Session, Workspace } from '../../shared/workspace';
+import type { Session } from '../../shared/workspace';
 
 /**
  * Facets a person can narrow the session list by, other than scope (which
  * keeps its own store: much of the app reads "the scope the list is narrowed
- * to"). Every one but `label` is derived from fields a session already has,
- * so none needs upkeep and none can be stale.
+ * to"). Every one is derived from fields a session already has, so none
+ * needs upkeep and none can be stale.
  */
-export type FacetKey = 'harness' | 'model' | 'automation' | 'repo' | 'readOnly' | 'label';
+export type FacetKey = 'harness' | 'model' | 'automation' | 'repo' | 'readOnly';
 
 export const FACET_KEYS: readonly FacetKey[] = [
   'harness',
@@ -14,7 +14,6 @@ export const FACET_KEYS: readonly FacetKey[] = [
   'automation',
   'repo',
   'readOnly',
-  'label',
 ];
 
 /** Selected values per facet. Values within a facet are OR'd; facets are AND'd. */
@@ -28,7 +27,7 @@ export interface FacetValue {
 /** The single value of the read-only facet: it is a toggle, not a list. */
 export const READ_ONLY_VALUE = 'read-only';
 
-/** What a session has for a facet. Labels are by id, as stored. */
+/** What a session has for a facet. */
 export function facetValuesOf(session: Session, key: FacetKey): string[] {
   switch (key) {
     case 'harness':
@@ -41,21 +40,13 @@ export function facetValuesOf(session: Session, key: FacetKey): string[] {
       return session.workItem?.repo ? [session.workItem.repo] : [];
     case 'readOnly':
       return session.toolPolicy === 'read-only' ? [READ_ONLY_VALUE] : [];
-    case 'label':
-      return session.labelIds ?? [];
   }
 }
 
-/**
- * Every value each derived facet takes across these sessions, with counts, in
- * first-seen order. Labels are not here: they come from the workspace's own
- * list, so a label no session carries yet can still be picked.
- */
-export function deriveFacets(
-  sessions: readonly Session[],
-): Record<Exclude<FacetKey, 'label'>, FacetValue[]> {
+/** Every value each facet takes across these sessions, with counts, in first-seen order. */
+export function deriveFacets(sessions: readonly Session[]): Record<FacetKey, FacetValue[]> {
   const derived = { harness: [], model: [], automation: [], repo: [], readOnly: [] } as Record<
-    Exclude<FacetKey, 'label'>,
+    FacetKey,
     FacetValue[]
   >;
   for (const session of sessions) {
@@ -72,26 +63,24 @@ export function deriveFacets(
 
 /**
  * The filters that mean something right now. A selection naming something
- * that no longer exists (a deleted label, a model no session runs any more)
- * is dropped on read rather than hiding every row with no way to see why —
- * the same resolve-on-read rule a remembered view follows.
+ * that no longer exists (a model no session runs any more) is dropped on read
+ * rather than hiding every row with no way to see why — the same
+ * resolve-on-read rule a remembered view follows. So is a key that is no
+ * facet at all.
  */
 export function effectiveFilters(
-  workspace: Workspace,
   sessions: readonly Session[],
   filters: SessionFilters | undefined,
 ): SessionFilters {
   if (!filters) return {};
   const derived = deriveFacets(sessions);
-  const labelIds = new Set(workspace.labels.map((label) => label.id));
   const effective: SessionFilters = {};
   for (const key of FACET_KEYS) {
     const chosen = filters[key];
     if (!chosen?.length) continue;
-    const live =
-      key === 'label'
-        ? chosen.filter((id) => labelIds.has(id))
-        : chosen.filter((value) => derived[key].some((candidate) => candidate.value === value));
+    const live = chosen.filter((value) =>
+      derived[key].some((candidate) => candidate.value === value),
+    );
     if (live.length > 0) effective[key] = live;
   }
   return effective;

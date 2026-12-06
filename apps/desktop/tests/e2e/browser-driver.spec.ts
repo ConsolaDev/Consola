@@ -349,6 +349,8 @@ test.describe('an agent call on a page', () => {
     ).toMatchObject({ id: tabId, live: false, agentActive: false });
     expect((await guestFacts(app, url)).exists).toBe(false);
     const focusBefore = await hostFocus(page);
+    // The fixture server outlives a test, so a test before this one may have loaded the page.
+    const missingBefore = fixtures.hits('/agent-missing.png');
 
     await beginCall(app, tabId);
     // The window mounted it for the call: painting but unseen, and the panel
@@ -358,7 +360,7 @@ test.describe('an agent call on a page', () => {
     await expect(panel(page)).toBeHidden();
     await expect.poll(async () => (await guestFacts(app, url)).title).toBe('Agent fixture');
     // Everything the page does as it loads happens before the agent connects.
-    await expect.poll(() => fixtures.hits('/agent-missing.png')).toBe(1);
+    await expect.poll(() => fixtures.hits('/agent-missing.png')).toBe(missingBefore + 1);
     await page.waitForTimeout(300);
     expect((await guestFacts(app, url)).debuggerAttached).toBe(false);
 

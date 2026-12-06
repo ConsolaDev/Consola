@@ -310,6 +310,74 @@ describe('remembering where each workspace was left', () => {
     expect(windowBridge.setView).not.toHaveBeenCalled();
   });
 
+  it('keeps a session picked in the workspace on screen while main answered for that workspace', async () => {
+    // A press on the rail's own workspace asks main again; the person picks a
+    // row before the answer comes. That pick is reported after the ask, so the
+    // answer carries the view from before it, which must not take its place.
+    useNavigationStore.setState({
+      activeWorkspaceId: 'workspace-1',
+      activeSessionId: 'session-1',
+      overlay: null,
+    });
+    let answer!: (value: Awaited<ReturnType<typeof windowBridge.activateWorkspace>>) => void;
+    vi.mocked(windowBridge.activateWorkspace).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+
+    const activating = useNavigationStore.getState().setActiveWorkspace('workspace-1');
+    useNavigationStore.getState().setActiveSession('session-2');
+    answer({ verdict: 'took', view: { activeSessionId: 'session-1', overlay: null } });
+    await activating;
+
+    expect(useNavigationStore.getState().activeWorkspaceId).toBe('workspace-1');
+    expect(useNavigationStore.getState().activeSessionId).toBe('session-2');
+  });
+
+  it('keeps the Inbox opened in the workspace on screen while main answered for that workspace', async () => {
+    useNavigationStore.setState({
+      activeWorkspaceId: 'workspace-1',
+      activeSessionId: 'session-1',
+      overlay: null,
+    });
+    let answer!: (value: Awaited<ReturnType<typeof windowBridge.activateWorkspace>>) => void;
+    vi.mocked(windowBridge.activateWorkspace).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+
+    const activating = useNavigationStore.getState().setActiveWorkspace('workspace-1');
+    useNavigationStore.getState().openInbox();
+    answer({ verdict: 'took', view: { activeSessionId: 'session-1', overlay: null } });
+    await activating;
+
+    expect(useNavigationStore.getState().overlay).toBe('inbox');
+  });
+
+  it('moves to another workspace on its remembered view, whatever was picked in the old one meanwhile', async () => {
+    useNavigationStore.setState({
+      activeWorkspaceId: 'workspace-1',
+      activeSessionId: 'session-1',
+      overlay: null,
+    });
+    let answer!: (value: Awaited<ReturnType<typeof windowBridge.activateWorkspace>>) => void;
+    vi.mocked(windowBridge.activateWorkspace).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+
+    const activating = useNavigationStore.getState().setActiveWorkspace('workspace-2');
+    useNavigationStore.getState().setActiveSession('session-2');
+    answer({ verdict: 'took', view: { activeSessionId: 'session-9', overlay: null } });
+    await activating;
+
+    expect(useNavigationStore.getState().activeWorkspaceId).toBe('workspace-2');
+    expect(useNavigationStore.getState().activeSessionId).toBe('session-9');
+  });
+
   it('changes nothing when another window already holds the workspace', async () => {
     useNavigationStore.setState({
       activeWorkspaceId: 'workspace-1',

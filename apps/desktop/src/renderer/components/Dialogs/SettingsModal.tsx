@@ -24,7 +24,6 @@ import {
   Plus,
   ListChecks,
   Sparkles,
-  Tag,
   Trash2,
   MessagesSquare,
 } from 'lucide-react';
@@ -53,7 +52,6 @@ import { ManifestHeader } from '../WorkspaceSettings/ManifestHeader';
 import { HarnessPanel } from '../WorkspaceSettings/HarnessPanel';
 import { SessionTitlesPanel } from '../WorkspaceSettings/SessionTitlesPanel';
 import { ScopesPanel } from '../WorkspaceSettings/ScopesPanel';
-import { LabelsPanel } from '../WorkspaceSettings/LabelsPanel';
 import { BrowserSettingsPanel } from '../WorkspaceSettings/BrowserSettingsPanel';
 import { DangerZonePanel } from '../WorkspaceSettings/DangerZonePanel';
 import { SecretsPanel } from '../WorkspaceSettings/SecretsPanel';
@@ -92,7 +90,6 @@ const NAV_META: Record<SettingsSection, SettingsNavMeta> = {
   scopes: { label: 'Scopes', icon: Folder },
   provider: { label: providerNavLabel, icon: Plug },
   actions: { label: 'Actions', icon: Sparkles },
-  labels: { label: 'Labels', icon: Tag },
   worktrees: { label: 'Worktrees', icon: FolderGit2 },
   secrets: { label: 'Secrets', icon: KeyRound },
   browser: { label: 'Browser', icon: Globe },
@@ -266,7 +263,6 @@ function WorkspaceSection({
         </section>
       )}
       {section === 'actions' && <ActionsPanel workspace={workspace} />}
-      {section === 'labels' && <LabelsPanel workspace={workspace} />}
       {section === 'worktrees' && <WorktreeCleanupPanel workspace={workspace} />}
       {section === 'secrets' && labsBridge.automations && <SecretsPanel workspace={workspace} />}
       {section === 'browser' && <BrowserSettingsPanel workspace={workspace} />}

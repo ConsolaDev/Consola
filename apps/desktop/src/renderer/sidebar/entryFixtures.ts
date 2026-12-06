@@ -12,7 +12,6 @@ export function entry(id: string, attention: Attention, rest: Partial<Entry> = {
     attention,
     createdAt: 0,
     activityAt: 0,
-    labels: [],
     facets: {},
     facetDomain: SESSION_FACET_DOMAIN,
     ...rest,

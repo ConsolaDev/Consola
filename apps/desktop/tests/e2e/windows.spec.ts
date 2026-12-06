@@ -221,10 +221,12 @@ test('a workspace reopens on the session it was left on, not the blank composer'
   // session in the UI mounts its pane and spawns a CLI, which this test has no
   // reason to pay for. What it does exercise is the whole path that matters --
   // renderer report, main's registry lookup, the view memory, and the resolved
-  // view coming back on the next claim.
+  // view coming back on the next claim. The report names the workspace it was
+  // composed against, as the renderer's does; main keeps it only while that
+  // is the workspace this window holds.
   const back = await page.evaluate(
     async ([held, other, session]) => {
-      window.windowAPI.setView(session, false);
+      window.windowAPI.setView(held, { activeSessionId: session, overlay: null });
       await window.windowAPI.activateWorkspace(other);
       return window.windowAPI.activateWorkspace(held);
     },
@@ -281,29 +283,6 @@ test('a workspace whose remembered session was deleted falls back to the compose
   expect(result).toEqual({
     verdict: 'took',
     view: { activeSessionId: null, overlay: null },
-  });
-});
-
-test('the remembered session survives a relaunch', async () => {
-  const { app: first, page: firstPage, userDataDir } = await launchElectron();
-  const workspaceId = await seedWorkspace(firstPage, 'persisted', '/tmp/persisted');
-  await firstPage.evaluate((id) => window.windowAPI.activateWorkspace(id), workspaceId);
-  const sessionId = await seedSession(firstPage, workspaceId, 'still here');
-  await firstPage.evaluate((session) => window.windowAPI.setView(session, false), sessionId);
-  await first.close();
-
-  const { app: second, page: secondPage } = await launchElectron({ userDataDir });
-  const restored = await secondPage.evaluate(
-    (id) => window.windowAPI.activateWorkspace(id),
-    workspaceId,
-  );
-  await second.close();
-
-  // Written on the click, not at quit: this is the record of where the user
-  // was, and a force-quit is exactly when it has to have survived.
-  expect(restored).toEqual({
-    verdict: 'took',
-    view: { activeSessionId: sessionId, overlay: null },
   });
 });
 

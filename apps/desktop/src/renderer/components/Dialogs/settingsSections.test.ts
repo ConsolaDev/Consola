@@ -21,7 +21,6 @@ describe('the settings list', () => {
       'scopes',
       'provider',
       'actions',
-      'labels',
       'worktrees',
       'secrets',
       'browser',

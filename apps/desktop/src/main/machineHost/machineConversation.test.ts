@@ -271,7 +271,6 @@ const startSprocket = async (
       },
     ],
     groups: [],
-    labels: [],
     actions: [],
     sectionDefaults: {},
     sessions: [session],

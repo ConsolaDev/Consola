@@ -50,7 +50,6 @@ function workspace(sessions: Array<Partial<Session>> = []): Workspace {
       },
     ],
     groups: [],
-    labels: [],
     actions: [],
     sectionDefaults: {},
     sessions: sessions as Session[],
