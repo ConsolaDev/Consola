@@ -1309,8 +1309,8 @@ write in it as it runs, its answer in its conversation.
   known or that has no text to carry, a workspace package with no `LICENSE`
   included.
 
-The section needs the API running with a runner connected (`pnpm dev:cloud`,
-and `apps/cloud-api/AGENTS.md`, "The runner's socket").
+The section needs the API running with a runner on its shared pool
+(`pnpm dev:cloud:all`, and `apps/cloud-api/AGENTS.md`, "The runner pool").
 
 ## Signing in
 

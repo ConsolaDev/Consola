@@ -96,11 +96,11 @@ canary passes on the new version.
    as the environment holds it, else with nothing. The token is never in the
    URL (where it would reach the process list, `.git/config` and git's error
    text) or on a command line; it reaches git on the helper's stdout alone.
-   The file is for a runner that can hand a session over to another (the
-   shared runner pools); none gives it yet (PR G of the pools' first build
-   will). Such a runner writes the token to one file,
-   `/workspace/.consola/git-token`, and replaces it (through a temporary file
-   and `mv`) before its hour runs out, since a running process cannot see its
+   Every runner of the shared pool gives the file for a session on a
+   repository, never `GIT_TOKEN` (which only an earlier runner gave): it
+   writes the session's token to one file, `/workspace/.consola/git-token`,
+   before the script runs, and replaces it (through a temporary file and `mv`)
+   before its hour runs out, since a running process cannot see its
    environment change. The agent can read that file, as it can read the
    environment. The repository keeps that helper (no other is asked), and
    `user.name` `Consola session`, `user.email` `session@consola.invalid`.
@@ -136,9 +136,8 @@ canary passes on the new version.
    `/workspace/.consola/agent-run.json`, its factory files under
    `/workspace/factory`). Its first stdout line is `ready`
    (stderr carries the folder warning first). An agent run's sandbox with a
-   repository also has `GH_TOKEN`, the git token, which `gh` reads as it is,
-   or, from a runner that can hand a session over, `CONSOLA_GH_TOKEN_FILE`
-   (below).
+   repository also has `CONSOLA_GH_TOKEN_FILE`, the same file, which `gh`
+   reads through the wrapper (below).
 
 Stdout is the runner's: the script prints nothing else there. Its tests are
 `src/session/bundle.test.ts`.
@@ -146,8 +145,10 @@ Stdout is the runner's: the script prints nothing else there. Its tests are
 The token files (`CONSOLA_GIT_TOKEN_FILE`, `CONSOLA_GH_TOKEN_FILE`) need a
 template built from this folder: one built before reads neither (its helper
 answers from `$GIT_TOKEN` alone, and its `gh` is GitHub's own, which reads
-`GH_TOKEN` alone). So the person rebuilds the template ("Building it", below)
-before a runner gives the token files (PR G) or takes sessions over (PR H).
+`GH_TOKEN` alone), so a session there clones no private repository, pushes
+nothing and has `gh` signed out. Every runner gives the token files now, so the
+person rebuilds the template ("Building it", below) before a runner of the pool
+starts a session on it, and again before one takes sessions over (PR H).
 
 ## The finish script
 
@@ -175,9 +176,10 @@ stdout (the runner's), exits 0 when the socket closes and 1 when nothing
 listens. A template built before it has no such script (the runner's command
 exits 127) and cannot be taken over: its sessions are sealed instead, as
 before. Rebuild the template (`pnpm --filter @consola/host template:build`,
-below) before a runner gives the token files (PR G) or takes sessions over on
-E2B (PR H): that is the person's step. The id recorded below is the last
-build's, and stays as it is until then.
+below) before a runner of the pool, which gives the token files, starts a
+session on it, and before one takes sessions over on E2B (PR H): that is the
+person's step. The id recorded below is the last build's, and stays as it is
+until then.
 
 ## The `gh` wrapper
 

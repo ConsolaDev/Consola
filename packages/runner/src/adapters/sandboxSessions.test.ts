@@ -1,10 +1,19 @@
 import {
   conversationRecordHead,
+  readBatchCall,
   readRunnerMessage,
+  readSealCall,
+  readUpdateCall,
   SANDBOX_LINKS_PER_SESSION_MAX,
   sealConversationRecordParts,
 } from '@consola/runner-protocol';
-import type { AgentRun, Harness, SessionStart, SessionUpdate } from '@consola/runner-protocol';
+import type {
+  AgentRun,
+  Harness,
+  SessionClaim,
+  SessionStart,
+  SessionUpdate,
+} from '@consola/runner-protocol';
 import {
   FAKE_PORT_HEADER,
   FakeProvider,
@@ -12,7 +21,13 @@ import {
   SandboxError,
   sandboxesFrom,
 } from '@consola/sandbox';
-import type { FakeProcess, FakeProviderOptions, SandboxProvider } from '@consola/sandbox';
+import type {
+  FakeProcess,
+  FakeProgram,
+  FakeProviderOptions,
+  ProviderSandbox,
+  SandboxProvider,
+} from '@consola/sandbox';
 import type * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Duration from 'effect/Duration';
@@ -22,18 +37,26 @@ import * as Queue from 'effect/Queue';
 import type * as Scope from 'effect/Scope';
 import { describe, expect, it } from 'vite-plus/test';
 import type { RecordCopyLimits } from '../core/recordCopies.ts';
+import { GIT_TOKEN_FILE, MAX_LINE_BYTES } from '../core/runnerDecisions.ts';
+import { makeSessionSecrets } from '../core/sessionSecrets.ts';
+import type { SessionSecrets } from '../core/sessionSecrets.ts';
+import type { CellApi } from './cellApi.ts';
 import { makeRecordCopier } from './recordCopies.ts';
 import type { RecordCopier } from './recordCopies.ts';
 import { makeSandboxSessions } from './sandboxSessions.ts';
-import type { SandboxSessions } from './sandboxSessions.ts';
+import type { SandboxSessions } from './work.ts';
 
-const GIT_TOKEN = 'ghp_sprocketGitToken0123';
+const RUNNER_SECRET = 'runner-secret-sprocket-0123456789';
+const GIT_TOKEN = 'ghs_sprocketGitToken0123';
+const FRESH_TOKEN = 'ghs_sprocketFreshToken4567';
 const ANTHROPIC_KEY = 'sk-ant-sprocket-0123';
 const OPENAI_KEY = 'sk-openai-sprocket-0123';
-const SECRETS = { gitToken: GIT_TOKEN, apiKeys: { claude: ANTHROPIC_KEY, codex: OPENAI_KEY } };
-const SECRET_VALUES = [GIT_TOKEN, ANTHROPIC_KEY, OPENAI_KEY];
+/** The model key a claim brings, by its session's harness: the workspace's. */
+const MODEL_KEYS: Readonly<Record<Harness, string>> = { claude: ANTHROPIC_KEY, codex: OPENAI_KEY };
+const SECRET_VALUES = [GIT_TOKEN, FRESH_TOKEN, ANTHROPIC_KEY, OPENAI_KEY, RUNNER_SECRET];
+const TOKEN_NEXT = `${GIT_TOKEN_FILE}.next`;
+const TOKEN_MOVE = ['mv', '-f', TOKEN_NEXT, GIT_TOKEN_FILE];
 const REPOSITORY = 'sprocket/catalog-portal';
-const OFFER = { repositories: [REPOSITORY], harnesses: ['claude', 'codex'] as Harness[] };
 const PEM = '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAsprocket\n-----END PUBLIC KEY-----\n';
 
 const startOf = (
@@ -47,6 +70,93 @@ const startOf = (
   harness,
   passPublicKeyPem: PEM,
 });
+
+/** A time far ahead, in whole seconds: the sessions read no lease's or token's expiry. */
+const LATER = 4_102_444_800;
+
+/** The cell's claim of `start`: its harness's key and, with a repository, `gitToken`. */
+const claimOf = (start: SessionStart, gitToken = GIT_TOKEN): SessionClaim => ({
+  lease: 1,
+  leaseExpiresAt: LATER,
+  start,
+  modelKey: MODEL_KEYS[start.harness],
+  gitToken: start.repository === undefined ? null : { token: gitToken, expiresAt: LATER },
+  takeover: null,
+});
+
+/**
+ * `mv -f FROM TO`, as the template's shell runs it. The fake's files cannot be removed, so it
+ * copies: `FROM` stays behind.
+ */
+const fakeMv: FakeProgram = (child) => {
+  const [, force, from, to] = child.argv;
+  if (child.argv.length !== 4 || force !== '-f' || from === undefined || to === undefined) {
+    child.stderr('mv: usage\n');
+    return 2;
+  }
+  const content = child.files.read(from);
+  if (content === undefined) {
+    child.stderr(`mv: ${from}: No such file or directory\n`);
+    return 1;
+  }
+  child.files.write(to, content);
+  return 0;
+};
+
+/** What the sessions asked of a sandbox, in order: a file written, a command started, a stop, a renewal. */
+type SandboxEvent =
+  | {
+      readonly kind: 'write';
+      readonly sandboxId: string;
+      readonly path: string;
+      readonly text: string;
+    }
+  | { readonly kind: 'start'; readonly sandboxId: string; readonly argv: readonly string[] }
+  | { readonly kind: 'stop' | 'renew'; readonly sandboxId: string };
+
+/** `provider`, each of its sandboxes' writes, commands, stops and renewals recorded in `events`. */
+const recording = (provider: SandboxProvider, events: SandboxEvent[]): SandboxProvider => {
+  const recorded = (sandbox: ProviderSandbox): ProviderSandbox => ({
+    ...sandbox,
+    writeFile: async (path, content) => {
+      events.push({
+        kind: 'write',
+        sandboxId: sandbox.id,
+        path,
+        text: new TextDecoder().decode(content),
+      });
+      await sandbox.writeFile(path, content);
+    },
+    start: async (command) => {
+      events.push({ kind: 'start', sandboxId: sandbox.id, argv: [...command.argv] });
+      return sandbox.start(command);
+    },
+    stop: async () => {
+      events.push({ kind: 'stop', sandboxId: sandbox.id });
+      await sandbox.stop();
+    },
+  });
+  const keepAlive = provider.keepAlive;
+  return {
+    ...(provider.reservedPorts === undefined ? {} : { reservedPorts: provider.reservedPorts }),
+    create: async (options) => recorded(await provider.create(options)),
+    attach: async (sandboxId) => recorded(await provider.attach(sandboxId)),
+    stop: async (sandboxId) => {
+      events.push({ kind: 'stop', sandboxId });
+      await provider.stop(sandboxId);
+    },
+    ...(keepAlive === undefined
+      ? {}
+      : {
+          keepAlive: {
+            renew: async (sandboxId, lifetimeSeconds) => {
+              events.push({ kind: 'renew', sandboxId });
+              await keepAlive.renew(sandboxId, lifetimeSeconds);
+            },
+          },
+        }),
+  };
+};
 
 const line = (value: unknown): string => `${JSON.stringify(value)}\n`;
 
@@ -62,13 +172,30 @@ const readyUntilStopped =
     await child.killed;
   };
 
+/** One call of the work's update sender, as the sessions made it. */
+type SaidCall = {
+  readonly sessionId: string;
+  readonly update: SessionUpdate;
+  readonly sandboxId?: string;
+};
+
 type Harnessed = {
   readonly fake: FakeProvider;
   readonly sessions: SandboxSessions;
-  /** The next update the sessions sent the cell; dies when none comes in time. */
+  /** What the runner scrubs, as the work holds it: a claim's key and token join it at `start`. */
+  readonly secrets: SessionSecrets;
+  /** As the work starts a claimed session: its key and token held first, then `start(claim)`. */
+  readonly start: (start: SessionStart, gitToken?: string) => Effect.Effect<void>;
+  /** The next update with something to say (not a sandbox's id alone); dies when none comes in time. */
   readonly next: Effect.Effect<SessionUpdate>;
-  /** Every update sent so far. */
+  /** Every update said so far with something to say. */
   readonly sent: readonly SessionUpdate[];
+  /** Every call of the update sender, a sandbox's id alone included, in order. */
+  readonly said: readonly SaidCall[];
+  /** Every call the cell would refuse to read (`readUpdateCall`), with its reason. */
+  readonly unreadable: readonly string[];
+  /** What the sessions asked of each sandbox, in order (`recording`). */
+  readonly events: readonly SandboxEvent[];
   /** Every line logged so far. */
   readonly logged: readonly string[];
   /**
@@ -127,7 +254,7 @@ const endingAtTheirLifetime = (fake: FakeProvider): SandboxProvider => {
   };
 };
 
-/** Sessions over a fake provider with `programs`, reporting into a queue a test reads. */
+/** Sessions over a fake provider with `programs` (and `mv`), saying into a queue a test reads. */
 const harness = Effect.fn('harness')(function* (
   options: {
     readonly fake?: FakeProviderOptions;
@@ -139,35 +266,59 @@ const harness = Effect.fn('harness')(function* (
     readonly shutdownStopTimeout?: Duration.Input;
     readonly callTimeout?: Duration.Input;
     readonly leaseRenewEvery?: Duration.Input;
-    readonly offer?: { readonly repositories: string[]; readonly harnesses: Harness[] };
+    readonly harnesses?: readonly Harness[];
     readonly template?: string;
     readonly recordLimits?: Partial<RecordCopyLimits>;
   } = {},
 ) {
-  const fake = new FakeProvider({ templates: { 'consola-session': {} }, ...options.fake });
+  const fake = new FakeProvider({
+    templates: { 'consola-session': {} },
+    ...options.fake,
+    programs: { mv: fakeMv, ...options.fake?.programs },
+  });
   const updates = yield* Queue.unbounded<SessionUpdate, Cause.Done>();
   const sent: SessionUpdate[] = [];
+  const said: SaidCall[] = [];
+  const unreadable: string[] = [];
+  const events: SandboxEvent[] = [];
   const logged: string[] = [];
   const recordedTexts: string[] = [];
+  const secrets = makeSessionSecrets([RUNNER_SECRET]);
+  /**
+   * The cell's record calls: each read from its wire form as the cell reads it, its message
+   * recorded, and acknowledged at once.
+   */
+  const cell: Pick<CellApi, 'batch' | 'seal'> = {
+    batch: (sessionId, call) =>
+      Effect.sync(() => {
+        const read = readBatchCall(JSON.parse(JSON.stringify(call)), sessionId);
+        if (!read.ok) unreadable.push(read.reason);
+        recordedTexts.push(JSON.stringify(call.batch));
+        return { type: 'record.ack', sessionId, sequence: call.batch.sequence } as const;
+      }),
+    seal: (sessionId, call) =>
+      Effect.sync(() => {
+        const read = readSealCall(JSON.parse(JSON.stringify(call)), sessionId);
+        if (!read.ok) unreadable.push(read.reason);
+        recordedTexts.push(JSON.stringify(call.seal));
+        return { type: 'record.ack', sessionId, sequence: call.seal.sequence } as const;
+      }),
+  };
   const records = yield* makeRecordCopier({
-    send: (text) => {
-      recordedTexts.push(text);
-      return true;
-    },
+    cell,
+    // The work holds every session's lease here.
+    leases: { leaseOf: () => ({ runnerId: 'runner-sprocket-1', lease: 1 }), lose: () => undefined },
+    secrets,
     log: (message) => Effect.sync(() => logged.push(message)),
-    secretValues: SECRET_VALUES,
     limits: { batchWaitMs: 0, ...options.recordLimits },
     tick: Duration.millis(10),
   });
-  // A cell connected from the start, so every message goes as it is built.
-  yield* records.onSocket.greeted;
   yield* Effect.forkScoped(records.run);
   const sessions = yield* makeSandboxSessions({
-    sandboxes: sandboxesFrom(options.provider?.(fake) ?? fake),
+    sandboxes: sandboxesFrom(recording(options.provider?.(fake) ?? fake, events)),
     ...(options.template === undefined ? {} : { template: options.template }),
-    offer: options.offer ?? OFFER,
-    secrets: SECRETS,
-    secretValues: SECRET_VALUES,
+    harnesses: options.harnesses ?? ['claude', 'codex'],
+    secrets,
     idleMinutes: 10,
     maxLifetime: options.maxLifetime ?? Duration.hours(8),
     exitLineGrace: options.exitLineGrace ?? Duration.seconds(30),
@@ -180,8 +331,20 @@ const harness = Effect.fn('harness')(function* (
       : { shutdownStopTimeout: options.shutdownStopTimeout }),
     ...(options.callTimeout === undefined ? {} : { callTimeout: options.callTimeout }),
     ...(options.leaseRenewEvery === undefined ? {} : { leaseRenewEvery: options.leaseRenewEvery }),
-    report: (update) =>
+    say: (sessionId, update, sandboxId) =>
       Effect.sync(() => {
+        said.push(
+          sandboxId === undefined ? { sessionId, update } : { sessionId, update, sandboxId },
+        );
+        // As the update sender would send it, read as the cell reads it.
+        const call = { runnerId: 'runner-sprocket-1', lease: 1, update };
+        const read = readUpdateCall(
+          JSON.parse(JSON.stringify(sandboxId === undefined ? call : { ...call, sandboxId })),
+          sessionId,
+        );
+        if (!read.ok) unreadable.push(read.reason);
+        const { type: _type, sessionId: _sessionId, ...change } = update;
+        if (Object.keys(change).length === 0) return;
         sent.push(update);
         Queue.offerUnsafe(updates, update);
       }),
@@ -191,6 +354,16 @@ const harness = Effect.fn('harness')(function* (
   const harnessed: Harnessed = {
     fake,
     sessions,
+    secrets,
+    start: (start, gitToken = GIT_TOKEN) =>
+      Effect.suspend(() => {
+        const claim = claimOf(start, gitToken);
+        secrets.add(
+          start.sessionId,
+          claim.gitToken === null ? [claim.modelKey] : [claim.modelKey, claim.gitToken.token],
+        );
+        return sessions.start(claim);
+      }),
     next: Queue.take(updates).pipe(
       Effect.timeoutOrElse({
         duration: UPDATE_TIMEOUT,
@@ -199,6 +372,9 @@ const harness = Effect.fn('harness')(function* (
       Effect.orDie,
     ),
     sent,
+    said,
+    unreadable,
+    events,
     logged,
     untilEnded: (sessionId) =>
       Effect.gen(function* () {
@@ -221,11 +397,35 @@ const harness = Effect.fn('harness')(function* (
 const run = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) =>
   Effect.runPromise(Effect.scoped(effect));
 
-/** Nothing secret was sent to the cell or logged. */
+/**
+ * Nothing secret was said to the cell, logged or recorded, or put on a command line in a sandbox
+ * or in its variables but as its harness's own key; and the cell would read every call.
+ */
 const expectNoSecret = (h: Harnessed) => {
-  const said = JSON.stringify({ sent: h.sent, logged: h.logged, recorded: h.recorded() });
+  const said = JSON.stringify({ said: h.said, logged: h.logged, recorded: h.recorded() });
   for (const secret of SECRET_VALUES) expect(said).not.toContain(secret);
+  const commandLines = JSON.stringify(
+    h.fake.sandboxes.flatMap((sandbox) => sandbox.commands.map((command) => command.argv)),
+  );
+  for (const secret of SECRET_VALUES) expect(commandLines).not.toContain(secret);
+  for (const sandbox of h.fake.sandboxes) {
+    const variables = JSON.stringify(sandbox.env);
+    for (const token of [GIT_TOKEN, FRESH_TOKEN, RUNNER_SECRET]) {
+      expect(variables).not.toContain(token);
+    }
+  }
+  expect(h.unreadable).toEqual([]);
 };
+
+/** The writes and commands asked of a sandbox, in order, as `[kind, path or argv, text?]`. */
+const writesAndCommands = (h: Harnessed) =>
+  h.events.flatMap((event) =>
+    event.kind === 'write'
+      ? [['write', event.path, event.text]]
+      : event.kind === 'start'
+        ? [['start', event.argv.join(' ')]]
+        : [],
+  );
 
 const finalsOf = (sent: readonly SessionUpdate[], sessionId: string) =>
   sent.filter(
@@ -234,13 +434,13 @@ const finalsOf = (sent: readonly SessionUpdate[], sessionId: string) =>
   );
 
 describe('makeSandboxSessions', () => {
-  it("creates the sandbox from the session template with the session's variables, its harness's key alone, and its ports locked", () =>
+  it("creates the sandbox from the session template with the session's variables, the claim's model key alone, no token, and its ports locked", () =>
     run(
       Effect.gen(function* () {
         const h = yield* harness({
           fake: { programs: { 'consola-session-start': readyUntilStopped() } },
         });
-        yield* h.sessions.start(startOf('session-acme-1'));
+        yield* h.start(startOf('session-acme-1'));
         expect(yield* h.next).toMatchObject({ status: 'running' });
         const [sandbox] = h.fake.sandboxes;
         expect(sandbox?.template).toBe('consola-session');
@@ -252,11 +452,15 @@ describe('makeSandboxSessions', () => {
           CONSOLA_REPOSITORY: REPOSITORY,
           CONSOLA_PASS_PUBLIC_KEY: PEM,
           CONSOLA_SESSION_IDLE_MINUTES: '10',
-          GIT_TOKEN,
+          CONSOLA_GIT_TOKEN_FILE: '/workspace/.consola/git-token',
           ANTHROPIC_API_KEY: ANTHROPIC_KEY,
         });
-        expect(sandbox?.env).not.toHaveProperty('OPENAI_API_KEY');
+        for (const name of ['OPENAI_API_KEY', 'GIT_TOKEN', 'GH_TOKEN', 'CONSOLA_GH_TOKEN_FILE']) {
+          expect(sandbox?.env).not.toHaveProperty(name);
+        }
+        // The token goes to its file, by a command that names no token, before the start script.
         expect(sandbox?.commands.map((command) => command.argv)).toEqual([
+          TOKEN_MOVE,
           ['consola-session-start'],
         ]);
         yield* h.sessions.stopAll;
@@ -270,7 +474,7 @@ describe('makeSandboxSessions', () => {
         const h = yield* harness({
           fake: { programs: { 'consola-session-start': readyUntilStopped() } },
         });
-        yield* h.sessions.start(startOf('session-acme-codex', { harness: 'codex' }));
+        yield* h.start(startOf('session-acme-codex', { harness: 'codex' }));
         yield* h.next;
         const env = h.fake.sandboxes[0]?.env ?? {};
         expect(env.OPENAI_API_KEY).toBe(OPENAI_KEY);
@@ -285,7 +489,7 @@ describe('makeSandboxSessions', () => {
         const h = yield* harness({
           fake: { programs: { 'consola-session-start': readyUntilStopped(4100) } },
         });
-        yield* h.sessions.start(startOf('session-acme-2'));
+        yield* h.start(startOf('session-acme-2'));
         expect(yield* h.next).toEqual({
           type: 'session.update',
           sessionId: 'session-acme-2',
@@ -299,13 +503,13 @@ describe('makeSandboxSessions', () => {
       }),
     ));
 
-  it("says the headers a locked sandbox's port needs with its address, again after each hello, and logs them nowhere", () =>
+  it("says the headers a locked sandbox's port needs with its address, and logs them nowhere", () =>
     run(
       Effect.gen(function* () {
         const h = yield* harness({
           fake: { programs: { 'consola-session-start': readyUntilStopped(4100) } },
         });
-        yield* h.sessions.start(startOf('session-acme-2'));
+        yield* h.start(startOf('session-acme-2'));
         const headers = { [FAKE_PORT_HEADER]: fakePortToken('fake-1') };
         expect(yield* h.next).toEqual({
           type: 'session.update',
@@ -314,21 +518,12 @@ describe('makeSandboxSessions', () => {
           hostUrl: 'https://4100-fake-1.fake-sandbox.test',
           hostHeaders: headers,
         });
-        expect(h.sessions.liveNow().states).toEqual([
-          {
-            type: 'session.update',
-            sessionId: 'session-acme-2',
-            status: 'running',
-            hostUrl: 'https://4100-fake-1.fake-sandbox.test',
-            hostHeaders: headers,
-          },
-        ]);
         yield* h.sessions.stopAll;
         expect(h.logged.join('\n')).not.toContain(fakePortToken('fake-1'));
       }),
     ));
 
-  it('exposes the port a sandbox-link line names, once, says the link with its headers and its end, again after each hello', () =>
+  it('exposes the port a sandbox-link line names, once, and says the link with its headers and its end', () =>
     run(
       Effect.gen(function* () {
         const h = yield* harness({
@@ -351,7 +546,7 @@ describe('makeSandboxSessions', () => {
           },
         });
         const startedAtSeconds = Math.floor((yield* Clock.currentTimeMillis) / 1000);
-        yield* h.sessions.start(startOf('session-acme-2'));
+        yield* h.start(startOf('session-acme-2'));
         const headers = { [FAKE_PORT_HEADER]: fakePortToken('fake-1') };
         expect(yield* h.next).toMatchObject({ status: 'running' });
         const linked = yield* h.next;
@@ -370,10 +565,6 @@ describe('makeSandboxSessions', () => {
         yield* Effect.sleep(Duration.millis(200));
         expect(h.fake.sandboxes[0]?.exposedPorts).toEqual([4100, 5173]);
         expect(h.sent.filter((update) => update.link !== undefined)).toHaveLength(1);
-        expect(h.sessions.liveNow().states).toEqual([
-          expect.objectContaining({ status: 'running' }),
-          { type: 'session.update', sessionId: 'session-acme-2', link: linked.link },
-        ]);
         expect(h.logged.join('\n')).toMatch(/port 3000 has no link: its host is not ready/);
         expect(h.logged.join('\n')).toMatch(/port 4100 has no link: it names the host's own port/);
         expect(h.logged.join('\n')).toMatch(
@@ -400,7 +591,7 @@ describe('makeSandboxSessions', () => {
             },
           },
         });
-        yield* h.sessions.start(startOf('session-acme-2'));
+        yield* h.start(startOf('session-acme-2'));
         for (let at = 0; at <= SANDBOX_LINKS_PER_SESSION_MAX; at += 1) yield* h.next;
         yield* Effect.sleep(Duration.millis(200));
         expect(h.fake.sandboxes[0]?.exposedPorts).toHaveLength(1 + SANDBOX_LINKS_PER_SESSION_MAX);
@@ -425,25 +616,12 @@ describe('makeSandboxSessions', () => {
             },
           },
         });
-        yield* h.sessions.start(startOf('session-acme-3'));
+        yield* h.start(startOf('session-acme-3'));
         expect(yield* h.next).toMatchObject({ status: 'running' });
         expect(yield* h.next).toEqual({
           type: 'session.update',
           sessionId: 'session-acme-3',
           title: 'Sprocket catalog',
-        });
-        expect(yield* h.sessions.live).toEqual({
-          sessionIds: ['session-acme-3'],
-          states: [
-            {
-              type: 'session.update',
-              sessionId: 'session-acme-3',
-              status: 'running',
-              hostUrl: 'https://4100-fake-1.fake-sandbox.test',
-              hostHeaders: { [FAKE_PORT_HEADER]: fakePortToken('fake-1') },
-              title: 'Sprocket catalog',
-            },
-          ],
         });
         yield* h.sessions.stopAll;
       }),
@@ -458,21 +636,20 @@ describe('makeSandboxSessions', () => {
               'consola-session-start': async (child) => {
                 child.stdout(line({ type: 'ready', port: 4100 }));
                 child.stdout(
-                  line({ type: 'title', title: `Push with ${GIT_TOKEN} (${OPENAI_KEY})` }),
+                  line({ type: 'title', title: `Push with ${GIT_TOKEN} (${ANTHROPIC_KEY})` }),
                 );
                 await child.killed;
               },
             },
           },
         });
-        yield* h.sessions.start(startOf('session-acme-title'));
+        yield* h.start(startOf('session-acme-title'));
         yield* h.next;
         expect(yield* h.next).toEqual({
           type: 'session.update',
           sessionId: 'session-acme-title',
           title: 'Push with [redacted] ([redacted])',
         });
-        expect((yield* h.sessions.live).states[0]?.title).toBe('Push with [redacted] ([redacted])');
         yield* h.sessions.stopAll;
         expectNoSecret(h);
       }),
@@ -492,7 +669,7 @@ describe('makeSandboxSessions', () => {
             },
           },
         });
-        yield* h.sessions.start(startOf('session-acme-4'));
+        yield* h.start(startOf('session-acme-4'));
         expect(yield* h.next).toMatchObject({ status: 'running' });
         expect(yield* h.next).toEqual({
           type: 'session.update',
@@ -502,7 +679,6 @@ describe('makeSandboxSessions', () => {
         yield* h.untilEnded('session-acme-4');
         expect(h.fake.sandboxes[0]?.state).toBe('stopped');
         expect(finalsOf(h.sent, 'session-acme-4')).toHaveLength(1);
-        expect((yield* h.sessions.live).sessionIds).toEqual([]);
       }),
     ));
 
@@ -521,7 +697,7 @@ describe('makeSandboxSessions', () => {
             },
           },
         });
-        yield* h.sessions.start(startOf('session-acme-5'));
+        yield* h.start(startOf('session-acme-5'));
         yield* h.next;
         expect(yield* h.next).toMatchObject({ status: 'stopped' });
         expect(h.fake.sandboxes[0]?.state).toBe('stopped');
@@ -543,7 +719,7 @@ describe('makeSandboxSessions', () => {
     run(
       Effect.gen(function* () {
         const h = yield* harness({ fake });
-        yield* h.sessions.start(startOf('session-acme-6'));
+        yield* h.start(startOf('session-acme-6'));
         expect(yield* h.next).toEqual({
           type: 'session.update',
           sessionId: 'session-acme-6',
@@ -551,7 +727,6 @@ describe('makeSandboxSessions', () => {
           error: message,
         });
         expect(h.fake.sandboxes).toHaveLength(0);
-        expect((yield* h.sessions.live).sessionIds).toEqual([]);
       }),
     ),
   );
@@ -565,7 +740,7 @@ describe('makeSandboxSessions', () => {
               `cannot clone https://x-access-token:${GIT_TOKEN}@github.com/${REPOSITORY} (${ANTHROPIC_KEY})`,
           },
         });
-        yield* h.sessions.start(startOf('session-acme-7'));
+        yield* h.start(startOf('session-acme-7'));
         const failed = yield* h.next;
         expect(failed.status).toBe('failed');
         expect(failed.error).toBe(
@@ -591,7 +766,7 @@ describe('makeSandboxSessions', () => {
             },
           },
         });
-        yield* h.sessions.start(startOf('session-acme-8'));
+        yield* h.start(startOf('session-acme-8'));
         expect(yield* h.next).toEqual({
           type: 'session.update',
           sessionId: 'session-acme-8',
@@ -621,7 +796,7 @@ describe('makeSandboxSessions', () => {
             },
           },
         });
-        yield* h.sessions.start(startOf('session-acme-17'));
+        yield* h.start(startOf('session-acme-17'));
         expect(yield* h.next).toEqual({
           type: 'session.update',
           sessionId: 'session-acme-17',
@@ -633,6 +808,71 @@ describe('makeSandboxSessions', () => {
         expect(h.fake.sandboxes[0]?.state).toBe('stopped');
         expect(h.fake.sandboxes[0]?.exposedPorts).toEqual([]);
         expect(h.sent).toHaveLength(1);
+      }),
+    ));
+
+  it('is not settled while a session whose end is said still stops its sandbox and reads its command, and is once that is over', () =>
+    run(
+      Effect.gen(function* () {
+        // The sandbox's stop waits for the test, so the command runs on behind the end said.
+        let letStop: () => void = () => undefined;
+        const stopHeld = new Promise<void>((done) => {
+          letStop = done;
+        });
+        const h = yield* harness({
+          fake: {
+            programs: {
+              'consola-session-start': async (child) => {
+                child.stdout(
+                  line({ type: 'exit', reason: 'clone-failed', message: 'Repository not found' }),
+                );
+                await child.killed;
+              },
+            },
+          },
+          provider: (fake) => ({
+            ...byId(fake),
+            create: async (options) => {
+              const sandbox = await fake.create(options);
+              return {
+                ...sandbox,
+                stop: async () => {
+                  await stopHeld;
+                  await sandbox.stop();
+                },
+              };
+            },
+          }),
+        });
+        // A session the runner never started has nothing left to read.
+        expect(h.sessions.settled('session-acme-41')).toBe(true);
+        yield* h.start(startOf('session-acme-41'));
+        expect(h.sessions.settled('session-acme-41')).toBe(false);
+        expect(yield* h.next).toMatchObject({ status: 'failed', error: 'Repository not found' });
+        // Its end is said, so the work may hear it taken; its command still runs.
+        yield* Effect.sleep(Duration.millis(200));
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+        expect(h.sessions.settled('session-acme-41')).toBe(false);
+        letStop();
+        yield* h.untilEnded('session-acme-41');
+        expect(h.fake.sandboxes[0]?.state).toBe('stopped');
+        expect(h.sessions.settled('session-acme-41')).toBe(true);
+        expectNoSecret(h);
+      }),
+    ));
+
+  it('is settled once a session is let go, though its command runs on', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+        });
+        yield* h.start(startOf('session-acme-42'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        expect(h.sessions.settled('session-acme-42')).toBe(false);
+        yield* h.sessions.abandon('session-acme-42');
+        expect(h.sessions.settled('session-acme-42')).toBe(true);
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
       }),
     ));
 
@@ -653,14 +893,13 @@ describe('makeSandboxSessions', () => {
             },
           },
         });
-        yield* h.sessions.start(startOf('session-acme-18'));
+        yield* h.start(startOf('session-acme-18'));
         expect(yield* h.next).toMatchObject({ status: 'running' });
         expect(yield* h.next).toEqual({
           type: 'session.update',
           sessionId: 'session-acme-18',
           title: 'Sprocket catalog',
         });
-        expect((yield* h.sessions.live).sessionIds).toEqual(['session-acme-18']);
         expect(h.fake.sandboxes[0]?.state).toBe('running');
         yield* h.sessions.stop('session-acme-18');
         expect(finalsOf(h.sent, 'session-acme-18')).toEqual([
@@ -685,7 +924,7 @@ describe('makeSandboxSessions', () => {
             },
           },
         });
-        yield* h.sessions.start(startOf('session-acme-9'));
+        yield* h.start(startOf('session-acme-9'));
         expect(yield* h.next).toEqual({
           type: 'session.update',
           sessionId: 'session-acme-9',
@@ -715,7 +954,7 @@ describe('makeSandboxSessions', () => {
             },
           }),
         });
-        yield* h.sessions.start(startOf('session-acme-10'));
+        yield* h.start(startOf('session-acme-10'));
         expect(yield* h.next).toEqual({
           type: 'session.update',
           sessionId: 'session-acme-10',
@@ -734,7 +973,7 @@ describe('makeSandboxSessions', () => {
         const h = yield* harness({
           fake: { programs: { 'consola-session-start': readyUntilStopped() } },
         });
-        yield* h.sessions.start(startOf('session-acme-11'));
+        yield* h.start(startOf('session-acme-11'));
         yield* h.next;
         yield* h.sessions.stop('session-acme-11');
         expect(h.fake.sandboxes[0]?.state).toBe('stopped');
@@ -765,7 +1004,7 @@ describe('makeSandboxSessions', () => {
               },
             }),
           });
-          yield* h.sessions.start(startOf('session-acme-19'));
+          yield* h.start(startOf('session-acme-19'));
           expect(yield* h.next).toMatchObject({ status: 'running' });
           yield* stopping(h.sessions).pipe(
             Effect.timeoutOrElse({
@@ -780,7 +1019,6 @@ describe('makeSandboxSessions', () => {
           expect(h.logged).toContain(
             'session session-acme-19: its sandbox did not stop within 0.2 s; the runner goes on without it',
           );
-          expect((yield* h.sessions.live).sessionIds).toEqual([]);
         }),
       ),
   );
@@ -799,7 +1037,7 @@ describe('makeSandboxSessions', () => {
             },
           }),
         });
-        yield* h.sessions.start(startOf('session-acme-20'));
+        yield* h.start(startOf('session-acme-20'));
         expect(yield* h.next).toMatchObject({ status: 'running' });
         // The normal stop timeout is the default 30 s: only the shutdown's bound can end this.
         const stopping = yield* h.sessions.stopAll.pipe(Effect.forkChild);
@@ -835,7 +1073,14 @@ describe('makeSandboxSessions', () => {
         ...byId(fake),
         create: async (options) => {
           const sandbox = await fake.create(options);
-          return { ...sandbox, start: () => new Promise(() => undefined) };
+          // The start script alone: the token's file is put in place first.
+          return {
+            ...sandbox,
+            start: (command) =>
+              command.argv[0] === 'consola-session-start'
+                ? new Promise(() => undefined)
+                : sandbox.start(command),
+          };
         },
       }),
       /^The sandbox did not start the session within 0\.3 s\.$/,
@@ -859,7 +1104,7 @@ describe('makeSandboxSessions', () => {
           fake: { programs: { 'consola-session-start': readyUntilStopped() } },
           provider,
         });
-        yield* h.sessions.start(startOf('session-acme-30'));
+        yield* h.start(startOf('session-acme-30'));
         const failed = yield* h.next;
         expect(failed).toMatchObject({ sessionId: 'session-acme-30', status: 'failed' });
         expect(failed.error).toMatch(error);
@@ -884,7 +1129,7 @@ describe('makeSandboxSessions', () => {
               }),
           }),
         });
-        yield* h.sessions.start(startOf('session-acme-31'));
+        yield* h.start(startOf('session-acme-31'));
         expect(yield* h.next).toMatchObject({ status: 'failed' });
         resolveCreate?.();
         yield* Effect.gen(function* () {
@@ -912,7 +1157,7 @@ describe('makeSandboxSessions', () => {
             },
           }),
         });
-        yield* h.sessions.start(startOf('session-acme-32'));
+        yield* h.start(startOf('session-acme-32'));
         const startedAt = yield* Clock.currentTimeMillis;
         yield* h.sessions.stopAll.pipe(
           Effect.timeoutOrElse({
@@ -947,13 +1192,15 @@ describe('makeSandboxSessions', () => {
                 ...sandbox,
                 start: async (command) => {
                   const running = await sandbox.start(command);
+                  // The start script's alone: the token's file is put in place first.
+                  if (command.argv[0] !== 'consola-session-start') return running;
                   return { ...running, wait: () => new Promise(() => undefined) };
                 },
               };
             },
           }),
         });
-        yield* h.sessions.start(startOf('session-acme-33'));
+        yield* h.start(startOf('session-acme-33'));
         expect(yield* h.next).toMatchObject({ status: 'running' });
         // The cell's stop: the sandbox stops, then its command is waited for, up to 10 s.
         const stopping = yield* h.sessions.stop('session-acme-33').pipe(Effect.forkChild);
@@ -998,7 +1245,7 @@ describe('makeSandboxSessions', () => {
             },
           }),
         });
-        yield* h.sessions.start(startOf('session-acme-21'));
+        yield* h.start(startOf('session-acme-21'));
         expect(yield* h.next).toMatchObject({ status: 'running' });
         yield* h.sessions.stop('session-acme-21');
         expect(stops).toBe(3);
@@ -1014,7 +1261,7 @@ describe('makeSandboxSessions', () => {
       }),
     ));
 
-  it("stops a sandbox on the cell's stop before its host is ready, and says stopped", () =>
+  it("stops a sandbox on the cell's stop before its host is ready, and says it failed, never stopped", () =>
     run(
       Effect.gen(function* () {
         const h = yield* harness({
@@ -1026,34 +1273,40 @@ describe('makeSandboxSessions', () => {
             },
           },
         });
-        yield* h.sessions.start(startOf('session-acme-12'));
+        yield* h.start(startOf('session-acme-12'));
         yield* h.sessions.stop('session-acme-12');
         expect(h.fake.sandboxes.every((sandbox) => sandbox.state === 'stopped')).toBe(true);
+        // The cell keeps a starting session starting on a `stopped`.
         expect(h.sent).toEqual([
-          { type: 'session.update', sessionId: 'session-acme-12', status: 'stopped' },
+          {
+            type: 'session.update',
+            sessionId: 'session-acme-12',
+            status: 'failed',
+            error: 'The session was stopped before it was ready.',
+          },
         ]);
       }),
     ));
 
-  it.each([
-    ['a repository', { repository: 'sprocket/other' }, /sprocket\/other/],
-    ['a harness', { harness: 'codex' as Harness }, /codex/],
-  ])('is failed, with no sandbox, for %s the runner does not offer', (_case, asked, message) =>
+  it('is failed, with no sandbox, for a harness the runner does not run', () =>
     run(
       Effect.gen(function* () {
         const h = yield* harness({
-          offer: { repositories: [REPOSITORY], harnesses: ['claude'] },
+          harnesses: ['claude'],
           fake: { programs: { 'consola-session-start': readyUntilStopped() } },
         });
-        yield* h.sessions.start(startOf('session-acme-13', asked));
-        const failed = yield* h.next;
-        expect(failed).toMatchObject({ sessionId: 'session-acme-13', status: 'failed' });
-        expect(failed.error).toMatch(message);
+        yield* h.start(startOf('session-acme-13', { harness: 'codex' }));
+        expect(yield* h.next).toEqual({
+          type: 'session.update',
+          sessionId: 'session-acme-13',
+          status: 'failed',
+          error: 'This runner does not run codex.',
+        });
+        yield* h.untilEnded('session-acme-13');
         expect(h.fake.sandboxes).toHaveLength(0);
-        expect((yield* h.sessions.live).sessionIds).toEqual([]);
+        expect(h.said).toHaveLength(1);
       }),
-    ),
-  );
+    ));
 
   it('stops the sandbox at the lifetime cap, and says stopped', () =>
     run(
@@ -1062,7 +1315,7 @@ describe('makeSandboxSessions', () => {
           maxLifetime: Duration.millis(300),
           fake: { programs: { 'consola-session-start': readyUntilStopped() } },
         });
-        yield* h.sessions.start(startOf('session-acme-14'));
+        yield* h.start(startOf('session-acme-14'));
         expect(yield* h.next).toMatchObject({ status: 'running' });
         expect(yield* h.next).toEqual({
           type: 'session.update',
@@ -1079,7 +1332,7 @@ describe('makeSandboxSessions', () => {
         const h = yield* harness({
           fake: { programs: { 'consola-session-start': readyUntilStopped() } },
         });
-        yield* h.sessions.start(startOf('session-acme-cap'));
+        yield* h.start(startOf('session-acme-cap'));
         yield* h.next;
         // Eight hours, less the moment it took to make: the provider stops it by the cap.
         const lifetime = h.fake.sandboxes[0]?.lifetimeSeconds ?? 0;
@@ -1110,7 +1363,7 @@ describe('makeSandboxSessions', () => {
             },
           }),
         });
-        yield* h.sessions.start(startOf('session-acme-lease'));
+        yield* h.start(startOf('session-acme-lease'));
         expect(yield* h.next).toMatchObject({ status: 'running' });
         expect(h.fake.sandboxes[0]?.lifetimeSeconds).toBe(600);
         while (renewals.length < 3) yield* Effect.sleep(Duration.millis(10));
@@ -1146,7 +1399,7 @@ describe('makeSandboxSessions', () => {
             },
           }),
         });
-        yield* h.sessions.start(startOf('session-acme-lease-cap'));
+        yield* h.start(startOf('session-acme-lease-cap'));
         expect(yield* h.next).toMatchObject({ status: 'running' });
         // Two whole seconds are left of the cap as it is made, under the ten-minute lease.
         expect(h.fake.sandboxes[0]?.lifetimeSeconds).toBe(2);
@@ -1180,7 +1433,7 @@ describe('makeSandboxSessions', () => {
             },
           }),
         });
-        yield* h.sessions.start(startOf('session-acme-lease-fails'));
+        yield* h.start(startOf('session-acme-lease-fails'));
         yield* h.next;
         while (asked < 2) yield* Effect.sleep(Duration.millis(10));
         expect(h.logged).toContain(
@@ -1209,7 +1462,7 @@ describe('makeSandboxSessions', () => {
           },
           provider: endingAtTheirLifetime,
         });
-        yield* h.sessions.start(startOf('session-acme-cap-race'));
+        yield* h.start(startOf('session-acme-cap-race'));
         expect(yield* h.next).toMatchObject({ status: 'running' });
         expect(h.fake.sandboxes[0]?.lifetimeSeconds).toBe(2);
         expect(yield* h.next).toEqual({
@@ -1246,7 +1499,7 @@ describe('makeSandboxSessions', () => {
             },
           }),
         });
-        yield* h.sessions.start(startOf('session-acme-lease-hangs'));
+        yield* h.start(startOf('session-acme-lease-hangs'));
         expect(yield* h.next).toMatchObject({ status: 'running' });
         yield* Effect.gen(function* () {
           while (asked < 3) yield* Effect.sleep(Duration.millis(10));
@@ -1290,7 +1543,7 @@ describe('makeSandboxSessions', () => {
             },
           }),
         });
-        yield* h.sessions.start(startOf('session-acme-lease-ends'));
+        yield* h.start(startOf('session-acme-lease-ends'));
         expect(yield* h.next).toMatchObject({ status: 'running' });
         while (renewals < 1) yield* Effect.sleep(Duration.millis(10));
         yield* h.sessions.stop('session-acme-lease-ends');
@@ -1317,21 +1570,16 @@ describe('makeSandboxSessions', () => {
         const h = yield* harness({
           fake: { programs: { 'consola-session-start': readyUntilStopped() } },
         });
-        yield* h.sessions.start(startOf('session-acme-15'));
-        yield* h.sessions.start(startOf('session-acme-16'));
+        yield* h.start(startOf('session-acme-15'));
+        yield* h.start(startOf('session-acme-16'));
         yield* h.next;
         yield* h.next;
-        expect([...(yield* h.sessions.live).sessionIds].sort()).toEqual([
-          'session-acme-15',
-          'session-acme-16',
-        ]);
         yield* h.sessions.stopAll;
         expect(h.fake.sandboxes.map((sandbox) => sandbox.state)).toEqual(['stopped', 'stopped']);
         expect(finalsOf(h.sent, 'session-acme-15')).toEqual([
           { type: 'session.update', sessionId: 'session-acme-15', status: 'stopped' },
         ]);
         expect(finalsOf(h.sent, 'session-acme-16')).toHaveLength(1);
-        expect((yield* h.sessions.live).sessionIds).toEqual([]);
       }),
     ));
 
@@ -1342,7 +1590,7 @@ describe('makeSandboxSessions', () => {
           fake: { programs: { 'consola-session-start': readyUntilStopped() } },
         });
         yield* h.sessions.stopAll;
-        yield* h.sessions.start(startOf('session-acme-late'));
+        yield* h.start(startOf('session-acme-late'));
         expect(yield* h.next).toMatchObject({ sessionId: 'session-acme-late', status: 'failed' });
         expect(h.fake.sandboxes).toHaveLength(0);
       }),
@@ -1354,9 +1602,9 @@ describe('makeSandboxSessions', () => {
         const h = yield* harness({
           fake: { programs: { 'consola-session-start': readyUntilStopped() } },
         });
-        yield* h.sessions.start(startOf('session-acme-17'));
+        yield* h.start(startOf('session-acme-17'));
         yield* h.next;
-        yield* h.sessions.start(startOf('session-acme-17'));
+        yield* h.start(startOf('session-acme-17'));
         yield* h.sessions.stopAll;
         expect(h.fake.sandboxes).toHaveLength(1);
       }),
@@ -1372,229 +1620,9 @@ describe('makeSandboxSessions', () => {
             programs: { 'consola-session-start': readyUntilStopped() },
           },
         });
-        yield* h.sessions.start(startOf('session-acme-orchestrator'));
+        yield* h.start(startOf('session-acme-orchestrator'));
         expect(yield* h.next).toMatchObject({ status: 'running' });
         expect(h.fake.sandboxes[0]?.template).toBe('consola-session-orchestrator');
-        yield* h.sessions.stopAll;
-      }),
-    ));
-});
-
-describe('makeSandboxSessions, for an agent run', () => {
-  const AGENT_RUN: AgentRun = {
-    agent: 'orchestrator',
-    prompt: 'Review pull request 12 and post the review with gh.',
-    checkout: { ref: 'refs/pull/12/head', sha: 'b'.repeat(40) },
-    agents: [{ name: 'reviewer', description: 'Reviews a diff', instructions: 'Review it.' }],
-    files: [
-      { path: 'factory.yml', content: 'automations: {}\n' },
-      { path: 'agents/reviewer.md', content: '# Reviewer\n' },
-    ],
-  };
-  const AGENT_RUN_JSON = `${JSON.stringify(AGENT_RUN)}\n`;
-  const agentRunStart = (sessionId: string): SessionStart => ({
-    ...startOf(sessionId),
-    agentRun: AGENT_RUN,
-  });
-
-  it("writes the run's files and the run itself before its start script runs, and gives it the run's variables", () =>
-    run(
-      Effect.gen(function* () {
-        const seen: Record<string, string | undefined> = {};
-        const h = yield* harness({
-          fake: {
-            programs: {
-              'consola-session-start': async (child) => {
-                for (const path of [
-                  '/workspace/factory/factory.yml',
-                  '/workspace/factory/agents/reviewer.md',
-                  '/workspace/.consola/agent-run.json',
-                ]) {
-                  seen[path] = child.files.readText(path);
-                }
-                child.stdout(line({ type: 'ready', port: 4100 }));
-                await child.killed;
-              },
-            },
-          },
-        });
-        yield* h.sessions.start(agentRunStart('session-run-1'));
-        expect(yield* h.next).toMatchObject({ status: 'running' });
-        expect(seen).toEqual({
-          '/workspace/factory/factory.yml': 'automations: {}\n',
-          '/workspace/factory/agents/reviewer.md': '# Reviewer\n',
-          '/workspace/.consola/agent-run.json': AGENT_RUN_JSON,
-        });
-        expect(h.fake.sandboxes[0]?.env).toMatchObject({
-          CONSOLA_AGENT_RUN: '/workspace/.consola/agent-run.json',
-          CONSOLA_CHECKOUT_REF: 'refs/pull/12/head',
-          CONSOLA_CHECKOUT_SHA: 'b'.repeat(40),
-          GH_TOKEN: GIT_TOKEN,
-          GIT_TOKEN,
-        });
-        yield* h.sessions.stopAll;
-        expectNoSecret(h);
-      }),
-    ));
-
-  it('starts an agent run with no repository, on a runner that offers none, with no git token at all', () =>
-    run(
-      Effect.gen(function* () {
-        const seen: Record<string, string | undefined> = {};
-        const h = yield* harness({
-          offer: { repositories: [], harnesses: ['claude'] },
-          fake: {
-            programs: {
-              'consola-session-start': async (child) => {
-                seen.factory = child.files.readText('/workspace/factory/factory.yml');
-                child.stdout(line({ type: 'ready', port: 4100 }));
-                await child.killed;
-              },
-            },
-          },
-        });
-        const { repository: _repository, ...withNone } = startOf('session-run-norepo');
-        const { checkout: _checkout, ...onNoCheckout } = AGENT_RUN;
-        yield* h.sessions.start({ ...withNone, agentRun: onNoCheckout });
-        expect(yield* h.next).toMatchObject({ sessionId: 'session-run-norepo', status: 'running' });
-        // The agent-run files still go under the factory folder.
-        expect(seen.factory).toBe('automations: {}\n');
-        const env = h.fake.sandboxes[0]?.env ?? {};
-        for (const name of [
-          'CONSOLA_REPOSITORY',
-          'GIT_TOKEN',
-          'GH_TOKEN',
-          'CONSOLA_CHECKOUT_REF',
-        ]) {
-          expect(env).not.toHaveProperty(name);
-        }
-        // Its agents can push nowhere: no variable of the sandbox holds the runner's git token.
-        expect(Object.values(env)).not.toContain(GIT_TOKEN);
-        expect(env).toMatchObject({
-          CONSOLA_AGENT_RUN: '/workspace/.consola/agent-run.json',
-          ANTHROPIC_API_KEY: ANTHROPIC_KEY,
-        });
-        expect(h.logged).toContain('session session-run-norepo: starting (claude, no repository)');
-        yield* h.sessions.stopAll;
-        expectNoSecret(h);
-      }),
-    ));
-
-  it('fails a start with no repository for a harness the runner does not offer, with no sandbox', () =>
-    run(
-      Effect.gen(function* () {
-        const h = yield* harness({
-          offer: { repositories: [REPOSITORY], harnesses: ['claude'] },
-          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
-        });
-        const { repository: _repository, ...withNone } = startOf('session-run-norepo-codex', {
-          harness: 'codex',
-        });
-        yield* h.sessions.start(withNone);
-        const failed = yield* h.next;
-        expect(failed).toMatchObject({ sessionId: 'session-run-norepo-codex', status: 'failed' });
-        expect(failed.error).toMatch(/codex/);
-        expect(h.fake.sandboxes).toHaveLength(0);
-      }),
-    ));
-
-  it('fails the session and stops its sandbox when a file cannot be written, and starts nothing', () =>
-    run(
-      Effect.gen(function* () {
-        const h = yield* harness({
-          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
-          provider: (fake) => ({
-            ...byId(fake),
-            create: async (options) => {
-              const sandbox = await fake.create(options);
-              return {
-                ...sandbox,
-                writeFile: async (path) => {
-                  throw new Error(`No room for ${path} (${GIT_TOKEN})`);
-                },
-              };
-            },
-          }),
-        });
-        yield* h.sessions.start(agentRunStart('session-run-2'));
-        const failed = yield* h.next;
-        expect(failed).toMatchObject({ sessionId: 'session-run-2', status: 'failed' });
-        expect(failed.error).toMatch(
-          /^The agent run's file \/workspace\/\S+ could not be written into the sandbox: .*No room/,
-        );
-        yield* h.untilEnded('session-run-2');
-        expect(h.fake.sandboxes[0]?.state).toBe('stopped');
-        expect(h.fake.sandboxes[0]?.commands).toEqual([]);
-        expect(finalsOf(h.sent, 'session-run-2')).toHaveLength(1);
-        expectNoSecret(h);
-      }),
-    ));
-
-  it("says each agent-run line as the run's report, scrubbed, and says the last one again with the session's state", () =>
-    run(
-      Effect.gen(function* () {
-        const h = yield* harness({
-          fake: {
-            programs: {
-              'consola-session-start': async (child) => {
-                child.stdout(line({ type: 'ready', port: 4100 }));
-                child.stdout(line({ type: 'agent-run', state: 'working' }));
-                child.stdout(
-                  line({
-                    type: 'agent-run',
-                    state: 'done',
-                    summary: `Posted the review with ${GIT_TOKEN}.`,
-                    agents: [{ id: 'thread-2', agent: 'reviewer', status: 'done' }],
-                  }),
-                );
-                await child.killed;
-              },
-            },
-          },
-        });
-        yield* h.sessions.start(agentRunStart('session-run-3'));
-        expect(yield* h.next).toMatchObject({ status: 'running' });
-        expect(yield* h.next).toEqual({
-          type: 'session.update',
-          sessionId: 'session-run-3',
-          agentRun: { state: 'working' },
-        });
-        const done = {
-          state: 'done',
-          summary: 'Posted the review with [redacted].',
-          agents: [{ id: 'thread-2', agent: 'reviewer', status: 'done' }],
-        };
-        expect(yield* h.next).toEqual({
-          type: 'session.update',
-          sessionId: 'session-run-3',
-          agentRun: done,
-        });
-        // What the socket sends again after each `hello`.
-        expect(h.sessions.liveNow().states).toEqual([
-          {
-            type: 'session.update',
-            sessionId: 'session-run-3',
-            status: 'running',
-            hostUrl: 'https://4100-fake-1.fake-sandbox.test',
-            hostHeaders: { [FAKE_PORT_HEADER]: fakePortToken('fake-1') },
-            agentRun: done,
-          },
-        ]);
-        yield* h.sessions.stopAll;
-        expectNoSecret(h);
-      }),
-    ));
-
-  it('writes nothing into the sandbox of an ordinary session', () =>
-    run(
-      Effect.gen(function* () {
-        const h = yield* harness({
-          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
-        });
-        yield* h.sessions.start(startOf('session-acme-plain'));
-        yield* h.next;
-        expect(h.fake.sandboxes[0]?.files.paths()).toEqual([]);
-        expect(h.fake.sandboxes[0]?.env).not.toHaveProperty('CONSOLA_AGENT_RUN');
         yield* h.sessions.stopAll;
       }),
     ));
@@ -1620,8 +1648,866 @@ const untilRecorded = (h: Harnessed, sessionId: string) =>
     }),
   );
 
-/** What the cell would make of `sessionId`'s messages: each read as it reads them, then sealed. */
-const recordOf = (h: Harnessed, sessionId: string) => {
+/** A promise a test opens when it chooses. */
+const gate = () => {
+  let open: () => void = () => undefined;
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { opened, open: () => open() };
+};
+
+/** Returns once `check` holds; dies, naming `what`, when it does not within a few seconds. */
+const until = (check: () => boolean, what: string) =>
+  Effect.gen(function* () {
+    while (!check()) yield* Effect.sleep(Duration.millis(10));
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: ENDED_TIMEOUT,
+      orElse: () => Effect.die(new Error(`${what} did not come in time`)),
+    }),
+  );
+
+/** A provider whose every create waits for `made` to open; `asked` says one was asked for. */
+const creatingWhen =
+  (made: ReturnType<typeof gate>, asked: { value: boolean }) =>
+  (fake: FakeProvider): SandboxProvider => ({
+    ...byId(fake),
+    create: async (options) => {
+      asked.value = true;
+      await made.opened;
+      return fake.create(options);
+    },
+  });
+
+const STOPPED_BEFORE_READY = 'The session was stopped before it was ready.';
+
+describe('makeSandboxSessions, from a claim', () => {
+  it("says the sandbox's id first, in an update the cell reads, right after it is made", () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+        });
+        yield* h.start(startOf('session-acme-id'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        expect(h.said[0]).toEqual({
+          sessionId: 'session-acme-id',
+          update: { type: 'session.update', sessionId: 'session-acme-id' },
+          sandboxId: 'fake-1',
+        });
+        // Said once: nothing after it names the sandbox again.
+        expect(h.said.slice(1).filter((call) => call.sandboxId !== undefined)).toEqual([]);
+        yield* h.sessions.stopAll;
+        expectNoSecret(h);
+      }),
+    ));
+
+  it("writes the claim's git token to its file before the start script runs, by a command that names no token", () =>
+    run(
+      Effect.gen(function* () {
+        const seen: Array<string | undefined> = [];
+        const h = yield* harness({
+          fake: {
+            programs: {
+              'consola-session-start': async (child) => {
+                seen.push(child.files.readText(GIT_TOKEN_FILE));
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                await child.killed;
+              },
+            },
+          },
+        });
+        yield* h.start(startOf('session-acme-token'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        expect(seen).toEqual([`${GIT_TOKEN}\n`]);
+        expect(writesAndCommands(h)).toEqual([
+          ['write', TOKEN_NEXT, `${GIT_TOKEN}\n`],
+          ['start', TOKEN_MOVE.join(' ')],
+          ['start', 'consola-session-start'],
+        ]);
+        const env = h.fake.sandboxes[0]?.env ?? {};
+        expect(env.CONSOLA_GIT_TOKEN_FILE).toBe(GIT_TOKEN_FILE);
+        expect(env.ANTHROPIC_API_KEY).toBe(ANTHROPIC_KEY);
+        expect(Object.values(env)).not.toContain(GIT_TOKEN);
+        yield* h.sessions.stopAll;
+        expectNoSecret(h);
+      }),
+    ));
+
+  it('writes a fresh token over the file the same way, the newest last', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+        });
+        yield* h.start(startOf('session-acme-fresh'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        // As the work does: held first, then written.
+        h.secrets.add('session-acme-fresh', [FRESH_TOKEN]);
+        yield* h.sessions.writeGitToken('session-acme-fresh', FRESH_TOKEN);
+        expect(h.fake.sandboxes[0]?.files.readText(GIT_TOKEN_FILE)).toBe(`${FRESH_TOKEN}\n`);
+        expect(writesAndCommands(h)).toEqual([
+          ['write', TOKEN_NEXT, `${GIT_TOKEN}\n`],
+          ['start', TOKEN_MOVE.join(' ')],
+          ['start', 'consola-session-start'],
+          ['write', TOKEN_NEXT, `${FRESH_TOKEN}\n`],
+          ['start', TOKEN_MOVE.join(' ')],
+        ]);
+        yield* h.sessions.stopAll;
+        expectNoSecret(h);
+      }),
+    ));
+
+  it('writes no token file for a session with no repository, a fresh token included', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+        });
+        const { repository: _repository, ...withNone } = startOf('session-acme-none');
+        yield* h.start(withNone);
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        yield* h.sessions.writeGitToken('session-acme-none', FRESH_TOKEN);
+        expect(writesAndCommands(h)).toEqual([['start', 'consola-session-start']]);
+        expect(h.fake.sandboxes[0]?.files.paths()).toEqual([]);
+        expect(h.fake.sandboxes[0]?.env).not.toHaveProperty('CONSOLA_GIT_TOKEN_FILE');
+        yield* h.sessions.stopAll;
+        expectNoSecret(h);
+      }),
+    ));
+
+  it.each<[string, Pick<Parameters<typeof harness>[0] & object, 'fake' | 'provider'>, string[][]]>([
+    [
+      'its file cannot be written',
+      {
+        fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+        provider: (fake) => ({
+          ...byId(fake),
+          create: async (options) => {
+            const sandbox = await fake.create(options);
+            return {
+              ...sandbox,
+              writeFile: async (path) => {
+                throw new Error(`No room for ${path} (${GIT_TOKEN})`);
+              },
+            };
+          },
+        }),
+      },
+      [],
+    ],
+    [
+      'the file it was written to cannot be moved into place',
+      { fake: { programs: { 'consola-session-start': readyUntilStopped(), mv: () => 1 } } },
+      [TOKEN_MOVE],
+    ],
+  ])(
+    'fails the session, and stops its sandbox, when its git token cannot be put in place: %s',
+    (_case, options, commands) =>
+      run(
+        Effect.gen(function* () {
+          const h = yield* harness(options);
+          yield* h.start(startOf('session-acme-no-token'));
+          const failed = yield* h.next;
+          expect(failed).toMatchObject({ sessionId: 'session-acme-no-token', status: 'failed' });
+          expect(failed.error).toMatch(
+            /^The session's git token could not be written into the sandbox: /,
+          );
+          yield* h.untilEnded('session-acme-no-token');
+          expect(h.fake.sandboxes[0]?.state).toBe('stopped');
+          // The start script never ran.
+          expect(h.fake.sandboxes[0]?.commands.map((command) => command.argv)).toEqual(commands);
+          expect(finalsOf(h.sent, 'session-acme-no-token')).toHaveLength(1);
+          expectNoSecret(h);
+        }),
+      ),
+  );
+
+  it("fails the session, and stops its sandbox, when its git token's write never answers, and starts nothing", () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          callTimeout: Duration.millis(300),
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+          provider: (fake) => ({
+            ...byId(fake),
+            create: async (options) => {
+              const sandbox = await fake.create(options);
+              return {
+                ...sandbox,
+                writeFile: (path, content) =>
+                  path === TOKEN_NEXT
+                    ? new Promise<void>(() => undefined)
+                    : sandbox.writeFile(path, content),
+              };
+            },
+          }),
+        });
+        yield* h.start(startOf('session-acme-token-hangs'));
+        expect(yield* h.next).toEqual({
+          type: 'session.update',
+          sessionId: 'session-acme-token-hangs',
+          status: 'failed',
+          error: "The session's git token could not be written into the sandbox within 0.3 s.",
+        });
+        yield* h.untilEnded('session-acme-token-hangs');
+        expect(h.fake.sandboxes[0]?.state).toBe('stopped');
+        // Neither moved into place nor the start script run.
+        expect(h.fake.sandboxes[0]?.commands).toEqual([]);
+        expectNoSecret(h);
+      }),
+    ));
+
+  it('logs a fresh token that could not be written, never quoting it, and the session runs on', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+          provider: (fake) => ({
+            ...byId(fake),
+            create: async (options) => {
+              const sandbox = await fake.create(options);
+              return {
+                ...sandbox,
+                writeFile: async (path, content) => {
+                  const text = new TextDecoder().decode(content);
+                  if (text.includes(FRESH_TOKEN)) throw new Error(`No room for ${text.trim()}`);
+                  await sandbox.writeFile(path, content);
+                },
+              };
+            },
+          }),
+        });
+        const sessionId = 'session-acme-fresh-fails';
+        yield* h.start(startOf(sessionId));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        h.secrets.add(sessionId, [FRESH_TOKEN]);
+        yield* h.sessions.writeGitToken(sessionId, FRESH_TOKEN);
+        expect(h.logged).toContainEqual(
+          expect.stringMatching(
+            /^session session-acme-fresh-fails: its fresh git token was not written: The session's git token could not be written into the sandbox: .*No room for \[redacted\]$/,
+          ),
+        );
+        // The session runs on, its file holding the token before, and nothing was moved.
+        yield* Effect.sleep(Duration.millis(100));
+        expect(finalsOf(h.sent, sessionId)).toEqual([]);
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+        expect(h.fake.sandboxes[0]?.files.readText(GIT_TOKEN_FILE)).toBe(`${GIT_TOKEN}\n`);
+        expect(
+          h.fake.sandboxes[0]?.commands.filter((command) => command.argv[0] === 'mv'),
+        ).toHaveLength(1);
+        yield* h.sessions.stopAll;
+        expect(finalsOf(h.sent, sessionId)).toEqual([
+          { type: 'session.update', sessionId, status: 'stopped' },
+        ]);
+        expectNoSecret(h);
+      }),
+    ));
+
+  it("lets an abandoned session go: reads it no more, renews and stops nothing, says no end, and drops its record's copy", () =>
+    run(
+      Effect.gen(function* () {
+        const later = gate();
+        const h = yield* harness({
+          leaseRenewEvery: Duration.millis(50),
+          fake: {
+            capabilities: ['keepAlive'],
+            programs: {
+              'consola-session-start': async (child) => {
+                const id = child.env.CONSOLA_SESSION_ID ?? '';
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                child.stdout(line(recordHead(id)));
+                child.stdout(line({ type: 'record-event', event: storedEvent(1) }));
+                await later.opened;
+                child.stdout(line({ type: 'title', title: 'After the abandon' }));
+                child.stdout(line({ type: 'record-event', event: storedEvent(2) }));
+                child.stderr('fatal: after the abandon\n');
+                child.stdout(line({ type: 'exit', reason: 'idle' }));
+                child.stdout(
+                  line({ type: 'record-done', copy: 'whole', events: 2, appDocuments: 0 }),
+                );
+                await child.killed;
+              },
+            },
+          },
+        });
+        yield* h.start(startOf('session-acme-gone'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        yield* untilRecorded(h, 'session-acme-gone');
+        yield* until(() => h.events.some((event) => event.kind === 'renew'), 'a renewal');
+
+        yield* h.sessions.abandon('session-acme-gone');
+        // It returns once the session's own path is over.
+        expect(h.logged).toContain('session session-acme-gone: ended');
+        expect(h.logged).toContain(
+          "session session-acme-gone: its record's copy is dropped: its session was let go to another runner",
+        );
+        const recorded = h.recorded().length;
+        const events = h.events.length;
+        later.open();
+        yield* Effect.sleep(Duration.millis(300));
+
+        // Nothing more is read, said or recorded: no title, no end, no seal.
+        expect(h.sent).toEqual([expect.objectContaining({ status: 'running' })]);
+        expect(h.recorded()).toHaveLength(recorded);
+        expect(h.recorded().some((message) => message.type === 'record.seal')).toBe(false);
+        expect(h.records.done('session-acme-gone')).toBe('dropped');
+        // No renewal since, and no stop: another runner holds its sandbox now.
+        expect(h.events.slice(events)).toEqual([]);
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+
+        // Neither the cell's stop nor the runner's own reaches it any more.
+        yield* h.sessions.stop('session-acme-gone');
+        yield* h.sessions.stopAll;
+        expect(h.events.some((event) => event.kind === 'stop')).toBe(false);
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+        expectNoSecret(h);
+      }),
+    ));
+});
+
+describe('makeSandboxSessions, when a stop, an abandon or a token comes around a start', () => {
+  it('makes no sandbox for a session stopped before its start began, and says it failed', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+        });
+        // It does not wait for a start that has not begun.
+        yield* h.sessions.stop('session-acme-early').pipe(Effect.timeout(Duration.seconds(1)));
+        yield* h.start(startOf('session-acme-early'));
+        expect(yield* h.next).toEqual({
+          type: 'session.update',
+          sessionId: 'session-acme-early',
+          status: 'failed',
+          error: STOPPED_BEFORE_READY,
+        });
+        expect(h.fake.sandboxes).toHaveLength(0);
+        expect(h.said).toHaveLength(1);
+        expectNoSecret(h);
+      }),
+    ));
+
+  it('stops the sandbox of a session stopped while it was being made, once made, its id said first', () =>
+    run(
+      Effect.gen(function* () {
+        const made = gate();
+        const asked = { value: false };
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+          provider: creatingWhen(made, asked),
+        });
+        yield* h.start(startOf('session-acme-making'));
+        yield* until(() => asked.value, 'the create');
+        const stopping = yield* h.sessions.stop('session-acme-making').pipe(Effect.forkChild);
+        yield* Effect.sleep(Duration.millis(50));
+        made.open();
+        yield* Fiber.join(stopping);
+        expect(h.said).toEqual([
+          {
+            sessionId: 'session-acme-making',
+            update: { type: 'session.update', sessionId: 'session-acme-making' },
+            sandboxId: 'fake-1',
+          },
+          {
+            sessionId: 'session-acme-making',
+            update: {
+              type: 'session.update',
+              sessionId: 'session-acme-making',
+              status: 'failed',
+              error: STOPPED_BEFORE_READY,
+            },
+          },
+        ]);
+        expect(h.fake.sandboxes[0]?.state).toBe('stopped');
+        expect(h.fake.sandboxes[0]?.commands).toEqual([]);
+        expectNoSecret(h);
+      }),
+    ));
+
+  it('starts nothing for a session abandoned before its start began, and says nothing', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+        });
+        yield* h.sessions.abandon('session-acme-lost');
+        yield* h.start(startOf('session-acme-lost'));
+        yield* Effect.sleep(Duration.millis(200));
+        expect(h.fake.sandboxes).toHaveLength(0);
+        expect(h.said).toEqual([]);
+        expect(h.logged).toContain(
+          'session session-acme-lost: let go before its start began; nothing is started',
+        );
+      }),
+    ));
+
+  it('leaves running, and says nothing of, the sandbox of a session abandoned while it was being made', () =>
+    run(
+      Effect.gen(function* () {
+        const made = gate();
+        const asked = { value: false };
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+          provider: creatingWhen(made, asked),
+        });
+        yield* h.start(startOf('session-acme-lost-making'));
+        yield* until(() => asked.value, 'the create');
+        yield* h.sessions.abandon('session-acme-lost-making');
+        expect(h.logged).toContain('session session-acme-lost-making: ended');
+        made.open();
+        yield* until(() => h.fake.sandboxes.length === 1, 'the sandbox');
+        yield* Effect.sleep(Duration.millis(200));
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+        expect(h.said).toEqual([]);
+        // Nothing written, started or stopped in it.
+        expect(h.events).toEqual([]);
+        yield* h.sessions.stopAll;
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+      }),
+    ));
+
+  it("asks nothing more of an abandoned session's sandbox: a token under way is not moved into place, and a fresh one waiting behind it is not written", () =>
+    run(
+      Effect.gen(function* () {
+        const written = gate();
+        let writing = false;
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+          provider: (fake) => ({
+            ...byId(fake),
+            create: async (options) => {
+              const sandbox = await fake.create(options);
+              return {
+                ...sandbox,
+                // The first write (the claim's token) waits for the test.
+                writeFile: async (path, content) => {
+                  if (!writing) {
+                    writing = true;
+                    await written.opened;
+                  }
+                  await sandbox.writeFile(path, content);
+                },
+              };
+            },
+          }),
+        });
+        const sessionId = 'session-acme-lost-writing';
+        yield* h.start(startOf(sessionId));
+        yield* until(() => writing, "the start's write");
+        // A fresh token waits behind the start's write, as a renewal's would.
+        h.secrets.add(sessionId, [FRESH_TOKEN]);
+        const fresh = yield* h.sessions
+          .writeGitToken(sessionId, FRESH_TOKEN)
+          .pipe(Effect.forkChild);
+        yield* Effect.sleep(Duration.millis(50));
+        yield* h.sessions.abandon(sessionId);
+        written.open();
+        yield* Fiber.join(fresh);
+        yield* Effect.sleep(Duration.millis(200));
+        // The write under way finished, and nothing followed it: no move, no fresh write, no
+        // start script, no stop.
+        expect(writesAndCommands(h)).toEqual([['write', TOKEN_NEXT, `${GIT_TOKEN}\n`]]);
+        expect(h.fake.sandboxes[0]?.files.paths()).toEqual([TOKEN_NEXT]);
+        expect(h.events.some((event) => event.kind === 'stop')).toBe(false);
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+        expect(h.said).toEqual([
+          {
+            sessionId,
+            update: { type: 'session.update', sessionId },
+            sandboxId: 'fake-1',
+          },
+        ]);
+        expect(h.logged.some((logged) => logged.includes('wrote a fresh git token'))).toBe(false);
+        expectNoSecret(h);
+      }),
+    ));
+
+  it("writes no more of an abandoned agent run's files than the batch under way, and no token", () =>
+    run(
+      Effect.gen(function* () {
+        const written = gate();
+        let writing = false;
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+          provider: (fake) => ({
+            ...byId(fake),
+            create: async (options) => {
+              const sandbox = await fake.create(options);
+              return {
+                ...sandbox,
+                // The first file of the first batch waits for the test.
+                writeFile: async (path, content) => {
+                  if (!writing) {
+                    writing = true;
+                    await written.opened;
+                  }
+                  await sandbox.writeFile(path, content);
+                },
+              };
+            },
+          }),
+        });
+        const sessionId = 'session-acme-lost-files';
+        // Ten files and the run itself: a batch of eight, then three.
+        const files = Array.from({ length: 10 }, (_, index) => ({
+          path: `agents/agent-${index}.md`,
+          content: `# Agent ${index}\n`,
+        }));
+        yield* h.start({
+          ...startOf(sessionId),
+          agentRun: { agent: 'orchestrator', prompt: 'Review it.', agents: [], files },
+        });
+        yield* until(() => writing, 'the first batch');
+        yield* h.sessions.abandon(sessionId);
+        written.open();
+        yield* Effect.sleep(Duration.millis(200));
+        const writes = writesAndCommands(h);
+        expect(writes).toHaveLength(8);
+        expect(writes.every(([kind, path]) => kind === 'write' && path !== TOKEN_NEXT)).toBe(true);
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+        expect(h.events.some((event) => event.kind === 'stop')).toBe(false);
+      }),
+    ));
+
+  it.each([
+    ['before its start began', false],
+    ['while its sandbox was being made', true],
+  ])('writes the newest token a session was given %s, not its claim’s', (_case, whileMaking) =>
+    run(
+      Effect.gen(function* () {
+        const made = gate();
+        const asked = { value: false };
+        const seen: Array<string | undefined> = [];
+        const h = yield* harness({
+          fake: {
+            programs: {
+              'consola-session-start': async (child) => {
+                seen.push(child.files.readText(GIT_TOKEN_FILE));
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                await child.killed;
+              },
+            },
+          },
+          provider: creatingWhen(made, asked),
+        });
+        const sessionId = 'session-acme-newest';
+        h.secrets.add(sessionId, [FRESH_TOKEN]);
+        if (whileMaking) {
+          yield* h.start(startOf(sessionId));
+          yield* until(() => asked.value, 'the create');
+          yield* h.sessions.writeGitToken(sessionId, FRESH_TOKEN);
+        } else {
+          yield* h.sessions.writeGitToken(sessionId, FRESH_TOKEN);
+          yield* h.start(startOf(sessionId));
+        }
+        made.open();
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        expect(seen).toEqual([`${FRESH_TOKEN}\n`]);
+        expect(writesAndCommands(h)).toEqual([
+          ['write', TOKEN_NEXT, `${FRESH_TOKEN}\n`],
+          ['start', TOKEN_MOVE.join(' ')],
+          ['start', 'consola-session-start'],
+        ]);
+        yield* h.sessions.stopAll;
+        expectNoSecret(h);
+      }),
+    ),
+  );
+
+  it("lands a token given while the start writes its own last, after the start's", () =>
+    run(
+      Effect.gen(function* () {
+        const written = gate();
+        let writing = false;
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+          provider: (fake) => ({
+            ...byId(fake),
+            create: async (options) => {
+              const sandbox = await fake.create(options);
+              return {
+                ...sandbox,
+                // The first write (the claim's token) waits for the test.
+                writeFile: async (path, content) => {
+                  if (!writing) {
+                    writing = true;
+                    await written.opened;
+                  }
+                  await sandbox.writeFile(path, content);
+                },
+              };
+            },
+          }),
+        });
+        const sessionId = 'session-acme-overlap';
+        yield* h.start(startOf(sessionId));
+        yield* until(() => writing, "the start's write");
+        h.secrets.add(sessionId, [FRESH_TOKEN]);
+        const fresh = yield* h.sessions
+          .writeGitToken(sessionId, FRESH_TOKEN)
+          .pipe(Effect.forkChild);
+        yield* Effect.sleep(Duration.millis(50));
+        written.open();
+        yield* Fiber.join(fresh);
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        expect(h.fake.sandboxes[0]?.files.readText(GIT_TOKEN_FILE)).toBe(`${FRESH_TOKEN}\n`);
+        const tokenSteps = writesAndCommands(h).filter(
+          ([kind, what]) => kind === 'write' || what === TOKEN_MOVE.join(' '),
+        );
+        expect(tokenSteps).toEqual([
+          ['write', TOKEN_NEXT, `${GIT_TOKEN}\n`],
+          ['start', TOKEN_MOVE.join(' ')],
+          ['write', TOKEN_NEXT, `${FRESH_TOKEN}\n`],
+          ['start', TOKEN_MOVE.join(' ')],
+        ]);
+        yield* h.sessions.stopAll;
+        expectNoSecret(h);
+      }),
+    ));
+});
+
+describe('makeSandboxSessions, for an agent run', () => {
+  const AGENT_RUN: AgentRun = {
+    agent: 'orchestrator',
+    prompt: 'Review pull request 12 and post the review with gh.',
+    checkout: { ref: 'refs/pull/12/head', sha: 'b'.repeat(40) },
+    agents: [{ name: 'reviewer', description: 'Reviews a diff', instructions: 'Review it.' }],
+    files: [
+      { path: 'factory.yml', content: 'automations: {}\n' },
+      { path: 'agents/reviewer.md', content: '# Reviewer\n' },
+    ],
+  };
+  const AGENT_RUN_JSON = `${JSON.stringify(AGENT_RUN)}\n`;
+  const agentRunStart = (sessionId: string): SessionStart => ({
+    ...startOf(sessionId),
+    agentRun: AGENT_RUN,
+  });
+
+  it("writes the run's files, the run itself and the token's file before its start script runs, and gives it the run's variables, no token", () =>
+    run(
+      Effect.gen(function* () {
+        const seen: Record<string, string | undefined> = {};
+        const h = yield* harness({
+          fake: {
+            programs: {
+              'consola-session-start': async (child) => {
+                for (const path of [
+                  '/workspace/factory/factory.yml',
+                  '/workspace/factory/agents/reviewer.md',
+                  '/workspace/.consola/agent-run.json',
+                  GIT_TOKEN_FILE,
+                ]) {
+                  seen[path] = child.files.readText(path);
+                }
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                await child.killed;
+              },
+            },
+          },
+        });
+        yield* h.start(agentRunStart('session-run-1'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        expect(seen).toEqual({
+          '/workspace/factory/factory.yml': 'automations: {}\n',
+          '/workspace/factory/agents/reviewer.md': '# Reviewer\n',
+          '/workspace/.consola/agent-run.json': AGENT_RUN_JSON,
+          [GIT_TOKEN_FILE]: `${GIT_TOKEN}\n`,
+        });
+        const env = h.fake.sandboxes[0]?.env ?? {};
+        expect(env).toMatchObject({
+          CONSOLA_AGENT_RUN: '/workspace/.consola/agent-run.json',
+          CONSOLA_CHECKOUT_REF: 'refs/pull/12/head',
+          CONSOLA_CHECKOUT_SHA: 'b'.repeat(40),
+          // `gh` and git read the token from its file, which a fresh token replaces.
+          CONSOLA_GIT_TOKEN_FILE: GIT_TOKEN_FILE,
+          CONSOLA_GH_TOKEN_FILE: GIT_TOKEN_FILE,
+        });
+        expect(env).not.toHaveProperty('GIT_TOKEN');
+        expect(env).not.toHaveProperty('GH_TOKEN');
+        expect(writesAndCommands(h)).toEqual([
+          ['write', '/workspace/factory/factory.yml', 'automations: {}\n'],
+          ['write', '/workspace/factory/agents/reviewer.md', '# Reviewer\n'],
+          ['write', '/workspace/.consola/agent-run.json', AGENT_RUN_JSON],
+          ['write', TOKEN_NEXT, `${GIT_TOKEN}\n`],
+          ['start', TOKEN_MOVE.join(' ')],
+          ['start', 'consola-session-start'],
+        ]);
+        yield* h.sessions.stopAll;
+        expectNoSecret(h);
+      }),
+    ));
+
+  it('starts an agent run with no repository with no git token at all, neither a variable nor a file', () =>
+    run(
+      Effect.gen(function* () {
+        const seen: Record<string, string | undefined> = {};
+        const h = yield* harness({
+          harnesses: ['claude'],
+          fake: {
+            programs: {
+              'consola-session-start': async (child) => {
+                seen.factory = child.files.readText('/workspace/factory/factory.yml');
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                await child.killed;
+              },
+            },
+          },
+        });
+        const { repository: _repository, ...withNone } = startOf('session-run-norepo');
+        const { checkout: _checkout, ...onNoCheckout } = AGENT_RUN;
+        yield* h.start({ ...withNone, agentRun: onNoCheckout });
+        expect(yield* h.next).toMatchObject({ sessionId: 'session-run-norepo', status: 'running' });
+        // The agent-run files still go under the factory folder.
+        expect(seen.factory).toBe('automations: {}\n');
+        const env = h.fake.sandboxes[0]?.env ?? {};
+        for (const name of [
+          'CONSOLA_REPOSITORY',
+          'GIT_TOKEN',
+          'GH_TOKEN',
+          'CONSOLA_GIT_TOKEN_FILE',
+          'CONSOLA_GH_TOKEN_FILE',
+          'CONSOLA_CHECKOUT_REF',
+        ]) {
+          expect(env).not.toHaveProperty(name);
+        }
+        // Its agents can push nowhere: no token file, and no command but the start script.
+        expect(h.fake.sandboxes[0]?.files.paths()).not.toContain(GIT_TOKEN_FILE);
+        expect(h.fake.sandboxes[0]?.files.paths()).not.toContain(TOKEN_NEXT);
+        expect(h.fake.sandboxes[0]?.commands.map((command) => command.argv)).toEqual([
+          ['consola-session-start'],
+        ]);
+        expect(env).toMatchObject({
+          CONSOLA_AGENT_RUN: '/workspace/.consola/agent-run.json',
+          ANTHROPIC_API_KEY: ANTHROPIC_KEY,
+        });
+        expect(h.logged).toContain('session session-run-norepo: starting (claude, no repository)');
+        yield* h.sessions.stopAll;
+        expectNoSecret(h);
+      }),
+    ));
+
+  it('fails a start with no repository for a harness the runner does not run, with no sandbox', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          harnesses: ['claude'],
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+        });
+        const { repository: _repository, ...withNone } = startOf('session-run-norepo-codex', {
+          harness: 'codex',
+        });
+        yield* h.start(withNone);
+        const failed = yield* h.next;
+        expect(failed).toMatchObject({ sessionId: 'session-run-norepo-codex', status: 'failed' });
+        expect(failed.error).toMatch(/codex/);
+        expect(h.fake.sandboxes).toHaveLength(0);
+      }),
+    ));
+
+  it('fails the session and stops its sandbox when a file cannot be written, and starts nothing', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+          provider: (fake) => ({
+            ...byId(fake),
+            create: async (options) => {
+              const sandbox = await fake.create(options);
+              return {
+                ...sandbox,
+                writeFile: async (path) => {
+                  throw new Error(`No room for ${path} (${GIT_TOKEN})`);
+                },
+              };
+            },
+          }),
+        });
+        yield* h.start(agentRunStart('session-run-2'));
+        const failed = yield* h.next;
+        expect(failed).toMatchObject({ sessionId: 'session-run-2', status: 'failed' });
+        expect(failed.error).toMatch(
+          /^The agent run's file \/workspace\/\S+ could not be written into the sandbox: .*No room/,
+        );
+        yield* h.untilEnded('session-run-2');
+        expect(h.fake.sandboxes[0]?.state).toBe('stopped');
+        expect(h.fake.sandboxes[0]?.commands).toEqual([]);
+        expect(finalsOf(h.sent, 'session-run-2')).toHaveLength(1);
+        expectNoSecret(h);
+      }),
+    ));
+
+  it("says each agent-run line as the run's report, scrubbed", () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: {
+            programs: {
+              'consola-session-start': async (child) => {
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                child.stdout(line({ type: 'agent-run', state: 'working' }));
+                child.stdout(
+                  line({
+                    type: 'agent-run',
+                    state: 'done',
+                    summary: `Posted the review with ${GIT_TOKEN}.`,
+                    agents: [{ id: 'thread-2', agent: 'reviewer', status: 'done' }],
+                  }),
+                );
+                await child.killed;
+              },
+            },
+          },
+        });
+        yield* h.start(agentRunStart('session-run-3'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        expect(yield* h.next).toEqual({
+          type: 'session.update',
+          sessionId: 'session-run-3',
+          agentRun: { state: 'working' },
+        });
+        const done = {
+          state: 'done',
+          summary: 'Posted the review with [redacted].',
+          agents: [{ id: 'thread-2', agent: 'reviewer', status: 'done' }],
+        };
+        expect(yield* h.next).toEqual({
+          type: 'session.update',
+          sessionId: 'session-run-3',
+          agentRun: done,
+        });
+        yield* h.sessions.stopAll;
+        expectNoSecret(h);
+      }),
+    ));
+
+  it("writes nothing but the token's file into the sandbox of an ordinary session", () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+        });
+        yield* h.start(startOf('session-acme-plain'));
+        yield* h.next;
+        // The fake's `mv` copies, so the file the token was written to stays beside it.
+        expect(h.fake.sandboxes[0]?.files.paths()).toEqual([GIT_TOKEN_FILE, TOKEN_NEXT]);
+        expect(h.fake.sandboxes[0]?.env).not.toHaveProperty('CONSOLA_AGENT_RUN');
+        yield* h.sessions.stopAll;
+      }),
+    ));
+});
+
+/**
+ * What the cell would make of `sessionId`'s messages, once its seal is acknowledged: each read as
+ * it reads them, then sealed.
+ */
+const recordOf = (h: Harnessed, sessionId: string) =>
+  until(() => h.records.done(sessionId) === 'sealed', `the seal of ${sessionId}`).pipe(
+    Effect.map(() => sealedRecordOf(h, sessionId)),
+  );
+
+const sealedRecordOf = (h: Harnessed, sessionId: string) => {
   const messages = h
     .recorded()
     .filter((message) => message.sessionId === sessionId)
@@ -1669,13 +2555,13 @@ describe("makeSandboxSessions: each session's record", () => {
             },
           },
         });
-        yield* h.sessions.start(startOf('session-acme-rec'));
+        yield* h.start(startOf('session-acme-rec'));
         expect(yield* h.next).toMatchObject({ status: 'running' });
         yield* h.untilEnded('session-acme-rec');
         expect(finalsOf(h.sent, 'session-acme-rec')).toEqual([
           { type: 'session.update', sessionId: 'session-acme-rec', status: 'stopped' },
         ]);
-        const record = recordOf(h, 'session-acme-rec');
+        const record = yield* recordOf(h, 'session-acme-rec');
         expect(record).toMatchObject({
           threadId: 'session-acme-rec',
           startedAt: RECORD_STARTED_AT,
@@ -1690,6 +2576,69 @@ describe("makeSandboxSessions: each session's record", () => {
         expectNoSecret(h);
       }),
     ));
+
+  it.each<[string, string, RegExp]>([
+    [
+      'its reader refuses',
+      line({ type: 'record-event' }),
+      /^session session-acme-gap: a line of its record could not be read \(.*event.*\): /,
+    ],
+    [
+      'is not JSON, never quoting it',
+      `{"type":"record-event","event":{"text":"${GIT_TOKEN}\n`,
+      /^session session-acme-gap: a line of its record could not be read \(it is not JSON\): /,
+    ],
+    [
+      'is longer than a record line may be',
+      line({ type: 'record-event', event: { text: 'x'.repeat(MAX_LINE_BYTES) } }),
+      new RegExp(
+        `^session session-acme-gap: a line of its record could not be read \\(it is longer than ${MAX_LINE_BYTES} bytes\\): `,
+      ),
+    ],
+  ])(
+    'takes nothing of a record after a record line that %s: the lines after it are not taken, and its seal says copy-fell-behind',
+    (_what, unreadable, logged) =>
+      run(
+        Effect.gen(function* () {
+          const h = yield* harness({
+            fake: {
+              programs: {
+                'consola-session-start': async (child) => {
+                  const id = child.env.CONSOLA_SESSION_ID ?? '';
+                  child.stdout(line({ type: 'ready', port: 4100 }));
+                  child.stdout(line(recordHead(id)));
+                  child.stdout(line({ type: 'record-event', event: storedEvent(1) }));
+                  child.stdout(unreadable);
+                  child.stdout(line({ type: 'record-event', event: storedEvent(2) }));
+                  child.stdout(line({ type: 'exit', reason: 'idle' }));
+                  // Its counts match what came on either side of the gap: taken whole, they would
+                  // seal a record that misses the line no one could read.
+                  child.stdout(
+                    line({ type: 'record-done', copy: 'whole', events: 2, appDocuments: 0 }),
+                  );
+                },
+              },
+            },
+          });
+          yield* h.start(startOf('session-acme-gap'));
+          yield* h.untilEnded('session-acme-gap');
+          expect(yield* recordOf(h, 'session-acme-gap')).toMatchObject({
+            events: [storedEvent(1)],
+            cutOff: 'copy-fell-behind',
+          });
+          expect(h.logged.filter((text) => logged.test(text))).toEqual([
+            expect.stringMatching(
+              /its copy takes nothing more, and its seal says copy-fell-behind$/,
+            ),
+          ]);
+          // The session itself runs and ends as it would.
+          expect(finalsOf(h.sent, 'session-acme-gap')).toEqual([
+            { type: 'session.update', sessionId: 'session-acme-gap', status: 'stopped' },
+          ]);
+          expectNoSecret(h);
+        }),
+      ),
+  );
 
   /** A host that prints its record and, once asked to finish, its `record-done`, as SIGTERM has it. */
   const finishingHost = () => {
@@ -1725,7 +2674,7 @@ describe("makeSandboxSessions: each session's record", () => {
       Effect.gen(function* () {
         const host = finishingHost();
         const h = yield* harness({ fake: { programs: host.programs } });
-        yield* h.sessions.start(startOf('session-acme-finish'));
+        yield* h.start(startOf('session-acme-finish'));
         expect(yield* h.next).toMatchObject({ status: 'running' });
         yield* untilRecorded(h, 'session-acme-finish');
         yield* h.sessions.stop('session-acme-finish');
@@ -1733,7 +2682,7 @@ describe("makeSandboxSessions: each session's record", () => {
         expect(finalsOf(h.sent, 'session-acme-finish')).toEqual([
           { type: 'session.update', sessionId: 'session-acme-finish', status: 'stopped' },
         ]);
-        expect(recordOf(h, 'session-acme-finish')).toMatchObject({
+        expect(yield* recordOf(h, 'session-acme-finish')).toMatchObject({
           events: [storedEvent(1)],
           cutOff: null,
         });
@@ -1751,20 +2700,20 @@ describe("makeSandboxSessions: each session's record", () => {
           stopTimeout: Duration.millis(500),
           hostFinishGrace: Duration.millis(500),
         });
-        yield* h.sessions.start(startOf('session-acme-cap'));
+        yield* h.start(startOf('session-acme-cap'));
         expect(yield* h.next).toMatchObject({ status: 'running' });
         yield* h.untilEnded('session-acme-cap');
         expect(capped.finishes).toHaveLength(1);
-        expect(recordOf(h, 'session-acme-cap')).toMatchObject({ cutOff: null });
+        expect(yield* recordOf(h, 'session-acme-cap')).toMatchObject({ cutOff: null });
 
         const shutdown = finishingHost();
         const s = yield* harness({ fake: { programs: shutdown.programs } });
-        yield* s.sessions.start(startOf('session-acme-shutdown'));
+        yield* s.start(startOf('session-acme-shutdown'));
         expect(yield* s.next).toMatchObject({ status: 'running' });
         yield* untilRecorded(s, 'session-acme-shutdown');
         yield* s.sessions.stopAll;
         expect(shutdown.finishes).toHaveLength(1);
-        expect(recordOf(s, 'session-acme-shutdown')).toMatchObject({ cutOff: null });
+        expect(yield* recordOf(s, 'session-acme-shutdown')).toMatchObject({ cutOff: null });
       }),
     ));
 
@@ -1776,11 +2725,11 @@ describe("makeSandboxSessions: each session's record", () => {
         const h = yield* harness({
           fake: { programs: { 'consola-session-start': programs['consola-session-start'] } },
         });
-        yield* h.sessions.start(startOf('session-acme-old'));
+        yield* h.start(startOf('session-acme-old'));
         expect(yield* h.next).toMatchObject({ status: 'running' });
         yield* untilRecorded(h, 'session-acme-old');
         yield* h.sessions.stop('session-acme-old');
-        expect(recordOf(h, 'session-acme-old')).toMatchObject({ cutOff: 'unfinished' });
+        expect(yield* recordOf(h, 'session-acme-old')).toMatchObject({ cutOff: 'unfinished' });
         expect(h.logged).toContain(
           'session session-acme-old: its host was not asked to finish (exit 127); its sandbox is stopped now',
         );
@@ -1809,19 +2758,56 @@ describe("makeSandboxSessions: each session's record", () => {
             },
           },
         });
-        yield* h.sessions.start(startOf('session-acme-slow'));
+        yield* h.start(startOf('session-acme-slow'));
         expect(yield* h.next).toMatchObject({ status: 'running' });
         yield* untilRecorded(h, 'session-acme-slow');
         yield* h.sessions.stop('session-acme-slow');
         expect(h.logged).toContain(
           'session session-acme-slow: its host did not finish within 0.2 s; its sandbox is stopped anyway',
         );
-        expect(recordOf(h, 'session-acme-slow')).toMatchObject({ cutOff: 'unfinished' });
+        expect(yield* recordOf(h, 'session-acme-slow')).toMatchObject({ cutOff: 'unfinished' });
         expect(h.fake.sandboxes[0]?.state).toBe('stopped');
       }),
     ));
 
-  it("takes the runner's secrets out of the record's head, events and app documents, as out of every line", () =>
+  it('goes on with a finishing stop at once after a record line it could not read, since no record-done would be taken', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          hostFinishGrace: Duration.seconds(3),
+          fake: {
+            programs: {
+              'consola-session-start': async (child) => {
+                const id = child.env.CONSOLA_SESSION_ID ?? '';
+                child.stdout(line({ type: 'ready', port: 4100 }));
+                child.stdout(line(recordHead(id)));
+                child.stdout(line({ type: 'record-event', event: storedEvent(1) }));
+                child.stdout(line({ type: 'record-event' }));
+                await child.killed;
+              },
+              // It answers, but the host never prints its `record-done`.
+              'consola-session-finish': () => 0,
+            },
+          },
+        });
+        yield* h.start(startOf('session-acme-broken'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        yield* until(
+          () => h.logged.some((text) => text.includes('could not be read')),
+          'the unreadable line',
+        );
+        const began = yield* Clock.currentTimeMillis;
+        yield* h.sessions.stop('session-acme-broken');
+        expect((yield* Clock.currentTimeMillis) - began).toBeLessThan(2000);
+        expect(h.logged.filter((text) => text.includes('did not finish within'))).toEqual([]);
+        expect(yield* recordOf(h, 'session-acme-broken')).toMatchObject({
+          events: [storedEvent(1)],
+          cutOff: 'copy-fell-behind',
+        });
+      }),
+    ));
+
+  it("takes the runner's secrets, and the session's own key and token, out of the record's head, events and app documents, as out of every line", () =>
     run(
       Effect.gen(function* () {
         const h = yield* harness({
@@ -1845,7 +2831,7 @@ describe("makeSandboxSessions: each session's record", () => {
                   line({
                     type: 'record-app-document',
                     document: {
-                      attachmentId: `doc-${OPENAI_KEY}`,
+                      attachmentId: `doc-${RUNNER_SECRET}`,
                       sha256: 'b'.repeat(64),
                       bytes: 10,
                     },
@@ -1859,9 +2845,9 @@ describe("makeSandboxSessions: each session's record", () => {
             },
           },
         });
-        yield* h.sessions.start(startOf('session-acme-leak'));
+        yield* h.start(startOf('session-acme-leak'));
         yield* h.untilEnded('session-acme-leak');
-        expect(recordOf(h, 'session-acme-leak')).toMatchObject({
+        expect(yield* recordOf(h, 'session-acme-leak')).toMatchObject({
           events: [{ n: 1, output: 'GIT_TOKEN=[redacted] [redacted]' }],
           appDocuments: [{ attachmentId: 'doc-[redacted]' }],
           cutOff: null,
@@ -1892,14 +2878,14 @@ describe("makeSandboxSessions: each session's record", () => {
             },
           },
         });
-        yield* h.sessions.start(startOf('session-acme-own'));
-        yield* h.sessions.start(startOf('session-acme-agent'));
+        yield* h.start(startOf('session-acme-own'));
+        yield* h.start(startOf('session-acme-agent'));
         yield* h.untilEnded('session-acme-agent');
         yield* h.untilEnded('session-acme-own');
         expect(
           h.recorded().filter((message) => message.sessionId === 'session-acme-agent'),
         ).toEqual([]);
-        expect(recordOf(h, 'session-acme-own')).toMatchObject({
+        expect(yield* recordOf(h, 'session-acme-own')).toMatchObject({
           threadId: 'session-acme-own',
           events: [storedEvent(1)],
           cutOff: null,
@@ -1912,7 +2898,7 @@ describe("makeSandboxSessions: each session's record", () => {
       }),
     ));
 
-  it("seals unfinished a record whose host ended without its last word, and seals it on the runner's stop before stopAll returns", () =>
+  it("seals unfinished a record whose host ended without its last word, and seals it on the runner's stop", () =>
     run(
       Effect.gen(function* () {
         const h = yield* harness({
@@ -1929,17 +2915,17 @@ describe("makeSandboxSessions: each session's record", () => {
             },
           },
         });
-        yield* h.sessions.start(startOf('session-acme-crash'));
+        yield* h.start(startOf('session-acme-crash'));
         yield* h.untilEnded('session-acme-crash');
         expect(finalsOf(h.sent, 'session-acme-crash')).toMatchObject([{ status: 'failed' }]);
-        expect(recordOf(h, 'session-acme-crash')).toMatchObject({
+        expect(yield* recordOf(h, 'session-acme-crash')).toMatchObject({
           events: [storedEvent(1)],
           cutOff: 'unfinished',
         });
-        yield* h.sessions.start(startOf('session-acme-stopping'));
+        yield* h.start(startOf('session-acme-stopping'));
         yield* untilRecorded(h, 'session-acme-stopping');
         yield* h.sessions.stopAll;
-        expect(recordOf(h, 'session-acme-stopping')).toMatchObject({
+        expect(yield* recordOf(h, 'session-acme-stopping')).toMatchObject({
           events: [storedEvent(1)],
           cutOff: 'unfinished',
         });

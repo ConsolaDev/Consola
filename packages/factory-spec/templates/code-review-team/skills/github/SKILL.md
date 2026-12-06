@@ -4,9 +4,11 @@ description: The code forge's mechanics with the gh CLI - reading a pull request
 ---
 # GitHub
 
-`gh` is installed and signed in (`GH_TOKEN`). Always name the repository with `-R <owner>/<repo>`
-(or the `repos/<owner>/<repo>` path for `gh api`), so no command depends on the folder it runs in.
-Below, `<repo>` is `owner/name` and `<n>` the pull request's number.
+`gh` is installed and signed in with the session's own token, which it reads for itself on each
+call, as `git` does for a push: there is nothing to set up, and no environment variable holds the
+token, so never look for one. Always name the repository with `-R <owner>/<repo>` (or the
+`repos/<owner>/<repo>` path for `gh api`), so no command depends on the folder it runs in. Below,
+`<repo>` is `owner/name` and `<n>` the pull request's number.
 
 ## Read a pull request
 

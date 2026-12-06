@@ -3,43 +3,47 @@
  * (`@consola/runner-protocol`'s `AGENTS.md`, "Copying a record out", is the rule; this is the
  * runner's side of it). A session's host prints its record on stdout as lines (`record-head`,
  * `record-event`, `record-app-document`, `record-app-document-chunk`, `record-done`); the runner
- * gathers what each line adds
- * into numbered batches (`record.batch`), each under the socket's frame limit, and seals the
- * record when the session ends (`record.seal`, its end the runner's to write). It holds every
- * message the cell has not acknowledged, and sends it again after each `hello` and when the cell
- * asks (`record.resend`), and sends one of a copy's again as a probe when its answer is overdue,
- * until it is acknowledged (`record.ack`), the cell refuses the record (`record.refused`), or the
- * copy is given up.
+ * gathers what each line adds into numbered batches (`record.batch`), each within the protocol's
+ * batch limit, and seals the record when the session ends (`record.seal`, its end the runner's to
+ * write). It holds every message the cell has not acknowledged.
  *
- * At most `inFlightMaxBytes` of messages are out on a connection and not yet answered: the cell
- * reads every runner's messages in one queue, so a backlog (a long disconnect, a cell that is
- * slow) drains as the cell answers, never all at once.
+ * Each copy's messages go to the cell over the pool's calls (`POST …/record/batches` and
+ * `…/record/seal`, "Cloud · Design: Shared runner pools",
+ * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38), one at a
+ * time and in order: the one to send is always the oldest the cell has not acknowledged (`next`),
+ * and the cell's answer to it (`answered`: an ack, a resend, a refusal or `lost`) or the call's
+ * failure (`failed`, `refused`) says what goes next. A copy whose message never gets an answer it
+ * can act on is given up after `sendsMax` sends of it; the cell seals what it holds when the
+ * runner lets the session's lease go.
  *
  * It never reads an event for what it means, never assembles the record and never seals it whole:
  * the cell does, from the batches and the seal. What a line carries (the head, each event, each
  * app document's entry) is scrubbed of the runner's secrets before it is held, in every string and
  * key, as everything else a sandbox prints is before the cell hears it: the agent can print a
- * token into its conversation. A chunk of a document's bytes is never changed, since the cell
- * checks the bytes against their hash: one that holds a secret, or whose start ends one the chunk
- * before it began, is left out instead, so the cell has no whole bytes for that document and leaves
- * it out too. A chunk that fits in no batch is left out the same way, and never cuts the copy. A copy is keyed by the session whose sandbox printed the lines,
- * never by anything a line says, so a line can only ever add to its own session's record; and
- * every message is read back as the cell will read it before it goes, so a head naming another
- * session's thread ends the copy here instead of costing the cell anything.
+ * token into its conversation. The secrets are the runner's `SessionSecrets`, followed as they
+ * change, so a session's key or a token a renewal rotated in is taken out of every line after it
+ * came. A chunk of a document's bytes is never changed, since the cell checks the bytes against
+ * their hash: one that holds a secret, or whose start ends one the chunk before it began, is left
+ * out instead, so the cell has no whole bytes for that document and leaves it out too. A chunk
+ * that fits in no batch is left out the same way, and never cuts the copy. A copy is keyed by the
+ * session whose sandbox printed the lines, never by anything a line says, so a line can only ever
+ * add to its own session's record; and every message is read back as the cell will read it
+ * before it is held, so a head naming another session's thread ends the copy here instead of
+ * costing the cell anything. A record line the runner could not read (`broken`) ends what the
+ * copy takes, and its seal says `copy-fell-behind`.
  *
- * Nothing here reaches the machine: the caller hands in the time and acts on each `RecordStep`,
- * the messages to send now (their JSON, in order) and the lines to log
- * (`adapters/recordCopies.ts`).
+ * Nothing here reaches the machine: the caller hands in the time, sends what `next` gives, and
+ * logs what each `RecordStep` says (`adapters/recordCopies.ts`).
  */
 import {
   CONVERSATION_RECORD_BATCH_MAX_BYTES,
-  CONVERSATION_RECORD_GIVE_UP_MS,
   CONVERSATION_RECORD_MAX_BYTES,
   CONVERSATION_RECORD_RESENDS_MAX,
   CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES,
   conversationRecordBatchBytes,
   conversationRecordEnd,
   cutOffForHostCopy,
+  readHostLine,
   readRunnerMessage,
 } from '@consola/runner-protocol';
 import type {
@@ -47,99 +51,72 @@ import type {
   ConversationRecordCutOff,
   HostLine,
   HostRecordDone,
-  RecordAck,
-  RecordRefusal,
-  RecordResend,
+  RecordAnswer,
   RecordSeal,
 } from '@consola/runner-protocol';
-import { JsonScrubber, utf8Length } from './runnerDecisions.ts';
+import { JsonScrubber, safeReason, utf8Length } from './runnerDecisions.ts';
+import type { SecretSource } from './sessionSecrets.ts';
 
 /**
- * How long the first line of a batch waits for others before its batch is built and sent: a
- * busy session's events go in a few batches a second, not a message each.
+ * How long the first line of a batch waits for others before its batch is built: a busy
+ * session's events go in a few batches a second, not a message each.
  */
 export const RECORD_BATCH_WAIT_MS = 1000;
 
-/**
- * How long the cell may go without acknowledging a copy on a connection before the runner probes
- * it (a cell whose store fails answers nothing): it sends one of the copy's messages out again,
- * alone. The rest stay out, since a cell that was only slow still holds them in its queue and
- * answers them as it reaches them, so the probe costs one message, never the window. Which one:
- * the newest out, whose answer says what the cell holds (an ack of a message it holds, or a
- * `record.resend` from the first it lacks, which the runner then acts on, so what a cell lost goes
- * again at once, in order, within the budget); or, while a resend the runner acted on is in
- * force, the message that resend asked for, which the cell holds everything below and so answers
- * with an ack. The resend stays in force: the cell's later resends from that number may answer
- * the first sends it read past the gap while what the runner sent again is still on its way, and
- * acting on one would send all of that a third time.
- *
- * The wait counts from the latest of the copy's oldest message's last send, the last probe, and
- * the cell's last ack of the copy (never another copy's answers, nor a resend the runner
- * ignored). Each probe of a copy in a row doubles the wait, up to `RECORD_ANSWER_OVERDUE_MAX_MS`,
- * so a cell whose database is down is not sent the same message every half-minute; an ack that
- * moves the copy starts it over.
- *
- * One probe is out at a time on a connection, in rounds. A round ends twice the overdue wait after
- * its probe, doubling with each probe in a row the cell gives no answer about, up to the same most
- * (so 30 s, 90 s, 210 s, 450 s, then every five minutes, as one copy's own probes go); a probe the
- * cell has given no answer about by then passes on, to the next copy whose ack is overdue after the
- * one probed last, the copies oldest first, coming round to that one last. So a copy whose store
- * always fails cannot keep the probe from another that lost only its newest message, and a queue
- * that does not move gets one probe a round, never one per copy.
- */
-export const RECORD_ANSWER_OVERDUE_MS = 30_000;
-export const RECORD_ANSWER_OVERDUE_MAX_MS = 5 * 60_000;
+/** The first wait before a message whose call failed (no answer, a 503) is sent again. */
+export const RECORD_RETRY_FIRST_MS = 1000;
+/** The longest wait before a message whose call failed is sent again: each failure doubles it. */
+export const RECORD_RETRY_MAX_MS = 60_000;
 
-/**
- * The most of the records' messages out on one connection and not yet answered, in bytes: 16
- * MiB. More waits, and goes as answers come. The cell reads every message of its runners in one
- * queue, and keeps at most three times this of one runner's in it, across all its sockets
- * (`RUNNER_QUEUED_MAX_BYTES`, 48 MiB, `apps/cloud-api`, "The runner's socket"): room for a window
- * still queued, the oldest messages sent again as probes, and after a reconnect the next window
- * while the last one's frames still wait there. So a runner within this never trips it, and a
- * backlog never pushes hundreds of megabytes through the cell at once. A message larger than the
- * budget goes when nothing else is out.
- */
-export const RECORD_IN_FLIGHT_MAX_BYTES = 16 * 1024 * 1024;
+/** How many copies' outcomes (`sealed`, `dropped`) the runner remembers once they are forgotten. */
+export const REMEMBERED_COPIES_MAX = 4096;
 
 /** The bounds a copy keeps: the protocol's, and the runner's own timing. A test may shorten them. */
 export type RecordCopyLimits = {
-  /** The most a batch takes (`CONVERSATION_RECORD_BATCH_MAX_BYTES`, the socket's frame limit). */
+  /** The most a batch takes (`CONVERSATION_RECORD_BATCH_MAX_BYTES`). */
   readonly batchMaxBytes: number;
   /** The most a record's batches take together (`CONVERSATION_RECORD_MAX_BYTES`). */
   readonly recordMaxBytes: number;
   /** The most the runner holds of all its copies (`CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES`). */
   readonly holdsMaxBytes: number;
-  /** The most out on a connection and not yet answered (`RECORD_IN_FLIGHT_MAX_BYTES`). */
-  readonly inFlightMaxBytes: number;
-  /** How long, connected, a copy's oldest message may go unacknowledged (`…_GIVE_UP_MS`). */
-  readonly giveUpMs: number;
-  /** How many times that message may be sent, the first included (`…_RESENDS_MAX`). */
+  /** How many times one message may be sent, the first included (`…_RESENDS_MAX`). */
   readonly sendsMax: number;
   readonly batchWaitMs: number;
-  readonly overdueMs: number;
-  readonly overdueMaxMs: number;
+  /** `RECORD_RETRY_FIRST_MS`. */
+  readonly retryFirstMs: number;
+  /** `RECORD_RETRY_MAX_MS`. */
+  readonly retryMaxMs: number;
 };
 
 export const RECORD_COPY_LIMITS: RecordCopyLimits = {
   batchMaxBytes: CONVERSATION_RECORD_BATCH_MAX_BYTES,
   recordMaxBytes: CONVERSATION_RECORD_MAX_BYTES,
   holdsMaxBytes: CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES,
-  inFlightMaxBytes: RECORD_IN_FLIGHT_MAX_BYTES,
-  giveUpMs: CONVERSATION_RECORD_GIVE_UP_MS,
   sendsMax: CONVERSATION_RECORD_RESENDS_MAX,
   batchWaitMs: RECORD_BATCH_WAIT_MS,
-  overdueMs: RECORD_ANSWER_OVERDUE_MS,
-  overdueMaxMs: RECORD_ANSWER_OVERDUE_MAX_MS,
+  retryFirstMs: RECORD_RETRY_FIRST_MS,
+  retryMaxMs: RECORD_RETRY_MAX_MS,
 };
 
-/** What to do now: the messages to send on the cell's socket, in order, and the lines to log. */
+/** What a move of the copies says: the lines to log, and how long to wait before sending again. */
 export type RecordStep = {
-  /** Each message's JSON, exactly as it was first sent: a resend is the same text. */
-  readonly send: readonly string[];
   /** Lines for the runner's log: ids, numbers and the protocol's reasons, never a record's text. */
   readonly log: readonly string[];
+  /**
+   * After a send that failed, or an answer the copy cannot act on: how long to wait before its
+   * message goes again. Absent when it may go at once, or nothing is left to send.
+   */
+  readonly retryInMs?: number;
 };
+
+/** The one message of a copy to send now: its number, and its JSON, the same text every time. */
+export type RecordMessage = { readonly sequence: number; readonly text: string };
+
+/**
+ * Where a session's record copy stands: sealed and acknowledged, dropped (refused, given up, lost,
+ * let go), still copying (from its head until the seal's ack), or no copy at all (no head).
+ */
+export type CopyState = 'sealed' | 'dropped' | 'copying' | 'none';
 
 /** The record's lines: the only host lines a copy takes. */
 export type RecordLine = Extract<
@@ -166,6 +143,23 @@ const RECORD_LINE_TYPES: ReadonlySet<string> = new Set([
 export const isRecordLine = (line: HostLine): line is RecordLine =>
   RECORD_LINE_TYPES.has(line.type);
 
+/**
+ * Why `text`, a line that starts a record line (`RECORD_LINE_START`), is not one the runner can
+ * take: not JSON, the protocol's reader's refusal (which names a field, never what it held), or
+ * another kind of line; null for a record line the reader takes.
+ */
+export function recordLineProblem(text: string): string | null {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return 'it is not JSON';
+  }
+  const read = readHostLine(json);
+  if (!read.ok) return read.reason;
+  return isRecordLine(read.value) ? null : `it reads as a ${read.value.type} line`;
+}
+
 /** One message the runner built and the cell has not acknowledged. */
 type HeldMessage = {
   readonly sequence: number;
@@ -174,12 +168,8 @@ type HeldMessage = {
   readonly bytes: number;
   /** How many times it went, the first included. */
   sends: number;
-  /** When it last went, or null while it has not. */
-  lastSentAt: number | null;
   /** When it was built: past the runner's holds, the copy whose oldest is oldest goes first. */
   readonly builtAt: number;
-  /** Out on the current connection and not answered yet: it counts against the budget. */
-  inFlight: boolean;
 };
 
 type ItemKind = 'events' | 'appDocuments' | 'appDocumentChunks';
@@ -211,7 +201,7 @@ type Copy = {
   built: number;
   /** What its batches take together, as the cell counts a record's size. */
   recordBytes: number;
-  /** The messages the cell has not acknowledged, in order. */
+  /** The messages the cell has not acknowledged, in order: the first is the one to send. */
   held: HeldMessage[];
   /** What it holds, in bytes: its held messages and its pending items. */
   bytes: number;
@@ -221,24 +211,16 @@ type Copy = {
   done: HostRecordDone | null;
   /** The runner cut the copy (an event that cannot fit, the record's cap): sealed `too-large`. */
   cut: boolean;
+  /** A record line could not be read: nothing more is taken, and the seal says `copy-fell-behind`. */
+  broken: boolean;
   /** Its session ended: the seal is built, or there was no record to seal. */
   ended: boolean;
   /** The seal is built: once the cell acknowledges it, the copy is done. */
   sealed: boolean;
-  /** Given up, refused, or a message its own reader refused: nothing more is taken or sent. */
+  /** Given up, refused, lost, or a message its own reader refused: nothing more is taken or sent. */
   dropped: boolean;
-  /** When the oldest held message became the oldest. */
-  oldestSince: number;
-  /** The time connected to the cell that the oldest held message went unacknowledged, before now. */
-  oldestConnectedMs: number;
-  /** The overdue resends in a row of the oldest held message, which double the next wait. */
-  overdueResends: number;
-  /** When the cell last acknowledged any of this copy on the current connection, or null. */
-  lastAckAt: number | null;
-  /** When the copy was last probed on the current connection, or null. */
-  probedAt: number | null;
-  /** The number the cell last asked a resend from, until an ack moves past it. */
-  lastResendFrom: number | null;
+  /** Sends in a row with no answer the copy could act on: each doubles the wait before the next. */
+  failures: number;
 };
 
 const emptyPending = (): Copy['pending'] => ({
@@ -302,63 +284,43 @@ const batchText = (
 };
 
 class Steps {
-  readonly send: string[] = [];
   readonly log: string[] = [];
+  retryInMs: number | undefined = undefined;
   result(): RecordStep {
-    return { send: this.send, log: this.log };
+    return this.retryInMs === undefined
+      ? { log: this.log }
+      : { log: this.log, retryInMs: this.retryInMs };
   }
 }
 
 /**
- * Every copy the runner holds. One per session whose host printed a record's head, from that head
- * until the cell acknowledges its seal, or the copy is dropped (refused, given up, or refused by
- * its own reader) and its session has ended.
+ * Every copy the runner holds. One per session whose host printed a record's head (or a record
+ * line it could not read), from then until the cell acknowledges its seal, or the copy is dropped
+ * and its session has ended. What became of a copy it forgot (`sealed`, `dropped`) it remembers
+ * for `done`, the newest `REMEMBERED_COPIES_MAX`.
  */
 export class RecordCopies {
   private readonly limits: RecordCopyLimits;
   private readonly scrubber: JsonScrubber;
   private readonly copies = new Map<string, Copy>();
-  /** When the socket's current connection was greeted, or null while there is none. */
-  private connectedSince: number | null = null;
+  /** What became of the copies forgotten, oldest first. */
+  private readonly outcomes = new Map<string, 'sealed' | 'dropped'>();
   /** What every copy holds together, in bytes: kept as it changes, never counted again. */
   private totalBytes = 0;
-  /** What is out on the current connection and not answered yet, in bytes. */
-  private inFlightBytes = 0;
-  /**
-   * The probe out on the current connection, or null: the session whose copy it went for, which
-   * has had no answer since, and when its round ends. Until then no copy is probed; after, the
-   * probe passes on (`probeNext`).
-   */
-  private probe: { readonly sessionId: string; readonly roundEndsAt: number } | null = null;
-  /** The probes in a row on this connection with no answer about their copy: each doubles a round. */
-  private probesUnanswered = 0;
-  /** The session whose copy was probed last on this connection: the next probe goes after it. */
-  private lastProbed: string | null = null;
 
   /**
-   * `secrets` are every secret the runner holds (`secretValuesOf`): what a record line carries is
-   * scrubbed of them before it is held, as everything else a sandbox prints is before the cell
-   * hears it.
+   * `secrets` are every secret the runner holds: the runner's `SessionSecrets`, followed as they
+   * change (or a fixed list, in a test). What a record line carries is scrubbed of them before it
+   * is held, as everything else a sandbox prints is before the cell hears it.
    */
   constructor(
     options: {
       readonly limits?: Partial<RecordCopyLimits>;
-      readonly secrets?: readonly string[];
+      readonly secrets?: SecretSource | readonly string[];
     } = {},
   ) {
     this.limits = { ...RECORD_COPY_LIMITS, ...options.limits };
     this.scrubber = new JsonScrubber(options.secrets ?? []);
-  }
-
-  /**
-   * The sessions whose record the runner is still copying, for `hello`'s `copyingSessionIds`:
-   * every copy with a head that is not dropped. A session is listed from its record's head, so
-   * before it leaves `runningSessionIds`, until the cell acknowledges its seal.
-   */
-  copyingSessionIds(): string[] {
-    return [...this.copies.values()]
-      .filter((copy) => copy.head !== null && !copy.dropped)
-      .map((copy) => copy.sessionId);
   }
 
   /** What the runner holds of every copy, in bytes: its unacknowledged messages and what it read. */
@@ -366,14 +328,172 @@ export class RecordCopies {
     return this.totalBytes;
   }
 
-  /** What is out on the current connection and not answered yet, in bytes. */
-  get inFlight(): number {
-    return this.inFlightBytes;
-  }
-
   /** Whether the runner holds a copy of `sessionId`'s record (dropped ones too, until it ends). */
   holds(sessionId: string): boolean {
     return this.copies.has(sessionId);
+  }
+
+  /** Where `sessionId`'s copy stands (`CopyState`). */
+  done(sessionId: string): CopyState {
+    const copy = this.copies.get(sessionId);
+    if (copy === undefined) return this.outcomes.get(sessionId) ?? 'none';
+    if (copy.dropped) return 'dropped';
+    return copy.head === null ? 'none' : 'copying';
+  }
+
+  /** Whether `sessionId`'s copy has a message to send: one the cell has not acknowledged. */
+  hasToSend(sessionId: string): boolean {
+    const copy = this.copies.get(sessionId);
+    return copy !== undefined && !copy.dropped && copy.held.length > 0;
+  }
+
+  /** Every session whose copy has a message to send. */
+  sessionsToSend(): string[] {
+    const sessions: string[] = [];
+    for (const copy of this.copies.values()) {
+      if (!copy.dropped && copy.held.length > 0) sessions.push(copy.sessionId);
+    }
+    return sessions;
+  }
+
+  /**
+   * The one message of `sessionId`'s copy to send now: the oldest the cell has not acknowledged,
+   * the same text every time, or null when it has none. Each call is a send, and counts as one.
+   */
+  next(sessionId: string): RecordMessage | null {
+    const copy = this.copies.get(sessionId);
+    const message = copy === undefined || copy.dropped ? undefined : copy.held[0];
+    if (message === undefined) return null;
+    message.sends += 1;
+    return { sequence: message.sequence, text: message.text };
+  }
+
+  /**
+   * The cell's answer to the message `next` gave for `sessionId`, which is the only message out:
+   * an ack of it lets it go, a resend from the one after it lets it go too, a refusal drops the
+   * copy, and `lost` (the lease is another runner's, or nobody's) drops it without a word. An
+   * answer is held to what was sent: an ack of another message, a resend from the message sent
+   * (which lets nothing go) or from past the one after it, is no answer, and the message goes
+   * again after the wait, as after a failure, counting toward the copy's give-up. A resend from
+   * below the message sent asks for what the cell acknowledged and the runner let go: the copy is
+   * dropped.
+   */
+  answered(sessionId: string, answer: RecordAnswer | 'lost'): RecordStep {
+    const steps = new Steps();
+    const copy = this.copies.get(sessionId);
+    const first = copy?.held[0];
+    if (copy === undefined || copy.dropped || first === undefined) return steps.result();
+    if (answer === 'lost') {
+      this.drop(
+        copy,
+        'the cell says its lease is lost (another runner holds the session, or none does)',
+        steps,
+      );
+      return steps.result();
+    }
+    switch (answer.type) {
+      case 'record.refused':
+        this.drop(
+          copy,
+          `the cell refused it at ${answer.sequence} (${safeReason(answer.reason)})`,
+          steps,
+        );
+        return steps.result();
+      case 'record.ack': {
+        if (answer.sequence === first.sequence) {
+          this.cellHoldsBelow(copy, answer.sequence + 1, steps);
+          return steps.result();
+        }
+        const why =
+          answer.sequence >= copy.built
+            ? 'which the runner never built'
+            : answer.sequence > first.sequence
+              ? 'which the runner has not sent'
+              : 'which moves nothing';
+        steps.log.push(
+          `session ${sessionId}: the cell acknowledged its record's message ${answer.sequence}, ${why}; its message ${first.sequence} goes again`,
+        );
+        this.retryOrGiveUp(copy, steps);
+        return steps.result();
+      }
+      case 'record.resend': {
+        if (answer.sequence < first.sequence) {
+          this.drop(
+            copy,
+            `the cell asked for its record from ${answer.sequence}, which it had acknowledged`,
+            steps,
+          );
+          return steps.result();
+        }
+        if (answer.sequence === first.sequence + 1 && answer.sequence < copy.built) {
+          this.cellHoldsBelow(copy, answer.sequence, steps);
+          return steps.result();
+        }
+        if (answer.sequence > first.sequence) {
+          const why =
+            answer.sequence >= copy.built
+              ? 'past what the runner built'
+              : 'past the message it was sent';
+          steps.log.push(
+            `session ${sessionId}: the cell asked for its record from ${answer.sequence}, ${why}; its message ${first.sequence} goes again`,
+          );
+        }
+        // From the message sent: nothing is let go, so it goes again after the wait.
+        this.retryOrGiveUp(copy, steps);
+        return steps.result();
+      }
+    }
+  }
+
+  /**
+   * The call carrying `sessionId`'s message got no answer (the network, a timeout, a 503: nothing
+   * kept): it goes again after `retryFirstMs`, doubling with each failure in a row up to
+   * `retryMaxMs`, unless it went `sendsMax` times, when the copy is given up instead.
+   */
+  failed(sessionId: string): RecordStep {
+    const steps = new Steps();
+    const copy = this.copies.get(sessionId);
+    if (copy === undefined || copy.dropped || copy.held.length === 0) return steps.result();
+    this.retryOrGiveUp(copy, steps);
+    return steps.result();
+  }
+
+  /**
+   * The cell refused the call carrying `sessionId`'s message (a 400 or a 413): the same call is
+   * answered the same, so the copy is dropped.
+   */
+  refused(sessionId: string): RecordStep {
+    const steps = new Steps();
+    const copy = this.copies.get(sessionId);
+    const first = copy?.held[0];
+    if (copy === undefined || copy.dropped || first === undefined) return steps.result();
+    this.drop(
+      copy,
+      `the cell refused the call that carried its message ${first.sequence}, and would refuse it again`,
+      steps,
+    );
+    return steps.result();
+  }
+
+  /**
+   * `sessionId` holds no lease (released, or lost to another runner): its copy is dropped with no
+   * word to the cell, so nothing more of it is taken or sent, and the cell seals what it holds when
+   * the lease goes. `line`, a record line that came with no lease, is not taken: a head starts a
+   * copy dropped at once, so it reads `dropped`; any other line with no copy starts none.
+   */
+  unleased(sessionId: string, line: RecordLine | null = null): RecordStep {
+    const steps = new Steps();
+    let copy = this.copies.get(sessionId);
+    if (copy === undefined) {
+      if (line?.type !== 'record-head') return steps.result();
+      copy = this.newCopy(sessionId);
+      this.copies.set(sessionId, copy);
+      this.outcomes.delete(sessionId);
+    }
+    if (!copy.dropped) {
+      this.drop(copy, 'its session holds no lease (released, or lost to another runner)', steps);
+    }
+    return steps.result();
   }
 
   /**
@@ -387,10 +507,11 @@ export class RecordCopies {
     let copy = this.copies.get(sessionId);
     if (copy === undefined) {
       if (line.type !== 'record-head') return steps.result();
-      copy = this.newCopy(sessionId, nowMs);
+      copy = this.newCopy(sessionId);
       this.copies.set(sessionId, copy);
+      this.outcomes.delete(sessionId);
     }
-    if (copy.dropped || copy.ended || copy.cut || copy.done !== null) return steps.result();
+    if (!this.takesLines(copy)) return steps.result();
     // Only a document's own chunks follow its entry: any other line ends them, and its tail.
     if (line.type !== 'record-app-document-chunk') this.chunkNext(copy, null);
     switch (line.type) {
@@ -432,15 +553,42 @@ export class RecordCopies {
     // A copy that takes no more chunks needs no tail.
     if (copy.done !== null || copy.cut) this.chunkNext(copy, null);
     this.keepWithinHolds(steps);
-    this.pump(nowMs, steps);
+    return steps.result();
+  }
+
+  /**
+   * `sessionId`'s sandbox printed a record line the runner could not read (`reason`: longer than
+   * a record line may be, not JSON, or refused by the protocol's reader): nothing more of the
+   * record is taken, the host's `record-done` included, so no line after it is read as if none
+   * were missing, and the seal says `copy-fell-behind` whatever the host's last word says. What
+   * was taken before it is copied. Logged once, with the session's id and the reason made safe.
+   * A copy that takes nothing more already (the host's last word came, the copy was cut, dropped
+   * or ended) is left as it is.
+   */
+  broken(sessionId: string, reason: string): RecordStep {
+    const steps = new Steps();
+    let copy = this.copies.get(sessionId);
+    if (copy === undefined) {
+      // No head yet: nothing of the record is copied, a head after it included.
+      copy = this.newCopy(sessionId);
+      this.copies.set(sessionId, copy);
+      this.outcomes.delete(sessionId);
+    }
+    if (!this.takesLines(copy)) return steps.result();
+    copy.broken = true;
+    this.chunkNext(copy, null);
+    steps.log.push(
+      `session ${sessionId}: a line of its record could not be read (${safeReason(reason)}): its copy takes nothing more${copy.head === null ? '' : ', and its seal says copy-fell-behind'}`,
+    );
     return steps.result();
   }
 
   /**
    * `sessionId`'s session ended at `endedAt` (a UTC time in ISO form): what is pending goes in a
    * last batch, then the seal, its cut-off from the host's last word and the lines taken
-   * (`cutOffForHostCopy`: no `record-done` is `unfinished`), or `too-large` when the runner cut
-   * the copy. A session that printed no head has no record, and nothing is sent.
+   * (`cutOffForHostCopy`: no `record-done` is `unfinished`), `too-large` when the runner cut the
+   * copy, or `copy-fell-behind` when a record line could not be read. A session that printed no
+   * head has no record, and nothing is sent.
    */
   end(sessionId: string, endedAt: string, nowMs: number): RecordStep {
     const steps = new Steps();
@@ -449,13 +597,14 @@ export class RecordCopies {
     copy.ended = true;
     if (!copy.dropped) this.flush(copy, nowMs, steps);
     if (copy.dropped || copy.built === 0) {
-      this.forget(copy);
-      this.pump(nowMs, steps);
+      this.forget(copy, copy.dropped ? 'dropped' : null);
       return steps.result();
     }
     const cutOff: ConversationRecordCutOff | null = copy.cut
       ? 'too-large'
-      : cutOffForHostCopy(copy.done, copy.taken);
+      : copy.broken
+        ? 'copy-fell-behind'
+        : cutOffForHostCopy(copy.done, copy.taken);
     let seal: RecordSeal;
     try {
       seal = {
@@ -469,78 +618,26 @@ export class RecordCopies {
       return steps.result();
     }
     if (this.hold(copy, 'record.seal', JSON.stringify(seal), nowMs, steps)) copy.sealed = true;
-    this.pump(nowMs, steps);
-    return steps.result();
-  }
-
-  /** The cell's answer to one of a copy's messages. */
-  answer(message: RecordAck | RecordResend | RecordRefusal, nowMs: number): RecordStep {
-    const steps = new Steps();
-    const copy = this.copies.get(message.sessionId);
-    if (message.sessionId === this.probe?.sessionId) {
-      this.probe = null;
-      this.probesUnanswered = 0;
-    }
-    if (copy !== undefined && !copy.dropped) {
-      switch (message.type) {
-        case 'record.ack':
-          // The cell holds what it acknowledged: its overdue wait counts from now.
-          copy.lastAckAt = nowMs;
-          this.acknowledged(copy, message.sequence, nowMs, steps);
-          break;
-        case 'record.resend':
-          this.resendFrom(copy, message.sequence, steps);
-          break;
-        case 'record.refused':
-          this.drop(copy, `the cell refused it at ${message.sequence} (${message.reason})`, steps);
-          break;
-      }
-    }
-    this.pump(nowMs, steps);
     return steps.result();
   }
 
   /**
-   * A connection said `hello`: every copy's unacknowledged messages go again, in order, as far as
-   * the budget goes, and the time connected counts from now.
+   * `sessionId`'s session was let go without an end (its lease is another runner's now, which
+   * copies the record from where the cell's copy stands): its copy is dropped and forgotten, with
+   * no word to the cell and no seal, so nothing more of it is taken or sent, and what it held is
+   * freed for the others. Logged with the session's id; a session with no copy says nothing.
    */
-  greeted(nowMs: number): RecordStep {
+  abandon(sessionId: string): RecordStep {
     const steps = new Steps();
-    this.connectedSince = nowMs;
-    this.inFlightBytes = 0;
-    this.endProbes();
-    for (const copy of this.copies.values()) {
-      copy.lastResendFrom = null;
-      copy.lastAckAt = null;
-      copy.probedAt = null;
-      for (const message of copy.held) message.inFlight = false;
-    }
-    this.pump(nowMs, steps);
+    const copy = this.copies.get(sessionId);
+    if (copy === undefined) return steps.result();
+    copy.ended = true;
+    if (copy.dropped || copy.head === null) this.forget(copy, copy.dropped ? 'dropped' : null);
+    else this.drop(copy, 'its session was let go to another runner', steps);
     return steps.result();
   }
 
-  /** The connection closed: nothing is out on it any more, and the time connected stops. */
-  closed(nowMs: number): void {
-    const since = this.connectedSince;
-    for (const copy of this.copies.values()) {
-      if (since !== null && copy.held.length > 0) {
-        copy.oldestConnectedMs += nowMs - Math.max(since, copy.oldestSince);
-      }
-      copy.lastAckAt = null;
-      copy.probedAt = null;
-      for (const message of copy.held) message.inFlight = false;
-    }
-    this.inFlightBytes = 0;
-    this.endProbes();
-    this.connectedSince = null;
-  }
-
-  /**
-   * What time alone moves: each batch whose first line has waited `batchWaitMs` is built; while
-   * connected, a copy whose oldest message went unacknowledged for `giveUpMs` connected is given
-   * up, and the next copy whose oldest message is out with no ack of the copy for the overdue wait
-   * is probed (`RECORD_ANSWER_OVERDUE_MS`), one probe at a time; then what the budget allows goes.
-   */
+  /** What time alone moves: each batch whose first line has waited `batchWaitMs` is built. */
   tick(nowMs: number): RecordStep {
     const steps = new Steps();
     for (const copy of [...this.copies.values()]) {
@@ -548,22 +645,11 @@ export class RecordCopies {
       if (copy.pendingSince !== null && nowMs - copy.pendingSince >= this.limits.batchWaitMs) {
         this.flush(copy, nowMs, steps);
       }
-      if (copy.dropped || this.connectedSince === null) continue;
-      const oldest = copy.held[0];
-      if (oldest !== undefined && this.connectedFor(copy, nowMs) >= this.limits.giveUpMs) {
-        this.drop(
-          copy,
-          `the cell did not acknowledge its message ${oldest.sequence} within ${this.limits.giveUpMs / 1000} s connected`,
-          steps,
-        );
-      }
     }
-    this.probeNext(nowMs, steps);
-    this.pump(nowMs, steps);
     return steps.result();
   }
 
-  private newCopy(sessionId: string, nowMs: number): Copy {
+  private newCopy(sessionId: string): Copy {
     return {
       sessionId,
       head: null,
@@ -577,16 +663,17 @@ export class RecordCopies {
       taken: { events: 0, appDocuments: 0 },
       done: null,
       cut: false,
+      broken: false,
       ended: false,
       sealed: false,
       dropped: false,
-      oldestSince: nowMs,
-      oldestConnectedMs: 0,
-      overdueResends: 0,
-      lastAckAt: null,
-      probedAt: null,
-      lastResendFrom: null,
+      failures: 0,
     };
+  }
+
+  /** Whether `copy` still takes record lines: none after the host's last word, a cut, a break. */
+  private takesLines(copy: Copy): boolean {
+    return !(copy.dropped || copy.ended || copy.cut || copy.broken || copy.done !== null);
   }
 
   /** `copy` holds `delta` bytes more (or fewer), and so does the runner. */
@@ -595,14 +682,17 @@ export class RecordCopies {
     this.totalBytes += delta;
   }
 
-  /**
-   * Forgets `copy`, and what it held. A probe out for it stays out until its round ends, as it
-   * stays in the cell's queue.
-   */
-  private forget(copy: Copy): void {
-    this.release(copy, () => true);
+  /** Forgets `copy`, and what it held, remembering what became of it. */
+  private forget(copy: Copy, outcome: 'sealed' | 'dropped' | null): void {
     this.grow(copy, -copy.bytes);
     this.copies.delete(copy.sessionId);
+    if (outcome === null) return;
+    this.outcomes.delete(copy.sessionId);
+    this.outcomes.set(copy.sessionId, outcome);
+    for (const oldest of this.outcomes.keys()) {
+      if (this.outcomes.size <= REMEMBERED_COPIES_MAX) break;
+      this.outcomes.delete(oldest);
+    }
   }
 
   /**
@@ -620,13 +710,6 @@ export class RecordCopies {
     } catch {
       return null;
     }
-  }
-
-  /** The time connected the oldest held message has gone unacknowledged. */
-  private connectedFor(copy: Copy, nowMs: number): number {
-    const since = this.connectedSince;
-    const now = since === null ? 0 : nowMs - Math.max(since, copy.oldestSince);
-    return copy.oldestConnectedMs + now;
   }
 
   /**
@@ -652,7 +735,7 @@ export class RecordCopies {
     );
   }
 
-  /** Whether a batch of `bytes` fits: under the frame limit, and the record under its cap. */
+  /** Whether a batch of `bytes` fits: within the batch limit, and the record under its cap. */
   private fits(copy: Copy, bytes: number): boolean {
     return (
       bytes <= this.limits.batchMaxBytes && copy.recordBytes + bytes <= this.limits.recordMaxBytes
@@ -671,7 +754,7 @@ export class RecordCopies {
   /**
    * Takes an event or a document into the next batch. One that does not fit beside what is
    * pending goes in a batch of its own, after the pending one is built; one that fits in no batch
-   * (over the frame limit, or past the record's cap), or that JSON cannot write, cuts the copy:
+   * (over the batch limit, or past the record's cap), or that JSON cannot write, cuts the copy:
    * nothing more is taken, and the seal says `too-large`. It is held as its JSON, scrubbed of the
    * runner's secrets, and measured as it is held.
    */
@@ -825,210 +908,74 @@ export class RecordCopies {
       this.drop(copy, `its batch ${message.sequence} would not fit (${bytes} bytes)`, steps);
       return false;
     }
-    if (copy.held.length === 0) this.becameOldest(copy, nowMs);
-    copy.held.push({
-      sequence: message.sequence,
-      text,
-      bytes,
-      sends: 0,
-      lastSentAt: null,
-      builtAt: nowMs,
-      inFlight: false,
-    });
+    copy.held.push({ sequence: message.sequence, text, bytes, sends: 0, builtAt: nowMs });
     this.grow(copy, bytes);
     copy.built += 1;
     if (isBatch) copy.recordBytes += bytes;
     return true;
   }
 
-  private becameOldest(copy: Copy, nowMs: number): void {
-    copy.oldestSince = nowMs;
-    copy.oldestConnectedMs = 0;
-    copy.overdueResends = 0;
-  }
-
   /**
-   * Sends what waits, while connected, as far as the budget goes: every copy's held messages
-   * that are not out, each copy's in order, the copies oldest first, stopping at the first that
-   * does not fit beside what is out (one goes whatever its size when nothing is). A copy's oldest
-   * message, sent `sendsMax` times already, is not sent again: the copy is given up instead.
+   * The cell holds every message of `copy` below `sequence`, at least the one sent: those are let
+   * go, the next goes at once, and a sealed copy with nothing left is done. That next one, sent
+   * `sendsMax` times already, gives the copy up instead.
    */
-  private pump(nowMs: number, steps: Steps): void {
-    if (this.connectedSince === null) return;
-    for (const copy of [...this.copies.values()]) {
-      if (copy.dropped) continue;
-      for (let index = 0; index < copy.held.length; index += 1) {
-        const message = copy.held[index];
-        if (message === undefined || message.inFlight) continue;
-        const out = this.inFlightBytes;
-        if (out > 0 && out + message.bytes > this.limits.inFlightMaxBytes) return;
-        if (index === 0 && !this.mayResend(copy, message, steps)) break;
-        this.transmit(message, nowMs, steps);
-      }
+  private cellHoldsBelow(copy: Copy, sequence: number, steps: Steps): void {
+    copy.failures = 0;
+    const kept: HeldMessage[] = [];
+    for (const message of copy.held) {
+      if (message.sequence >= sequence) kept.push(message);
+      else this.grow(copy, -message.bytes);
     }
+    copy.held = kept;
+    if (copy.sealed && copy.held.length === 0) {
+      this.forget(copy, 'sealed');
+      return;
+    }
+    const next = copy.held[0];
+    if (next !== undefined && next.sends >= this.limits.sendsMax) this.giveUp(copy, next, steps);
   }
 
   /**
-   * Whether `message` of `copy` may go again: not once it went `sendsMax` times, when the copy is
-   * given up instead.
+   * `copy`'s message to send got no answer it can act on: it goes again after the wait, which
+   * doubles with each such send in a row (`retryFirstMs` up to `retryMaxMs`), unless it went
+   * `sendsMax` times, when the copy is given up instead.
    */
-  private mayResend(copy: Copy, message: HeldMessage, steps: Steps): boolean {
-    if (message.sends < this.limits.sendsMax) return true;
+  private retryOrGiveUp(copy: Copy, steps: Steps): void {
+    const first = copy.held[0];
+    if (first === undefined) return;
+    if (first.sends >= this.limits.sendsMax) {
+      this.giveUp(copy, first, steps);
+      return;
+    }
+    copy.failures += 1;
+    steps.retryInMs = Math.min(
+      this.limits.retryMaxMs,
+      this.limits.retryFirstMs * 2 ** Math.min(copy.failures - 1, 30),
+    );
+  }
+
+  private giveUp(copy: Copy, message: HeldMessage, steps: Steps): void {
     this.drop(
       copy,
       `its message ${message.sequence} went ${message.sends} times unacknowledged`,
       steps,
     );
-    return false;
-  }
-
-  /** No probe is out on the connection: it was greeted, or it closed. */
-  private endProbes(): void {
-    this.probe = null;
-    this.probesUnanswered = 0;
-    this.lastProbed = null;
   }
 
   /**
-   * Whether `copy`'s ack is overdue: its oldest message is out, and the cell has not acknowledged
-   * the copy for its wait, since the latest of that message's last send, the copy's last probe and
-   * the cell's last ack of it; each probe in a row doubles the wait, up to `overdueMaxMs`.
-   */
-  private isOverdue(copy: Copy, nowMs: number): boolean {
-    const oldest = copy.held[0];
-    if (copy.dropped || !oldest?.inFlight || oldest.lastSentAt === null) return false;
-    const since = Math.max(
-      oldest.lastSentAt,
-      copy.lastAckAt ?? Number.NEGATIVE_INFINITY,
-      copy.probedAt ?? Number.NEGATIVE_INFINITY,
-    );
-    const wait = Math.min(
-      this.limits.overdueMs * 2 ** copy.overdueResends,
-      this.limits.overdueMaxMs,
-    );
-    return nowMs - since >= wait;
-  }
-
-  /**
-   * Probes the next copy whose ack is overdue, while connected and no probe is out whose round
-   * has not ended: the first after the copy probed last, the copies oldest first, coming round to
-   * that one last (`RECORD_ANSWER_OVERDUE_MS`).
-   */
-  private probeNext(nowMs: number, steps: Steps): void {
-    if (this.connectedSince === null) return;
-    if (this.probe !== null && nowMs < this.probe.roundEndsAt) return;
-    const copies = [...this.copies.values()];
-    const last = copies.findIndex((copy) => copy.sessionId === this.lastProbed);
-    const inTurn = [...copies.slice(last + 1), ...copies.slice(0, last + 1)];
-    const next = inTurn.find((copy) => this.isOverdue(copy, nowMs));
-    if (next !== undefined) this.probeCopy(next, nowMs, steps);
-  }
-
-  /**
-   * Probes `copy`: one of its messages out goes again, alone, counted once against the budget as
-   * it already is, so nothing else takes its place. While a resend the runner acted on is in force,
-   * the message it asked for, which the cell answers with an ack (it holds every message below
-   * it), and the resend stays in force; otherwise the newest out, which the cell answers with an
-   * ack of what it holds, or a `record.resend` from the first message it lacks, which the runner
-   * then acts on, no resend being in force any more (`RECORD_ANSWER_OVERDUE_MS`).
-   */
-  private probeCopy(copy: Copy, nowMs: number, steps: Steps): void {
-    const from = copy.lastResendFrom;
-    const askedFor = from === null ? undefined : copy.held.find((held) => held.sequence >= from);
-    const asked = askedFor?.inFlight === true ? askedFor : undefined;
-    const message = asked ?? copy.held.findLast((held) => held.inFlight);
-    if (message === undefined || !this.mayResend(copy, message, steps)) return;
-    if (asked === undefined) copy.lastResendFrom = null;
-    copy.overdueResends += 1;
-    copy.probedAt = nowMs;
-    this.probesUnanswered += 1;
-    const round = Math.min(
-      this.limits.overdueMs * 2 ** this.probesUnanswered,
-      this.limits.overdueMaxMs,
-    );
-    this.probe = { sessionId: copy.sessionId, roundEndsAt: nowMs + round };
-    this.lastProbed = copy.sessionId;
-    this.transmit(message, nowMs, steps);
-  }
-
-  /** Sends `message` now: out on this connection, counted once against the budget. */
-  private transmit(message: HeldMessage, nowMs: number, steps: Steps): void {
-    message.sends += 1;
-    message.lastSentAt = nowMs;
-    if (!message.inFlight) {
-      message.inFlight = true;
-      this.inFlightBytes += message.bytes;
-    }
-    steps.send.push(message.text);
-  }
-
-  /** `copy`'s messages out that `which` names are out no more: they go again as the budget allows. */
-  private release(copy: Copy, which: (message: HeldMessage) => boolean): void {
-    for (const message of copy.held) {
-      if (message.inFlight && which(message)) {
-        message.inFlight = false;
-        this.inFlightBytes -= message.bytes;
-      }
-    }
-  }
-
-  /** The cell holds every message up to `sequence`: those are let go, and a sealed copy is done. */
-  private acknowledged(copy: Copy, sequence: number, nowMs: number, steps: Steps): void {
-    if (sequence >= copy.built) {
-      steps.log.push(
-        `session ${copy.sessionId}: the cell acknowledged its record's message ${sequence}, which the runner never built; ignored`,
-      );
-      return;
-    }
-    const before = copy.held[0]?.sequence;
-    const kept: HeldMessage[] = [];
-    for (const message of copy.held) {
-      if (message.sequence > sequence) {
-        kept.push(message);
-        continue;
-      }
-      if (message.inFlight) this.inFlightBytes -= message.bytes;
-      this.grow(copy, -message.bytes);
-    }
-    copy.held = kept;
-    if (copy.held[0]?.sequence !== before) this.becameOldest(copy, nowMs);
-    if (copy.lastResendFrom !== null && sequence >= copy.lastResendFrom) copy.lastResendFrom = null;
-    if (copy.sealed && copy.held.length === 0) this.forget(copy);
-  }
-
-  /**
-   * The cell holds every message below `sequence` and none from it on: the held ones from it are
-   * out no more, and go again, in order, as the budget allows, once per gap. A resend from the
-   * number the cell last asked one from is ignored until an ack moves past it, since the cell asks
-   * once for each message it read past the gap.
-   */
-  private resendFrom(copy: Copy, sequence: number, steps: Steps): void {
-    if (copy.lastResendFrom === sequence) return;
-    if (sequence >= copy.built) {
-      steps.log.push(
-        `session ${copy.sessionId}: the cell asked for its record from ${sequence}, past what the runner built; ignored`,
-      );
-      return;
-    }
-    copy.lastResendFrom = sequence;
-    this.release(copy, (message) => message.sequence >= sequence);
-  }
-
-  /**
-   * Ends the copy: what it holds is let go, nothing more is taken or sent, and its session is
-   * listed no more, so the cell seals what it holds `unfinished` at the next `hello`. Logged with
-   * the session's id. A copy whose session runs on stays, dropped, until it ends, so its later
-   * lines start nothing.
+   * Ends the copy: what it holds is let go, and nothing more is taken or sent, so the cell seals
+   * what it holds when the runner lets the session's lease go. Logged with the session's id. A
+   * copy whose session runs on stays, dropped, until it ends, so its later lines start nothing.
    */
   private drop(copy: Copy, why: string, steps: Steps): void {
-    this.release(copy, () => true);
     this.grow(copy, -copy.bytes);
     copy.dropped = true;
     copy.held = [];
     copy.pending = emptyPending();
     copy.chunking = null;
     copy.pendingSince = null;
-    if (copy.ended) this.copies.delete(copy.sessionId);
+    if (copy.ended) this.forget(copy, 'dropped');
     steps.log.push(`session ${copy.sessionId}: its record's copy is dropped: ${why}`);
   }
 

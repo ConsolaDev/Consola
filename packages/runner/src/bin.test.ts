@@ -2,31 +2,45 @@
 import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { get } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { conversationRecordHead, REDACTED, SANDBOX_PROVIDER_PORTS } from '@consola/runner-protocol';
+import {
+  conversationRecordHead,
+  isRunnerId,
+  REDACTED,
+  RUNNER_SLOTS_MAX,
+  SANDBOX_PROVIDER_PORTS,
+} from '@consola/runner-protocol';
+import type { SessionStart, SessionStatus, UpdateCall } from '@consola/runner-protocol';
 import { E2BProvider } from '@consola/sandbox/e2b';
-import type * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
-import * as Queue from 'effect/Queue';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
-import { WebSocketServer } from 'ws';
-import type { WebSocket } from 'ws';
 import {
   DEFAULT_MAX_SESSION_MINUTES,
   parseRunnerArgs,
   productionProvider,
+  RunnerFailed,
+  runUntilStopped,
   StartFailed,
   UsageError,
 } from './bin.ts';
-import { HARNESS_API_KEYS, RUNNER_SECRET_VARIABLES, scrubSecrets } from './core/runnerDecisions.ts';
+import {
+  GIT_TOKEN_FILE,
+  GIT_TOKEN_NEXT_FILE,
+  NO_LONGER_READ,
+  RUNNER_SECRET_VARIABLES,
+  scrubSecrets,
+} from './core/runnerDecisions.ts';
 import { MACHINE_VARIABLES, STAND_IN_HOST } from './testing/localProvider.ts';
+import { StandInCell } from './testing/standInCell.ts';
+import type { CellCall, StandInClaim } from './testing/standInCell.ts';
 import { STAND_IN_RECORD_STARTED_AT, standInRecordEvents } from './testing/standInRecord.ts';
 
 const SRC = import.meta.dirname;
@@ -58,6 +72,9 @@ const AGENT_CODE: readonly RegExp[] = [
   /\/packages\/(?:host|orchestration|conversation[^/]*|harness-[^/]+|acp-protocol|codex-protocol)\//,
   /@consola[/+](?:host|orchestration|conversation[^/]*|harness-[^/]+|acp-protocol|codex-protocol)[/@]/,
 ];
+
+/** `ws`, which the runner once dialled the cell with, wherever pnpm installed it: none loads it. */
+const WS = /\/node_modules\/ws\/|\/\.pnpm\/ws@/;
 
 type Exited = { readonly code: number | null; readonly signal: NodeJS.Signals | null };
 
@@ -170,63 +187,140 @@ const waitFor = (check: () => boolean, what: string, timeout: Duration.Input = L
     }),
   );
 
-/** The runner's secrets, as the tests give them: none may show on its stderr or stdout. */
+/** The runner's own secret, as the tests give it: it may never show on its stderr or stdout. */
 const RUNNER_SECRET = 'runner-secret-sprocket-0123456789abcdef';
 const RUNNER_GIT_TOKEN = 'ghp_sprocketRunnerToken0123456789';
 const RUNNER_ANTHROPIC_KEY = 'sk-ant-sprocket-runner-0123456789';
 const RUNNER_SECRETS = [RUNNER_SECRET, RUNNER_GIT_TOKEN, RUNNER_ANTHROPIC_KEY];
-const RUNNER_ENV: NodeJS.ProcessEnv = {
-  CONSOLA_RUNNER_SECRET: RUNNER_SECRET,
-  CONSOLA_RUNNER_REPOSITORIES: 'sprocket/catalog-portal',
+const RUNNER_ENV: NodeJS.ProcessEnv = { CONSOLA_RUNNER_SECRET: RUNNER_SECRET };
+/** Variables an earlier runner read, still set: named on stderr, never read, never printed. */
+const LEFTOVER_ENV: NodeJS.ProcessEnv = {
   GIT_TOKEN: RUNNER_GIT_TOKEN,
   ANTHROPIC_API_KEY: RUNNER_ANTHROPIC_KEY,
 };
 
-type Frame = Record<string, unknown>;
+/** What a session's claim brings: the workspace's model key and a git token, made up. */
+const CLAIM_MODEL_KEY = 'sk-ant-sprocket-claim-0123456789';
+const CLAIM_GIT_TOKEN = 'ghs_sprocketClaimToken0123456789';
+/** Every secret a runner holding a session holds: none may reach its log or a call it makes. */
+const SESSION_SECRETS = [RUNNER_SECRET, CLAIM_MODEL_KEY, CLAIM_GIT_TOKEN];
 
-/** A cell's runner socket on a free port of loopback, which hands the test what the runner says. */
-const fakeRunnerCell = Effect.gen(function* () {
-  const frames = yield* Queue.unbounded<Frame, Cause.Done>();
-  const server = yield* Effect.acquireRelease(
-    Effect.callback<WebSocketServer>((resume) => {
-      const wss: WebSocketServer = new WebSocketServer({
-        host: '127.0.0.1',
-        port: 0,
-        path: '/api/runner',
-      });
-      wss.on('listening', () => resume(Effect.succeed(wss)));
-    }),
-    (wss) =>
-      Effect.callback<void>((resume) => {
-        for (const client of wss.clients) client.terminate();
-        wss.close(() => resume(Effect.void));
-      }),
-  );
-  const sockets: WebSocket[] = [];
-  const authorizations: string[] = [];
-  const closes: number[] = [];
-  server.on('connection', (socket, request) => {
-    sockets.push(socket);
-    authorizations.push(request.headers.authorization ?? '');
-    socket.on('message', (data) => Queue.offerUnsafe(frames, JSON.parse(String(data)) as Frame));
-    socket.on('close', (code) => closes.push(code));
-  });
-  const { port } = server.address() as AddressInfo;
-  return {
-    url: `ws://127.0.0.1:${port}/api/runner`,
-    next: Queue.take(frames).pipe(
-      Effect.timeoutOrElse({
-        duration: LINE_TIMEOUT,
-        orElse: () => Effect.die(new Error('no frame from the runner in time')),
-      }),
-      Effect.orDie,
-    ),
-    send: (message: unknown) => sockets.at(-1)?.send(JSON.stringify(message)),
-    close: (code: number, reason: string) => sockets.at(-1)?.close(code, reason),
-    authorizations,
-    closes,
+const RUNNER_ID = 'runner-sprocket-1';
+
+/** The cell's runner routes on loopback (`testing/standInCell.ts`), for the test's life. */
+const standInCell = Effect.acquireRelease(
+  Effect.promise(async () => {
+    // A poll is held for two seconds, not the cell's 25, so a runner asks again soon after a
+    // session ends with its slot back.
+    const cell = new StandInCell({ token: RUNNER_SECRET, pollHoldMs: 2000 });
+    await cell.listen();
+    return cell;
+  }),
+  (cell) => Effect.promise(() => cell.close()),
+);
+
+/**
+ * A folder of the test's own, given to the runner as its `TMPDIR`: the local sandboxes are made in
+ * it (`consola-local-sandbox-*`), so the test can read what the runner wrote into one.
+ */
+const temporaryFolder = Effect.acquireRelease(
+  Effect.sync(() => mkdtempSync(join(tmpdir(), 'consola-runner-test-'))),
+  (folder) => Effect.sync(() => rmSync(folder, { recursive: true, force: true })),
+);
+
+/** The one local sandbox made in `folder`: the session's. */
+const sandboxFolderIn = (folder: string): string => {
+  const made = readdirSync(folder).filter((name) => name.startsWith('consola-local-sandbox-'));
+  expect(made).toHaveLength(1);
+  return join(folder, made[0] ?? '');
+};
+
+/** A session's claim on `sprocket/catalog-portal`, with the made-up key and token. */
+const claimOf = (sessionId: string): StandInClaim => {
+  const { publicKey } = generateKeyPairSync('ed25519');
+  const start: SessionStart = {
+    type: 'session.start',
+    sessionId,
+    workspaceId: 'workspace-sprocket',
+    repository: 'sprocket/catalog-portal',
+    harness: 'claude',
+    passPublicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
   };
-});
+  return {
+    start,
+    modelKey: CLAIM_MODEL_KEY,
+    gitToken: { token: CLAIM_GIT_TOKEN, expiresAt: 4_102_444_800 },
+  };
+};
+
+/** The first of the cell's calls `pick` answers for, once it comes. */
+const awaitCall = <A>(
+  cell: StandInCell,
+  what: string,
+  pick: (call: CellCall) => A | undefined,
+): Effect.Effect<A> =>
+  Effect.gen(function* () {
+    for (;;) {
+      for (const call of cell.calls) {
+        const found = pick(call);
+        if (found !== undefined) return found;
+      }
+      yield* Effect.sleep(Duration.millis(50));
+    }
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: LINE_TIMEOUT,
+      orElse: () => Effect.die(new Error(`timed out waiting for ${what}`)),
+    }),
+  );
+
+/** The update `sessionId`'s runner said with `status`, once it comes. */
+const updateWith = (cell: StandInCell, sessionId: string, status: SessionStatus) =>
+  awaitCall(cell, `${sessionId} ${status}`, (call) =>
+    call.route === 'update' && call.sessionId === sessionId && call.call.update.status === status
+      ? call.call
+      : undefined,
+  );
+
+/**
+ * What the runner said about `sessionId`, in order, a word each: its routes, an update by its
+ * status (`sandbox` for the one that names the sandbox and says nothing more), renewals left out.
+ */
+const callsAbout = (cell: StandInCell, sessionId: string): string[] =>
+  cell.calls.flatMap((call) => {
+    if (call.route === 'work' || call.route === 'renew' || call.sessionId !== sessionId) return [];
+    if (call.route !== 'update') return [call.route];
+    return [call.call.update.status ?? (call.call.sandboxId === undefined ? 'update' : 'sandbox')];
+  });
+
+/**
+ * What the runner said about `sessionId` (`callsAbout`): the claim, then the update naming the
+ * sandbox (said before the start script runs), then `between` in any order (the updates and the
+ * record go by senders of their own), then the release, once, last.
+ */
+const expectSaid = (cell: StandInCell, sessionId: string, between: readonly string[]) => {
+  const said = callsAbout(cell, sessionId);
+  expect(said.slice(0, 2)).toEqual(['claim', 'sandbox']);
+  expect(said.slice(2, -1).sort()).toEqual([...between].sort());
+  expect(said.at(-1)).toBe('release');
+};
+
+/** The updates the runner said about `sessionId`, in order. */
+const updatesOf = (cell: StandInCell, sessionId: string): UpdateCall[] =>
+  cell.calls.flatMap((call) =>
+    call.route === 'update' && call.sessionId === sessionId ? [call.call] : [],
+  );
+
+/** No secret a session's runner holds is on its stderr or in a call it made; nothing refused. */
+const expectNoSecret = (runner: Runner, cell: StandInCell) => {
+  const sent = JSON.stringify(cell.calls);
+  for (const secret of [...SESSION_SECRETS, ...RUNNER_SECRETS]) {
+    expect(runner.stderr()).not.toContain(secret);
+    expect(sent).not.toContain(secret);
+  }
+  expect(runner.printed).toEqual([]);
+  expect(cell.refusals).toEqual([]);
+};
 
 /** The status of `GET <url>`, or the error's code when nothing answers. */
 const statusOf = (url: string) =>
@@ -237,101 +331,134 @@ const statusOf = (url: string) =>
     }).on('error', (error: NodeJS.ErrnoException) => resume(Effect.succeed(error.code ?? 'error')));
   });
 
+/** Sandboxes whose stand-in host prints its session's record. */
+const RECORDING_HOST = JSON.stringify([...STAND_IN_HOST, '--record']);
+/** Sandboxes whose stand-in host prints a record whose head names another session's thread. */
+const SPOILING_HOST = JSON.stringify([
+  ...STAND_IN_HOST,
+  '--record-thread',
+  'session-sprocket-someone-else',
+]);
+
 describe('consola-runner', () => {
   it(
-    "runs a session in a local sandbox: hello, running at the host's address, then on SIGTERM stopped, exit 0 and nothing left",
+    "runs a session from its claim in a local sandbox: polls with the pool's token, claims at the number offered, names the sandbox, writes the git token's file, says running at the host's address and copies the record out; on SIGTERM says stopped, seals the record, lets the lease go, exits 0 and leaves nothing",
     () =>
       Effect.gen(function* () {
-        const cell = yield* fakeRunnerCell;
+        const cell = yield* standInCell;
+        const folder = yield* temporaryFolder;
         const runner = yield* startRunner(
           LOCAL_RUNNER,
-          ['--cell-url', cell.url, '--runner-id', 'runner-sprocket-1', '--idle-minutes', '5'],
-          RUNNER_ENV,
+          ['--api-url', cell.url, '--runner-id', RUNNER_ID, '--idle-minutes', '5'],
+          // A sandbox's stop ends the host at once, as E2B's does: the record is whole only
+          // because the runner asks the host to finish first.
+          {
+            ...RUNNER_ENV,
+            TMPDIR: folder,
+            CONSOLA_TEST_SESSION_HOST: RECORDING_HOST,
+            CONSOLA_TEST_SANDBOX_STOP: 'kills',
+          },
         );
-        expect(yield* cell.next).toEqual({
-          type: 'hello',
-          runnerId: 'runner-sprocket-1',
-          repositories: ['sprocket/catalog-portal'],
-          harnesses: ['claude'],
-          runningSessionIds: [],
-          endedSessions: [],
-          copyingSessionIds: [],
+        // The long poll, with the pool's token: the cell refuses a call without it.
+        expect(
+          yield* awaitCall(cell, 'a poll', (call) =>
+            call.route === 'work' ? call.query : undefined,
+          ),
+        ).toEqual({
+          runnerId: RUNNER_ID,
+          slots: 10,
+          harnesses: ['claude', 'codex'],
+          takeovers: false,
         });
-        expect(cell.authorizations).toEqual([`Bearer ${RUNNER_SECRET}`]);
 
-        const { publicKey } = generateKeyPairSync('ed25519');
         const sessionId = 'session-sprocket-runner-1';
-        cell.send({
-          type: 'session.start',
-          sessionId,
-          workspaceId: 'workspace-sprocket',
-          repository: 'sprocket/catalog-portal',
-          harness: 'claude',
-          passPublicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
-        });
-        const running = yield* cell.next;
-        expect(running).toMatchObject({ type: 'session.update', sessionId, status: 'running' });
-        const hostUrl = String(running.hostUrl);
+        cell.offerStart(claimOf(sessionId), 3);
+        expect(
+          yield* awaitCall(cell, 'the claim', (call) =>
+            call.route === 'claim' ? call : undefined,
+          ),
+        ).toEqual({ route: 'claim', sessionId, call: { runnerId: RUNNER_ID, lease: 3 } });
+
+        const ready = yield* updateWith(cell, sessionId, 'running');
+        expect(ready.lease).toBe(3);
+        const hostUrl = ready.update.hostUrl ?? '';
         expect(hostUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
         // The session's host listens where the runner said: the stand-in answers.
         expect(yield* statusOf(`${hostUrl}/.well-known/consola/environment`)).toBe(200);
+        // Its first update names the sandbox, and says nothing else.
+        expect(updatesOf(cell, sessionId)[0]).toEqual({
+          runnerId: RUNNER_ID,
+          lease: 3,
+          sandboxId: 'local-1',
+          update: { type: 'session.update', sessionId },
+        });
+        // The claim's token is in the sandbox's file, moved into place whole.
+        const sandbox = sandboxFolderIn(folder);
+        expect(readFileSync(join(sandbox, GIT_TOKEN_FILE), 'utf8')).toBe(`${CLAIM_GIT_TOKEN}\n`);
+        expect(existsSync(join(sandbox, GIT_TOKEN_NEXT_FILE))).toBe(false);
+
+        // The head and the events the host printed after `ready`, in the record's first batch.
+        expect(
+          yield* awaitCall(cell, 'the first batch', (call) =>
+            call.route === 'batch' ? call.call : undefined,
+          ),
+        ).toEqual({
+          runnerId: RUNNER_ID,
+          lease: 3,
+          batch: {
+            type: 'record.batch',
+            sessionId,
+            sequence: 0,
+            part: {
+              head: conversationRecordHead({
+                threadId: sessionId,
+                startedAt: STAND_IN_RECORD_STARTED_AT,
+              }),
+              events: standInRecordEvents(sessionId),
+              appDocuments: [],
+            },
+          },
+        });
         const inSandbox = descendantsOf(runner.pid);
         expect(inSandbox.length).toBeGreaterThan(0);
 
         runner.signal('SIGTERM');
-        expect(yield* cell.next).toEqual({ type: 'session.update', sessionId, status: 'stopped' });
         expect(yield* runner.exited).toEqual({ code: 0, signal: null });
+        // Its end, its record sealed whole (the host was asked to finish), then its lease let go.
+        expect(updatesOf(cell, sessionId).map((call) => call.update.status)).toEqual([
+          undefined,
+          'running',
+          'stopped',
+        ]);
+        expect(
+          yield* awaitCall(cell, 'the seal', (call) =>
+            call.route === 'seal' ? call.call : undefined,
+          ),
+        ).toMatchObject({
+          runnerId: RUNNER_ID,
+          lease: 3,
+          seal: { type: 'record.seal', sessionId, sequence: 1, end: { cutOff: null } },
+        });
+        expectSaid(cell, sessionId, ['running', 'batch', 'stopped', 'seal']);
         yield* waitFor(() => inSandbox.every((pid) => !isAlive(pid)), 'no process left');
-        yield* waitFor(() => cell.closes.length > 0, 'the socket closed');
-        expect(cell.closes).toEqual([1001]);
-        expect(runner.printed).toEqual([]);
-        for (const secret of RUNNER_SECRETS) expect(runner.stderr()).not.toContain(secret);
+        expectNoSecret(runner, cell);
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );
 
   it(
-    'stops, and exits 1 saying why, once another runner with its secret replaced it (4000)',
+    "says the session's end on SIGTERM, lets its lease go and exits 0 within its 15 s grace, though a sandbox never stops",
     () =>
       Effect.gen(function* () {
-        const cell = yield* fakeRunnerCell;
+        const cell = yield* standInCell;
         const runner = yield* startRunner(
           LOCAL_RUNNER,
-          ['--cell-url', cell.url, '--runner-id', 'runner-sprocket-1'],
-          RUNNER_ENV,
-        );
-        expect(yield* cell.next).toMatchObject({ type: 'hello' });
-        cell.close(4000, 'another socket of the runner said hello');
-        expect(yield* runner.exited).toEqual({ code: 1, signal: null });
-        expect(runner.stderr()).toMatch(/consola-runner: Another runner connected to the cell/);
-        expect(cell.authorizations).toHaveLength(1);
-        for (const secret of RUNNER_SECRETS) expect(runner.stderr()).not.toContain(secret);
-      }).pipe(Effect.scoped, Effect.runPromise),
-    TEST_TIMEOUT_MS,
-  );
-
-  it(
-    "says the session's end on SIGTERM and exits 0 within its 15 s grace, though a sandbox never stops",
-    () =>
-      Effect.gen(function* () {
-        const cell = yield* fakeRunnerCell;
-        const runner = yield* startRunner(
-          LOCAL_RUNNER,
-          ['--cell-url', cell.url, '--runner-id', 'runner-sprocket-1'],
+          ['--api-url', cell.url, '--runner-id', RUNNER_ID],
           { ...RUNNER_ENV, CONSOLA_TEST_SANDBOX_STOP: 'hangs' },
         );
-        expect(yield* cell.next).toMatchObject({ type: 'hello' });
-        const { publicKey } = generateKeyPairSync('ed25519');
         const sessionId = 'session-sprocket-runner-3';
-        cell.send({
-          type: 'session.start',
-          sessionId,
-          workspaceId: 'workspace-sprocket',
-          repository: 'sprocket/catalog-portal',
-          harness: 'claude',
-          passPublicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
-        });
-        expect(yield* cell.next).toMatchObject({ sessionId, status: 'running' });
+        cell.offerStart(claimOf(sessionId));
+        yield* updateWith(cell, sessionId, 'running');
         // Its sandbox never stops, so the test ends what ran in it.
         const inSandbox = descendantsOf(runner.pid);
         yield* Effect.addFinalizer(() =>
@@ -340,9 +467,47 @@ describe('consola-runner', () => {
           }),
         );
 
+        runner.signal('SIGTERM');
+        const exited = yield* runner.exited.pipe(
+          Effect.timeoutOrElse({
+            duration: Duration.seconds(40),
+            orElse: () =>
+              Effect.die(new Error(`the runner did not exit; stderr:\n${runner.stderr()}`)),
+          }),
+        );
+        // Exit 0, with no word of the forced exit: it stopped within its grace.
+        expect(exited).toEqual({ code: 0, signal: null });
+        expect(runner.stderr()).not.toMatch(/did not stop in time/);
+        expect(callsAbout(cell, sessionId)).toEqual([
+          'claim',
+          'sandbox',
+          'running',
+          'stopped',
+          'release',
+        ]);
+        expectNoSecret(runner, cell);
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "waits for its leases to be let go until 13 s into its stop, then leaves what it holds to the cell's sweep and exits 0 within its grace",
+    () =>
+      Effect.gen(function* () {
+        const cell = yield* standInCell;
+        const runner = yield* startRunner(
+          LOCAL_RUNNER,
+          ['--api-url', cell.url, '--runner-id', RUNNER_ID],
+          RUNNER_ENV,
+        );
+        const sessionId = 'session-sprocket-runner-4';
+        cell.offerStart(claimOf(sessionId));
+        yield* updateWith(cell, sessionId, 'running');
+        // The cell keeps no release: the lease stays the runner's, however often it asks.
+        cell.unavailable.add('release');
+
         const signalledAt = yield* Clock.currentTimeMillis;
         runner.signal('SIGTERM');
-        expect(yield* cell.next).toEqual({ type: 'session.update', sessionId, status: 'stopped' });
         const exited = yield* runner.exited.pipe(
           Effect.timeoutOrElse({
             duration: Duration.seconds(40),
@@ -352,12 +517,18 @@ describe('consola-runner', () => {
         );
         const tookMs = (yield* Clock.currentTimeMillis) - signalledAt;
         expect(exited).toEqual({ code: 0, signal: null });
-        expect(tookMs).toBeLessThan(15_000);
+        // It waited for the release until 13 s into its stop; exit 0 with no word of the forced
+        // exit says it stopped within its grace.
+        expect(tookMs).toBeGreaterThan(12_000);
+        expect(runner.stderr()).toContain(
+          `consola-runner: not let go within 13s, left to the cell's sweep: ${sessionId}`,
+        );
         expect(runner.stderr()).not.toMatch(/did not stop in time/);
-        yield* waitFor(() => cell.closes.length > 0, 'the socket closed');
-        expect(cell.closes).toEqual([1001]);
-        expect(runner.printed).toEqual([]);
-        for (const secret of RUNNER_SECRETS) expect(runner.stderr()).not.toContain(secret);
+        const said = callsAbout(cell, sessionId);
+        expect(said.slice(0, 4)).toEqual(['claim', 'sandbox', 'running', 'stopped']);
+        expect(said.slice(4).every((word) => word === 'release')).toBe(true);
+        expect(said.length).toBeGreaterThan(4);
+        expectNoSecret(runner, cell);
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );
@@ -366,23 +537,14 @@ describe('consola-runner', () => {
     'exits 1 past its 15 s grace, saying so, when a sandbox it asked for is never made',
     () =>
       Effect.gen(function* () {
-        const cell = yield* fakeRunnerCell;
+        const cell = yield* standInCell;
         const runner = yield* startRunner(
           LOCAL_RUNNER,
-          ['--cell-url', cell.url, '--runner-id', 'runner-sprocket-1'],
+          ['--api-url', cell.url, '--runner-id', RUNNER_ID],
           { ...RUNNER_ENV, CONSOLA_TEST_SANDBOX_CREATE: 'hangs' },
         );
-        expect(yield* cell.next).toMatchObject({ type: 'hello' });
-        const { publicKey } = generateKeyPairSync('ed25519');
         const sessionId = 'session-sprocket-runner-3';
-        cell.send({
-          type: 'session.start',
-          sessionId,
-          workspaceId: 'workspace-sprocket',
-          repository: 'sprocket/catalog-portal',
-          harness: 'claude',
-          passPublicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
-        });
+        cell.offerStart(claimOf(sessionId));
         yield* waitFor(
           () => runner.stderr().includes(`session ${sessionId}: starting`),
           'the runner to start making the sandbox',
@@ -404,78 +566,23 @@ describe('consola-runner', () => {
         expect(runner.stderr()).toContain('consola-runner: the runner did not stop in time.');
         expect(tookMs).toBeGreaterThan(14_000);
         expect(tookMs).toBeLessThan(25_000);
-        expect(runner.printed).toEqual([]);
-        for (const secret of RUNNER_SECRETS) expect(runner.stderr()).not.toContain(secret);
+        expectNoSecret(runner, cell);
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );
 
   it(
-    'exits 1 saying why within its 15 s grace once replaced (4000), though a sandbox never stops',
+    'loads no agent code and no socket as it starts: no orchestration, harness, agent SDK, host, t3 package or ws',
     () =>
       Effect.gen(function* () {
-        const cell = yield* fakeRunnerCell;
-        const runner = yield* startRunner(
-          LOCAL_RUNNER,
-          ['--cell-url', cell.url, '--runner-id', 'runner-sprocket-1'],
-          { ...RUNNER_ENV, CONSOLA_TEST_SANDBOX_STOP: 'hangs' },
-        );
-        expect(yield* cell.next).toMatchObject({ type: 'hello' });
-        const { publicKey } = generateKeyPairSync('ed25519');
-        const sessionId = 'session-sprocket-runner-2';
-        cell.send({
-          type: 'session.start',
-          sessionId,
-          workspaceId: 'workspace-sprocket',
-          repository: 'sprocket/catalog-portal',
-          harness: 'claude',
-          passPublicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
-        });
-        expect(yield* cell.next).toMatchObject({ sessionId, status: 'running' });
-        // Its sandbox never stops, so the test ends what ran in it.
-        const inSandbox = descendantsOf(runner.pid);
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => {
-            for (const pid of inSandbox) if (isAlive(pid)) process.kill(pid, 'SIGKILL');
-          }),
-        );
-
-        const replacedAt = yield* Clock.currentTimeMillis;
-        cell.close(4000, 'another socket of the runner said hello');
-        const exited = yield* runner.exited.pipe(
-          Effect.timeoutOrElse({
-            duration: Duration.seconds(40),
-            orElse: () =>
-              Effect.die(new Error(`the runner did not exit; stderr:\n${runner.stderr()}`)),
-          }),
-        );
-        const tookMs = (yield* Clock.currentTimeMillis) - replacedAt;
-        expect(exited).toEqual({ code: 1, signal: null });
-        expect(runner.stderr()).toMatch(/consola-runner: Another runner connected to the cell/);
-        // Its stop bounded by the shutdown's 10 s, not the 30 s a stop gets while running.
-        expect(tookMs).toBeLessThan(15_000);
-        expect(runner.stderr()).not.toMatch(/did not stop in time/);
-        expect(runner.printed).toEqual([]);
-        for (const secret of RUNNER_SECRETS) expect(runner.stderr()).not.toContain(secret);
-      }).pipe(Effect.scoped, Effect.runPromise),
-    TEST_TIMEOUT_MS,
-  );
-
-  it(
-    'loads no agent code as it starts: no orchestration, harness, agent SDK, host or t3 package',
-    () =>
-      Effect.gen(function* () {
-        const cell = yield* fakeRunnerCell;
-        const folder = yield* Effect.acquireRelease(
-          Effect.sync(() => mkdtempSync(join(tmpdir(), 'consola-runner-modules-'))),
-          (dir) => Effect.sync(() => rmSync(dir, { recursive: true, force: true })),
-        );
+        const cell = yield* standInCell;
+        const folder = yield* temporaryFolder;
         const record = join(folder, 'modules.txt');
         writeFileSync(record, '');
-        // The real bin, on E2B (its provider is made, and dials nothing until a session starts).
+        // The real bin, on E2B (its provider is made, and calls nothing until a session starts).
         const runner = yield* startRunner(
           BIN,
-          ['--cell-url', cell.url, '--runner-id', 'runner-sprocket-1'],
+          ['--api-url', cell.url, '--runner-id', RUNNER_ID],
           {
             ...RUNNER_ENV,
             E2B_API_KEY: 'e2b_sprocket_0123456789',
@@ -483,7 +590,11 @@ describe('consola-runner', () => {
           },
           ['--import', RECORD_MODULES],
         );
-        expect(yield* cell.next).toMatchObject({ type: 'hello', runnerId: 'runner-sprocket-1' });
+        expect(
+          yield* awaitCall(cell, 'a poll', (call) =>
+            call.route === 'work' ? call.query.runnerId : undefined,
+          ),
+        ).toBe(RUNNER_ID);
         runner.signal('SIGTERM');
         expect(yield* runner.exited).toEqual({ code: 0, signal: null });
 
@@ -494,9 +605,11 @@ describe('consola-runner', () => {
         expect(loaded.some((url) => url.endsWith('/packages/runner/src/bin.ts'))).toBe(true);
         expect(loaded.some((url) => url.includes('/packages/runner-protocol/dist/'))).toBe(true);
         expect(loaded.some((url) => url.includes('/packages/sandbox/dist/'))).toBe(true);
-        expect(loaded.some((url) => url.includes('/node_modules/ws/'))).toBe(true);
+        expect(loaded.some((url) => url.includes('/node_modules/openapi-fetch/'))).toBe(true);
         expect(loaded.filter((url) => AGENT_CODE.some((pattern) => pattern.test(url)))).toEqual([]);
+        expect(loaded.filter((url) => WS.test(url))).toEqual([]);
         expect(runner.printed).toEqual([]);
+        expect(runner.stderr()).not.toContain(RUNNER_SECRET);
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );
@@ -505,12 +618,11 @@ describe('consola-runner', () => {
     'exits 0 on a SIGTERM that comes while it loads, as once it runs',
     () =>
       Effect.gen(function* () {
-        const cell = yield* fakeRunnerCell;
-        const runner = yield* startRunner(
-          BIN,
-          ['--cell-url', cell.url, '--runner-id', 'runner-sprocket-1'],
-          { ...RUNNER_ENV, E2B_API_KEY: 'e2b_sprocket_0123456789' },
-        );
+        const cell = yield* standInCell;
+        const runner = yield* startRunner(BIN, ['--api-url', cell.url, '--runner-id', RUNNER_ID], {
+          ...RUNNER_ENV,
+          E2B_API_KEY: 'e2b_sprocket_0123456789',
+        });
         yield* Effect.sleep(Duration.millis(EARLY_SIGNAL_MS));
         runner.signal('SIGTERM');
         expect(yield* runner.exited).toEqual({ code: 0, signal: null });
@@ -526,36 +638,41 @@ describe('consola-runner', () => {
       { CONSOLA_RUNNER_SECRET: '' },
       /consola-runner: CONSOLA_RUNNER_SECRET is not set/,
     ],
+    ['no --api-url', ['--no-api-url'], {}, /--api-url is required/],
     [
-      'a repository that is not owner/name',
-      [],
-      { CONSOLA_RUNNER_REPOSITORIES: 'sprocket/catalog-portal,sprocket/..' },
-      /consola-runner: CONSOLA_RUNNER_REPOSITORIES holds sprocket\/\.\., which is not a repository/,
-    ],
-    [
-      'ws: to a host that is not loopback',
-      ['--cell-url', 'ws://eu.cells.sprocket.test/api/runner'],
+      'a socket address, which the runner no longer dials',
+      ['--api-url', 'wss://api.sprocket.test/api/runner'],
       {},
-      /consola-runner: --cell-url may use ws: only to this machine's loopback/,
+      /--api-url takes the API's address over https:/,
     ],
     [
-      'no API key, so no harness to offer',
-      [],
-      { ANTHROPIC_API_KEY: '', OPENAI_API_KEY: '' },
-      /consola-runner: The runner offers no harness/,
+      'http: to a host that is not loopback',
+      ['--api-url', 'http://api.sprocket.test'],
+      {},
+      /--api-url may use http: only to this machine's loopback/,
+    ],
+    [
+      'a runner id that is no id',
+      ['--runner-id', 'runner sprocket'],
+      {},
+      /--runner-id must be letters, digits/,
     ],
     ['no sandbox provider to run on', [], {}, /consola-runner: No sandbox provider is configured/],
   ])(
     'refuses to start on %s: a message on stderr, exit 1, nothing on stdout, no secret said',
     (_case, extra, env, message) =>
       Effect.gen(function* () {
-        const args = [
-          ...(extra.includes('--cell-url') ? [] : ['--cell-url', 'ws://127.0.0.1:9/api/runner']),
-          '--runner-id',
-          'runner-sprocket-1',
-          ...extra,
+        const withDefaults = [
+          ...(extra.includes('--api-url') || extra.includes('--no-api-url')
+            ? []
+            : ['--api-url', 'http://127.0.0.1:9']),
+          ...extra.filter((arg) => arg !== '--no-api-url'),
         ];
-        const runner = yield* startRunner(BIN, args, { ...RUNNER_ENV, ...env });
+        const runner = yield* startRunner(BIN, withDefaults, {
+          ...RUNNER_ENV,
+          ...LEFTOVER_ENV,
+          ...env,
+        });
         expect(yield* runner.exited).toEqual({ code: 1, signal: null });
         expect(runner.printed).toEqual([]);
         expect(runner.stderr()).toMatch(message);
@@ -563,105 +680,77 @@ describe('consola-runner', () => {
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );
+
+  it(
+    'names a variable it no longer reads beside a start failure, and never its value',
+    () =>
+      Effect.gen(function* () {
+        const runner = yield* startRunner(BIN, ['--api-url', 'http://127.0.0.1:9'], {
+          ...LEFTOVER_ENV,
+          CONSOLA_RUNNER_SECRET: '',
+        });
+        expect(yield* runner.exited).toEqual({ code: 1, signal: null });
+        const said = runner.stderr();
+        for (const name of NO_LONGER_READ) {
+          if (name in LEFTOVER_ENV) expect(said).toMatch(`${name} is set but no longer read`);
+        }
+        expect(said).toMatch(/CONSOLA_RUNNER_SECRET is not set/);
+        expect(said).not.toMatch(/GH_TOKEN is set/);
+        expect(runner.printed).toEqual([]);
+        for (const secret of RUNNER_SECRETS) expect(said).not.toContain(secret);
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
 });
 
 describe("consola-runner and a session's record", () => {
-  /** Sandboxes whose stand-in host prints its session's record. */
-  const RECORDING_HOST = JSON.stringify([...STAND_IN_HOST, '--record']);
-  /** Sandboxes whose stand-in host prints a record whose head names another session's thread. */
-  const SPOILING_HOST = JSON.stringify([
-    ...STAND_IN_HOST,
-    '--record-thread',
-    'session-sprocket-someone-else',
-  ]);
-
-  const startOn = (cell: { send: (message: unknown) => void }, sessionId: string) => {
-    const { publicKey } = generateKeyPairSync('ed25519');
-    cell.send({
-      type: 'session.start',
-      sessionId,
-      workspaceId: 'workspace-sprocket',
-      repository: 'sprocket/catalog-portal',
-      harness: 'claude',
-      passPublicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
-    });
-  };
-
-  /** Every frame up to and including the session's end. */
-  const untilEnd = Effect.fn('untilEnd')(function* (
-    cell: { next: Effect.Effect<Frame> },
-    sessionId: string,
-  ) {
-    const frames: Frame[] = [];
-    for (;;) {
-      const frame = yield* cell.next;
-      frames.push(frame);
-      if (frame.sessionId === sessionId && frame.status === 'stopped') return frames;
-    }
-  });
-
   it(
-    "copies the record its session's host prints out to the cell, seals it when the session stops, and sends what the cell did not acknowledge again after the next hello",
+    "seals the record its session's host printed whole when the cell stops the session, then says stopped, lets the lease go and polls again with its slot back",
     () =>
       Effect.gen(function* () {
-        const cell = yield* fakeRunnerCell;
+        const cell = yield* standInCell;
         const runner = yield* startRunner(
           LOCAL_RUNNER,
-          ['--cell-url', cell.url, '--runner-id', 'runner-sprocket-1'],
-          // A sandbox's stop ends the host at once, as E2B's does: the record is whole only
-          // because the runner asks the host to finish first.
+          ['--api-url', cell.url, '--runner-id', RUNNER_ID, '--slots', '2'],
           {
             ...RUNNER_ENV,
             CONSOLA_TEST_SESSION_HOST: RECORDING_HOST,
             CONSOLA_TEST_SANDBOX_STOP: 'kills',
           },
         );
-        expect(yield* cell.next).toMatchObject({ type: 'hello', copyingSessionIds: [] });
         const sessionId = 'session-sprocket-runner-rec';
-        startOn(cell, sessionId);
-        expect(yield* cell.next).toMatchObject({ sessionId, status: 'running' });
-        // The head and the events the host printed after `ready`, in the record's first batch.
-        expect(yield* cell.next).toEqual({
-          type: 'record.batch',
-          sessionId,
-          sequence: 0,
-          part: {
-            head: conversationRecordHead({
-              threadId: sessionId,
-              startedAt: STAND_IN_RECORD_STARTED_AT,
-            }),
-            events: standInRecordEvents(sessionId),
-            appDocuments: [],
-          },
-        });
-        cell.send({ type: 'record.ack', sessionId, sequence: 0 });
+        cell.offerStart(claimOf(sessionId));
+        yield* updateWith(cell, sessionId, 'running');
+        yield* awaitCall(cell, 'the first batch', (call) =>
+          call.route === 'batch' ? call.call : undefined,
+        );
 
         // The cell's stop: the host asked to finish, its last word, then the sandbox's stop and
-        // the seal, the end the runner's own.
-        cell.send({ type: 'session.stop', sessionId });
-        const [seal, ...rest] = yield* untilEnd(cell, sessionId);
-        expect(seal).toMatchObject({
-          type: 'record.seal',
-          sessionId,
-          sequence: 1,
-          end: { cutOff: null },
-        });
-        expect(rest).toEqual([{ type: 'session.update', sessionId, status: 'stopped' }]);
-
-        // The seal unacknowledged when the socket goes: listed, and sent again, after the hello.
-        cell.close(1011, 'the cell restarts');
-        expect(yield* cell.next).toMatchObject({
-          type: 'hello',
-          runningSessionIds: [],
-          copyingSessionIds: [sessionId],
-        });
-        expect(yield* cell.next).toEqual(seal);
-        cell.send({ type: 'record.ack', sessionId, sequence: 1 });
+        // the seal, the end the runner's own, and the lease let go.
+        cell.stop(sessionId);
+        yield* awaitCall(cell, 'the release', (call) =>
+          call.route === 'release' ? call : undefined,
+        );
+        expect(
+          yield* awaitCall(cell, 'the seal', (call) =>
+            call.route === 'seal' ? call.call.seal : undefined,
+          ),
+        ).toMatchObject({ type: 'record.seal', sessionId, sequence: 1, end: { cutOff: null } });
+        expectSaid(cell, sessionId, ['running', 'batch', 'seal', 'stopped']);
+        // Held no more, so its slot is free again.
+        const releasedAt = cell.calls.findIndex((call) => call.route === 'release');
+        yield* waitFor(
+          () =>
+            cell.calls.some(
+              (call, index) =>
+                index > releasedAt && call.route === 'work' && call.query.slots === 2,
+            ),
+          'a poll with both slots free',
+        );
 
         runner.signal('SIGTERM');
         expect(yield* runner.exited).toEqual({ code: 0, signal: null });
-        expect(runner.printed).toEqual([]);
-        for (const secret of RUNNER_SECRETS) expect(runner.stderr()).not.toContain(secret);
+        expectNoSecret(runner, cell);
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );
@@ -670,51 +759,145 @@ describe("consola-runner and a session's record", () => {
     "sends nothing of a record whose head names another session's thread, and says why in its log",
     () =>
       Effect.gen(function* () {
-        const cell = yield* fakeRunnerCell;
+        const cell = yield* standInCell;
         const runner = yield* startRunner(
           LOCAL_RUNNER,
-          ['--cell-url', cell.url, '--runner-id', 'runner-sprocket-1'],
+          ['--api-url', cell.url, '--runner-id', RUNNER_ID],
           { ...RUNNER_ENV, CONSOLA_TEST_SESSION_HOST: SPOILING_HOST },
         );
-        expect(yield* cell.next).toMatchObject({ type: 'hello' });
         const sessionId = 'session-sprocket-runner-spoiled';
-        startOn(cell, sessionId);
-        expect(yield* cell.next).toMatchObject({ sessionId, status: 'running' });
+        cell.offerStart(claimOf(sessionId));
+        yield* updateWith(cell, sessionId, 'running');
         yield* waitFor(
           () => runner.stderr().includes(`session ${sessionId}: its record's copy is dropped`),
           'the copy to be dropped',
         );
-        cell.send({ type: 'session.stop', sessionId });
-        expect(yield* untilEnd(cell, sessionId)).toEqual([
-          { type: 'session.update', sessionId, status: 'stopped' },
+        cell.stop(sessionId);
+        yield* awaitCall(cell, 'the release', (call) =>
+          call.route === 'release' ? call : undefined,
+        );
+        expect(callsAbout(cell, sessionId)).toEqual([
+          'claim',
+          'sandbox',
+          'running',
+          'stopped',
+          'release',
         ]);
         runner.signal('SIGTERM');
         expect(yield* runner.exited).toEqual({ code: 0, signal: null });
+        expectNoSecret(runner, cell);
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );
 });
 
+describe('runUntilStopped', () => {
+  /** A key the runner holds until its stop lets the session go. */
+  const HELD_KEY = 'sk-ant-sprocket-held-0123456789';
+
+  it.each<['copies' | 'work', readonly string[]]>([
+    // The work is let go of before the stop; the copies go on through it, to the scope's close.
+    ['copies', ['work ended', 'stop']],
+    ['work', ['stop', 'copies ended']],
+  ])(
+    'ends the runner when its %s die: its stop, then a failure scrubbed of the secrets it held as it failed',
+    (dying, order) =>
+      Effect.gen(function* () {
+        const happened: string[] = [];
+        const held = [HELD_KEY];
+        // A moment in, so both have begun.
+        const dies = Effect.sleep(Duration.millis(20)).pipe(
+          Effect.andThen(Effect.die(new Error(`a ${dying} broke on ${HELD_KEY}`))),
+        );
+        const waits = (what: string) =>
+          Effect.never.pipe(Effect.ensuring(Effect.sync(() => happened.push(`${what} ended`))));
+        const exit = yield* runUntilStopped({
+          work: dying === 'work' ? dies : waits('work'),
+          copies: dying === 'copies' ? dies : waits('copies'),
+          // The stop lets the session go, and its key with it: the failure was scrubbed before.
+          stop: Effect.sync(() => {
+            happened.push('stop');
+            held.length = 0;
+          }),
+          secrets: () => held,
+        }).pipe(Effect.scoped, Effect.exit);
+        // The scope's close asks the copies to end, and does not wait for them.
+        yield* Effect.sleep(Duration.millis(50));
+
+        expect(happened).toEqual(order);
+        expect(Exit.isFailure(exit)).toBe(true);
+        if (!Exit.isFailure(exit)) return;
+        const failed = exit.cause.reasons
+          .map((reason) => (reason._tag === 'Fail' ? reason.error : undefined))
+          .find((error) => error !== undefined);
+        expect(failed).toBeInstanceOf(RunnerFailed);
+        expect(failed?.message).toContain(`a ${dying} broke on ${REDACTED}`);
+        expect(failed?.message).not.toContain(HELD_KEY);
+      }).pipe(Effect.runPromise),
+  );
+
+  it('runs its stop on an interrupt while the copies go on, and ends them only with its scope', () =>
+    Effect.gen(function* () {
+      let ticks = 0;
+      const during: number[] = [];
+      const copies = Effect.forever(
+        Effect.sleep(Duration.millis(5)).pipe(Effect.andThen(Effect.sync(() => (ticks += 1)))),
+      );
+      const stop = Effect.gen(function* () {
+        during.push(ticks);
+        yield* Effect.sleep(Duration.millis(200));
+        during.push(ticks);
+      });
+      const running = yield* runUntilStopped({
+        work: Effect.never,
+        copies,
+        stop,
+        secrets: () => [],
+      }).pipe(Effect.scoped, Effect.forkChild);
+      yield* Effect.sleep(Duration.millis(50));
+      yield* Fiber.interrupt(running);
+
+      // The copies ticked all through the stop, and not once after the scope closed.
+      const [began = 0, ended = 0] = during;
+      expect(ended).toBeGreaterThan(began);
+      // The scope's close asks them to end, and does not wait: let the ask land first.
+      yield* Effect.sleep(Duration.millis(20));
+      const afterwards = ticks;
+      yield* Effect.sleep(Duration.millis(50));
+      expect(ticks).toBe(afterwards);
+      expect(Exit.hasInterrupts(yield* Fiber.await(running))).toBe(true);
+    }).pipe(Effect.runPromise));
+});
+
 describe('parseRunnerArgs', () => {
-  const flags = ['--cell-url', 'wss://eu.cells.sprocket.test/api/runner', '--runner-id', 'r-1'];
+  const flags = ['--api-url', 'https://api.sprocket.test', '--runner-id', 'r-1'];
   const parse = (argv: readonly string[], env: NodeJS.ProcessEnv = RUNNER_ENV) =>
     Effect.runSync(parseRunnerArgs(argv, env));
   const refusal = (argv: readonly string[], env: NodeJS.ProcessEnv = RUNNER_ENV) =>
     Effect.runSync(Effect.flip(parseRunnerArgs(argv, env)));
 
-  it('reads its flags and environment, with ten idle minutes and an eight-hour cap by default', () => {
-    expect(parse(flags)).toEqual({
-      cellUrl: 'wss://eu.cells.sprocket.test/api/runner',
+  it('reads its flags and environment, with ten slots, both harnesses, ten idle minutes and an eight-hour cap by default', () => {
+    const args = parse(flags);
+    const { secrets, ...rest } = args;
+    expect(rest).toEqual({
+      apiUrl: 'https://api.sprocket.test',
       runnerId: 'r-1',
       secret: RUNNER_SECRET,
-      offer: { repositories: ['sprocket/catalog-portal'], harnesses: ['claude'] },
-      secrets: { gitToken: RUNNER_GIT_TOKEN, apiKeys: { claude: RUNNER_ANTHROPIC_KEY } },
-      secretValues: [RUNNER_SECRET, RUNNER_GIT_TOKEN, RUNNER_ANTHROPIC_KEY],
+      slots: 10,
+      harnesses: ['claude', 'codex'],
       idleMinutes: 10,
       maxSessionMinutes: DEFAULT_MAX_SESSION_MINUTES,
       template: 'consola-session',
     });
+    expect(secrets.values()).toEqual([RUNNER_SECRET]);
     expect(DEFAULT_MAX_SESSION_MINUTES).toBe(480);
+  });
+
+  it('names itself runner-<12 hex> without --runner-id, a new one each start', () => {
+    const first = parse(flags.slice(0, 2)).runnerId;
+    expect(first).toMatch(/^runner-[0-9a-f]{12}$/);
+    expect(isRunnerId(first)).toBe(true);
+    expect(parse(flags.slice(0, 2)).runnerId).not.toBe(first);
   });
 
   it('starts sessions from the template CONSOLA_SESSION_TEMPLATE names, and refuses a name no template has', () => {
@@ -727,17 +910,38 @@ describe('parseRunnerArgs', () => {
     expect(refused.message).toContain('CONSOLA_SESSION_TEMPLATE');
   });
 
-  it('takes its minutes, both harnesses, and no git token', () => {
-    const args = parse([...flags, '--idle-minutes', '2.5', '--max-session-minutes', '30'], {
-      ...RUNNER_ENV,
-      GIT_TOKEN: '',
-      OPENAI_API_KEY: 'sk-openai-sprocket',
-    });
+  it('takes its slots, harnesses and minutes', () => {
+    const args = parse([
+      ...flags,
+      '--slots',
+      String(RUNNER_SLOTS_MAX),
+      '--harnesses',
+      'codex',
+      '--idle-minutes',
+      '2.5',
+      '--max-session-minutes',
+      '30',
+    ]);
+    expect(args.slots).toBe(RUNNER_SLOTS_MAX);
+    expect(args.harnesses).toEqual(['codex']);
     expect(args.idleMinutes).toBe(2.5);
     expect(args.maxSessionMinutes).toBe(30);
-    expect(args.offer.harnesses).toEqual(['claude', 'codex']);
-    expect(args.secrets.gitToken).toBeUndefined();
-    expect(args.secretValues).not.toContain('');
+  });
+
+  it('reads no key or token from its environment: leftovers change nothing and join no secret', () => {
+    const lines: string[] = [];
+    const args = Effect.runSync(
+      parseRunnerArgs(flags, { ...RUNNER_ENV, ...LEFTOVER_ENV, OPENAI_API_KEY: '' }, (line) =>
+        lines.push(line),
+      ),
+    );
+    expect(args.secrets.values()).toEqual([RUNNER_SECRET]);
+    expect(args.harnesses).toEqual(['claude', 'codex']);
+    expect(lines).toHaveLength(3);
+    for (const name of ['GIT_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY']) {
+      expect(lines.join('\n')).toContain(`${name} is set but no longer read`);
+    }
+    for (const secret of RUNNER_SECRETS) expect(lines.join('\n')).not.toContain(secret);
   });
 
   it('takes the value of every variable in RUNNER_SECRET_VARIABLES out of what it says', () => {
@@ -746,14 +950,24 @@ describe('parseRunnerArgs', () => {
     );
     const args = parse(flags, { ...RUNNER_ENV, ...values });
     for (const [name, value] of Object.entries(values)) {
-      expect(args.secretValues, name).toContain(value);
-      expect(scrubSecrets(`${name}=${value}`, args.secretValues)).toBe(`${name}=${REDACTED}`);
+      expect(args.secrets.values(), name).toContain(value);
+      expect(scrubSecrets(`${name}=${value}`, args.secrets.values())).toBe(`${name}=${REDACTED}`);
     }
   });
 
-  it('lists in RUNNER_SECRET_VARIABLES every secret variable the runner reads', () => {
-    // Every `env.NAME` (or `env['NAME']`) in the runner's own source, the harnesses' keys too.
-    const read = new Set<string>(Object.values(HARNESS_API_KEYS));
+  it('holds a session’s key and token only while the session is held', () => {
+    const { secrets } = parse(flags);
+    secrets.add('session-sprocket-1', ['sk-ant-sprocket-claim', 'ghp_sprocketClaimToken']);
+    expect(scrubSecrets('sk-ant-sprocket-claim', secrets.values())).toBe(REDACTED);
+    secrets.forget('session-sprocket-1');
+    expect(scrubSecrets('sk-ant-sprocket-claim', secrets.values())).toBe('sk-ant-sprocket-claim');
+  });
+
+  it('lists in RUNNER_SECRET_VARIABLES every secret variable the runner reads for its value', () => {
+    // Every `env.NAME` (or `env['NAME']`) in the runner's own source. The names it no longer
+    // reads (`NO_LONGER_READ`) are looked at for presence alone, in `runnerDecisions.ts` through
+    // `name in env`, so none is read by `env.NAME` anywhere.
+    const read = new Set<string>();
     for (const file of readdirSync(SRC, { recursive: true, encoding: 'utf8' })) {
       if (!file.endsWith('.ts') || file.endsWith('.test.ts') || file.startsWith('testing')) {
         continue;
@@ -766,22 +980,44 @@ describe('parseRunnerArgs', () => {
     const secretNamed = [...read].filter(
       (name) => /(SECRET|TOKEN|_KEY)$/.test(name) && !name.includes('PUBLIC'),
     );
-    expect(secretNamed).toEqual(expect.arrayContaining(['CONSOLA_RUNNER_SECRET', 'GIT_TOKEN']));
-    for (const name of secretNamed) expect(RUNNER_SECRET_VARIABLES).toContain(name);
+    expect(secretNamed).toEqual(expect.arrayContaining(['CONSOLA_RUNNER_SECRET']));
+    for (const name of secretNamed) {
+      expect(RUNNER_SECRET_VARIABLES, `${name} is read for its value`).toContain(name);
+    }
+    for (const name of NO_LONGER_READ) {
+      expect(read, `${name} is read for its value`).not.toContain(name);
+    }
   });
 
   it.each([
-    ['no --cell-url', ['--runner-id', 'r-1'], /--cell-url is required/],
-    ['no --runner-id', flags.slice(0, 2), /--runner-id is required/],
+    ['no --api-url', ['--runner-id', 'r-1'], /--api-url is required/],
     [
-      'an http address',
-      ['--cell-url', 'https://eu.cells.sprocket.test', '--runner-id', 'r-1'],
-      /wss:/,
+      'an http address to another host',
+      ['--api-url', 'http://api.sprocket.test', '--runner-id', 'r-1'],
+      /loopback/,
+    ],
+    [
+      'a socket address',
+      ['--api-url', 'wss://api.sprocket.test/api/runner'],
+      /no longer dials a socket/,
     ],
     [
       'credentials in the address',
-      ['--cell-url', 'wss://r:s3cret@eu.cells.sprocket.test', '--runner-id', 'r-1'],
+      ['--api-url', 'https://r:s3cret@api.sprocket.test', '--runner-id', 'r-1'],
       /credentials/,
+    ],
+    ['a path in the address', ['--api-url', 'https://api.sprocket.test/api'], /no path/],
+    ['a runner id that is no id', [...flags.slice(0, 2), '--runner-id', 'a b'], /--runner-id/],
+    ['no slots', [...flags, '--slots', '0'], /--slots/],
+    ['too many slots', [...flags, '--slots', String(RUNNER_SLOTS_MAX + 1)], /--slots/],
+    ['fractional slots', [...flags, '--slots', '2.5'], /--slots/],
+    ['an unknown harness', [...flags, '--harnesses', 'claude,gemini'], /gemini/],
+    ['a harness twice', [...flags, '--harnesses', 'claude,claude'], /twice/],
+    ['no harness', [...flags, '--harnesses', ''], /--harnesses/],
+    [
+      'the old --cell-url',
+      ['--cell-url', 'wss://x.test/api/runner', '--runner-id', 'r-1'],
+      /--cell-url/,
     ],
     ['an unknown flag', [...flags, '--verbose'], /--verbose/],
     ['an extra argument', [...flags, 'sprocket'], /sprocket/],
@@ -823,11 +1059,11 @@ describe('productionProvider', () => {
   it('holds E2B_API_KEY among the secrets the runner scrubs', () => {
     expect(RUNNER_SECRET_VARIABLES).toContain('E2B_API_KEY');
     const args = Effect.runSync(
-      parseRunnerArgs(
-        ['--cell-url', 'wss://eu.cells.sprocket.test/api/runner', '--runner-id', 'r-1'],
-        { ...RUNNER_ENV, E2B_API_KEY: 'e2b_sprocket_0123456789' },
-      ),
+      parseRunnerArgs(['--api-url', 'https://api.sprocket.test', '--runner-id', 'r-1'], {
+        ...RUNNER_ENV,
+        E2B_API_KEY: 'e2b_sprocket_0123456789',
+      }),
     );
-    expect(args.secretValues).toContain('e2b_sprocket_0123456789');
+    expect(args.secrets.values()).toContain('e2b_sprocket_0123456789');
   });
 });

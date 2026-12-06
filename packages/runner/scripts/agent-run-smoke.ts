@@ -7,33 +7,36 @@
  *   node --env-file=packages/runner/.env packages/runner/scripts/agent-run-smoke.ts \
  *     --repository <owner/name> --agent-run <file.json> [--harness claude] [--timeout-minutes 45]
  *
- * It listens on a free loopback port as the cell's runner socket (`/api/runner`, the bearer
- * `CONSOLA_RUNNER_SECRET`), starts the runner (`consola-runner`) against it with this environment,
- * and once the runner says `hello` sends one `session.start` carrying the agent run read from the
- * file (`readAgentRun`), with a fresh session id and a fresh Ed25519 key, whose private half signs the
- * passes it prints. Each `session.update` is one line on stdout; once the session runs, the host's socket
- * address, the session's id and a fresh pass, for a client to watch the chat with, again every
- * four minutes (a pass lives five) and on SIGUSR1. On the run's `done` or
- * `failed`, the session's end, the timeout or Ctrl-C it sends `session.stop`, waits for the
- * session's end, stops the runner (SIGTERM) and exits: 0 for `done`, 1 otherwise. What it prints
- * is scrubbed of the runner's secrets (`RUNNER_SECRET_VARIABLES`); a pass is printed on purpose.
+ * It listens on a free loopback port as the cell's runner routes (`src/testing/standInCell.ts`:
+ * the seven calls of the shared pool, the bearer `CONSOLA_RUNNER_SECRET`), starts the runner
+ * (`consola-runner --api-url http://127.0.0.1:<port>`) against it, and offers it one session's
+ * start carrying the agent run read from the file (`readAgentRun`), with a fresh session id and a
+ * fresh Ed25519 key, whose private half signs the passes it prints. The session's claim brings the
+ * harness's key and a git token for the repository, which this tool reads from its own environment
+ * (`ANTHROPIC_API_KEY` for claude, `OPENAI_API_KEY` for codex, and `GIT_TOKEN`: lines of the
+ * `.env` the runner itself never reads), as cloud-api's claim brings the workspace's; the runner's
+ * environment gets none of them. Each update is one line on stdout; once the session runs, the
+ * host's socket address, the session's id and a fresh pass, for a client to watch the chat with,
+ * again every four minutes (a pass lives five) and on SIGUSR1. On the run's `done` or `failed`,
+ * the session's end, the timeout or Ctrl-C it asks the runner to stop the session, waits for its
+ * end, stops the runner (SIGTERM) and exits: 0 for `done`, 1 otherwise. What it prints is scrubbed
+ * of the runner's secrets (`RUNNER_SECRET_VARIABLES`), the key and the token; a pass is printed on
+ * purpose.
  */
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { generateKeyPairSync, randomUUID, timingSafeEqual } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import type { IncomingMessage } from 'node:http';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
   HARNESSES,
+  isModelKey,
   isRepository,
   PASS_MAX_LIFETIME_SECONDS,
   PASS_TYPE,
   passClaims,
-  RUNNER_SOCKET_FRAME_LIMIT_BYTES,
   readAgentRun,
-  readRunnerMessage,
 } from '@consola/runner-protocol';
 import type {
   AgentRun,
@@ -43,15 +46,19 @@ import type {
   SessionUpdate,
 } from '@consola/runner-protocol';
 import { SignJWT } from 'jose';
-import { WebSocketServer } from 'ws';
-import type { WebSocket } from 'ws';
-import { scrubSecrets, secretValuesOf } from '../src/core/runnerDecisions.ts';
+import {
+  HARNESS_API_KEYS,
+  NO_LONGER_READ,
+  scrubSecrets,
+  secretValuesOf,
+} from '../src/core/runnerDecisions.ts';
+import { StandInCell } from '../src/testing/standInCell.ts';
 
 const PACKAGE = join(import.meta.dirname, '..');
 const RUNNER_ID = 'agent-run-smoke';
 /** A fresh pass this often: a pass lives `PASS_MAX_LIFETIME_SECONDS` (five minutes). */
 const PASS_EVERY_MS = 4 * 60 * 1000;
-/** How long the session's end may take after `session.stop`, and the runner's after SIGTERM. */
+/** How long the session's end may take after the cell's stop, and the runner's after SIGTERM. */
 const STOP_WAIT_MS = 60_000;
 const RUNNER_EXIT_WAIT_MS = 20_000;
 
@@ -113,6 +120,16 @@ const agentRun: AgentRun = (() => {
 })();
 const secret = process.env.CONSOLA_RUNNER_SECRET ?? '';
 if (secret === '') refuse('CONSOLA_RUNNER_SECRET is not set: the runner and this cell share it.');
+const keyVariable = HARNESS_API_KEYS[harness];
+const modelKey = process.env[keyVariable] ?? '';
+if (!isModelKey(modelKey)) {
+  refuse(`${keyVariable} is not set to a key: the session's claim brings it to the runner.`);
+}
+const gitToken = process.env.GIT_TOKEN ?? '';
+if (gitToken === '') {
+  refuse(`GIT_TOKEN is not set: the session's claim brings a token for ${repository}.`);
+}
+secrets.push(modelKey, gitToken);
 const runnerEntry = resolve(values.runner ?? join(PACKAGE, 'src', 'main.ts'));
 
 const sessionId = `agent-run-smoke-${randomUUID()}`;
@@ -159,8 +176,9 @@ const oneLine = (text: string, max: number): string => {
 };
 
 /** One readable line (or a few, for a run's last summary) per update. */
-const printUpdate = (update: SessionUpdate) => {
+const printUpdate = (update: SessionUpdate, sandboxId: string | undefined) => {
   const parts: string[] = [];
+  if (sandboxId !== undefined) parts.push(`in sandbox ${sandboxId}`);
   if (update.status !== undefined) parts.push(`status ${update.status}`);
   if (update.hostUrl !== undefined) parts.push(`at ${update.hostUrl}`);
   if (update.title !== undefined) parts.push(`title "${update.title}"`);
@@ -180,33 +198,21 @@ const printUpdate = (update: SessionUpdate) => {
   }
 };
 
-// The cell: one runner, admitted with the shared secret, as the cell's runner socket admits one.
-const bearer = Buffer.from(`Bearer ${secret}`);
-const admits = (request: IncomingMessage): boolean => {
-  const given = Buffer.from(request.headers.authorization ?? '');
-  return (
-    new URL(request.url ?? '/', 'http://cell').pathname === '/api/runner' &&
-    given.length === bearer.length &&
-    timingSafeEqual(given, bearer)
-  );
-};
-const server = new WebSocketServer({
-  host: '127.0.0.1',
-  port: 0,
-  maxPayload: RUNNER_SOCKET_FRAME_LIMIT_BYTES,
-  verifyClient: ({ req }, done) => done(admits(req), 401),
-});
-await new Promise<void>((ready) => server.once('listening', () => ready()));
-const address = server.address();
-const port =
-  address !== null && typeof address === 'object'
-    ? address.port
-    : refuse('The cell could not listen.');
-const cellUrl = `ws://127.0.0.1:${port}/api/runner`;
+// The cell: one runner, admitted with the shared secret, offered one session.
+const cell = new StandInCell({ token: secret });
+const apiUrl = await cell.listen();
 
-let socket: WebSocket | null = null;
+const start: SessionStart = {
+  type: 'session.start',
+  sessionId,
+  workspaceId: 'agent-run-smoke',
+  repository,
+  harness,
+  passPublicKeyPem,
+  agentRun,
+};
 let started = false;
-/** Set once the session's end is heard (`stopped` or `failed`, in an update or a `hello`). */
+/** Set once the session's end is heard (`stopped` or `failed`). */
 let ended: { status: string; error?: string } | null = null;
 const endListeners: Array<() => void> = [];
 const heardEnd = (end: { status: string; error?: string }) => {
@@ -216,87 +222,62 @@ const heardEnd = (end: { status: string; error?: string }) => {
 };
 let finishing = false;
 
-const send = (message: SessionStart | { type: 'session.stop'; sessionId: string }) => {
-  if (socket === null || socket.readyState !== socket.OPEN) return false;
-  socket.send(JSON.stringify(message));
-  return true;
-};
-
-server.on('connection', (connection) => {
-  socket = connection;
-  note('the runner connected');
-  connection.on('message', (data) => {
-    let json: unknown;
-    try {
-      json = JSON.parse(data.toString());
-    } catch {
-      return note('refused a message from the runner: it is not JSON');
-    }
-    const read = readRunnerMessage(json);
-    if (!read.ok) return note(`refused a message from the runner: ${read.reason}`);
-    const message = read.value;
-    if (message.type === 'hello') {
-      const end = message.endedSessions.find((each) => each.sessionId === sessionId);
-      if (end !== undefined) {
-        printUpdate({ type: 'session.update', ...end });
-        heardEnd(end);
-        void finish(end.status === 'stopped' ? 'the session stopped' : 'the session failed', 1);
-        return;
-      }
-      if (started || finishing) return;
-      started = true;
-      note(`starting session ${sessionId} (${harness}, ${repository}, agent ${agentRun.agent})`);
-      send({
-        type: 'session.start',
-        sessionId,
-        workspaceId: 'agent-run-smoke',
-        repository,
-        harness,
-        passPublicKeyPem,
-        agentRun,
-      });
-      return;
-    }
-    // A record's batch or seal: this script plays a cell that keeps no record.
-    if (message.type !== 'session.update' || message.sessionId !== sessionId) return;
-    printUpdate(message);
-    if (message.status === 'running' && message.hostUrl !== undefined) {
-      const first = hostUrl === null;
-      hostUrl = message.hostUrl;
-      if (first) void printWatchUrl();
-    }
-    if (message.status === 'stopped' || message.status === 'failed') {
-      heardEnd(
-        message.error === undefined
-          ? { status: message.status }
-          : { status: message.status, error: message.error },
-      );
-      void finish(`the session ${message.status}`, 1);
-      return;
-    }
-    const state = message.agentRun?.state;
-    if (state === 'done') void finish('the agent run is done', 0);
-    if (state === 'failed') void finish('the agent run failed', 1);
-  });
-  connection.on('close', () => {
-    if (socket === connection) socket = null;
-  });
+cell.onCall((call) => {
+  if (call.route === 'claim' && call.sessionId === sessionId) started = true;
+  // A record's batch or seal is acknowledged by the stand-in, which keeps no record.
+  if (call.route !== 'update' || call.sessionId !== sessionId) return;
+  const update = call.call.update;
+  printUpdate(update, call.call.sandboxId);
+  if (update.status === 'running' && update.hostUrl !== undefined) {
+    const first = hostUrl === null;
+    hostUrl = update.hostUrl;
+    if (first) void printWatchUrl();
+  }
+  if (update.status === 'stopped' || update.status === 'failed') {
+    heardEnd(
+      update.error === undefined
+        ? { status: update.status }
+        : { status: update.status, error: update.error },
+    );
+    void finish(`the session ${update.status}`, 1);
+    return;
+  }
+  const state = update.agentRun?.state;
+  if (state === 'done') void finish('the agent run is done', 0);
+  if (state === 'failed') void finish('the agent run failed', 1);
 });
 
-note(`listening as the cell at ${cellUrl}; starting the runner (${runnerEntry})`);
+note(`starting session ${sessionId} (${harness}, ${repository}, agent ${agentRun.agent})`);
+cell.offerStart({
+  start,
+  modelKey,
+  gitToken: {
+    token: gitToken,
+    // Past this tool's timeout: the stand-in brings no fresh token on a renewal.
+    expiresAt: Math.floor(Date.now() / 1000) + Math.ceil(timeoutMinutes + 60) * 60,
+  },
+});
+
+/** The runner's environment: this one's, but for what only a claim may bring it. */
+const runnerEnv: NodeJS.ProcessEnv = { ...process.env };
+for (const name of NO_LONGER_READ) delete runnerEnv[name];
+
+note(`listening as the cell at ${apiUrl}; starting the runner (${runnerEntry})`);
 const runner: ChildProcess = spawn(
   process.execPath,
   [
     runnerEntry,
-    '--cell-url',
-    cellUrl,
+    '--api-url',
+    apiUrl,
     '--runner-id',
     RUNNER_ID,
+    '--harnesses',
+    harness,
     // A backstop: the sandbox's own cap, a few minutes past this tool's timeout.
     '--max-session-minutes',
     String(Math.ceil(timeoutMinutes) + 5),
   ],
-  { env: process.env, stdio: ['ignore', 'inherit', 'inherit'] },
+  { env: runnerEnv, stdio: ['ignore', 'inherit', 'inherit'] },
 );
 let runnerExited = false;
 const runnerExit = new Promise<number | null>((exited) =>
@@ -315,7 +296,8 @@ async function finish(why: string, code: number): Promise<void> {
   if (finishing) return;
   finishing = true;
   note(`${why}; stopping`);
-  if (started && ended === null && send({ type: 'session.stop', sessionId })) {
+  if (started && ended === null) {
+    cell.stop(sessionId);
     const heard = await within(new Promise<void>((done) => endListeners.push(done)), STOP_WAIT_MS);
     if (heard === 'late') note(`the session did not end within ${STOP_WAIT_MS / 1000} s`);
   }
@@ -327,7 +309,7 @@ async function finish(why: string, code: number): Promise<void> {
       await runnerExit;
     }
   }
-  server.close();
+  await cell.close();
   process.exit(code);
 }
 

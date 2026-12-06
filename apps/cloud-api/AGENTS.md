@@ -2253,12 +2253,13 @@ and admins included. The rules are in `company/domain/webRequests.ts` and
   Consola and may write in it at any time; there is no Slack thread, no
   plain-reply rule and no thread context.
 - **The trust is a Slack request's.** The orchestrator runs with full access
-  in its sandbox (`packages/host/AGENTS.md`, "Agent runs"), with the runner's
-  git token when the factory names a repository and none when it names none,
-  and the root guide's known gap holds: the sandbox loads the repository's own
-  `.claude` settings. Nothing in the message reaches a command line, an
-  environment variable or a log line: the log hears ids and the outcome,
-  never the text or the title.
+  in its sandbox (`packages/host/AGENTS.md`, "Agent runs"), with the session's
+  own git token when the factory names a repository (minted for that one
+  repository, for an hour, and renewed while it runs: "The runner pool") and
+  none when it names none, and the root guide's known gap holds: the sandbox
+  loads the repository's own `.claude` settings. Nothing in the message
+  reaches a command line, an environment variable or a log line: the log hears
+  ids and the outcome, never the text or the title.
 
 ## MCP connections
 
@@ -2370,10 +2371,12 @@ in `adapters/persistence/tables.ts` and its store in
 
 ## The runner's socket
 
-A workspace's runner (`consola-runner`, `packages/runner`) connects out to the
-app, so the app never has to reach it (`company/adapters/runner/runnerSocket.ts`).
-Read `packages/runner-protocol/AGENTS.md` first: the messages are its, and it
-calls this side of the socket the cell.
+A workspace's runner connected out to the app on this socket, so the app never
+had to reach it (`company/adapters/runner/runnerSocket.ts`). `consola-runner`
+(`packages/runner`) dials it no more: it calls the shared pool's routes over
+HTTPS ("The runner pool"), and the socket stays until it is taken out. Read
+`packages/runner-protocol/AGENTS.md` first: the messages are its, and it calls
+this side of the socket the cell.
 
 - **Configuration.** `RUNNER_SECRET`, `PASS_PRIVATE_KEY` and
   `SESSION_SECRETS_KEY` go together: all three, or none, or the app refuses to
@@ -2416,13 +2419,14 @@ calls this side of the socket the cell.
   answered again. The frame that would pass it closes the socket it came on
   with `RUNNER_SOCKET_CLOSE.backlogged` (4001), logged, and nothing that socket
   sends after is read, while what was queued before is handled as ever. The cap
-  is three times the 16 MiB a runner keeps of its records out unanswered on a
-  connection (`RECORD_IN_FLIGHT_MAX_BYTES`, `packages/runner/AGENTS.md`,
-  "Copying a session's record out"), and the two move together: room for a
-  window still waiting, the one message a round a runner probes with while its
-  answers are overdue, and the next window after a reconnect while the last
-  one's frames still wait. So an honest one never reaches it; one that does
-  dials again and sends what was not answered.
+  is three times the 16 MiB a socket's runner kept of its records out
+  unanswered on a connection (its `RECORD_IN_FLIGHT_MAX_BYTES`, gone from
+  `@consola/runner` now that it copies each record over the pool's calls, one
+  message at a time: `packages/runner/AGENTS.md`, "Copying a session's record
+  out"): room for a window still waiting, the one message a round it probed
+  with while its answers were overdue, and the next window after a reconnect
+  while the last one's frames still wait. So an honest one never reached it;
+  one that did dialled again and sent what was not answered.
 - **One runner per workspace.** The runner serves `RUNNER_WORKSPACE_ID`,
   whatever its `hello` calls it. Every socket's messages are handled one at a
   time, in one queue, in the order the app read them, whichever socket they
@@ -2508,7 +2512,9 @@ number is, which the records' store shares.
   `SessionPool` is `createLeasedPool`, `Api.pool` runs the sweep, and the
   socket refuses every runner (401, as with no runner). With no runner
   configured at all, both doors refuse and every start answers `no_runner`.
-  Socket mode stays while the workspace runners that dial the socket remain.
+  Socket mode stays while the workspace runners that dial the socket remain:
+  no runner of this repository dials it since PR G ("the runner over HTTPS",
+  `@consola/runner` calls the pool's routes alone), and it goes in PR I.
   Several copies of the app may serve the pool on one database: each holds its
   own polls and its own sweep, and the store's compare-and-sets keep them from
   acting on one lease twice.
@@ -2962,11 +2968,13 @@ reached at an address of its own, and the browser never sees its sandbox's.
   and a call then reaches nothing: a follow-up is `host_unreachable`, a route
   503. Nothing logs them.
 - **Why a key of its own**, not `CONNECTION_SECRETS_KEY`: a sandbox's
-  credential lives as long as its session, and every runner reports its
-  sessions' hosts again after each `hello`, which it says as it reconnects
-  when the app restarts. So `SESSION_SECRETS_KEY` can change at any restart at
-  no lasting cost, where changing the connections' key loses every factory's
-  Slack app; and neither sealer opens what the other sealed.
+  credential lives as long as its session, where the connections' key keeps
+  every factory's Slack app and every workspace's model keys; and neither
+  sealer opens what the other sealed. A runner of the shared pool reports a
+  session's host once, as it starts, so a new `SESSION_SECRETS_KEY` leaves the
+  sessions running then unreachable through the gateway until they end, and
+  costs nothing after them. (On the runner's socket, every runner reported its
+  sessions' hosts again after each `hello`.)
 - **Configuration.** `GATEWAY_SECRET` (at least 32 printable characters with
   no space, as the runner's) and `SESSION_GATEWAY_URL` go together: both, or
   neither. The URL is an origin whose host starts with `{session}.`

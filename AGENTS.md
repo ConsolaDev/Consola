@@ -310,13 +310,16 @@ changes are authorised by the cookie, so they sit behind the origin check
 (403 `bad_origin`) like accounts' changes; only Better Auth's own routes
 (`/api/auth/`), which check their own origins, and GitHub's webhooks are
 outside it. Two callers are no person. GitHub's webhooks
-(`POST /api/github/webhooks`) are signed with `GITHUB_WEBHOOK_SECRET`. The
-runner's socket (`GET /api/runner`) is, for the POC until runners are
-enrolled, a shared secret (`RUNNER_SECRET`), compared in constant time, that
-admits one runner for one workspace and no person. The app signs each
-session's pass with a key of its own (`PASS_PRIVATE_KEY`), and only
-`company/adapters/token` imports `jose`; the runner's socket
-(`company/adapters/runner`) may use `hono` and `@hono/node-ws`.
+(`POST /api/github/webhooks`) are signed with `GITHUB_WEBHOOK_SECRET`. A
+runner is admitted, for the POC until runners are enrolled, by a shared secret
+(`RUNNER_SECRET`, and `RUNNER_SECRET_PREVIOUS` while it is rotated out),
+compared in constant time, that admits a runner and no person: on the shared
+pool's runner routes (`/api/runner/…`, which every runner calls), and on the
+runner's old socket (`GET /api/runner`, one runner for one workspace, which no
+runner dials any more). The app signs each session's pass with a key of its
+own (`PASS_PRIVATE_KEY`), and only `company/adapters/token` imports `jose`;
+the runner's socket (`company/adapters/runner`) may use `hono` and
+`@hono/node-ws`.
 Slack is a third (CON-144): each factory has a Slack app of its own. Slack's
 redirect after "Add to Slack" (`GET /api/slack/oauth/callback`) needs no
 cookie, since its state is signed for the workspace, the factory and the
@@ -531,10 +534,12 @@ working folder is empty and that holds no git token, so its agents can push
 nowhere (`session.start` leaves `repository` out; `packages/runner/AGENTS.md`,
 "A session with no repository"). A person's New session from a factory in the web
 app starts its orchestrator too, a request only they see (`apps/cloud-api/AGENTS.md`,
-"Requests from the web"). Known gap: the sandbox holds the runner's own
-git token and loads the pull request's own `.claude` settings, whoever opened it,
-so a runner serves agent runs only on repositories whose contributors are
-trusted.
+"Requests from the web"). Known gap: the sandbox holds the session's git
+token (narrowed to its one repository, with write to its contents and pull
+requests, and to its workflows where the installation accepted that, for an
+hour and renewed while it runs) and loads the pull
+request's own `.claude` settings, whoever opened it, so a runner serves agent
+runs only on repositories whose contributors are trusted.
 
 ### The packages forked out of t3code
 
@@ -721,8 +726,9 @@ three. A command's title is the agent's own description of it, where its CLI
 gives one; an approval always shows the command itself.
 
 `packages/runner` (`@consola/runner`, AGPL, the `consola-runner` bin) is a
-workspace's runner: it dials the cloud app's runner socket and starts each
-session in a sandbox through `@consola/sandbox` (on E2B, from the
+pool runner: it long-polls the cloud app's shared pool over HTTPS
+(`apps/cloud-api/AGENTS.md`, "The runner pool") and starts each session it
+claims in a sandbox through `@consola/sandbox` (on E2B, from the
 `consola-session` template in `packages/host/sandbox-template/`, which runs the
 session host from its bundle, never published), speaking
 `@consola/runner-protocol` (the only two Consola packages it imports). It

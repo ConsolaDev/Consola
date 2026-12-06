@@ -10,15 +10,15 @@
 # sandboxEnvFor):
 # CONSOLA_SESSION_ID, CONSOLA_HARNESS, CONSOLA_REPOSITORY (absent for a session
 # with no repository), CONSOLA_PASS_PUBLIC_KEY, CONSOLA_SESSION_IDLE_MINUTES,
-# GIT_TOKEN (for a repository that needs one; never without a repository) and
-# the harness's API key. A runner that can hand a session over to another
-# (shared runner pools; none does yet) gives CONSOLA_GIT_TOKEN_FILE instead,
-# the file /workspace/.consola/git-token, which it replaces before the token
-# runs out, and, for an agent run, CONSOLA_GH_TOKEN_FILE for `gh` (the gh
-# wrapper). An agent run's sandbox also has CONSOLA_AGENT_RUN (the run's file,
-# which the runner wrote, handed to the host as --agent-run), GH_TOKEN (gh
-# reads it as it is: nothing to set up; never without a repository), and, for
-# a run on a commit, CONSOLA_CHECKOUT_REF and CONSOLA_CHECKOUT_SHA: that ref is
+# the harness's API key (the workspace's model key) and, with a repository,
+# CONSOLA_GIT_TOKEN_FILE: the file /workspace/.consola/git-token, where the
+# runner writes the session's git token before this script runs and which it
+# replaces before the token runs out (never without a repository). GIT_TOKEN,
+# which an earlier runner gave instead, is still read when the file gives
+# nothing. An agent run's sandbox also has CONSOLA_AGENT_RUN (the run's file,
+# which the runner wrote, handed to the host as --agent-run), with a repository
+# CONSOLA_GH_TOKEN_FILE, the same file, for `gh` (the gh wrapper), and, for a
+# run on a commit, CONSOLA_CHECKOUT_REF and CONSOLA_CHECKOUT_SHA: that ref is
 # fetched after the clone and the commit checked out, detached. A commit needs
 # a repository: with none, the script stops.
 # CONSOLA_WORKSPACE moves /workspace, for this script's tests
