@@ -1895,7 +1895,7 @@ describe("GitHub's webhooks", () => {
       const body = fixture('pull_request.opened');
 
       expect((await deliver(body, { event: 'pull_request' })).status).toBe(201);
-      // No runner is connected, so the run is recorded as failed, for no person.
+      // No runner is online, so the run is recorded as failed, for no person.
       expect(await storedSessions()).toEqual([
         expect.objectContaining({
           workspaceId: sprocket.workspaceId,

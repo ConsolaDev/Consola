@@ -122,9 +122,8 @@ export type CompanyRouteDeps = {
  * is the app's to answer (404), whoever asks.
  *
  * What answers before a route (a body of the wrong shape, one that is not JSON, the origin check)
- * is the app's front door, and so are the health check, over every part's probe, and the
- * runner's socket (`adapters/runner`), which the composition mounts. A body is checked for its
- * shape after the caller, and before the route's use case.
+ * is the app's front door, and so is the health check, over every part's probe. A body is checked
+ * for its shape after the caller, and before the route's use case.
  */
 export function registerCompanyRoutes(app: OpenAPIHono, deps: CompanyRouteDeps): void {
   const { whoIsAsking, membership, teams, factories, runs, cloudSessions, records, appDocuments } =

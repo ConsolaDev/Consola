@@ -5,8 +5,6 @@ import type { Database } from '../adapters/persistence/database.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import { createSlackStores } from '../adapters/persistence/slackStores.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
-import { socketPool } from '../adapters/runner/socketPool.js';
-import { belongsToRunner } from '../domain/cloudSession.js';
 import type { Factory } from '../domain/factory.js';
 import type { InstalledSlackApp } from '../domain/slackEvents.js';
 import {
@@ -19,8 +17,9 @@ import { keepingRunsInStep } from './agentRuns.js';
 import { applyRunnerUpdate, stopSession } from './cloudSessions.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
-import type { CloudSessionStore, Offer, RunnerChannel } from './ports.js';
+import type { CloudSessionStore } from './ports.js';
 import { readRun } from './runs.js';
+import { fakePool } from './sessionPool.test-helpers.js';
 import {
   countingTokens,
   fakeSlackApi,
@@ -40,7 +39,8 @@ import type { SlackStatusMemory } from './slackStatus.js';
 const NOW = 1_795_000_000;
 const PUBLIC_URL = 'http://localhost:5175';
 const RUN_URL = `${PUBLIC_URL}/#/runs/session-1`;
-const RUNNER = { workspaceId: 'sprocket', runnerId: 'runner-1' };
+/** What the lease of the request's session holds: that session. */
+const OWN = (session: { id: string }) => session.id === 'session-1';
 
 let db: Database;
 let close: () => Promise<void>;
@@ -54,12 +54,6 @@ let sessions: CloudSessionStore;
 let answerPorts: SlackAnswerPorts;
 let clockNow: number;
 let statusMemory: SlackStatusMemory;
-
-const offer: Offer = {
-  runnerId: 'runner-1',
-  repositories: ['sprocket/catalog-portal'],
-  harnesses: ['claude'],
-};
 
 beforeEach(async () => {
   ({ db, close } = await openTestDatabase());
@@ -99,15 +93,10 @@ beforeEach(async () => {
     keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, report }),
     answerPorts,
   );
-  const runners: RunnerChannel = {
-    connected: () => offer,
-    startSession: async () => {},
-    stopSession: async () => {},
-  };
   const started = await handleSlackEvent(
     {
       sessions,
-      pool: socketPool(runners),
+      pool: fakePool().pool,
       ids: { newId: () => 'session-1' },
       clock,
       factories: stores.factories,
@@ -160,7 +149,7 @@ async function afterTheChanges() {
   }
 }
 
-/** The runner says something of the request's session, as its socket would. */
+/** The runner says something of the request's session, as its lease would. */
 async function runnerSays(update: {
   status?: 'running' | 'stopped' | 'failed';
   error?: string;
@@ -169,7 +158,7 @@ async function runnerSays(update: {
 }) {
   await applyRunnerUpdate(
     { sessions, clock: { nowSeconds: () => NOW + 60 }, sessionSecrets: null },
-    (session) => belongsToRunner(session, RUNNER),
+    OWN,
     { type: 'session.update', sessionId: 'session-1', ...update },
   );
   await afterTheChanges();
@@ -262,11 +251,7 @@ describe('answering in the thread', () => {
     const stopped = await stopSession(
       {
         sessions,
-        pool: socketPool({
-          connected: () => null,
-          startSession: async () => {},
-          stopSession: async () => {},
-        }),
+        pool: fakePool().pool,
         ids: { newId: () => 'x' },
         clock: { nowSeconds: () => NOW + 90 },
         passes: null,
@@ -441,7 +426,7 @@ describe("a request's turns", () => {
     ] as const) {
       await applyRunnerUpdate(
         { sessions, clock: { nowSeconds: () => NOW + 60 }, sessionSecrets: null },
-        (session) => belongsToRunner(session, RUNNER),
+        OWN,
         { type: 'session.update', sessionId: 'session-1', agentRun },
       );
     }

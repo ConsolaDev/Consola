@@ -81,7 +81,7 @@ describe('seedEveryWorkspace', () => {
     const failed = await readRun(teams, factories, runs, dana, 'demo-agent-run-acme-no-runner');
     expect(failed).toMatchObject({
       kind: 'found',
-      run: { error: 'No runner was connected for this workspace, so nothing ran.' },
+      run: { error: "No runner of Consola's pool was online, so nothing ran." },
       agent: 'orchestrator',
       conversation: 'demo-agent-run-acme-no-runner',
     });

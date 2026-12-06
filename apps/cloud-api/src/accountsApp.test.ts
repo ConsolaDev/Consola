@@ -2952,7 +2952,6 @@ describe('routes', () => {
       'POST /api/runner/sessions/:sessionId/record/seal',
       'POST /api/runner/sessions/:sessionId/release',
       'GET /api/health',
-      'GET /api/runner',
     ]);
   });
 

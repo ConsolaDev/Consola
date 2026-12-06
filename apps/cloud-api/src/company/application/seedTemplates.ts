@@ -127,7 +127,7 @@ export async function seedDemoAgentRun(
     hostUrl: null,
     error: null,
     errorCode: null,
-    runnerId: 'demo-runner',
+    runnerId: null,
     createdAt: startedAt,
     endedAt: startedAt + 14 * 60,
     origin: {

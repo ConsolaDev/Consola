@@ -65,8 +65,7 @@ export async function gatewayAppDocument(
  * Where the gateway forwards a session's traffic: its host's address and the headers its sandbox
  * needs (a locked sandbox's credential, opened from the seal). `not_found` for a session that
  * does not run, has no address yet, or whose address the deployment does not call; `unavailable`
- * when its headers cannot be opened (sealed under a key the app no longer has), which its runner
- * reports again after its next `hello`.
+ * when its headers cannot be opened (sealed under a key the app no longer has).
  */
 export type GatewayRouteAnswer =
   | { kind: 'ok'; hostUrl: string; headers: HostHeaders }

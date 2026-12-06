@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { HTTPException } from 'hono/http-exception';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ZodType } from 'zod';
 import {
   APP_DOCUMENT_GRANT_PARAM,
@@ -10,27 +10,24 @@ import {
 } from '@consola/runner-protocol';
 import type { AppDocumentGrantClaims } from '@consola/runner-protocol';
 import { applyRunnerUpdate } from '../../application/cloudSessions.js';
-import { receiveRecordMessage, socketWriter } from '../../application/sessionRecords.js';
+import { receiveRecordMessage } from '../../application/sessionRecords.js';
+import type { RecordWriter } from '../../application/sessionRecords.js';
 import type {
   AppDocumentAddressPorts,
   CloudSessionPorts,
-  Offer,
   PassSigner,
-  RunnerChannel,
-  SessionPool,
 } from '../../application/ports.js';
 import { fakeMembership } from '../../application/membership.test-helpers.js';
 import { fakePool, REFUSED_BY } from '../../application/sessionPool.test-helpers.js';
 import type { FakeFacts } from '../../application/sessionPool.test-helpers.js';
 import type { SignedInPerson } from '../../domain/caller.js';
-import { belongsToRunner } from '../../domain/cloudSession.js';
+import type { CloudSession } from '../../domain/cloudSession.js';
 import type { StartRefusal, Waiting } from '../../domain/runnerLease.js';
 import type { Database } from '../persistence/database.js';
 import { createCloudSessionStore } from '../persistence/cloudSessions.js';
 import { createConversationRecordStore } from '../persistence/conversationRecords.js';
 import { createSandboxLinkStore } from '../persistence/sandboxLinks.js';
 import { openTestDatabase } from '../persistence/database.test-helpers.js';
-import { socketPool } from '../runner/socketPool.js';
 import type { COMPANY_ROUTES } from './app.js';
 import { requireCaller, WORKSPACE_HEADER } from './caller.js';
 import { cloudSessionRoutes } from './cloudSessions.js';
@@ -73,11 +70,10 @@ async function answerOf(route: ContractRoute, response: Response): Promise<unkno
   return schema.parse(await response.json());
 }
 
-const offer: Offer = {
-  runnerId: 'runner-1',
-  repositories: ['sprocket/catalog-portal'],
-  harnesses: ['claude'],
-};
+/** What the lease of `sessionId` holds: that session. */
+const holding = (sessionId: string) => (session: CloudSession) => session.id === sessionId;
+/** Writes a record under no lease. */
+const UNLEASED: RecordWriter = { lease: null };
 
 /** Signs nothing: the pass is a stand-in the test can find in what the route answers. */
 const passes: PassSigner = { sign: async (claims) => `pass-for-${claims.sid}-until-${claims.exp}` };
@@ -121,20 +117,16 @@ function frontDoor(): OpenAPIHono {
 type App = { request(path: string, init?: RequestInit): Promise<Response> };
 
 function build(
-  connected: Offer | null = offer,
+  facts: Partial<FakeFacts> = {},
   passSigner: PassSigner | null = passes,
   documents: AppDocumentAddressPorts['appDocuments'] = appDocuments,
-  onPool?: SessionPool,
+  waiting = new Map<string, Waiting>(),
 ) {
   let next = 0;
-  const channel: RunnerChannel = {
-    connected: () => connected,
-    startSession: vi.fn(async () => {}),
-    stopSession: vi.fn(async () => {}),
-  };
+  const held = fakePool(facts, waiting);
   const ports: CloudSessionPorts = {
     sessions: createCloudSessionStore(db),
-    pool: onPool ?? socketPool(channel),
+    pool: held.pool,
     ids: { newId: () => `session-${++next}` },
     clock: { nowSeconds: () => 1000 },
     passes: passSigner,
@@ -181,7 +173,7 @@ function build(
     router,
     ports,
     records,
-    channel,
+    ...held,
     membership,
     as,
     signOut: () => {
@@ -201,7 +193,7 @@ const valid = { repository: 'sprocket/catalog-portal', harness: 'claude' };
 
 describe('the caller check', () => {
   it("answers requireCaller's refusals before any route runs, starting nothing", async () => {
-    const { app, router, membership, as, signOut, channel } = build();
+    const { app, router, membership, as, signOut, queued } = build();
     const start = { method: 'POST', headers: { 'content-type': 'application/json' } };
     const ask = (headers: Record<string, string>) =>
       router.request('/api/cloud-sessions', {
@@ -239,7 +231,7 @@ describe('the caller check', () => {
       401,
       { error: 'signed_out' },
     ]);
-    expect(channel.startSession).not.toHaveBeenCalled();
+    expect(queued).toEqual([]);
   });
 
   it('serves no path but its routes', async () => {
@@ -260,7 +252,9 @@ describe('GET /api/cloud-sessions/options', () => {
   });
 
   it('is 503 no_runner without one', async () => {
-    const response = await build(null).app.request('/api/cloud-sessions/options');
+    const response = await build(REFUSED_BY.runners_offline).app.request(
+      '/api/cloud-sessions/options',
+    );
     expect(response.status).toBe(503);
     expect(await answerOf(getCloudSessionOptions, response)).toEqual({ error: 'no_runner' });
   });
@@ -268,7 +262,7 @@ describe('GET /api/cloud-sessions/options', () => {
 
 describe('POST /api/cloud-sessions', () => {
   it('is 201 with the session, and starts it once', async () => {
-    const { app, channel } = build();
+    const { app, queued } = build();
     const response = await post(app, '/api/cloud-sessions', valid);
     expect(response.status).toBe(201);
     expect(await answerOf(postCloudSession, response)).toMatchObject({
@@ -279,11 +273,11 @@ describe('POST /api/cloud-sessions', () => {
       workspaceId: 'acme',
       personId: 'person-1',
     });
-    expect(channel.startSession).toHaveBeenCalledTimes(1);
+    expect(queued).toHaveLength(1);
   });
 
   it('is 503 {"error":"no_runner"} with no runner, and leaves no row', async () => {
-    const { app } = build(null);
+    const { app } = build(REFUSED_BY.runners_offline);
     const response = await post(app, '/api/cloud-sessions', valid);
     expect(response.status).toBe(503);
     expect(await answerOf(postCloudSession, response.clone())).toEqual({ error: 'no_runner' });
@@ -293,14 +287,14 @@ describe('POST /api/cloud-sessions', () => {
   });
 
   it.each([
-    ['repository_not_offered', { ...valid, repository: 'sprocket/other' }],
-    ['harness_not_offered', { ...valid, harness: 'codex' }],
-  ])('is 400 %s and sends nothing', async (code, body) => {
-    const { app, channel } = build();
+    ['repository_not_offered', {}, { ...valid, repository: 'sprocket/other' }],
+    ['harness_not_offered', REFUSED_BY.harness_not_run, valid],
+  ])('is 400 %s and sends nothing', async (code, facts, body) => {
+    const { app, queued } = build(facts);
     const response = await post(app, '/api/cloud-sessions', body);
     expect(response.status).toBe(400);
     expect(await answerOf(postCloudSession, response)).toEqual({ error: code });
-    expect(channel.startSession).not.toHaveBeenCalled();
+    expect(queued).toEqual([]);
   });
 
   it.each([
@@ -316,15 +310,15 @@ describe('POST /api/cloud-sessions', () => {
       '{"repository":"sprocket/catalog-portal","harness":"claude","workspaceId":"sprocket"}',
     ],
   ])('is 400 invalid_request for %s, sending nothing', async (_name, body) => {
-    const { app, channel } = build();
+    const { app, queued } = build();
     const response = await post(app, '/api/cloud-sessions', body);
     expect(response.status).toBe(400);
     expect(await answerOf(postCloudSession, response)).toEqual({ error: 'invalid_request' });
-    expect(channel.startSession).not.toHaveBeenCalled();
+    expect(queued).toEqual([]);
   });
 
   it('is 415 unsupported_media_type for a body not sent as JSON, sending nothing', async () => {
-    const { app, channel } = build();
+    const { app, queued } = build();
     for (const headers of [
       { 'content-type': 'text/plain' },
       { 'content-type': 'application/xml' },
@@ -339,7 +333,7 @@ describe('POST /api/cloud-sessions', () => {
         error: 'unsupported_media_type',
       });
     }
-    expect(channel.startSession).not.toHaveBeenCalled();
+    expect(queued).toEqual([]);
   });
 });
 
@@ -412,20 +406,16 @@ describe('agent runs', () => {
       },
       agentRun: null,
     });
-    await applyRunnerUpdate(
-      ports,
-      (session) => belongsToRunner(session, { workspaceId: 'acme', runnerId: 'runner-1' }),
-      {
-        type: 'session.update',
-        sessionId: 'run-1',
-        status: 'running',
-        agentRun: {
-          state: 'working',
-          summary: 'Dispatched a review.',
-          agents: [{ id: 'c-1', agent: 'review', status: 'working' }],
-        },
+    await applyRunnerUpdate(ports, holding('run-1'), {
+      type: 'session.update',
+      sessionId: 'run-1',
+      status: 'running',
+      agentRun: {
+        state: 'working',
+        summary: 'Dispatched a review.',
+        agents: [{ id: 'c-1', agent: 'review', status: 'working' }],
       },
-    );
+    });
   }
 
   it("are no one's sessions: the list holds a person's own, in the contract's shape", async () => {
@@ -474,7 +464,7 @@ describe('agent runs', () => {
   });
 
   it('are read and stopped by any member, and never by another workspace', async () => {
-    const { app, ports, as, channel } = build();
+    const { app, ports, as, stopped: told } = build();
     await anAgentRun(ports);
     as('person-2');
     const read = await app.request('/api/cloud-sessions/run-1');
@@ -483,7 +473,7 @@ describe('agent runs', () => {
     const stopped = await post(app, '/api/cloud-sessions/run-1/stop');
     expect(stopped.status).toBe(202);
     expect(await answerOf(postCloudSessionStop, stopped)).toMatchObject({ status: 'stopped' });
-    expect(channel.stopSession).toHaveBeenCalledWith('runner-1', 'run-1');
+    expect(told.map((session) => session.id)).toEqual(['run-1']);
     as('person-2', 'sprocket');
     const elsewhere = await app.request('/api/cloud-sessions/run-1');
     expect(elsewhere.status).toBe(404);
@@ -492,11 +482,10 @@ describe('agent runs', () => {
 });
 
 describe('GET /api/cloud-sessions/:id/record', () => {
-  const RUNNER = { workspaceId: 'acme', runnerId: 'runner-1' };
   const head = (threadId: string) =>
     conversationRecordHead({ threadId, startedAt: '2026-11-28T10:00:00.000Z' });
 
-  /** The record's messages, as runner-1 sends them, kept as the runner socket keeps them. */
+  /** The record's messages, as its runner sends them. */
   function copying(setup: ReturnType<typeof build>) {
     const ports = {
       sessions: setup.ports.sessions,
@@ -506,7 +495,7 @@ describe('GET /api/cloud-sessions/:id/record', () => {
       sha256: (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex'),
     };
     return (message: Parameters<typeof receiveRecordMessage>[2]) =>
-      receiveRecordMessage(ports, socketWriter(RUNNER), message);
+      receiveRecordMessage(ports, UNLEASED, message);
   }
 
   const read = async (app: App, id = 'session-1') => {
@@ -734,7 +723,7 @@ describe('GET /api/cloud-sessions/:id/record', () => {
 
 describe('POST /api/cloud-sessions/:id/stop', () => {
   it('is 202 with the session, now stopped', async () => {
-    const { app, channel } = build();
+    const { app, stopped } = build();
     await post(app, '/api/cloud-sessions', valid);
     const response = await post(app, '/api/cloud-sessions/session-1/stop');
     expect(response.status).toBe(202);
@@ -742,43 +731,29 @@ describe('POST /api/cloud-sessions/:id/stop', () => {
       id: 'session-1',
       status: 'stopped',
     });
-    expect(channel.stopSession).toHaveBeenCalledWith('runner-1', 'session-1');
+    expect(stopped.map((session) => session.id)).toEqual(['session-1']);
   });
 
   it('is 404 for another person’s session', async () => {
-    const { app, as, channel } = build();
+    const { app, as, stopped } = build();
     await post(app, '/api/cloud-sessions', valid);
     as('person-2');
     const response = await post(app, '/api/cloud-sessions/session-1/stop');
     expect(response.status).toBe(404);
     expect(await answerOf(postCloudSessionStop, response)).toEqual({ error: 'not_found' });
-    expect(channel.stopSession).not.toHaveBeenCalled();
-  });
-
-  it('is still 202 while the runner is disconnected', async () => {
-    const connected = build();
-    await post(connected.app, '/api/cloud-sessions', valid);
-    // Same database, an app whose runner has gone.
-    const gone = build(null);
-    const response = await post(gone.app, '/api/cloud-sessions/session-1/stop');
-    expect(response.status).toBe(202);
-    expect(await answerOf(postCloudSessionStop, response)).toMatchObject({ status: 'stopped' });
+    expect(stopped).toEqual([]);
   });
 });
 
 describe('POST /api/cloud-sessions/:id/pass', () => {
   async function running(built = build()) {
     await post(built.app, '/api/cloud-sessions', valid);
-    await applyRunnerUpdate(
-      built.ports,
-      (session) => belongsToRunner(session, { workspaceId: 'acme', runnerId: 'runner-1' }),
-      {
-        type: 'session.update',
-        sessionId: 'session-1',
-        status: 'running',
-        hostUrl: 'https://3000-abc.e2b.example',
-      },
-    );
+    await applyRunnerUpdate(built.ports, holding('session-1'), {
+      type: 'session.update',
+      sessionId: 'session-1',
+      status: 'running',
+      hostUrl: 'https://3000-abc.e2b.example',
+    });
     return built;
   }
 
@@ -817,7 +792,7 @@ describe('POST /api/cloud-sessions/:id/pass', () => {
   });
 
   it('is 503 no_runner when the app has no pass key', async () => {
-    const { app } = await running(build(offer, null));
+    const { app } = await running(build({}, null));
     const response = await post(app, '/api/cloud-sessions/session-1/pass');
     expect(response.status).toBe(503);
     expect(response.headers.get('cache-control')).toBe('no-store');
@@ -826,7 +801,6 @@ describe('POST /api/cloud-sessions/:id/pass', () => {
 });
 
 describe('POST /api/cloud-sessions/:id/app-documents/:attachmentId/address', () => {
-  const RUNNER = { workspaceId: 'acme', runnerId: 'runner-1' };
   const HTML = '<!doctype html><p>The sprocket catalog</p>';
   const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
   const entry = (attachmentId: string) => ({
@@ -847,7 +821,7 @@ describe('POST /api/cloud-sessions/:id/app-documents/:attachmentId/address', () 
       sha256: (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex'),
     };
     const send = (message: Parameters<typeof receiveRecordMessage>[2]) =>
-      receiveRecordMessage(ports, socketWriter(RUNNER), message);
+      receiveRecordMessage(ports, UNLEASED, message);
     await send({
       type: 'record.batch',
       sessionId: 'session-1',
@@ -930,17 +904,15 @@ describe('POST /api/cloud-sessions/:id/app-documents/:attachmentId/address', () 
   });
 
   it('is 503 no_app_origin when the deployment serves no app documents', async () => {
-    const { app } = await keeping(build(offer, passes, null));
+    const { app } = await keeping(build({}, passes, null));
     expect(await ask(app)).toEqual({ status: 503, body: { error: 'no_app_origin' } });
   });
 });
 
 describe('through the session pool', () => {
   /** The routes over a fake pool that answers `facts`, and says `waiting` of its ids. */
-  function onPool(facts: Partial<FakeFacts> = {}, waiting = new Map<string, Waiting>()) {
-    const held = fakePool(facts, waiting);
-    return { ...build(offer, passes, appDocuments, held.pool), ...held };
-  }
+  const onPool = (facts: Partial<FakeFacts> = {}, waiting = new Map<string, Waiting>()) =>
+    build(facts, passes, appDocuments, waiting);
 
   it('offers the harnesses a runner runs that the workspace has a key for', async () => {
     const { app } = onPool({ harnessesRun: ['claude', 'codex'], harnessesWithKeys: ['codex'] });
@@ -1034,14 +1006,5 @@ describe('through the session pool', () => {
       expect(line).not.toContain('database went away');
       expect(line).not.toContain('hunter2');
     }
-  });
-
-  it('says nothing waits on the runner’s socket', async () => {
-    const { app } = build();
-    const started = await post(app, '/api/cloud-sessions', valid);
-    expect(await answerOf(postCloudSession, started)).toMatchObject({
-      status: 'starting',
-      waiting: null,
-    });
   });
 });

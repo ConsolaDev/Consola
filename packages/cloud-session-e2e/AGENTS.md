@@ -30,7 +30,8 @@ sandbox provider. Each of its cases starts:
   `main.ts` loads `apps/cloud-api/.env` for any variable left unset, and in a
   worktree that file is the developer's own. A variable set empty is unset to
   the app but set to that loader, so the file cannot fill it: an empty
-  `RUNNER_WORKSPACE_ID` keeps the app on the pool whatever that file says;
+  `RUNNER_WORKSPACE_ID` blanks a leftover in that file, which the app would
+  refuse to start with;
 - a stand-in GitHub (`src/standInGitHub.ts`), a `node:http` server on
   loopback that answers the calls the pool makes for a session's repository
   and git token as GitHub answers them (`@consola/cloud-api`'s

@@ -6,7 +6,7 @@ import {
   readSealCall,
   readUpdateCall,
   readWorkQuery,
-  RUNNER_SOCKET_FRAME_LIMIT_BYTES,
+  SESSION_UPDATE_MAX_BYTES,
   WORK_POLL_SECONDS,
 } from '@consola/runner-protocol';
 import type { RecordAnswer, RunnerWork } from '@consola/runner-protocol';
@@ -60,10 +60,10 @@ export const RUNNER_ROUTES = [
 export const RUNNER_BODY_MAX_BYTES = 64 * 1024;
 
 /**
- * The most of an update's body the app reads, in bytes: what the runner's socket took in one frame
- * for a `session.update`. An agent run's report alone can run past 80,000 characters.
+ * The most of an update's body the app reads, in bytes: room for an agent run's report, which
+ * alone can run past 80,000 characters.
  */
-export const RUNNER_UPDATE_BODY_MAX_BYTES = RUNNER_SOCKET_FRAME_LIMIT_BYTES;
+export const RUNNER_UPDATE_BODY_MAX_BYTES = SESSION_UPDATE_MAX_BYTES;
 
 /** The most of a record's batch the app reads, in bytes: the largest batch, and its call around it. */
 export const RUNNER_RECORD_BODY_MAX_BYTES = CONVERSATION_RECORD_BATCH_MAX_BYTES + 64 * 1024;
@@ -126,17 +126,17 @@ export function createPollWaits(): PollWaits {
 
 /** What the runner's routes need. */
 export type RunnerRouteDeps = {
-  /** The pool's tokens, the current one first; null in the runner socket's mode: nothing is admitted. */
+  /** The pool's tokens, the current one first; null with no runner: nothing is admitted. */
   secrets: readonly string[] | null;
-  /** The shared pool, with this copy's held polls; null in the runner socket's mode. */
+  /** The shared pool, with this copy's held polls; null with no runner configured. */
   pool: (ClaimPorts & { waits: PollWaits }) | null;
 };
 
 /**
- * The runner's routes, on `app`. With no pool (the runner socket's mode, or no runner configured)
- * every call is 401, as with a wrong token. They take no session and no `x-consola-workspace`: a
- * runner is no person. A store that fails is answered 503 `unavailable` and logged by the route
- * and the ids alone, never what it threw, since a database's error can quote a sealed secret.
+ * The runner's routes, on `app`. With no pool (no runner configured) every call is 401, as with a
+ * wrong token. They take no session and no `x-consola-workspace`: a runner is no person. A store
+ * that fails is answered 503 `unavailable` and logged by the route and the ids alone, never what it
+ * threw, since a database's error can quote a sealed secret.
  */
 export function registerRunnerRoutes(app: OpenAPIHono, deps: RunnerRouteDeps): void {
   const { pool } = deps;

@@ -532,8 +532,8 @@ const linksTemplate = (gateway: AppGateway) => `http://{link}.links.localhost:${
 /**
  * Every variable the app reads (`config.ts`), set here: `main.ts` loads `apps/cloud-api/.env`
  * for any left unset, and a worktree's is the developer's own. An empty one is unset to the app,
- * yet set to `.env`'s loader, so it stays empty: no `RUNNER_WORKSPACE_ID`, so the app serves the
- * shared pool, no webhook secret, and with `runner` null no runner and no GitHub App.
+ * yet set to `.env`'s loader, so it stays empty: no webhook secret, and with `runner` null no
+ * runner and no GitHub App.
  */
 const appEnvironment = (
   { env, database }: Machine,
@@ -564,7 +564,7 @@ const appEnvironment = (
   GITHUB_API_URL: runner === null ? '' : runner.gitHub.url,
   GITHUB_WEBHOOK_SECRET: '',
   RUNNER_SECRET: runner === null ? '' : RUNNER_SECRET,
-  // Unset: the shared pool, which every runner of Consola's serves over the runner's routes.
+  // Blanks a leftover in a developer's `.env`, which the app would refuse to start with.
   RUNNER_WORKSPACE_ID: '',
   RUNNER_SECRET_PREVIOUS: '',
   SHARED_POOL_MAX_SESSIONS: '',

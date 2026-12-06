@@ -501,15 +501,8 @@ const JWK = { kty: 'OKP', crv: 'Ed25519', x: 'x-of-the-key', d: 'd-of-the-key' }
 const SESSION_KEY = 'c3Byb2NrZXQtc2Vzc2lvbi1zZWNyZXRzLWtleS0wMTI=';
 const CONNECTION_KEY = 'c3Byb2NrZXQtY29ubmVjdGlvbi1zZWNyZXRzLWtleSE=';
 const PREVIOUS = 'sprocket-runner-previous-0123456789abcdef';
-// The runner's socket, for one workspace.
+// The runner's three settings, and the key that opens each claim's sealed model key.
 const runner = {
-  RUNNER_SECRET: SECRET,
-  RUNNER_WORKSPACE_ID: 'acme',
-  PASS_PRIVATE_KEY: JSON.stringify(JWK),
-  SESSION_SECRETS_KEY: SESSION_KEY,
-};
-// The shared pool: no workspace, and the key that opens each claim's sealed model key.
-const pool = {
   RUNNER_SECRET: SECRET,
   PASS_PRIVATE_KEY: JSON.stringify(JWK),
   SESSION_SECRETS_KEY: SESSION_KEY,
@@ -530,51 +523,48 @@ describe('loadConfig, the runner and its passes', () => {
     ).toBeNull();
   });
 
-  it("reads the runner's socket with its workspace, the key as the JSON object it holds", () => {
-    expect(loadConfig({ ...valid, ...runner }).runner).toEqual({
+  it("reads the shared pool's runner, the key as the JSON object it holds, with the pool defaults", () => {
+    const expected = {
       secrets: [SECRET],
       passPrivateKey: JWK,
       sessionSecretsKey: SESSION_KEY,
-      mode: { kind: 'socket', workspaceId: 'acme' },
-    });
+      pool: { maxSessionsPerWorkspace: 5, startWaitSeconds: 900, leaseSeconds: 90 },
+    };
+    expect(loadConfig({ ...valid, ...runner }).runner).toEqual(expected);
+    // An empty RUNNER_WORKSPACE_ID, as an older `.env` leaves it, is unset.
+    expect(loadConfig({ ...valid, ...runner, RUNNER_WORKSPACE_ID: '' }).runner).toEqual(expected);
   });
 
-  it('is the shared pool with no workspace, with the pool defaults', () => {
-    expect(loadConfig({ ...valid, ...pool }).runner).toEqual({
-      secrets: [SECRET],
-      passPrivateKey: JWK,
-      sessionSecretsKey: SESSION_KEY,
-      mode: {
-        kind: 'pool',
-        pool: { maxSessionsPerWorkspace: 5, startWaitSeconds: 900, leaseSeconds: 90 },
-      },
-    });
-    expect(loadConfig({ ...valid, ...pool, RUNNER_WORKSPACE_ID: '' }).runner?.mode.kind).toBe(
-      'pool',
-    );
+  it.each([
+    ['beside the runner', runner],
+    ['alone', {}],
+  ])('refuses a leftover RUNNER_WORKSPACE_ID %s, naming it', (_what, settings) => {
+    const failure = failureOf({ ...valid, ...settings, RUNNER_WORKSPACE_ID: 'acme' });
+    expect(failure.problems).toEqual([
+      'RUNNER_WORKSPACE_ID: no longer read: the shared pool serves every workspace (remove it)',
+    ]);
   });
 
   it("reads the pool's settings, the wait in seconds, and both secrets in order", () => {
     const { runner: read } = loadConfig({
       ...valid,
-      ...pool,
+      ...runner,
       RUNNER_SECRET_PREVIOUS: PREVIOUS,
       SHARED_POOL_MAX_SESSIONS: '100',
       SHARED_POOL_START_WAIT_MINUTES: '120',
       RUNNER_LEASE_SECONDS: '6',
     });
     expect(read?.secrets).toEqual([SECRET, PREVIOUS]);
-    expect(read?.mode).toEqual({
-      kind: 'pool',
-      pool: { maxSessionsPerWorkspace: 100, startWaitSeconds: 7200, leaseSeconds: 6 },
+    expect(read?.pool).toEqual({
+      maxSessionsPerWorkspace: 100,
+      startWaitSeconds: 7200,
+      leaseSeconds: 6,
     });
   });
 
-  it('refuses the pool without CONNECTION_SECRETS_KEY, naming it', () => {
-    const failure = failureOf({ ...valid, ...pool, CONNECTION_SECRETS_KEY: undefined });
+  it('refuses the runner without CONNECTION_SECRETS_KEY, naming it', () => {
+    const failure = failureOf({ ...valid, ...runner, CONNECTION_SECRETS_KEY: undefined });
     expect(failure.problems).toEqual([expect.stringMatching(/^CONNECTION_SECRETS_KEY: /)]);
-    // The runner's socket needs no such key.
-    expect(loadConfig({ ...valid, ...runner }).runner?.mode.kind).toBe('socket');
   });
 
   it.each([
@@ -587,7 +577,7 @@ describe('loadConfig, the runner and its passes', () => {
     ['RUNNER_LEASE_SECONDS', '601'],
     ['RUNNER_LEASE_SECONDS', 'soon'],
   ])('refuses %s=%s', (name, value) => {
-    const failure = failureOf({ ...valid, ...pool, [name]: value });
+    const failure = failureOf({ ...valid, ...runner, [name]: value });
     expect(failure.problems).toEqual([expect.stringMatching(new RegExp(`^${name}: `))]);
   });
 
@@ -613,7 +603,7 @@ describe('loadConfig, the runner and its passes', () => {
       'RELAY_SECRET',
     ],
   ])('refuses a RUNNER_SECRET_PREVIOUS %s, never quoting it', (_what, extra, other) => {
-    const failure = failureOf({ ...valid, ...pool, ...extra });
+    const failure = failureOf({ ...valid, ...runner, ...extra });
     expect(failure.problems).toContainEqual(
       expect.stringMatching(
         new RegExp(`^RUNNER_SECRET_PREVIOUS: must not be the same value as ${other}`),
@@ -626,7 +616,7 @@ describe('loadConfig, the runner and its passes', () => {
   it('refuses a RUNNER_SECRET_PREVIOUS that is not a header-safe secret, never quoting it', () => {
     const failure = failureOf({
       ...valid,
-      ...pool,
+      ...runner,
       RUNNER_SECRET_PREVIOUS: 'sprocket previous secret 0123456789abcdef',
     });
     expect(failure.problems).toEqual([expect.stringMatching(/^RUNNER_SECRET_PREVIOUS: /)]);
@@ -636,19 +626,6 @@ describe('loadConfig, the runner and its passes', () => {
   it('refuses a RUNNER_SECRET_PREVIOUS with no RUNNER_SECRET', () => {
     const failure = failureOf({ ...valid, RUNNER_SECRET_PREVIOUS: PREVIOUS });
     expect(failure.problems).toContainEqual(expect.stringMatching(/^RUNNER_SECRET_PREVIOUS: /));
-    expect(failure.message).not.toContain(PREVIOUS);
-  });
-
-  it.each([
-    ['RUNNER_SECRET_PREVIOUS', PREVIOUS],
-    ['SHARED_POOL_MAX_SESSIONS', '5'],
-    ['SHARED_POOL_START_WAIT_MINUTES', '15'],
-    ['RUNNER_LEASE_SECONDS', '90'],
-  ])("refuses %s beside the runner's socket: only the shared pool reads it", (name, value) => {
-    const failure = failureOf({ ...valid, ...runner, [name]: value });
-    expect(failure.problems).toEqual([
-      expect.stringMatching(new RegExp(`^${name}: only the shared pool reads it`)),
-    ]);
     expect(failure.message).not.toContain(PREVIOUS);
   });
 
@@ -664,15 +641,6 @@ describe('loadConfig, the runner and its passes', () => {
       }
     },
   );
-
-  it('refuses RUNNER_WORKSPACE_ID alone, naming the three the runner needs', () => {
-    const failure = failureOf({ ...valid, RUNNER_WORKSPACE_ID: 'acme' });
-    expect(failure.problems).toEqual([
-      expect.stringMatching(
-        /^RUNNER_WORKSPACE_ID: .*RUNNER_SECRET, PASS_PRIVATE_KEY and SESSION_SECRETS_KEY/,
-      ),
-    ]);
-  });
 
   it('refuses one of the three alone, naming the two it needs', () => {
     const failure = failureOf({ ...valid, RUNNER_SECRET: SECRET });
