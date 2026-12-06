@@ -327,7 +327,10 @@ test('an attached image is drawn in the message that carries it, and again after
     await expect(page.locator('.cui-lightbox-image')).toBeVisible();
     await page.keyboard.press('Escape');
 
-    // A picture on this computer that a message embeds by its path opens large too.
+    // A picture on this computer that a message embeds by its path opens large too. The stand-in
+    // CLI starts no turn, so the first one fails; a message sent before it has would queue behind
+    // it and be held by its stop, never drawn as a message. Send it once that turn is over.
+    await expect(pane(page).locator('.cui-failure')).toBeVisible({ timeout: 60_000 });
     const shot = path.join(folder, 'shot.png');
     fs.writeFileSync(shot, PNG);
     await composer.fill(`Here it is: ![the shot](${shot})`);
