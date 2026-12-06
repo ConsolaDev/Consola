@@ -2253,10 +2253,11 @@ and admins included. The rules are in `company/domain/webRequests.ts` and
   Consola and may write in it at any time; there is no Slack thread, no
   plain-reply rule and no thread context.
 - **The trust is a Slack request's.** The orchestrator runs with full access
-  in its sandbox (`packages/host/AGENTS.md`, "Agent runs"), with the runner's
-  git token when the factory names a repository and none when it names none,
-  and the root guide's known gap holds: the sandbox loads the repository's own
-  `.claude` settings. Nothing in the message reaches a command line, an
+  in its sandbox (`packages/host/AGENTS.md`, "Agent runs"), with the session's
+  own git token when the factory names a repository (minted for that one
+  repository, for an hour, and renewed while it runs: "The runner pool") and
+  none when it names none, and the root guide's known gap holds: the sandbox
+  loads the repository's own `.claude` settings. Nothing in the message reaches a command line, an
   environment variable or a log line: the log hears ids and the outcome,
   never the text or the title.
 
@@ -2370,10 +2371,12 @@ in `adapters/persistence/tables.ts` and its store in
 
 ## The runner's socket
 
-A workspace's runner (`consola-runner`, `packages/runner`) connects out to the
-app, so the app never has to reach it (`company/adapters/runner/runnerSocket.ts`).
-Read `packages/runner-protocol/AGENTS.md` first: the messages are its, and it
-calls this side of the socket the cell.
+A workspace's runner connected out to the app on this socket, so the app never
+had to reach it (`company/adapters/runner/runnerSocket.ts`). `consola-runner`
+(`packages/runner`) dials it no more: it calls the shared pool's routes over
+HTTPS ("The runner pool"), and the socket stays until it is taken out. Read
+`packages/runner-protocol/AGENTS.md` first: the messages are its, and it calls
+this side of the socket the cell.
 
 - **Configuration.** `RUNNER_SECRET`, `PASS_PRIVATE_KEY` and
   `SESSION_SECRETS_KEY` go together: all three, or none, or the app refuses to
@@ -2963,11 +2966,13 @@ reached at an address of its own, and the browser never sees its sandbox's.
   and a call then reaches nothing: a follow-up is `host_unreachable`, a route
   503. Nothing logs them.
 - **Why a key of its own**, not `CONNECTION_SECRETS_KEY`: a sandbox's
-  credential lives as long as its session, and every runner reports its
-  sessions' hosts again after each `hello`, which it says as it reconnects
-  when the app restarts. So `SESSION_SECRETS_KEY` can change at any restart at
-  no lasting cost, where changing the connections' key loses every factory's
-  Slack app; and neither sealer opens what the other sealed.
+  credential lives as long as its session, where the connections' key keeps
+  every factory's Slack app and every workspace's model keys; and neither
+  sealer opens what the other sealed. A runner of the shared pool reports a
+  session's host once, as it starts, so a new `SESSION_SECRETS_KEY` leaves the
+  sessions running then unreachable through the gateway until they end, and
+  costs nothing after them. (On the runner's socket, every runner reported its
+  sessions' hosts again after each `hello`.)
 - **Configuration.** `GATEWAY_SECRET` (at least 32 printable characters with
   no space, as the runner's) and `SESSION_GATEWAY_URL` go together: both, or
   neither. The URL is an origin whose host starts with `{session}.`
