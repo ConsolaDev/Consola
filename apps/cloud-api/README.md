@@ -461,7 +461,7 @@ It writes only to a local PGlite folder (`DATABASE_URL=pglite:<folder>`) and
 refuses while anything listens on `PORT` on this machine's loopback or on
 `API_HOST`. Each workspace's first team gets the code review team's factory,
 with three agent runs of it: one that finished, one that failed because no
-runner was connected, and one a person stopped while it started. None claims a
+runner was online, and one a person stopped while it started. None claims a
 conversation: a finished one's record is not seeded, and the other two never
 ran. Seeding again records nothing new.
 

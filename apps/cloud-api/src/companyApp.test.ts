@@ -1496,7 +1496,7 @@ describe('agent teams', () => {
     });
   });
 
-  it('start an agent run on an opened pull request, which every member sees in Runs, failed when no runner is connected', async () => {
+  it('start an agent run on an opened pull request, which every member sees in Runs, failed when no runner is online', async () => {
     const logs = captureLogs();
     const { owner, member, general } = await acmeWithMembers();
     const factory = await makeFactory(owner, 'Reviews', general.id);
@@ -1529,7 +1529,7 @@ describe('agent teams', () => {
         status: 'failed',
         trigger: 'event',
         title: 'Price the catalog in euros',
-        error: 'No runner was connected for this workspace, so nothing ran.',
+        error: "No runner of Consola's pool was online, so nothing ran.",
         factory: expect.objectContaining({ id: factory.id }),
       }),
     ]);

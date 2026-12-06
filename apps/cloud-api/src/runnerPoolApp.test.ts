@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -75,6 +76,8 @@ import type { StandInGitHub } from './testing/standInGitHub.js';
 // answer but a claim's or a renewal's holds the model key or a git token (`afterEach`).
 
 // Stand-ins, never real credentials.
+/** The pass key's JWK, made for this run: its private half (`d`) must never leave the app. */
+const PASS_KEY = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
 /** Where a session's host listens, as its runner reports it, and the credential its sandbox needs. */
 const HOST_URL = 'https://3000-sbx-sprocket.e2b.app';
 const HOST_HEADER = 'e2b-traffic-access-token';
@@ -110,13 +113,16 @@ let gitHub: StandInGitHub;
 /** The session tokens the stand-in minted, in order. */
 const sessionMints = () => gitHub.sessionMints();
 
-/** Every secret of a test: the pool's tokens, the model key, a host's credential, each git token. */
+/**
+ * Every secret of a test: the pool's tokens, the model key, a host's credential, the pass key's
+ * private half, each git token. */
 const secrets = () => [
   POOL_RUNNER_SECRET,
   POOL_RUNNER_SECRET_PREVIOUS,
   MODEL_KEY,
   HOST_CREDENTIAL,
   TOKEN_PREFIX,
+  PASS_KEY.d ?? '',
   ...gitHub.mints.map((mint) => mint.token),
 ];
 
@@ -192,7 +198,10 @@ beforeEach(async () => {
   }
   written = [vi.spyOn(process.stdout, 'write'), vi.spyOn(process.stderr, 'write')];
   gitHub = await startStandInGitHub();
-  harness = await startApi({ pool: true, environment: gitHub.environment });
+  harness = await startApi({
+    pool: true,
+    environment: { ...gitHub.environment, PASS_PRIVATE_KEY: JSON.stringify(PASS_KEY) },
+  });
   reach = await served(harness.app);
 });
 

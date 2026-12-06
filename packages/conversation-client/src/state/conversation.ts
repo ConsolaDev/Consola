@@ -15,7 +15,7 @@
  *
  * A record is read only once the session has ended (the app says when, `ended`), then again every
  * `interval` while its route answers `none` or `copying`, until `grace` after the end. Either can
- * stay so for good (no batch was ever kept, or the runner never said `hello` again), so past the
+ * stay so for good (no batch was ever kept, or the copy was not sealed in time), so past the
  * grace the reads stop, and the state says the record was never kept. A `sealed` or `unreadable`
  * answer never changes, so it is read once. The grace is measured on the client's own clock, never
  * against a time the server wrote: a browser's clock can be minutes off the server's.

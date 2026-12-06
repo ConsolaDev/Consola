@@ -42,7 +42,13 @@ import { poolRunners } from './company/adapters/persistence/tables.js';
 import type { ROUTES } from './compose.js';
 import { startApi } from './testing/harness.js';
 import type { Harness, Member, Restarted } from './testing/harness.js';
-import { readyWorkspace, REPOSITORY, startStandInGitHub } from './testing/standInGitHub.js';
+import {
+  MODEL_KEY,
+  readyWorkspace,
+  REPOSITORY,
+  startStandInGitHub,
+  TOKEN_PREFIX,
+} from './testing/standInGitHub.js';
 
 // The session gateway's routes on the app as `main.ts` composes it (`startApi`, through
 // `composeApi`), with a runner of the shared pool that reports its session's host and the headers
@@ -136,7 +142,8 @@ type Running = {
 /**
  * The app as the shared pool runs it, with a gateway configured, served on a real port, and a
  * session `person` started, offered to a runner on its held poll, claimed, and reported running
- * at `HOST_URL`, needing `HOST_HEADERS`.
+ * at `HOST_URL`, needing `HOST_HEADERS`. Every case runs with `LOCAL_SANDBOXES=true` (the stand-in
+ * GitHub needs it), so none about a loopback host may rely on the app refusing one.
  */
 async function sessionRunning(environment: Record<string, string> = {}): Promise<Running> {
   const RUNNER_ID = `runner-${++runners}`;
@@ -298,8 +305,15 @@ describe("the session gateway's route", () => {
     expect(await answerOf(getGatewayRoute, unknown)).toEqual({ error: 'not_found' });
 
     const said = logs();
-    expect(said).not.toContain(GATEWAY_SECRET);
-    expect(said).not.toContain(HOST_HEADERS['e2b-traffic-access-token']);
+    for (const secret of [
+      GATEWAY_SECRET,
+      RUNNER_SECRET,
+      MODEL_KEY,
+      TOKEN_PREFIX,
+      HOST_HEADERS['e2b-traffic-access-token'],
+    ]) {
+      expect(said).not.toContain(secret);
+    }
   });
 
   it('is refused to every gateway when none is configured', async () => {
@@ -517,6 +531,9 @@ describe("a person's pages, with a gateway", () => {
     for (const answer of [issued, sessions]) {
       expect(JSON.stringify(answer)).not.toContain('e2b.app');
       expect(JSON.stringify(answer)).not.toContain(HOST_HEADERS['e2b-traffic-access-token']);
+      for (const secret of [RUNNER_SECRET, MODEL_KEY, TOKEN_PREFIX]) {
+        expect(JSON.stringify(answer)).not.toContain(secret);
+      }
     }
   });
 });

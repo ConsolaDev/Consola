@@ -202,6 +202,13 @@ describe('readRunnerMessage', () => {
 });
 
 describe('readCellMessage', () => {
+  it('refuses a session.stop as it refuses any type it does not know', () => {
+    const stop = { type: 'session.stop', sessionId: start.sessionId };
+    const read = readCellMessage(wire(stop));
+    expect(read).toEqual(readCellMessage(wire({ ...stop, type: 'session.kill' })));
+    expect(read.ok).toBe(false);
+  });
+
   it('reads session.start', () => {
     expect(readCellMessage(wire(start))).toEqual({ ok: true, value: start });
   });

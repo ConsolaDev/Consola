@@ -285,7 +285,7 @@ describe('a mention of the bot, through the whole API', () => {
         body: {
           channel: 'C0CATALOG',
           thread_ts: '1795000000.000100',
-          text: 'No runner was connected for this workspace, so nothing ran.',
+          text: "No runner of Consola's pool was online, so nothing ran.",
         },
       },
     ]);

@@ -9866,7 +9866,7 @@ export interface components {
             /** @description Those a runner online runs that the workspace has a model key for. */
             harnesses: ("claude" | "codex")[];
         };
-        /** @description A cloud session: a sandbox the workspace's runner runs for a person, or an agent run an automation started, which nobody types into. */
+        /** @description A cloud session: a sandbox a runner of Consola's pool runs for a person, or an agent run an automation started, which nobody types into. */
         CloudSession: {
             id: string;
             workspaceId: string;

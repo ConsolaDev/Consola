@@ -22,7 +22,7 @@ import type { TemplateSeed } from './seedTemplates.js';
  * Each workspace gets the code review team on its first team (`seedCodeReviewTeam`), and runs of
  * it, each a cloud session and its run as the app records them (`agentRunRecord`): a finished one
  * (`seedDemoAgentRun`), and two that never ran, so nothing claims a conversation that is not
- * there: one that failed because no runner was connected, and one a person stopped while it was
+ * there: one that failed because no runner was online, and one a person stopped while it was
  * starting. Ids are fixed per workspace (`demo-agent-run-<workspace>…`), so seeding again records
  * nothing new; a session already there is left as it is.
  */
@@ -92,7 +92,7 @@ async function seedUnstartedRun(
     hostUrl: null,
     error: null,
     errorCode: noneOnline ? CELL_FAILURE_CODES.runnerUnavailable : null,
-    runnerId: noneOnline ? null : 'demo-runner',
+    runnerId: null,
     createdAt,
     endedAt: noneOnline ? createdAt : createdAt + 40,
     origin: {

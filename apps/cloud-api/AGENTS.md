@@ -1661,8 +1661,9 @@ instead, and every start answers `no_runner`.
   recorded and queued never answers 500 for it.
 - **Statuses** (`nextStatus`): `starting` goes to `running` or `failed`, and
   `running` to `stopped` or `failed`. An ended session never moves again, and
-  an ended row ignores every update. A person's stop is the one other way to
-  end: it takes a `starting` or `running` row to `stopped`.
+  an ended row ignores every update. A person's stop ends a session too: it takes a
+  `starting` or `running` row to `stopped`. The app's own ends are in "The runner
+  pool".
 - **A failure's two sources, kept apart.** `error` is the message a runner
   reported (the provider's or the start script's), shown as it came.
   `errorCode` is a code the app decided itself (`CELL_FAILURE_CODES`:
@@ -2720,7 +2721,7 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
   rules on the row as a backstop.
 - **Whose.** A message counts only from the runner holding the session's
   lease at the number its call names (`receiveLeasedRecord`, checked with
-  `heldBy` before anything is read), as an update does: any other call is 409
+  `heldBy` before the copy is read, once the protocol's reader has read the call's body), as an update does: any other call is 409
   `lease_lost`, and no copy is touched. The call's path names the session,
   and the protocol's reader refuses a message about another one (400).
   `receiveRecordMessage` itself answers a message for a session the app does

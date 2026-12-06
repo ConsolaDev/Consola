@@ -42,7 +42,7 @@ describe('the sentences', () => {
     expect(said({ code: 'harness_not_offered' })).toBe(
       'No runner runs the harness Code review’s orchestrator runs on right now, so this can’t start.',
     );
-    expect(said({ code: 'no_runner' })).toContain('No runner is connected');
+    expect(said({ code: 'no_runner' })).toContain('No runner of Consola’s pool is online');
     expect(said({ code: 'no_model_key', harness: 'claude' })).toBe(
       'This workspace has no Claude Code key. An owner or admin can add one in Settings › Model keys.',
     );

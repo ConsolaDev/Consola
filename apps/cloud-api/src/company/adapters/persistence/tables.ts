@@ -369,7 +369,7 @@ export const conversationRecords = pgTable(
       columns: [table.sessionId],
       foreignColumns: [cloudSessions.id],
     }).onDelete('cascade'),
-    // Read by no query: a later migration can drop it.
+    // The sweep's scan of unsealed records reads it (`listUnleasedUnsealed`).
     index('conversation_record_unsealed_idx').on(table.workspaceId).where(sql`not ${table.sealed}`),
     check('conversation_record_copy_check', sql`${table.held} >= 1 and ${table.bytes} >= 0`),
     check(

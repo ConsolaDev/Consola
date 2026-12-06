@@ -30,8 +30,8 @@ export const SESSION_STATUS_WORDS: Readonly<Record<CloudSessionStatus, string>> 
   failed: 'Failed',
 };
 
-/** The API's `no_runner`: no runner is configured or connected for the workspace. */
-export const NO_RUNNER_WORDS = 'No runner is connected for this workspace.';
+/** The API's `no_runner`: no runner of Consola's pool is online. */
+export const NO_RUNNER_WORDS = 'No runner of Consola’s pool is online.';
 
 /**
  * What a session with no repository says where its repository would be: an agent run of a factory
@@ -154,9 +154,9 @@ const FAILURE_CODE_WORDS: Readonly<Record<CellFailureCode, (session: Failed) => 
   runner_unreachable: () => 'The runner couldn’t be reached to start this session.',
   runner_failed: () => 'The runner stopped this session without saying why.',
   runner_unavailable: () =>
-    'No runner was connected when the pull request’s event arrived, so this run never started.',
+    'No runner was online when the pull request’s event arrived, so this run never started.',
   repository_not_offered: ({ repository }) =>
-    `Consola can’t work on ${repository ?? 'its repository'}: neither this workspace’s runner nor its GitHub connection offers it.`,
+    `Consola can’t work on ${repository ?? 'its repository'}: this workspace’s GitHub connection doesn’t cover it.`,
   harness_not_offered: ({ harness }) =>
     `No runner ran ${HARNESS_NAMES[harness] ?? harness} at the time, so this never started.`,
   agent_run_invalid: () =>

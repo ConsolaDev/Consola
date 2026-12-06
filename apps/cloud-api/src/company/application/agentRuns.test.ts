@@ -581,7 +581,7 @@ describe("an agent run's run", () => {
     await started(REFUSED_BY.runners_offline);
     expect((await runOf('run-1')).run).toMatchObject({
       status: 'failed',
-      error: 'No runner was connected for this workspace, so nothing ran.',
+      error: "No runner of Consola's pool was online, so nothing ran.",
     });
   });
 

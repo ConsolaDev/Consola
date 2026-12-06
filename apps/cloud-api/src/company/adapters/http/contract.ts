@@ -940,7 +940,7 @@ export const CloudSession = z
   })
   .openapi('CloudSession', {
     description:
-      "A cloud session: a sandbox the workspace's runner runs for a person, or an agent run an automation started, which nobody types into.",
+      "A cloud session: a sandbox a runner of Consola's pool runs for a person, or an agent run an automation started, which nobody types into.",
   });
 
 export const CloudSessionOptions = z
