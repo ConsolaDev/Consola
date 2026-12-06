@@ -20,6 +20,7 @@ import { schema as accounts } from './accounts/adapters/persistence/schema.js';
 import { requireCaller, WORKSPACE_HEADER } from './company/adapters/http/caller.js';
 import type { CompanyEnv } from './company/adapters/http/caller.js';
 import {
+  deleteFactoryStar,
   deleteTeam,
   deleteTeamMember,
   getCloudSession,
@@ -40,6 +41,7 @@ import {
   postFactory,
   postFactoryVersion,
   postTeam,
+  putFactoryStar,
   putTeamMember,
 } from './company/adapters/http/contract.js';
 import { GATEWAY_SOCKET_CHECK_PATH } from './company/adapters/http/gatewayContract.js';
@@ -795,6 +797,7 @@ type FactoryBody = {
   source: { kind: 'stored' };
   latestVersion: number;
   updatedAt: string;
+  starredAt: string | null;
 };
 type FileBody = { path: string; content: string };
 
@@ -837,6 +840,7 @@ describe('factories', () => {
       source: { kind: 'stored' },
       latestVersion: 1,
       updatedAt: expect.any(String),
+      starredAt: null,
     });
     expect(await ask(getFactory, `/api/factories/${deploys.id}`, member)).toEqual({
       status: 200,
@@ -959,6 +963,74 @@ describe('factories', () => {
     // Once in Platform, the member sees its factory.
     await ask(putTeamMember, `/api/teams/${platform.id}/members/${member.personId}`, owner);
     expect(await factoriesSeenBy(member)).toEqual(['Deploys', 'Reviews']);
+  });
+
+  it('are starred by each person for themselves, and say when in every answer', async () => {
+    const { owner, member, general } = await acmeWithMembers();
+    const deploys = await makeFactory(owner, 'Deploys', general.id);
+    const reviews = await makeFactory(owner, 'Reviews', general.id);
+    const star = (who: Member, id: string) => ask(putFactoryStar, `/api/factories/${id}/star`, who);
+    const unstar = (who: Member, id: string) =>
+      ask(deleteFactoryStar, `/api/factories/${id}/star`, who);
+    const starsOf = async (who: Member) => {
+      const answer = await ask(listFactories, '/api/factories', who);
+      return Object.fromEntries(
+        (answer.body as { factories: FactoryBody[] }).factories.map((f) => [f.name, f.starredAt]),
+      );
+    };
+
+    expect(await star(member, reviews.id)).toEqual({ status: 204, body: undefined });
+    const listed = await starsOf(member);
+    expect(listed).toEqual({ Deploys: null, Reviews: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) });
+    // Each person's own: the owner starred nothing.
+    expect(await starsOf(owner)).toEqual({ Deploys: null, Reviews: null });
+
+    // Starring again keeps the first time; every answer about the factory carries it.
+    expect(await star(member, reviews.id)).toEqual({ status: 204, body: undefined });
+    expect(await starsOf(member)).toEqual(listed);
+    expect((await ask(getFactory, `/api/factories/${reviews.id}`, member)).body).toMatchObject({
+      factory: { starredAt: listed.Reviews },
+    });
+    const renamed = await ask(patchFactory, `/api/factories/${reviews.id}`, member, {
+      body: { name: 'Code reviews' },
+    });
+    expect(renamed).toMatchObject({ status: 200, body: { starredAt: listed.Reviews } });
+
+    expect(await unstar(member, reviews.id)).toEqual({ status: 204, body: undefined });
+    expect(await unstar(member, reviews.id)).toEqual({ status: 204, body: undefined });
+    expect(await unstar(member, deploys.id)).toEqual({ status: 204, body: undefined });
+    expect(await starsOf(member)).toEqual({ 'Code reviews': null, Deploys: null });
+  });
+
+  it('are starred only where the caller sees them, and a star outlives losing sight', async () => {
+    const { owner, admin, member } = await acmeWithMembers();
+    const platform = await makeTeam(owner, 'Platform');
+    const deploys = await makeFactory(owner, 'Deploys', platform.id);
+    const path = `/api/factories/${deploys.id}/star`;
+    const notFound = { status: 404, body: { error: 'factory_not_found' } };
+
+    // The member is not in Platform, so the factory is not there for them.
+    expect(await ask(putFactoryStar, path, member)).toEqual(notFound);
+    expect(await ask(deleteFactoryStar, path, member)).toEqual(notFound);
+    expect(await ask(putFactoryStar, '/api/factories/no-such-factory/star', admin)).toEqual(
+      notFound,
+    );
+
+    // Another workspace's factory is not there either.
+    const elsewhereOwner = await harness.member('owner');
+    expect(await ask(putFactoryStar, path, elsewhereOwner)).toEqual(notFound);
+
+    // Starred while in Platform, kept unseen once out of it, and shown again once back.
+    const membership = `/api/teams/${platform.id}/members/${member.personId}`;
+    await ask(putTeamMember, membership, owner);
+    expect(await ask(putFactoryStar, path, member)).toEqual({ status: 204, body: undefined });
+    await ask(deleteTeamMember, membership, owner);
+    expect(await factoriesSeenBy(member)).not.toContain('Deploys');
+    await ask(putTeamMember, membership, owner);
+    const [shown] = (
+      (await ask(listFactories, '/api/factories', member)).body as { factories: FactoryBody[] }
+    ).factories.filter((f) => f.id === deploys.id);
+    expect(shown?.starredAt).toEqual(expect.any(String));
   });
 
   it('are made only for a team the caller sees, with a name unique in the workspace', async () => {

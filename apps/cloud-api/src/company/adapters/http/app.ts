@@ -3,6 +3,7 @@ import type {
   AppDocumentAddressPorts,
   CloudSessionPorts,
   ConversationRecordStore,
+  FactoryStarStore,
   FactoryStore,
   MembershipReader,
   RunStore,
@@ -15,6 +16,7 @@ import { requireCaller } from './caller.js';
 import type { WhoIsAsking } from './caller.js';
 import { cloudSessionRoutes } from './cloudSessions.js';
 import {
+  deleteFactoryStar,
   deleteTeam,
   deleteTeamMember,
   getCloudSession,
@@ -41,6 +43,7 @@ import {
   postFactoryVersion,
   postTeam,
   putCloudSessionLinkScope,
+  putFactoryStar,
   putTeamMember,
 } from './contract.js';
 import { factoryRoutes } from './factories.js';
@@ -62,6 +65,8 @@ export const COMPANY_ROUTES = [
   patchFactory,
   getFactoryVersion,
   postFactoryVersion,
+  putFactoryStar,
+  deleteFactoryStar,
   listFactoryTemplates,
   listRuns,
   getRun,
@@ -87,6 +92,8 @@ export type CompanyRouteDeps = {
   membership: MembershipReader;
   teams: TeamStore;
   factories: FactoryStore;
+  /** The factories each person starred. */
+  factoryStars: FactoryStarStore;
   runs: RunStore;
   cloudSessions: CloudSessionPorts;
   /** Each cloud session's record, as its runner copied it out. */
@@ -132,7 +139,7 @@ export function registerCompanyRoutes(app: OpenAPIHono, deps: CompanyRouteDeps):
   const caller = requireCaller({ whoIsAsking, membership });
 
   teamRoutes(app, { caller, teams, membership });
-  factoryRoutes(app, { caller, teams, factories });
+  factoryRoutes(app, { caller, teams, factories, stars: deps.factoryStars });
   runRoutes(app, { caller, teams, factories, runs });
   cloudSessionRoutes(app, {
     caller,

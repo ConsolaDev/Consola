@@ -1112,6 +1112,129 @@ code {
   color: var(--text-2);
 }
 
+/* ---- Stars: a factory's star wherever it shows, and the Starred group ---- */
+
+/* A factory's star: a small button laid over the end of what it sits beside, never inside it.
+   Filled while the factory is starred; unstarred, it shows only while its place is pointed at or
+   holds the keyboard (each place says which, below). Grey as every icon of the sidebar is. */
+.star-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity 120ms var(--ease-out-quart),
+    color 120ms var(--ease-out-quart),
+    background 120ms var(--ease-out-quart);
+}
+
+.star-button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.star-button[aria-pressed="true"] {
+  opacity: 1;
+  color: var(--text-2);
+}
+
+.star-button:focus-visible {
+  opacity: 1;
+  outline: 1px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+
+/* Starred just now: it pops once. */
+.star-button[data-popped] > svg {
+  animation: star-pop 360ms var(--ease-out-quart);
+}
+
+@keyframes star-pop {
+  0% {
+    transform: scale(0.55);
+  }
+  55% {
+    transform: scale(1.25);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* With no pointer to hover, every star shows. */
+@media (hover: none) {
+  .star-button {
+    opacity: 1;
+  }
+}
+
+/* The picker's trigger: its star sits in the room the trigger keeps for it, before the chevrons,
+   where Entire puts its heart. */
+.factory-trigger-row {
+  position: relative;
+}
+
+.factory-trigger-star-room {
+  flex: none;
+  width: 20px;
+}
+
+.factory-trigger-star {
+  position: absolute;
+  top: 8px;
+  right: 29px;
+}
+
+.factory-trigger-row:hover .factory-trigger-star,
+.factory-trigger-row:focus-within .factory-trigger-star {
+  opacity: 1;
+}
+
+/* The Starred group: a row per starred factory, its tile and name, and its star at the row's end
+   while the row is pointed at or holds the keyboard. The current factory's row keeps a quiet
+   fill, lighter than an open page's. */
+.starred-item {
+  position: relative;
+}
+
+.starred-row {
+  padding-right: 30px;
+}
+
+.starred-row[aria-current="true"] {
+  background: color-mix(in srgb, var(--hover) 60%, transparent);
+}
+
+.starred-row[aria-current="true"]:hover {
+  background: var(--hover);
+}
+
+.starred-row-star {
+  position: absolute;
+  top: 5px;
+  right: 4px;
+}
+
+/* Hidden until pointed at only where a pointer can point; with none, it shows (above). */
+@media (hover: hover) {
+  .starred-row-star[aria-pressed="true"] {
+    opacity: 0;
+  }
+}
+
+.starred-item:hover .starred-row-star,
+.starred-item:focus-within .starred-row-star {
+  opacity: 1;
+}
+
 /* Unsaved edits left on a factory's definition: a quiet dot at its row's end, as an editor's tab
    shows one. */
 .nav-unsaved {
@@ -1929,8 +2052,13 @@ a.crumb:focus-visible,
     transition: none;
   }
 
+  .star-button {
+    transition: none;
+  }
+
   .rail-notice,
   .panel-shade,
+  .star-button[data-popped] > svg,
   .factory-trigger-face[data-swapped],
   .crumbs-item[data-settled] > * {
     animation: none;

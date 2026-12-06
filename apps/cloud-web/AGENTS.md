@@ -72,7 +72,10 @@ The app is built in layers, and imports point inward only.
   `hashOfFactoryRuns`, finding one by what is typed, `factoriesNamed`,
   `factoriesMatching` and `matchIn`, a new one by that name,
   `newFactoryNameOf`, and the one last picked as this browser keeps it,
-  `readPickedText`) and their sentences (`factoryMessages.ts`); where the
+  `readPickedText`) and their sentences (`factoryMessages.ts`); the factories
+  the person starred (`factoryStars.ts`: `StarAnswer`, a press shown before
+  the list agrees, `StarPress`, `pressed`, `settled` and `shownWithPresses`,
+  and `starredOf` and `isStarred`; see "Factories"); where the
   dashboard is (`dashboardPlace.ts`: `DashboardPlace`, `placeOf`, the factory
   the address names, `factoryNamedBy`, and the panel's row for the page on
   screen, `openRowsOf`) and the breadcrumb bar it shows (`crumbs.ts`: `Crumb`,
@@ -148,7 +151,8 @@ The app is built in layers, and imports point inward only.
   (`workspaceCalls.ts`: `workspaceCalls`, the way every service of a
   workspace's calls the API, naming the workspace and reading the caller's
   refusals; `teams.ts`: `teamsService`;
-  `factories.ts`: `factoriesService`, a factory's files saved included; `runs.ts`: `runsService`;
+  `factories.ts`: `factoriesService`, a factory's files saved and its star
+  (`setStar`) included; `runs.ts`: `runsService`;
   `cloudSessions.ts`: `cloudSessionsService`; `sessionChat.ts`:
   `openSessionChat`, a running session's chat over
   `@consola/conversation-client`, kept across its end, and
@@ -218,7 +222,9 @@ The app is built in layers, and imports point inward only.
   `McpConnections.tsx` and `McpConnectionDialog.tsx` (see "MCP connections"),
   whose loading shape it shares with Connections (`ConnectionParts.tsx`), and
   the breadcrumb bar on every page, `Crumbs.tsx`, with what it knows of each
-  run, `runCrumbs.ts`; the Agents panel's Factory group `FactoryGroup.tsx`,
+  run, `runCrumbs.ts`; the Agents panel's Starred group `StarredGroup.tsx`,
+  with a factory's star wherever it shows, `StarButton.tsx`, and the
+  person's presses of stars, `useFactoryStars.ts`; its Factory group `FactoryGroup.tsx`,
   with the picker,
   `FactoryPicker.tsx`, `FactoryTile`, `Highlighted` (the part of a name that
   matched), `useFactories`, the list handed to the pages that show it,
@@ -449,6 +455,38 @@ Factories page lists them all.
   quiet line under the heading (loading, Consola Cloud not answering, another
   workspace open, signed out), with Try again where it helps; no factory is
   "No factories yet", with New factory beside it and + still there.
+- **Stars are the person's own, kept on their account** (the API's
+  `factory_star`: `apps/cloud-api/AGENTS.md`, "Factories"), so they follow
+  them to every browser. The list says on every factory when the person
+  starred it (`starredAt`), so the one read is every place's. A factory's star
+  (`StarButton`, a toggle named "Star <name>" whose `aria-pressed` says
+  whether it is starred, its tip what a press does) sits beside the picker's
+  trigger, before its chevrons, where Entire puts its heart (the trigger
+  keeps its room, so a name never runs under it), and at the end of each row
+  of the Factories page, never inside the trigger or a row's link. It shows
+  filled while the factory is starred, and otherwise while its place is
+  pointed at or holds the keyboard (always, with no pointer to hover);
+  starring it pops it once. A press shows at once everywhere
+  (`useFactoryStars`, laid over the list with `shownWithPresses`) and is
+  sent (`factoriesService.setStar`: `PUT` or `DELETE
+  /api/factories/{factoryId}/star`); a factory's presses go one after
+  another, so the API ends as the last says, the list is read again once the
+  API took it, and only then is the press let go (`settled`), so nothing
+  blinks. A press the API refused goes back at once and is said in one line
+  (`starFailureLine`) with Try again, in the Starred group and above the
+  Factories page's rows, until the next press. Presses never cross to
+  another workspace.
+- **The Starred group** (`StarredGroup`), between Factories and the Factory
+  group, after Entire's Favorites, shows only while something is starred (or
+  a press failed): the heading Starred over a row per starred factory, in the
+  order starred (`starredOf`), its 16px tile and name. A row is a link to
+  where the picker would lead (`destinationOfPick`), so choosing it picks
+  that factory in the Factory group under it and keeps the kind of page; the
+  current factory's row keeps a quiet fill (`aria-current`), lighter than an
+  open page's. A row's star, at its end while the row is pointed at or holds
+  the keyboard, takes it out; with the keyboard on it, the keyboard goes to
+  the next row's star (or the one before), or to the picker's trigger once
+  none is left.
 - **The current factory** (`currentFactoryOf`) is the one the address names
   (`factoryNamedBy`): a factory's page, the Runs list narrowed to one
   factory, or a run once its record (or the list that showed it) says its
@@ -1398,8 +1436,8 @@ and the page sits on a sheet beside it:
   panel's divider, so everything in it centres there.
 - **The panel** (`SectionPanel`) beside the rail lists the open rail
   section's pages, laid out as the desktop's sidebar: for Agents, Overview,
-  Runs and Factories, then the Factory group, the picker and the current
-  factory's rows (see "Factories"); for
+  Runs and Factories, then the Starred group, then the Factory group, the
+  picker and the current factory's rows (see "Factories"); for
   Customize, MCPs (see "MCP connections"), where its skills, plugins
   and hooks will join as pages of their own; under a head
   row that holds the toggle's place and the section's name. A hairline parts

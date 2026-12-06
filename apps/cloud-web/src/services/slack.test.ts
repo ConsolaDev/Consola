@@ -89,6 +89,7 @@ const codeReview: Factory = {
   source: { kind: 'stored' },
   latestVersion: 2,
   updatedAt: '2026-11-27T09:00:00.000Z',
+  starredAt: null,
 };
 const releases: Factory = { ...codeReview, id: 'f-2', name: 'Releases' };
 

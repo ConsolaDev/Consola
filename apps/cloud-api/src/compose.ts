@@ -459,6 +459,7 @@ export async function composeApi(
     membership,
     teams: company.teams,
     factories: company.factories,
+    factoryStars: company.factoryStars,
     runs: company.runs,
     cloudSessions,
     records: company.conversationRecords,

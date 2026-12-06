@@ -239,7 +239,9 @@ Each part is built in rings, and imports point inward only.
   `RelayCall`, `readRelayCalls`, `toolsUnderGrant`). It is plain TypeScript,
   with no I/O, and no package but the two shared ones (below).
 - `company/application/` holds the use cases: `checkHealth`; the teams' in
-  `teams.ts`; the factories' in `factories.ts` (`factoryTemplates` too); the
+  `teams.ts`; the factories' in `factories.ts` (`factoryTemplates` too), and
+  their stars' (`factoryStarsOf`, `starFactory`, `unstarFactory`) in
+  `factoryStars.ts`; the
   runs' in `runs.ts`; the demo seed's `seedEveryWorkspace` (`seedDemoRuns.ts`),
   with `seedCodeReviewTeam` and `seedDemoAgentRun`; the agent runs'
   `startAgentRunsFor` and `startAgentRun` in `agentRuns.ts`; what every request
@@ -266,6 +268,7 @@ Each part is built in rings, and imports point inward only.
   `pinRepository`, `mintSessionToken` and `sessionGitTokens`, in
   `sessionGitTokens.ts`). `ports.ts` holds the stores,
   the probes, the `MembershipReader`, the `TeamStore`, the `FactoryStore`, the
+  `FactoryStarStore`, the
   `RunStore`, the `CloudSessionStore`, the `ConversationRecordStore` (with
   `RecordCopyPorts` and `SessionRecordPorts`), the `RunnerLeaseStore` (the
   shared pool's leases and runners, with `QueuedStart` and `ClaimResult`),
@@ -1373,6 +1376,18 @@ and the routes in `adapters/http/factories.ts`, all under `company/`.
   points at its team through both ids, so its team is always one of its own
   workspace, and a version points at its factory, and a file at its version,
   the same way.
+- **Stars are each person's own** (`factory_star`: `workspace_id`,
+  `person_id`, `factory_id`, `starred_at`, gone with its factory). A person
+  stars a factory they see, `PUT /api/factories/{factoryId}/star`, and takes
+  the star off with `DELETE` the same path, each 204 and safe to send again
+  (a second star keeps the first `starred_at`); a factory they do not see is
+  404 `factory_not_found`, and nothing is written. Every factory an answer
+  holds (the list, one factory, a made or changed one) carries `starredAt`,
+  the caller's own, or null (`withStar`, the store's `starredBy`). A star
+  outlives its person's sight of the factory: it is kept, read only beside
+  the factories they see now, and shows again if they see it again. The web
+  app's Starred group reads them from the list (`apps/cloud-web/AGENTS.md`,
+  "Factories").
 - **The files** are an agent team's (below, "Agent runs"), each a path inside
   the factory's folder and its text: `factory.yml` (`version: 1` and `repos:`,
   the repositories it works in), `agents/<name>/agent.md`,
