@@ -1739,6 +1739,87 @@ describe('makeSandboxSessions, from a claim', () => {
       ),
   );
 
+  it("fails the session, and stops its sandbox, when its git token's write never answers, and starts nothing", () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          callTimeout: Duration.millis(300),
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+          provider: (fake) => ({
+            ...byId(fake),
+            create: async (options) => {
+              const sandbox = await fake.create(options);
+              return {
+                ...sandbox,
+                writeFile: (path, content) =>
+                  path === TOKEN_NEXT
+                    ? new Promise<void>(() => undefined)
+                    : sandbox.writeFile(path, content),
+              };
+            },
+          }),
+        });
+        yield* h.start(startOf('session-acme-token-hangs'));
+        expect(yield* h.next).toEqual({
+          type: 'session.update',
+          sessionId: 'session-acme-token-hangs',
+          status: 'failed',
+          error: "The session's git token could not be written into the sandbox within 0.3 s.",
+        });
+        yield* h.untilEnded('session-acme-token-hangs');
+        expect(h.fake.sandboxes[0]?.state).toBe('stopped');
+        // Neither moved into place nor the start script run.
+        expect(h.fake.sandboxes[0]?.commands).toEqual([]);
+        expectNoSecret(h);
+      }),
+    ));
+
+  it('logs a fresh token that could not be written, never quoting it, and the session runs on', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+          provider: (fake) => ({
+            ...byId(fake),
+            create: async (options) => {
+              const sandbox = await fake.create(options);
+              return {
+                ...sandbox,
+                writeFile: async (path, content) => {
+                  const text = new TextDecoder().decode(content);
+                  if (text.includes(FRESH_TOKEN)) throw new Error(`No room for ${text.trim()}`);
+                  await sandbox.writeFile(path, content);
+                },
+              };
+            },
+          }),
+        });
+        const sessionId = 'session-acme-fresh-fails';
+        yield* h.start(startOf(sessionId));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        h.secrets.add(sessionId, [FRESH_TOKEN]);
+        yield* h.sessions.writeGitToken(sessionId, FRESH_TOKEN);
+        expect(h.logged).toContainEqual(
+          expect.stringMatching(
+            /^session session-acme-fresh-fails: its fresh git token was not written: The session's git token could not be written into the sandbox: .*No room for \[redacted\]$/,
+          ),
+        );
+        // The session runs on, its file holding the token before, and nothing was moved.
+        yield* Effect.sleep(Duration.millis(100));
+        expect(finalsOf(h.sent, sessionId)).toEqual([]);
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+        expect(h.fake.sandboxes[0]?.files.readText(GIT_TOKEN_FILE)).toBe(`${GIT_TOKEN}\n`);
+        expect(
+          h.fake.sandboxes[0]?.commands.filter((command) => command.argv[0] === 'mv'),
+        ).toHaveLength(1);
+        yield* h.sessions.stopAll;
+        expect(finalsOf(h.sent, sessionId)).toEqual([
+          { type: 'session.update', sessionId, status: 'stopped' },
+        ]);
+        expectNoSecret(h);
+      }),
+    ));
+
   it("lets an abandoned session go: reads it no more, renews and stops nothing, says no end, and drops its record's copy", () =>
     run(
       Effect.gen(function* () {
@@ -1899,6 +1980,109 @@ describe('makeSandboxSessions, when a stop, an abandon or a token comes around a
         expect(h.events).toEqual([]);
         yield* h.sessions.stopAll;
         expect(h.fake.sandboxes[0]?.state).toBe('running');
+      }),
+    ));
+
+  it("asks nothing more of an abandoned session's sandbox: a token under way is not moved into place, and a fresh one waiting behind it is not written", () =>
+    run(
+      Effect.gen(function* () {
+        const written = gate();
+        let writing = false;
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+          provider: (fake) => ({
+            ...byId(fake),
+            create: async (options) => {
+              const sandbox = await fake.create(options);
+              return {
+                ...sandbox,
+                // The first write (the claim's token) waits for the test.
+                writeFile: async (path, content) => {
+                  if (!writing) {
+                    writing = true;
+                    await written.opened;
+                  }
+                  await sandbox.writeFile(path, content);
+                },
+              };
+            },
+          }),
+        });
+        const sessionId = 'session-acme-lost-writing';
+        yield* h.start(startOf(sessionId));
+        yield* until(() => writing, "the start's write");
+        // A fresh token waits behind the start's write, as a renewal's would.
+        h.secrets.add(sessionId, [FRESH_TOKEN]);
+        const fresh = yield* h.sessions
+          .writeGitToken(sessionId, FRESH_TOKEN)
+          .pipe(Effect.forkChild);
+        yield* Effect.sleep(Duration.millis(50));
+        yield* h.sessions.abandon(sessionId);
+        written.open();
+        yield* Fiber.join(fresh);
+        yield* Effect.sleep(Duration.millis(200));
+        // The write under way finished, and nothing followed it: no move, no fresh write, no
+        // start script, no stop.
+        expect(writesAndCommands(h)).toEqual([['write', TOKEN_NEXT, `${GIT_TOKEN}\n`]]);
+        expect(h.fake.sandboxes[0]?.files.paths()).toEqual([TOKEN_NEXT]);
+        expect(h.events.some((event) => event.kind === 'stop')).toBe(false);
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+        expect(h.said).toEqual([
+          {
+            sessionId,
+            update: { type: 'session.update', sessionId },
+            sandboxId: 'fake-1',
+          },
+        ]);
+        expect(h.logged.some((logged) => logged.includes('wrote a fresh git token'))).toBe(false);
+        expectNoSecret(h);
+      }),
+    ));
+
+  it("writes no more of an abandoned agent run's files than the batch under way, and no token", () =>
+    run(
+      Effect.gen(function* () {
+        const written = gate();
+        let writing = false;
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+          provider: (fake) => ({
+            ...byId(fake),
+            create: async (options) => {
+              const sandbox = await fake.create(options);
+              return {
+                ...sandbox,
+                // The first file of the first batch waits for the test.
+                writeFile: async (path, content) => {
+                  if (!writing) {
+                    writing = true;
+                    await written.opened;
+                  }
+                  await sandbox.writeFile(path, content);
+                },
+              };
+            },
+          }),
+        });
+        const sessionId = 'session-acme-lost-files';
+        // Ten files and the run itself: a batch of eight, then three.
+        const files = Array.from({ length: 10 }, (_, index) => ({
+          path: `agents/agent-${index}.md`,
+          content: `# Agent ${index}\n`,
+        }));
+        yield* h.start({
+          ...startOf(sessionId),
+          agentRun: { agent: 'orchestrator', prompt: 'Review it.', agents: [], files },
+        });
+        yield* until(() => writing, 'the first batch');
+        yield* h.sessions.abandon(sessionId);
+        written.open();
+        yield* Effect.sleep(Duration.millis(200));
+        const writes = writesAndCommands(h);
+        expect(writes).toHaveLength(8);
+        expect(writes.every(([kind, path]) => kind === 'write' && path !== TOKEN_NEXT)).toBe(true);
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+        expect(h.events.some((event) => event.kind === 'stop')).toBe(false);
       }),
     ));
 

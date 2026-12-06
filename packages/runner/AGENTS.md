@@ -208,9 +208,10 @@ to the pool yet: until the work loop and the record copy are on HTTPS
   `localProvider.test.ts`). Its sandboxes have the template's finish script
   too (`SESSION_FINISH_ARGV`: SIGTERM to the session's host, 1 when none runs),
   `mv -f FROM TO` within the sandbox's folder (how a git token is put in place;
-  any other command but these exits 127), and a sandbox's stop sends SIGTERM to what still runs that was not asked to
-  finish, or, with `CONSOLA_TEST_SANDBOX_STOP=kills` (`stopKillsForTests`),
-  SIGKILL to all of it, as E2B's stop destroys a sandbox.
+  any other command but these exits 127), and a sandbox's stop sends SIGTERM
+  to what still runs that was not asked to finish, or, with
+  `CONSOLA_TEST_SANDBOX_STOP=kills` (`stopKillsForTests`), SIGKILL to all of it,
+  as E2B's stop destroys a sandbox.
 - **A session's sandbox** (`adapters/sandboxSessions.ts`). Each session the
   work claims (`work.ts`) is started from its claim (the protocol's
   `SessionClaim`): its start, the workspace's model key and, with a repository,
@@ -270,16 +271,20 @@ to the pool yet: until the work loop and the record copy are on HTTPS
     command is ignored, so nothing more reaches its record's copy or the
     cell), stops renewing its sandbox's lifetime, drops its record's copy
     with no word to the cell and no seal (`RecordCopier.drop`), says no end,
-    and never stops its sandbox or calls its provider: a sandbox still being
-    made is left running once made, and neither the cell's stop nor the
-    runner's own reaches it after. It returns once the session's path here is
-    over.
+    and never stops its sandbox or asks its provider anything more: a call
+    already under way (a create, a file's write) runs on, but nothing follows
+    it (a sandbox still being made is left running once made; a token being
+    written is not moved into place, and one waiting behind it is not written;
+    no further batch of an agent run's files is written), and neither the
+    cell's stop nor the runner's own reaches it after. It returns once the
+    session's path here is over.
 - **A session with no repository** (a `session.start` that leaves
   `repository` out: an agent run of a factory that names none; its claim
   brings no git token). Its sandbox gets no `CONSOLA_REPOSITORY`, neither
   `CONSOLA_GIT_TOKEN_FILE` nor `CONSOLA_GH_TOKEN_FILE` (`sandboxEnvFor`), and
-  no token file is written, nor a fresh token, so its agents can push nowhere; the start script clones nothing and leaves
-  `/workspace/repo` empty, where the host works. An agent run's files still go
+  no token file is written, nor a fresh token, so its agents can push nowhere;
+  the start script clones nothing and leaves `/workspace/repo` empty, where the
+  host works. An agent run's files still go
   under `AGENT_RUN_FACTORY_DIR`. The templates built before 2026-11-27 clone
   unconditionally, so such a session fails there until they are rebuilt
   (`packages/host/sandbox-template/README.md`).
@@ -302,14 +307,15 @@ to the pool yet: until the work loop and the record copy are on HTTPS
   stop it up to that second before the cap, so the runner's own stop at the
   cap comes first (`lifetimeStopAfterMs`, "Backstops").
 - **What a line becomes** (the protocol's `readSessionLine`, `updateForLine`;
-  stdout arrives in chunks, `HostLineBuffer` makes them lines). `ready` exposes the port it names
-  (never a fixed 7420) and says `{ status: 'running', hostUrl, hostHeaders }`
-  with the provider's address, once it is an origin the cell takes
-  (`isHostUrl`), and the headers a request there needs (`exposePort`'s
-  `headers`: a locked sandbox's credential, empty for public ports, checked by
-  `isHostHeaders`, logged nowhere), which the cell keeps sealed and its
-  callers add; an address or headers that cannot be had fail the session and
-  stop its sandbox. `title` says the title, and `agent-run` the run's report (`agentRun`, below).
+  stdout arrives in chunks, `HostLineBuffer` makes them lines). `ready` exposes
+  the port it names (never a fixed 7420) and says
+  `{ status: 'running', hostUrl, hostHeaders }` with the provider's address,
+  once it is an origin the cell takes (`isHostUrl`), and the headers a request
+  there needs (`exposePort`'s `headers`: a locked sandbox's credential, empty
+  for public ports, checked by `isHostHeaders`, logged nowhere), which the cell
+  keeps sealed and its callers add; an address or headers that cannot be had
+  fail the session and stop its sandbox. `title` says the title, and
+  `agent-run` the run's report (`agentRun`, below).
   `sandbox-link` (42.49, CON-217; the protocol's "Sandbox links") exposes the
   port it names, judged as the line is read (`sandboxLinkRefusal`): only after
   `ready` and before the session's end, never the host's own port, never one
@@ -319,9 +325,10 @@ to the pool yet: until the work loop and the record copy are on HTTPS
   once and `SANDBOX_LINKS_PER_SESSION_MAX` at most; the provider's call then
   runs on a fiber of its own, within `SANDBOX_CALL_TIMEOUT`, so the lines
   behind it go on being read. It says `{ link: { port, url, headers, endsBy } }`
-  (`endsBy` the lifetime cap, in seconds); a port that cannot be exposed, or at an address or with headers
-  the cell does not take, is logged by its number, never the session's
-  failure. It names no one: who may open a link is the cell's to say. The start script's `clone-failed` says `failed` with its
+  (`endsBy` the lifetime cap, in seconds); a port that cannot be exposed, or at
+  an address or with headers the cell does not take, is logged by its number,
+  never the session's failure. It names no one: who may open a link is the
+  cell's to say. The start script's `clone-failed` says `failed` with its
   message, and is read only before `ready` (the script prints it before the
   host runs). `status`, `dev-pass`, the host's `exit` and anything unreadable
   say nothing, and the record's lines go to that session's own copy instead

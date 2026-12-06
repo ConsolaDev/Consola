@@ -263,13 +263,17 @@ const FILE_WRITES_AT_ONCE = 8;
 
 /**
  * Writes `files` into `sandbox`, a few at a time; the first that fails rejects, naming its path
- * (an agent run's own, never a secret) with the provider's reason.
+ * (an agent run's own, never a secret) with the provider's reason. No batch begins once the
+ * session is no longer this runner's (`stillOurs`): a call cut short runs on, but nothing follows
+ * it.
  */
 const writeFiles = async (
   sandbox: Sandbox,
   files: ReadonlyArray<{ readonly path: string; readonly content: string }>,
+  stillOurs: () => boolean,
 ): Promise<void> => {
   for (let from = 0; from < files.length; from += FILE_WRITES_AT_ONCE) {
+    if (!stillOurs()) return;
     await Promise.all(
       files.slice(from, from + FILE_WRITES_AT_ONCE).map(async (file) => {
         try {
@@ -292,12 +296,19 @@ const TOKEN_NOT_WRITTEN = "The session's git token could not be written into the
  * Puts `token` in the sandbox's token file: written whole beside it (`GIT_TOKEN_NEXT_FILE`), then
  * moved over it by a command that names paths and no token (`GIT_TOKEN_MOVE_ARGV`), so git's
  * helper, which reads the file at every call, never reads half of one. Rejects with the
- * provider's reason; E2B's `writeFile` makes the missing folders.
+ * provider's reason; E2B's `writeFile` makes the missing folders. Answers false, moving nothing,
+ * once the session is no longer this runner's (`stillOurs`): the runner that holds it now writes
+ * its own, and a late move would put this runner's write over it.
  */
-const placeToken = async (sandbox: Sandbox, token: string): Promise<void> => {
+const placeToken = async (
+  sandbox: Sandbox,
+  token: string,
+  stillOurs: () => boolean,
+): Promise<boolean> => {
   let exitCode: number | null;
   try {
     await sandbox.writeFile(GIT_TOKEN_NEXT_FILE, `${token}\n`);
+    if (!stillOurs()) return false;
     exitCode = (await sandbox.run({ argv: [...GIT_TOKEN_MOVE_ARGV] })).exitCode;
   } catch (error) {
     throw new Error(`${TOKEN_NOT_WRITTEN}: ${messageOf(error)}`, { cause: error });
@@ -307,6 +318,7 @@ const placeToken = async (sandbox: Sandbox, token: string): Promise<void> => {
       `${TOKEN_NOT_WRITTEN}: moving it into place ended with ${exitCode === null ? 'a signal' : `exit ${exitCode}`}.`,
     );
   }
+  return true;
 };
 
 /** Remembers `key` in `kept` (as the newest), the oldest let go past `REMEMBERED_SESSIONS_MAX`. */
@@ -444,18 +456,26 @@ export const makeSandboxSessions = (
         error,
       });
 
+    /** Whether the session is still this runner's: false once it is let go (`abandon`). */
+    const stillOurs = (session: Held) => () => !session.abandoned;
+
     /**
      * Writes the newest token the session holds into its sandbox's token file (`placeToken`), one
-     * write at a time, within `callTimeout`. Fails with the provider's reason.
+     * write at a time, within `callTimeout`; answers whether it did. Nothing is written for a
+     * session let go, however long the write waited for the one before it. Fails with the
+     * provider's reason.
      */
-    const writeToken = (session: Held, sandbox: Sandbox): Effect.Effect<void, SandboxCallFailed> =>
+    const writeToken = (
+      session: Held,
+      sandbox: Sandbox,
+    ): Effect.Effect<boolean, SandboxCallFailed> =>
       session.tokenWrites.withPermit(
         Effect.suspend(() => {
           // Read once the write before it is done, so the newest is the one that lands last.
           const token = session.gitToken;
-          if (token === null) return Effect.void;
+          if (token === null || session.abandoned) return Effect.succeed(false);
           return withinCallTimeout(
-            () => placeToken(sandbox, token),
+            () => placeToken(sandbox, token, stillOurs(session)),
             `${TOKEN_NOT_WRITTEN} ${withinCallTimeoutText}.`,
           );
         }),
@@ -853,7 +873,7 @@ export const makeSandboxSessions = (
         if (agentRun !== undefined) {
           const files = agentRunFilesFor(agentRun);
           yield* withinCallTimeout(
-            () => writeFiles(sandbox, files),
+            () => writeFiles(sandbox, files, stillOurs(session)),
             `The sandbox did not take the agent run's files ${withinCallTimeoutText}.`,
           );
           yield* log(`session ${sessionId}: wrote the agent run's ${files.length} files`);
@@ -1014,6 +1034,7 @@ export const makeSandboxSessions = (
         if (held.has(sessionId)) {
           return yield* log(`session ${sessionId}: started already; the start is ignored`);
         }
+        // From here to `held.set` nothing yields, so no ask about the session falls between them.
         const asked = early.get(sessionId);
         early.delete(sessionId);
         over.delete(sessionId);
@@ -1030,8 +1051,10 @@ export const makeSandboxSessions = (
           );
         }
         if (asked?.stop === true) {
-          yield* log(`session ${sessionId}: stopped before its start began; nothing is started`);
-          return yield* endedUnstarted(sessionId, STOPPED_BEFORE_READY);
+          yield* endedUnstarted(sessionId, STOPPED_BEFORE_READY);
+          return yield* log(
+            `session ${sessionId}: stopped before its start began; nothing is started`,
+          );
         }
         const session: Held = {
           start,
@@ -1043,10 +1066,10 @@ export const makeSandboxSessions = (
               : (asked?.gitToken ?? claim.gitToken?.token ?? null),
           tokenFileBegun: false,
           tokenWrites: Semaphore.makeUnsafe(1),
-          stopSignal: yield* Deferred.make<StopReason>(),
-          abandonSignal: yield* Deferred.make<void>(),
+          stopSignal: Deferred.makeUnsafe<StopReason>(),
+          abandonSignal: Deferred.makeUnsafe<void>(),
           abandoned: false,
-          done: yield* Deferred.make<boolean>(),
+          done: Deferred.makeUnsafe<boolean>(),
           sandbox: null,
           stopAsked: false,
           ended: false,
@@ -1057,7 +1080,7 @@ export const makeSandboxSessions = (
           capAtMs: null,
           linksAsked: new Set(),
           recordEnded: false,
-          recordDone: yield* Deferred.make<void>(),
+          recordDone: Deferred.makeUnsafe<void>(),
         };
         held.set(sessionId, session);
         yield* log(
@@ -1116,7 +1139,9 @@ export const makeSandboxSessions = (
         const sandbox = session.sandbox;
         if (!session.tokenFileBegun || sandbox === null) return;
         yield* writeToken(session, sandbox).pipe(
-          Effect.andThen(log(`session ${sessionId}: wrote a fresh git token`)),
+          Effect.flatMap((written) =>
+            written ? log(`session ${sessionId}: wrote a fresh git token`) : Effect.void,
+          ),
           Effect.catchTag('SandboxCallFailed', (error) =>
             log(`session ${sessionId}: its fresh git token was not written: ${error.problem}`),
           ),
