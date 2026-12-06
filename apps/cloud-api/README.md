@@ -578,11 +578,12 @@ pnpm --filter @consola/cloud-api secrets-key:generate
 
 Put the line it prints in `.env` as `CONNECTION_SECRETS_KEY=<it>`, and start
 `pnpm dev:cloud` again. With none, Slack is off: every Slack route answers 503
-`slack_not_configured`, no model key can be saved, and the shared pool refuses
-to start ("The runner and session passes", above). A key that is not 32 bytes
-in base64 stops the API from starting. The key is never logged. A sealed
-secret opens only with the key that sealed it, so a new key means setting each
-factory's Slack app up again, and entering each workspace's model keys again.
+`slack_not_configured`, and no model key can be saved; with the runner's three
+variables set, the API refuses to start, since the shared pool needs it ("The
+runner and session passes", above). A key that is not 32 bytes in base64 stops
+the API from starting. The key is never logged. A sealed secret opens only with
+the key that sealed it, so a new key means setting each factory's Slack app up
+again, and entering each workspace's model keys again.
 
 ## The shared packages
 

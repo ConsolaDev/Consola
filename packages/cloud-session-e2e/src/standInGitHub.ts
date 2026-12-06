@@ -10,16 +10,18 @@
  *   for an hour. Asked for repositories (a session's token), its answer carries exactly the
  *   repositories and permissions asked, and GitHub's `metadata: read`, so the app's
  *   `grantedAsAsked` takes it; a repository the installation does not cover, or a permission it
- *   was not granted, is 422, as GitHub refuses one. Asked for none (the app's own token to list
- *   the installation's repositories), it carries what was asked.
+ *   was not granted at the level asked or a higher one (`read` < `write` < `admin`, as GitHub and
+ *   the app's `grants` rank them), is 422, as GitHub refuses one. Asked for none (the app's own
+ *   token to list the installation's repositories), it carries what was asked.
  * - `GET /app/installations/:id`, with the app's own token: what the installation granted
  *   (`contents`, `pull_requests` and `workflows` at `write`, and `metadata: read`).
  * - `GET /installation/repositories`, with a token it minted: the installation's one repository,
  *   `sprocket/catalog-portal`.
  *
  * The app's own token is checked as GitHub checks it: an RS256 JWT, issued by the app's client ID,
- * not expired, signed with the private key the stand-in made and wrote for the app
- * (`GITHUB_APP_PRIVATE_KEY_PATH`). A call without the right token is 401; any other call, or an
+ * issued (`iat`) no later than now, not expired (`exp`) and expiring at most ten minutes from now
+ * (each bound of the future with a minute's allowance for clock drift), and signed with the
+ * private key the stand-in made and wrote for the app (`GITHUB_APP_PRIVATE_KEY_PATH`). A call without the right token is 401; any other call, or an
  * installation it does not know, is 404. Every refusal is kept (`refused`), and so is every token
  * it minted (`mints`), for the test's secret check. Every id and token is made up.
  */
@@ -49,6 +51,24 @@ export const STAND_IN_GRANTED = {
 
 /** The level the installation granted a permission at, by GitHub's name for it. */
 const GRANTED = new Map<string, string>(Object.entries(STAND_IN_GRANTED));
+
+/** GitHub's permission levels, lowest first: one grants every level below it. */
+const LEVELS = ['read', 'write', 'admin'];
+
+/**
+ * Whether the installation grants `name` at `level` or a higher one, as GitHub and the app's
+ * `grants` rank them. A level either side names that is not one of GitHub's grants nothing.
+ */
+const grantedAt = (name: string, level: string): boolean => {
+  const have = LEVELS.indexOf(GRANTED.get(name) ?? '');
+  const asked = LEVELS.indexOf(level);
+  return have >= 0 && asked >= 0 && have >= asked;
+};
+
+/** How far ahead GitHub takes an app token's expiry: ten minutes. */
+const APP_TOKEN_MAX_LIFETIME_MS = 10 * 60 * 1000;
+/** The allowance for clock drift on an app token's times: a minute, as GitHub advises. */
+const CLOCK_DRIFT_MS = 60 * 1000;
 
 /** The GitHub App's settings the cloud app is given, its key the one the stand-in made. */
 export type StandInGitHubApp = {
@@ -106,8 +126,9 @@ const jwtPart = (part: string): object | null => {
 };
 
 /**
- * Whether `token` is the app's own: an RS256 JWT whose issuer is the app's client ID, still valid,
- * and signed with the app's private key.
+ * Whether `token` is the app's own: an RS256 JWT whose issuer is the app's client ID, issued no
+ * later than now, not expired, expiring at most ten minutes ahead, and signed with the app's
+ * private key.
  */
 const isAppToken = (token: string | null, publicKey: KeyObject, clientId: string): boolean => {
   const [header, payload, signature, ...rest] = (token ?? '').split('.');
@@ -118,9 +139,14 @@ const isAppToken = (token: string | null, publicKey: KeyObject, clientId: string
   if (head === null || claims === null) return false;
   if (!('alg' in head) || head.alg !== 'RS256') return false;
   if (!('iss' in claims) || claims.iss !== clientId) return false;
-  if (!('exp' in claims) || typeof claims.exp !== 'number' || claims.exp * 1000 <= Date.now()) {
-    return false;
-  }
+  if (!('iat' in claims) || typeof claims.iat !== 'number') return false;
+  if (!('exp' in claims) || typeof claims.exp !== 'number') return false;
+  const now = Date.now();
+  // Issued no later than now, and not expired, but expiring at most ten minutes from now: each
+  // bound of the future with a minute's allowance for clock drift.
+  if (claims.iat * 1000 > now + CLOCK_DRIFT_MS) return false;
+  if (claims.exp * 1000 <= now) return false;
+  if (claims.exp * 1000 > now + APP_TOKEN_MAX_LIFETIME_MS + CLOCK_DRIFT_MS) return false;
   try {
     return verify(
       'sha256',
@@ -217,7 +243,7 @@ export const startStandInGitHub = async (folder: string): Promise<StandInGitHub>
       }
       const { repositoryIds, permissions } = asked;
       const ungranted = Object.entries(permissions).some(
-        ([name, level]) => GRANTED.get(name) !== level,
+        ([name, level]) => !grantedAt(name, level),
       );
       const uncovered = (repositoryIds ?? []).some((id) => id !== STAND_IN_REPOSITORY.id);
       if (ungranted || uncovered) {

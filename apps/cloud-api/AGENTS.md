@@ -2257,9 +2257,9 @@ and admins included. The rules are in `company/domain/webRequests.ts` and
   own git token when the factory names a repository (minted for that one
   repository, for an hour, and renewed while it runs: "The runner pool") and
   none when it names none, and the root guide's known gap holds: the sandbox
-  loads the repository's own `.claude` settings. Nothing in the message reaches a command line, an
-  environment variable or a log line: the log hears ids and the outcome,
-  never the text or the title.
+  loads the repository's own `.claude` settings. Nothing in the message
+  reaches a command line, an environment variable or a log line: the log hears
+  ids and the outcome, never the text or the title.
 
 ## MCP connections
 

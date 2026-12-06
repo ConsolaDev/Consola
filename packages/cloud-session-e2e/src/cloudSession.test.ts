@@ -604,7 +604,7 @@ const signIn = async (on: Machine): Promise<SignedIn> => {
 };
 
 /** Every body the app answered the person, as text, for the secret check. */
-let answered: string[] = [];
+let answeredBodies: string[] = [];
 
 /** Asks `app` as the person signed in, from the page of their workspace. */
 const ask = async <A>(
@@ -621,7 +621,7 @@ const ask = async <A>(
   }
   const response = await fetch(`${app.url}${path}`, request);
   const text = await response.text();
-  answered.push(text);
+  answeredBodies.push(text);
   return { status: response.status, body: JSON.parse(text) as A };
 };
 
@@ -849,7 +849,7 @@ const chat = Effect.fn('chat')(function* (conversation: Conversation) {
  * process, the gateway or the runner printed, nor in any entry logged where the conversation's
  * client ran (`client`, when one connected): its message parts, its cause and its annotations.
  * Nor may any of them but the person's own session and passes show in what the app answered the
- * person (`answered`): a session, its record, its options, the model key's view. The workspace's
+ * person (`answeredBodies`): a session, its record, its options, the model key's view. The workspace's
  * model key and every git token reach the runner's claim alone, and the runner scrubs them.
  */
 const expectNothingSecretPrinted = (passes: readonly string[], client?: ClientSeen) => {
@@ -882,7 +882,7 @@ const expectNothingSecretPrinted = (passes: readonly string[], client?: ClientSe
   for (const secret of [...neverAnswered, signedIn.token, ...passes]) {
     expect(printed).not.toContain(secret);
   }
-  const answers = answered.join('\n');
+  const answers = answeredBodies.join('\n');
   for (const secret of neverAnswered) {
     expect(answers).not.toContain(secret);
   }
@@ -964,7 +964,7 @@ beforeEach(async () => {
   const sandboxes = mkdtempSync(join(tmpdir(), 'ccs-'));
   const on: Machine = { root, home, record, env, database: join(root, 'cloud-db'), sandboxes };
   machine = on;
-  answered = [];
+  answeredBodies = [];
   const standIn = await startStandInGitHub(root);
   gitHub = standIn;
 
