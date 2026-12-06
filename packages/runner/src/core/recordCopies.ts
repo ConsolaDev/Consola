@@ -30,7 +30,10 @@
  * add to its own session's record; and every message is read back as the cell will read it
  * before it is held, so a head naming another session's thread ends the copy here instead of
  * costing the cell anything. A record line the runner could not read (`broken`) ends what the
- * copy takes, and its seal says `copy-fell-behind`.
+ * copy takes, and the copy is sealed `copy-fell-behind` at once, so the cell holds it sealed and a
+ * runner that takes the session over copies nothing more of it. A runner that takes a session over
+ * resumes the copy from where the cell holds it (`resume`), as the design's "Picking the copy up"
+ * says.
  *
  * Nothing here reaches the machine: the caller hands in the time, sends what `next` gives, and
  * logs what each `RecordStep` says (`adapters/recordCopies.ts`).
@@ -52,6 +55,7 @@ import type {
   HostLine,
   HostRecordDone,
   RecordAnswer,
+  RecordCopyPoint,
   RecordSeal,
 } from '@consola/runner-protocol';
 import { JsonScrubber, safeReason, utf8Length } from './runnerDecisions.ts';
@@ -179,6 +183,11 @@ type Copy = {
   readonly sessionId: string;
   /** The head the host printed, scrubbed, as JSON: batch 0 carries it. */
   head: string | null;
+  /**
+   * The cell holds the head already: the copy was resumed from where the cell's copy stands
+   * (`resume`), so a head the host prints is a second one.
+   */
+  headHeld: boolean;
   /** What the record gained since the last batch, each item its JSON, and their bytes. */
   pending: {
     events: string[];
@@ -211,11 +220,17 @@ type Copy = {
   done: HostRecordDone | null;
   /** The runner cut the copy (an event that cannot fit, the record's cap): sealed `too-large`. */
   cut: boolean;
-  /** A record line could not be read: nothing more is taken, and the seal says `copy-fell-behind`. */
+  /**
+   * A record line could not be read: nothing more is taken, and the copy was sealed
+   * `copy-fell-behind` then.
+   */
   broken: boolean;
   /** Its session ended: the seal is built, or there was no record to seal. */
   ended: boolean;
-  /** The seal is built: once the cell acknowledges it, the copy is done. */
+  /**
+   * The seal is built: once the cell acknowledges it, the copy is done. Built at the session's end,
+   * or at once when a record line could not be read (`broken`), its session then still running.
+   */
   sealed: boolean;
   /** Given up, refused, lost, or a message its own reader refused: nothing more is taken or sent. */
   dropped: boolean;
@@ -295,9 +310,10 @@ class Steps {
 
 /**
  * Every copy the runner holds. One per session whose host printed a record's head (or a record
- * line it could not read), from then until the cell acknowledges its seal, or the copy is dropped
- * and its session has ended. What became of a copy it forgot (`sealed`, `dropped`) it remembers
- * for `done`, the newest `REMEMBERED_COPIES_MAX`.
+ * line it could not read), or whose copy was resumed from where the cell holds it (`resume`), from
+ * then until its session has ended and the cell acknowledged its seal, or the copy is dropped and
+ * its session has ended. What became of a copy it forgot (`sealed`, `dropped`) it remembers for
+ * `done`, the newest `REMEMBERED_COPIES_MAX`.
  */
 export class RecordCopies {
   private readonly limits: RecordCopyLimits;
@@ -338,7 +354,9 @@ export class RecordCopies {
     const copy = this.copies.get(sessionId);
     if (copy === undefined) return this.outcomes.get(sessionId) ?? 'none';
     if (copy.dropped) return 'dropped';
-    return copy.head === null ? 'none' : 'copying';
+    // Sealed at its break, and acknowledged, while its session runs on.
+    if (copy.sealed && copy.held.length === 0) return 'sealed';
+    return this.hasHead(copy) ? 'copying' : 'none';
   }
 
   /** Whether `sessionId`'s copy has a message to send: one the cell has not acknowledged. */
@@ -516,7 +534,7 @@ export class RecordCopies {
     if (line.type !== 'record-app-document-chunk') this.chunkNext(copy, null);
     switch (line.type) {
       case 'record-head': {
-        if (copy.head !== null) {
+        if (this.hasHead(copy)) {
           steps.log.push(`session ${sessionId}: a second record head, left out`);
           break;
         }
@@ -532,17 +550,17 @@ export class RecordCopies {
         break;
       }
       case 'record-event':
-        if (copy.head !== null) this.takeItem(copy, 'events', line.event, nowMs, steps);
+        if (this.hasHead(copy)) this.takeItem(copy, 'events', line.event, nowMs, steps);
         break;
       case 'record-app-document':
-        if (copy.head !== null) {
+        if (this.hasHead(copy)) {
           this.takeItem(copy, 'appDocuments', line.document, nowMs, steps);
           const { sha256, bytes } = line.document;
           if (!copy.dropped) this.chunkNext(copy, { sha256, bytes, taken: 0, tail: '' });
         }
         break;
       case 'record-app-document-chunk':
-        if (copy.head !== null) this.takeChunk(copy, line.chunk, nowMs, steps);
+        if (this.hasHead(copy)) this.takeChunk(copy, line.chunk, nowMs, steps);
         break;
       case 'record-done': {
         const { type: _type, ...done } = line;
@@ -558,14 +576,16 @@ export class RecordCopies {
 
   /**
    * `sessionId`'s sandbox printed a record line the runner could not read (`reason`: longer than
-   * a record line may be, not JSON, or refused by the protocol's reader): nothing more of the
-   * record is taken, the host's `record-done` included, so no line after it is read as if none
-   * were missing, and the seal says `copy-fell-behind` whatever the host's last word says. What
-   * was taken before it is copied. Logged once, with the session's id and the reason made safe.
-   * A copy that takes nothing more already (the host's last word came, the copy was cut, dropped
-   * or ended) is left as it is.
+   * a record line may be, not JSON, or refused by the protocol's reader) at `endedAt` (a UTC time
+   * in ISO form): nothing more of the record is taken, the host's `record-done` included, so no
+   * line after it is read as if none were missing. What was taken before it goes in a last batch,
+   * then the seal, `copy-fell-behind` whatever the host's last word would say, at once rather than
+   * at the session's end: the cell then holds the copy sealed, so a runner that takes the session
+   * over resumes nothing of a copy that is not whole. Logged once, with the session's id and the
+   * reason made safe. A copy that takes nothing more already (the host's last word came, the copy
+   * was cut, dropped or ended) is left as it is.
    */
-  broken(sessionId: string, reason: string): RecordStep {
+  broken(sessionId: string, reason: string, endedAt: string, nowMs: number): RecordStep {
     const steps = new Steps();
     let copy = this.copies.get(sessionId);
     if (copy === undefined) {
@@ -577,64 +597,106 @@ export class RecordCopies {
     if (!this.takesLines(copy)) return steps.result();
     copy.broken = true;
     this.chunkNext(copy, null);
+    const hasHead = this.hasHead(copy);
     steps.log.push(
-      `session ${sessionId}: a line of its record could not be read (${safeReason(reason)}): its copy takes nothing more${copy.head === null ? '' : ', and its seal says copy-fell-behind'}`,
+      `session ${sessionId}: a line of its record could not be read (${safeReason(reason)}): its copy takes nothing more${hasHead ? ', and its seal says copy-fell-behind' : ''}`,
     );
+    // With no head there is no record to seal: the copy stays, so a head after it starts none.
+    if (hasHead) {
+      this.flush(copy, nowMs, steps);
+      if (!copy.dropped) this.holdSeal(copy, endedAt, nowMs, steps);
+    }
     return steps.result();
   }
 
   /**
    * `sessionId`'s session ended at `endedAt` (a UTC time in ISO form): what is pending goes in a
    * last batch, then the seal, its cut-off from the host's last word and the lines taken
-   * (`cutOffForHostCopy`: no `record-done` is `unfinished`), `too-large` when the runner cut the
-   * copy, or `copy-fell-behind` when a record line could not be read. A session that printed no
-   * head has no record, and nothing is sent.
+   * (`cutOffForHostCopy`: no `record-done` is `unfinished`), or `too-large` when the runner cut the
+   * copy. A session that printed no head has no record, and nothing is sent. A copy sealed at a
+   * line it could not read (`broken`) sends nothing more, and is done once its seal is
+   * acknowledged.
    */
   end(sessionId: string, endedAt: string, nowMs: number): RecordStep {
     const steps = new Steps();
     const copy = this.copies.get(sessionId);
     if (copy === undefined || copy.ended) return steps.result();
     copy.ended = true;
+    if (copy.sealed) {
+      if (copy.held.length === 0) this.forget(copy, 'sealed');
+      return steps.result();
+    }
     if (!copy.dropped) this.flush(copy, nowMs, steps);
     if (copy.dropped || copy.built === 0) {
       this.forget(copy, copy.dropped ? 'dropped' : null);
       return steps.result();
     }
-    const cutOff: ConversationRecordCutOff | null = copy.cut
-      ? 'too-large'
-      : copy.broken
-        ? 'copy-fell-behind'
-        : cutOffForHostCopy(copy.done, copy.taken);
-    let seal: RecordSeal;
-    try {
-      seal = {
-        type: 'record.seal',
-        sessionId,
-        sequence: copy.built,
-        end: conversationRecordEnd({ endedAt, cutOff }),
-      };
-    } catch {
-      this.drop(copy, 'its end could not be written', steps);
-      return steps.result();
-    }
-    if (this.hold(copy, 'record.seal', JSON.stringify(seal), nowMs, steps)) copy.sealed = true;
+    this.holdSeal(copy, endedAt, nowMs, steps);
     return steps.result();
   }
 
   /**
-   * `sessionId`'s session was let go without an end (its lease is another runner's now, which
-   * copies the record from where the cell's copy stands): its copy is dropped and forgotten, with
-   * no word to the cell and no seal, so nothing more of it is taken or sent, and what it held is
-   * freed for the others. Logged with the session's id; a session with no copy says nothing.
+   * `sessionId`'s session is taken over from another runner, and its copy goes on from where the
+   * cell's copy stands (`point`), as "Cloud · Design: Shared runner pools",
+   * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38, "Picking
+   * the copy up", says: its next message is numbered `point.held`, its batches count toward the
+   * record's cap from `point.bytes`, and what it took from `point.events` and
+   * `point.appDocuments`, so the host's `record-done`, which counts the record's totals, matches
+   * the point and what came after it. The cell holds the head, so a head the host prints is a
+   * second one, left out. A point that holds nothing (`held` 0) starts no copy: the head the host
+   * prints starts it, as for any session. A document whose chunks the point cut is left out by the
+   * host, and named by the cell: nothing here adds to it. It holds nothing yet, so unlike the
+   * other moves it needs no time.
    */
-  abandon(sessionId: string): RecordStep {
+  resume(sessionId: string, point: RecordCopyPoint): void {
+    const before = this.copies.get(sessionId);
+    if (before !== undefined) this.forget(before, null);
+    this.outcomes.delete(sessionId);
+    if (point.held === 0) return;
+    const copy = this.newCopy(sessionId);
+    copy.headHeld = true;
+    copy.built = point.held;
+    copy.recordBytes = point.bytes;
+    copy.taken = { events: point.events, appDocuments: point.appDocuments };
+    this.copies.set(sessionId, copy);
+  }
+
+  /**
+   * `sessionId`'s session was let go without an end (its lease is another runner's now, or left
+   * for one, which copies the record from where the cell's copy stands): its copy is dropped and
+   * forgotten, with no word to the cell and no seal, so nothing more of it is taken or sent, and
+   * what it held is freed for the others. Logged with the session's id and `why`; a session with
+   * no copy says nothing.
+   */
+  abandon(sessionId: string, why = 'its session was let go to another runner'): RecordStep {
     const steps = new Steps();
     const copy = this.copies.get(sessionId);
     if (copy === undefined) return steps.result();
     copy.ended = true;
-    if (copy.dropped || copy.head === null) this.forget(copy, copy.dropped ? 'dropped' : null);
-    else this.drop(copy, 'its session was let go to another runner', steps);
+    if (copy.dropped || !this.hasHead(copy)) {
+      this.forget(copy, copy.dropped ? 'dropped' : null);
+    } else if (copy.sealed && copy.held.length === 0) {
+      // Sealed at its break, and acknowledged: the cell holds it whole as it is.
+      this.forget(copy, 'sealed');
+    } else {
+      this.drop(copy, why, steps);
+    }
     return steps.result();
+  }
+
+  /**
+   * `sessionId`'s session is left as the runner stops, for another runner to take over. A copy
+   * that holds its seal (sealed at a line it could not read, or its session ended) goes on, so the
+   * cell holds it sealed: a copy that is not whole, held unsealed, would be resumed by the runner
+   * that takes the session over. It is forgotten once the cell acknowledges its seal. Any other
+   * copy is dropped as `abandon` drops it, logged with `why`.
+   */
+  leave(sessionId: string, why: string): RecordStep {
+    const copy = this.copies.get(sessionId);
+    if (copy === undefined || copy.dropped || !copy.sealed) return this.abandon(sessionId, why);
+    copy.ended = true;
+    if (copy.held.length === 0) this.forget(copy, 'sealed');
+    return new Steps().result();
   }
 
   /** What time alone moves: each batch whose first line has waited `batchWaitMs` is built. */
@@ -653,6 +715,7 @@ export class RecordCopies {
     return {
       sessionId,
       head: null,
+      headHeld: false,
       pending: emptyPending(),
       chunking: null,
       pendingSince: null,
@@ -674,6 +737,37 @@ export class RecordCopies {
   /** Whether `copy` still takes record lines: none after the host's last word, a cut, a break. */
   private takesLines(copy: Copy): boolean {
     return !(copy.dropped || copy.ended || copy.cut || copy.broken || copy.done !== null);
+  }
+
+  /** Whether `copy` has its head: the host printed it, or the cell holds it (`resume`). */
+  private hasHead(copy: Copy): boolean {
+    return copy.head !== null || copy.headHeld;
+  }
+
+  /**
+   * Builds `copy`'s seal, after its last batch: `endedAt`, and its cut-off, `too-large` when the
+   * runner cut the copy, `copy-fell-behind` when a record line could not be read, else from the
+   * host's last word and the lines taken (`cutOffForHostCopy`).
+   */
+  private holdSeal(copy: Copy, endedAt: string, nowMs: number, steps: Steps): void {
+    const cutOff: ConversationRecordCutOff | null = copy.cut
+      ? 'too-large'
+      : copy.broken
+        ? 'copy-fell-behind'
+        : cutOffForHostCopy(copy.done, copy.taken);
+    let seal: RecordSeal;
+    try {
+      seal = {
+        type: 'record.seal',
+        sessionId: copy.sessionId,
+        sequence: copy.built,
+        end: conversationRecordEnd({ endedAt, cutOff }),
+      };
+    } catch {
+      this.drop(copy, 'its end could not be written', steps);
+      return;
+    }
+    if (this.hold(copy, 'record.seal', JSON.stringify(seal), nowMs, steps)) copy.sealed = true;
   }
 
   /** `copy` holds `delta` bytes more (or fewer), and so does the runner. */
@@ -929,7 +1023,8 @@ export class RecordCopies {
     }
     copy.held = kept;
     if (copy.sealed && copy.held.length === 0) {
-      this.forget(copy, 'sealed');
+      // A copy sealed at its break is kept until its session ends, so its later lines start none.
+      if (copy.ended) this.forget(copy, 'sealed');
       return;
     }
     const next = copy.held[0];

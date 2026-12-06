@@ -180,9 +180,13 @@ class E2BSandboxHandle implements ProviderSandbox {
         handle.disconnect().catch(() => undefined);
       },
     };
+    // Once released, the SDK's own wait rejects at once with a misleading `TimeoutError` (its
+    // stream was aborted): that is no end of the command, so it settles nothing.
+    let released = false;
+    const never = new Promise<never>(() => undefined);
     const exited = handle.wait().then(
       () => 0,
-      (error: unknown) => this.exitOf(error),
+      (error: unknown) => (released ? never : this.exitOf(error)),
     );
     const result = Promise.race([exited, sandboxStopped]).finally(() => {
       over = true;
@@ -195,9 +199,17 @@ class E2BSandboxHandle implements ProviderSandbox {
     if (this.stopped) entry.end();
 
     return {
-      wait: () => result,
+      // A released handle's result never settles, not even for the sandbox stopping.
+      wait: () => (released ? never : result),
+      release: async () => {
+        if (over || released || this.stopped) return;
+        released = true;
+        over = true;
+        this.running.delete(entry);
+        await handle.disconnect().catch(() => undefined);
+      },
       kill: async () => {
-        if (over || this.stopped) return;
+        if (over || released || this.stopped) return;
         try {
           await handle.kill();
         } catch (error) {

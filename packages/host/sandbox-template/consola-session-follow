@@ -5,7 +5,8 @@
 # copies the lines the session's host prints, from the point named by
 # CONSOLA_FOLLOW_FROM, to its stdout, through the socket the host listens on
 # (--follow-socket, which consola-session-start gives it), exits 0 when the
-# socket closes, and 1 when nothing listens.
+# socket closes after the host sent lines, and 1 when nothing listens or the
+# host closes it before sending anything.
 #
 # CONSOLA_WORKSPACE moves /workspace, for this script's tests
 # (src/session/bundle.test.ts); the runner never sets it. Stdout is the runner's.

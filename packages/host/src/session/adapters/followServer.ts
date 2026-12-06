@@ -286,7 +286,8 @@ type FollowOutput = {
  * `consola-host follow`'s half: connects to the session host's follow socket, writes the request
  * (`{"type":"follow","from":…}`), and copies every byte it reads to `out` (stdout) and nothing
  * else, until the host closes the socket; then it ends, once `out` has taken all of it. Fails with
- * `FollowFailed` when nothing listens at `socketPath`, or its output goes away.
+ * `FollowFailed` when nothing listens at `socketPath`, when the host closes the socket before any
+ * byte reached it, or when its output goes away.
  */
 export const followSessionHost = (options: {
   readonly socketPath: string;
@@ -298,6 +299,7 @@ export const followSessionHost = (options: {
     const out: FollowOutput = options.out ?? process.stdout;
     const socket = connect({ path: socketPath });
     let connected = false;
+    let received = false;
     let closed = false;
     let pending = 0;
     let finished = false;
@@ -320,6 +322,7 @@ export const followSessionHost = (options: {
       socket.write(`${JSON.stringify({ type: 'follow', from: options.from })}\n`);
     });
     socket.on('data', (chunk: Uint8Array) => {
+      received = true;
       pending += 1;
       let more: boolean;
       try {
@@ -355,6 +358,17 @@ export const followSessionHost = (options: {
         finish(
           Effect.fail(
             new FollowFailed({ problem: `no session host is listening at ${socketPath}.` }),
+          ),
+        );
+        return;
+      }
+      if (!received) {
+        // A host that refused the request, or ended as it was asked, closes before a byte.
+        finish(
+          Effect.fail(
+            new FollowFailed({
+              problem: 'the session host closed the socket before it sent anything.',
+            }),
           ),
         );
         return;

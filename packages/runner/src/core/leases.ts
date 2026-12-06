@@ -65,8 +65,9 @@ type Entry = {
 /**
  * The leases the runner holds, by session: each one's number, when it runs out, whether its
  * session has a repository, and where its end stands. Every call the runner makes about a session
- * carries `leaseOf`'s answer, so once a lease is lost (`lose`, by whichever call heard it) no call
- * names the session again. An entry stays until its keeper releases or abandons it (`drop`).
+ * carries `leaseOf`'s answer, so once a lease is lost (`lose`, by whichever call heard it, for the
+ * lease that call carried) no call names the session again. An entry stays until its keeper
+ * releases or abandons it (`drop`).
  */
 export class LeaseBook {
   readonly runnerId: string;
@@ -102,10 +103,14 @@ export class LeaseBook {
     if (entry !== undefined && entry.end !== 'lost') entry.end = 'applied';
   }
 
-  /** The cell answered `lost` about the session: the lease is no longer this runner's. */
-  lose(sessionId: string): void {
+  /**
+   * The cell answered `lost` to a call about the session made with lease `lease`: that lease is no
+   * longer this runner's. Keyed by the number, since a runner that lost a session can claim it
+   * again as a takeover: a late `lost` for the lease it held before leaves the one it holds now.
+   */
+  lose(sessionId: string, lease: number): void {
     const entry = this.entries.get(sessionId);
-    if (entry !== undefined) entry.end = 'lost';
+    if (entry !== undefined && entry.lease === lease) entry.end = 'lost';
   }
 
   /** Forgets the session: released, or abandoned once lost. */

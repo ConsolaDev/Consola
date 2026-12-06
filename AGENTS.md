@@ -259,8 +259,9 @@ of its own), invisible to users. Code holds `Sandboxes` from
 `sandboxesFrom(provider)`, which checks every request before a provider sees
 it, and checks a capability (`pausing`, `snapshots`, `keepAlive`) by its
 member, never by which provider it has. A sandbox's lifetime is a hard
-maximum and the only thing that stops one whose runner died, so long work
-renews it (`keepAlive`) rather than setting a long one. Its core does no
+maximum and the only thing that stops one whose runner died, unless another
+runner takes it over (it can renew it and stop it), so long work renews it
+(`keepAlive`) rather than setting a long one. Its core does no
 I/O, which its `boundary.test.ts` proves; every provider passes its contract
 (`src/contract.test.ts`, against real E2B when `E2B_API_KEY` is set in
 `packages/sandbox/.env`), and its in-memory `FakeProvider` is what other

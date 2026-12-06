@@ -1,13 +1,21 @@
 // @effect-diagnostics nodeBuiltinImport:off - It stands in for a session's host: a port and stdout.
+// @effect-diagnostics globalDate:off - Its idle time is wall-clock time, as a plain Node program's.
+// @effect-diagnostics globalTimers:off - A plain Node program: it asks whether it is idle on a timer.
 /**
  * A session's host, for the runner's tests: it stands in for `consola-host session`
  * (`@consola/host`) as a runner sees one, and runs no agent and no CLI. `localProvider.ts` runs it
  * for a sandbox's start script with the session command's flags (`session --pass-public-key <file>
- * --session-id <id> --harness <name> --port 0 --idle-minutes <n>`). It listens on loopback,
- * prints `{"type":"ready","port":<n>}` on stdout as the host does, a `HostLine` and nothing else,
- * and answers every request with 200 and the session's id. On SIGTERM or SIGINT it closes and
- * exits 0. A flag it does not know, a missing session id or a key file it cannot read is a start
- * failure: a line on stderr, exit 1, nothing on stdout.
+ * --session-id <id> --harness <name> --port 0 --idle-minutes <n> --follow-socket <path>`). It
+ * listens on loopback, prints `{"type":"ready","port":<n>}` on stdout as the host does, a
+ * `HostLine` and nothing else, and answers every request with 200 and the session's id. It takes
+ * `--follow-socket` and listens on no socket there: a runner that takes its session over finds no
+ * host to follow, as on a template made before the host could be followed. On SIGTERM or SIGINT it
+ * closes and exits 0. Like the host, it ends by itself once idle for `--idle-minutes` (10 by
+ * default; no connection open and no request for that long): it prints `{"type":"exit","reason":
+ * "idle"}` (after its `record-done`, with `--record`) and exits 0, so a local sandbox whose runner
+ * went away leaves no process running for good. A flag it does not know, a missing session id, a
+ * key file it cannot read or idle minutes that are not above 0 is a start failure: a line on
+ * stderr, exit 1, nothing on stdout.
  *
  * With `--record` (which a test puts before the session command, in `CONSOLA_TEST_SESSION_HOST`)
  * it also prints its session's record as the host prints one (`@consola/runner-protocol`, "Copying
@@ -53,6 +61,7 @@ const { values, positionals } = (() => {
         harness: { type: 'string' },
         port: { type: 'string' },
         'idle-minutes': { type: 'string' },
+        'follow-socket': { type: 'string' },
       },
     });
   } catch (error) {
@@ -68,33 +77,65 @@ try {
 } catch {
   fail('cannot read the pass public key file.');
 }
+const idleMinutes = Number(values['idle-minutes'] ?? '10');
+if (!Number.isFinite(idleMinutes) || idleMinutes <= 0) {
+  fail('--idle-minutes must be a number of minutes above 0.');
+}
 const recordThread = values['record-thread'];
 const printsRecord = values.record === true || recordThread !== undefined;
 const recordEvents = standInRecordEvents(recordThread ?? sessionId);
 
 const say = (line: HostLine) => process.stdout.write(`${JSON.stringify(line)}\n`);
 
+/** Its connections open now, and when it last did anything: what idling is counted from. */
+let open = 0;
+let lastActiveMs = Date.now();
+
 const server = createServer((_request, response) => {
+  lastActiveMs = Date.now();
   response.writeHead(200, { 'content-type': 'application/json' });
   response.end(JSON.stringify({ sessionId }));
 });
-const stop = () => {
+server.on('connection', (socket) => {
+  open += 1;
+  lastActiveMs = Date.now();
+  socket.once('close', () => {
+    open -= 1;
+    lastActiveMs = Date.now();
+  });
+});
+
+let stopping = false;
+/** Says its record's last word (with `--record`), then `exit` when idle, and exits 0. */
+const stop = (idle: boolean) => {
+  if (stopping) return;
+  stopping = true;
   const close = () => {
     server.close(() => process.exit(0));
     server.closeAllConnections();
   };
-  if (!printsRecord) return close();
+  const lines: HostLine[] = [];
+  if (printsRecord) {
+    lines.push({
+      type: 'record-done',
+      copy: 'whole',
+      events: recordEvents.length,
+      appDocuments: 0,
+    });
+  }
+  if (idle) lines.push({ type: 'exit', reason: 'idle' });
+  if (lines.length === 0) return close();
   // Written before it exits: a pipe's writes are not synchronous everywhere.
-  const done: HostLine = {
-    type: 'record-done',
-    copy: 'whole',
-    events: recordEvents.length,
-    appDocuments: 0,
-  };
-  process.stdout.write(`${JSON.stringify(done)}\n`, close);
+  process.stdout.write(lines.map((line) => `${JSON.stringify(line)}\n`).join(''), close);
 };
-process.once('SIGTERM', stop);
-process.once('SIGINT', stop);
+process.once('SIGTERM', () => stop(false));
+process.once('SIGINT', () => stop(false));
+
+/** How often it asks whether it is idle: a tenth of its idle time, a second at most. */
+const IDLE_LOOK_MS = Math.max(10, Math.min(1000, (idleMinutes * 60_000) / 10));
+setInterval(() => {
+  if (open === 0 && Date.now() - lastActiveMs >= idleMinutes * 60_000) stop(true);
+}, IDLE_LOOK_MS).unref();
 
 /** A dev server's page, for `--link`: what it was asked for, and what it was sent. */
 const linkPage = createServer((request, response) => {

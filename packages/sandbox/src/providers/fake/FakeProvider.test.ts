@@ -270,6 +270,38 @@ describe('FakeProvider', () => {
     await command.kill();
   });
 
+  it('releases a command: it records released, runs on unheard, and its result never settles', async () => {
+    let child: FakeProcess | undefined;
+    const fake = new FakeProvider({
+      programs: {
+        serve: (started) => {
+          child = started;
+          return started.killed.then(() => 0);
+        },
+      },
+    });
+    const sandbox = await fake.create({ template: 'base' });
+    const heard: string[] = [];
+    const command = await sandbox.start({ argv: ['serve'], onStdout: (c) => heard.push(c) });
+    await Promise.resolve();
+    child?.stdout('before\n');
+    await command.release();
+    child?.stdout('after\n');
+    await command.kill();
+    await command.release();
+    expect(heard).toEqual(['before\n']);
+    expect(fake.sandboxes[0]?.commands[0]).toMatchObject({ state: 'released', exitCode: null });
+    let settled = false;
+    command.wait().then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    await sandbox.stop();
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    expect(fake.sandboxes[0]?.commands[0]?.state).toBe('released');
+  });
+
   it('kills running commands and refuses work when it stops', async () => {
     const fake = new FakeProvider({ programs: POSIX_PROGRAMS });
     const sandbox = await fake.create({ template: 'base' });

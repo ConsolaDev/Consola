@@ -81,6 +81,14 @@ export interface RunningCommand {
   wait(): Promise<CommandResult>;
   /** Ends the command; `wait` then gives a null exit code. Killing one that ended does nothing. */
   kill(): Promise<void>;
+  /**
+   * Stops listening to the command's output and leaves it running; its result is never settled
+   * for this handle (`wait` stays pending), and `kill` then does nothing. That holds for one that
+   * had ended too: releasing it ends nothing more, but every later `wait` stays pending, whatever
+   * an earlier one answered. Releasing twice does nothing more, and releasing one of a stopped
+   * sandbox does nothing at all (its `wait` answers as before).
+   */
+  release(): Promise<void>;
 }
 
 export interface Pausing {
@@ -343,8 +351,12 @@ class GuardedSandbox implements Sandbox {
     if (thrown) killForListener();
     const running = started;
     let result: Promise<CommandResult> | null = null;
+    let released = false;
+    // What `wait` gives once the handle let go: never an answer, as the command has none for it.
+    const pending = new Promise<CommandResult>(() => undefined);
     return {
       wait: () => {
+        if (released) return pending;
         result ??= fromProvider(() => running.wait()).then((exitCode) => {
           if (thrown) throw thrown.error;
           refuseFromProvider(exitCodeProblem(exitCode));
@@ -355,8 +367,13 @@ class GuardedSandbox implements Sandbox {
       // A stopped sandbox has ended its commands already, and a provider asked about one may
       // fail on the sandbox being gone; so killing then does nothing, as killing an ended one does.
       kill: async () => {
-        if (this.state === 'stopped') return;
+        if (this.state === 'stopped' || released) return;
         await fromProvider(() => running.kill());
+      },
+      release: async () => {
+        if (this.state === 'stopped' || released) return;
+        released = true;
+        await fromProvider(() => running.release());
       },
     };
   }

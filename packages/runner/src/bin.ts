@@ -2,18 +2,20 @@
 /**
  * `consola-runner`: a pool runner. It calls the cloud API over HTTPS (never a socket), takes the
  * sessions it is offered from the shared pool, and runs each in a sandbox of its own, whose
- * template's start script runs the session's host (`consola-host session`, `@consola/host`). It
- * runs no conversation itself, and holds no workspace's credential: each session's model key and
- * git token come with its claim.
+ * template's start script runs the session's host (`consola-host session`, `@consola/host`), or
+ * takes over a session whose runner went away, following its host again in its sandbox. It runs
+ * no conversation itself, and holds no workspace's credential: each session's model key and git
+ * token come with its claim.
  *
  *   consola-runner --api-url <https://… | http://127.0.0.1:<port>> [--runner-id <id>]
  *     [--slots <n, default 10>] [--harnesses <claude,codex>]
  *     [--idle-minutes <n, default 10>] [--max-session-minutes <n, default 480>]
  *
  * It prints nothing on stdout: its log, scrubbed of its secrets, goes to stderr. It exits 0 on
- * SIGTERM or SIGINT once its sandboxes are stopped and its leases let go, or left to the cell's
- * sweep (`SHUTDOWN_RELEASE_BY`); 1, with a message on stderr scrubbed the same way, when it cannot
- * start, when it fails, or when stopping outlasts its grace. The design is "Cloud · Design: Shared
+ * SIGTERM or SIGINT once it has left its sessions running for another runner to take over, and let
+ * go the leases of those that had ended, or left them to the cell's sweep (`SHUTDOWN_RELEASE_BY`);
+ * 1, with a message on stderr scrubbed the same way, when it cannot start, when it fails, or when
+ * stopping outlasts its grace. The design is "Cloud · Design: Shared
  * runner pools", https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38.
  */
 import { randomUUID } from 'node:crypto';
@@ -291,16 +293,17 @@ export const productionProvider: ProviderFor = async (env) => {
 
 /**
  * How long the runner may take to stop after a signal before it gives up (`runRunnerProcess`):
- * the sandboxes' stops fit in it (`SHUTDOWN_STOP_TIMEOUT`, `adapters/sandboxSessions.ts`), and so
- * do the leases' release (`SHUTDOWN_RELEASE_BY`).
+ * leaving its sessions fits in it (`LEAVE_TIMEOUT`, `adapters/sandboxSessions.ts`), and so does
+ * the release of the leases of the sessions that had ended (`SHUTDOWN_RELEASE_BY`).
  */
 const SHUTDOWN_GRACE = Duration.seconds(15);
 
 /**
- * How long after it began to stop the runner waits for its leases to be let go: each session's
- * end taken and its record's seal answered first (`work.ts`). What is still held then is left to
- * the cell's sweep, which ends it and seals what it holds `unfinished` once its lease runs out.
- * Two seconds inside `SHUTDOWN_GRACE`, for the scope's close.
+ * How long after it began to stop the runner waits for the leases it still holds to be let go:
+ * those of sessions that had ended, each once its end is taken and its record's seal answered
+ * (`work.ts`); a session it left is forgotten with no call. What is still held then is left to the
+ * cell's sweep, which ends it and seals what it holds `unfinished` once its lease runs out. Two
+ * seconds inside `SHUTDOWN_GRACE`, for the scope's close.
  */
 export const SHUTDOWN_RELEASE_BY = Duration.seconds(13);
 
@@ -346,15 +349,16 @@ export const runUntilStopped = (
  * Runs the runner until it is stopped, on the shared pool over HTTPS: one lease book, the cell's
  * client (`makeCellApi`) with the pool's token, the update sender, the records' copies, the
  * sessions' sandboxes and the work, all in one scope, in that order (each takes what came before
- * it), then the work's long poll and the copies' batches for the runner's life. It never takes
- * over a session (`takeovers: false`).
+ * it), then the work's long poll and the copies' batches for the runner's life. It takes over the
+ * sessions whose runner went away that the cell offers it (`takeovers: true`).
  *
  * However it stops (a signal interrupts it, or a failure), `RunnerStopping` comes first, then: no
- * more polls or claims (`stopTakingWork`); every sandbox stopped, a ready host asked to finish
- * first, each session's end said and its record sealed (`stopAll`); then the leases let go, waited
- * for until `SHUTDOWN_RELEASE_BY` after the stop began (`allReleased`); then the scope closes. It
- * logs to stderr, scrubbed of every secret it holds (`SessionSecrets.values()`), and never its
- * environment; stdout stays empty.
+ * more polls or claims (`stopTakingWork`); every session left running for another runner to take
+ * over, read no more, its command let go of, its record's copy dropped, with no end said, no
+ * sandbox stopped and no lease released (`leaveAll`); then the leases of the sessions that had
+ * ended let go, waited for until `SHUTDOWN_RELEASE_BY` after the stop began (`allReleased`); then
+ * the scope closes. It logs to stderr, scrubbed of every secret it holds
+ * (`SessionSecrets.values()`), and never its environment; stdout stays empty.
  */
 export const runRunner = (
   args: RunnerArgs,
@@ -378,6 +382,7 @@ export const runRunner = (
       maxLifetime: Duration.minutes(args.maxSessionMinutes),
       say,
       records,
+      leases: book,
       log,
     });
     const work = yield* makeWork({
@@ -389,7 +394,7 @@ export const runRunner = (
       runnerId: args.runnerId,
       slots: args.slots,
       harnesses: args.harnesses,
-      takeovers: false,
+      takeovers: true,
       say,
       log,
     });
@@ -400,9 +405,11 @@ export const runRunner = (
     const stop = Effect.gen(function* () {
       yield* stopping;
       const beganMs = yield* Clock.currentTimeMillis;
-      yield* log(`runner ${args.runnerId} is stopping: its sandboxes, then its leases`);
+      yield* log(
+        `runner ${args.runnerId} is stopping: its sessions are left running for another runner to take over`,
+      );
       yield* work.stopTakingWork;
-      yield* sessions.stopAll;
+      yield* sessions.leaveAll;
       const leftMs =
         beganMs + Duration.toMillis(SHUTDOWN_RELEASE_BY) - (yield* Clock.currentTimeMillis);
       const released = yield* work.allReleased.pipe(

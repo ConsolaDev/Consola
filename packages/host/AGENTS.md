@@ -203,7 +203,11 @@ No ring of either program reaches the other's, and no core ring reaches either.
   not `hostClient.ts`. It has the runner's local sandboxes
   (`@consola/runner`'s `src/testing/localRunner.ts`) run `replaySession.ts`
   with node (`simple full-access session --pass-public-key … --session-id …
-  --harness claude --port 0 --idle-minutes …`, its `CONSOLA_TEST_SESSION_HOST`).
+  --harness claude --port 0 --idle-minutes … --follow-socket …`, its
+  `CONSOLA_TEST_SESSION_HOST`; `multi_turn` for its takeover's cases), and
+  their follow script run the session command's `src/session/main.ts` with node
+  (`follow --socket …`, its `CONSOLA_TEST_FOLLOW_HOST`), so a second runner
+  takes the session over.
   Run `pnpm exec turbo run test --filter=@consola/cloud-session-e2e` after
   changing any of these, or the session command.
 
@@ -1558,6 +1562,11 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
     host's exit: an idle exit ends within the catch-up and up to three such
     waits (the printer's last line, `record-done`, `exit`), about the catch-up
     and 6 s, and a signal within the 15 s grace.
+  - **stderr too.** stderr has an `'error'` listener as well (`runHostProcess`),
+    so a log written once its reader went away is dropped and never ends the
+    host. A runner takes both readers with it when it dies, or when it lets the
+    command go as it stops (`packages/runner/AGENTS.md`, "Stopping"): a local
+    sandbox's pipes are its runner's.
   - On E2B the sandbox's daemon keeps taking a command's output whoever reads
     it, so there this is a backstop. Locally a broken pipe ended the host, and a
     pipe nobody drained held the idle exit for good.
@@ -1601,9 +1610,12 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   what it stores as it ends a run), prints what the thread stored to its end,
   the last sequence the stop read, and then `record-done` with the copy and how
   many event and document lines the record holds (its totals: after a print
-  from a point, those before the point too), the stop
-  and the printing within `RECORD_CATCH_UP` (8 s, under the runner's 10 s wait
-  for it), and nothing of the record after it. So whole means to the thread's
+  from a point, those before the point too), and nothing of the record after
+  it. The stop and the printing take `RECORD_CATCH_UP` (8 s); with a slow reader
+  `record-done` comes about 12 s after the end starts (the catch-up, then
+  `HOST_END_WRITE_WAIT` twice). The runner waits for it up to its
+  `HOST_FINISH_GRACE`, 15 s, the host's own forced exit, so a `record-done` the
+  host prints at all reaches it in time. So whole means to the thread's
   end, not to a moment: a message or an approval's answer a client sent as the
   host stopped is in the record, or was refused (`SessionClosed`). A head is
   printed with the first event, so a host that stops before one prints no
@@ -1775,12 +1787,14 @@ mid-turn (each recorded frame paced, `CONSOLA_TEST_REPLAY_PACE_MS`, the replay
 unplayed), the record still seals whole, to the run as t3's shutdown ended it
 (`cancelled`), never as it was running when the host was asked to stop. With
 the test's end of stdout closed after `ready`, the host still answers a
-client's message and exits 0 on SIGTERM; with stdout a pipe the test stops
-reading after `dev-pass`, and a record far past what the pipe holds (the MCP
-app replay, its document past 512 KiB, `CONSOLA_TEST_MCP_APP`), the idle exit
-ends 0, never through the forced exit, within the bound the waits above add up
-to (the idle minutes, an idle check, the catch-up, three waits on the reader
-and the shutdown's grace).
+client's message and exits 0 on SIGTERM, and so it does with both ends closed,
+stdout's and stderr's, as a runner that goes away leaves them, each of forty
+refused followers logging a warning into the broken pipe; with stdout a pipe
+the test stops reading after `dev-pass`, and a record far past what the pipe
+holds (the MCP app replay, its document past 512 KiB, `CONSOLA_TEST_MCP_APP`),
+the idle exit ends 0, never through the forced exit, within the bound the waits
+above add up to (the idle minutes, an idle check, the catch-up, three waits on
+the reader and the shutdown's grace).
 `session/adapters/hostOutput.test.ts` holds the output's own cases: a line its
 reader never takes resumes when the reader is let go and when another takes
 over, which gets every line after it; and over a stream that is never drained,
@@ -1887,18 +1901,23 @@ reads the session's lines again from inside the sandbox, in stdout's place
   `readRecordCopyPoint` refuses, before it connects: a message on stderr that
   names the variable, never its value, the usage, exit 1. It writes the
   request, copies every byte it reads to stdout and nothing else, and exits 0
-  once the host closes the socket and stdout has taken all of it. With nothing
-  listening at the path it prints `consola-host: no session host is listening
-  at <path>.` on stderr and exits 1. It loads the session host's program, so it
-  starts in seconds.
+  once the host closes the socket after at least one byte reached it and stdout
+  has taken all of it. With nothing listening at the path it prints
+  `consola-host: no session host is listening at <path>.` on stderr and exits 1.
+  A host that closes the socket before it sends anything (a request it refused,
+  or a socket closing as the session ends) fails the same way: `consola-host:
+  the session host closed the socket before it sent anything.` and exit 1. So
+  0 means only that the host sent lines and then closed. It loads the session
+  host's program, so it starts in seconds.
 
 Tests: `session/adapters/followServer.test.ts` (over a fake record: the state
 lines first, in order, then the record, stdout let go; a late request, and
 each line that is no request, closed with stdout keeping the lines; a second
 follower closing the first; a follower that reads nothing let go by the next,
 who is told every line said meanwhile; one that goes away; the listener's
-close leaving the follower its socket; `followSessionHost`'s copy and its
-refusal with nothing listening), `session/adapters/stdoutRecord.test.ts`
+close leaving the follower its socket; `followSessionHost`'s copy, its
+refusal with nothing listening, and its failure when the host closes the
+socket before sending anything), `session/adapters/stdoutRecord.test.ts`
 (`followRecord`: the printer before ends nothing, the next prints from the
 point, the end reaches it, and nothing follows the end) and `session/bin.test.ts`
 (over the `multi_turn` replay, paced: a follower takes the session over from a

@@ -40,14 +40,26 @@ an in-memory fake provider for other packages' tests, and the E2B provider
   the result rejects at once with what it threw. A command that runs for long
   and is only listened to, such as a session's, sets `keepOutput: false`, so
   its output is not also kept in memory for a result nobody reads.
+- `release()` on a running command stops listening to it and leaves it
+  running, so another runner can take the sandbox over (attach by id). Nothing
+  reaches its listeners after it resolves, its `wait` never settles (it stays
+  pending, never rejects, a stop of the sandbox included), and `kill` then does
+  nothing. Releasing twice does nothing more. Releasing an ended command ends
+  nothing, but its `wait` stays pending from then on too, whatever an earlier
+  one answered; releasing one of a stopped sandbox does nothing at all. Every
+  provider implements it, and none offers one that ends the
+  command. E2B's is the SDK's `disconnect()`, whose own `wait` then rejects at
+  once with a `TimeoutError` that the provider swallows; the fake records the
+  command as `released` and its program runs on.
 - A command is an argv, and no shell reads it. To run a script, name the shell
   (`['sh', '-c', script]`). Values that come from outside (an item, a branch
   name) go in as variables (`env`), never spliced into a script.
 - A sandbox lives at most `lifetimeSeconds` (on `create`), then the provider
   stops it, whoever holds it. Nothing else lengthens it, attaching included.
-  That lifetime is what stops a sandbox whose runner died, so work that runs
-  for long sets a short one and renews it (`keepAlive.renew`) well before it
-  runs out, for as long as the runner is alive. Without one the provider's
+  That lifetime is what stops a sandbox whose runner died, unless another
+  runner takes it over (it can renew it and stop it), so work that runs for
+  long sets a short one and renews it (`keepAlive.renew`) well before it runs
+  out, for as long as the runner is alive. Without one the provider's
   default applies: five minutes on E2B, no limit in the fake.
 - A sandbox's exposed ports need the provider's own credential, unless
   `create` asks for `publicPorts`, which opens every port it listens on to
@@ -181,6 +193,14 @@ its top (`LAYERS`), so a new folder is added there first.
      there exits 127; a command a signal ended (`kill`, the sandbox stopping)
      resolves with null;
    - all output reaches the listeners before `wait` settles;
+   - `release` stops listening to a command and leaves it running: its `wait`
+     stays pending, any rejection the SDK gives a handle it let go of
+     swallowed (E2B's `TimeoutError`), never left unhandled; nothing reaches
+     its listeners after it resolves; and the process keeps running, which
+     the contract sees through a handle attached by id, where the template
+     runs `sh` (the subject's `liveShell`: a loop that writes a file, read
+     twice, apart). A provider that cannot let go of a command without ending
+     it does not offer one;
    - `stop` ends the commands still running, and stopping again does
      nothing. After its own stop, every call on that handle rejects with
      `not-running`, so the provider keeps its own note that it stopped:
@@ -223,8 +243,11 @@ its top (`LAYERS`), so a new folder is added there first.
    `src/contract.test.ts`, with `skipped` saying why when the variable that
    holds its credentials is unset (`E2B_API_KEY`, say), so a run without
    them, such as CI's, skips it, and says so, rather than failing. Its
-   subject's `elapse` waits real seconds. Its template needs the programs in
-   `CONTRACT_PROGRAMS` and a writable `/tmp`. Every check stops the
+   subject's `elapse` waits real seconds, and `pause` real milliseconds (a
+   fake's subject too). Its template needs the programs in
+   `CONTRACT_PROGRAMS` and a writable `/tmp`, and with `sh` that runs in real
+   time it sets `liveShell`, so the contract watches a released command keep
+   working. Every check stops the
    sandboxes it starts, but real sandboxes are slow to start, and the
    lifetime checks wait a lifetime out: give the suite a timeout to match.
 
@@ -316,8 +339,11 @@ are tested alone. `sandboxesFrom` is tested with a spy provider, which shows
 that a refused request never reaches a provider, and with the fake. The fake
 has its own tests, including a long-running command driven step by step, the
 way a runner's tests drive it. `src/contract.test.ts` runs every check against
-every provider, and shows that the contract fails providers broken in the
-ways listed above. When a new check guards a new promise, add a broken
+every provider, a fake with a live shell among them (`tickingShell`: an `sh`
+that runs the contract's loop alone, on real timers), and shows that the
+contract fails providers broken in the ways listed above, one that ends a
+command it releases while leaving its `wait` pending among them. When a new
+check guards a new promise, add a broken
 provider it catches. A check that waits on a command asks first whatever a
 broken provider would get wrong, so it fails rather than waiting forever.
 

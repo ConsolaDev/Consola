@@ -96,6 +96,15 @@ export interface ProviderCommand {
   wait(): Promise<number | null>;
   /** Ends the command, so that `wait` settles with null. Killing one that has ended does nothing. */
   kill(): Promise<void>;
+  /**
+   * Stops listening to the command and leaves it running, so another handle can take the sandbox
+   * over. No output reaches its listeners once this resolves, and `wait` never settles for this
+   * handle (it stays pending, never rejects), the sandbox's own stop included. `kill` after it
+   * does nothing, since the handle no longer speaks for the command. Releasing twice, or a command
+   * that ended, does nothing. A provider that cannot stop listening without ending the command
+   * must not offer a `release` that ends it.
+   */
+  release(): Promise<void>;
 }
 
 export interface ProviderPausing {

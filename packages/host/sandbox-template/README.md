@@ -172,8 +172,10 @@ the sandbox: `exec node /opt/consola/consola-host.mjs follow --socket
 /workspace/.consola/host.sock`, the host's `follow` command
 (`packages/host/AGENTS.md`, "Following the session again"). It copies the
 lines the host prints, from the point `CONSOLA_FOLLOW_FROM` names, to its
-stdout (the runner's), exits 0 when the socket closes and 1 when nothing
-listens. A template built before it has no such script (the runner's command
+stdout (the runner's), exits 0 when the socket closes after the host sent
+lines, and 1 when nothing listens or the host closes the socket before sending
+anything (a request it refused, or a session ending). A template built before
+it has no such script (the runner's command
 exits 127) and cannot be taken over: its sessions are sealed instead, as
 before. Rebuild the template (`pnpm --filter @consola/host template:build`,
 below) before a runner of the pool, which gives the token files, starts a
