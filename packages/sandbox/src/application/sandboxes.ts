@@ -83,8 +83,10 @@ export interface RunningCommand {
   kill(): Promise<void>;
   /**
    * Stops listening to the command's output and leaves it running; its result is never settled
-   * for this handle (`wait` stays pending), and `kill` then does nothing. Releasing twice, one
-   * that ended, or one of a stopped sandbox does nothing.
+   * for this handle (`wait` stays pending), and `kill` then does nothing. That holds for one that
+   * had ended too: releasing it ends nothing more, but every later `wait` stays pending, whatever
+   * an earlier one answered. Releasing twice does nothing more, and releasing one of a stopped
+   * sandbox does nothing at all (its `wait` answers as before).
    */
   release(): Promise<void>;
 }

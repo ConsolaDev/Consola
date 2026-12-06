@@ -8,13 +8,13 @@ import type {
   SandboxProvider,
 } from './application/ports';
 import { ContractFailure } from './contract/expect';
-import { sandboxContract } from './contract/sandboxContract';
+import { sandboxContract, TICKS_ARGV, TICKS_FILE } from './contract/sandboxContract';
 import type { ContractSubject } from './contract/sandboxContract';
 import { SANDBOX_CAPABILITIES } from './domain/capabilities';
 import { SandboxError } from './domain/errors';
 import { E2BProvider } from './providers/e2b/E2BProvider';
 import { FakeProvider } from './providers/fake/FakeProvider';
-import type { FakeProviderOptions } from './providers/fake/FakeProvider';
+import type { FakeProgram, FakeProviderOptions } from './providers/fake/FakeProvider';
 import { POSIX_PROGRAMS } from './providers/fake/posixPrograms';
 
 /**
@@ -36,12 +36,47 @@ interface ProviderUnderTest {
 const fake = (options: FakeProviderOptions = {}): FakeProvider =>
   new FakeProvider({ programs: POSIX_PROGRAMS, ...options });
 
+/** Waits `ms` of real time. */
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
 /** A subject for `provider`, built over `clock`, whose time passes when the fake's does. */
 const over = (clock: FakeProvider, provider: SandboxProvider = clock): ContractSubject => ({
   provider,
   template: 'base',
   elapse: async (seconds) => clock.elapse(seconds),
+  pause,
 });
+
+/**
+ * `sh` for a fake whose subject says it has a live shell: it runs the contract's ticking loop
+ * alone (`TICKS_ARGV`), on real timers, since the fake keeps no clock: a line appended to
+ * `TICKS_FILE` and said on stdout every 20 ms, until it is killed, or `halted` settles (a provider
+ * that ends what it releases).
+ */
+const tickingShell =
+  (halted: Promise<void> = new Promise(() => undefined)): FakeProgram =>
+  async (child) => {
+    if (JSON.stringify(child.argv) !== JSON.stringify(TICKS_ARGV)) {
+      child.stderr('sh: this fake runs the contract ticking loop alone\n');
+      return 2;
+    }
+    let stopped = false;
+    void Promise.race([child.killed, halted]).then(() => {
+      stopped = true;
+    });
+    for (let n = 1; !stopped; n += 1) {
+      child.files.write(TICKS_FILE, `${child.files.readText(TICKS_FILE) ?? ''}${n}\n`);
+      child.stdout(`tick ${n}\n`);
+      await Promise.race([child.killed, halted, pause(20)]);
+    }
+    return 0;
+  };
+
+/** The fake with a live shell (`tickingShell`), its subject saying so. */
+const live = (halted?: Promise<void>, provider?: (inner: FakeProvider) => SandboxProvider) => {
+  const inner = fake({ programs: { ...POSIX_PROGRAMS, sh: tickingShell(halted) } });
+  return { ...over(inner, provider?.(inner) ?? inner), liveShell: true };
+};
 
 // The key lives in packages/sandbox/.env (see .env.example), which CI does not have.
 const ENV_FILE = join(__dirname, '..', '.env');
@@ -60,12 +95,20 @@ const PROVIDERS: readonly ProviderUnderTest[] = [
     skipped: null,
   },
   {
+    // So the checks that watch a command work on by itself run in every run, not only on E2B.
+    name: 'the fake provider, with a live shell',
+    subject: () => live(),
+    skipped: null,
+  },
+  {
     name: 'the E2B provider, on real sandboxes',
     // E2B's own public template, which has every program the contract runs.
     subject: () => ({
       provider: new E2BProvider({ apiKey: E2B_API_KEY }),
       template: 'base',
-      elapse: (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000)),
+      elapse: (seconds) => pause(seconds * 1000),
+      pause,
+      liveShell: true,
     }),
     skipped:
       E2B_API_KEY === ''
@@ -191,6 +234,63 @@ describe('the contract fails a provider that', () => {
           start: async (command) => {
             const started = await inner.start(command);
             return { ...started, release: () => started.kill() };
+          },
+        })),
+      check: 'a released command keeps running',
+      error: ContractFailure,
+    },
+    {
+      does: 'ends a command it releases, though its wait stays pending',
+      subject: () => {
+        let halt = (): void => undefined;
+        const halted = new Promise<void>((resolve) => {
+          halt = resolve;
+        });
+        return live(halted, (inner) => ({
+          ...membersOf(inner),
+          create: async (options) => {
+            const sandbox = await inner.create(options);
+            return {
+              ...sandbox,
+              start: async (command) => {
+                const started = await sandbox.start(command);
+                return {
+                  ...started,
+                  release: async () => {
+                    await started.release();
+                    halt();
+                  },
+                };
+              },
+            };
+          },
+        }));
+      },
+      check: 'a released command keeps running',
+      error: ContractFailure,
+    },
+    {
+      does: "tells a released command's listener what it prints after",
+      subject: () =>
+        live(undefined, (inner) => ({
+          ...membersOf(inner),
+          create: async (options) => {
+            const sandbox = await inner.create(options);
+            return {
+              ...sandbox,
+              start: async (command) => {
+                const running = await sandbox.start({ ...command, onStdout: undefined });
+                // Still listening, behind the provider's back.
+                const ticks = setInterval(() => command.onStdout?.('tick\n'), 20);
+                return {
+                  ...running,
+                  release: async () => {
+                    await running.release();
+                    setTimeout(() => clearInterval(ticks), 500);
+                  },
+                };
+              },
+            };
           },
         })),
       check: 'a released command keeps running',

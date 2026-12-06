@@ -34,6 +34,18 @@ export interface ContractSubject {
    * provider's subject waits that long, the fake's moves the fake's clock (`elapse`).
    */
   readonly elapse: (seconds: number) => Promise<void>;
+  /**
+   * Waits `ms` of real time, whoever the provider is: a check gives a provider's own callbacks a
+   * moment to come (an answer it must never give, say). The checks reach no timer themselves.
+   */
+  readonly pause: (ms: number) => Promise<void>;
+  /**
+   * Whether the template's sandboxes run `sh` in real time, so a command can keep working by itself
+   * (`TICKS_ARGV`: a loop that writes a file every so often) for a check to watch. A real
+   * provider's do. The fake's programs keep no clock and it has no `sh`, so with it unset a check
+   * watches no such command, and the fake's own tests hold what it would have seen.
+   */
+  readonly liveShell?: boolean;
 }
 
 export interface ContractCheck {
@@ -88,6 +100,22 @@ function sameHeaders(
   const names = Object.keys(a);
   return names.length === Object.keys(b).length && names.every((name) => a[name] === b[name]);
 }
+
+/** The file the ticking loop appends a line to every 0.2 s (`TICKS_ARGV`). */
+export const TICKS_FILE = '/tmp/consola-contract-ticks.txt';
+
+/**
+ * A command that keeps working by itself until it is ended: every 0.2 s it appends a line to
+ * `TICKS_FILE` and says one on stdout, so a check can see, through another handle, that it runs.
+ */
+export const TICKS_ARGV: readonly string[] = [
+  'sh',
+  '-c',
+  `n=0; while :; do n=$((n + 1)); printf '%s\\n' "$n" >> ${TICKS_FILE}; printf 'tick %s\\n' "$n"; sleep 0.2; done`,
+];
+
+/** How long a check waits for an answer a provider must never give: real time, never a microtask. */
+const NEVER_ANSWERED_WAIT_MS = 100;
 
 const MISSING_FILE = `${DIR}/no-such-file`;
 const NO_SUCH_SANDBOX = 'consola-contract-no-such-sandbox';
@@ -277,30 +305,51 @@ export const sandboxContract: readonly ContractCheck[] = [
   {
     name: 'a released command keeps running, and a handle attached by id runs another command beside it',
     // Asked of the port itself: `sandboxesFrom` keeps a released command's `wait` pending by
-    // itself, so through it a provider that ends the command could not be told from one that does not.
-    run: async ({ provider, template }) => {
+    // itself, so through it a provider that ends the command could not be told from one that does
+    // not. Where the template runs `sh` in real time (`liveShell`: a real provider's), the
+    // released command is a loop that writes a file, which a handle attached by id reads twice,
+    // apart, and sees grow: the process ran on. The fake has no such shell, so there the command
+    // is a `sleep`, seen only through its handle; the fake's own tests hold that its program runs
+    // on (`FakeProvider.test.ts`, "releases a command").
+    run: async ({ provider, template, pause, liveShell = false }) => {
       const sandbox = await provider.create({ template });
       try {
         const heard: string[] = [];
         const running = await sandbox.start({
-          argv: ['sleep', '600'],
+          argv: liveShell ? [...TICKS_ARGV] : ['sleep', '600'],
           onStdout: (chunk) => heard.push(chunk),
         });
+        // A loop that has begun: its first line is written within a second, in real time.
+        if (liveShell) await pause(1000);
         await running.release();
+        const heardAtRelease = heard.length;
         await running.release();
         await running.kill();
         const attached = await provider.attach(sandbox.id);
         const beside = await attached.start({ argv: ['printf', '%s', 'beside'] });
         same(await beside.wait(), 0, 'The exit code of a command run beside a released one');
+        if (liveShell) {
+          const before = (await attached.readFile(TICKS_FILE)).length;
+          await pause(2000);
+          const after = (await attached.readFile(TICKS_FILE)).length;
+          holds(
+            after > before,
+            `A released command stopped working: the file it writes every 0.2 s held ${before} bytes, and ${after} two seconds later.`,
+          );
+        }
         const outcome = await Promise.race([
           running.wait().then(
             () => 'settled' as const,
             () => 'settled' as const,
           ),
-          Promise.resolve().then(() => 'pending' as const),
+          pause(NEVER_ANSWERED_WAIT_MS).then(() => 'pending' as const),
         ]);
         same(outcome, 'pending', "A released command's wait, after another command ran beside it");
-        same(heard, [], 'What a released command told its listener');
+        same(
+          heard.slice(heardAtRelease),
+          [],
+          'What a released command told its listener once it was released',
+        );
       } finally {
         await sandbox.stop();
       }
