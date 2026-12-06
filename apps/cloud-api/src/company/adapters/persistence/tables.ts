@@ -188,6 +188,29 @@ export const factoryFiles = pgTable(
   ],
 );
 
+/**
+ * The factories each person starred, a row each: the person by id (rule 2), the factory through
+ * both ids, so a star is always on a factory of its own workspace, and gone with it. A star
+ * outlives the person's seeing the factory: it is read only for the factories they see now.
+ */
+export const factoryStars = pgTable(
+  'factory_star',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    personId: text('person_id').notNull(),
+    factoryId: text('factory_id').notNull(),
+    starredAt: timestamp('starred_at', { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.personId, table.factoryId] }),
+    foreignKey({
+      name: 'factory_star_factory_fk',
+      columns: [table.workspaceId, table.factoryId],
+      foreignColumns: [factories.workspaceId, factories.factoryId],
+    }).onDelete('cascade'),
+  ],
+);
+
 /** A run's time, to the millisecond, as runners write it: a cursor holding one finds it again. */
 const runTime = (name: string) => timestamp(name, { withTimezone: true, precision: 3 });
 

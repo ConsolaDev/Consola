@@ -270,6 +270,10 @@ export const Factory = z
     updatedAt: z
       .string()
       .openapi({ description: 'When its latest version was saved, as an ISO 8601 time.' }),
+    starredAt: z.string().nullable().openapi({
+      description:
+        'When the caller starred it, as an ISO 8601 time, or null when they have not: stars are each person’s own.',
+    }),
   })
   .openapi('Factory');
 
@@ -461,6 +465,33 @@ export const patchFactory = createRoute({
       failure('name_taken'),
     ),
     415: unsupportedMediaType,
+  },
+});
+
+export const putFactoryStar = createRoute({
+  method: 'put',
+  path: '/api/factories/{factoryId}/star',
+  summary: 'Star a factory, for the caller alone',
+  description:
+    'A factory starred already keeps when it was first starred. Every answer about a factory says when the caller starred it (`starredAt`).',
+  request: { params: factoryParams },
+  responses: {
+    ...changeFailures,
+    204: { description: 'The factory is starred.' },
+    404: factoryNotFound,
+  },
+});
+
+export const deleteFactoryStar = createRoute({
+  method: 'delete',
+  path: '/api/factories/{factoryId}/star',
+  summary: "Take the caller's star off a factory",
+  description: 'A factory the caller has not starred changes nothing.',
+  request: { params: factoryParams },
+  responses: {
+    ...changeFailures,
+    204: { description: 'The factory is not starred.' },
+    404: factoryNotFound,
   },
 });
 

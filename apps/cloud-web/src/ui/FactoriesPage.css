@@ -121,6 +121,53 @@
   background: color-mix(in srgb, var(--hover) 50%, transparent);
 }
 
+/* A row's star, laid over its end beside the link: filled while starred, else shown while the
+   row is pointed at or holds the keyboard. The row keeps its room, so the facts never move. */
+.factories-item {
+  position: relative;
+}
+
+.factories-row {
+  padding-right: 40px;
+}
+
+.factories-star {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  translate: 0 -50%;
+}
+
+.factories-item:hover .factories-star,
+.factories-item:focus-within .factories-star {
+  opacity: 1;
+}
+
+/* A press of a star that did not hold, above the rows until the next press. */
+.factories-star-failure {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--font-size-sm);
+}
+
+.factories-star-retry {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cyan-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.factories-star-retry:hover {
+  text-decoration: underline;
+}
+
+.factories-star-retry:focus-visible {
+  outline: 1px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
 .factories-row:focus-visible {
   outline: 1px solid var(--focus-ring);
   outline-offset: -1px;

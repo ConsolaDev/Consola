@@ -11,6 +11,7 @@ import type { BroughtIn, ChangeSummary } from './factoryDraft';
 import { kindOfPath, PATH_MAX } from './factoryKinds';
 import type { NameCheck, NamingTarget, NewKind } from './factoryKinds';
 import type { FactoryPageId } from './factoryNav';
+import type { StarAnswer } from './factoryStars';
 import { messageForTeamsState } from './teamMessages';
 
 /** What the Factories section says, for each rule and each answer. */
@@ -198,6 +199,38 @@ export function sidebarLineForFactoriesState(
 }
 
 export const LOADING_FACTORIES = 'Loading…';
+
+/** The panel's group of the factories the person starred. */
+export const STARRED = 'Starred';
+
+/** A star's button, named for its factory: whether it is starred is its pressed state. */
+export function starLabel(factoryName: string): string {
+  return `Star ${factoryName}`;
+}
+
+/** What pressing a star does, as its tip says. */
+export function starTip(starred: boolean): string {
+  return starred ? 'Unstar' : 'Star';
+}
+
+/** Why a press of a factory's star did not hold, in one line. */
+export function starFailureLine(
+  factoryName: string,
+  starred: boolean,
+  answer: Exclude<StarAnswer, { kind: 'done' }>,
+): string {
+  const tried = `Couldn’t ${starred ? 'star' : 'unstar'} ${factoryName}`;
+  switch (answer.kind) {
+    case 'not-found':
+      return `${tried}: it was deleted, or moved to a team you’re not in.`;
+    case 'unavailable':
+      return `${tried}. Consola Cloud isn’t answering.`;
+    case 'switched':
+      return `${tried}: another workspace is open now. Reload.`;
+    case 'signed-out':
+      return `${tried}: you’ve been signed out. Reload to sign in.`;
+  }
+}
 
 /** Said where a factory's definition has no files yet, and what fills it. */
 export const NO_FILES = 'No files yet.';

@@ -155,6 +155,23 @@ export type FactoryStore = {
 };
 
 /**
+ * The factories each person starred in a workspace (`factory_star`). Every call is scoped by the
+ * workspace and the person, so a person's stars are theirs alone. Every call throws when the
+ * database does not answer.
+ */
+export type FactoryStarStore = {
+  /** When the person starred each factory they starred, by the factory's id, as ISO 8601 times. */
+  starredBy(workspaceId: string, personId: string): Promise<ReadonlyMap<string, string>>;
+  /**
+   * Stars the factory for the person; one already starred keeps when it was first starred.
+   * `not-found` when the workspace has no such factory (gone since it was looked up).
+   */
+  star(workspaceId: string, personId: string, factoryId: string): Promise<'starred' | 'not-found'>;
+  /** Takes the person's star off the factory. One not starred changes nothing. */
+  unstar(workspaceId: string, personId: string, factoryId: string): Promise<void>;
+};
+
+/**
  * Which of a workspace's runs the list reads. Only runs of `factoryIds` are ever read:
  * the use case names the factories the caller sees, narrowed by the query's factory and team. A
  * private run (a request from the web app, `isPrivateRun`) is read only for its starter: the
