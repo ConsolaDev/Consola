@@ -78,10 +78,11 @@ export type RecordCopier = {
   /** `sessionId`'s session ended, now: its record is sealed. */
   readonly end: (sessionId: string) => Effect.Effect<void>;
   /**
-   * `sessionId`'s session was let go (its lease is another runner's): its copy is dropped, with no
-   * seal and no word to the cell, and nothing more of it is sent (`RecordCopies.abandon`).
+   * `sessionId`'s session was let go (its lease is another runner's, or left for one): its copy is
+   * dropped, with no seal and no word to the cell, and nothing more of it is sent, logged with
+   * `why` when it held one (`RecordCopies.abandon`).
    */
-  readonly drop: (sessionId: string) => Effect.Effect<void>;
+  readonly drop: (sessionId: string, why?: string) => Effect.Effect<void>;
   /** Where `sessionId`'s copy stands: the work lets its lease go once it is not `copying`. */
   readonly done: (sessionId: string) => CopyState;
   /** Every `tick`, for as long as it runs: fork it for the runner's life. */
@@ -238,9 +239,9 @@ export const makeRecordCopier = (
           (nowMs) => copies.end(sessionId, DateTime.formatIso(DateTime.makeUnsafe(nowMs)), nowMs),
           () => [sessionId],
         ),
-      drop: (sessionId) =>
+      drop: (sessionId, why) =>
         step(
-          () => copies.abandon(sessionId),
+          () => copies.abandon(sessionId, why),
           () => [],
         ),
       done: (sessionId) => copies.done(sessionId),

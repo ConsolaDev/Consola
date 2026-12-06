@@ -1,17 +1,22 @@
 /**
  * The runner's work over the shared pool: it asks the cell for work by long poll, claims the
- * starts it is offered, keeps each lease it holds (renewing it, stopping its session when told,
- * handing a fresh git token to its sandbox), says each session's updates, and lets the lease go
- * once its session ended and its record's copy is done. The decisions are `core/leases.ts`; the
- * calls are `cellApi.ts`'s. The design is "Cloud · Design: Shared runner pools",
+ * starts it is offered (a session whose runner went away among them, which it takes over), keeps
+ * each lease it holds (renewing it, stopping its session when told, handing a fresh git token to
+ * its sandbox), says each session's updates, and lets the lease go once its session ended and its
+ * record's copy is done. The decisions are `core/leases.ts`; the calls are `cellApi.ts`'s. The
+ * design is "Cloud · Design: Shared runner pools",
  * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38, and the
  * protocol's "The pool's calls".
  *
  * - **A lease's book is the one truth.** Every call about a session carries the book's lease
- *   (`LeaseBook.leaseOf`), and any call the cell answers `lost` marks it lost (`lose`), so nothing
- *   more names the session. Its keeper then abandons it within `lookMs`: the sessions stop
- *   reading and copying it and leave its sandbox running (another runner holds it now), and its
- *   secrets are forgotten. A lost session is never stopped and never released.
+ *   (`LeaseBook.leaseOf`), and any call the cell answers `lost` marks that lease lost (`lose`, by
+ *   its number), so nothing more names the session. Its keeper then abandons it within `lookMs`:
+ *   the sessions stop reading and copying it, let go of its command and leave its sandbox running
+ *   (another runner holds it now), and its secrets are forgotten. A lost session is never stopped
+ *   and never released.
+ * - **A session said no end of is let go another way** (`SandboxSessions.endsUnsaid`): a takeover
+ *   that could not run is released at once, so the cell ends it; one left as the runner stops is
+ *   forgotten with no call, so its lease runs out and the cell offers it to another runner.
  * - **Secrets live from the claim to the release.** A claim's model key and git token, and every
  *   token a renewal brings, join `SessionSecrets` at once, and are forgotten only at the release
  *   or the abandon. A release waits for the session's last line to be read and its record ended
@@ -46,6 +51,7 @@ import type {
   RunnerWork,
   SessionClaim,
   SessionUpdate,
+  Takeover,
   UpdateCall,
 } from '@consola/runner-protocol';
 import * as Clock from 'effect/Clock';
@@ -70,24 +76,53 @@ import type { CellApi } from './cellApi.ts';
 export type { Held } from '../core/leases.ts';
 
 /**
+ * How a session's path ended when it said no end (`SandboxSessions.endsUnsaid`): `release`, a
+ * takeover that could not run, whose lease is let go at once, so the cell ends the session
+ * (`runner_lost`) and seals what it holds of its record; `leave`, a session left as the runner
+ * stops (`leaveAll`), whose lease is forgotten without a word, so it runs out and the cell offers
+ * the session to another runner.
+ */
+export type UnsaidEnd = 'release' | 'leave';
+
+/**
  * The sessions as the work sees them (`sandboxSessions.ts` implements it): a claimed session to
- * start, one to stop, one lost to another runner, a fresh git token for a sandbox, and the runner's
- * own stop.
+ * start, one to take over from a runner that went away, one to stop, one lost to another runner, a
+ * fresh git token for a sandbox, and the runner's own stop, which leaves them all.
  */
 export type SandboxSessions = {
   start(claim: SessionClaim): Effect.Effect<void>;
+  /**
+   * Takes over a session whose runner went away: attaches to its sandbox (`takeover.sandboxId`) and
+   * follows its host again from where the cell's copy of its record stands (`takeover.copy`).
+   */
+  takeOver(claim: SessionClaim & { readonly takeover: Takeover }): Effect.Effect<void>;
   stop(sessionId: string): Effect.Effect<void>;
-  /** Stops reading and copying the session, leaving its sandbox running: another runner may hold it now. */
+  /**
+   * Stops reading and copying the session, letting go of its command and leaving its sandbox
+   * running: another runner may hold it now.
+   */
   abandon(sessionId: string): Effect.Effect<void>;
   writeGitToken(sessionId: string, token: string): Effect.Effect<void>;
-  stopAll: Effect.Effect<void>;
+  /**
+   * The runner is stopping: every session it holds is left for another runner to take over. Each
+   * is read no more, its command let go of, its sandbox's lifetime renewed no more and its record's
+   * copy dropped with no seal; no end is said and no sandbox stopped (`endsUnsaid`: `leave`). A
+   * sandbox still being made, whose id no runner has, is stopped once made. Returns once every
+   * session's path here is over.
+   */
+  leaveAll: Effect.Effect<void>;
   /**
    * Whether the session's path is over: its command's last line read and its record ended, or it
    * never started, or it was let go. Its end can be said while its command still runs (a failed
-   * clone, the runner's shutdown), and what is read after must still be scrubbed of its secrets,
-   * so its lease is let go (and its secrets forgotten) only once this holds.
+   * clone), and what is read after must still be scrubbed of its secrets, so its lease is let go
+   * (and its secrets forgotten) only once this holds.
    */
   settled(sessionId: string): boolean;
+  /**
+   * How the session's path ended, once it is over, when it said no end (`UnsaidEnd`); null for
+   * every other session.
+   */
+  endsUnsaid(sessionId: string): UnsaidEnd | null;
 };
 
 /**
@@ -320,7 +355,10 @@ export type WorkOptions = {
   readonly slots: number;
   /** What the runner runs: it says so in every poll, and fails a claim for anything else. */
   readonly harnesses: readonly Harness[];
-  /** Whether it takes over sessions whose runner went away: false until they can be. */
+  /**
+   * Whether it takes over sessions whose runner went away: it says so in every poll, and a claim
+   * that carries a takeover is taken over (`SandboxSessions.takeOver`); with false, neither.
+   */
   readonly takeovers: boolean;
   readonly log: (line: string) => Effect.Effect<void>;
   readonly timing?: Partial<WorkTiming>;
@@ -490,6 +528,8 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
     /**
      * Lets a session's lease go, until the cell takes it, refuses it or answers `lost`. A `lose`
      * heard meanwhile (by its call or its wait) abandons it within `lookMs`, as a renewal's does.
+     * A release of a session whose end the cell has not taken (a takeover that could not run)
+     * has the cell end it.
      */
     const release = (sessionId: string): Effect.Effect<void> =>
       Effect.gen(function* () {
@@ -525,8 +565,10 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
 
     /**
      * A held lease's keeper: renews it when due, abandons it once lost, and lets it go once its
-     * end is taken, its session's path is over (`settled`) and its record's copy is over. Nothing
-     * else ends it.
+     * end is taken, its session's path is over (`settled`) and its record's copy is over. A
+     * session whose path ended saying no end (`endsUnsaid`) is let go at once (`release`: a
+     * takeover that could not run) or forgotten with no call (`leave`: left as the runner stops,
+     * so its lease runs out at the cell). Nothing else ends it.
      */
     const keeper = (sessionId: string): Effect.Effect<void> =>
       Effect.gen(function* () {
@@ -536,8 +578,15 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           const state = book.endStateOf(sessionId);
           if (state === null) return;
           if (state === 'lost') return yield* abandon(sessionId, lostLine(sessionId));
+          const unsaid = sessions.endsUnsaid(sessionId);
+          if (unsaid === 'leave') {
+            yield* log(
+              `session ${sessionId} is left for another runner to take over: its lease runs out at the cell`,
+            );
+            return yield* forget(sessionId);
+          }
           if (
-            state === 'applied' &&
+            (state === 'applied' || unsaid === 'release') &&
             sessions.settled(sessionId) &&
             COPY_OVER.has(copies.done(sessionId))
           ) {
@@ -589,9 +638,13 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
       }
     });
 
-    /** A claim the cell granted: held, its secrets kept, its session started, its keeper forked. */
+    /**
+     * A claim the cell granted: held, its secrets kept (a takeover's model key and git token as a
+     * start's), its session started or taken over, its keeper forked.
+     */
     const holdClaim = Effect.fn('holdClaim')(function* (sessionId: string, claim: SessionClaim) {
-      if (claim.takeover !== null && !takeovers) {
+      const { takeover } = claim;
+      if (takeover !== null && !takeovers) {
         // Neither started, renewed nor released: a release would end a session that runs on.
         return yield* log(
           `session ${sessionId}'s claim at lease ${claim.lease} is a takeover, which this runner does not take: its lease is left to run out`,
@@ -608,7 +661,10 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
       );
       const harness = claim.start.harness;
       if (harnesses.includes(harness)) {
-        yield* Effect.forkIn(sessions.start(claim), scope);
+        yield* Effect.forkIn(
+          takeover === null ? sessions.start(claim) : sessions.takeOver({ ...claim, takeover }),
+          scope,
+        );
       } else {
         yield* log(`session ${sessionId} runs on ${harness}, which this runner does not run`);
         yield* say(sessionId, {
@@ -631,6 +687,10 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         return yield* log(
           `ignored a takeover of session ${sessionId}: this runner takes none over`,
         );
+      }
+      // Lost here and offered again before its path here is over: the cell offers it again.
+      if (!sessions.settled(sessionId)) {
+        return yield* log(`ignored a start of session ${sessionId}: its path here is not over`);
       }
       // Beside the poll, which goes on (a pool whose runner stops asking reads as offline), and
       // taking a slot until it is held or given up.

@@ -662,12 +662,13 @@ export class RecordCopies {
   }
 
   /**
-   * `sessionId`'s session was let go without an end (its lease is another runner's now, which
-   * copies the record from where the cell's copy stands): its copy is dropped and forgotten, with
-   * no word to the cell and no seal, so nothing more of it is taken or sent, and what it held is
-   * freed for the others. Logged with the session's id; a session with no copy says nothing.
+   * `sessionId`'s session was let go without an end (its lease is another runner's now, or left
+   * for one, which copies the record from where the cell's copy stands): its copy is dropped and
+   * forgotten, with no word to the cell and no seal, so nothing more of it is taken or sent, and
+   * what it held is freed for the others. Logged with the session's id and `why`; a session with
+   * no copy says nothing.
    */
-  abandon(sessionId: string): RecordStep {
+  abandon(sessionId: string, why = 'its session was let go to another runner'): RecordStep {
     const steps = new Steps();
     const copy = this.copies.get(sessionId);
     if (copy === undefined) return steps.result();
@@ -678,7 +679,7 @@ export class RecordCopies {
       // Sealed at its break, and acknowledged: the cell holds it whole as it is.
       this.forget(copy, 'sealed');
     } else {
-      this.drop(copy, 'its session was let go to another runner', steps);
+      this.drop(copy, why, steps);
     }
     return steps.result();
   }

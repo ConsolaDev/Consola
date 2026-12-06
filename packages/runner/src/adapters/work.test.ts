@@ -21,7 +21,7 @@ import type { SecretSource, SessionSecrets } from '../core/sessionSecrets.ts';
 import { CellUnreachable } from './cellApi.ts';
 import type { CellApi } from './cellApi.ts';
 import { makeUpdateSender, makeWork, UPDATES_HELD_MAX } from './work.ts';
-import type { CopyState, SandboxSessions, Say, Work, WorkTiming } from './work.ts';
+import type { CopyState, SandboxSessions, Say, UnsaidEnd, Work, WorkTiming } from './work.ts';
 
 const RUNNER_ID = 'runner-sprocket';
 const POOL_TOKEN = 'pool-token-sprocket-0123456789';
@@ -139,10 +139,17 @@ type Script = {
   ) => SessionClaim | 'taken' | 'ended' | Unreachable | Refused;
   /** `hang`: a renewal the cell never answers (it would time out after 30 s). */
   renew: (sessionId: string, call: LeaseCall) => Renewal | 'lost' | Unreachable | Refused | 'hang';
+  /** `later`: an answer the cell gives once a test says so. */
   update: (
     sessionId: string,
     call: UpdateCall,
-  ) => 'applied' | 'lost' | Unreachable | Refused | 'hang';
+  ) =>
+    | 'applied'
+    | 'lost'
+    | Unreachable
+    | Refused
+    | 'hang'
+    | { readonly later: Effect.Effect<'applied' | 'lost'> };
   release: (
     sessionId: string,
     call: LeaseCall,
@@ -197,6 +204,7 @@ const standInCell = () => {
       Effect.suspend(() => {
         calls.push({ route: 'update', at: wallMs(), sessionId, call });
         const updated = script.update(sessionId, call);
+        if (typeof updated === 'object') return updated.later;
         return updated === 'hang' ? Effect.never : answer('update', updated);
       }),
     batch: () => Effect.die('the work sends no batch'),
@@ -218,10 +226,10 @@ const standInCell = () => {
 };
 
 type SessionCall =
-  | { kind: 'start'; sessionId: string; claim: SessionClaim }
+  | { kind: 'start' | 'takeOver'; sessionId: string; claim: SessionClaim }
   | { kind: 'stop' | 'abandon'; sessionId: string }
   | { kind: 'writeGitToken'; sessionId: string; token: string }
-  | { kind: 'stopAll' };
+  | { kind: 'leaveAll' };
 
 /** What a token write waits for before it ends, which a test can hold. */
 type WriteGate = { wait: (token: string) => Effect.Effect<void> };
@@ -229,7 +237,8 @@ type WriteGate = { wait: (token: string) => Effect.Effect<void> };
 /**
  * Sessions that only record what they are asked, and the secrets the runner held as each ask came
  * (`heldWhen`). A token write records its start and its end (`writes`), and waits for `gate` first.
- * A session is settled unless a test names it in `unsettled` (its command still being read).
+ * A session is settled unless a test names it in `unsettled` (its command still being read), and
+ * its path ended saying no end as a test names it in `unsaid`.
  */
 const standInSessions = (secrets: SecretSource) => {
   const calls: SessionCall[] = [];
@@ -237,6 +246,7 @@ const standInSessions = (secrets: SecretSource) => {
   const writes: string[] = [];
   const gate: WriteGate = { wait: () => Effect.void };
   const unsettled = new Set<string>();
+  const unsaid = new Map<string, UnsaidEnd>();
   const record = (call: SessionCall) =>
     Effect.sync(() => {
       calls.push(call);
@@ -244,6 +254,7 @@ const standInSessions = (secrets: SecretSource) => {
     });
   const sessions: SandboxSessions = {
     start: (claim) => record({ kind: 'start', sessionId: claim.start.sessionId, claim }),
+    takeOver: (claim) => record({ kind: 'takeOver', sessionId: claim.start.sessionId, claim }),
     stop: (sessionId) => record({ kind: 'stop', sessionId }),
     abandon: (sessionId) => record({ kind: 'abandon', sessionId }),
     writeGitToken: (sessionId, token) =>
@@ -252,8 +263,9 @@ const standInSessions = (secrets: SecretSource) => {
         Effect.andThen(Effect.suspend(() => gate.wait(token))),
         Effect.andThen(Effect.sync(() => void writes.push(`end ${token}`))),
       ),
-    stopAll: record({ kind: 'stopAll' }),
+    leaveAll: record({ kind: 'leaveAll' }),
     settled: (sessionId) => !unsettled.has(sessionId),
+    endsUnsaid: (sessionId) => unsaid.get(sessionId) ?? null,
   };
   const of = (kind: SessionCall['kind'], sessionId?: string) =>
     calls.filter(
@@ -263,7 +275,7 @@ const standInSessions = (secrets: SecretSource) => {
     );
   const heldWhen = (call: SessionCall | undefined): readonly string[] =>
     call === undefined ? [] : (heldAt.get(call) ?? []);
-  return { sessions, calls, of, heldWhen, writes, gate, unsettled };
+  return { sessions, calls, of, heldWhen, writes, gate, unsettled, unsaid };
 };
 
 type Rig = {
@@ -1398,6 +1410,153 @@ describe('the work: a takeover', () => {
         },
       },
     ));
+
+  /** A takeover of a session whose runner went away, as a claim carries it. */
+  const takeoverOf = (sandboxId = 'local-0a1b2c3d'): Takeover => ({
+    sandboxId,
+    startedAt: nowSeconds() - 60,
+    copy: { held: 3, bytes: 900, events: 5, appDocuments: 1 },
+  });
+
+  /** A cell that offers `s1` as a takeover at 3 and grants it at 4. */
+  const offeringTakeover = (script: Script) => {
+    script.works.push(startWork('s1', 3, true));
+    script.claim = (sessionId, call) =>
+      claimOf(sessionId, call.lease + 1, { takeover: takeoverOf() });
+  };
+
+  it('claims one offered while the runner takes them over, and takes it over, its key and token in the secrets first', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* until('s1 taken over', () => rig.sessions.of('takeOver', 's1').length === 1);
+          expect(rig.cell.of('work')[0]?.query.takeovers).toBe(true);
+          expect(rig.cell.of('claim', 's1').map((call) => call.call)).toEqual([
+            { runnerId: RUNNER_ID, lease: 3 },
+          ]);
+          const [taken] = rig.sessions.of('takeOver', 's1');
+          expect(taken?.kind === 'takeOver' && taken.claim.takeover).toEqual(takeoverOf());
+          expect(rig.sessions.of('start')).toEqual([]);
+          expect(rig.sessions.heldWhen(taken)).toEqual(
+            expect.arrayContaining([MODEL_KEY, GIT_TOKEN]),
+          );
+          expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 4 });
+        }),
+      { takeovers: true, script: offeringTakeover },
+    ));
+
+  it('abandons a taken-over session whose renewal is lost, never stopping or releasing it, and forgets its secrets', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* until('s1 taken over', () => rig.sessions.of('takeOver', 's1').length === 1);
+          rig.cell.script.renew = () => 'lost';
+          yield* until('abandoned', () => rig.sessions.of('abandon', 's1').length === 1);
+          yield* until('dropped', () => rig.book.size() === 0);
+          // Let go of, its sandbox left to the runner that holds it now: no stop, no release.
+          expect(rig.sessions.of('stop')).toEqual([]);
+          expect(rig.cell.of('release')).toEqual([]);
+          expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
+        }),
+      { takeovers: true, script: offeringTakeover },
+    ));
+
+  it('lets the lease of a takeover that could not run go at once, with no end said', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* until('s1 taken over', () => rig.sessions.of('takeOver', 's1').length === 1);
+          rig.sessions.unsaid.set('s1', 'release');
+          yield* until('released', () => rig.cell.of('release', 's1').length === 1);
+          expect(rig.cell.of('release', 's1')[0]?.call).toEqual({ runnerId: RUNNER_ID, lease: 4 });
+          expect(rig.cell.of('update', 's1')).toEqual([]);
+          yield* until('dropped', () => rig.book.size() === 0);
+          expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
+        }),
+      { takeovers: true, script: offeringTakeover },
+    ));
+
+  it('forgets, with no call, the lease of a session left as the runner stops, so it runs out at the cell', () =>
+    withWork((rig) =>
+      Effect.gen(function* () {
+        yield* holdS1(rig);
+        yield* rig.work.stopTakingWork;
+        rig.sessions.unsaid.set('s1', 'leave');
+        yield* until('forgotten', () => rig.book.size() === 0);
+        yield* rig.work.allReleased;
+        const calls = rig.cell.calls.length;
+        yield* pause(200);
+        expect(rig.cell.calls.slice(calls)).toEqual([]);
+        expect(rig.cell.of('release')).toEqual([]);
+        expect(rig.cell.of('update')).toEqual([]);
+        expect(rig.sessions.of('stop')).toEqual([]);
+        expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
+        expect(rig.logged).toContain(
+          'session s1 is left for another runner to take over: its lease runs out at the cell',
+        );
+      }),
+    ));
+
+  it('claims no takeover of a session whose path here is not over, and claims it once it is', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          rig.sessions.unsettled.add('s1');
+          rig.cell.script.works.push(startWork('s1', 3, true));
+          yield* until('ignored', () =>
+            rig.logged.includes('ignored a start of session s1: its path here is not over'),
+          );
+          expect(rig.cell.of('claim', 's1')).toEqual([]);
+          rig.sessions.unsettled.delete('s1');
+          rig.cell.script.works.push(startWork('s1', 3, true));
+          yield* until('s1 taken over', () => rig.sessions.of('takeOver', 's1').length === 1);
+        }),
+      {
+        takeovers: true,
+        script: (script) => {
+          script.claim = (sessionId, call) =>
+            claimOf(sessionId, call.lease + 1, { takeover: takeoverOf() });
+        },
+      },
+    ));
+
+  it('leaves the lease it holds now alone on a late lost for the lease it held before', () => {
+    const lateAnswer = Deferred.makeUnsafe<'lost'>();
+    return withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          // Held at 4: an update goes out with it and waits on the cell.
+          yield* holdS1(rig);
+          yield* rig.say('s1', update('s1', { title: 'Sprocket' }));
+          yield* until('the update', () => rig.cell.of('update', 's1').length === 1);
+          // Lost at 4, let go; then taken over again at 7.
+          rig.book.lose('s1', 4);
+          yield* until('abandoned', () => rig.sessions.of('abandon', 's1').length === 1);
+          yield* until('dropped', () => rig.book.size() === 0);
+          rig.cell.script.claim = (sessionId, call) =>
+            claimOf(sessionId, call.lease + 1, { takeover: takeoverOf() });
+          rig.cell.script.works.push(startWork('s1', 6, true));
+          yield* until('s1 taken over', () => rig.sessions.of('takeOver', 's1').length === 1);
+          expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 7 });
+          // The update sent with lease 4 is answered lost only now.
+          yield* Deferred.succeed(lateAnswer, 'lost');
+          yield* until('the late answer heard', () =>
+            rig.logged.includes('the cell answered an update of session s1: lease lost'),
+          );
+          yield* pause(300);
+          expect(rig.book.endStateOf('s1')).toBe('none');
+          expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 7 });
+          expect(rig.sessions.of('abandon', 's1')).toHaveLength(1);
+        }),
+      {
+        takeovers: true,
+        script: (script) => {
+          script.update = (_sessionId, call) =>
+            call.lease === 4 ? { later: Deferred.await(lateAnswer) } : 'applied';
+        },
+      },
+    );
+  });
 });
 
 describe('the work: stopping', () => {
