@@ -839,11 +839,14 @@ its sandbox and command are had differs (`followSandbox` where a start has
   written as a start's is, one that came before the attach once it is made.
 - **What it reads.** The follow's lines are read as a start script's: its
   `ready` (a new follower hears first where the session stands) exposes the
-  port again and says `running` at the same address, with its headers; its
-  `sandbox-link` lines expose their ports again; a `title` and an `agent-run`
-  are said; and the record's lines go to the copy from the point. The follow
-  prints no head when the cell holds one, and a head that comes anyway is left
-  out. A `clone-failed` line is never read: no start script runs.
+  port again and says `running` at the same address, with its headers, then
+  logs `session <id>: taken over; its host in sandbox <sandbox> said ready`: from
+  there a stop is the session's end, where before it a stop says no end
+  (below); its `sandbox-link` lines expose their ports again; a `title` and an
+  `agent-run` are said; and the record's lines go to the copy from the point.
+  The follow prints no head when the cell holds one, and a head that comes
+  anyway is left out. A `clone-failed` line is never read: no start script
+  runs.
 - **The follow's end is the host's.** After `ready` it ends as a start
   script's would: the rest of its lines read, the copy sealed by the runner
   (its cut-off from `record-done` and what was taken: `unfinished` with none),
@@ -936,14 +939,15 @@ its copy dropped; every session left as the runner stops, with no end, seal or
 stop, its command let go of, within the leave's bound, and a sandbox still
 being made stopped once made; a takeover attached by its id, renewed at once,
 followed from the cell's point, `running` at the same address on the follow's
-`ready`, its next batch numbered the point's held, its end the follow's, and
-none of a sealed record copied; a takeover whose sandbox is gone, whose follow
-ends 127 or 1 before `ready`, that the cell stops before `ready`, or that is past
-its cap, saying no end, its lease to be let go (`endsUnsaid`); a follow that
-does not start, an attach that does not answer in time; its cap counted from
-`startedAt`; a takeover whose follow ended, or a session whose command's handle
-failed, stopping its sandbox only once the cell took its end, and nothing when
-another runner holds its lease; a seal on its way kept as the runner leaves; a
+`ready` and logged as taken over, its next batch numbered the point's held, its
+end the follow's, and none of a sealed record copied; a takeover whose sandbox
+is gone, whose follow ends 127 or 1 before `ready`, that the cell stops before
+`ready`, or that is past its cap, saying no end, its lease to be let go
+(`endsUnsaid`); a follow that does not start, an attach that does not answer in
+time; its cap counted from `startedAt`; a takeover whose follow ended, or a
+session whose command's handle failed, stopping its sandbox only once the cell
+took its end, and nothing when another runner holds its lease; a seal on its way
+kept as the runner leaves; a
 session
 not `settled` while its sandbox's stop, behind its end said, is still under
 way; a stop, an abandon or a token before the start began or while it runs; a

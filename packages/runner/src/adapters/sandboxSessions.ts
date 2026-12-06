@@ -763,6 +763,12 @@ export const makeSandboxSessions = (
           hostUrl: exposed.url,
           hostHeaders: exposed.headers,
         });
+        // Until now a stop says no end (`cannotTakeOver`); from here the session is this runner's.
+        if (session.takeover !== null) {
+          yield* log(
+            `session ${session.start.sessionId}: taken over; its host in sandbox ${sandbox.id} said ready`,
+          );
+        }
       });
 
     /**

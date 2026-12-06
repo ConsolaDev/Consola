@@ -2984,6 +2984,14 @@ describe('makeSandboxSessions, taking a session over', () => {
         ]);
         expect(h.fake.sandboxes[0]?.remainingSeconds).toBe(600);
         expect(follow.from.map((text) => JSON.parse(text) as unknown)).toEqual([POINT]);
+        // The log says when it holds the session: once its host said ready.
+        yield* until(
+          () =>
+            h.logged.includes(
+              `session session-acme-taken: taken over; its host in sandbox ${sandboxId} said ready`,
+            ),
+          'the takeover logged',
+        );
         expect(h.said.every((call) => call.sandboxId === undefined)).toBe(true);
         yield* untilRecorded(h, 'session-acme-taken');
         expect(h.recorded()[0]).toEqual({
@@ -3268,6 +3276,7 @@ describe('makeSandboxSessions, taking a session over', () => {
           expect(h.logged).toContain(
             `session session-acme-old: it could not be taken over (${why}); its lease is let go, and the cell ends it`,
           );
+          expect(h.logged.some((line) => line.includes('taken over;'))).toBe(false);
           // Dropped, never sealed: the cell seals what it holds as the lease goes.
           expect(h.records.done('session-acme-old')).toBe('dropped');
           expect(h.recorded()).toEqual([]);
