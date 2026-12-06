@@ -163,9 +163,11 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   imports `localProvider.ts` (`RUNNER_SECRET_VARIABLES` and `NO_LONGER_READ`,
   which it re-exports from `core/runnerDecisions.ts`, so no secret of the
   developer's shell, and no variable the runner no longer reads, reaches the
-  runner; `STAND_IN_HOST`; and `LOCAL_SANDBOX_ENV_FILE`, to read what a
+  runner; `STAND_IN_HOST`; `LOCAL_SANDBOX_ENV_FILE`, to read what a
   session's sandbox was given, which it asks for with
-  `CONSOLA_TEST_RECORD_SANDBOX_ENV=1`) and `standInRecord.ts`, and spawns
+  `CONSOLA_TEST_RECORD_SANDBOX_ENV=1`; and `SANDBOX_RECORD_FILE` with
+  `LocalSandboxRecord`, to find a sandbox on its root and the process groups
+  its teardown kills) and `standInRecord.ts`, and spawns
   `localRunner.ts` with node (`--api-url http://127.0.0.1:<port>`, the built
   cloud app's address, with `CONSOLA_RUNNER_SECRET` alone of the runner's
   variables, since a session's model key and git token come with its claim)
@@ -173,7 +175,11 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   `src/testing/replaySession.ts` and its fixture, so its sandboxes run the real
   host over a replayed Claude, or, for its record's case, the stand-in with
   `--record`, whose record it reads back through `@consola/conversation-client`
-  as a page does. Run
+  as a page does. Its takeover's cases start two runners on one root
+  (`CONSOLA_TEST_SANDBOX_ROOT`), each with a `TMPDIR` of its own, the follow
+  script running `@consola/host`'s `src/session/main.ts`
+  (`CONSOLA_TEST_FOLLOW_HOST`), or not on the template for the second runner
+  of one case (`CONSOLA_TEST_FOLLOW=missing`). Run
   `pnpm exec turbo run test --filter=@consola/cloud-session-e2e` after changing
   any of these, or the runner command.
 
@@ -983,8 +989,10 @@ renewal of a session being left; a left session's lease forgotten only once its
 seal is answered).
 `@consola/cloud-session-e2e` runs the same runner against the built cloud app,
 end to end, its sandboxes running the real host, and the stand-in with
-`--record` for the case that reads a sealed record back from the app
-(`packages/cloud-session-e2e/AGENTS.md`).
+`--record` for the case that reads a sealed record back from the app; and two
+runners on one root, the second taking over the session of the first, killed
+or stopped with SIGTERM, or, on a template with no follow script, unable to
+(`packages/cloud-session-e2e/AGENTS.md`, "A session outlives its runner").
 
 ## Running it
 

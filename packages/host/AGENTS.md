@@ -204,7 +204,10 @@ No ring of either program reaches the other's, and no core ring reaches either.
   (`@consola/runner`'s `src/testing/localRunner.ts`) run `replaySession.ts`
   with node (`simple full-access session --pass-public-key … --session-id …
   --harness claude --port 0 --idle-minutes … --follow-socket …`, its
-  `CONSOLA_TEST_SESSION_HOST`).
+  `CONSOLA_TEST_SESSION_HOST`; `multi_turn` for its takeover's cases), and
+  their follow script run the session command's `src/session/main.ts` with node
+  (`follow --socket …`, its `CONSOLA_TEST_FOLLOW_HOST`), so a second runner
+  takes the session over.
   Run `pnpm exec turbo run test --filter=@consola/cloud-session-e2e` after
   changing any of these, or the session command.
 

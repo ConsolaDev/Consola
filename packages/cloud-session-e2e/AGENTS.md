@@ -123,17 +123,55 @@ the end then reads that record alone (`openStoredConversation`, from the
 session's `endedAt`, as cloud-web's `openStoredSessionChat` opens one, with no
 host and no pass asked for) and shows what the page that saw the end shows:
 the same record, at the same sequence, folded into the same projection. The
-second case stops the runner with SIGTERM while a session runs, and the app
-must hold that session `stopped`, the end the runner said before it let the
-session's lease go and exited. The third runs on a 12 s lease
+second case runs on a 12 s lease
 (`RUNNER_LEASE_SECONDS`, renewed about every 4 s, twice the shortest the app
 takes, so a loaded machine has time before the sweep could take it) with the
 stand-in's tokens lasting a second under the app's fifteen minutes
 (`GIT_TOKEN_REFRESH_SECONDS`), so every renewal brings a fresh token: once two
 were minted for the session, the sandbox's token file holds the newest, and
 every one of them is among what may never show ("No real credential"). A case
-names what it changes with `itOn`, which `beforeEach` reads by the case's
-name; every other case runs on the app's defaults and GitHub's hour.
+names what it changes with `itOn` (the lease, the tokens' lifetime, what the
+first runner's sandboxes run and where they are), which `beforeEach` reads by
+the case's name; every other case runs on the app's defaults, GitHub's hour and
+`simple` in sandboxes of the runner's own.
+
+**A session outlives its runner** ("Cloud · Design: Shared runner pools",
+"Leases and takeover",
+https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38).
+Three cases run on the app's shortest lease (`RUNNER_LEASE_SECONDS=6`), their
+first runner's sandboxes on a root of the machine's (`CONSOLA_TEST_SANDBOX_ROOT`:
+each `<root>/<id>/` with its record, `sandbox.json`, so another runner process
+attaches to it), replaying t3's `multi_turn` on the real host (two messages,
+each answered in a turn of its own, as `@consola/host`'s `session/bin.test.ts`
+takes a session over; `simple` has one), whose follow script runs the host's
+own `src/session/main.ts` (`CONSOLA_TEST_FOLLOW_HOST`). The page reaches the
+host straight (`via: 'host'`) and gets the first answer. Then the first runner
+goes away: SIGKILL, as a crash, or SIGTERM, as a deploy, on which it exits 0
+and leaves the session running (no end said, no seal, no release). Its lease
+runs out at the app, whose sweep (every 2 s) offers the session for takeover,
+and a second runner, started on the same root with a temporary folder of its
+own (`TMPDIR`: the host refuses a follow socket in a folder others may open),
+claims it, attaches to its sandbox and runs its follow script there, and holds
+the session once the host said `ready` to the follow: its log says so (the case
+waits for that line, since a person's stop before it ends the takeover with no
+end said, and the follow program takes seconds to load on a loaded machine),
+its follow runs, and the app holds the session `running` at the same address. Throughout, the page keeps the socket it opened, `server.probe`
+answers on it, and the session's host runs on: no runner is on the chat's way.
+A second message is answered; the person stops the session, and the second
+runner asks the host to finish, seals the record and stops the sandbox, the
+host the first runner started included. The record is `sealed` by the
+`runner`, whole (`cutOff` null), both turns in it, and folds to what the page
+followed live, as a page opened from the record alone does. In the third case
+the second runner's sandboxes are from a template made before the follow
+script (`CONSOLA_TEST_FOLLOW=missing`, which exits 127): it cannot take the
+session over and lets its lease go at once, so the app ends the session
+`failed`, `runner_lost`, and seals the record it holds `unfinished`, by
+`consola`: everything the page saw live, which the first runner had copied
+before it was killed (the page waits `COPY_CATCH_UP_MS` once its turn settled,
+since the runner sends what the host printed within a second). Nothing stopped
+that sandbox, so its host runs on (on E2B, until its lifetime runs out), and
+the test ends it. The other cases that start another runner do so before any
+session runs, so the runner they stop leaves nothing to take over.
 
 A pass from the app lives five minutes (`PASS_LIFETIME_SECONDS`), and the
 client renews one 30 seconds before it runs out, so no case runs long enough
@@ -229,8 +267,9 @@ it no more. Like the gateway's case, it needs `*.localhost` to resolve.
   `src/testing/machine.ts`). After each case, every fake CLI's recorded call
   must have seen that machine's home and no config folder.
 - **No real credential.** Every secret is made by the test or is a stand-in,
-  and none may show in what the app (each of its runs), the gateway or the
-  runner printed, nor in any entry logged where the conversation client runs
+  and none may show in what the app (each of its runs), the gateway or any
+  runner printed (one a case stopped or killed, and the one that took its
+  session over), nor in any entry logged where the conversation client runs
   (the client's fibers and the test's, each entry kept whole as JSON: its
   message parts, its cause and its annotations): the pool's token, the
   workspace's model key, every token the stand-in GitHub minted (a renewal's
@@ -247,9 +286,13 @@ it no more. Like the gateway's case, it needs `*.localhost` to resolve.
   key), both of which the runner's `localProvider.ts` hands on, and no
   `CONSOLA_` setting from the developer's shell, only the test's stand-ins.
   Fixtures use Acme, Sprocket and the `sprocket` org.
-- **Nothing is left running.** A case ends its sandboxes, the runner, the
+- **Nothing is left running.** A case ends its sandboxes, every runner, the
   app and the stand-in GitHub, and the teardown kills whatever a failed case
-  left.
+  left: every runner it started, the processes below them, and every process
+  group the sandboxes on the root recorded (`sandbox.json`'s `pids` and
+  `hostPid`: a sandbox's commands outlive the runner that started them). The
+  test reads only those numbers and ids from a sandbox's record, which holds
+  its variables, the model key among them.
 - **It uses the host's and the runner's testing rings by path**, as
   `@consola/conversation-ui`'s browser tests use the host's; `packages/host/AGENTS.md`
   ("The rings") and `packages/runner/AGENTS.md` ("Tests") list what it
