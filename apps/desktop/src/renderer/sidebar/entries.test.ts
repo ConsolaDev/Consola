@@ -94,7 +94,7 @@ describe('sessionEntries', () => {
     expect(entries[0].parent).toBeUndefined();
   });
 
-  it('fills scope, harness, model, automation, repo and read-only facets, and only the ones a session has', () => {
+  it('fills scope, model, automation, repo and read-only facets, and only the ones a session has', () => {
     const [full, bare] = sessionEntries(
       [
         session('a', {
@@ -109,20 +109,18 @@ describe('sessionEntries', () => {
     );
     expect(full.facets).toEqual({
       scope: 'sc',
-      harness: 'claude',
       model: 'opus',
       automation: 'Review',
       repo: 'acme/api',
       readOnly: 'read-only',
     });
-    expect(bare.facets).toEqual({ scope: 'sc', harness: 'claude' });
+    expect(bare.facets).toEqual({ scope: 'sc' });
   });
 
   it('answers for every session facet, so one it has no value for still hides it', () => {
     const [bare] = sessionEntries([session('b')], none);
     expect([...bare.facetDomain].sort()).toEqual([
       'automation',
-      'harness',
       'model',
       'readOnly',
       'repo',

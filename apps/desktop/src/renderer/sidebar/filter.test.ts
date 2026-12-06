@@ -10,9 +10,9 @@ const keys = (list: Array<{ key: string }>) => list.map((e) => e.key.replace('se
 
 describe('applyFilter', () => {
   const entries = [
-    entry('a', 'working', { facets: { harness: 'h1', scope: 's1', model: 'opus' } }),
-    entry('b', 'ready', { facets: { harness: 'h2', scope: 's1', model: 'sonnet' } }),
-    entry('c', 'ready', { facets: { harness: 'h1' } }),
+    entry('a', 'working', { facets: { model: 'm1', scope: 's1', repo: 'acme/api' } }),
+    entry('b', 'ready', { facets: { model: 'm2', scope: 's1', repo: 'acme/web' } }),
+    entry('c', 'ready', { facets: { model: 'm1' } }),
   ];
 
   it('keeps everything for an empty selection', () => {
@@ -22,15 +22,11 @@ describe('applyFilter', () => {
   });
 
   it('treats empty value lists as no filter', () => {
-    expect(keys(applyFilter(entries, { facets: { harness: [] } }).entries)).toEqual([
-      'a',
-      'b',
-      'c',
-    ]);
+    expect(keys(applyFilter(entries, { facets: { model: [] } }).entries)).toEqual(['a', 'b', 'c']);
   });
 
   it('ORs values within a facet', () => {
-    expect(keys(applyFilter(entries, { facets: { harness: ['h1', 'h2'] } }).entries)).toEqual([
+    expect(keys(applyFilter(entries, { facets: { model: ['m1', 'm2'] } }).entries)).toEqual([
       'a',
       'b',
       'c',
@@ -40,11 +36,11 @@ describe('applyFilter', () => {
   it('ANDs across facets', () => {
     expect(
       keys(
-        applyFilter(entries, { facets: { model: ['opus', 'sonnet'], harness: ['h1'] } }).entries,
+        applyFilter(entries, { facets: { repo: ['acme/api', 'acme/web'], model: ['m1'] } }).entries,
       ),
     ).toEqual(['a']);
     expect(
-      keys(applyFilter(entries, { facets: { harness: ['h1'], scope: ['s1'] } }).entries),
+      keys(applyFilter(entries, { facets: { model: ['m1'], scope: ['s1'] } }).entries),
     ).toEqual(['a']);
   });
 
