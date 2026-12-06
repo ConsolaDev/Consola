@@ -2,7 +2,12 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { workQueryParams } from '@consola/runner-protocol';
+import {
+  AGENT_RUN_FILES_MAX_BYTES,
+  AGENT_RUN_PROMPT_MAX,
+  SESSION_CLAIM_MAX_BYTES,
+  workQueryParams,
+} from '@consola/runner-protocol';
 import type {
   BatchCall,
   LeaseCall,
@@ -437,6 +442,28 @@ describe('what the cell answers', () => {
     );
     expect((await unreachable(huge.api.renew(SESSION, LEASE))).refused).toBe(false);
     expect(huge.lines).toEqual(['the cell did not answer renew (answer too large)']);
+  });
+
+  it('reads a claim past 1 MiB whole: its start carries an agent run’s prompt and files', async () => {
+    const agentRun = {
+      agent: 'orchestrator',
+      prompt: 'p'.repeat(AGENT_RUN_PROMPT_MAX),
+      agents: [],
+      files: [{ path: 'factory.yml', content: 'f'.repeat(AGENT_RUN_FILES_MAX_BYTES) }],
+    };
+    const json = { ...CLAIM, start: { ...START, agentRun } };
+    expect(Buffer.byteLength(JSON.stringify(json))).toBeGreaterThan(1024 * 1024 + 256 * 1024);
+    const { api, lines } = setUp(await startCell(() => ({ status: 200, json })));
+    const claim = await run(api.claim(SESSION, LEASE));
+    expect(claim).toEqual(json);
+    expect(lines).toEqual([]);
+  });
+
+  it('is unreachable on a claim past the protocol’s bound, as on any answer too large', async () => {
+    const json = { ...CLAIM, filler: 'x'.repeat(SESSION_CLAIM_MAX_BYTES) };
+    const { api, lines } = setUp(await startCell(() => ({ status: 200, json })));
+    expect((await unreachable(api.claim(SESSION, LEASE))).refused).toBe(false);
+    expect(lines).toEqual(['the cell did not answer claim (answer too large)']);
   });
 
   it('logs a refusal reason on one line, within the cap', async () => {

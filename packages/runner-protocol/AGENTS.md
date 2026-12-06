@@ -265,7 +265,13 @@ one typing its first message or approving its commands.
 - `prompt` and each agent's `instructions` are composed by the cell; the
   runner passes them on as they are and never interprets them.
 - An update call's body is at most `SESSION_UPDATE_MAX_BYTES` (4 MiB), room
-  for an agent run's report: the cloud app reads no more of it.
+  for an agent run's report: the cloud app reads no more of it. A claim's
+  answer is at most `SESSION_CLAIM_MAX_BYTES` (40 MiB): it carries the whole
+  `session.start`, and the largest start the readers take is about 32 MiB
+  (every text at its cap, each character one JSON writes in six bytes, the
+  prompt and 16 agents' instructions most of it). The runner reads no more of
+  it. The start's `workspaceId`, `passPublicKeyPem` and `repository` have no
+  cap here; the cell's own are short, and the room holds them.
 
 ## Follow-ups
 
@@ -535,8 +541,8 @@ refuses a first batch with no head, a head in a later one, a head whose
 session's: so a batch can only ever start its own session's record), a later
 part that holds nothing, a `sessionId` longer than
 `CONVERSATION_RECORD_ID_MAX`, a seal numbered 0, and a batch over
-`CONVERSATION_RECORD_BATCH_MAX_BYTES` (4 MiB; the cloud app reads a batch
-call's body up to 64 KiB more, for the call around it), counted as
+`CONVERSATION_RECORD_BATCH_MAX_BYTES` (4 MiB; a batch goes whole in one call,
+whose body the cloud app reads with room for the call around it), counted as
 `conversationRecordBatchBytes` counts it (the message's JSON in UTF-8, which a
 runner measures every batch with).
 

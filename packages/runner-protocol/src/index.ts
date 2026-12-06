@@ -149,6 +149,7 @@ export {
   readSandboxLinkReport,
   type RunnerMessage,
   type SandboxLinkReport,
+  SESSION_CLAIM_MAX_BYTES,
   SESSION_STATUSES,
   SESSION_UPDATE_MAX_BYTES,
   type SessionStart,

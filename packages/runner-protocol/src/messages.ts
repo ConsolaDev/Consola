@@ -71,6 +71,20 @@ export type SessionStatus = (typeof SESSION_STATUSES)[number];
  */
 export const SESSION_UPDATE_MAX_BYTES = 4 * 1024 * 1024;
 
+/**
+ * The most a claim's answer may take, in bytes of its JSON in UTF-8
+ * (`POST /api/runner/sessions/{id}/claim`, read with `readSessionClaim`): the runner reads no more
+ * of it. A claim carries its session's whole start, and the largest start the readers take is
+ * about 32 MiB: every text at its cap, each character one JSON writes in six bytes (`\u0001`), so
+ * an agent run's `prompt` and its 16 agents' `instructions` at `AGENT_RUN_PROMPT_MAX` characters
+ * each (about 25 MiB of it), `AGENT_RUN_FILES_MAX_BYTES` characters of files' content, 128 paths of
+ * 300 characters and 16 descriptions of 1,000. The model key and the git token add less than a
+ * KiB. The start's `workspaceId`, `passPublicKeyPem` and `repository` have no cap in the protocol:
+ * the cell's own are short (an id, an Ed25519 key's PEM, a GitHub repository's name), and the
+ * 8 MiB of room above the rest holds them.
+ */
+export const SESSION_CLAIM_MAX_BYTES = 40 * 1024 * 1024;
+
 /** A session's change, as the runner learned of it. */
 export type SessionUpdate = {
   type: 'session.update';
@@ -307,9 +321,9 @@ function readUpdate(message: Record<string, unknown>): ReadResult<SessionUpdate>
 
 /**
  * The most a record's batch may take, in bytes: the whole message as `JSON.stringify` writes it,
- * in UTF-8 (`conversationRecordBatchBytes`). A batch goes in one call
- * (`POST /api/runner/sessions/{id}/record/batches`), whose body the cloud app reads up to 64 KiB
- * more, for the call around the batch.
+ * in UTF-8 (`conversationRecordBatchBytes`). A batch goes whole in one call
+ * (`POST /api/runner/sessions/{id}/record/batches`), whose body the cloud app reads with room for
+ * the call around the batch.
  */
 export const CONVERSATION_RECORD_BATCH_MAX_BYTES = 4 * 1024 * 1024;
 

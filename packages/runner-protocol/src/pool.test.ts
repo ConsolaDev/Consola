@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { AGENT_RUN_FILES_MAX_BYTES, AGENT_RUN_PROMPT_MAX, readAgentRun } from './agentRun.js';
 import { conversationRecordEnd, conversationRecordHead } from './conversationRecord.js';
 import { EMPTY_RECORD_COPY_POINT } from './conversationRecordCopy.js';
+import { SESSION_CLAIM_MAX_BYTES } from './messages.js';
 import {
   isModelKey,
   isRunnerId,
@@ -505,6 +507,65 @@ describe('the claim', () => {
         expect(result.reason).not.toContain(TOKEN);
       }
     }
+  });
+
+  describe('the largest claim the readers take', () => {
+    /** Text JSON writes in six bytes a character: a control character, `\u0001`. */
+    const wide = (length: number) => '\u0001'.repeat(length);
+    /** A path may hold no control character, but a lone surrogate, `\ud800`, is six bytes too. */
+    const widePath = (index: number) => `p${index}`.padEnd(300, '\ud800');
+    const agentName = (index: number) => `agent-${String(index).padStart(2, '0')}`.padEnd(63, 'a');
+    const model = 'm'.padEnd(128, 'x');
+    const agent = (index: number) => ({
+      name: agentName(index),
+      description: wide(1000),
+      instructions: wide(AGENT_RUN_PROMPT_MAX),
+      model,
+    });
+    const file = (index: number) => ({
+      path: widePath(index),
+      content: index === 0 ? wide(AGENT_RUN_FILES_MAX_BYTES) : '',
+    });
+    const agentRun = {
+      agent: agentName(99),
+      prompt: wide(AGENT_RUN_PROMPT_MAX),
+      model,
+      checkout: { ref: `refs/heads/${'b'.repeat(200)}`, sha: 'c'.repeat(40) },
+      agents: Array.from({ length: 16 }, (_, index) => agent(index)),
+      files: Array.from({ length: 128 }, (_, index) => file(index)),
+    };
+    const largest = {
+      ...claim,
+      start: { ...start, agentRun },
+      modelKey: 'k'.repeat(512),
+      gitToken: { token: 't'.repeat(255), expiresAt: 1_790_003_600 },
+      takeover: { sandboxId: 's'.repeat(128), startedAt: 1_789_999_000, copy: null },
+    };
+
+    it('fills every cap the agent run has: one more of any is refused', () => {
+      expect(readAgentRun(wire(agentRun)).ok).toBe(true);
+      const over = [
+        { ...agentRun, prompt: wide(AGENT_RUN_PROMPT_MAX + 1) },
+        { ...agentRun, agents: [...agentRun.agents, agent(16)] },
+        { ...agentRun, agents: [{ ...agent(0), instructions: wide(AGENT_RUN_PROMPT_MAX + 1) }] },
+        { ...agentRun, agents: [{ ...agent(0), description: wide(1001) }] },
+        { ...agentRun, files: [...agentRun.files, file(128)] },
+        { ...agentRun, files: [{ path: `${widePath(0)}x`, content: '' }] },
+        {
+          ...agentRun,
+          files: [{ path: 'factory.yml', content: wide(AGENT_RUN_FILES_MAX_BYTES + 1) }],
+        },
+      ];
+      for (const value of over) expect(readAgentRun(wire(value)).ok).toBe(false);
+    });
+
+    it('is read whole, and its JSON fits in a claim answer with 8 MiB to spare', () => {
+      const json = JSON.stringify(largest);
+      expect(readSessionClaim(JSON.parse(json), SESSION).ok).toBe(true);
+      const bytes = Buffer.byteLength(json);
+      expect(bytes).toBeGreaterThan(31 * 1024 * 1024);
+      expect(SESSION_CLAIM_MAX_BYTES - bytes).toBeGreaterThan(8 * 1024 * 1024);
+    });
   });
 });
 
