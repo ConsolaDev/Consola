@@ -68,10 +68,7 @@ import type { WorkItemAction } from '../shared/workItemActions';
 import type { InboxSnapshot, WorkItemLaunchAction, WorkItemRef } from '../shared/workItems';
 import type {
   Group,
-  DeletedLabel,
-  Label,
   NewGroupFields,
-  NewLabelFields,
   NewScopeFields,
   NewSessionFields,
   Scope,
@@ -391,38 +388,6 @@ contextBridge.exposeInMainWorld('workspaceAPI', {
 
   restoreGroup: (workspaceId: string, groupId: string): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_GROUP_RESTORE, workspaceId, groupId),
-
-  createLabel: (workspaceId: string, fields: NewLabelFields): Promise<Label> =>
-    ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_LABEL_CREATE, workspaceId, fields),
-
-  updateLabel: (
-    workspaceId: string,
-    labelId: string,
-    updates: Partial<Pick<Label, 'name' | 'emoji' | 'color'>>,
-  ): Promise<void> =>
-    ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_LABEL_UPDATE, workspaceId, labelId, updates),
-
-  deleteLabel: (workspaceId: string, labelId: string): Promise<DeletedLabel | null> =>
-    ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_LABEL_DELETE, workspaceId, labelId),
-
-  restoreLabel: (workspaceId: string, removed: DeletedLabel): Promise<void> =>
-    ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_LABEL_RESTORE, workspaceId, removed),
-
-  assignLabel: (workspaceId: string, sessionId: string, labelId: string): Promise<void> =>
-    ipcRenderer.invoke(
-      IPC_CHANNELS.WORKSPACE_SESSION_LABEL_ASSIGN,
-      workspaceId,
-      sessionId,
-      labelId,
-    ),
-
-  unassignLabel: (workspaceId: string, sessionId: string, labelId: string): Promise<void> =>
-    ipcRenderer.invoke(
-      IPC_CHANNELS.WORKSPACE_SESSION_LABEL_UNASSIGN,
-      workspaceId,
-      sessionId,
-      labelId,
-    ),
 
   fanOut: (intent: SessionFanOutIntent): Promise<SessionFanOutResult> =>
     ipcRenderer.invoke(IPC_CHANNELS.SESSION_FAN_OUT, intent),

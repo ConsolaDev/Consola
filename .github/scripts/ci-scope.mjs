@@ -160,7 +160,7 @@ function main() {
         '',
         '| Job | |',
         '| --- | --- |',
-        `| Desktop and Desktop E2E | ${yesNo(result.desktop)} |`,
+        `| Desktop | ${yesNo(result.desktop)} |`,
         `| Website | ${yesNo(result.website)} |`,
         `| Packages | ${list} |`,
         '',

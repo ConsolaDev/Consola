@@ -136,6 +136,50 @@ test.describe('side panel', () => {
   const tabList = (name: string) => page.getByRole('tablist', { name, exact: true });
   /** A group of the side panel, found by its tab list's name. */
   const group = (tabs: string) => page.locator('.side-panel-group').filter({ has: tabList(tabs) });
+  /**
+   * Waits until a terminal tab's shell, just shown, is idle. A remembered or
+   * newly fronted terminal tab starts a fresh shell, whose login files run
+   * commands for a moment; once it answers a command of its own they are
+   * done, and nothing runs in it that closing it would ask about.
+   */
+  async function untilShellIdle(instanceId: string, terminalId: string): Promise<void> {
+    const shell = page.locator(`[data-testid="session-shell"][data-terminal-id="${terminalId}"]`);
+    await expect(shell.locator('.shell-directory')).toHaveText(/^Started in: /);
+    const marker = `shell-${terminalId}-is-$((40+2))`;
+    await page.evaluate(
+      ([instance, terminal, command]) => window.shellAPI.input(instance, terminal, command),
+      [instanceId, terminalId, `echo ${marker}\r`] as const,
+    );
+    await expect
+      .poll(
+        async () =>
+          (
+            await page.evaluate(
+              ([instance, terminal]) =>
+                window.shellAPI.attach({
+                  instanceId: instance,
+                  terminalId: terminal,
+                  cols: 80,
+                  rows: 24,
+                }),
+              [instanceId, terminalId] as const,
+            )
+          ).replay,
+        { timeout: 20_000 },
+      )
+      .toContain(`shell-${terminalId}-is-42`);
+    await expect
+      .poll(
+        async () =>
+          (
+            await page.evaluate(
+              ([instance, terminal]) => window.shellAPI.processes(instance, terminal),
+              [instanceId, terminalId] as const,
+            )
+          ).length,
+      )
+      .toBe(0);
+  }
   /** Opens a tab's menu with the pointer and chooses `item`. */
   async function chooseFromTabMenu(tab: Locator, item: string): Promise<void> {
     await tab.click({ button: 'right' });
@@ -705,27 +749,7 @@ test.describe('side panel', () => {
     await expect(left.getByRole('tab')).toHaveText(['Changes', 'Files']);
     await expect(right.getByRole('tab')).toHaveText(['Terminal', 'Terminal 2']);
     const shell = page.locator('[data-testid="session-shell"][data-terminal-id="2"]');
-    // A remembered terminal tab starts a fresh shell as it is shown. Its
-    // login files run commands for a moment; once it answers a command of
-    // its own, they are done, and it is idle.
-    await expect(shell.locator('.shell-directory')).toHaveText(/^Started in: /);
-    await page.evaluate(() => window.shellAPI.input('side-a', '2', 'echo shell-is-$((40+2))\r'));
-    await expect
-      .poll(
-        async () =>
-          (
-            await page.evaluate(() =>
-              window.shellAPI.attach({ instanceId: 'side-a', terminalId: '2', cols: 80, rows: 24 }),
-            )
-          ).replay,
-        { timeout: 20_000 },
-      )
-      .toContain('shell-is-42');
-    await expect
-      .poll(
-        async () => (await page.evaluate(() => window.shellAPI.processes('side-a', '2'))).length,
-      )
-      .toBe(0);
+    await untilShellIdle('side-a', '2');
 
     // Settings open over the terminal last pressed in: ⌘W closes nothing
     // behind it, and Settings stays.
@@ -748,6 +772,8 @@ test.describe('side panel', () => {
     await expect(right.getByRole('tab')).toHaveText(['Terminal']);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(right.getByRole('tab', { name: 'Terminal', exact: true })).toBeFocused();
+    // Terminal, now in front, starts its own shell: idle, its close asks nothing either.
+    await untilShellIdle('side-a', '1');
 
     // From the conversation, the group last pressed in (the right one).
     await conversation().focus();

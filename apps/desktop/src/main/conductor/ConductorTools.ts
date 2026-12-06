@@ -144,11 +144,11 @@ export class ConductorTools {
       }
     }
 
-    // groupId, kind, parentSessionId and labelIds come from the calling
-    // conductor's record, never from arguments: a conductor cannot spawn
-    // outside its own group, cannot mint further conductors, cannot
-    // parent a session to anyone else and cannot label outside its own set. Workers inherit its harness so the
-    // whole group runs as one login.
+    // groupId, kind and parentSessionId come from the calling conductor's
+    // record, never from arguments: a conductor cannot spawn outside its own
+    // group, cannot mint further conductors and cannot parent a session to
+    // anyone else. Workers inherit its harness so the whole group runs as one
+    // login.
     const spawned = await this.deps.launchSession(workspace.id, {
       name: args.name,
       workspaceId: workspace.id,
@@ -158,7 +158,6 @@ export class ConductorTools {
       cwd: args.cwd,
       groupId,
       parentSessionId: conductor.id,
-      labelIds: [...(conductor.labelIds ?? [])],
       kind: 'interactive',
       initialPrompt: args.prompt,
     });

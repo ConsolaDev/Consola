@@ -23,7 +23,6 @@ export type WorkspaceSectionId =
   | 'scopes'
   | 'provider'
   | 'actions'
-  | 'labels'
   | 'worktrees'
   | 'secrets'
   | 'browser'
@@ -47,7 +46,6 @@ export const WORKSPACE_GROUP: readonly WorkspaceSectionId[] = [
   'scopes',
   'provider',
   'actions',
-  'labels',
   'worktrees',
   'secrets',
   'browser',

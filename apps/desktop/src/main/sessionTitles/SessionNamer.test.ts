@@ -129,7 +129,6 @@ function makeWorkspace(sessions: Session[]): Workspace {
     defaultHarnessId: 'claude-a',
     scopes: [{ id: 'scope-web', name: 'web', path: '/repo/web', isGitRepo: true, createdAt: 0 }],
     groups: [],
-    labels: [],
     actions: [],
     sectionDefaults: {},
     sessions,

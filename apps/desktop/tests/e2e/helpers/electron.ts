@@ -121,6 +121,8 @@ export async function launchElectron(
 ): Promise<{ app: ElectronApplication; page: Page; userDataDir: string }> {
   const userDataDir = options.userDataDir ?? createProfileDir();
   const claudeConfigDir = isolateClaude(userDataDir);
+  // A real path, as git reports a worktree's.
+  const profile = fs.realpathSync(userDataDir);
 
   const app = await electron.launch({
     args: [
@@ -136,6 +138,11 @@ export async function launchElectron(
       // Wherever a harness names no binary of its own, this runs instead of
       // the person's real CLI (`drivers/testLaunchGuard.ts`).
       CONSOLA_TEST_AMBIENT_CLI: ambientStandIn(),
+      // What main keeps in `~/.consola`, its worktrees and the workspaces'
+      // factory folders, in the profile unless the spec names its own: two
+      // apps side by side, in two workers, never share one.
+      CONSOLA_WORKTREES_DIR: path.join(profile, 'worktrees'),
+      CONSOLA_FACTORY_DIR: path.join(profile, 'factories'),
       ...(options.env ?? {}),
     },
   });
