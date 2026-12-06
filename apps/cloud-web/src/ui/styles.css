@@ -1223,8 +1223,11 @@ code {
   right: 4px;
 }
 
-.starred-row-star[aria-pressed="true"] {
-  opacity: 0;
+/* Hidden until pointed at only where a pointer can point; with none, it shows (above). */
+@media (hover: hover) {
+  .starred-row-star[aria-pressed="true"] {
+    opacity: 0;
+  }
 }
 
 .starred-item:hover .starred-row-star,
