@@ -120,6 +120,13 @@
       "when": 1796507607048,
       "tag": "0016_live_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796537551955,
+      "tag": "0017_factory_stars",
+      "breakpoints": true
     }
   ]
 }

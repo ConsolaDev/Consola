@@ -9,11 +9,13 @@ import {
   readFactoryVersion,
   saveFactoryFiles,
 } from '../../application/factories.js';
-import type { FactoryStore, TeamStore } from '../../application/ports.js';
-import { FACTORY_BYTES_MAX } from '../../domain/factory.js';
+import { factoryStarsOf, starFactory, unstarFactory } from '../../application/factoryStars.js';
+import type { FactoryStarStore, FactoryStore, TeamStore } from '../../application/ports.js';
+import { FACTORY_BYTES_MAX, withStar } from '../../domain/factory.js';
 import { behindCaller } from './caller.js';
 import type { CallerCheck } from './caller.js';
 import {
+  deleteFactoryStar,
   getFactory,
   getFactoryVersion,
   listFactories,
@@ -21,6 +23,7 @@ import {
   patchFactory,
   postFactory,
   postFactoryVersion,
+  putFactoryStar,
 } from './contract.js';
 
 const FACTORY_NOT_FOUND = { error: 'factory_not_found' } as const;
@@ -36,23 +39,26 @@ export const SAVE_BODY_MAX = 2 * FACTORY_BYTES_MAX;
  * The factories routes, on `app`, each behind the caller check: each hands its use case the
  * caller the session names, and takes no workspace from the request. A factory id in the path is
  * looked up in the caller's workspace alone, and a factory the caller does not see is
- * `factory_not_found`.
+ * `factory_not_found`. Every factory a route answers says when the caller starred it
+ * (`withStar`), read once the use case has answered.
  */
 export function factoryRoutes(
   app: OpenAPIHono,
-  deps: { caller: CallerCheck; teams: TeamStore; factories: FactoryStore },
+  deps: { caller: CallerCheck; teams: TeamStore; factories: FactoryStore; stars: FactoryStarStore },
 ): void {
-  const { caller, teams, factories } = deps;
+  const { caller, teams, factories, stars } = deps;
   app.openapi(behindCaller(caller, listFactories), async (c) => {
     const answer = await listFactoriesUseCase(teams, factories, c.var.caller);
-    return c.json({ factories: answer.factories }, 200);
+    const starred = await factoryStarsOf(stars, c.var.caller);
+    return c.json({ factories: answer.factories.map((each) => withStar(each, starred)) }, 200);
   });
 
   app.openapi(behindCaller(caller, postFactory), async (c) => {
     const answer = await createFactory(teams, factories, c.var.caller, c.req.valid('json'));
     switch (answer.kind) {
       case 'created':
-        return c.json(answer.factory, 201);
+        // A factory just made has no star yet: its id is new.
+        return c.json(withStar(answer.factory, new Map()), 201);
       case 'invalid':
         return c.json({ error: 'invalid_factory', problems: answer.problems } as const, 400);
       case 'team-not-found':
@@ -70,8 +76,10 @@ export function factoryRoutes(
       c.req.valid('param').factoryId,
     );
     switch (answer.kind) {
-      case 'found':
-        return c.json({ factory: answer.factory, version: answer.version }, 200);
+      case 'found': {
+        const starred = await factoryStarsOf(stars, c.var.caller);
+        return c.json({ factory: withStar(answer.factory, starred), version: answer.version }, 200);
+      }
       case 'not-found':
         return c.json(FACTORY_NOT_FOUND, 404);
     }
@@ -87,7 +95,7 @@ export function factoryRoutes(
     );
     switch (answer.kind) {
       case 'changed':
-        return c.json(answer.factory, 200);
+        return c.json(withStar(answer.factory, await factoryStarsOf(stars, c.var.caller)), 200);
       case 'invalid':
         return c.json({ error: 'invalid_factory', problems: answer.problems } as const, 400);
       case 'not-found':
@@ -96,6 +104,28 @@ export function factoryRoutes(
         return c.json({ error: 'team_not_found' } as const, 404);
       case 'name-taken':
         return c.json({ error: 'name_taken' } as const, 409);
+    }
+  });
+
+  app.openapi(behindCaller(caller, putFactoryStar), async (c) => {
+    const { factoryId } = c.req.valid('param');
+    const answer = await starFactory(teams, factories, stars, c.var.caller, factoryId);
+    switch (answer.kind) {
+      case 'starred':
+        return c.body(null, 204);
+      case 'not-found':
+        return c.json(FACTORY_NOT_FOUND, 404);
+    }
+  });
+
+  app.openapi(behindCaller(caller, deleteFactoryStar), async (c) => {
+    const { factoryId } = c.req.valid('param');
+    const answer = await unstarFactory(teams, factories, stars, c.var.caller, factoryId);
+    switch (answer.kind) {
+      case 'unstarred':
+        return c.body(null, 204);
+      case 'not-found':
+        return c.json(FACTORY_NOT_FOUND, 404);
     }
   });
 
