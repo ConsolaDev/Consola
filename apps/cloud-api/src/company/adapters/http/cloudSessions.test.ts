@@ -70,9 +70,10 @@ async function answerOf(route: ContractRoute, response: Response): Promise<unkno
   return schema.parse(await response.json());
 }
 
-/** What the lease of `sessionId` holds, and writes its record under: that session, no lease number. */
+/** What the lease of `sessionId` holds: that session. */
 const holding = (sessionId: string) => (session: CloudSession) => session.id === sessionId;
-const writerOf = (sessionId: string): RecordWriter => ({ holds: holding(sessionId), lease: null });
+/** Writes a record under no lease. */
+const UNLEASED: RecordWriter = { lease: null };
 
 /** Signs nothing: the pass is a stand-in the test can find in what the route answers. */
 const passes: PassSigner = { sign: async (claims) => `pass-for-${claims.sid}-until-${claims.exp}` };
@@ -485,7 +486,7 @@ describe('GET /api/cloud-sessions/:id/record', () => {
     conversationRecordHead({ threadId, startedAt: '2026-11-28T10:00:00.000Z' });
 
   /** The record's messages, as its runner sends them. */
-  function copying(setup: ReturnType<typeof build>, sessionId = 'session-1') {
+  function copying(setup: ReturnType<typeof build>) {
     const ports = {
       sessions: setup.ports.sessions,
       clock: setup.ports.clock,
@@ -494,7 +495,7 @@ describe('GET /api/cloud-sessions/:id/record', () => {
       sha256: (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex'),
     };
     return (message: Parameters<typeof receiveRecordMessage>[2]) =>
-      receiveRecordMessage(ports, writerOf(sessionId), message);
+      receiveRecordMessage(ports, UNLEASED, message);
   }
 
   const read = async (app: App, id = 'session-1') => {
@@ -576,7 +577,7 @@ describe('GET /api/cloud-sessions/:id/record', () => {
       },
       agentRun: null,
     });
-    const send = copying(setup, 'run-1');
+    const send = copying(setup);
     await send({
       type: 'record.batch',
       sessionId: 'run-1',
@@ -820,7 +821,7 @@ describe('POST /api/cloud-sessions/:id/app-documents/:attachmentId/address', () 
       sha256: (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex'),
     };
     const send = (message: Parameters<typeof receiveRecordMessage>[2]) =>
-      receiveRecordMessage(ports, writerOf('session-1'), message);
+      receiveRecordMessage(ports, UNLEASED, message);
     await send({
       type: 'record.batch',
       sessionId: 'session-1',

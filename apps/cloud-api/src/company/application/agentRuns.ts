@@ -151,8 +151,8 @@ export async function connectionsProblem(
  * `no_model_key`, `harness_not_offered`; or `agent_run_invalid`, whose reason is logged), and
  * nothing is sent. Facts that cannot be read (a store that failed) are `runner_unavailable`, the
  * nearest code: the pool could not say whether a runner would take it. Otherwise it is recorded
- * `starting`, on the runner the pool assigns (none in the shared pool), and queued, as a person's
- * session is (`queueOnPool`).
+ * `starting`, with no runner (the runner that claims its lease runs it), and queued, as a
+ * person's session is (`queueOnPool`).
  */
 export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promise<CloudSession> {
   const { workspaceId, factory, team, automation, event, blockedBy } = firing;
@@ -162,7 +162,7 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
   const about = `The agent run ${id} of automation ${automation.name} (factory ${factory.id})`;
 
   let code: CellFailureCode | null = null;
-  let facts: (StartFacts & { assignedRunner: string | null }) | null = null;
+  let facts: StartFacts | null = null;
   const start = agentRunStart(team, automation, event, id);
   if (blockedBy !== undefined) {
     code = CELL_FAILURE_CODES.connectionsUnresolved;
@@ -197,7 +197,7 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
     hostUrl: null,
     error: code === CELL_FAILURE_CODES.connectionsUnresolved ? (blockedBy ?? null) : null,
     errorCode: code,
-    runnerId: code === null ? (facts?.assignedRunner ?? null) : null,
+    runnerId: null,
     createdAt: now,
     endedAt: code === null ? null : now,
     origin: agentRunOrigin(factory, automation, event),
@@ -247,10 +247,10 @@ export async function recordAgentRun(
  * change that lands (`update`'s compare-and-set won), the session is read again and, for an agent
  * run, its run recorded again from what the run already holds (its factory version, its text and
  * when it was made) and the session as it is now. Every writer of a session goes through it (a
- * runner's update, its `hello`, a person's stop, a start handed over), so none can move a session
- * without its run. A run the app holds no record of is left alone and logged: the record made as
- * the session started is the only one that may create it. Who started the run (the person who
- * asked in Slack) is the run's own, kept from that first record.
+ * runner's update, the pool's sweep, a person's stop, a start handed over), so none can move a
+ * session without its run. A run the app holds no record of is left alone and logged: the record
+ * made as the session started is the only one that may create it. Who started the run (the person
+ * who asked in Slack) is the run's own, kept from that first record.
  */
 export function keepingRunsInStep(
   sessions: CloudSessionStore,

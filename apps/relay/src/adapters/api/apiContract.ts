@@ -3946,7 +3946,7 @@ export interface paths {
         put?: never;
         /**
          * Stop one of the caller’s own cloud sessions, or one of the workspace’s agent runs
-         * @description The session ends at once, whether or not a runner holds it or can be told. The runner that holds it is told: on the runner’s socket when it is connected, in the shared pool on its next poll or renewal; a start still in line leaves the line. Stopping an ended session changes nothing.
+         * @description The session ends at once, whether or not a runner holds it or can be told. The runner that holds it is told on its next poll or renewal; a start still in line leaves the line. Stopping an ended session changes nothing.
          */
         post: {
             parameters: {
@@ -8510,7 +8510,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read. */
                 401: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -8602,7 +8602,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read. */
                 401: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -8748,7 +8748,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read. */
                 401: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -8837,7 +8837,7 @@ export interface paths {
         put?: never;
         /**
          * A runner reports a session it holds
-         * @description Applied as the runner socket's `session.update` is, for the session the path names alone, with the sandbox it runs in kept on its lease when the call names one.
+         * @description The runner's `session.update`, applied for the session the path names alone, with the sandbox it runs in kept on its lease when the call names one.
          */
         post: {
             parameters: {
@@ -8878,7 +8878,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read. */
                 401: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -8967,7 +8967,7 @@ export interface paths {
         put?: never;
         /**
          * A runner copies out a numbered batch of a session's record
-         * @description Kept as the runner socket keeps one, under the lease, which is checked again in the write: a runner the session was taken from never lands one.
+         * @description Kept under the lease, which is checked again in the write: a runner the session was taken from never lands one.
          */
         post: {
             parameters: {
@@ -8985,7 +8985,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description The app's answer, as the runner's socket gives it. */
+                /** @description The app's answer. */
                 200: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -9010,7 +9010,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read. */
                 401: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -9099,7 +9099,7 @@ export interface paths {
         put?: never;
         /**
          * A runner seals a session's record
-         * @description Kept as a batch is: as the runner socket keeps a seal, under the lease.
+         * @description Kept as a batch is, under the lease.
          */
         post: {
             parameters: {
@@ -9117,7 +9117,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description The app's answer, as the runner's socket gives it. */
+                /** @description The app's answer. */
                 200: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -9142,7 +9142,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read. */
                 401: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -9272,7 +9272,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read. */
                 401: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -9859,7 +9859,7 @@ export interface components {
             /** @description The model its file asks for, as written: never what it ran on. Null when its file names none, so it runs on its harness’s default. */
             model: string | null;
         };
-        /** @description Where a new session in the workspace can start, and with what: the runner's offer on its socket, or the repositories the workspace's GitHub installations cover in the shared pool. */
+        /** @description Where a new session in the workspace can start, and with what: the repositories the workspace's GitHub installations cover, and the harnesses a runner of the shared pool runs. */
         CloudSessionOptions: {
             /** @description Each as `owner/name`. */
             repositories: string[];
@@ -9895,7 +9895,7 @@ export interface components {
              * @enum {string|null}
              */
             errorCode: "runner_restarted" | "runner_unreachable" | "runner_failed" | "runner_unavailable" | "repository_not_offered" | "harness_not_offered" | "agent_run_invalid" | "connections_unresolved" | "runner_lost" | "start_waited_too_long" | "no_model_key" | "github_unavailable" | null;
-            /** @description The runner the start was handed to on the runner's socket; null in the shared pool, where the runner that claims the session's lease runs it and none is named here, and for an agent run that ended as it was recorded. */
+            /** @description Null: the runner that claims the session's lease runs it, and none is named here. A session of an older deployment may name the runner its start went to. */
             runnerId: string | null;
             /** @description When it was started, in epoch seconds. */
             createdAt: number;
@@ -9906,7 +9906,7 @@ export interface components {
             /** @description The runner's last report of an agent run; null until it sent one. */
             agentRun: components["schemas"]["AgentRunReport"] | null;
             /**
-             * @description Why a `starting` session’s start still waits in the shared pool’s line: `workspace_cap`, the workspace runs as many sessions at once as the pool allows it, and this one starts when one of them ends; `runner_room`, no runner has had room for it yet. Null for any other session, and for every session on a runner’s socket.
+             * @description Why a `starting` session’s start still waits in the shared pool’s line: `workspace_cap`, the workspace runs as many sessions at once as the pool allows it, and this one starts when one of them ends; `runner_room`, no runner has had room for it yet. Null for any other session.
              * @enum {string|null}
              */
             waiting: "workspace_cap" | "runner_room" | null;
@@ -9993,7 +9993,7 @@ export interface components {
         };
         /** @description Exactly these two fields: a body naming anything else, a workspace above all, is refused. */
         NewCloudSession: {
-            /** @description One the options list, as `owner/name`, in any case: the runner's offer on its socket, or one the workspace's GitHub installations cover in the shared pool. Its name may not start with a dot. */
+            /** @description One the options list, as `owner/name`, in any case: one the workspace's GitHub installations cover. Its name may not start with a dot. */
             repository: string;
             /**
              * @description The agent CLI the session runs.
@@ -10731,14 +10731,14 @@ export interface components {
             lease: number;
             /** @description The sandbox the session runs in, once the runner has made it. */
             sandboxId?: string;
-            /** @description A `session.update`, as the protocol's runner socket carries one. */
+            /** @description A `session.update`, as the protocol's reader reads one. */
             update: {
                 [key: string]: unknown;
             };
         } & {
             [key: string]: unknown;
         };
-        /** @description What the app answers a batch or a seal, the protocol's `RecordAnswer`, as the runner's socket answers it: `record.ack` (held up to `sequence`), `record.resend` (send again from `sequence`) or `record.refused` (the app keeps no more of the record). */
+        /** @description What the app answers a batch or a seal, the protocol's `RecordAnswer`: `record.ack` (held up to `sequence`), `record.resend` (send again from `sequence`) or `record.refused` (the app keeps no more of the record). */
         RunnerRecordAnswer: {
             /** @enum {string} */
             type: "record.ack";
@@ -10765,7 +10765,7 @@ export interface components {
             runnerId: string;
             /** @description The lease's number: it moves on with every claim and every offer for takeover, so a call at a number the lease left changes nothing. */
             lease: number;
-            /** @description A `record.batch`, as the protocol's runner socket carries one: its `part` is read as the record's reader reads it. */
+            /** @description A `record.batch`, as the protocol's reader reads one: its `part` is read as the record's reader reads it. */
             batch: {
                 [key: string]: unknown;
             };
@@ -10778,7 +10778,7 @@ export interface components {
             runnerId: string;
             /** @description The lease's number: it moves on with every claim and every offer for takeover, so a call at a number the lease left changes nothing. */
             lease: number;
-            /** @description A `record.seal`, as the protocol's runner socket carries one: its `end` says how the record ends. */
+            /** @description A `record.seal`, as the protocol's reader reads one: its `end` says how the record ends. */
             seal: {
                 [key: string]: unknown;
             };

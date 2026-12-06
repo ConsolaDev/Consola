@@ -10,18 +10,16 @@ import { askToStop, poolStartFacts, queueStart } from '../../application/runnerP
  * The `SessionPool` of the shared pool ("Cloud · Design: Shared runner pools",
  * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38): a start's
  * facts are the pool's (`poolStartFacts`: its runners online, the harnesses they run, the
- * workspace's model keys and the repositories its GitHub installations cover), with no runner
- * assigned, since the runner that claims the lease runs the session. `queue` puts the start in
- * line as its lease (`queueStart`), `stop` asks its holder to stop it or removes a start nobody
- * holds (`askToStop`), and `waiting` reads why each start still waits from its lease.
+ * workspace's model keys and the repositories its GitHub installations cover); the runner that
+ * claims a session's lease runs it. `queue` puts the start in line as its lease (`queueStart`),
+ * `stop` asks its holder to stop it or removes a start nobody holds (`askToStop`), and `waiting`
+ * reads why each start still waits from its lease.
  */
 export function createLeasedPool(
   ports: PoolPorts & { modelKeys: ModelKeyReader; repositories: SessionRepositories },
 ): SessionPool {
   return {
-    async startFacts(workspaceId) {
-      return { ...(await poolStartFacts(ports, workspaceId)), assignedRunner: null };
-    },
+    startFacts: (workspaceId) => poolStartFacts(ports, workspaceId),
 
     queue: (session, agentRun) => queueStart(ports, session, agentRun),
 

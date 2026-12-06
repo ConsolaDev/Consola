@@ -1,21 +1,16 @@
 import { createHmac, generateKeyPairSync, randomBytes } from 'node:crypto';
-import type { AddressInfo } from 'node:net';
 import { CODE_REVIEW_TEAM_FILES } from '@consola/factory-spec';
 import {
   PASS_AUDIENCE,
   PASS_MAX_LIFETIME_SECONDS,
   PASS_TYPE,
-  readCellMessage,
   readPassClaims,
 } from '@consola/runner-protocol';
-import type { CellMessage } from '@consola/runner-protocol';
-import { serve } from '@hono/node-server';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import { asc, eq, sql } from 'drizzle-orm';
 import { pgTable, text } from 'drizzle-orm/pg-core';
 import { Hono } from 'hono';
 import { compactVerify, importJWK } from 'jose';
-import WebSocket from 'ws';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZodType } from 'zod';
 import { whoIsAskingOf } from './accounts/adapters/auth/betterAuth.js';
@@ -29,7 +24,6 @@ import {
   deleteTeamMember,
   getCloudSession,
   getCloudSessionOptions,
-  getCloudSessionRecord,
   getFactory,
   getFactoryVersion,
   getRun,
@@ -363,10 +357,10 @@ describe('the caller check', () => {
  * here, each is refused before it is read); GitHub's callback, a redirect that reads the session
  * itself and says in the redirect that there is none; Slack's OAuth callback, a redirect whose
  * signed state says who started it; a factory's Slack events, signed instead (with Slack off, as
- * here, each is refused); the runner's socket, behind the runner's secret instead, which a bare
- * request does not carry; and an invite link's preview, which shows what the invite is to whoever
- * holds the link (no invite has the token here). Nothing else is open, but Better Auth's own
- * routes (`/api/auth/*`), where signing in happens.
+ * here, each is refused); the session gateway's, the relay's and the shared pool's runners' routes,
+ * each behind its own secret (none is configured here); and an invite link's preview, which shows
+ * what the invite is to whoever holds the link (no invite has the token here). Nothing else is
+ * open, but Better Auth's own routes (`/api/auth/*`), where signing in happens.
  */
 const OPEN_ROUTES: Record<string, number> = {
   'GET /api/health': 200,
@@ -378,7 +372,6 @@ const OPEN_ROUTES: Record<string, number> = {
   'GET /api/github/callback': 302,
   'GET /api/slack/oauth/callback': 302,
   [`POST ${SLACK_EVENTS_PATH_PREFIX}:factoryId`]: 503,
-  'GET /api/runner': 401,
   // The session gateway's, behind its own secret: none is configured here, so none is admitted.
   'GET /api/gateway/sessions/:sessionId/route': 401,
   'GET /api/gateway/sessions/:sessionId/app-documents/:attachmentId': 401,
@@ -419,7 +412,7 @@ function appRoutes(app: OpenAPIHono) {
   return [...new Map(listed.map((route) => [`${route.method} ${route.path}`, route])).values()];
 }
 
-/** Company's routes among them: all but accounts', so GitHub's, the health check and the socket. */
+/** Company's routes among them: all but accounts', so GitHub's and the health check too. */
 const companyRoutes = (app: OpenAPIHono) =>
   appRoutes(app).filter(({ method, path }) => !ACCOUNTS_ROUTES.has(`${method} ${path}`));
 
@@ -1581,7 +1574,7 @@ describe('agent teams', () => {
   });
 });
 
-describe('cloud sessions, with no runner configured (the channel when no runner socket is set up)', () => {
+describe('cloud sessions, with no runner configured', () => {
   const start = { repository: 'sprocket/catalog-portal', harness: 'claude' };
 
   it('answers 503 {"error":"no_runner"} to a start and records nothing', async () => {
@@ -1651,10 +1644,6 @@ describe('cloud sessions, with no runner configured (the channel when no runner 
   });
 });
 
-/** `vi.waitFor` with a timeout in line with the suite's own, so a loaded machine does not flake. */
-const waitFor = <T>(callback: () => T | Promise<T>) =>
-  vi.waitFor(callback, { timeout: 10_000, interval: 25 });
-
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
 describe('a runner and its passes', () => {
@@ -1664,16 +1653,15 @@ describe('a runner and its passes', () => {
     string,
     unknown
   >;
-  /** The runner's settings, for a runner that serves `workspaceId`. */
-  const SESSION_SECRETS_KEY = randomBytes(32).toString('base64');
-  const runnerFor = (workspaceId: string) => ({
+  /** The runner's settings, and the key that opens each claim's sealed model key. */
+  const RUNNER = {
     RUNNER_SECRET,
-    RUNNER_WORKSPACE_ID: workspaceId,
     PASS_PRIVATE_KEY: JSON.stringify(passJwk),
-    SESSION_SECRETS_KEY,
-  });
+    SESSION_SECRETS_KEY: randomBytes(32).toString('base64'),
+    CONNECTION_SECRETS_KEY: randomBytes(32).toString('base64'),
+  };
 
-  /** A session row as runner-1 holds it for `who`, in their workspace. */
+  /** A session row of `who`, in their workspace, as the shared pool records it. */
   const held = (
     id: string,
     status: 'starting' | 'running',
@@ -1689,7 +1677,7 @@ describe('a runner and its passes', () => {
     hostUrl: status === 'running' ? 'https://3000-sandbox.e2b.example' : null,
     error: null,
     errorCode: null,
-    runnerId: 'runner-1',
+    runnerId: null,
     createdAt: nowSeconds(),
     endedAt: null,
   });
@@ -1697,14 +1685,14 @@ describe('a runner and its passes', () => {
   it('refuses an app that has a runner but a pass key that is no Ed25519 key, at compose', async () => {
     const x25519 = generateKeyPairSync('x25519').privateKey.export({ format: 'jwk' });
     await expect(
-      harness.restart({ ...runnerFor('acme'), PASS_PRIVATE_KEY: JSON.stringify(x25519) }),
+      harness.restart({ ...RUNNER, PASS_PRIVATE_KEY: JSON.stringify(x25519) }),
     ).rejects.toThrow(/^The configuration is not valid:\n {2}- PASS_PRIVATE_KEY: /);
   });
 
   it("signs a pass for the caller's running session, which the derived key verifies", async () => {
     const logs = captureLogs();
     const person = await harness.member('member');
-    const runner = await harness.restart(runnerFor(person.workspaceId));
+    const runner = await harness.restart(RUNNER);
     await harness.db.company.insert(cloudSessions).values(held('session-1', 'running', person));
 
     const response = await runner.app.request('/api/cloud-sessions/session-1/pass', {
@@ -1752,7 +1740,7 @@ describe('a runner and its passes', () => {
     const logs = captureLogs();
     const person = await harness.member('member');
     const other = await harness.member('member', { workspace: person.workspaceId });
-    const runner = await harness.restart(runnerFor(person.workspaceId));
+    const runner = await harness.restart(RUNNER);
     await harness.db.company
       .insert(cloudSessions)
       .values([held('session-1', 'starting', person), held('session-2', 'running', other)]);
@@ -1779,226 +1767,6 @@ describe('a runner and its passes', () => {
     expect(response.status).toBe(503);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(await answerOf(postCloudSessionPass, response)).toEqual({ error: 'no_runner' });
-  });
-
-  it("starts a session on the runner's socket, wired as main.ts wires it", async () => {
-    const logs = captureLogs();
-    const person = await harness.member('member');
-    const runner = await harness.restart(runnerFor(person.workspaceId));
-    const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
-      const started = serve({ fetch: runner.app.fetch, hostname: '127.0.0.1', port: 0 }, () =>
-        resolve(started),
-      );
-      runner.api.injectWebSocket(started);
-    });
-    const port = (server.address() as AddressInfo).port;
-
-    // A bare upgrade, and ones with the person's session in place of the secret, are refused.
-    const cookie = person.headers.get('cookie') ?? '';
-    for (const headers of [
-      {},
-      { cookie },
-      { authorization: `Bearer ${cookieParts(cookie).token}` },
-    ]) {
-      const refused = new WebSocket(`ws://127.0.0.1:${port}/api/runner`, { headers });
-      // Ending a refused socket, still connecting, is an error the test expects.
-      refused.on('error', () => {});
-      const status = await new Promise<number>((resolve) =>
-        refused.once('unexpected-response', (_request, response) =>
-          resolve(response.statusCode ?? 0),
-        ),
-      );
-      expect(status).toBe(401);
-      refused.terminate();
-    }
-
-    const received: CellMessage[] = [];
-    const socket = new WebSocket(`ws://127.0.0.1:${port}/api/runner`, {
-      headers: { authorization: `Bearer ${RUNNER_SECRET}` },
-    });
-    socket.on('message', (data) => {
-      const read = readCellMessage(JSON.parse(String(data)));
-      if (read.ok) received.push(read.value);
-    });
-    await new Promise((resolve) => socket.once('open', resolve));
-    socket.send(
-      JSON.stringify({
-        type: 'hello',
-        runnerId: 'runner-1',
-        repositories: ['sprocket/catalog-portal'],
-        harnesses: ['claude'],
-        runningSessionIds: [],
-        endedSessions: [],
-      }),
-    );
-    await waitFor(async () => {
-      const options = await runner.app.request('/api/cloud-sessions/options', {
-        headers: person.headers,
-      });
-      expect(options.status).toBe(200);
-      expect(await answerOf(getCloudSessionOptions, options)).toEqual({
-        repositories: ['sprocket/catalog-portal'],
-        harnesses: ['claude'],
-      });
-    });
-
-    const started = await runner.app.request('/api/cloud-sessions', {
-      method: 'POST',
-      headers: person.headers,
-      body: JSON.stringify({ repository: 'sprocket/catalog-portal', harness: 'claude' }),
-    });
-    expect(started.status).toBe(201);
-    const session = (await answerOf(postCloudSession, started)) as { id: string; status: string };
-    expect(session.status).toBe('starting');
-    await waitFor(() => expect(received).toHaveLength(1));
-    expect(received[0]).toMatchObject({
-      type: 'session.start',
-      sessionId: session.id,
-      workspaceId: person.workspaceId,
-      passPublicKeyPem: expect.stringMatching(/^-----BEGIN PUBLIC KEY-----/),
-    });
-
-    // The runner reports the session running, and its person gets a pass for it.
-    socket.send(
-      JSON.stringify({
-        type: 'session.update',
-        sessionId: session.id,
-        status: 'running',
-        hostUrl: 'https://3000-sandbox.e2b.example',
-      }),
-    );
-    await waitFor(async () => {
-      const pass = await runner.app.request(`/api/cloud-sessions/${session.id}/pass`, {
-        method: 'POST',
-        headers: person.headers,
-      });
-      expect(pass.status).toBe(200);
-      expect(await answerOf(postCloudSessionPass, pass)).toMatchObject({
-        hostUrl: 'https://3000-sandbox.e2b.example',
-      });
-    });
-    const reread = await runner.app.request(`/api/cloud-sessions/${session.id}`, {
-      headers: person.headers,
-    });
-    expect(await answerOf(getCloudSession, reread)).toMatchObject({
-      id: session.id,
-      status: 'running',
-      hostUrl: 'https://3000-sandbox.e2b.example',
-      runnerId: 'runner-1',
-    });
-    // Its person lists it, and stops it, which the runner is told.
-    expect(
-      (await ask(listCloudSessions, '/api/cloud-sessions', person, { app: runner.app })).body,
-    ).toEqual([expect.objectContaining({ id: session.id, status: 'running' })]);
-    const stopped = await ask(
-      postCloudSessionStop,
-      `/api/cloud-sessions/${session.id}/stop`,
-      person,
-      { app: runner.app },
-    );
-    expect(stopped).toMatchObject({ status: 202, body: { id: session.id, status: 'stopped' } });
-    await waitFor(() => expect(received).toHaveLength(2));
-    expect(received[1]).toMatchObject({ type: 'session.stop', sessionId: session.id });
-
-    expect(logs()).not.toContain(RUNNER_SECRET);
-    expect(logs()).not.toContain(String(passJwk.d));
-    socket.terminate();
-    runner.api.closeRunnerSockets();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  });
-
-  it("keeps a session's record as its runner copies it out, and serves it to whoever sees the session", async () => {
-    const logs = captureLogs();
-    const person = await harness.member('member');
-    const other = await harness.member('member', { workspace: person.workspaceId });
-    const runner = await harness.restart(runnerFor(person.workspaceId));
-    await harness.db.company.insert(cloudSessions).values(held('session-1', 'running', person));
-    const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
-      const started = serve({ fetch: runner.app.fetch, hostname: '127.0.0.1', port: 0 }, () =>
-        resolve(started),
-      );
-      runner.api.injectWebSocket(started);
-    });
-    const port = (server.address() as AddressInfo).port;
-    const received: CellMessage[] = [];
-    const socket = new WebSocket(`ws://127.0.0.1:${port}/api/runner`, {
-      headers: { authorization: `Bearer ${RUNNER_SECRET}` },
-    });
-    socket.on('message', (data) => {
-      const read = readCellMessage(JSON.parse(String(data)));
-      if (read.ok) received.push(read.value);
-    });
-    await new Promise((resolve) => socket.once('open', resolve));
-    const send = (message: unknown) => socket.send(JSON.stringify(message));
-    send({
-      type: 'hello',
-      runnerId: 'runner-1',
-      repositories: ['sprocket/catalog-portal'],
-      harnesses: ['claude'],
-      runningSessionIds: ['session-1'],
-      endedSessions: [],
-    });
-    const record = async (who: Member) => {
-      const response = await runner.app.request('/api/cloud-sessions/session-1/record', {
-        headers: who.headers,
-      });
-      return { status: response.status, body: await answerOf(getCloudSessionRecord, response) };
-    };
-    await waitFor(async () =>
-      expect(await record(person)).toEqual({ status: 200, body: { state: 'none' } }),
-    );
-
-    const head = {
-      format: 'consola.conversation-record',
-      version: 1,
-      threadId: 'session-1',
-      startedAt: '2026-11-28T10:00:00.000Z',
-    };
-    const event = { type: 'message', text: 'what-the-conversation-said' };
-    send({
-      type: 'record.batch',
-      sessionId: 'session-1',
-      sequence: 0,
-      part: { head, events: [event], appDocuments: [] },
-    });
-    await waitFor(() =>
-      expect(received).toContainEqual({ type: 'record.ack', sessionId: 'session-1', sequence: 0 }),
-    );
-    expect(await record(person)).toEqual({ status: 200, body: { state: 'copying' } });
-    send({ type: 'session.update', sessionId: 'session-1', status: 'stopped' });
-    send({
-      type: 'record.seal',
-      sessionId: 'session-1',
-      sequence: 1,
-      end: { endedAt: '2026-11-28T10:15:00.000Z', cutOff: null },
-    });
-    await waitFor(() =>
-      expect(received).toContainEqual({ type: 'record.ack', sessionId: 'session-1', sequence: 1 }),
-    );
-    expect(await record(person)).toEqual({
-      status: 200,
-      body: {
-        state: 'sealed',
-        sealedBy: 'runner',
-        refusal: null,
-        record: {
-          ...head,
-          events: [event],
-          appDocuments: [],
-          endedAt: '2026-11-28T10:15:00.000Z',
-          cutOff: null,
-        },
-        droppedAppDocuments: [],
-      },
-    });
-    // Another person's session is no record of theirs, as it is no session of theirs.
-    expect(await record(other)).toEqual({ status: 404, body: { error: 'not_found' } });
-
-    expect(logs()).not.toContain('what-the-conversation-said');
-    expect(logs()).not.toContain(RUNNER_SECRET);
-    socket.terminate();
-    runner.api.closeRunnerSockets();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 });
 

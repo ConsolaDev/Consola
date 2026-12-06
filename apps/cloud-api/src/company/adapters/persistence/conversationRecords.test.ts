@@ -97,7 +97,7 @@ const countsOf = (kept: RecordBatch) => {
   const { events, appDocuments } = pointAfter(EMPTY_RECORD_COPY_POINT, kept);
   return { events, appDocuments };
 };
-/** Keeps `kept` as the socket does, with no lease. */
+/** Keeps `kept` under no lease. */
 const keep = (kept: RecordBatch, from: ConversationRecordCopy, to: ConversationRecordCopy) =>
   records.keepBatch('acme', kept, from, to, countsOf(kept), null);
 const sealing: RecordSealing = {
@@ -266,7 +266,7 @@ describe('the conversation record store', () => {
     expect(await records.pointOf('s-1')).toBeNull();
   });
 
-  it('checks no lease for a write with none, as the socket makes it', async () => {
+  it("checks no lease for a write with none, as the app's own seal makes it", async () => {
     await leased('s-1', 'acme', 'runner-old');
     await leases.offerTakeover('s-1', 1, T + 90);
     expect(await keep(batch(0), EMPTY_CONVERSATION_RECORD_COPY, copy(1))).toBe('kept');
@@ -307,15 +307,6 @@ describe('the conversation record store', () => {
       { workspaceId: 'acme', sessionId: 's-1', copy: copy(1) },
       { workspaceId: 'globex', sessionId: 's-2', copy: copy(1) },
     ]);
-  });
-
-  it('lists the unsealed copies of one runner, in its workspace', async () => {
-    await keep(batch(0), EMPTY_CONVERSATION_RECORD_COPY, copy(1));
-    expect(await records.listUnsealed({ workspaceId: 'acme', runnerId: 'runner-1' })).toEqual([
-      { workspaceId: 'acme', sessionId: 's-1', copy: copy(1) },
-    ]);
-    expect(await records.listUnsealed({ workspaceId: 'acme', runnerId: 'runner-2' })).toEqual([]);
-    expect(await records.listUnsealed({ workspaceId: 'globex', runnerId: 'runner-1' })).toEqual([]);
   });
 
   it('goes with its session', async () => {

@@ -89,8 +89,10 @@ const dana = () => callerAs('person-dana', 'owner', 'sprocket');
 const fay = () => callerAs('person-fay', 'member', 'sprocket');
 const TEXT = 'Why does the checkout test flake?\nIt failed twice today.';
 
-/** How many sessions the workspace holds, whoever's: a refused start leaves none. */
-// Reads the table, not `listLive`: a pooled row names no runner for it to filter by.
+/**
+ * How many live sessions the workspace holds, whoever's: a refused start leaves none. Read from the
+ * table, since no store lists a workspace's live sessions.
+ */
 async function heldSessions(): Promise<number> {
   const live = await db
     .select()

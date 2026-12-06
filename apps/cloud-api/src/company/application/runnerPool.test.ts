@@ -839,11 +839,10 @@ describe('sweepPool', () => {
     ).toMatchObject({ type: 'record.ack', sequence: 0 });
   }
 
-  /** A session no lease holds, with its record's first batch kept as a runner's socket keeps one. */
+  /** A session no lease holds, with its record's first batch kept under no lease. */
   async function unleasedWithRecord(id: string, over: Partial<CloudSession> = {}): Promise<void> {
     await sessions.insert(session(id, over));
-    const writer = { holds: (held: CloudSession) => held.id === id, lease: null };
-    expect(await receiveRecordMessage(ports, writer, batch(id, 0))).toMatchObject({
+    expect(await receiveRecordMessage(ports, { lease: null }, batch(id, 0))).toMatchObject({
       type: 'record.ack',
       sequence: 0,
     });

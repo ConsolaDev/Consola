@@ -84,9 +84,9 @@ export type SealedRecordFacts = {
  * A session's record, as the app holds it:
  *
  * - `none`: the app holds no part of one: nothing was copied yet, or nothing ever will be (a
- *   runner that copies none, or one that never says `hello` again);
+ *   runner that copies none);
  * - `copying`: its runner is copying it out, and it is not sealed yet. It stays so until the
- *   runner seals it, or until a `hello` of that runner finds no runner will;
+ *   runner seals it, or until the pool's sweep seals it once no lease holds the session;
  * - `sealed`: the record's facts (`SealedRecordFacts`); the record's own `cutOff` says whether
  *   it is whole;
  * - `unreadable`: sealed, but its parts could not be put together into a record.

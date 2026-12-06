@@ -15,8 +15,7 @@ and anyone signed in can make workspaces. It is for local use only, until a
 later round limits it to the company.
 
 Every route is in `openapi.json`, generated from the routes themselves, but
-Better Auth's own (`/api/auth/*`) and the runner's socket, a WebSocket
-upgrade. `AGENTS.md` holds the rules.
+Better Auth's own (`/api/auth/*`). `AGENTS.md` holds the rules.
 
 ## Start fresh
 
@@ -487,11 +486,7 @@ secrets key", below), which seals the model keys, and three variables in
 | `PASS_PRIVATE_KEY` | The API's own Ed25519 private key, as a JSON Web Key on one line, which signs session passes: `pnpm --filter @consola/cloud-api pass-key:generate`. Keep it in `.env` only: anyone who has it can sign passes every session host accepts. |
 | `SESSION_SECRETS_KEY` | 32 random bytes in base64 (`pnpm --filter @consola/cloud-api secrets-key:generate`, a key of its own, never `CONNECTION_SECRETS_KEY`'s), which seals what a session's host needs to be reached: a locked sandbox's credential, which the runner reports once, as the session starts. Changing it leaves the sessions running then unreachable through the gateway until they end; later sessions are sealed under the new key. |
 
-Leave `RUNNER_WORKSPACE_ID` unset. Set, it is the runner's socket, where one
-runner served one workspace with its own credentials: the API still serves it
-for now, but no runner of this repository dials it any more, so no session
-starts. These four tune the pool, and each is refused beside
-`RUNNER_WORKSPACE_ID`:
+These four tune the pool, each at its default when unset:
 
 | Variable | What it is |
 | --- | --- |

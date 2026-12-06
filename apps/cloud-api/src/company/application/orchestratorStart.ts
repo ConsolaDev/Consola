@@ -31,15 +31,13 @@ export type OrchestratorStart = {
   /** Its orchestrator, which takes the request. */
   orchestrator: TeamAgent;
   /**
-   * The repository the request works in, as the pool's facts spell it (the runner's offer, or
-   * GitHub's listing): the first `factory.yml`'s `repos:` lists, or null when it lists none (an
-   * empty folder, with no git token).
+   * The repository the request works in, as the pool's facts spell it (GitHub's listing): the
+   * first `factory.yml`'s `repos:` lists, or null when it lists none (an empty folder, with no git
+   * token).
    */
   repository: string | null;
   /** The orchestrator's harness, `claude` when it names none. */
   harness: Harness;
-  /** The runner the pool assigns the start, which the session's row names; none in the shared pool. */
-  assignedRunner: string | null;
 };
 
 /**
@@ -100,10 +98,7 @@ export async function prepareOrchestratorStart(
   if (refusal === 'no_model_key') return refuse({ kind: REFUSAL_CODES.no_model_key, harness });
   if (refusal !== null) return refuse({ kind: REFUSAL_CODES[refusal] });
   const repository = wanted === null ? null : (coveredSpelling(facts, wanted) ?? wanted);
-  return {
-    ok: true,
-    value: { team, orchestrator, repository, harness, assignedRunner: facts.assignedRunner },
-  };
+  return { ok: true, value: { team, orchestrator, repository, harness } };
 }
 
 /** What a session whose start failed ends with: `failed`, and the app's `runner_unreachable`. */
@@ -186,7 +181,7 @@ function recordOf(start: OrchestratorSessionStart): StartRecord {
       hostUrl: null,
       error: null,
       errorCode: null,
-      runnerId: prepared.assignedRunner,
+      runnerId: null,
       createdAt: now,
       endedAt: null,
       origin: start.origin,
@@ -292,8 +287,8 @@ async function saveWithRun(
  * Ends a session whose save threw, in case the database kept it and only its answer was lost: no
  * runner will hear of it, so it must not read as starting. With no row, as nearly always, it
  * changes nothing. Its run follows it (`keepingRunsInStep`). Never throws: while the database
- * still does not answer, a row it kept is ended by the runner's next `hello`
- * (`runner_restarted`).
+ * still does not answer, a row it kept is ended by the pool's sweep, which ends a start no lease
+ * holds (`runner_unreachable`).
  */
 async function endIfSaved(
   ports: Pick<AgentRunPorts, 'sessions' | 'clock' | 'report'>,

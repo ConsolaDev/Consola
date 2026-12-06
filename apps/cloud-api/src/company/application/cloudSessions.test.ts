@@ -671,14 +671,6 @@ describe('through the session pool', () => {
       expect(pool.waiting).toHaveBeenCalledWith(['session-1']);
     });
 
-    it('names the runner the pool assigns', async () => {
-      const { ports } = onPool({ assignedRunner: 'runner-7' });
-      expect(await startSession(ports, caller(), request)).toMatchObject({
-        session: { runnerId: 'runner-7' },
-      });
-      expect(await ports.sessions.find('session-1')).toMatchObject({ runnerId: 'runner-7' });
-    });
-
     it('answers a start over the workspace’s cap starting, and waiting for it', async () => {
       const { ports } = onPool({}, new Map([['session-1', 'workspace_cap']]));
       expect(await startSession(ports, caller(), request)).toMatchObject({

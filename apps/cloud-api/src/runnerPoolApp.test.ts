@@ -64,9 +64,9 @@ import {
 } from './testing/standInGitHub.js';
 import type { StandInGitHub } from './testing/standInGitHub.js';
 
-// The shared pool on the app as `main.ts` composes it in pool mode (`startApi` with `pool`, through
-// `composeApi`): no `RUNNER_WORKSPACE_ID`, so the leased pool runs every start, and a runner reaches
-// it over HTTP alone. The app is served on a loopback port, as `main.ts` serves it, and a runner is
+// The shared pool on the app as `main.ts` composes it with a runner configured (`startApi` with
+// `pool`, through `composeApi`): the leased pool runs every start, and a runner reaches it over
+// HTTP alone. The app is served on a loopback port, as `main.ts` serves it, and a runner is
 // plain `fetch` against it; a person is the web app's routes, in process. GitHub is stood in for
 // by a `node:http` server on loopback (`GITHUB_API_URL`), so a claim mints a real session token
 // through the app's own GitHub adapter. Every answer is read with the contract's schema, and the
@@ -543,7 +543,7 @@ describe("the runner's routes refuse", () => {
     }
     // A batch may be a record's whole batch: far over what a lease call may be.
     expect(RUNNER_RECORD_BODY_MAX_BYTES).toBeGreaterThan(4 * 1024 * 1024);
-    // An update, what the runner's socket took in one frame.
+    // An update: room for an agent run's report.
     expect(RUNNER_UPDATE_BODY_MAX_BYTES).toBe(RUNNER_SOCKET_FRAME_LIMIT_BYTES);
   });
 
@@ -711,10 +711,8 @@ describe('the pool end to end over HTTP', () => {
       takeover: null,
     });
     const { runner: settings } = harness.config;
-    if (settings?.mode.kind !== 'pool') throw new Error('the harness runs the pool');
-    expect(claim.leaseExpiresAt - claimedAt).toBeGreaterThanOrEqual(
-      settings.mode.pool.leaseSeconds - 1,
-    );
+    if (!settings) throw new Error('the harness runs the pool');
+    expect(claim.leaseExpiresAt - claimedAt).toBeGreaterThanOrEqual(settings.pool.leaseSeconds - 1);
     // The token is for the one repository, with workflows, which the installation accepted.
     expect(token).toMatchObject({
       repositoryIds: [REPOSITORY.id],
@@ -913,7 +911,7 @@ describe('the pool end to end over HTTP', () => {
     const short = await harness.restart({ RUNNER_LEASE_SECONDS: '6' });
     const to = await served(short.app);
     const pool = short.api.pool;
-    if (!pool) throw new Error('the pool mode composes a pool');
+    if (!pool) throw new Error('the harness runs the pool');
     const owner = await workspaceReady();
     const old = runner('runner-a', to);
     const polling = old.poll();
@@ -1087,32 +1085,6 @@ describe('the pool end to end over HTTP', () => {
     }
     expect(stored).toEqual([]);
   });
-
-  it('9. in socket mode every pool route is 401, the pool token included: a runner of the pool has no way in', async () => {
-    const owner = await harness.member('owner');
-    const socket = await harness.restart({
-      RUNNER_WORKSPACE_ID: owner.workspaceId,
-      RUNNER_SECRET_PREVIOUS: undefined,
-      SHARED_POOL_MAX_SESSIONS: undefined,
-      SHARED_POOL_START_WAIT_MINUTES: undefined,
-      RUNNER_LEASE_SECONDS: undefined,
-    });
-    expect(socket.config.runner?.mode.kind).toBe('socket');
-    const to = await served(socket.app);
-    const a = runner('runner-a', to);
-    for (const answer of [
-      await a.poll(),
-      await a.claim('s-1', 0),
-      await a.renew('s-1', 1),
-      await a.update('s-1', 1, { status: 'running' }),
-      await a.batch(1, batchOf('s-1', 0, [])),
-      await a.seal(1, sealOf('s-1', 0)),
-      await a.release('s-1', 1),
-    ]) {
-      expect([answer.status, answer.body]).toEqual([401, { error: 'runner_refused' }]);
-    }
-    expect(answered.map(({ route }) => route)).toEqual(RUNNER_ROUTES);
-  });
 });
 
 describe("the pool's other answers", () => {
@@ -1171,35 +1143,34 @@ describe("the pool's sweep and its end", () => {
         .where(eq(cloudSessions.id, id))
     )[0]?.status;
 
-  it('is null in socket mode', async () => {
-    const owner = await harness.member('owner');
-    const socket = await harness.restart({
-      RUNNER_WORKSPACE_ID: owner.workspaceId,
+  it('is null with no runner configured', async () => {
+    const none = await harness.restart({
+      RUNNER_SECRET: undefined,
       RUNNER_SECRET_PREVIOUS: undefined,
-      SHARED_POOL_MAX_SESSIONS: undefined,
-      SHARED_POOL_START_WAIT_MINUTES: undefined,
-      RUNNER_LEASE_SECONDS: undefined,
+      PASS_PRIVATE_KEY: undefined,
+      SESSION_SECRETS_KEY: undefined,
     });
-    expect(socket.api.pool).toBeNull();
+    expect(none.config.runner).toBeNull();
+    expect(none.api.pool).toBeNull();
   });
 
   it('takes nothing over before sweepFrom, and ends the session once it has passed', async () => {
     const id = await runningWithNoLease();
     const pool = harness.api.pool;
-    if (!pool) throw new Error('the pool mode composes a pool');
+    if (!pool) throw new Error('the harness runs the pool');
     vi.useFakeTimers({ toFake: ['Date'] });
     await pool.sweepNow();
     expect(await statusOf(id)).toBe('running');
     const { runner: settings } = harness.config;
-    if (settings?.mode.kind !== 'pool') throw new Error('the harness runs the pool');
-    vi.setSystemTime(Date.now() + settings.mode.pool.leaseSeconds * 1000);
+    if (!settings) throw new Error('the harness runs the pool');
+    vi.setSystemTime(Date.now() + settings.pool.leaseSeconds * 1000);
     await pool.sweepNow();
     expect(await statusOf(id)).toBe('failed');
   });
 
   it('close() answers a held poll 204 at once, and no sweep runs after it', async () => {
     const pool = harness.api.pool;
-    if (!pool) throw new Error('the pool mode composes a pool');
+    if (!pool) throw new Error('the harness runs the pool');
     const polling = runner('runner-a').poll();
     await noted('runner-a');
     const before = Date.now();
@@ -1217,7 +1188,7 @@ describe("the pool's sweep and its end", () => {
 
   it('startSweeping twice sets one timer that never holds the process open', async () => {
     const pool = harness.api.pool;
-    if (!pool) throw new Error('the pool mode composes a pool');
+    if (!pool) throw new Error('the harness runs the pool');
     const set = vi.spyOn(globalThis, 'setInterval');
     pool.startSweeping();
     pool.startSweeping();

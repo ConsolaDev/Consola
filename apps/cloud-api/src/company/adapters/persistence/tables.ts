@@ -254,8 +254,9 @@ export const runs = pgTable(
 /**
  * A cloud session: a person's, or an agent run an automation started, which has no `person_id`
  * and has its `origin`. `repository` is null for an agent run of a factory that names none. `error` is a message a runner reported and `error_code` a code the
- * cell decided (`CELL_FAILURE_CODES`); a failure has one of them. `runner_id` is null for an agent
- * run no runner took. `origin` and `agent_run` (the runner's last report) are JSON as text, not
+ * cell decided (`CELL_FAILURE_CODES`); a failure has one of them. `runner_id` is null: a
+ * session's lease names the runner that holds it (`runner_lease`); older rows name the runner
+ * their start went to. `origin` and `agent_run` (the runner's last report) are JSON as text, not
  * `json` or `jsonb`, which refuse a `\u0000` escape that a pull request's title or an agent's
  * summary can hold.
  * `host_headers` is what a request to `host_url` must carry to reach the host through its sandbox's
@@ -368,7 +369,7 @@ export const conversationRecords = pgTable(
       columns: [table.sessionId],
       foreignColumns: [cloudSessions.id],
     }).onDelete('cascade'),
-    // A runner's `hello` looks for the records no runner will seal.
+    // Read by no query: a later migration can drop it.
     index('conversation_record_unsealed_idx').on(table.workspaceId).where(sql`not ${table.sealed}`),
     check('conversation_record_copy_check', sql`${table.held} >= 1 and ${table.bytes} >= 0`),
     check(
