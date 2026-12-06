@@ -2,7 +2,7 @@
  * The runner's decisions (`@consola/runner`), apart from what it touches: what it offers, what
  * each line a session's sandbox prints and each way a sandbox ends tell the cell, what a sandbox
  * is given, what is kept out of what the cell hears, and when to dial the cell again. Nothing here
- * reaches the machine; `adapters/sandboxSessions.ts` and `adapters/cellSocket.ts` act on it.
+ * reaches the machine; `adapters/sandboxSessions.ts` and `adapters/work.ts` act on it.
  */
 import {
   AGENT_RUN_FACTORY_DIR,
@@ -279,6 +279,12 @@ export const MAX_OTHER_LINE_BYTES = 64 * 1024;
  */
 export const RECORD_LINE_START = '{"type":"record-';
 
+/** A record line `HostLineBuffer` dropped for its length, where it came among the lines. */
+export type TooLongRecordLine = { readonly tooLong: 'record' };
+
+/** What `HostLineBuffer.read` hands on for a record line it dropped for its length. */
+export const TOO_LONG_RECORD_LINE: TooLongRecordLine = Object.freeze({ tooLong: 'record' });
+
 /**
  * Turns a command's stdout, which arrives in chunks of any size, into its lines: a line split
  * across chunks is joined, and a chunk holding several is split. A line is handed on once its
@@ -288,6 +294,10 @@ export const RECORD_LINE_START = '{"type":"record-';
  * `recordMaxBytes` (`MAX_LINE_BYTES`), any other up to `otherMaxBytes` (`MAX_OTHER_LINE_BYTES`). A
  * line is measured in bytes of UTF-8, as the pipe carries it and the host counts what it prints,
  * never in UTF-16 code units, which count a character of three bytes as one.
+ *
+ * A record line dropped so is said where it came among the lines (`read`, `TOO_LONG_RECORD_LINE`):
+ * its session's copy takes nothing after it, since the lines that follow it would read as if none
+ * were missing. Any other line too long is dropped with no word.
  *
  * Each chunk costs its own length, however long the line grows: the line's pieces are kept apart
  * and joined once, at its newline, and its kind is decided once, by its first
@@ -320,11 +330,14 @@ export class HostLineBuffer {
    * now: so short a line is far under either.
    */
   private maxFor(start: string): number {
-    const maybeRecord =
-      start.length < RECORD_LINE_START.length
-        ? RECORD_LINE_START.startsWith(start)
-        : start.startsWith(RECORD_LINE_START);
-    return maybeRecord ? this.recordMaxBytes : this.otherMaxBytes;
+    return HostLineBuffer.mayBeRecord(start) ? this.recordMaxBytes : this.otherMaxBytes;
+  }
+
+  /** Whether a line that starts with `start` is a record line, or may still become one. */
+  private static mayBeRecord(start: string): boolean {
+    return start.length < RECORD_LINE_START.length
+      ? RECORD_LINE_START.startsWith(start)
+      : start.startsWith(RECORD_LINE_START);
   }
 
   /** Adds `piece` to the line, and decides its kind once its start has come. */
@@ -345,8 +358,17 @@ export class HostLineBuffer {
     this.max = null;
   }
 
+  /** The lines `chunk` ends, in order, without a record line dropped for its length. */
   push(chunk: string): string[] {
-    const lines: string[] = [];
+    return this.read(chunk).filter((item): item is string => typeof item === 'string');
+  }
+
+  /**
+   * The lines `chunk` ends, in order, and `TOO_LONG_RECORD_LINE` where a record line was dropped
+   * for its length: once it grew past its most, or at its newline when the chunk holds its end.
+   */
+  read(chunk: string): Array<string | TooLongRecordLine> {
+    const lines: Array<string | TooLongRecordLine> = [];
     let rest = chunk;
     let newline = rest.indexOf('\n');
     while (newline !== -1) {
@@ -361,15 +383,21 @@ export class HostLineBuffer {
       const joined = this.pieces.join('');
       const joinedBytes = this.partialBytes;
       const max = this.max ?? this.maxFor(this.start);
+      const record = HostLineBuffer.mayBeRecord(this.start);
       this.reset();
       const line = joined.endsWith('\r') ? joined.slice(0, -1) : joined;
       const bytes = line === joined ? joinedBytes : joinedBytes - 1;
-      if (bytes <= max && line.trim() !== '') lines.push(line);
+      if (bytes > max) {
+        if (record) lines.push(TOO_LONG_RECORD_LINE);
+      } else if (line.trim() !== '') {
+        lines.push(line);
+      }
     }
     if (!this.skipping) {
       this.add(rest);
       // One byte over: the carriage return a line may end in before its newline is not its own.
       if (this.partialBytes > (this.max ?? this.maxFor(this.start)) + 1) {
+        if (HostLineBuffer.mayBeRecord(this.start)) lines.push(TOO_LONG_RECORD_LINE);
         this.reset();
         this.skipping = true;
       }

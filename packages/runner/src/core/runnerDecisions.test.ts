@@ -28,6 +28,7 @@ import {
   Pings,
   RECONNECT_CAP_MS,
   RECORD_LINE_START,
+  TOO_LONG_RECORD_LINE,
   RUNNER_SECRET_VARIABLES,
   SAFE_REASON_MAX,
   safeReason,
@@ -219,6 +220,30 @@ describe('HostLineBuffer', () => {
       expect(inChunks(title, size)).toEqual([title, '{"type":"ready","port":4}']);
       expect(inChunks(`${title}x`, size)).toEqual(['{"type":"ready","port":4}']);
     }
+  });
+
+  it('says where it dropped a record line for its length, among the lines it read, and nothing of any other line', () => {
+    const buffer = new HostLineBuffer({ recordMaxBytes: 40, otherMaxBytes: 30 });
+    const record = `${RECORD_LINE_START}event","event":1}`;
+    const long = `${RECORD_LINE_START}event","event":"${'x'.repeat(40)}"}`;
+    const ready = '{"type":"ready","port":1}';
+    expect(buffer.read(`${record}\n${long}\n${ready}\n`)).toEqual([
+      record,
+      TOO_LONG_RECORD_LINE,
+      ready,
+    ]);
+    // In chunks: said once, as it grows too long, and the line after it read.
+    expect(buffer.read(long.slice(0, 30))).toEqual([]);
+    expect(buffer.read(long.slice(30))).toEqual([TOO_LONG_RECORD_LINE]);
+    expect(buffer.read('more')).toEqual([]);
+    expect(buffer.read(`\n${record}\n`)).toEqual([record]);
+    // Any other line too long is dropped with no word: the start script and the agent print
+    // what they like.
+    expect(buffer.read(`{"type":"title","title":"${'t'.repeat(40)}"}\n${ready}\n`)).toEqual([
+      ready,
+    ]);
+    // `push` hands on the lines alone.
+    expect(buffer.push(`${long}\n${record}\n`)).toEqual([record]);
   });
 
   it('counts a line in bytes of UTF-8, never in UTF-16 code units', () => {

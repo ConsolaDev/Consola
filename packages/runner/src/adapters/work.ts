@@ -54,6 +54,7 @@ import {
   retryDelayMs,
 } from '../core/leases.ts';
 import type { Held, LeaseBook } from '../core/leases.ts';
+import type { CopyState } from '../core/recordCopies.ts';
 import { endOf } from '../core/runnerDecisions.ts';
 import type { SessionSecrets } from '../core/sessionSecrets.ts';
 import type { CellApi } from './cellApi.ts';
@@ -75,10 +76,10 @@ export type SandboxSessions = {
 };
 
 /**
- * Where a session's record copy stands (`recordCopies.ts` answers it): sealed and acknowledged,
- * dropped (refused or given up), still copying, or no copy at all.
+ * Where a session's record copy stands (`core/recordCopies.ts` answers it): sealed and
+ * acknowledged, dropped (refused, given up or lost), still copying, or no copy at all.
  */
-export type CopyState = 'sealed' | 'dropped' | 'copying' | 'none';
+export type { CopyState };
 
 /** What the work asks of the records' copies before it lets a lease go. */
 export type CopiesDone = { done(sessionId: string): CopyState };

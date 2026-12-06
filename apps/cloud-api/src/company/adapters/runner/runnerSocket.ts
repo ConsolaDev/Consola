@@ -52,11 +52,12 @@ export const RUNNER_FRAME_LIMIT_BYTES = RUNNER_SOCKET_FRAME_LIMIT_BYTES;
  * sends. It is counted per runner, never per socket: a socket that closes leaves its frames in the
  * queue, still counted, and its runner's next socket sends what was not answered again.
  *
- * It is three times what a runner keeps of its records out unanswered on a connection, 16 MiB
- * (`@consola/runner`'s `RECORD_IN_FLIGHT_MAX_BYTES`), and the two move together: room for a window
- * still waiting in the queue, the probes a runner sends while its answers are overdue (one message
- * a round), and, after the socket drops and comes back, the next window while the last one's
- * frames still wait. So an honest runner never reaches it.
+ * It is three times what a socket's runner kept of its records out unanswered on a connection,
+ * 16 MiB (its `RECORD_IN_FLIGHT_MAX_BYTES`, gone from `@consola/runner` now that it copies each
+ * record over the pool's calls, one message at a time): room for a window still waiting in the
+ * queue, the probes it sent while its answers were overdue (one message a round), and, after the
+ * socket drops and comes back, the next window while the last one's frames still wait. So an
+ * honest runner never reached it.
  */
 export const RUNNER_QUEUED_MAX_BYTES = 48 * 1024 * 1024;
 

@@ -1,6 +1,8 @@
 import {
   conversationRecordHead,
+  readBatchCall,
   readRunnerMessage,
+  readSealCall,
   readUpdateCall,
   SANDBOX_LINKS_PER_SESSION_MAX,
   sealConversationRecordParts,
@@ -35,9 +37,10 @@ import * as Queue from 'effect/Queue';
 import type * as Scope from 'effect/Scope';
 import { describe, expect, it } from 'vite-plus/test';
 import type { RecordCopyLimits } from '../core/recordCopies.ts';
-import { GIT_TOKEN_FILE } from '../core/runnerDecisions.ts';
+import { GIT_TOKEN_FILE, MAX_LINE_BYTES } from '../core/runnerDecisions.ts';
 import { makeSessionSecrets } from '../core/sessionSecrets.ts';
 import type { SessionSecrets } from '../core/sessionSecrets.ts';
+import type { CellApi } from './cellApi.ts';
 import { makeRecordCopier } from './recordCopies.ts';
 import type { RecordCopier } from './recordCopies.ts';
 import { makeSandboxSessions } from './sandboxSessions.ts';
@@ -281,18 +284,35 @@ const harness = Effect.fn('harness')(function* (
   const logged: string[] = [];
   const recordedTexts: string[] = [];
   const secrets = makeSessionSecrets([RUNNER_SECRET]);
+  /**
+   * The cell's record calls: each read from its wire form as the cell reads it, its message
+   * recorded, and acknowledged at once.
+   */
+  const cell: Pick<CellApi, 'batch' | 'seal'> = {
+    batch: (sessionId, call) =>
+      Effect.sync(() => {
+        const read = readBatchCall(JSON.parse(JSON.stringify(call)), sessionId);
+        if (!read.ok) unreadable.push(read.reason);
+        recordedTexts.push(JSON.stringify(call.batch));
+        return { type: 'record.ack', sessionId, sequence: call.batch.sequence } as const;
+      }),
+    seal: (sessionId, call) =>
+      Effect.sync(() => {
+        const read = readSealCall(JSON.parse(JSON.stringify(call)), sessionId);
+        if (!read.ok) unreadable.push(read.reason);
+        recordedTexts.push(JSON.stringify(call.seal));
+        return { type: 'record.ack', sessionId, sequence: call.seal.sequence } as const;
+      }),
+  };
   const records = yield* makeRecordCopier({
-    send: (text) => {
-      recordedTexts.push(text);
-      return true;
-    },
+    cell,
+    // The work holds every session's lease here.
+    leases: { leaseOf: () => ({ runnerId: 'runner-sprocket-1', lease: 1 }), lose: () => undefined },
+    secrets,
     log: (message) => Effect.sync(() => logged.push(message)),
-    secretValues: SECRET_VALUES,
     limits: { batchWaitMs: 0, ...options.recordLimits },
     tick: Duration.millis(10),
   });
-  // A cell connected from the start, so every message goes as it is built.
-  yield* records.onSocket.greeted;
   yield* Effect.forkScoped(records.run);
   const sessions = yield* makeSandboxSessions({
     sandboxes: sandboxesFrom(recording(options.provider?.(fake) ?? fake, events)),
@@ -1867,7 +1887,7 @@ describe('makeSandboxSessions, from a claim', () => {
         expect(h.sent).toEqual([expect.objectContaining({ status: 'running' })]);
         expect(h.recorded()).toHaveLength(recorded);
         expect(h.recorded().some((message) => message.type === 'record.seal')).toBe(false);
-        expect(h.records.onSocket.copyingSessionIds()).toEqual([]);
+        expect(h.records.done('session-acme-gone')).toBe('dropped');
         // No renewal since, and no stop: another runner holds its sandbox now.
         expect(h.events.slice(events)).toEqual([]);
         expect(h.fake.sandboxes[0]?.state).toBe('running');
@@ -2413,8 +2433,16 @@ describe('makeSandboxSessions, for an agent run', () => {
     ));
 });
 
-/** What the cell would make of `sessionId`'s messages: each read as it reads them, then sealed. */
-const recordOf = (h: Harnessed, sessionId: string) => {
+/**
+ * What the cell would make of `sessionId`'s messages, once its seal is acknowledged: each read as
+ * it reads them, then sealed.
+ */
+const recordOf = (h: Harnessed, sessionId: string) =>
+  until(() => h.records.done(sessionId) === 'sealed', `the seal of ${sessionId}`).pipe(
+    Effect.map(() => sealedRecordOf(h, sessionId)),
+  );
+
+const sealedRecordOf = (h: Harnessed, sessionId: string) => {
   const messages = h
     .recorded()
     .filter((message) => message.sessionId === sessionId)
@@ -2468,7 +2496,7 @@ describe("makeSandboxSessions: each session's record", () => {
         expect(finalsOf(h.sent, 'session-acme-rec')).toEqual([
           { type: 'session.update', sessionId: 'session-acme-rec', status: 'stopped' },
         ]);
-        const record = recordOf(h, 'session-acme-rec');
+        const record = yield* recordOf(h, 'session-acme-rec');
         expect(record).toMatchObject({
           threadId: 'session-acme-rec',
           startedAt: RECORD_STARTED_AT,
@@ -2483,6 +2511,69 @@ describe("makeSandboxSessions: each session's record", () => {
         expectNoSecret(h);
       }),
     ));
+
+  it.each<[string, string, RegExp]>([
+    [
+      'its reader refuses',
+      line({ type: 'record-event' }),
+      /^session session-acme-gap: a line of its record could not be read \(.*event.*\): /,
+    ],
+    [
+      'is not JSON, never quoting it',
+      `{"type":"record-event","event":{"text":"${GIT_TOKEN}\n`,
+      /^session session-acme-gap: a line of its record could not be read \(it is not JSON\): /,
+    ],
+    [
+      'is longer than a record line may be',
+      line({ type: 'record-event', event: { text: 'x'.repeat(MAX_LINE_BYTES) } }),
+      new RegExp(
+        `^session session-acme-gap: a line of its record could not be read \\(it is longer than ${MAX_LINE_BYTES} bytes\\): `,
+      ),
+    ],
+  ])(
+    'takes nothing of a record after a record line that %s: the lines after it are not taken, and its seal says copy-fell-behind',
+    (_what, unreadable, logged) =>
+      run(
+        Effect.gen(function* () {
+          const h = yield* harness({
+            fake: {
+              programs: {
+                'consola-session-start': async (child) => {
+                  const id = child.env.CONSOLA_SESSION_ID ?? '';
+                  child.stdout(line({ type: 'ready', port: 4100 }));
+                  child.stdout(line(recordHead(id)));
+                  child.stdout(line({ type: 'record-event', event: storedEvent(1) }));
+                  child.stdout(unreadable);
+                  child.stdout(line({ type: 'record-event', event: storedEvent(2) }));
+                  child.stdout(line({ type: 'exit', reason: 'idle' }));
+                  // Its counts match what came on either side of the gap: taken whole, they would
+                  // seal a record that misses the line no one could read.
+                  child.stdout(
+                    line({ type: 'record-done', copy: 'whole', events: 2, appDocuments: 0 }),
+                  );
+                },
+              },
+            },
+          });
+          yield* h.start(startOf('session-acme-gap'));
+          yield* h.untilEnded('session-acme-gap');
+          expect(yield* recordOf(h, 'session-acme-gap')).toMatchObject({
+            events: [storedEvent(1)],
+            cutOff: 'copy-fell-behind',
+          });
+          expect(h.logged.filter((text) => logged.test(text))).toEqual([
+            expect.stringMatching(
+              /its copy takes nothing more, and its seal says copy-fell-behind$/,
+            ),
+          ]);
+          // The session itself runs and ends as it would.
+          expect(finalsOf(h.sent, 'session-acme-gap')).toEqual([
+            { type: 'session.update', sessionId: 'session-acme-gap', status: 'stopped' },
+          ]);
+          expectNoSecret(h);
+        }),
+      ),
+  );
 
   /** A host that prints its record and, once asked to finish, its `record-done`, as SIGTERM has it. */
   const finishingHost = () => {
@@ -2526,7 +2617,7 @@ describe("makeSandboxSessions: each session's record", () => {
         expect(finalsOf(h.sent, 'session-acme-finish')).toEqual([
           { type: 'session.update', sessionId: 'session-acme-finish', status: 'stopped' },
         ]);
-        expect(recordOf(h, 'session-acme-finish')).toMatchObject({
+        expect(yield* recordOf(h, 'session-acme-finish')).toMatchObject({
           events: [storedEvent(1)],
           cutOff: null,
         });
@@ -2548,7 +2639,7 @@ describe("makeSandboxSessions: each session's record", () => {
         expect(yield* h.next).toMatchObject({ status: 'running' });
         yield* h.untilEnded('session-acme-cap');
         expect(capped.finishes).toHaveLength(1);
-        expect(recordOf(h, 'session-acme-cap')).toMatchObject({ cutOff: null });
+        expect(yield* recordOf(h, 'session-acme-cap')).toMatchObject({ cutOff: null });
 
         const shutdown = finishingHost();
         const s = yield* harness({ fake: { programs: shutdown.programs } });
@@ -2557,7 +2648,7 @@ describe("makeSandboxSessions: each session's record", () => {
         yield* untilRecorded(s, 'session-acme-shutdown');
         yield* s.sessions.stopAll;
         expect(shutdown.finishes).toHaveLength(1);
-        expect(recordOf(s, 'session-acme-shutdown')).toMatchObject({ cutOff: null });
+        expect(yield* recordOf(s, 'session-acme-shutdown')).toMatchObject({ cutOff: null });
       }),
     ));
 
@@ -2573,7 +2664,7 @@ describe("makeSandboxSessions: each session's record", () => {
         expect(yield* h.next).toMatchObject({ status: 'running' });
         yield* untilRecorded(h, 'session-acme-old');
         yield* h.sessions.stop('session-acme-old');
-        expect(recordOf(h, 'session-acme-old')).toMatchObject({ cutOff: 'unfinished' });
+        expect(yield* recordOf(h, 'session-acme-old')).toMatchObject({ cutOff: 'unfinished' });
         expect(h.logged).toContain(
           'session session-acme-old: its host was not asked to finish (exit 127); its sandbox is stopped now',
         );
@@ -2609,12 +2700,12 @@ describe("makeSandboxSessions: each session's record", () => {
         expect(h.logged).toContain(
           'session session-acme-slow: its host did not finish within 0.2 s; its sandbox is stopped anyway',
         );
-        expect(recordOf(h, 'session-acme-slow')).toMatchObject({ cutOff: 'unfinished' });
+        expect(yield* recordOf(h, 'session-acme-slow')).toMatchObject({ cutOff: 'unfinished' });
         expect(h.fake.sandboxes[0]?.state).toBe('stopped');
       }),
     ));
 
-  it("takes the runner's secrets out of the record's head, events and app documents, as out of every line", () =>
+  it("takes the runner's secrets, and the session's own key and token, out of the record's head, events and app documents, as out of every line", () =>
     run(
       Effect.gen(function* () {
         const h = yield* harness({
@@ -2638,7 +2729,7 @@ describe("makeSandboxSessions: each session's record", () => {
                   line({
                     type: 'record-app-document',
                     document: {
-                      attachmentId: `doc-${OPENAI_KEY}`,
+                      attachmentId: `doc-${RUNNER_SECRET}`,
                       sha256: 'b'.repeat(64),
                       bytes: 10,
                     },
@@ -2654,7 +2745,7 @@ describe("makeSandboxSessions: each session's record", () => {
         });
         yield* h.start(startOf('session-acme-leak'));
         yield* h.untilEnded('session-acme-leak');
-        expect(recordOf(h, 'session-acme-leak')).toMatchObject({
+        expect(yield* recordOf(h, 'session-acme-leak')).toMatchObject({
           events: [{ n: 1, output: 'GIT_TOKEN=[redacted] [redacted]' }],
           appDocuments: [{ attachmentId: 'doc-[redacted]' }],
           cutOff: null,
@@ -2692,7 +2783,7 @@ describe("makeSandboxSessions: each session's record", () => {
         expect(
           h.recorded().filter((message) => message.sessionId === 'session-acme-agent'),
         ).toEqual([]);
-        expect(recordOf(h, 'session-acme-own')).toMatchObject({
+        expect(yield* recordOf(h, 'session-acme-own')).toMatchObject({
           threadId: 'session-acme-own',
           events: [storedEvent(1)],
           cutOff: null,
@@ -2705,7 +2796,7 @@ describe("makeSandboxSessions: each session's record", () => {
       }),
     ));
 
-  it("seals unfinished a record whose host ended without its last word, and seals it on the runner's stop before stopAll returns", () =>
+  it("seals unfinished a record whose host ended without its last word, and seals it on the runner's stop", () =>
     run(
       Effect.gen(function* () {
         const h = yield* harness({
@@ -2725,14 +2816,14 @@ describe("makeSandboxSessions: each session's record", () => {
         yield* h.start(startOf('session-acme-crash'));
         yield* h.untilEnded('session-acme-crash');
         expect(finalsOf(h.sent, 'session-acme-crash')).toMatchObject([{ status: 'failed' }]);
-        expect(recordOf(h, 'session-acme-crash')).toMatchObject({
+        expect(yield* recordOf(h, 'session-acme-crash')).toMatchObject({
           events: [storedEvent(1)],
           cutOff: 'unfinished',
         });
         yield* h.start(startOf('session-acme-stopping'));
         yield* untilRecorded(h, 'session-acme-stopping');
         yield* h.sessions.stopAll;
-        expect(recordOf(h, 'session-acme-stopping')).toMatchObject({
+        expect(yield* recordOf(h, 'session-acme-stopping')).toMatchObject({
           events: [storedEvent(1)],
           cutOff: 'unfinished',
         });

@@ -2416,13 +2416,14 @@ calls this side of the socket the cell.
   answered again. The frame that would pass it closes the socket it came on
   with `RUNNER_SOCKET_CLOSE.backlogged` (4001), logged, and nothing that socket
   sends after is read, while what was queued before is handled as ever. The cap
-  is three times the 16 MiB a runner keeps of its records out unanswered on a
-  connection (`RECORD_IN_FLIGHT_MAX_BYTES`, `packages/runner/AGENTS.md`,
-  "Copying a session's record out"), and the two move together: room for a
-  window still waiting, the one message a round a runner probes with while its
-  answers are overdue, and the next window after a reconnect while the last
-  one's frames still wait. So an honest one never reaches it; one that does
-  dials again and sends what was not answered.
+  is three times the 16 MiB a socket's runner kept of its records out
+  unanswered on a connection (its `RECORD_IN_FLIGHT_MAX_BYTES`, gone from
+  `@consola/runner` now that it copies each record over the pool's calls, one
+  message at a time: `packages/runner/AGENTS.md`, "Copying a session's record
+  out"): room for a window still waiting, the one message a round it probed
+  with while its answers were overdue, and the next window after a reconnect
+  while the last one's frames still wait. So an honest one never reached it;
+  one that did dialled again and sent what was not answered.
 - **One runner per workspace.** The runner serves `RUNNER_WORKSPACE_ID`,
   whatever its `hello` calls it. Every socket's messages are handled one at a
   time, in one queue, in the order the app read them, whichever socket they

@@ -393,9 +393,9 @@ describe('the dependency rule', () => {
   });
 
   it('the checker reports an outward import', () => {
-    expect(violationsOf('core/x.ts', "import { serve } from '../adapters/cellSocket.js';")).toEqual(
-      ['core/x.ts imports ../adapters/cellSocket.js'],
-    );
+    expect(
+      violationsOf('core/x.ts', "import { makeCellApi } from '../adapters/cellApi.js';"),
+    ).toEqual(['core/x.ts imports ../adapters/cellApi.js']);
     expect(violationsOf('core/x.ts', "import { WebSocket } from 'ws';")).toEqual([
       'core/x.ts imports ws',
     ]);
@@ -423,7 +423,7 @@ describe('the dependency rule', () => {
     ['core/x.ts', 'ws', false],
     ['core/x.ts', 'openapi-fetch', false],
     ['adapters/x.ts', 'openapi-fetch', true],
-    ['core/x.ts', '../adapters/cellSocket.ts', false],
+    ['core/x.ts', '../adapters/cellApi.ts', false],
     ['core/x.ts', '../bin.ts', false],
     ['core/x.ts', './y.test.ts', false],
     ['core/x.ts', '../../../host/src/session/bin.ts', false],
@@ -434,20 +434,20 @@ describe('the dependency rule', () => {
     ['adapters/x.ts', '../bin.ts', false],
     ['adapters/x.ts', '../testing/localProvider.ts', false],
     ['bin.ts', './core/runnerDecisions.ts', true],
-    ['bin.ts', './adapters/cellSocket.ts', true],
+    ['bin.ts', './adapters/cellApi.ts', true],
     ['bin.ts', '@effect/platform-node/NodeRuntime', true],
     ['bin.ts', './testing/localProvider.ts', false],
     ['testing/x.ts', '../core/runnerDecisions.ts', true],
     ['testing/x.ts', '../bin.ts', true],
     ['testing/x.ts', './localProvider.ts', true],
-    ['testing/x.ts', '../adapters/cellSocket.ts', false],
+    ['testing/x.ts', '../adapters/cellApi.ts', false],
     ['main.ts', './bin.ts', true],
     ['main.ts', './core/runnerDecisions.ts', false],
-    ['main.ts', './adapters/cellSocket.ts', false],
+    ['main.ts', './adapters/cellApi.ts', false],
     ['main.ts', 'effect', false],
     ['main.ts', 'node:process', false],
     ['main.ts', '@consola/runner-protocol', false],
-    ['core/x.test.ts', '../adapters/cellSocket.ts', true],
+    ['core/x.test.ts', '../adapters/cellApi.ts', true],
     // The two Consola packages the runner builds on: the runner protocol in every ring, the
     // sandbox interface outside `core`, each by its own name only.
     ['core/x.ts', '@consola/runner-protocol', true],

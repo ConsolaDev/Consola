@@ -49,6 +49,8 @@ import {
   harnessRefusal,
   HostLineBuffer,
   lifetimeStopAfterMs,
+  MAX_LINE_BYTES,
+  RECORD_LINE_START,
   SANDBOX_LEASE_RENEW_SECONDS,
   SANDBOX_LEASE_SECONDS,
   SESSION_FINISH_ARGV,
@@ -63,7 +65,7 @@ import {
   updateForExit,
   updateForLine,
 } from '../core/runnerDecisions.ts';
-import { isRecordLine } from '../core/recordCopies.ts';
+import { isRecordLine, recordLineProblem } from '../core/recordCopies.ts';
 import type { SessionSecrets } from '../core/sessionSecrets.ts';
 import type { RecordCopier } from './recordCopies.ts';
 import type { SandboxSessions, Say } from './work.ts';
@@ -172,10 +174,11 @@ export type SandboxSessionsOptions = {
    */
   readonly say: Say;
   /**
-   * Where a session's record lines go, to its own copy (`recordCopies.ts`); its end, once every
-   * line is read, which seals it; and its drop, when the session is let go.
+   * Where a session's record lines go, to its own copy (`recordCopies.ts`); a record line it could
+   * not read, which ends what the copy takes; its end, once every line is read, which seals it;
+   * and its drop, when the session is let go.
    */
-  readonly records: Pick<RecordCopier, 'take' | 'end' | 'drop'>;
+  readonly records: Pick<RecordCopier, 'take' | 'broken' | 'end' | 'drop'>;
   /** A line for the runner's log. Scrubbed of the secrets, and never the environment. */
   readonly log: (message: string) => Effect.Effect<void>;
 };
@@ -695,6 +698,17 @@ export const makeSandboxSessions = (
         return options.records.end(session.start.sessionId);
       });
 
+    /**
+     * The session's sandbox printed a record line the runner could not read (`reason`): its copy
+     * takes nothing more of its record, and is sealed `copy-fell-behind`.
+     */
+    const recordLineBroken = (session: Held, reason: string): Effect.Effect<void> =>
+      Effect.suspend(() =>
+        session.abandoned || session.recordEnded
+          ? Effect.void
+          : options.records.broken(session.start.sessionId, reason),
+      );
+
     const onLine = (session: Held, sandbox: Sandbox, text: string): Effect.Effect<void> =>
       Effect.suspend(() => {
         // A session let go is another runner's to read.
@@ -708,6 +722,12 @@ export const makeSandboxSessions = (
           return read.line.type === 'record-done'
             ? taken.pipe(Effect.andThen(Deferred.succeed(session.recordDone, undefined)))
             : taken;
+        }
+        // A record line it cannot read: the copy takes nothing after it, so no later line reads as
+        // if none were missing. Any other line is not judged: the start script and the agent print
+        // what they like.
+        if (text.startsWith(RECORD_LINE_START)) {
+          return recordLineBroken(session, recordLineProblem(text) ?? 'it could not be read');
         }
         // The start script prints it before the host runs, never after the host said `ready`.
         if (read.kind === 'clone-failed' && session.ready) {
@@ -736,7 +756,10 @@ export const makeSandboxSessions = (
         return update === null ? Effect.void : send(session, update);
       });
 
-    /** Reads the command's stdout, line by line, until the command has ended and all is read. */
+    /**
+     * Reads the command's stdout, line by line, until the command has ended and all is read. A
+     * record line dropped for its length ends what its copy takes, where it came.
+     */
     const readLines = (
       session: Held,
       sandbox: Sandbox,
@@ -746,9 +769,14 @@ export const makeSandboxSessions = (
         const lines = new HostLineBuffer();
         return Stream.fromQueue(chunks).pipe(
           Stream.runForEach((chunk) =>
-            Effect.forEach(lines.push(chunk), (text) => onLine(session, sandbox, text), {
-              discard: true,
-            }),
+            Effect.forEach(
+              lines.read(chunk),
+              (line) =>
+                typeof line === 'string'
+                  ? onLine(session, sandbox, line)
+                  : recordLineBroken(session, `it is longer than ${MAX_LINE_BYTES} bytes`),
+              { discard: true },
+            ),
           ),
         );
       });
