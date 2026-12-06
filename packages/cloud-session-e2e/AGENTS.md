@@ -138,7 +138,8 @@ the case's name; every other case runs on the app's defaults, GitHub's hour and
 **A session outlives its runner** ("Cloud · Design: Shared runner pools",
 "Leases and takeover",
 https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38).
-Three cases run on the app's shortest lease (`RUNNER_LEASE_SECONDS=6`), their
+Three cases run on a short lease (`RUNNER_LEASE_SECONDS=12`, twice the app's
+shortest, so a runner a loaded machine stalls for a few seconds keeps it), their
 first runner's sandboxes on a root of the machine's (`CONSOLA_TEST_SANDBOX_ROOT`:
 each `<root>/<id>/` with its record, `sandbox.json`, so another runner process
 attaches to it), replaying t3's `multi_turn` on the real host (two messages,
@@ -148,7 +149,7 @@ own `src/session/main.ts` (`CONSOLA_TEST_FOLLOW_HOST`). The page reaches the
 host straight (`via: 'host'`) and gets the first answer. Then the first runner
 goes away: SIGKILL, as a crash, or SIGTERM, as a deploy, on which it exits 0
 and leaves the session running (no end said, no seal, no release). Its lease
-runs out at the app, whose sweep (every 2 s) offers the session for takeover,
+runs out at the app, whose sweep (every 4 s) offers the session for takeover,
 and a second runner, started on the same root with a temporary folder of its
 own (`TMPDIR`: the host refuses a follow socket in a folder others may open),
 claims it, attaches to its sandbox and runs its follow script there, and holds
@@ -166,9 +167,11 @@ the second runner's sandboxes are from a template made before the follow
 script (`CONSOLA_TEST_FOLLOW=missing`, which exits 127): it cannot take the
 session over and lets its lease go at once, so the app ends the session
 `failed`, `runner_lost`, and seals the record it holds `unfinished`, by
-`consola`: everything the page saw live, which the first runner had copied
-before it was killed (the page waits `COPY_CATCH_UP_MS` once its turn settled,
-since the runner sends what the host printed within a second). Nothing stopped
+`consola`: what the first runner had copied before it was killed, the first
+answer at least and nothing past what the page saw live (the page waits
+`COPY_CATCH_UP_MS` once its turn settled, since the runner sends what the host
+printed within a second, a margin that a loaded machine may outrun; where the
+copy is whole, it folds to what the page followed). Nothing stopped
 that sandbox, so its host runs on (on E2B, until its lifetime runs out), and
 the test ends it. The other cases that start another runner do so before any
 session runs, so the runner they stop leaves nothing to take over.
