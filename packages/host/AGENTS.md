@@ -1601,9 +1601,12 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   what it stores as it ends a run), prints what the thread stored to its end,
   the last sequence the stop read, and then `record-done` with the copy and how
   many event and document lines the record holds (its totals: after a print
-  from a point, those before the point too), the stop
-  and the printing within `RECORD_CATCH_UP` (8 s, under the runner's 10 s wait
-  for it), and nothing of the record after it. So whole means to the thread's
+  from a point, those before the point too), and nothing of the record after
+  it. The stop and the printing take `RECORD_CATCH_UP` (8 s); with a slow reader
+  `record-done` comes about 12 s after the end starts (the catch-up, then
+  `HOST_END_WRITE_WAIT` twice). The runner waits for it up to its
+  `HOST_FINISH_GRACE`, 15 s, the host's own forced exit, so a `record-done` the
+  host prints at all reaches it in time. So whole means to the thread's
   end, not to a moment: a message or an approval's answer a client sent as the
   host stopped is in the record, or was refused (`SessionClosed`). A head is
   printed with the first event, so a host that stops before one prints no
@@ -1887,9 +1890,13 @@ reads the session's lines again from inside the sandbox, in stdout's place
   `readRecordCopyPoint` refuses, before it connects: a message on stderr that
   names the variable, never its value, the usage, exit 1. It writes the
   request, copies every byte it reads to stdout and nothing else, and exits 0
-  once the host closes the socket and stdout has taken all of it. With nothing
-  listening at the path it prints `consola-host: no session host is listening
-  at <path>.` on stderr and exits 1. It loads the session host's program, so it
+  once the host closes the socket after at least one byte reached it and stdout
+  has taken all of it. With nothing listening at the path it prints
+  `consola-host: no session host is listening at <path>.` on stderr and exits 1.
+  A host that closes the socket before it sends anything (a request it refused,
+  or a socket closing as the session ends) fails the same way: `consola-host:
+  the session host closed the socket before it sent anything.` and exit 1. So
+  0 means only that the host sent lines and then closed. It loads the session host's program, so it
   starts in seconds.
 
 Tests: `session/adapters/followServer.test.ts` (over a fake record: the state
