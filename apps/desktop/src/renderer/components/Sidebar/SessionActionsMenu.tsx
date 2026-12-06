@@ -9,20 +9,17 @@ import {
   Check,
   Link2,
   Pencil,
-  Plus,
   RefreshCw,
-  Tag,
   Trash2,
   Unlink,
 } from 'lucide-react';
-import type { Label, Session } from '../../../shared/workspace';
+import type { Session } from '../../../shared/workspace';
 import { offersHarnessSwitch } from '../../../shared/harnessSwitch';
 import { canRegenerateTitle } from '../../../shared/sessionTitles';
 import { useHarnessStore } from '../../stores/harnessStore';
 import { regenerateTitle, useTitleRegenerationStore } from '../../stores/titleRegenerationStore';
 import { useLinkSessionDialogStore } from '../../stores/linkSessionDialogStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
-import { NewLabelDialog } from '../Dialogs/NewLabelDialog';
 import { SwitchHarnessDialog } from '../Dialogs/SwitchHarnessDialog';
 import { settleWithUndo, unsettleWithUndo } from '../../utils/settleActions';
 import { worktreeCleanupBridge } from '../../services/worktreeCleanupBridge';
@@ -31,9 +28,6 @@ import type { SnoozeOffer } from '../../sidebar/snoozeRules';
 import { snoozeWithUndo, wakeWithUndo } from '../../utils/snoozeActions';
 import { formatClock } from '../../../shared/snooze';
 import { SnoozeMenuItems } from '../Snooze/SnoozeMenuItems';
-
-/** Stable identity: a fresh [] from the selector would re-render every tick. */
-const EMPTY_LABELS: Label[] = [];
 
 interface SessionActionsMenuProps {
   open: boolean;
@@ -65,7 +59,7 @@ interface SessionActionsMenuProps {
 
 /**
  * A sidebar row's actions menu, opened from the row (right-click or the menu
- * key): rename, regroup, switch harness, link or unlink, delete.
+ * key): rename, switch harness, link or unlink, delete.
  *
  * Link and Unlink are the sidebar door into the session-item relation.
  * Linking is metadata only — the session keeps its folder and gets no
@@ -73,9 +67,8 @@ interface SessionActionsMenuProps {
  * it there. Conductors are never offered the link (main would refuse), and
  * a workspace with no provider has no items to link to.
  *
- * Labels are the one way to file a session: tick the ones it carries, or make a
- * new one and have it applied at once. There is no "move to group" — groups are
- * not shown anywhere, so a move into one would change nothing on screen.
+ * There is no "move to group" — groups are not shown anywhere, so a move into
+ * one would change nothing on screen.
  */
 export function SessionActionsMenu({
   session,
@@ -96,18 +89,11 @@ export function SessionActionsMenu({
     Boolean(state.workspaces.find((candidate) => candidate.id === workspaceId)?.provider),
   );
   const updateSession = useWorkspaceStore((state) => state.updateSession);
-  const labels =
-    useWorkspaceStore(
-      (state) => state.workspaces.find((candidate) => candidate.id === workspaceId)?.labels,
-    ) ?? EMPTY_LABELS;
-  const assignLabel = useWorkspaceStore((state) => state.assignLabel);
-  const unassignLabel = useWorkspaceStore((state) => state.unassignLabel);
   const workspace = useWorkspaceStore((state) =>
     state.workspaces.find((candidate) => candidate.id === workspaceId),
   );
   const harnesses = useHarnessStore((state) => state.harnesses);
   const regenerating = useTitleRegenerationStore((state) => state.running[session.id] === true);
-  const [creatingLabel, setCreatingLabel] = useState(false);
   const [switchingHarness, setSwitchingHarness] = useState(false);
   // Selecting "Link to work item..." opens a dialog; the menu refocusing
   // its trigger would race the dialog's own focus grab (WorkspaceSwitcher
@@ -143,11 +129,6 @@ export function SessionActionsMenu({
       // The row visibly staying linked is the signal.
       console.error('Failed to unlink session', error);
     });
-  };
-
-  const handleNewLabel = () => {
-    openingDialog.current = true;
-    setCreatingLabel(true);
   };
 
   const handleSwitchHarness = () => {
@@ -227,44 +208,6 @@ export function SessionActionsMenu({
               <span>{regenerating ? 'Regenerating…' : 'Regenerate title'}</span>
             </DropdownMenu.Item>
           )}
-          <DropdownMenu.Sub>
-            <DropdownMenu.SubTrigger className="dropdown-item">
-              <Tag size={14} />
-              <span>Labels</span>
-            </DropdownMenu.SubTrigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.SubContent className="dropdown-content" sideOffset={4}>
-                {labels.map((label) => {
-                  const on = session.labelIds?.includes(label.id) ?? false;
-                  return (
-                    <DropdownMenu.Item
-                      key={label.id}
-                      className="dropdown-item"
-                      onSelect={(event) => {
-                        event.preventDefault();
-                        const write = on ? unassignLabel : assignLabel;
-                        void write(workspaceId, session.id, label.id).catch((error: unknown) => {
-                          console.error('Failed to change session label', error);
-                        });
-                      }}
-                    >
-                      {on ? <Check size={14} /> : <Tag size={14} />}
-                      <span>
-                        {label.emoji ? `${label.emoji} ` : ''}
-                        {label.name}
-                      </span>
-                    </DropdownMenu.Item>
-                  );
-                })}
-                {labels.length > 0 && <DropdownMenu.Separator className="dropdown-separator" />}
-                <DropdownMenu.Item className="dropdown-item" onSelect={handleNewLabel}>
-                  <Plus size={14} />
-                  <span>New label…</span>
-                </DropdownMenu.Item>
-              </DropdownMenu.SubContent>
-            </DropdownMenu.Portal>
-          </DropdownMenu.Sub>
-          {/* Snooze follows Labels: both file the session away, one for a while. */}
           {snooze?.kind === 'wake' && (
             <DropdownMenu.Item
               className="dropdown-item"
@@ -412,13 +355,6 @@ export function SessionActionsMenu({
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
-      {creatingLabel && (
-        <NewLabelDialog
-          workspaceId={workspaceId}
-          onClose={() => setCreatingLabel(false)}
-          onCreated={(label) => assignLabel(workspaceId, session.id, label.id)}
-        />
-      )}
       {switchingHarness && (
         <SwitchHarnessDialog
           workspaceId={workspaceId}

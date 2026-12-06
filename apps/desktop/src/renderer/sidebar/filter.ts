@@ -1,8 +1,7 @@
 import type { Entry } from './entry';
 
-/** Selected values per facet, plus labels. Values within one are OR'd; they are AND'd across. */
+/** Selected values per facet. Values within one are OR'd; they are AND'd across. */
 export interface FilterSelection {
-  labels?: string[];
   facets?: Record<string, string[]>;
 }
 
@@ -13,8 +12,7 @@ export interface FilterResult {
 }
 
 function matches(entry: Entry, selection: FilterSelection): boolean {
-  const { labels = [], facets = {} } = selection;
-  if (labels.length > 0 && !labels.some((id) => entry.labels.includes(id))) return false;
+  const { facets = {} } = selection;
   return Object.entries(facets).every(
     ([name, chosen]) =>
       // A facet this kind cannot answer for is not a filter it can fail.

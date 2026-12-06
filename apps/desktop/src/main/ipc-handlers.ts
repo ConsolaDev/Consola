@@ -205,19 +205,14 @@ import type { HarnessStateFile } from './state/HarnessService';
 import {
   allowedGroupUpdates,
   allowedHarnessUpdates,
-  allowedLabelRecord,
-  allowedLabelUpdates,
   allowedScopeUpdates,
   allowedSessionUpdates,
   allowedWorkspaceUpdates,
 } from './state/updateFilters';
 import type { SessionUpdates } from './state/updateFilters';
 import type {
-  DeletedLabel,
   Group,
-  Label,
   NewGroupFields,
-  NewLabelFields,
   NewScopeFields,
   NewSessionFields,
   Scope,
@@ -905,63 +900,6 @@ export function setupIpcHandlers(): boolean {
       // has its own archive/restore verbs.
       workspaces.updateGroup(workspaceId, groupId, allowedGroupUpdates(updates));
     },
-  );
-
-  ipcMain.handle(
-    IPC_CHANNELS.WORKSPACE_LABEL_CREATE,
-    (_event, workspaceId: string, fields: NewLabelFields) =>
-      workspaces.createLabel(workspaceId, {
-        name: fields.name,
-        ...(fields.emoji !== undefined ? { emoji: fields.emoji } : {}),
-        ...(fields.color !== undefined ? { color: fields.color } : {}),
-      }),
-  );
-
-  ipcMain.handle(
-    IPC_CHANNELS.WORKSPACE_LABEL_UPDATE,
-    (
-      _event,
-      workspaceId: string,
-      labelId: string,
-      updates: Partial<Pick<Label, 'name' | 'emoji' | 'color'>>,
-    ) => workspaces.updateLabel(workspaceId, labelId, allowedLabelUpdates(updates)),
-  );
-
-  ipcMain.handle(
-    IPC_CHANNELS.WORKSPACE_LABEL_DELETE,
-    (_event, workspaceId: string, labelId: string) => workspaces.deleteLabel(workspaceId, labelId),
-  );
-
-  // Undo of the above, from the toast it raises. It takes the memento the
-  // delete handed back rather than a label and a list of sessions composed
-  // in a renderer: only what was actually removed can be put back.
-  ipcMain.handle(
-    IPC_CHANNELS.WORKSPACE_LABEL_RESTORE,
-    (_event, workspaceId: string, removed: DeletedLabel) => {
-      const label = removed?.label;
-      if (!label || typeof label.id !== 'string' || typeof label.name !== 'string') {
-        throw new Error('Nothing to restore.');
-      }
-      workspaces.restoreLabel(workspaceId, {
-        label: allowedLabelRecord(label),
-        index: Number.isInteger(removed.index) && removed.index >= 0 ? removed.index : 0,
-        sessionIds: Array.isArray(removed.sessionIds)
-          ? removed.sessionIds.filter((id): id is string => typeof id === 'string')
-          : [],
-      });
-    },
-  );
-
-  ipcMain.handle(
-    IPC_CHANNELS.WORKSPACE_SESSION_LABEL_ASSIGN,
-    (_event, workspaceId: string, sessionId: string, labelId: string) =>
-      workspaces.assignLabel(workspaceId, sessionId, labelId),
-  );
-
-  ipcMain.handle(
-    IPC_CHANNELS.WORKSPACE_SESSION_LABEL_UNASSIGN,
-    (_event, workspaceId: string, sessionId: string, labelId: string) =>
-      workspaces.unassignLabel(workspaceId, sessionId, labelId),
   );
 
   ipcMain.handle(
@@ -2979,8 +2917,6 @@ export function setupIpcHandlers(): boolean {
         getWorkspace: (id) => workspaces.getAll().find((workspace) => workspace.id === id),
         scaffold,
         createGroup: (workspaceId, fields) => workspaces.createGroup(workspaceId, fields),
-        createLabel: (workspaceId, fields) => workspaces.createLabel(workspaceId, fields),
-        deleteLabel: (workspaceId, labelId) => workspaces.deleteLabel(workspaceId, labelId),
         updateGroup: (workspaceId, groupId, updates) =>
           workspaces.updateGroup(workspaceId, groupId, updates),
         launchSession: (workspaceId, fields) => launcher.launchSession(workspaceId, fields),
@@ -3697,12 +3633,6 @@ export function cleanupIpcHandlers(): void {
   ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_GROUP_UPDATE);
   ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_GROUP_ARCHIVE);
   ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_GROUP_RESTORE);
-  ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_LABEL_CREATE);
-  ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_LABEL_UPDATE);
-  ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_LABEL_DELETE);
-  ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_LABEL_RESTORE);
-  ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_SESSION_LABEL_ASSIGN);
-  ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_SESSION_LABEL_UNASSIGN);
 
   ipcMain.removeHandler(IPC_CHANNELS.HARNESS_GET_SNAPSHOT);
   ipcMain.removeHandler(IPC_CHANNELS.HARNESS_IMPORT);

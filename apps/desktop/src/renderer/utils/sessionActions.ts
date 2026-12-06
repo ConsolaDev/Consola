@@ -81,8 +81,8 @@ export function chooseScope(workspaceId: string, scopeId: string | null): void {
 }
 
 /**
- * Drop every narrowing of the session list: the scope and the facets and
- * labels. They live in two stores (`homeStore.scopeFilters` and
+ * Drop every narrowing of the session list: the scope and the facets. They
+ * live in two stores (`homeStore.scopeFilters` and
  * `sessionFilterStore`) because much of the app reads the scope on its own, so
  * a path that means "show me everything" has to clear both, and goes through
  * here so none can clear only one.
