@@ -3,6 +3,7 @@
 // only: nothing but a test imports this (`src/boundary.test.ts`), and the build leaves it out.
 
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import { testUtils } from 'better-auth/plugins';
 import type { TestHelpers } from 'better-auth/plugins';
@@ -15,7 +16,7 @@ import { composeApi } from '../compose.js';
 import type { Api } from '../compose.js';
 import { loadConfig } from '../config.js';
 import type { CloudConfig } from '../config.js';
-import { migrateDatabase, openDatabase } from '../persistence/database.js';
+import { migrateDatabase, openDatabase, openPgliteDatabase } from '../persistence/database.js';
 import type { OpenDatabase } from '../persistence/database.js';
 import type { WorkspaceRole } from '../shared/workspaceRole.js';
 
@@ -138,6 +139,28 @@ export type Harness = {
   close(): Promise<void>;
 };
 
+/** A migrated in-memory database's data, made once in each test process (`migratedData`). */
+let migrated: Promise<File | Blob> | undefined;
+
+/**
+ * The data of an in-memory database migrated with the one chain, made once in each test process.
+ * Every app a suite starts on `pglite:memory` loads it into a fresh database of its own, rather
+ * than starting Postgres from nothing (its `initdb`, about half a second, most of what a test
+ * costs) and migrating again; `migrateDatabase` then finds nothing to apply.
+ */
+function migratedData(): Promise<File | Blob> {
+  migrated ??= (async () => {
+    const client = new PGlite();
+    try {
+      await migrateDatabase(openPgliteDatabase(client));
+      return await client.dumpDataDir('none');
+    } finally {
+      await client.close();
+    }
+  })();
+  return migrated;
+}
+
 /**
  * The app, built through `composeApi` with Better Auth's `testUtils`, on a fresh in-memory
  * database migrated with the one chain. `environment` overrides the stand-in configuration, and
@@ -159,7 +182,10 @@ export async function startApi(
     : { ...TEST_ENVIRONMENT };
   const config = loadConfig({ ...base, ...options.environment });
   const mailer = options.mailer ?? null;
-  const db = openDatabase(config.databaseUrl);
+  const db =
+    config.databaseUrl === TEST_ENVIRONMENT.DATABASE_URL
+      ? openPgliteDatabase(new PGlite({ loadDataDir: await migratedData() }))
+      : openDatabase(config.databaseUrl);
   await migrateDatabase(db);
   const api = await composeApi({ db, config, mailer }, [testUtils()]);
   const { app, auth } = api;
