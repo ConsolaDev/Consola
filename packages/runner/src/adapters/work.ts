@@ -229,7 +229,7 @@ export const makeUpdateSender = (
           const answer = yield* Effect.result(cell.update(sessionId, call));
           if (Result.isSuccess(answer)) {
             if (answer.success === 'lost') {
-              book.lose(sessionId);
+              book.lose(sessionId, lease.lease);
               return yield* log(`the cell answered an update of session ${sessionId}: lease lost`);
             }
             if (isEnd) book.endApplied(sessionId);
@@ -462,7 +462,7 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         }
         const renewal = answer.success;
         if (renewal === 'lost') {
-          book.lose(sessionId);
+          book.lose(sessionId, lease.lease);
           return { at: nowMs, late: 0 };
         }
         book.renewed(sessionId, renewal.leaseExpiresAt);
@@ -505,7 +505,7 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           if (answer === LOST) continue;
           if (Result.isSuccess(answer)) {
             if (answer.success === 'lost') {
-              book.lose(sessionId);
+              book.lose(sessionId, lease.lease);
               return yield* abandon(sessionId, lostLine(sessionId));
             }
             yield* log(`released session ${sessionId} at lease ${lease.lease}`);

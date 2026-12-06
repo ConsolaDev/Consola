@@ -130,7 +130,8 @@ const harness = Effect.fn('harness')(function* (
     cell,
     leases: {
       leaseOf: (sessionId) => leases.get(sessionId) ?? null,
-      lose: (sessionId) => {
+      lose: (sessionId, lease) => {
+        if (leases.get(sessionId)?.lease !== lease) return;
         lost.push(sessionId);
         leases.delete(sessionId);
       },

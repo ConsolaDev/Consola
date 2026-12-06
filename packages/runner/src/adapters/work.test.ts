@@ -754,7 +754,7 @@ describe('the work: a keeper', () => {
         Effect.gen(function* () {
           yield* holdS1(rig);
           rig.cell.script.renew = () => {
-            rig.book.lose('s1');
+            rig.book.lose('s1', 4);
             return renewalIn(2, {
               stop: true,
               gitToken: { token: FRESH_TOKEN, expiresAt: nowSeconds() + 3600 },
@@ -813,7 +813,7 @@ describe('the work: a keeper', () => {
         Effect.gen(function* () {
           yield* holdS1(rig);
           yield* until('renewing', () => rig.cell.of('renew', 's1').length === 1);
-          rig.book.lose('s1');
+          rig.book.lose('s1', 4);
           yield* until('abandoned', () => rig.sessions.of('abandon', 's1').length === 1);
           yield* until('dropped', () => rig.book.size() === 0);
           expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
@@ -830,7 +830,7 @@ describe('the work: a keeper', () => {
     withWork((rig) =>
       Effect.gen(function* () {
         yield* holdS1(rig);
-        rig.book.lose('s1');
+        rig.book.lose('s1', 4);
         yield* until('abandoned', () => rig.sessions.of('abandon', 's1').length === 1);
         yield* until('dropped', () => rig.book.size() === 0);
         expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
@@ -1003,7 +1003,7 @@ describe('the work: a release', () => {
           yield* holdS1(rig);
           yield* rig.say('s1', update('s1', { status: 'stopped' }));
           yield* until('releasing', () => rig.cell.of('release', 's1').length === 1);
-          rig.book.lose('s1');
+          rig.book.lose('s1', 4);
           yield* until('abandoned', () => rig.sessions.of('abandon', 's1').length === 1);
           yield* until('dropped', () => rig.book.size() === 0);
           expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
@@ -1022,7 +1022,7 @@ describe('the work: a release', () => {
           yield* holdS1(rig);
           yield* rig.say('s1', update('s1', { status: 'stopped' }));
           yield* until('released once', () => rig.cell.of('release', 's1').length === 1);
-          rig.book.lose('s1');
+          rig.book.lose('s1', 4);
           // Long before the minute the release would wait to be tried again.
           yield* until('abandoned', () => rig.sessions.of('abandon', 's1').length === 1);
           yield* until('dropped', () => rig.book.size() === 0);

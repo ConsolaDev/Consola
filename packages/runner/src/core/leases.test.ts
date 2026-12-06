@@ -121,7 +121,7 @@ describe('LeaseBook', () => {
   it('holds a lost lease for nobody: no lease to call with, no row, no slot', () => {
     const book = new LeaseBook(RUNNER_ID);
     book.hold('s1', lease(4));
-    book.lose('s1');
+    book.lose('s1', 4);
     expect(book.endStateOf('s1')).toBe('lost');
     expect(book.leaseOf('s1')).toBeNull();
     expect(book.held()).toEqual([]);
@@ -142,7 +142,22 @@ describe('LeaseBook', () => {
     book.drop('s1');
     expect(book.endStateOf('s1')).toBeNull();
     expect(book.size()).toBe(0);
-    book.lose('s1');
+    book.lose('s1', 4);
     expect(book.size()).toBe(0);
+  });
+
+  it('loses a lease by its number: a late lost for one it held before leaves the one it holds now', () => {
+    const book = new LeaseBook(RUNNER_ID);
+    // Held at 4, lost, let go, then claimed again at 7 (taken over from the runner that held it).
+    book.hold('s1', lease(4));
+    book.lose('s1', 4);
+    book.drop('s1');
+    book.hold('s1', lease(7));
+    // A call made with lease 4 is answered lost only now.
+    book.lose('s1', 4);
+    expect(book.endStateOf('s1')).toBe('none');
+    expect(book.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 7 });
+    book.lose('s1', 7);
+    expect(book.endStateOf('s1')).toBe('lost');
   });
 });

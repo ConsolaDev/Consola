@@ -167,7 +167,7 @@ export const makeRecordCopier = (
               : cell.seal(sessionId, { ...lease, seal: message }),
           );
           if (Result.isSuccess(answer)) {
-            if (answer.success === 'lost') leases.lose(sessionId);
+            if (answer.success === 'lost') leases.lose(sessionId, lease.lease);
             yield* after(copies.answered(sessionId, answer.success));
           } else if (answer.failure.refused) {
             yield* after(copies.refused(sessionId));
