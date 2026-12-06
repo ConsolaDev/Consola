@@ -1789,16 +1789,10 @@ importers:
       openapi-fetch:
         specifier: ^0.17.0
         version: 0.17.0
-      ws:
-        specifier: 8.23.0
-        version: 8.23.0
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
         version: 24.12.4
-      '@types/ws':
-        specifier: 8.18.2
-        version: 8.18.2
       jose:
         specifier: 6.2.10
         version: 6.2.10

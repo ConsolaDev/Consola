@@ -1,15 +1,13 @@
 /**
- * The runner's decisions (`@consola/runner`), apart from what it touches: what it offers, what
- * each line a session's sandbox prints and each way a sandbox ends tell the cell, what a sandbox
- * is given, what is kept out of what the cell hears, and when to dial the cell again. Nothing here
- * reaches the machine; `adapters/sandboxSessions.ts` and `adapters/work.ts` act on it.
+ * The runner's decisions (`@consola/runner`), apart from what it touches: what each line a
+ * session's sandbox prints and each way a sandbox ends tell the cell, what a sandbox is given, and
+ * what is kept out of what the cell hears. Nothing here reaches the machine;
+ * `adapters/sandboxSessions.ts` and `adapters/work.ts` act on it.
  */
 import {
   AGENT_RUN_FACTORY_DIR,
   AGENT_RUN_SUMMARY_MAX,
   CONVERSATION_RECORD_LINE_MAX_BYTES,
-  HARNESSES,
-  isRepository,
   REDACTED,
   readSessionLine,
   readSessionTemplate,
@@ -22,7 +20,6 @@ import type {
   AgentRunReport,
   EndedSession,
   Harness,
-  Repository,
   SessionStart,
   SessionUpdate,
 } from '@consola/runner-protocol';
@@ -133,74 +130,11 @@ export function secretValuesOf(env: Readonly<Record<string, string | undefined>>
   });
 }
 
-/** The harnesses a runner offers: each one whose API key its environment holds. */
-export function harnessesFromEnv(env: Readonly<Record<string, string | undefined>>): Harness[] {
-  return HARNESSES.filter((harness) => (env[HARNESS_API_KEYS[harness]] ?? '') !== '');
-}
-
-export type ReadRepositories =
-  | { readonly ok: true; readonly repositories: Repository[] }
-  | { readonly ok: false; readonly problem: string };
-
-/**
- * The repositories a runner offers, from `CONSOLA_RUNNER_REPOSITORIES`: `owner/name`, separated by
- * commas. A repository is no secret, so a refusal names the one it refuses.
- */
-export function readRepositories(value: string | undefined): ReadRepositories {
-  const names = (value ?? '')
-    .split(',')
-    .map((name) => name.trim())
-    .filter((name) => name !== '');
-  if (names.length === 0) {
-    return {
-      ok: false,
-      problem:
-        'CONSOLA_RUNNER_REPOSITORIES must name the repositories the runner offers, as owner/name, separated by commas.',
-    };
-  }
-  const refused = names.find((name) => !isRepository(name));
-  if (refused !== undefined) {
-    return {
-      ok: false,
-      problem: `CONSOLA_RUNNER_REPOSITORIES holds ${refused}, which is not a repository as owner/name.`,
-    };
-  }
-  return { ok: true, repositories: [...new Set(names)] };
-}
-
 /** `localhost`, `[::1]` or an address in `127.0.0.0/8`, as a URL's `hostname` spells them. */
 const isLoopbackHostname = (hostname: string): boolean =>
   hostname === 'localhost' ||
   hostname === '[::1]' ||
   /^127(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(hostname);
-
-/**
- * Why `--cell-url` cannot be dialled, or null: it is the cell's runner socket over `wss:`, or
- * over `ws:` only to this machine's loopback, since the runner's secret travels in its handshake.
- * User info is refused (the secret goes in a header, and an address may be logged), and never
- * quoted.
- */
-export function cellUrlProblem(cellUrl: string): string | null {
-  let url: URL;
-  try {
-    url = new URL(cellUrl);
-  } catch {
-    return "--cell-url must be the address of the cell's runner socket (wss://…/api/runner).";
-  }
-  if (url.username !== '' || url.password !== '') {
-    return '--cell-url must not carry credentials: the runner sends its secret in a header.';
-  }
-  if (url.search !== '' || url.hash !== '') {
-    return '--cell-url must not carry a query or a fragment: the runner logs it, and sends its secret in a header.';
-  }
-  if (url.protocol === 'wss:') return null;
-  if (url.protocol === 'ws:') {
-    return isLoopbackHostname(url.hostname)
-      ? null
-      : `--cell-url may use ws: only to this machine's loopback (127.0.0.1, ::1 or localhost), not ${url.hostname}; use wss:.`;
-  }
-  return `--cell-url must use wss: (or ws: to this machine's loopback), not ${url.protocol}`;
-}
 
 /**
  * Why `--api-url` cannot be called, or null: it is the cloud API's address over `https:`, or over
@@ -303,7 +237,8 @@ export const TOO_LONG_RECORD_LINE: TooLongRecordLine = Object.freeze({ tooLong: 
  * and joined once, at its newline, and its kind is decided once, by its first
  * `RECORD_LINE_START.length` characters, and kept until then. A string grown chunk by chunk and
  * read again at each one would be copied whole every time, and a record line of megabytes read in
- * small chunks would hold the runner (and every session's pong) for seconds.
+ * small chunks would hold the runner (its polls, its renewals and every other session's lines) for
+ * seconds.
  */
 export class HostLineBuffer {
   private readonly recordMaxBytes: number;
@@ -787,19 +722,13 @@ export function scrubUpdate(update: SessionUpdate, secrets: readonly string[]): 
   return scrubbed;
 }
 
-/** How a session ended, as a `hello` carries it, or null for an update that is no end. */
+/** How a session ended, or null for an update that is no end: the end a runner says once. */
 export function endOf(update: SessionUpdate): EndedSession | null {
   if (update.status !== 'stopped' && update.status !== 'failed') return null;
   return update.error === undefined
     ? { sessionId: update.sessionId, status: update.status }
     : { sessionId: update.sessionId, status: update.status, error: update.error };
 }
-
-/** What a runner offers on the cell's socket: the repositories and harnesses its `hello` names. */
-export type RunnerOffer = {
-  readonly repositories: readonly Repository[];
-  readonly harnesses: readonly Harness[];
-};
 
 /**
  * Why a claimed session runs on a harness the runner does not run, or null. The cell offers only
@@ -904,147 +833,6 @@ export function sandboxLifetimeSeconds(remainingMs: number, leaseSeconds: number
  */
 export function lifetimeStopAfterMs(maxLifetimeMs: number, stopTimeoutMs: number): number {
   return Math.max(maxLifetimeMs - stopTimeoutMs, maxLifetimeMs / 2);
-}
-
-/** The first wait before dialling the cell again, and the longest. */
-export const RECONNECT_BASE_MS = 500;
-export const RECONNECT_CAP_MS = 30_000;
-
-/**
- * How long to wait before dialling the cell again after `failures` attempts in a row that did not
- * hold: doubling from `RECONNECT_BASE_MS` up to `RECONNECT_CAP_MS`, then jittered to between half
- * of that and all of it by `random` (in [0, 1)), so runners that lost their cell together do not
- * dial it together.
- */
-export function reconnectDelayMs(failures: number, random: number): number {
-  const step = Math.min(RECONNECT_CAP_MS, RECONNECT_BASE_MS * 2 ** Math.min(failures, 16));
-  return Math.round(step * (0.5 + 0.5 * random));
-}
-
-/** How many ends the runner holds for its next `hello`, at most. */
-export const MAX_ENDED_SESSIONS = 32;
-
-/** A ping on the cell's socket follows an end, and goes at least this often. */
-export const HEARTBEAT_INTERVAL_MS = 25_000;
-/** How long a ping may go unanswered before the runner drops the socket and dials again. */
-export const PONG_TIMEOUT_MS = 10_000;
-
-/** `sentOn`: the connection it went out on, or null while held for the next `hello`. */
-type HeldEnd = { end: EndedSession; sentOn: number | null; ping: number };
-
-/**
- * The sessions that ended and the cell may not have heard of, for `hello`'s `endedSessions`
- * (a runner's restart). An end is held from the moment it is known: while the socket is down it rides
- * in the next `hello`. Once it went out on a connection, a ping follows it, and the end is heard
- * when that ping's pong comes back, since the cell reads a socket's frames in order. Should the
- * connection close first, however long it was open, the end goes again in the next `hello` (an
- * end the cell already has changes nothing): a socket that died without a close stays open for
- * minutes, and everything written into it is lost. One end per session, the latest, and at most
- * `MAX_ENDED_SESSIONS`: past it the oldest end already sent goes first, else the oldest.
- */
-export class EndedSessions {
-  private held: HeldEnd[] = [];
-
-  get size(): number {
-    return this.held.length;
-  }
-
-  /** Holds `end`; answers the end it had to drop for room, if any. */
-  add(end: EndedSession): EndedSession | null {
-    this.held = this.held.filter((each) => each.end.sessionId !== end.sessionId);
-    this.held.push({ end, sentOn: null, ping: 0 });
-    if (this.held.length <= MAX_ENDED_SESSIONS) return null;
-    const sent = this.held.findIndex((each) => each.sentOn !== null);
-    const [dropped] = this.held.splice(sent === -1 ? 0 : sent, 1);
-    return dropped?.end ?? null;
-  }
-
-  /** The ends the next `hello` carries: those not out on a connection now. */
-  forHello(): EndedSession[] {
-    return this.held.filter((each) => each.sentOn === null).map((each) => each.end);
-  }
-
-  /** The ends of `sessionIds` went out on `connection`, and its ping `ping` after them. */
-  sent(sessionIds: readonly string[], connection: number, ping: number): void {
-    for (const each of this.held) {
-      if (sessionIds.includes(each.end.sessionId)) {
-        each.sentOn = connection;
-        each.ping = ping;
-      }
-    }
-  }
-
-  /** `connection`'s ping `ping` was answered: every end that went out on it before is heard. */
-  heard(connection: number, ping: number): void {
-    this.held = this.held.filter((each) => each.sentOn !== connection || each.ping > ping);
-  }
-
-  /** `connection` closed: the ends it did not confirm go again. */
-  closed(connection: number): void {
-    for (const each of this.held) if (each.sentOn === connection) each.sentOn = null;
-  }
-}
-
-/** How often a connection pings, and how long a ping may go unanswered. */
-export type HeartbeatTiming = { readonly intervalMs: number; readonly timeoutMs: number };
-
-export const HEARTBEAT: HeartbeatTiming = {
-  intervalMs: HEARTBEAT_INTERVAL_MS,
-  timeoutMs: PONG_TIMEOUT_MS,
-};
-
-/** What a connection's heartbeat does now: ping, drop the socket, or wait `ms` before asking. */
-export type HeartbeatStep =
-  | { readonly kind: 'ping' }
-  | { readonly kind: 'drop' }
-  | { readonly kind: 'wait'; readonly ms: number };
-
-/** A ping's payload: its number, in decimal, as `Pings.next` gives it. */
-const PING_PAYLOAD = /^[1-9][0-9]{0,14}$/;
-
-/**
- * One connection's pings. Each carries its number (from 1), which its pong echoes, so a pong
- * answers its ping and every ping before it. A ping goes `intervalMs` after the last one, and one
- * unanswered for `timeoutMs` means the socket is dead though still open (a NAT that forgot it, a
- * laptop that slept, a cell gone without a reset), which TCP notices only after many minutes.
- */
-export class Pings {
-  private readonly timing: HeartbeatTiming;
-  private lastNumber = 0;
-  private lastAt: number;
-  /** The pings not answered yet, oldest first. */
-  private waiting: Array<{ readonly number: number; readonly at: number }> = [];
-
-  constructor(openedAtMs: number, timing: HeartbeatTiming) {
-    this.timing = timing;
-    this.lastAt = openedAtMs;
-  }
-
-  /** A ping goes at `nowMs`: answers the number it carries. */
-  next(nowMs: number): number {
-    this.lastNumber += 1;
-    this.lastAt = nowMs;
-    this.waiting.push({ number: this.lastNumber, at: nowMs });
-    return this.lastNumber;
-  }
-
-  /** A pong came with `payload`: the ping it answers, or null for none this connection awaits. */
-  answer(payload: string): number | null {
-    if (!PING_PAYLOAD.test(payload)) return null;
-    const answered = Number(payload);
-    if (!this.waiting.some((each) => each.number === answered)) return null;
-    this.waiting = this.waiting.filter((each) => each.number > answered);
-    return answered;
-  }
-
-  step(nowMs: number): HeartbeatStep {
-    const oldest = this.waiting[0];
-    if (oldest !== undefined && nowMs - oldest.at >= this.timing.timeoutMs) return { kind: 'drop' };
-    if (nowMs - this.lastAt >= this.timing.intervalMs) return { kind: 'ping' };
-    const pingIn = this.lastAt + this.timing.intervalMs - nowMs;
-    const dropIn = oldest === undefined ? pingIn : oldest.at + this.timing.timeoutMs - nowMs;
-    return { kind: 'wait', ms: Math.min(pingIn, dropIn) };
-  }
 }
 
 /** The most of a reader's reason a log line holds. */

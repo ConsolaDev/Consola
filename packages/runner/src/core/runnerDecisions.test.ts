@@ -11,29 +11,21 @@ import {
   AGENT_RUN_FILE,
   agentRunFilesFor,
   apiUrlProblem,
-  cellUrlProblem,
-  EndedSessions,
   HostLineBuffer,
   GIT_TOKEN_FILE,
-  harnessesFromEnv,
   harnessRefusal,
   JsonScrubber,
   leftoverVariables,
   lifetimeStopAfterMs,
-  MAX_ENDED_SESSIONS,
   MAX_ERROR_LENGTH,
   MAX_LINE_BYTES,
   MAX_OTHER_LINE_BYTES,
   NO_LONGER_READ,
-  Pings,
-  RECONNECT_CAP_MS,
   RECORD_LINE_START,
   TOO_LONG_RECORD_LINE,
   RUNNER_SECRET_VARIABLES,
   SAFE_REASON_MAX,
   safeReason,
-  readRepositories,
-  reconnectDelayMs,
   SANDBOX_LEASE_RENEW_SECONDS,
   SANDBOX_LEASE_SECONDS,
   SESSION_START_ARGV,
@@ -52,88 +44,6 @@ import {
 import type { SandboxEnd } from './runnerDecisions.ts';
 
 const ID = 'session-sprocket-1';
-
-describe('harnessesFromEnv', () => {
-  it('offers claude for an Anthropic key', () => {
-    expect(harnessesFromEnv({ ANTHROPIC_API_KEY: 'k' })).toEqual(['claude']);
-  });
-
-  it('offers codex for an OpenAI key', () => {
-    expect(harnessesFromEnv({ OPENAI_API_KEY: 'k' })).toEqual(['codex']);
-  });
-
-  it('offers both for both keys, in the protocol order', () => {
-    expect(harnessesFromEnv({ OPENAI_API_KEY: 'o', ANTHROPIC_API_KEY: 'a' })).toEqual([
-      'claude',
-      'codex',
-    ]);
-  });
-
-  it('offers nothing with no key, or an empty one', () => {
-    expect(harnessesFromEnv({})).toEqual([]);
-    expect(harnessesFromEnv({ ANTHROPIC_API_KEY: '', OPENAI_API_KEY: undefined })).toEqual([]);
-  });
-});
-
-describe('readRepositories', () => {
-  it('reads a comma-separated list of owner/name, trimming spaces', () => {
-    expect(readRepositories('sprocket/catalog-portal, sprocket/acme.web')).toEqual({
-      ok: true,
-      repositories: ['sprocket/catalog-portal', 'sprocket/acme.web'],
-    });
-  });
-
-  it('keeps each repository once', () => {
-    expect(readRepositories('sprocket/a,sprocket/a')).toEqual({
-      ok: true,
-      repositories: ['sprocket/a'],
-    });
-  });
-
-  it.each([
-    ['nothing', undefined],
-    ['an empty list', ' , '],
-  ])('refuses %s', (_case, value) => {
-    expect(readRepositories(value)).toMatchObject({ ok: false });
-  });
-
-  it.each(['sprocket', 'sprocket/..', 'sprocket/.git', 'https://github.com/sprocket/a'])(
-    'refuses %s, naming it',
-    (repository) => {
-      const read = readRepositories(`sprocket/a,${repository}`);
-      expect(read.ok).toBe(false);
-      if (!read.ok) expect(read.problem).toContain(repository);
-    },
-  );
-});
-
-describe('cellUrlProblem', () => {
-  it.each([
-    'wss://eu.cells.sprocket.test/api/runner',
-    'ws://127.0.0.1:3101/api/runner',
-    'ws://127.4.5.6/api/runner',
-    'ws://localhost:3101/api/runner',
-    'ws://[::1]:3101/api/runner',
-  ])('takes %s', (url) => {
-    expect(cellUrlProblem(url)).toBeNull();
-  });
-
-  it.each([
-    ['ws: to a host that is not loopback', 'ws://eu.cells.sprocket.test/api/runner', /loopback/],
-    ['ws: to a LAN address', 'ws://192.168.1.20:3101/api/runner', /loopback/],
-    ['http:', 'https://eu.cells.sprocket.test/api/runner', /wss:/],
-    ['no address at all', 'sprocket', /--cell-url/],
-    ['user info', 'wss://runner:secret@eu.cells.sprocket.test/api/runner', /credentials/],
-    ['a query', 'wss://eu.cells.sprocket.test/api/runner?token=sprocket', /query/],
-    ['a fragment', 'wss://eu.cells.sprocket.test/api/runner#sprocket', /fragment/],
-  ])('refuses %s', (_case, url, problem) => {
-    expect(cellUrlProblem(url)).toMatch(problem);
-  });
-
-  it('never quotes user info it refuses', () => {
-    expect(cellUrlProblem('wss://runner:s3cret@eu.cells.sprocket.test/x')).not.toContain('s3cret');
-  });
-});
 
 describe('HostLineBuffer', () => {
   it('joins a line split across chunks', () => {
@@ -971,130 +881,6 @@ describe('lifetimeStopAfterMs', () => {
       expect(lifetimeStopAfterMs(capMs, STOP_TIMEOUT_MS), `${capMs}`).toBeGreaterThan(0);
     }
   });
-});
-
-describe('reconnectDelayMs', () => {
-  it('grows with each failure and stays within half to all of its step', () => {
-    expect(reconnectDelayMs(0, 0)).toBe(250);
-    expect(reconnectDelayMs(0, 0.999999)).toBeCloseTo(500, 0);
-    expect(reconnectDelayMs(3, 0)).toBe(2000);
-  });
-
-  it('is capped at 30 seconds', () => {
-    expect(RECONNECT_CAP_MS).toBe(30_000);
-    expect(reconnectDelayMs(50, 0.999999)).toBeLessThanOrEqual(30_000);
-    expect(reconnectDelayMs(50, 0)).toBe(15_000);
-  });
-});
-
-describe('EndedSessions', () => {
-  const stopped = (sessionId: string) => ({ sessionId, status: 'stopped' as const });
-
-  it('keeps an end for the next hello until it is sent', () => {
-    const ends = new EndedSessions();
-    ends.add(stopped('a'));
-    ends.add({ sessionId: 'b', status: 'failed', error: 'Repository not found' });
-    expect(ends.forHello()).toEqual([
-      stopped('a'),
-      { sessionId: 'b', status: 'failed', error: 'Repository not found' },
-    ]);
-  });
-
-  it('takes an end as heard once the pong of the ping that followed it comes back', () => {
-    const ends = new EndedSessions();
-    ends.add(stopped('a'));
-    ends.sent(['a'], 1, 3);
-    expect(ends.forHello()).toEqual([]);
-    ends.heard(1, 2);
-    expect(ends.size).toBe(1);
-    ends.heard(1, 3);
-    expect(ends.size).toBe(0);
-    ends.closed(1);
-    expect(ends.forHello()).toEqual([]);
-  });
-
-  it('sends an end again when its connection closed before its ping was answered, however long it was open', () => {
-    const ends = new EndedSessions();
-    ends.add(stopped('a'));
-    ends.sent(['a'], 1, 1);
-    ends.closed(1);
-    expect(ends.forHello()).toEqual([stopped('a')]);
-  });
-
-  it('leaves alone ends sent on another connection', () => {
-    const ends = new EndedSessions();
-    ends.add(stopped('a'));
-    ends.sent(['a'], 2, 1);
-    ends.heard(1, 5);
-    ends.closed(1);
-    expect(ends.forHello()).toEqual([]);
-    expect(ends.size).toBe(1);
-  });
-
-  it('keeps one end per session, the latest', () => {
-    const ends = new EndedSessions();
-    ends.add(stopped('a'));
-    ends.add({ sessionId: 'a', status: 'failed', error: 'late' });
-    expect(ends.forHello()).toEqual([{ sessionId: 'a', status: 'failed', error: 'late' }]);
-  });
-
-  it('holds a bounded number, dropping the oldest', () => {
-    const ends = new EndedSessions();
-    for (let each = 0; each <= MAX_ENDED_SESSIONS; each += 1) ends.add(stopped(`s-${each}`));
-    const held = ends.forHello();
-    expect(held).toHaveLength(MAX_ENDED_SESSIONS);
-    expect(held[0]?.sessionId).toBe('s-1');
-  });
-});
-
-describe('Pings', () => {
-  const timing = { intervalMs: 100, timeoutMs: 50 };
-
-  it('numbers its pings from 1, and pings again an interval after the last', () => {
-    const pings = new Pings(0, timing);
-    expect(pings.step(0)).toEqual({ kind: 'wait', ms: 100 });
-    expect(pings.step(100)).toEqual({ kind: 'ping' });
-    expect(pings.next(100)).toBe(1);
-    expect(pings.answer('1')).toBe(1);
-    expect(pings.step(150)).toEqual({ kind: 'wait', ms: 50 });
-    expect(pings.next(200)).toBe(2);
-  });
-
-  it('drops the socket once a ping has gone unanswered for the timeout', () => {
-    const pings = new Pings(0, timing);
-    pings.next(0);
-    expect(pings.step(49)).toEqual({ kind: 'wait', ms: 1 });
-    expect(pings.step(50)).toEqual({ kind: 'drop' });
-  });
-
-  it('counts the timeout from the oldest ping not answered', () => {
-    const pings = new Pings(0, timing);
-    pings.next(0);
-    pings.next(40);
-    expect(pings.answer('1')).toBe(1);
-    expect(pings.step(60)).toEqual({ kind: 'wait', ms: 30 });
-    expect(pings.step(90)).toEqual({ kind: 'drop' });
-  });
-
-  it('takes an answer to a ping as answering every ping before it', () => {
-    const pings = new Pings(0, timing);
-    pings.next(0);
-    pings.next(10);
-    expect(pings.answer('2')).toBe(2);
-    expect(pings.answer('1')).toBeNull();
-    expect(pings.step(60)).toEqual({ kind: 'wait', ms: 50 });
-  });
-
-  it.each(['', '0', '01', '3', '1.0', ' 1', 'x', '9'.repeat(20)])(
-    'ignores a pong carrying %j, which names no ping it is waiting on',
-    (payload) => {
-      const pings = new Pings(0, timing);
-      pings.next(0);
-      pings.next(1);
-      expect(pings.answer(payload)).toBeNull();
-      expect(pings.step(50)).toEqual({ kind: 'drop' });
-    },
-  );
 });
 
 describe('safeReason', () => {

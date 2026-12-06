@@ -39,11 +39,11 @@ import { SESSION_TEMPLATE } from '@consola/runner-protocol';
 import { SESSION_FINISH_ARGV, SESSION_START_ARGV } from '../core/runnerDecisions.ts';
 
 /**
- * The runner's secret variables (`core/runnerDecisions.ts`), for a test outside this package that
- * starts a runner over this provider: `@consola/cloud-session-e2e` keeps the developer's own out
- * of it.
+ * The runner's secret variables, and the ones it no longer reads (`core/runnerDecisions.ts`), for
+ * a test outside this package that starts a runner over this provider: `@consola/cloud-session-e2e`
+ * keeps the developer's own out of it.
  */
-export { RUNNER_SECRET_VARIABLES } from '../core/runnerDecisions.ts';
+export { NO_LONGER_READ, RUNNER_SECRET_VARIABLES } from '../core/runnerDecisions.ts';
 
 /** The session host a sandbox runs unless a test names another: a stand-in, with no agent. */
 export const STAND_IN_HOST: readonly string[] = [join(import.meta.dirname, 'standInHost.ts')];

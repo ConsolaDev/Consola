@@ -2,7 +2,7 @@
   "name": "@consola/runner",
   "version": "0.0.0",
   "private": true,
-  "description": "A workspace's runner: it dials the cloud app's runner socket, starts and stops a sandbox for each cloud session, and relays what each session's host prints. It runs no agent code.",
+  "description": "A pool runner: it long-polls the cloud app's shared pool over HTTPS, starts and stops a sandbox for each cloud session it claims, and relays what each session's host prints. It runs no agent code.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "bin": {
@@ -18,12 +18,10 @@
     "@consola/sandbox": "workspace:*",
     "@effect/platform-node": "catalog:",
     "effect": "catalog:",
-    "openapi-fetch": "^0.17.0",
-    "ws": "8.23.0"
+    "openapi-fetch": "^0.17.0"
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "@types/ws": "8.18.2",
     "jose": "6.2.10",
     "openapi-typescript": "^7.13.0",
     "typescript": "^5.9.3",

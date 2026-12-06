@@ -11,26 +11,31 @@
  *     [--idle-minutes <n, default 10>] [--max-session-minutes <n, default 480>]
  *
  * It prints nothing on stdout: its log, scrubbed of its secrets, goes to stderr. It exits 0 on
- * SIGTERM or SIGINT once its sandboxes are stopped; 1, with a message on stderr, when it cannot
- * start or when stopping outlasts its grace.
- *
- * Not wired to the pool yet: `runRunner` fails at start until the work loop and the record copy
- * are on HTTPS ("Cloud · Design: Shared runner pools",
- * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38).
+ * SIGTERM or SIGINT once its sandboxes are stopped and its leases let go; 1, with a message on
+ * stderr, when it cannot start or when stopping outlasts its grace. The design is "Cloud · Design:
+ * Shared runner pools", https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38.
  */
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime';
+import { sandboxesFrom } from '@consola/sandbox';
 import type { SandboxProvider } from '@consola/sandbox';
 import * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Logger from 'effect/Logger';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import { HARNESSES, isHarness, isRunnerId, RUNNER_SLOTS_MAX } from '@consola/runner-protocol';
 import type { Harness } from '@consola/runner-protocol';
+import { makeCellApi } from './adapters/cellApi.ts';
+import { makeRecordCopier } from './adapters/recordCopies.ts';
+import { makeSandboxSessions } from './adapters/sandboxSessions.ts';
+import { makeUpdateSender, makeWork } from './adapters/work.ts';
+import { LeaseBook } from './core/leases.ts';
 import {
   apiUrlProblem,
   leftoverVariables,
@@ -235,20 +240,11 @@ export const parseRunnerArgs = (
     return args;
   });
 
-/** Another runner with this one's secret said hello to the cell, which closed this one's socket. */
-export class RunnerReplaced extends Schema.TaggedError<RunnerReplaced>()('RunnerReplaced', {
-  problem: Schema.String,
-}) {
-  override get message(): string {
-    return this.problem;
-  }
-}
-
 /**
- * What the runner does as it begins to stop, whatever stops it (a signal, a replacement, a
- * failure). Under `runRunnerProcess` it arms the forced exit, `SHUTDOWN_GRACE` later, so stopping
- * that hangs (a sandbox's provider, say) cannot keep the process alive; anywhere else (a test
- * running the runner in its own process) it does nothing.
+ * What the runner does as it begins to stop, whatever stops it (a signal or a failure). Under
+ * `runRunnerProcess` it arms the forced exit, `SHUTDOWN_GRACE` later, so stopping that hangs (a
+ * sandbox's provider, say) cannot keep the process alive; anywhere else (a test running the
+ * runner in its own process) it does nothing.
  */
 export const RunnerStopping = Context.Reference<Effect.Effect<void>>(
   '@consola/runner/RunnerStopping',
@@ -279,24 +275,97 @@ export const productionProvider: ProviderFor = async (env) => {
 };
 
 /**
- * Runs the runner until it is stopped. Not wired to the pool yet: it fails at start, saying so
- * (G6 of the pool runner's work wires the loop, the sessions and the record copy on HTTPS). The
- * log it will write scrubs with the set's `values()`.
+ * How long the runner may take to stop after a signal before it gives up (`runRunnerProcess`):
+ * the sandboxes' stops fit in it (`SHUTDOWN_STOP_TIMEOUT`, `adapters/sandboxSessions.ts`), and so
+ * do the leases' release (`SHUTDOWN_RELEASE_BY`).
  */
-export const runRunner = (
-  args: RunnerArgs,
-  _provider: SandboxProvider,
-): Effect.Effect<void, StartFailed | RunnerReplaced> =>
+const SHUTDOWN_GRACE = Duration.seconds(15);
+
+/**
+ * How long after it began to stop the runner waits for its leases to be let go: each session's
+ * end taken and its record's seal answered first (`work.ts`). What is still held then is left to
+ * the cell's sweep, which ends it and seals what it holds `unfinished` once its lease runs out.
+ * Two seconds inside `SHUTDOWN_GRACE`, for the scope's close.
+ */
+export const SHUTDOWN_RELEASE_BY = Duration.seconds(13);
+
+/**
+ * Runs the runner until it is stopped, on the shared pool over HTTPS: one lease book, the cell's
+ * client (`makeCellApi`) with the pool's token, the update sender, the records' copies, the
+ * sessions' sandboxes and the work, all in one scope, in that order (each takes what came before
+ * it), then the work's long poll and the copies' batches for the runner's life. It never takes
+ * over a session (`takeovers: false`).
+ *
+ * However it stops (a signal interrupts it, or a failure), `RunnerStopping` comes first, then: no
+ * more polls or claims (`stopTakingWork`); every sandbox stopped, a ready host asked to finish
+ * first, each session's end said and its record sealed (`stopAll`); then the leases let go, waited
+ * for until `SHUTDOWN_RELEASE_BY` after the stop began (`allReleased`); then the scope closes. It
+ * logs to stderr, scrubbed of every secret it holds (`SessionSecrets.values()`), and never its
+ * environment; stdout stays empty.
+ */
+export const runRunner = (args: RunnerArgs, provider: SandboxProvider): Effect.Effect<void> =>
   Effect.gen(function* () {
     const log = (message: string) =>
       Effect.sync(() => {
         process.stderr.write(`${PREFIX}: ${scrubSecrets(message, args.secrets.values())}\n`);
       });
-    yield* log(`runner ${args.runnerId} with ${args.harnesses.join(', ')}, ${args.slots} slots`);
-    return yield* new StartFailed({
-      problem: 'The runner is not wired to the pool yet: it cannot take sessions from the API.',
+    const book = new LeaseBook(args.runnerId);
+    const cell = makeCellApi({ apiUrl: args.apiUrl, token: args.secret, log });
+    const say = yield* makeUpdateSender({ cell, book, log });
+    const records = yield* makeRecordCopier({ cell, leases: book, secrets: args.secrets, log });
+    const sessions = yield* makeSandboxSessions({
+      sandboxes: sandboxesFrom(provider),
+      template: args.template,
+      harnesses: args.harnesses,
+      secrets: args.secrets,
+      idleMinutes: args.idleMinutes,
+      maxLifetime: Duration.minutes(args.maxSessionMinutes),
+      say,
+      records,
+      log,
     });
-  });
+    const work = yield* makeWork({
+      cell,
+      sessions,
+      secrets: args.secrets,
+      book,
+      copies: records,
+      runnerId: args.runnerId,
+      slots: args.slots,
+      harnesses: args.harnesses,
+      takeovers: false,
+      say,
+      log,
+    });
+    const stopping = yield* RunnerStopping;
+
+    // Run while the scope is still open: the keepers, the senders and the copies it waits on were
+    // forked into it, and its close would end them.
+    const stop = Effect.gen(function* () {
+      yield* stopping;
+      const beganMs = yield* Clock.currentTimeMillis;
+      yield* log(`runner ${args.runnerId} is stopping: its sandboxes, then its leases`);
+      yield* work.stopTakingWork;
+      yield* sessions.stopAll;
+      const leftMs =
+        beganMs + Duration.toMillis(SHUTDOWN_RELEASE_BY) - (yield* Clock.currentTimeMillis);
+      const released = yield* work.allReleased.pipe(
+        Effect.timeoutOption(Duration.millis(Math.max(0, leftMs))),
+      );
+      if (Option.isNone(released)) {
+        const held = work.held().map((each) => each.sessionId);
+        yield* log(
+          `not let go within ${Duration.format(SHUTDOWN_RELEASE_BY)}, left to the cell's sweep: ${held.join(', ') || 'a claim under way'}`,
+        );
+      }
+    });
+
+    yield* log(
+      `runner ${args.runnerId} takes up to ${args.slots} sessions (${args.harnesses.join(', ')}) on template ${args.template} from ${new URL(args.apiUrl).origin}`,
+    );
+    yield* Effect.forkScoped(records.run);
+    return yield* work.run.pipe(Effect.ensuring(stop));
+  }).pipe(Effect.scoped);
 
 /**
  * `consola-runner …`: `argv` and `env` read, a provider from `providerFor`, then the runner run on
@@ -306,7 +375,7 @@ export const runnerCommand = (
   argv: readonly string[],
   env: RunnerEnv,
   providerFor: ProviderFor,
-): Effect.Effect<void, UsageError | StartFailed | RunnerReplaced> =>
+): Effect.Effect<void, UsageError | StartFailed> =>
   Effect.gen(function* () {
     const args = yield* parseRunnerArgs(argv, env);
     const provider = yield* Effect.promise(() => providerFor(env));
@@ -319,17 +388,11 @@ export const runnerCommand = (
     return yield* runRunner(args, provider);
   });
 
-/**
- * How long the runner may take to stop after a signal before it gives up: the sandboxes' stops
- * and the socket's close fit in it (`SHUTDOWN_STOP_TIMEOUT`, `adapters/sandboxSessions.ts`).
- */
-const SHUTDOWN_GRACE = Duration.seconds(15);
-
 /** What stderr says when the runner stops on a failure. */
 const describeFailure = (cause: Cause.Cause<unknown>): string => {
   const error = Cause.squash(cause);
   if (Schema.is(UsageError)(error)) return `${error.message}\n\n${USAGE}`;
-  if (Schema.is(StartFailed)(error) || Schema.is(RunnerReplaced)(error)) return error.message;
+  if (Schema.is(StartFailed)(error)) return error.message;
   return Cause.pretty(cause);
 };
 

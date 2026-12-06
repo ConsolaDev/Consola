@@ -110,9 +110,10 @@ export const SANDBOX_STOP_TIMEOUT = Duration.seconds(30);
 
 /**
  * How long, from the moment the runner began stopping, a sandbox's `stop` and the wait for its
- * command may take, however late each of them begins: under the runner's 15 s shutdown grace
- * (`runRunnerProcess`) less the 3 s the socket's close waits, so the socket closes and the process
- * exits on its own. Every end is said before this wait.
+ * command may take, however late each of them begins: well inside the runner's 15 s shutdown grace
+ * (`runRunnerProcess`), so the ends said and the seals sent by then can be taken, and the leases
+ * let go, before the runner stops waiting for them (13 s, `SHUTDOWN_RELEASE_BY` in `bin.ts`), and
+ * the process exits on its own. Every end is said before this wait.
  */
 export const SHUTDOWN_STOP_TIMEOUT = Duration.seconds(10);
 

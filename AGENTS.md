@@ -721,8 +721,9 @@ three. A command's title is the agent's own description of it, where its CLI
 gives one; an approval always shows the command itself.
 
 `packages/runner` (`@consola/runner`, AGPL, the `consola-runner` bin) is a
-workspace's runner: it dials the cloud app's runner socket and starts each
-session in a sandbox through `@consola/sandbox` (on E2B, from the
+pool runner: it long-polls the cloud app's shared pool over HTTPS
+(`apps/cloud-api/AGENTS.md`, "The runner pool") and starts each session it
+claims in a sandbox through `@consola/sandbox` (on E2B, from the
 `consola-session` template in `packages/host/sandbox-template/`, which runs the
 session host from its bundle, never published), speaking
 `@consola/runner-protocol` (the only two Consola packages it imports). It

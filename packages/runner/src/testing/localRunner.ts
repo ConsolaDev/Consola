@@ -3,10 +3,12 @@
  * `../bin.ts`), its sandboxes local processes (`localProvider.ts`) instead of a provider's.
  * `bin.test.ts` and `@consola/cloud-session-e2e` start it with node:
  *
- *   node src/testing/localRunner.ts --cell-url ws://127.0.0.1:<port>/api/runner --runner-id <id>
+ *   node src/testing/localRunner.ts --api-url http://127.0.0.1:<port> [--runner-id <id>]
  *
- * with the runner's variables (`CONSOLA_RUNNER_SECRET`, `CONSOLA_RUNNER_REPOSITORIES`,
- * `ANTHROPIC_API_KEY`, …) over the test machine's environment. A sandbox's start script runs the
+ * against a cell on loopback (`bin.test.ts`'s is `standInCell.ts`), with `CONSOLA_RUNNER_SECRET`
+ * alone of the runner's variables (no `E2B_API_KEY`: its sandboxes are local) over the test
+ * machine's environment; a session's model key and git token come with its claim. Its sandboxes
+ * are folders in the temporary folder (`TMPDIR`). A sandbox's start script runs the
  * stand-in host (`standInHost.ts`), unless `CONSOLA_TEST_SESSION_HOST` names another as a JSON
  * array: node's arguments before the session command's flags (`@consola/cloud-session-e2e` names
  * `@consola/host`'s `src/testing/replaySession.ts` and its fixture, so its sandboxes run the real
