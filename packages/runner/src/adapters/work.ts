@@ -44,6 +44,7 @@ import * as Clock from 'effect/Clock';
 import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import * as Result from 'effect/Result';
 import type * as Scope from 'effect/Scope';
 import {
@@ -229,20 +230,24 @@ export const makeUpdateSender = (
         }
       });
 
+    // The queue and its sender's fork are one step an interrupt cannot cut, so no queue is left
+    // that no fiber sends.
     return (sessionId: string, update: SessionUpdate, sandboxId?: string) =>
-      Effect.suspend(() => {
-        if (update.sessionId !== sessionId) {
-          return log(`dropped an update said for session ${sessionId} about another session`);
-        }
-        const said: Said = sandboxId === undefined ? { update } : { update, sandboxId };
-        const queued = waiting.get(sessionId);
-        if (queued !== undefined) {
-          queued.push(said);
-          return Effect.void;
-        }
-        waiting.set(sessionId, [said]);
-        return Effect.forkIn(drain(sessionId), scope).pipe(Effect.asVoid);
-      });
+      Effect.uninterruptible(
+        Effect.suspend(() => {
+          if (update.sessionId !== sessionId) {
+            return log(`dropped an update said for session ${sessionId} about another session`);
+          }
+          const said: Said = sandboxId === undefined ? { update } : { update, sandboxId };
+          const queued = waiting.get(sessionId);
+          if (queued !== undefined) {
+            queued.push(said);
+            return Effect.void;
+          }
+          waiting.set(sessionId, [said]);
+          return Effect.forkIn(drain(sessionId), scope).pipe(Effect.asVoid);
+        }),
+      );
   });
 
 export type WorkOptions = {
@@ -305,6 +310,8 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
     const claiming = new Set<string>();
     /** The sessions whose stop was asked of the sessions, so it is asked once. */
     const stopsAsked = new Set<string>();
+    /** Each session's last token write: the next one waits for it, so tokens land in order. */
+    const lastTokenWrite = new Map<string, Fiber.Fiber<void>>();
 
     const retryDelay = (failures: number) =>
       Duration.millis(retryDelayMs(failures, random(), timing.retryFirstMs, timing.retryMaxMs));
@@ -319,11 +326,24 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         return Effect.forkIn(sessions.stop(sessionId), scope).pipe(Effect.asVoid);
       });
 
+    /** Writes a session's fresh token once the one before it is written: never two at once. */
+    const writeToken = (sessionId: string, token: string): Effect.Effect<void> =>
+      Effect.uninterruptible(
+        Effect.gen(function* () {
+          const before = lastTokenWrite.get(sessionId);
+          const write = (before === undefined ? Effect.void : Fiber.await(before)).pipe(
+            Effect.andThen(sessions.writeGitToken(sessionId, token)),
+          );
+          lastTokenWrite.set(sessionId, yield* Effect.forkIn(write, scope));
+        }),
+      );
+
     /** Forgets everything the runner held for a session, its lease last. */
     const forget = (sessionId: string) =>
       Effect.sync(() => {
         secrets.forget(sessionId);
         stopsAsked.delete(sessionId);
+        lastTokenWrite.delete(sessionId);
         book.drop(sessionId);
       });
 
@@ -364,7 +384,8 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           untilLost(sessionId),
         );
         const nowMs = yield* Clock.currentTimeMillis;
-        if (answer === LOST) return { at: nowMs, late };
+        // Lost while the cell answered (an update's `lost`, say): no stop, no token, no expiry.
+        if (answer === LOST || book.leaseOf(sessionId) === null) return { at: nowMs, late };
         if (Result.isFailure(answer)) {
           // Refused or not answered alike: a renewal carries nothing but the lease.
           const expiry = book.expiryOf(sessionId) ?? 0;
@@ -392,19 +413,27 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           const token = renewal.gitToken.token;
           // Held before it is written, so a line that echoes it is scrubbed from the start.
           secrets.add(sessionId, [token]);
-          yield* Effect.forkIn(sessions.writeGitToken(sessionId, token), scope);
+          yield* writeToken(sessionId, token);
         }
         if (renewal.stop) yield* askStop(sessionId);
         return { at: nowMs + renewAfterMs(renewal.leaseExpiresAt, nowMs), late: 0 };
       });
 
-    /** Lets a session's lease go, until the cell takes it, refuses it or answers `lost`. */
+    /**
+     * Lets a session's lease go, until the cell takes it, refuses it or answers `lost`. A `lose`
+     * heard meanwhile (by its call or its wait) abandons it within `lookMs`, as a renewal's does.
+     */
     const release = (sessionId: string): Effect.Effect<void> =>
       Effect.gen(function* () {
         for (let failures = 1; ; failures += 1) {
+          if (book.endStateOf(sessionId) === null) return;
           const lease = book.leaseOf(sessionId);
           if (lease === null) return yield* abandon(sessionId, lostLine(sessionId));
-          const answer = yield* Effect.result(cell.release(sessionId, lease));
+          const answer = yield* Effect.raceFirst(
+            Effect.result(cell.release(sessionId, lease)),
+            untilLost(sessionId),
+          );
+          if (answer === LOST) continue;
           if (Result.isSuccess(answer)) {
             if (answer.success === 'lost') {
               book.lose(sessionId);
@@ -419,7 +448,9 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
               `the cell refused the release of session ${sessionId}: it is dropped, its lease left to run out`,
             );
           }
-          yield* Effect.sleep(retryDelay(failures));
+          yield* untilLost(sessionId).pipe(
+            Effect.timeoutOrElse({ duration: retryDelay(failures), orElse: () => Effect.void }),
+          );
         }
       });
 

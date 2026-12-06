@@ -13,6 +13,7 @@ import type {
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { SAFE_REASON_MAX } from '../core/runnerDecisions.ts';
 import { CellUnreachable, CELL_CALL_TIMEOUT, makeCellApi, WORK_CALL_TIMEOUT } from './cellApi.ts';
@@ -29,12 +30,21 @@ const SESSION = 'session-1';
 const LEASE: LeaseCall = { runnerId: 'runner-sprocket-1', lease: 3 };
 
 type Seen = { method: string; url: string; authorization: string | undefined; body: string };
-type Answer = { status: number; json?: unknown; text?: string; headers?: Record<string, string> };
+type Answer = {
+  status: number;
+  json?: unknown;
+  text?: string;
+  headers?: Record<string, string>;
+  /** Never answers: the request stays open until the runner gives it up. */
+  hold?: boolean;
+};
 
 type Cell = {
   readonly url: string;
   readonly seen: Seen[];
   answer: (request: Seen) => Answer;
+  /** How many held requests the runner closed. */
+  closed: number;
 };
 
 const servers: Server[] = [];
@@ -53,7 +63,7 @@ afterEach(async () => {
 async function startCell(
   answer: (request: Seen) => Answer = () => ({ status: 204 }),
 ): Promise<Cell> {
-  const cell: Cell = { url: '', seen: [], answer };
+  const cell: Cell = { url: '', seen: [], answer, closed: 0 };
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -66,6 +76,12 @@ async function startCell(
       };
       cell.seen.push(seen);
       const reply = cell.answer(seen);
+      if (reply.hold === true) {
+        response.on('close', () => {
+          cell.closed += 1;
+        });
+        return;
+      }
       const text = reply.text ?? (reply.json === undefined ? '' : JSON.stringify(reply.json));
       const headers = { ...reply.headers } satisfies Record<string, string | undefined>;
       if (reply.status !== 204 && text !== '') headers['content-type'] = 'application/json';
@@ -358,6 +374,31 @@ describe('what each status means', () => {
     expect(second.lines).toEqual(['the cell did not answer renew (refused a redirect)']);
     expect(target.seen).toEqual([]);
   });
+});
+
+describe('a call cut short', () => {
+  it('aborts its request when its fiber is interrupted, as a held poll is at the runner’s stop', async () => {
+    const cell = await startCell(() => ({ status: 200, hold: true }));
+    const { api } = setUp(cell);
+    /** Looks every 10 ms, for 10 s at most, until `check` holds. */
+    const waitFor = (check: () => boolean) =>
+      Effect.gen(function* () {
+        for (let looks = 0; looks < 1000 && !check(); looks += 1) {
+          yield* Effect.sleep(Duration.millis(10));
+        }
+      });
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const poll = yield* Effect.forkChild(api.work(query));
+        yield* waitFor(() => cell.seen.length === 1);
+        expect(cell.seen).toHaveLength(1);
+        yield* Fiber.interrupt(poll);
+        yield* waitFor(() => cell.closed === 1);
+      }),
+    );
+    // Without the interrupt's signal the request would stay open for the poll's 35 s.
+    expect(cell.closed).toBe(1);
+  }, 20_000);
 });
 
 describe('what the cell answers', () => {

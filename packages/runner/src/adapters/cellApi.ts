@@ -179,9 +179,11 @@ export function makeCellApi(options: CellApiOptions): CellApi {
     make: (signal: AbortSignal) => Promise<{ response: Response; data?: unknown; error?: unknown }>,
   ): Effect.Effect<Answered, CellUnreachable> =>
     Effect.tryPromise({
-      try: async (): Promise<Answered> => {
+      // Aborted past its timeout, or once the fiber that made it is interrupted (a poll cut short
+      // by the runner's stop, a renewal whose lease was lost), so no request outlives its caller.
+      try: async (interrupted): Promise<Answered> => {
         const { response, data, error } = await make(
-          AbortSignal.timeout(Duration.toMillis(timeout)),
+          AbortSignal.any([interrupted, AbortSignal.timeout(Duration.toMillis(timeout))]),
         );
         return { status: response.status, body: response.ok ? data : error };
       },
