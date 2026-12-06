@@ -13,9 +13,13 @@ export const RUNNER_ENV = 'packages/runner/.env';
 /** Where the runner's .env lived while the runner was a command of the host's. */
 export const OLD_RUNNER_ENV = 'packages/host/.env';
 
-/** What dev:cloud:all says once the runner is to start: a session needs its workspace's key. */
+/**
+ * What dev:cloud:all says once the runner is to start: what a workspace needs before its sessions
+ * start, since the pool offers a harness only with the workspace's key for it, and a repository
+ * only from the workspace's GitHub installation.
+ */
 export const RUNNER_NEEDS_A_KEY =
-  'each workspace needs its Anthropic key in Settings › Model keys before a session starts';
+  'each workspace needs a model key for its harness in Settings › Model keys, and GitHub connected for a session on a repository';
 
 /**
  * The runner's .env file, relative to the repository's root: its own, else the one it had under

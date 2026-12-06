@@ -14,7 +14,9 @@
  *   secrets are forgotten. A lost session is never stopped and never released.
  * - **Secrets live from the claim to the release.** A claim's model key and git token, and every
  *   token a renewal brings, join `SessionSecrets` at once, and are forgotten only at the release
- *   or the abandon, after the session's last line was read and its seal answered.
+ *   or the abandon. A release waits for the session's last line to be read and its record ended
+ *   (`SandboxSessions.settled`), and for its seal to be answered, so nothing read after it goes
+ *   unscrubbed, even where the session's end is said while its command still runs.
  * - **The cell may be away.** A poll, an update and a release the cell did not answer are made
  *   again after a jittered wait doubling to 30 s. A claim is made again at the number it was
  *   offered (the cell answers the same lease), after a jittered wait doubling from 1 s to 5 s,
@@ -23,7 +25,13 @@
  *   renewal is made again a third of the way to the lease's expiry (a second at least), and past
  *   it after a jittered wait doubling from 1 s to 10 s, until the cell answers: only `lost` or the
  *   release ends a keeper, since after an outage the cell waits a lease term before it takes
- *   anything over.
+ *   anything over. A renewal the cell answered is made again a third of the way to the expiry it
+ *   answered, a second at least too: an expiry already past by the runner's clock (a clock ahead of
+ *   the cell's) is logged once per lease, and never renewed in a tight loop.
+ * - **Updates wait in a bounded line.** While the cell is away each session holds at most
+ *   `UPDATES_HELD_MAX` updates that are not its end; past it the oldest title or report goes (the
+ *   next one replaces it anyway), else the oldest of the rest, never an end, with one line per
+ *   session per outage.
  * - **A refused call is never sent again** (`CellUnreachable.refused`: a 400 or a 413, answered
  *   the same however often it is sent). A refused update is dropped, and a refused end counts as
  *   taken, so the session is let go; a refused release abandons the session; a refused claim is
@@ -73,6 +81,13 @@ export type SandboxSessions = {
   abandon(sessionId: string): Effect.Effect<void>;
   writeGitToken(sessionId: string, token: string): Effect.Effect<void>;
   stopAll: Effect.Effect<void>;
+  /**
+   * Whether the session's path is over: its command's last line read and its record ended, or it
+   * never started, or it was let go. Its end can be said while its command still runs (a failed
+   * clone, the runner's shutdown), and what is read after must still be scrubbed of its secrets,
+   * so its lease is let go (and its secrets forgotten) only once this holds.
+   */
+  settled(sessionId: string): boolean;
 };
 
 /**
@@ -110,6 +125,11 @@ export const RENEW_RETRY_MIN_MS = 1000;
 export const RENEW_RETRY_MAX_MS = 10_000;
 /** How often a keeper looks for a lost lease, or a session that may be let go. */
 export const KEEPER_LOOK_MS = 500;
+/**
+ * The most updates of one session that are not its end the update sender holds while the cell is
+ * away, beside the one on its way; past it the oldest go.
+ */
+export const UPDATES_HELD_MAX = 32;
 
 /** The work's timing, which a test shortens. */
 export type WorkTiming = {
@@ -154,6 +174,19 @@ export type UpdateSenderOptions = {
 
 type Said = { readonly update: SessionUpdate; readonly sandboxId?: string };
 
+/** A session's updates not yet sent, in order, and whether this outage dropped some already. */
+type Waiting = { readonly items: Said[]; overflowed: boolean };
+
+/**
+ * An update the next of its kind replaces at the cell, so the first to go when too many wait: a
+ * title or an agent run's report, with no status, link or sandbox id beside it.
+ */
+const replaceable = (said: Said): boolean =>
+  said.sandboxId === undefined &&
+  said.update.status === undefined &&
+  said.update.link === undefined &&
+  said.update.hostUrl === undefined;
+
 /**
  * The runner's one way to say a session's updates. Per session they go out one at a time, in the
  * order said, each made again after a jittered wait (doubling to 30 s) while the cell does not
@@ -163,6 +196,9 @@ type Said = { readonly update: SessionUpdate; readonly sandboxId?: string };
  * ends a session whose lease goes without its end). Any other refused update is dropped, with a
  * line naming the session alone. `lost` marks the lease lost (`LeaseBook.lose`), which its keeper
  * abandons.
+ * At most `UPDATES_HELD_MAX` of a session's updates that are not its end wait their turn; past it
+ * the oldest replaceable one goes (a title, a report), else the oldest that is not an end, with one
+ * line per session until its line empties. An end is never dropped.
  * `say` returns once the update waits its turn, never waiting for the cell. Its senders run in
  * the scope it is made in.
  */
@@ -175,7 +211,7 @@ export const makeUpdateSender = (
     const random = options.random ?? Math.random;
     const { cell, book, log } = options;
     /** Each session's updates not yet sent, in order: there while its sender runs. */
-    const waiting = new Map<string, Said[]>();
+    const waiting = new Map<string, Waiting>();
 
     const sendOne = (sessionId: string, said: Said): Effect.Effect<void> =>
       Effect.gen(function* () {
@@ -222,7 +258,7 @@ export const makeUpdateSender = (
     const drain = (sessionId: string): Effect.Effect<void> =>
       Effect.gen(function* () {
         for (;;) {
-          const next = waiting.get(sessionId)?.shift();
+          const next = waiting.get(sessionId)?.items.shift();
           if (next === undefined) {
             waiting.delete(sessionId);
             return;
@@ -230,6 +266,20 @@ export const makeUpdateSender = (
           yield* sendOne(sessionId, next);
         }
       });
+
+    /**
+     * Holds `said` behind `queued`; past `UPDATES_HELD_MAX` updates that are not an end, drops
+     * the oldest replaceable one, else the oldest that is not an end. Answers whether it dropped.
+     */
+    const hold = (queued: Waiting, said: Said): boolean => {
+      queued.items.push(said);
+      const notEnds = queued.items.filter((each) => endOf(each.update) === null);
+      if (notEnds.length <= UPDATES_HELD_MAX) return false;
+      const dropped = notEnds.find(replaceable) ?? notEnds[0];
+      if (dropped === undefined) return false;
+      queued.items.splice(queued.items.indexOf(dropped), 1);
+      return true;
+    };
 
     // The queue and its sender's fork are one step an interrupt cannot cut, so no queue is left
     // that no fiber sends.
@@ -242,10 +292,13 @@ export const makeUpdateSender = (
           const said: Said = sandboxId === undefined ? { update } : { update, sandboxId };
           const queued = waiting.get(sessionId);
           if (queued !== undefined) {
-            queued.push(said);
-            return Effect.void;
+            if (!hold(queued, said) || queued.overflowed) return Effect.void;
+            queued.overflowed = true;
+            return log(
+              `session ${sessionId}'s updates wait on the cell: past ${UPDATES_HELD_MAX} held, the oldest are dropped`,
+            );
           }
-          waiting.set(sessionId, [said]);
+          waiting.set(sessionId, { items: [said], overflowed: false });
           return Effect.forkIn(drain(sessionId), scope).pipe(Effect.asVoid);
         }),
       );
@@ -313,6 +366,8 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
     const stopsAsked = new Set<string>();
     /** Each session's last token write: the next one waits for it, so tokens land in order. */
     const lastTokenWrite = new Map<string, Fiber.Fiber<void>>();
+    /** The sessions whose lease was renewed to an expiry already past: said once each. */
+    const pastExpirySaid = new Set<string>();
 
     const retryDelay = (failures: number) =>
       Duration.millis(retryDelayMs(failures, random(), timing.retryFirstMs, timing.retryMaxMs));
@@ -345,6 +400,7 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         secrets.forget(sessionId);
         stopsAsked.delete(sessionId);
         lastTokenWrite.delete(sessionId);
+        pastExpirySaid.delete(sessionId);
         book.drop(sessionId);
       });
 
@@ -410,6 +466,12 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           return { at: nowMs, late: 0 };
         }
         book.renewed(sessionId, renewal.leaseExpiresAt);
+        if (renewal.leaseExpiresAt * 1000 <= nowMs && !pastExpirySaid.has(sessionId)) {
+          pastExpirySaid.add(sessionId);
+          yield* log(
+            `session ${sessionId}'s lease ${lease.lease} was renewed to an expiry already past by this runner's clock: is its clock ahead of the cell's?`,
+          );
+        }
         if (renewal.gitToken !== undefined) {
           const token = renewal.gitToken.token;
           // Held before it is written, so a line that echoes it is scrubbed from the start.
@@ -417,7 +479,12 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           yield* writeToken(sessionId, token);
         }
         if (renewal.stop) yield* askStop(sessionId);
-        return { at: nowMs + renewAfterMs(renewal.leaseExpiresAt, nowMs), late: 0 };
+        // A second at least, as after a failure: an expiry at or before this runner's clock (a
+        // clock ahead of the cell's) would otherwise have it renewed again at once, for good.
+        return {
+          at: nowMs + Math.max(timing.renewRetryMinMs, renewAfterMs(renewal.leaseExpiresAt, nowMs)),
+          late: 0,
+        };
       });
 
     /**
@@ -427,6 +494,7 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
     const release = (sessionId: string): Effect.Effect<void> =>
       Effect.gen(function* () {
         for (let failures = 1; ; failures += 1) {
+          // Gone from the book (only `forget` drops it, a lost lease stays as `lost`): no call.
           if (book.endStateOf(sessionId) === null) return;
           const lease = book.leaseOf(sessionId);
           if (lease === null) return yield* abandon(sessionId, lostLine(sessionId));
@@ -457,7 +525,8 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
 
     /**
      * A held lease's keeper: renews it when due, abandons it once lost, and lets it go once its
-     * end is taken and its record's copy is over. Nothing else ends it.
+     * end is taken, its session's path is over (`settled`) and its record's copy is over. Nothing
+     * else ends it.
      */
     const keeper = (sessionId: string): Effect.Effect<void> =>
       Effect.gen(function* () {
@@ -467,7 +536,11 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           const state = book.endStateOf(sessionId);
           if (state === null) return;
           if (state === 'lost') return yield* abandon(sessionId, lostLine(sessionId));
-          if (state === 'applied' && COPY_OVER.has(copies.done(sessionId))) {
+          if (
+            state === 'applied' &&
+            sessions.settled(sessionId) &&
+            COPY_OVER.has(copies.done(sessionId))
+          ) {
             return yield* release(sessionId);
           }
           const nowMs = yield* Clock.currentTimeMillis;

@@ -98,8 +98,20 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   keeper (its renewals and its release) and the update sender (`makeWork`,
   `makeUpdateSender`, over one `LeaseBook`); a refused update is dropped, a
   refused end counts as taken, a refused release abandons its session and a
-  refused claim is given up. `recordCopies.ts` calls its `batch` and `seal`
-  ("Copying a session's record out"). `sandboxSessions.ts` runs each claimed
+  refused claim is given up. While the cell is away a session holds at most
+  `UPDATES_HELD_MAX` (32) updates that are not its end; past it the oldest
+  title or report goes (the next replaces it), else the oldest of the rest,
+  never an end, with one line per session per outage. A keeper renews a third
+  of the way to the expiry the cell answered, never sooner than a second
+  (`RENEW_RETRY_MIN_MS`), and logs once per lease an expiry already past by the
+  runner's clock: it renews from the expiry the cell answers, so the runner's
+  clock must be kept in time (NTP). It lets the lease go only once the
+  session's end is taken, its path in `sandboxSessions.ts` is over
+  (`SandboxSessions.settled`: its command's last line read and its record
+  ended, or it never started or was let go, since an end can be said while the
+  command still runs) and its record's copy is over, so the session's secrets
+  are held until nothing more of it is read. `recordCopies.ts` calls its
+  `batch` and `seal` ("Copying a session's record out"). `sandboxSessions.ts` runs each claimed
   session ("A session's sandbox", below), and says its updates through the
   update sender.
 - `src/main.ts` is the bin: it listens for SIGTERM and SIGINT, then imports
@@ -527,9 +539,10 @@ out.
   lacks. What it scrubs is a `SessionSecrets` (`core/sessionSecrets.ts`): those
   two from the start, and each held session's model key and git tokens, added at
   its claim (a token a renewal rotated in too, so the old one stays scrubbed)
-  and forgotten at its release, so a key or token is taken out of every log
-  line, update and record line from the claim that brought it until the session
-  is released. Its log lines (stderr, `consola-runner: …`)
+  and forgotten at its release, which waits for the session's last line to be
+  read (`settled`), so a key or token is taken out of every log line, update
+  and record line from the claim that brought it until the session is
+  released. Its log lines (stderr, `consola-runner: …`)
   and every update are scrubbed of the set's values (`scrubSecrets`, as they
   are and URL-encoded, each made the protocol's
   `REDACTED`, as the start script makes the git token), errors and
@@ -688,8 +701,9 @@ in the runner's scope: a sender for each copy with something to send, and
   acknowledges its seal, `sealed` after, `dropped` (refused, given up, lost,
   let go, its own reader's refusal, the holds' cap), and `none` for a session
   whose host printed no head. The work lets a session's lease go only once its
-  end is taken and its copy is not `copying` (`work.ts`), so the runner holds
-  the lease, and renews it, while the seal goes; a release that comes with a
+  end is taken, its session is `settled` and its copy is not `copying`
+  (`work.ts`), so the runner holds the lease, and renews it, while the seal
+  goes; a release that comes with a
   copy dropped has the cell seal what it holds `unfinished` itself. A copy
   forgotten (sealed, or
   dropped once its session ended) is remembered by its outcome, the newest
@@ -752,9 +766,10 @@ claims, the update sender a stand-in that reads every call as the cell would
 (the sandbox's id said first; the git token's file written before the start
 script, by a command naming no token, and a fresh one written over it, the
 newest last; no token in any update, log line, variable or command line; a
-session let go read, renewed and stopped no more, its copy dropped; a stop, an
-abandon or a token before the start began or while it runs; a session's
-record lines reach its own copy alone, scrubbed, and its end seals it, over a
+session let go read, renewed and stopped no more, its copy dropped; a session
+not `settled` while its sandbox's stop, behind its end said, is still under
+way; a stop, an abandon or a token before the start began or while it runs; a
+session's record lines reach its own copy alone, scrubbed, and its end seals it, over a
 stand-in of the cell's record calls that reads each as the cell would; a record
 line that is refused, not JSON or too long ends what the copy takes, its seal
 says `copy-fell-behind`, and a finishing stop waits no more for its
@@ -796,10 +811,16 @@ Its settings live in `packages/runner/.env`, made by copying `.env.example`
 beside it, which says what every line is for: `CONSOLA_RUNNER_SECRET` (the
 API's `RUNNER_SECRET`), `E2B_API_KEY` and `CONSOLA_SESSION_TEMPLATE`. It is never committed, and `pnpm install`
 links a worktree's to the main checkout's. `pnpm dev:cloud:all`
-(`tools/dev-cloud.mjs`) starts the runner once the API answers, when that file
-exists and the API's `.env` sets `RUNNER_SECRET`; a runner's `.env` still at
-`packages/host/.env`, where it lived while the runner was the host's, is read
-there, with a line saying to move it. The whole local cloud session demo, the
+(`tools/dev-cloud.mjs`, its runner's part `tools/dev-runner.mjs`) starts the
+runner once the API answers, only when that file exists, the API's `.env` sets
+`RUNNER_SECRET` and `CONNECTION_SECRETS_KEY` (which the pool opens each
+workspace's model key with), and it sets no `RUNNER_WORKSPACE_ID` (the runner
+serves the shared pool); otherwise it says which is missing and starts none. A
+runner's `.env` still at `packages/host/.env`, where it lived while the runner
+was the host's, is read there, with a line saying to move it. Once it starts,
+it says what a workspace needs before its sessions start: a model key for its
+harness in Settings › Model keys, and GitHub connected for a session on a
+repository. The whole local cloud session demo, the
 template and the gateway included, is `packages/host/AGENTS.md`'s "Local cloud
 session demo".
 

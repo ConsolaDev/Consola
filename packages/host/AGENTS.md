@@ -1968,8 +1968,8 @@ and nobody approves.
   checkout of the pull request's head, whose `.claude` settings, hooks and `CLAUDE.md` the CLI
   loads, and the sandbox holds the session's git token, in the file git and `gh` read
   (`CONSOLA_GIT_TOKEN_FILE`, `CONSOLA_GH_TOKEN_FILE`): narrowed to the run's one repository, with
-  write to its contents, pull requests and workflows, for an hour and renewed while it runs,
-  whoever opened the pull request. Nothing skips a fork or an author outside the organisation. So
+  write to its contents and pull requests, and to its workflows where the installation accepted
+  that, for an hour and renewed while it runs, whoever opened the pull request. Nothing skips a fork or an author outside the organisation. So
   a runner serves agent runs only on repositories whose contributors are trusted, until untrusted
   heads are refused.
 - **No repository, no checkout.** A run of a factory that names no repository (a request from
@@ -2158,13 +2158,14 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
 
 ## The runner
 
-A workspace's runner, `consola-runner`, is `@consola/runner`
-(`packages/runner/AGENTS.md`): it asks the cell's shared pool for work over
-HTTPS, makes each session it claims a sandbox from the `consola-session`
-template, whose start script runs this host (`consola-host session`), reads
-the host's stdout, and stops the sandbox. It was this package's `consola-host
-runner` until CON-184 split it out, so that it loads no agent code and none of
-its code rides into a sandbox in the host's bundle.
+The runner, `consola-runner`, is `@consola/runner`
+(`packages/runner/AGENTS.md`), which serves every workspace: it asks the
+cell's shared pool for work over HTTPS, makes each session it claims a sandbox
+from the `consola-session` template, whose start script runs this host
+(`consola-host session`), reads the host's stdout, and stops the sandbox. It
+was this package's `consola-host runner` until CON-184 split it out, so that it
+loads no agent code and none of its code rides into a sandbox in the host's
+bundle.
 
 The two share no code, only contracts: `@consola/runner-protocol` (the lines
 the host prints, the pass it checks, the template's name, `SESSION_TEMPLATE`

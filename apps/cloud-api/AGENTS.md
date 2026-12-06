@@ -2512,7 +2512,9 @@ number is, which the records' store shares.
   `SessionPool` is `createLeasedPool`, `Api.pool` runs the sweep, and the
   socket refuses every runner (401, as with no runner). With no runner
   configured at all, both doors refuse and every start answers `no_runner`.
-  Socket mode stays while the workspace runners that dial the socket remain.
+  Socket mode stays while the workspace runners that dial the socket remain:
+  no runner of this repository dials it since PR G ("the runner over HTTPS",
+  `@consola/runner` calls the pool's routes alone), and it goes in PR I.
   Several copies of the app may serve the pool on one database: each holds its
   own polls and its own sweep, and the store's compare-and-sets keep them from
   acting on one lease twice.

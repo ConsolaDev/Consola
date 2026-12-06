@@ -811,6 +811,71 @@ describe('makeSandboxSessions', () => {
       }),
     ));
 
+  it('is not settled while a session whose end is said still stops its sandbox and reads its command, and is once that is over', () =>
+    run(
+      Effect.gen(function* () {
+        // The sandbox's stop waits for the test, so the command runs on behind the end said.
+        let letStop: () => void = () => undefined;
+        const stopHeld = new Promise<void>((done) => {
+          letStop = done;
+        });
+        const h = yield* harness({
+          fake: {
+            programs: {
+              'consola-session-start': async (child) => {
+                child.stdout(
+                  line({ type: 'exit', reason: 'clone-failed', message: 'Repository not found' }),
+                );
+                await child.killed;
+              },
+            },
+          },
+          provider: (fake) => ({
+            ...byId(fake),
+            create: async (options) => {
+              const sandbox = await fake.create(options);
+              return {
+                ...sandbox,
+                stop: async () => {
+                  await stopHeld;
+                  await sandbox.stop();
+                },
+              };
+            },
+          }),
+        });
+        // A session the runner never started has nothing left to read.
+        expect(h.sessions.settled('session-acme-41')).toBe(true);
+        yield* h.start(startOf('session-acme-41'));
+        expect(h.sessions.settled('session-acme-41')).toBe(false);
+        expect(yield* h.next).toMatchObject({ status: 'failed', error: 'Repository not found' });
+        // Its end is said, so the work may hear it taken; its command still runs.
+        yield* Effect.sleep(Duration.millis(200));
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+        expect(h.sessions.settled('session-acme-41')).toBe(false);
+        letStop();
+        yield* h.untilEnded('session-acme-41');
+        expect(h.fake.sandboxes[0]?.state).toBe('stopped');
+        expect(h.sessions.settled('session-acme-41')).toBe(true);
+        expectNoSecret(h);
+      }),
+    ));
+
+  it('is settled once a session is let go, though its command runs on', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+        });
+        yield* h.start(startOf('session-acme-42'));
+        expect(yield* h.next).toMatchObject({ status: 'running' });
+        expect(h.sessions.settled('session-acme-42')).toBe(false);
+        yield* h.sessions.abandon('session-acme-42');
+        expect(h.sessions.settled('session-acme-42')).toBe(true);
+        expect(h.fake.sandboxes[0]?.state).toBe('running');
+      }),
+    ));
+
   it("reads the start script's clone-failed only before ready", () =>
     run(
       Effect.gen(function* () {

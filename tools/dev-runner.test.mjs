@@ -99,6 +99,11 @@ test("the runner calls the API's address on loopback, and names no runner id", (
   assert.equal(runnerArgs(RUNNER_ENV, '3100').includes('--cell-url'), false);
 });
 
-test('the line said as the runner starts names Settings › Model keys', () => {
+test('the line said as the runner starts names a model key for each harness, and GitHub', () => {
   assert.match(RUNNER_NEEDS_A_KEY, /Settings › Model keys/);
+  // A key for the harness a session runs on, whichever it is: not Anthropic's alone.
+  assert.match(RUNNER_NEEDS_A_KEY, /model key for its harness/);
+  assert.doesNotMatch(RUNNER_NEEDS_A_KEY, /Anthropic/);
+  // A session on a repository needs the workspace's GitHub connected.
+  assert.match(RUNNER_NEEDS_A_KEY, /GitHub connected/);
 });

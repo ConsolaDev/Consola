@@ -535,8 +535,9 @@ nowhere (`session.start` leaves `repository` out; `packages/runner/AGENTS.md`,
 "A session with no repository"). A person's New session from a factory in the web
 app starts its orchestrator too, a request only they see (`apps/cloud-api/AGENTS.md`,
 "Requests from the web"). Known gap: the sandbox holds the session's git
-token (narrowed to its one repository, with write to its contents, pull requests
-and workflows, for an hour and renewed while it runs) and loads the pull
+token (narrowed to its one repository, with write to its contents and pull
+requests, and to its workflows where the installation accepted that, for an
+hour and renewed while it runs) and loads the pull
 request's own `.claude` settings, whoever opened it, so a runner serves agent
 runs only on repositories whose contributors are trusted.
 

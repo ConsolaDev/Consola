@@ -102,8 +102,8 @@ export const RUNNER_SECRET_VARIABLES = ['CONSOLA_RUNNER_SECRET', 'E2B_API_KEY'] 
 
 /**
  * Variables an earlier runner read and this one does not: the pool gives each session its own
- * key and tokens with its claim. They are looked at for presence alone (`name in env`, non-empty),
- * never for their value, so the runner can say a leftover one does nothing.
+ * key and tokens with its claim. They are looked at for presence alone (`name in env`, an empty
+ * value counting as set), never for their value, so the runner can say a leftover one does nothing.
  */
 export const NO_LONGER_READ = [
   'CONSOLA_RUNNER_REPOSITORIES',

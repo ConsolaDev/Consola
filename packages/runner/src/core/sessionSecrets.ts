@@ -5,8 +5,10 @@
  * renewal rotated in is added the same way, so the old one stays scrubbed too. Pure: no I/O.
  *
  * A session's values are forgotten only after its last stderr line is read and its record's seal
- * is answered (the release): `StderrTail` and the record copy scrub with the forms current when
- * they flush, so forgetting earlier would let a late line through.
+ * is answered (the release, which waits for both: `SandboxSessions.settled` and the copy's
+ * state), even when its end was said while its command still ran: `StderrTail` and the record
+ * copy scrub with the forms current when they flush, so forgetting earlier would let a late line
+ * through.
  *
  * Scrubbers read `values()` and recompute their forms only when `version()` moves.
  */

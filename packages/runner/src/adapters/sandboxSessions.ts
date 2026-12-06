@@ -16,6 +16,9 @@
  * the runner not: each sandbox is leased for `SANDBOX_LEASE_SECONDS` and renewed while the runner
  * holds it, never past the cap. A session let go (`abandon`: its lease is another runner's) is
  * the exception: it is read no more, and its sandbox is left running, renewed by no one here.
+ * A session is `settled` once its path here is over (its command's last line read, its record
+ * ended) or it was let go: the work lets its lease go, and forgets its secrets, only then, since
+ * its end can be said while its command still runs.
  */
 import {
   isHostHeaders,
@@ -1194,6 +1197,12 @@ export const makeSandboxSessions = (
           concurrency: 'unbounded',
         });
       }),
+      settled: (sessionId) => {
+        // Held from its start until its path's last step: its command's last line read and its
+        // record ended (or no command ran). One let go is read no more.
+        const session = held.get(sessionId);
+        return session === undefined || session.abandoned;
+      },
     };
     return sessions;
   });

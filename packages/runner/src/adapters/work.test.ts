@@ -20,7 +20,7 @@ import { makeSessionSecrets } from '../core/sessionSecrets.ts';
 import type { SecretSource, SessionSecrets } from '../core/sessionSecrets.ts';
 import { CellUnreachable } from './cellApi.ts';
 import type { CellApi } from './cellApi.ts';
-import { makeUpdateSender, makeWork } from './work.ts';
+import { makeUpdateSender, makeWork, UPDATES_HELD_MAX } from './work.ts';
 import type { CopyState, SandboxSessions, Say, Work, WorkTiming } from './work.ts';
 
 const RUNNER_ID = 'runner-sprocket';
@@ -229,12 +229,14 @@ type WriteGate = { wait: (token: string) => Effect.Effect<void> };
 /**
  * Sessions that only record what they are asked, and the secrets the runner held as each ask came
  * (`heldWhen`). A token write records its start and its end (`writes`), and waits for `gate` first.
+ * A session is settled unless a test names it in `unsettled` (its command still being read).
  */
 const standInSessions = (secrets: SecretSource) => {
   const calls: SessionCall[] = [];
   const heldAt = new Map<SessionCall, readonly string[]>();
   const writes: string[] = [];
   const gate: WriteGate = { wait: () => Effect.void };
+  const unsettled = new Set<string>();
   const record = (call: SessionCall) =>
     Effect.sync(() => {
       calls.push(call);
@@ -251,6 +253,7 @@ const standInSessions = (secrets: SecretSource) => {
         Effect.andThen(Effect.sync(() => void writes.push(`end ${token}`))),
       ),
     stopAll: record({ kind: 'stopAll' }),
+    settled: (sessionId) => !unsettled.has(sessionId),
   };
   const of = (kind: SessionCall['kind'], sessionId?: string) =>
     calls.filter(
@@ -260,7 +263,7 @@ const standInSessions = (secrets: SecretSource) => {
     );
   const heldWhen = (call: SessionCall | undefined): readonly string[] =>
     call === undefined ? [] : (heldAt.get(call) ?? []);
-  return { sessions, calls, of, heldWhen, writes, gate };
+  return { sessions, calls, of, heldWhen, writes, gate, unsettled };
 };
 
 type Rig = {
@@ -894,6 +897,33 @@ describe('the work: a keeper', () => {
       },
     );
   });
+
+  it("waits the least wait after a renewal whose answered expiry is past by the runner's clock, and says so once", () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          yield* until('five renewals', () => rig.cell.of('renew', 's1').length >= 5);
+          const at = rig.cell.of('renew', 's1').map((call) => call.at);
+          // Not one call per round trip: each renewal after the first waits the least wait.
+          for (let i = 1; i < at.length; i += 1) {
+            expect((at[i] ?? 0) - (at[i - 1] ?? 0)).toBeGreaterThanOrEqual(100 - 2);
+          }
+          const said = rig.logged.filter((line) => line.includes('already past'));
+          expect(said).toEqual([
+            "session s1's lease 4 was renewed to an expiry already past by this runner's clock: is its clock ahead of the cell's?",
+          ]);
+          expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 4 });
+        }),
+      {
+        timing: { ...FAST, renewRetryMinMs: 100 },
+        script: (script) => {
+          // A runner whose clock is ahead of the cell's: every expiry it answers is past.
+          script.claim = (sessionId, call) => claimOf(sessionId, call.lease + 1, { expiresIn: 1 });
+          script.renew = () => renewalIn(-5);
+        },
+      },
+    ));
 });
 
 describe('the work: a release', () => {
@@ -937,6 +967,28 @@ describe('the work: a release', () => {
         yield* holdS1(rig);
         rig.copies.set('s1', 'dropped');
         yield* rig.say('s1', update('s1', { status: 'stopped' }));
+        yield* until('released', () => rig.cell.of('release', 's1').length === 1);
+        yield* until('dropped', () => rig.book.size() === 0);
+        expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
+        expect(rig.sessions.of('abandon')).toEqual([]);
+      }),
+    ));
+
+  it("waits, its secrets held, until the session's last line is read, though its end is taken and it has no record", () =>
+    withWork((rig) =>
+      Effect.gen(function* () {
+        yield* holdS1(rig);
+        // Its end said while its command runs on (a failed clone, the runner's shutdown): its
+        // sandbox is still being stopped, and its last lines read, after the end is taken.
+        rig.sessions.unsettled.add('s1');
+        yield* rig.say('s1', update('s1', { status: 'failed', error: 'The clone failed.' }));
+        yield* until('end applied', () => rig.book.endStateOf('s1') === 'applied');
+        yield* pause(150);
+        expect(rig.cell.of('release')).toEqual([]);
+        expect(rig.secrets.values()).toEqual(expect.arrayContaining([MODEL_KEY, GIT_TOKEN]));
+        expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 4 });
+
+        rig.sessions.unsettled.delete('s1');
         yield* until('released', () => rig.cell.of('release', 's1').length === 1);
         yield* until('dropped', () => rig.book.size() === 0);
         expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
@@ -1178,6 +1230,68 @@ describe('the update sender', () => {
         },
       },
     ));
+
+  it("holds at most UPDATES_HELD_MAX of a session's updates while the cell is away, the oldest title first, never an end, and says so once an outage", () => {
+    let updates: 'applied' | Unreachable = UNREACHABLE;
+    const titles = (from: number, to: number, prefix: string) =>
+      Array.from({ length: to - from + 1 }, (_, i) => `${prefix} ${from + i}`);
+    const running = update('s1', { status: 'running', hostUrl: 'https://sbx-sprocket-1.example' });
+    return withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          // The first outage: one title on its way, then the host's address and more titles
+          // than are held behind it.
+          yield* rig.say('s1', update('s1', { title: 'first 0' }));
+          yield* until('first 0 sent', () => rig.cell.of('update', 's1').length >= 1);
+          yield* rig.say('s1', running);
+          for (const title of titles(1, UPDATES_HELD_MAX + 8, 'first')) {
+            yield* rig.say('s1', update('s1', { title }));
+          }
+          updates = 'applied';
+          const last = `first ${UPDATES_HELD_MAX + 8}`;
+          yield* until('first outage over', () =>
+            rig.cell.of('update', 's1').some((call) => call.call.update.title === last),
+          );
+          yield* pause(100);
+
+          // The second: titles only, then the end, which is never dropped.
+          updates = UNREACHABLE;
+          const before = rig.cell.of('update', 's1').length;
+          yield* rig.say('s1', update('s1', { title: 'second 0' }));
+          yield* until('second 0 sent', () => rig.cell.of('update', 's1').length > before);
+          for (const title of titles(1, UPDATES_HELD_MAX + 3, 'second')) {
+            yield* rig.say('s1', update('s1', { title }));
+          }
+          yield* rig.say('s1', update('s1', { status: 'stopped' }));
+          updates = 'applied';
+          yield* until('end applied', () => rig.book.endStateOf('s1') === 'applied');
+
+          const taken = rig.cell
+            .of('update', 's1')
+            .map((call) => call.call.update)
+            .filter((said) => said.title !== 'first 0' && said.title !== 'second 0');
+          // The host's address outlives the titles behind it; the oldest titles went.
+          expect(taken).toEqual([
+            running,
+            ...titles(10, UPDATES_HELD_MAX + 8, 'first').map((title) => update('s1', { title })),
+            ...titles(4, UPDATES_HELD_MAX + 3, 'second').map((title) => update('s1', { title })),
+            update('s1', { status: 'stopped' }),
+          ]);
+          const said = rig.logged.filter((line) => line.includes('the oldest are dropped'));
+          expect(said).toEqual([
+            `session s1's updates wait on the cell: past ${UPDATES_HELD_MAX} held, the oldest are dropped`,
+            `session s1's updates wait on the cell: past ${UPDATES_HELD_MAX} held, the oldest are dropped`,
+          ]);
+          for (const line of rig.logged) expect(line).not.toMatch(/(first|second) \d/);
+        }),
+      {
+        script: (script) => {
+          script.update = () => updates;
+        },
+      },
+    );
+  });
 
   it('returns before the cell answers', () =>
     withWork(

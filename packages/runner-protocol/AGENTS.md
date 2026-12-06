@@ -11,7 +11,10 @@ What a runner (`@consola/runner`, `packages/runner`), its cell, the cloud app
 (`apps/cloud-api`), and the session hosts it starts (`@consola/host`) say to
 each other, written once so that no side keeps its own copy:
 
-- the messages over the runner's socket. Runner to cell: `hello`
+- the messages over the runner's socket, which no runner of this repository
+  dials since PR G ("the runner over HTTPS": `@consola/runner` makes the
+  pool's calls alone, below); the socket and these messages go in PR I.
+  Runner to cell: `hello`
   (`runnerId`, the `repositories` and `harnesses` it offers, the
   `runningSessionIds` it still holds, `endedSessions`, the sessions that
   ended while the socket was down, each with its real end, and, optional,
