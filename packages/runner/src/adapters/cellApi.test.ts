@@ -476,6 +476,25 @@ describe('what the cell answers', () => {
     expect((await unreachable(bare.api.claim(SESSION, LEASE))).field).toBeUndefined();
   });
 
+  it('is unreachable, never unreadable, on an empty 200: no answer of the cell’s, so tried again', async () => {
+    const { api, lines } = setUp(await startCell(() => ({ status: 200, text: '' })));
+    const calls: Array<[string, Effect.Effect<unknown, CellUnreachable>]> = [
+      ['work', api.work(query)],
+      ['claim', api.claim(SESSION, LEASE)],
+      ['renew', api.renew(SESSION, LEASE)],
+      ['batch', api.batch(SESSION, batch)],
+      ['seal', api.seal(SESSION, seal)],
+    ];
+    for (const [route, call] of calls) {
+      const failure = await unreachable(call);
+      expect(failure).toMatchObject({ refused: false });
+      // A claim's would otherwise be given up, and its session ended `claim_unreadable`.
+      expect(failure.unreadable).toBeUndefined();
+      expect(lines.at(-1)).toBe(`the cell did not answer ${route} (answer empty)`);
+    }
+    expect(lines).toHaveLength(calls.length);
+  });
+
   it('is unreachable on a body that is not JSON or is too large', async () => {
     const notJson = setUp(await startCell(() => ({ status: 200, text: '<html>' })));
     expect((await unreachable(notJson.api.renew(SESSION, LEASE))).refused).toBe(false);

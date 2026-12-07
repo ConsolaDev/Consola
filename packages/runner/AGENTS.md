@@ -92,7 +92,9 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   reach (never edited by hand; `apiContract.test.ts` fails while it is stale).
   Every 2xx body is read again with the protocol's reader, a refusal is
   `CellUnreachable` marked `unreadable`, with the field the reason named
-  (`fieldOfReason`), and logged through `safeReason`; a 409 `lease_taken` is
+  (`fieldOfReason`), and logged through `safeReason`; a body that is empty or
+  no JSON (a proxy's, say) is no answer the cell gave, so it is never
+  `unreadable`: the cell is unreachable, and the call tried again; a 409 `lease_taken` is
   `'taken'`, a 410 `'ended'`, a 409 `lease_lost` `'lost'`, a give-up's 404 or
   405 `'unknown'` (a cell older than the call, with no route for it), and any
   other status, a network failure or a timeout is `CellUnreachable`, which the

@@ -38,7 +38,9 @@ import type { paths } from './api/apiContract.ts';
  *   `readRecordAnswer`), and what it refuses is `CellUnreachable` marked `unreadable`, with the
  *   field the reader named (`fieldOfReason`), logged with the reader's reason through
  *   `safeReason`. The cell would answer the same call the same, so a caller never makes it again
- *   as if the cell were away: a claim is given up (`giveUp`), and a renewal fails its session.
+ *   as if the cell were away: a start's claim is given up (`giveUp`), and a renewal is logged
+ *   (`work.ts`). A body that is none at all or no JSON (an empty 200 from a proxy, an HTML page)
+ *   is no answer the cell gave: unreachable, never `unreadable`, and tried again.
  * - **A status is a decision, or the cell is unreachable.** 409 `lease_taken` (a claim) is
  *   `'taken'`, 410 `'ended'`, 409 `lease_lost` `'lost'`; 204 is no work, `'applied'`, `'released'`,
  *   `'given-up'`; and a give-up answered 404 or 405 is `'unknown'`, a cell older than the call,
@@ -239,10 +241,18 @@ export function makeCellApi(options: CellApiOptions): CellApi {
     unreachable(`the cell answered ${route} ${status}`, status === 400 || status === 413);
 
   /**
-   * A body read again with the protocol's reader, or the cell unreachable with its reason, marked
-   * `unreadable` with the field the reason names.
+   * A 2xx body read again with the protocol's reader (`read`), or the cell unreachable with its
+   * reason, marked `unreadable` with the field the reason names. A body that is none at all (an
+   * empty 200, from a proxy that cut it, say) is no answer of the cell's: unreachable, and tried
+   * again, as a body that is no JSON is.
    */
-  const reading = <T>(route: Route, read: ReadResult<T>): Effect.Effect<T, CellUnreachable> => {
+  const reading = <T>(
+    route: Route,
+    body: unknown,
+    readBody: (body: unknown) => ReadResult<T>,
+  ): Effect.Effect<T, CellUnreachable> => {
+    if (body === undefined) return unreachable(`the cell did not answer ${route} (answer empty)`);
+    const read = readBody(body);
     if (read.ok) return Effect.succeed(read.value);
     const problem = `the cell's answer to ${route} is unreadable (${safeReason(read.reason)})`;
     const field = fieldOfReason(read.reason);
@@ -272,7 +282,7 @@ export function makeCellApi(options: CellApiOptions): CellApi {
       );
       if (answered.status === 204) return null;
       if (answered.status !== 200) return yield* unexpected('work', answered.status);
-      return yield* reading('work', readRunnerWork(answered.body));
+      return yield* reading('work', answered.body, readRunnerWork);
     }),
 
     claim: Effect.fn('claim')(function* (sessionId: string, call: LeaseCall) {
@@ -287,7 +297,7 @@ export function makeCellApi(options: CellApiOptions): CellApi {
         }),
       );
       if (answered.status === 200) {
-        return yield* reading('claim', readSessionClaim(answered.body, sessionId));
+        return yield* reading('claim', answered.body, (body) => readSessionClaim(body, sessionId));
       }
       if (answered.status === 409 && errorCode(answered.body) === 'lease_taken') return 'taken';
       if (answered.status === 410) return 'ended';
@@ -303,7 +313,7 @@ export function makeCellApi(options: CellApiOptions): CellApi {
           ...bearer,
         }),
       );
-      if (answered.status === 200) return yield* reading('renew', readRenewal(answered.body));
+      if (answered.status === 200) return yield* reading('renew', answered.body, readRenewal);
       if (answered.status === 409 && errorCode(answered.body) === 'lease_lost') return 'lost';
       return yield* unexpected('renew', answered.status);
     }),
@@ -332,7 +342,9 @@ export function makeCellApi(options: CellApiOptions): CellApi {
         }),
       );
       if (answered.status === 200) {
-        return yield* reading('batch', readRecordAnswer(answered.body, sessionId));
+        return yield* reading('batch', answered.body, (body) =>
+          readRecordAnswer(body, sessionId),
+        );
       }
       if (answered.status === 409 && errorCode(answered.body) === 'lease_lost') return 'lost';
       return yield* unexpected('batch', answered.status);
@@ -348,7 +360,7 @@ export function makeCellApi(options: CellApiOptions): CellApi {
         }),
       );
       if (answered.status === 200) {
-        return yield* reading('seal', readRecordAnswer(answered.body, sessionId));
+        return yield* reading('seal', answered.body, (body) => readRecordAnswer(body, sessionId));
       }
       if (answered.status === 409 && errorCode(answered.body) === 'lease_lost') return 'lost';
       return yield* unexpected('seal', answered.status);
