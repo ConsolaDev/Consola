@@ -713,6 +713,40 @@ describe('the listeners', () => {
     expect(served.logged.text()).not.toContain('sk-sprocket');
   });
 
+  it('log a request whose caller hung up before any answer as aborted, with no status', async () => {
+    let reached: () => void = () => {};
+    const arrived = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const served = await listening(
+      (request) => {
+        reached();
+        return new Promise<Response>((answered) => {
+          request.signal.addEventListener('abort', () => answered(new Response('too late')));
+        });
+      },
+      async () => new Response(null),
+    );
+    const hangUp = new AbortController();
+    const asking = fetch(`http://127.0.0.1:${served.runPort}/mcp/linear`, {
+      signal: hangUp.signal,
+    }).catch(() => null);
+    await arrived;
+    hangUp.abort();
+    expect(await asking).toBeNull();
+
+    const [line] = (await accessLines(served.logged, 1)).filter(
+      (each) => each.msg === 'answered a request',
+    );
+    expect(line).toMatchObject({
+      door: 'run',
+      method: 'GET',
+      route: '/mcp/{server}',
+      aborted: true,
+    });
+    expect(line).not.toHaveProperty('status');
+  });
+
   it('give every answer a request id, keeping a caller’s plain one, and log one access line each but the health check’s', async () => {
     const served = await listening(
       async () => new Response('run'),

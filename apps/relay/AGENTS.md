@@ -527,7 +527,9 @@ import the logger. `main.ts` makes the one logger,
   `inRequest`. Once its answer has gone it logs one access line, `{ door,
   method, route, status, ms }`: the door is `run` or `internal`, and the
   route a door's template (`/mcp/{server}`, `/internal/probe`) or `unknown`,
-  never the path, its query or a header. The health check is not logged. An
+  never the path, its query or a header. A caller that hung up before any
+  answer is logged with `aborted: true` and no status, since none was sent.
+  The health check is not logged. An
   agent's id is never sent on to an MCP server.
 - **Never logged**: a token, a header, a body, an address, a tool's
   arguments or result, a server's own words (`serverSaid`), and a session's

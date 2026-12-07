@@ -229,7 +229,8 @@ function listenerFor(door: Door, name: DoorName, log: Log): Server {
             door: DOOR_FIELD[name],
             method: incoming.method,
             route: door.route(path),
-            status: outgoing.statusCode,
+            // A caller that hung up before any answer got none: `statusCode` is still Node's 200.
+            ...(outgoing.headersSent ? { status: outgoing.statusCode } : { aborted: true }),
             ms: Math.round(performance.now() - started),
           }),
         );
