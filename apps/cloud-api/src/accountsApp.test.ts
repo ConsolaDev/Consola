@@ -2759,6 +2759,85 @@ describe('PUT /api/me/workspace/icon', () => {
   });
 });
 
+describe('a person’s preferences', () => {
+  const path = '/api/me/preferences';
+  const themePath = '/api/me/preferences/theme';
+
+  it('are 401 signed out, read or changed', async () => {
+    expect(await get(path)).toEqual({ status: 401, body: { error: 'signed_out' } });
+    expect(await send('PUT', themePath, { theme: 'dark' })).toEqual({
+      status: 401,
+      body: { error: 'signed_out' },
+    });
+  });
+
+  it('follow the computer until the person chooses, with no workspace open', async () => {
+    const dana = await signIn('dana@acme.test', 'Dana Ortiz');
+    expect(await get(path, dana.headers)).toEqual({ status: 200, body: { theme: 'system' } });
+  });
+
+  it('keep the theme chosen on the account, for every session of the person’s alone', async () => {
+    const dana = await signIn('dana@acme.test', 'Dana Ortiz');
+    const lee = await signIn('lee@sprocket.test', 'Lee Park');
+    expect(await send('PUT', themePath, { theme: 'dark' }, dana.headers)).toEqual({
+      status: 200,
+      body: { theme: 'dark' },
+    });
+    expect(await send('PUT', themePath, { theme: 'light' }, dana.headers)).toEqual({
+      status: 200,
+      body: { theme: 'light' },
+    });
+    // Another browser of hers follows; someone else's account does not.
+    expect((await get(path, await signInAgain(dana.personId))).body).toEqual({ theme: 'light' });
+    expect((await get(path, lee.headers)).body).toEqual({ theme: 'system' });
+  });
+
+  it('are the person’s in every workspace, and take no workspace header', async () => {
+    const dana = await signIn('dana@acme.test', 'Dana Ortiz');
+    const acmeWorkspace = await makeWorkspace(dana.headers);
+    await makeWorkspace(dana.headers, { name: 'Sprocket', slug: 'sprocket' });
+    // A page still showing Acme, which another tab switched away from, changes the theme alike.
+    expect(
+      await send('PUT', themePath, { theme: 'dark' }, shows(dana.headers, acmeWorkspace.id)),
+    ).toEqual({ status: 200, body: { theme: 'dark' } });
+    expect((await get(path, dana.headers)).body).toEqual({ theme: 'dark' });
+  });
+
+  it('refuse a theme outside the three, and a body of the wrong shape, keeping what was', async () => {
+    const dana = await signIn('dana@acme.test', 'Dana Ortiz');
+    await send('PUT', themePath, { theme: 'dark' }, dana.headers);
+    for (const theme of ['', 'Dark', 'sepia']) {
+      expect(await send('PUT', themePath, { theme }, dana.headers)).toEqual({
+        status: 400,
+        body: { error: 'theme_unknown' },
+      });
+    }
+    for (const body of [{}, { theme: 7 }, { theme: null }]) {
+      expect(await send('PUT', themePath, body, dana.headers)).toEqual({
+        status: 400,
+        body: { error: 'invalid_request' },
+      });
+    }
+    expect((await get(path, dana.headers)).body).toEqual({ theme: 'dark' });
+  });
+
+  it('refuse a change from anywhere but the web app', async () => {
+    const dana = await signIn('dana@acme.test', 'Dana Ortiz');
+    const headers = fromBrowser(dana.headers);
+    headers.set('origin', 'http://localhost:3000');
+    const response = await harness.app.request(themePath, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ theme: 'dark' }),
+    });
+    expect(await answerOf('PUT', themePath, response)).toEqual({
+      status: 403,
+      body: { error: 'bad_origin' },
+    });
+    expect((await get(path, dana.headers)).body).toEqual({ theme: 'system' });
+  });
+});
+
 describe('the front door', () => {
   it('answers 404 for a path no route serves, whoever asks', async () => {
     const dana = await signIn('dana@acme.test', 'Dana Ortiz');
@@ -2878,6 +2957,8 @@ describe('routes', () => {
       'GET /api/me',
       'PUT /api/me/workspace',
       'PUT /api/me/workspace/icon',
+      'GET /api/me/preferences',
+      'PUT /api/me/preferences/theme',
       'GET /api/me/workspace/members',
       'PATCH /api/me/workspace/members/:personId',
       'DELETE /api/me/workspace/members/:personId',

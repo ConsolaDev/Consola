@@ -1,49 +1,14 @@
 /* Consola Cloud looks like the desktop app: its surfaces, text and hairlines (Warp's, in its
    `styles/themes/dark.css` and `light.css`), its type scale (`tokens.css`), its shapes (3px rows,
    6px controls, 12px groups), and its sidebar, whose icons are never coloured. Cyan marks focus and what is
-   chosen, as on the desktop. It follows the system's colour scheme, as `main.tsx` does, so the
-   tokens switch on the same media query. Settings' own pages (`SettingsDialog.css`) are the
-   desktop's too, on Radix's tokens, which point at these. */
+   chosen, as on the desktop. Its colours are a scheme's, light or dark, as the person's theme
+   comes to (Settings › Appearance, `ui/AppTheme.tsx`). Settings' own pages (`SettingsDialog.css`)
+   are the desktop's too, on Radix's tokens, which point at these. */
 
 :root {
-  color-scheme: light dark;
-
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   /* The desktop's monospace, for what a person would type: a slug, a commit. */
   --font-mono: "JetBrains Mono Variable", ui-monospace, Menlo, Consolas, monospace;
-
-  /* The desktop's light theme: #111111 over white. */
-  --bg: #ffffff;
-  --bg-sidebar: #f3f3f3;
-  --bg-pop: #ffffff;
-  --hover: rgba(17, 17, 17, 0.1);
-  --active: rgba(17, 17, 17, 0.15);
-  --line: rgba(17, 17, 17, 0.1);
-  --line-strong: rgba(17, 17, 17, 0.15);
-  --text: rgba(17, 17, 17, 0.9);
-  --text-2: rgba(17, 17, 17, 0.6);
-  --text-3: rgba(17, 17, 17, 0.45);
-  /* Cyan as a fill (a dot, a ring), and as text, which needs the darker one on white. */
-  --cyan: #00c2ff;
-  --cyan-text: #067b9f;
-  /* What sits on a cyan fill: near-black, as on the desktop. White scores only 2 to 3:1 there. */
-  --on-cyan: #111111;
-  /* A cyan button, hovered: the desktop's `--color-accent-hover`. */
-  --cyan-hover: rgb(0, 168, 222);
-  /* The keyboard's outline: cyan scores only 2.1:1 on white, its text colour 4.8:1. */
-  --focus-ring: var(--cyan-text);
-  --cyan-muted: rgba(0, 194, 255, 0.25);
-  --danger: #d44c47;
-  /* The desktop's status colours: done, and waiting for a person (the only yellow). */
-  --success: rgb(68, 131, 97);
-  --warning: rgb(203, 145, 47);
-  /* The desktop's scrollbars (its themes' `--color-scrollbar-*`): a thin thumb on no track. */
-  --scrollbar-thumb: rgba(17, 17, 17, 0.15);
-  --scrollbar-thumb-hover: rgba(17, 17, 17, 0.2);
-  /* The page's sheet's edge: the hairline (`--line`) over the sheet, as one solid colour. What
-     floats over the page (the panel on a narrow window, a notice) lifts off it by a shadow. */
-  --sheet-edge: #e7e7e7;
-  --float-shadow: 0 12px 32px rgba(17, 17, 17, 0.14), 0 2px 6px rgba(17, 17, 17, 0.06);
 
   /* The desktop's type (`styles/themes/tokens.css`), by the same names: 14px for what a page
      says and for every field and button, 12px for what supports it, 11px only for uppercase
@@ -75,32 +40,89 @@
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-@media (prefers-color-scheme: dark) {
-  /* The desktop's dark theme: white over #050505, its sidebar #111111, its menus #1e1e1e. */
-  :root {
-    --bg: #050505;
-    --bg-sidebar: #111111;
-    --bg-pop: #1e1e1e;
-    --hover: rgba(255, 255, 255, 0.1);
-    --active: rgba(255, 255, 255, 0.15);
-    --line: rgba(255, 255, 255, 0.1);
-    --line-strong: rgba(255, 255, 255, 0.15);
-    --text: rgba(255, 255, 255, 0.9);
-    --text-2: rgba(255, 255, 255, 0.6);
-    --text-3: rgba(255, 255, 255, 0.4);
-    --cyan: #19aad8;
-    --cyan-text: #19aad8;
-    --on-cyan: #050505;
-    --cyan-hover: rgb(117, 204, 231);
-    --cyan-muted: rgba(25, 170, 216, 0.25);
-    --danger: #eb5757;
-    --success: rgb(77, 171, 117);
-    --warning: rgb(223, 171, 77);
-    --scrollbar-thumb: rgba(255, 255, 255, 0.15);
-    --scrollbar-thumb-hover: rgba(255, 255, 255, 0.2);
-    --sheet-edge: #1e1e1e;
-    --float-shadow: 0 16px 40px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
-  }
+/* Every colour is a scheme's. `data-theme` says which: on the root, the scheme the page wears
+   (set before it paints by `build/themeBeforePaint.ts`, then kept by `ui/AppTheme.tsx`), and on
+   a theme's preview in Settings › Appearance, the scheme it draws, so a preview is drawn from its
+   theme's very colours whatever the page wears. A colour made from another (`--focus-ring`) is
+   made again in each, or a preview would take the page's. */
+
+/* The desktop's light theme: #111111 over white. */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* What the text and hairlines are made of: #111111, at the alphas below. */
+  --ink: rgb(17 17 17);
+  --bg: #ffffff;
+  --bg-sidebar: #f3f3f3;
+  --bg-pop: #ffffff;
+  --hover: rgba(17, 17, 17, 0.1);
+  --active: rgba(17, 17, 17, 0.15);
+  --line: rgba(17, 17, 17, 0.1);
+  --line-strong: rgba(17, 17, 17, 0.15);
+  --text: rgba(17, 17, 17, 0.9);
+  --text-2: rgba(17, 17, 17, 0.6);
+  --text-3: rgba(17, 17, 17, 0.45);
+  /* Cyan as a fill (a dot, a ring), and as text, which needs the darker one on white. */
+  --cyan: #00c2ff;
+  --cyan-text: #067b9f;
+  /* What sits on a cyan fill: near-black, as on the desktop. White scores only 2 to 3:1 there. */
+  --on-cyan: #111111;
+  /* A cyan button, hovered: the desktop's `--color-accent-hover`. */
+  --cyan-hover: rgb(0, 168, 222);
+  /* The keyboard's outline: cyan scores only 2.1:1 on white, its text colour 4.8:1. */
+  --focus-ring: var(--cyan-text);
+  --cyan-muted: rgba(0, 194, 255, 0.25);
+  --danger: #d44c47;
+  /* The desktop's status colours: done, and waiting for a person (the only yellow). */
+  --success: rgb(68, 131, 97);
+  --warning: rgb(203, 145, 47);
+  /* The desktop's scrollbars (its themes' `--color-scrollbar-*`): a thin thumb on no track. */
+  --scrollbar-thumb: rgba(17, 17, 17, 0.15);
+  --scrollbar-thumb-hover: rgba(17, 17, 17, 0.2);
+  /* The page's sheet's edge: the hairline (`--line`) over the sheet, as one solid colour. What
+     floats over the page (the panel on a narrow window, a notice) lifts off it by a shadow. */
+  --sheet-edge: #e7e7e7;
+  --float-shadow: 0 12px 32px rgba(17, 17, 17, 0.14), 0 2px 6px rgba(17, 17, 17, 0.06);
+}
+
+/* The desktop's dark theme: white over #050505, its sidebar #111111, its menus #1e1e1e. */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --ink: rgb(255 255 255);
+  --bg: #050505;
+  --bg-sidebar: #111111;
+  --bg-pop: #1e1e1e;
+  --hover: rgba(255, 255, 255, 0.1);
+  --active: rgba(255, 255, 255, 0.15);
+  --line: rgba(255, 255, 255, 0.1);
+  --line-strong: rgba(255, 255, 255, 0.15);
+  --text: rgba(255, 255, 255, 0.9);
+  --text-2: rgba(255, 255, 255, 0.6);
+  --text-3: rgba(255, 255, 255, 0.4);
+  --cyan: #19aad8;
+  --cyan-text: #19aad8;
+  --on-cyan: #050505;
+  --cyan-hover: rgb(117, 204, 231);
+  --focus-ring: var(--cyan-text);
+  --cyan-muted: rgba(25, 170, 216, 0.25);
+  --danger: #eb5757;
+  --success: rgb(77, 171, 117);
+  --warning: rgb(223, 171, 77);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.15);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.2);
+  --sheet-edge: #1e1e1e;
+  --float-shadow: 0 16px 40px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+/* A theme chosen in Settings › Appearance reaches the page as a circle spreading from the press
+   (`ui/themeReveal.ts`): the new scheme is clipped in over the old one, so the browser's own
+   crossfade is off, and only while the reveal plays (`data-theme-reveal`). */
+:root[data-theme-reveal]::view-transition-old(root),
+:root[data-theme-reveal]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
 }
 
 /* Scrollbars, as the desktop draws them (its `global.css`): 8px, a square thumb, no track, so a

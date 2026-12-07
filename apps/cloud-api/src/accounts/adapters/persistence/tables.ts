@@ -30,3 +30,16 @@ export const invitationSends = pgTable(
     index('invitation_send_invitation_idx').on(table.invitationId, table.sentAt),
   ],
 );
+
+/**
+ * A person's own settings: one row per person who has chosen something, which goes with their
+ * account. Someone with no row has the defaults (`DEFAULT_PREFERENCES`), so nobody is written a
+ * row for choosing nothing. `theme` is one of `THEMES`; anything else read back is the default.
+ */
+export const personPreferences = pgTable('person_preference', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  theme: text('theme').notNull(),
+  updatedAt: timestamp('updated_at').notNull(),
+});
