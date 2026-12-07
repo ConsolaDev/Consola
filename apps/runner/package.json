@@ -9,11 +9,13 @@
     "consola-runner": "./src/main.ts"
   },
   "scripts": {
+    "start": "node --import @consola/logging/instrument src/main.ts",
     "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vp test run",
     "api:generate": "vp test run src/adapters/api/apiContract.test.ts --update"
   },
   "dependencies": {
+    "@consola/logging": "workspace:*",
     "@consola/runner-protocol": "workspace:*",
     "@consola/sandbox": "workspace:*",
     "@effect/platform-node": "catalog:",

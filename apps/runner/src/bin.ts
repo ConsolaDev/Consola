@@ -11,16 +11,18 @@
  *     [--slots <n, default 10>] [--harnesses <claude,codex>]
  *     [--idle-minutes <n, default 10>] [--max-session-minutes <n, default 480>]
  *
- * It prints nothing on stdout: its log, scrubbed of its secrets, goes to stderr. It exits 0 on
- * SIGTERM or SIGINT once it has left its sessions running for another runner to take over, and let
- * go the leases of those that had ended, or left them to the cell's sweep (`SHUTDOWN_RELEASE_BY`);
- * 1, with a message on stderr scrubbed the same way, when it cannot start, when it fails, or when
- * stopping outlasts its grace. The design is "Cloud · Design: Shared
+ * It prints nothing on stdout: its log goes to stderr, one JSON line per event, scrubbed of its
+ * secrets (`runnerLog`). It exits 0 on SIGTERM or SIGINT once it has left its sessions running for
+ * another runner to take over, and let go the leases of those that had ended, or left them to the
+ * cell's sweep (`SHUTDOWN_RELEASE_BY`); 1, with an error line saying why, when it cannot start,
+ * when it fails, or when stopping outlasts its grace. The design is "Cloud · Design: Shared
  * runner pools", https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38.
  */
 import { randomUUID } from 'node:crypto';
+import { writeSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime';
+import { createLog, flushTelemetry } from '@consola/logging';
 import { sandboxesFrom } from '@consola/sandbox';
 import type { SandboxProvider } from '@consola/sandbox';
 import * as Cause from 'effect/Cause';
@@ -41,6 +43,8 @@ import { makeRecordCopier } from './adapters/recordCopies.ts';
 import { makeSandboxSessions } from './adapters/sandboxSessions.ts';
 import { makeUpdateSender, makeWork } from './adapters/work.ts';
 import { LeaseBook } from './core/leases.ts';
+import { effectLog } from './core/log.ts';
+import type { Log } from './core/log.ts';
 import {
   apiUrlProblem,
   leftoverVariables,
@@ -50,10 +54,7 @@ import {
   sessionTemplateFrom,
 } from './core/runnerDecisions.ts';
 import { makeSessionSecrets } from './core/sessionSecrets.ts';
-import type { SessionSecrets } from './core/sessionSecrets.ts';
-
-/** What the runner's stderr lines begin with, its log and its failures alike. */
-const PREFIX = 'consola-runner';
+import type { SecretSource, SessionSecrets } from './core/sessionSecrets.ts';
 
 /** A session host's idle minutes, unless `--idle-minutes` says (spec §8.2: ten). */
 export const DEFAULT_IDLE_MINUTES = 10;
@@ -141,10 +142,51 @@ const positiveMinutes = (value: string | undefined, fallback: number): number | 
   return Number.isFinite(minutes) && minutes > 0 ? minutes : null;
 };
 
-/** Says a line on stderr, as the runner's own. */
-const writeWarning = (line: string): void => {
-  process.stderr.write(`${PREFIX}: ${line}\n`);
+/**
+ * How many milliseconds, at least, a log line waits on a full stderr pipe before what is left of
+ * it is dropped.
+ */
+const STDERR_FULL_WAITS = 1000;
+const pause = new Int32Array(new SharedArrayBuffer(4));
+const encoder = new TextEncoder();
+
+const isPipeFull = (error: unknown): boolean =>
+  error instanceof Error && 'code' in error && error.code === 'EAGAIN';
+
+/**
+ * Writes `line` to fd 2, whole, before it returns, so a line said just before `process.exit` is
+ * never lost. A non-blocking fd 2 (on macOS, once anything touched `process.stderr`) refuses
+ * while its pipe is full: the rest is tried again a millisecond later, `STDERR_FULL_WAITS` times
+ * at most. Any other failure (stderr closed) drops the line: there is nowhere left to say it.
+ */
+const writeStderr = (line: string): void => {
+  let rest = encoder.encode(line);
+  let waits = 0;
+  while (rest.length > 0) {
+    try {
+      rest = rest.subarray(writeSync(2, rest));
+    } catch (error) {
+      if (!isPipeFull(error) || waits >= STDERR_FULL_WAITS) return;
+      waits += 1;
+      Atomics.wait(pause, 0, 0, 1);
+    }
+  }
 };
+
+/**
+ * The runner's one log: a JSON line per event on stderr, written synchronously (`writeStderr`),
+ * each scrubbed by `@consola/logging` of every value `secrets` holds as it is written (the
+ * runner's own, the pool's secret and the E2B key, for good; each held session's model key, git
+ * tokens and sandbox headers until its release), as it is, URL-encoded and JSON-escaped.
+ */
+export const runnerLog = (secrets: SecretSource): Log =>
+  effectLog(
+    createLog({
+      service: 'runner',
+      secrets: () => secrets.values(),
+      destination: { write: writeStderr },
+    }),
+  );
 
 /** `runner-` and twelve hex digits of a random UUID: a runner that did not choose its name. */
 const newRunnerId = (): string => `runner-${randomUUID().replaceAll('-', '').slice(0, 12)}`;
@@ -153,12 +195,15 @@ const newRunnerId = (): string => `runner-${randomUUID().replaceAll('-', '').sli
  * Reads its flags (`argv` without node and the script) and its environment. A flag that is wrong
  * is a `UsageError`; a variable that is missing or wrong a `StartFailed`. Neither ever quotes a
  * secret. A variable an earlier runner read (`NO_LONGER_READ`) that is still set (even empty) gets
- * one line through `warn` (stderr by default) naming it, never its value, before anything else is decided.
+ * a warning on `log` naming it, never its value, before anything else is decided. `secrets` is the
+ * set the runner scrubs, holding the values `env` gives `RUNNER_SECRET_VARIABLES`: the one its log
+ * reads, when the caller made the log first.
  */
 export const parseRunnerArgs = (
   argv: readonly string[],
   env: RunnerEnv,
-  warn: (line: string) => void = writeWarning,
+  log: Log,
+  secrets: SessionSecrets = makeSessionSecrets(secretValuesOf(env)),
 ): Effect.Effect<RunnerArgs, UsageError | StartFailed> =>
   Effect.gen(function* () {
     const refuse = (problem: string) => Effect.fail(new UsageError({ problem }));
@@ -182,13 +227,11 @@ export const parseRunnerArgs = (
         new UsageError({ problem: error instanceof Error ? error.message : String(error) }),
     });
     // Said right after argv parses, so it shows beside any start failure below.
-    yield* Effect.sync(() => {
-      for (const name of leftoverVariables(env)) {
-        warn(
-          `${name} is set but no longer read: a session's keys and tokens come with its claim from the API.`,
-        );
-      }
-    });
+    for (const name of leftoverVariables(env)) {
+      yield* log.warn(
+        `${name} is set but no longer read: a session's keys and tokens come with its claim from the API.`,
+      );
+    }
     if (parsed.positionals.length > 0) {
       return yield* refuse(`Unexpected argument ${parsed.positionals.join(' ')}.`);
     }
@@ -249,7 +292,7 @@ export const parseRunnerArgs = (
       secret,
       slots,
       harnesses,
-      secrets: makeSessionSecrets(secretValuesOf(env)),
+      secrets,
       idleMinutes,
       maxSessionMinutes,
       template: template.template,
@@ -357,18 +400,15 @@ export const runUntilStopped = (
  * over, read no more, its command let go of, its record's copy dropped, with no end said, no
  * sandbox stopped and no lease released (`leaveAll`); then the leases of the sessions that had
  * ended let go, waited for until `SHUTDOWN_RELEASE_BY` after the stop began (`allReleased`); then
- * the scope closes. It logs to stderr, scrubbed of every secret it holds
- * (`SessionSecrets.values()`), and never its environment; stdout stays empty.
+ * the scope closes. It logs on `log` (`runnerLog`, scrubbed of `args.secrets`), and never its
+ * environment; stdout stays empty.
  */
 export const runRunner = (
   args: RunnerArgs,
   provider: SandboxProvider,
+  log: Log,
 ): Effect.Effect<void, RunnerFailed> =>
   Effect.gen(function* () {
-    const log = (message: string) =>
-      Effect.sync(() => {
-        process.stderr.write(`${PREFIX}: ${scrubSecrets(message, args.secrets.values())}\n`);
-      });
     const book = new LeaseBook(args.runnerId);
     const cell = makeCellApi({ apiUrl: args.apiUrl, token: args.secret, log });
     const say = yield* makeUpdateSender({ cell, book, log });
@@ -405,7 +445,7 @@ export const runRunner = (
     const stop = Effect.gen(function* () {
       yield* stopping;
       const beganMs = yield* Clock.currentTimeMillis;
-      yield* log(
+      yield* log.info(
         `runner ${args.runnerId} is stopping: its sessions are left running for another runner to take over`,
       );
       yield* work.stopTakingWork;
@@ -417,13 +457,13 @@ export const runRunner = (
       );
       if (Option.isNone(released)) {
         const held = work.held().map((each) => each.sessionId);
-        yield* log(
+        yield* log.warn(
           `not let go within ${Duration.format(SHUTDOWN_RELEASE_BY)}, left to the cell's sweep: ${held.join(', ') || 'a claim under way'}`,
         );
       }
     });
 
-    yield* log(
+    yield* log.info(
       `runner ${args.runnerId} takes up to ${args.slots} sessions (${args.harnesses.join(', ')}) on template ${args.template} from ${new URL(args.apiUrl).origin}`,
     );
     return yield* runUntilStopped({
@@ -434,17 +474,25 @@ export const runRunner = (
     });
   }).pipe(Effect.scoped);
 
+/** Where the runner says what happens (`runnerLog`), and the secrets that log is scrubbed of. */
+export type RunnerOutput = {
+  readonly log: Log;
+  /** Seeded with the values `env` gives `RUNNER_SECRET_VARIABLES`; the runner's `args.secrets`. */
+  readonly secrets: SessionSecrets;
+};
+
 /**
  * `consola-runner …`: `argv` and `env` read, a provider from `providerFor`, then the runner run on
- * it. No provider is a start failure.
+ * it, saying what happens on `output.log`. No provider is a start failure.
  */
 export const runnerCommand = (
   argv: readonly string[],
   env: RunnerEnv,
   providerFor: ProviderFor,
+  output: RunnerOutput,
 ): Effect.Effect<void, UsageError | StartFailed | RunnerFailed> =>
   Effect.gen(function* () {
-    const args = yield* parseRunnerArgs(argv, env);
+    const args = yield* parseRunnerArgs(argv, env, output.log, output.secrets);
     const provider = yield* Effect.promise(() => providerFor(env));
     if (provider === null) {
       return yield* new StartFailed({
@@ -452,33 +500,35 @@ export const runnerCommand = (
           'No sandbox provider is configured, so the runner has nowhere to start sessions: set E2B_API_KEY to the key of the E2B account the consola-session template is built on.',
       });
     }
-    return yield* runRunner(args, provider);
+    return yield* runRunner(args, provider, output.log);
   });
 
 /**
- * What stderr says when the runner stops on a failure, scrubbed of the runner's own secrets (the
- * values its environment gives `RUNNER_SECRET_VARIABLES`: the pool's secret and the E2B key). A
- * failure while it ran is a `RunnerFailed`, scrubbed already of every secret it held then, a
- * session's model key and git tokens among them (`runUntilStopped`).
+ * The error line the runner stops on when it fails, on `log`, which is scrubbed of the runner's
+ * own secrets (the pool's secret and the E2B key) for as long as it runs. A failure while it ran
+ * is a `RunnerFailed`, scrubbed already of every secret it held then, a session's model key and
+ * git tokens among them (`runUntilStopped`), since its stop forgets them. Anything else, a defect
+ * outside the work and its copies, is logged as its cause.
  */
-const describeFailure = (cause: Cause.Cause<unknown>): string => {
+const sayFailure = (log: Log, cause: Cause.Cause<unknown>): Effect.Effect<void> => {
   const error = Cause.squash(cause);
-  const said = Schema.is(UsageError)(error)
-    ? `${error.message}\n\n${USAGE}`
-    : Schema.is(StartFailed)(error) || Schema.is(RunnerFailed)(error)
-      ? error.message
-      : Cause.pretty(cause);
-  return scrubSecrets(said, secretValuesOf(process.env));
+  if (Schema.is(UsageError)(error)) return log.error(error.message, { usage: USAGE });
+  if (Schema.is(StartFailed)(error) || Schema.is(RunnerFailed)(error)) {
+    return log.error(error.message);
+  }
+  return log.error('the runner failed', { err: error });
 };
 
 /**
- * Runs `program` as the runner's process. Every Effect log goes to stderr. SIGTERM and SIGINT
- * interrupt it, which stops everything it started; then the process exits 0. It exits 0 when
- * `program` ends, and 1 with a message on stderr when it fails. Stopping, from a signal or once
- * `program` says it began to stop (`RunnerStopping`), may take `SHUTDOWN_GRACE`: past it the
- * process exits 1, saying the runner did not stop in time.
+ * Runs `program` as the runner's process, saying how it ends on `log`. Every Effect log goes to
+ * stderr. SIGTERM and SIGINT interrupt it, which stops everything it started; then the process
+ * exits 0. It exits 0 when `program` ends, and 1 with an error line when it fails. Stopping, from
+ * a signal or once `program` says it began to stop (`RunnerStopping`), may take `SHUTDOWN_GRACE`:
+ * past it the process exits 1, saying the runner did not stop in time. `log` writes each line
+ * before it returns (`runnerLog`), so a line said just before an exit is never lost, and the last
+ * spans are flushed before it (`flushTelemetry`, a second and a half at most).
  */
-export const runRunnerProcess = <E>(program: Effect.Effect<void, E>): void => {
+export const runRunnerProcess = <E>(program: Effect.Effect<void, E>, log: Log): void => {
   let armed = false;
   // The process exits from `teardown` either way, so this timer never keeps it alive.
   const armForcedExit = () => {
@@ -486,13 +536,8 @@ export const runRunnerProcess = <E>(program: Effect.Effect<void, E>): void => {
     armed = true;
     Effect.runFork(
       Effect.sleep(SHUTDOWN_GRACE).pipe(
-        Effect.andThen(
-          Effect.sync(() =>
-            process.stderr.write(`${PREFIX}: the runner did not stop in time.\n`, () =>
-              process.exit(1),
-            ),
-          ),
-        ),
+        Effect.andThen(log.error('the runner did not stop in time.')),
+        Effect.andThen(Effect.sync(() => process.exit(1))),
       ),
     );
   };
@@ -506,20 +551,27 @@ export const runRunnerProcess = <E>(program: Effect.Effect<void, E>): void => {
     {
       disableErrorReporting: true,
       teardown: (exit) => {
-        if (Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)) {
-          process.exit(0);
-          return;
-        }
-        process.stderr.write(`${PREFIX}: ${describeFailure(exit.cause)}\n`, () => process.exit(1));
+        const stopped = Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause);
+        if (!stopped) Effect.runSync(sayFailure(log, exit.cause));
+        // `process.exit` emits no `beforeExit`, so the last spans would be dropped.
+        void flushTelemetry().then(() => process.exit(stopped ? 0 : 1));
       },
     },
   );
 };
 
 /**
- * The runner's process for `argv`, on production's provider. `main.ts`, the bin, calls it once it
- * has loaded this module, its early signal handlers swapped for `runRunnerProcess`'s.
+ * The runner's process for `argv`, on production's provider unless `providerFor` says (the tests'
+ * `testing/localRunner.ts`), with one log, scrubbed of the secret set the runner keeps. `main.ts`,
+ * the bin, calls it once it has loaded this module, its early signal handlers swapped for
+ * `runRunnerProcess`'s.
  */
-export const main = (argv: readonly string[]): void => {
-  runRunnerProcess(runnerCommand(argv, process.env, productionProvider));
+export const main = (
+  argv: readonly string[],
+  providerFor: ProviderFor = productionProvider,
+): void => {
+  const env = process.env;
+  const secrets = makeSessionSecrets(secretValuesOf(env));
+  const log = runnerLog(secrets);
+  runRunnerProcess(runnerCommand(argv, env, providerFor, { log, secrets }), log);
 };

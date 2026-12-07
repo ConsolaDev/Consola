@@ -81,6 +81,7 @@ import {
   retryDelayMs,
 } from '../core/leases.ts';
 import type { Held, LeaseBook } from '../core/leases.ts';
+import type { Log } from '../core/log.ts';
 import type { CopyState } from '../core/recordCopies.ts';
 import { endOf } from '../core/runnerDecisions.ts';
 import type { SessionSecrets } from '../core/sessionSecrets.ts';
@@ -246,8 +247,8 @@ const TIMING: WorkTiming = {
 export type UpdateSenderOptions = {
   readonly cell: CellApi;
   readonly book: LeaseBook;
-  /** A line for the runner's log: ids, numbers and fixed words. */
-  readonly log: (line: string) => Effect.Effect<void>;
+  /** The runner's log: ids, numbers and fixed words, each session's id as `sessionId`. */
+  readonly log: Log;
   readonly timing?: Partial<WorkTiming>;
   /** From 0 to 1, for the waits' jitter: `Math.random` unless a test fixes it. */
   readonly random?: () => number;
@@ -317,11 +318,15 @@ export const makeUpdateSender = (
         for (let failures = 1; ; failures += 1) {
           const lease = book.leaseOf(sessionId);
           if (lease === null) {
-            return yield* log(`dropped an update of session ${sessionId}: it holds no lease of it`);
+            return yield* log.warn(
+              `dropped an update of session ${sessionId}: it holds no lease of it`,
+              { sessionId },
+            );
           }
           if (lease.lease !== said.lease) {
-            return yield* log(
+            return yield* log.warn(
               `dropped an update of session ${sessionId}: it was said under lease ${said.lease}, and it holds lease ${lease.lease}`,
+              { sessionId },
             );
           }
           if (isEnd) book.endSaid(sessionId);
@@ -337,25 +342,31 @@ export const makeUpdateSender = (
           if (Result.isSuccess(answer)) {
             if (answer.success === 'lost') {
               book.lose(sessionId, lease.lease);
-              return yield* log(`the cell answered an update of session ${sessionId}: lease lost`);
+              return yield* log.warn(
+                `the cell answered an update of session ${sessionId}: lease lost`,
+                { sessionId },
+              );
             }
             if (isEnd && stillHeld) book.endApplied(sessionId);
             return;
           }
           if (answer.failure.refused) {
             if (!isEnd) {
-              return yield* log(
+              return yield* log.warn(
                 `the cell refused an update of session ${sessionId}: it is dropped`,
+                { sessionId },
               );
             }
             if (!stillHeld) {
-              return yield* log(
+              return yield* log.warn(
                 `the cell refused the end of session ${sessionId} said under lease ${said.lease}, which it holds no more: it is dropped`,
+                { sessionId },
               );
             }
             book.endApplied(sessionId);
-            return yield* log(
+            return yield* log.warn(
               `the cell refused the end of session ${sessionId}: it is taken as said, and the session let go`,
+              { sessionId },
             );
           }
           // Its wait ends as its lease goes, so a lease lost while it waits holds up nothing said
@@ -404,11 +415,16 @@ export const makeUpdateSender = (
       Effect.uninterruptible(
         Effect.suspend(() => {
           if (update.sessionId !== sessionId) {
-            return log(`dropped an update said for session ${sessionId} about another session`);
+            return log.warn(
+              `dropped an update said for session ${sessionId} about another session`,
+              { sessionId },
+            );
           }
           const lease = book.leaseOf(sessionId)?.lease;
           if (lease === undefined) {
-            return log(`dropped an update of session ${sessionId}: it holds no lease of it`);
+            return log.warn(`dropped an update of session ${sessionId}: it holds no lease of it`, {
+              sessionId,
+            });
           }
           const said: Said =
             sandboxId === undefined ? { update, lease } : { update, sandboxId, lease };
@@ -416,8 +432,9 @@ export const makeUpdateSender = (
           if (queued !== undefined) {
             if (!hold(queued, said) || queued.overflowed) return Effect.void;
             queued.overflowed = true;
-            return log(
+            return log.warn(
               `session ${sessionId}'s updates wait on the cell: past ${UPDATES_HELD_MAX} held, the oldest are dropped`,
+              { sessionId },
             );
           }
           waiting.set(sessionId, { items: [said], overflowed: false });
@@ -447,7 +464,8 @@ export type WorkOptions = {
    * that carries a takeover is taken over (`SandboxSessions.takeOver`); with false, neither.
    */
   readonly takeovers: boolean;
-  readonly log: (line: string) => Effect.Effect<void>;
+  /** The runner's log: ids, numbers and fixed words, each session's id as `sessionId`. */
+  readonly log: Log;
   readonly timing?: Partial<WorkTiming>;
   /** From 0 to 1, for the waits' jitter: `Math.random` unless a test fixes it. */
   readonly random?: () => number;
@@ -534,8 +552,9 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
                 if (now === lease) return sessions.writeGitToken(sessionId, token);
                 return now === undefined
                   ? Effect.void
-                  : log(
+                  : log.warn(
                       `session ${sessionId}: a fresh git token heard under lease ${lease} is not written: it holds lease ${now}`,
+                      { sessionId },
                     );
               }),
             ),
@@ -564,7 +583,7 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
      */
     const abandon = (sessionId: string, why: string): Effect.Effect<void> =>
       Effect.gen(function* () {
-        yield* log(why);
+        yield* log.warn(why, { sessionId });
         yield* sessions.abandon(sessionId);
         yield* forget(sessionId);
       });
@@ -585,8 +604,9 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         if (unreadableSaid.has(sessionId)) return Effect.void;
         unreadableSaid.add(sessionId);
         const named = field === undefined ? '' : ` (\`${field}\`)`;
-        return log(
+        return log.warn(
           `session ${sessionId}: the cell's renewal of lease ${lease} could not be read${named}: the renewals go on, and the session fails only if its git token is about to run out with no fresher one heard`,
+          { sessionId },
         );
       });
 
@@ -608,9 +628,12 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         }
         if (expiry * 1000 - nowMs > timing.gitTokenMarginMs) return Effect.void;
         failedUnheard.add(sessionId);
-        return log(
-          `session ${sessionId}: its git token runs out, and a renewal of lease ${lease} that could not be read may have carried the fresh one: the session fails`,
-        ).pipe(Effect.andThen(Effect.forkIn(sessions.fail(sessionId, RENEWAL_UNREADABLE), scope)));
+        return log
+          .warn(
+            `session ${sessionId}: its git token runs out, and a renewal of lease ${lease} that could not be read may have carried the fresh one: the session fails`,
+            { sessionId },
+          )
+          .pipe(Effect.andThen(Effect.forkIn(sessions.fail(sessionId, RENEWAL_UNREADABLE), scope)));
       }).pipe(Effect.asVoid);
 
     const lostLine = (sessionId: string) =>
@@ -686,8 +709,9 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         book.renewed(sessionId, renewal.leaseExpiresAt);
         if (renewal.leaseExpiresAt * 1000 <= nowMs && !pastExpirySaid.has(sessionId)) {
           pastExpirySaid.add(sessionId);
-          yield* log(
+          yield* log.warn(
             `session ${sessionId}'s lease ${lease.lease} was renewed to an expiry already past by this runner's clock: is its clock ahead of the cell's?`,
+            { sessionId },
           );
         }
         if (renewal.gitToken !== undefined) {
@@ -730,7 +754,7 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
               book.lose(sessionId, lease.lease);
               return yield* abandon(sessionId, lostLine(sessionId));
             }
-            yield* log(`released session ${sessionId} at lease ${lease.lease}`);
+            yield* log.info(`released session ${sessionId} at lease ${lease.lease}`, { sessionId });
             return yield* forget(sessionId);
           }
           if (answer.failure.refused) {
@@ -765,8 +789,9 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           const unsaid = sessions.endsUnsaid(sessionId);
           // Its seal, should its copy hold one, goes on under the lease first.
           if (unsaid === 'leave' && COPY_OVER.has(copies.done(sessionId))) {
-            yield* log(
+            yield* log.info(
               `session ${sessionId} is left for another runner to take over: its lease runs out at the cell`,
+              { sessionId },
             );
             return yield* forget(sessionId);
           }
@@ -809,23 +834,26 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
       for (let failures = 1; ; failures += 1) {
         const answer = yield* Effect.result(cell.giveUp(sessionId, call));
         if (Result.isSuccess(answer)) {
-          return yield* log(
+          return yield* log.warn(
             answer.success === 'given-up'
               ? `gave up the claim of session ${sessionId} at lease ${lease}: its answer could not be read, and the cell ends the session`
               : answer.success === 'lost'
                 ? `gave up the claim of session ${sessionId} at lease ${lease}: the cell holds it for this claim no more`
                 : `gave up the claim of session ${sessionId} at lease ${lease}: the cell does not know the give-up (it is older than this runner), so its lease runs out at the cell`,
+            { sessionId },
           );
         }
         if (answer.failure.refused) {
-          return yield* log(
+          return yield* log.warn(
             `the cell refused the give-up of session ${sessionId} at lease ${lease}: its lease runs out at the cell`,
+            { sessionId },
           );
         }
         const leftMs = firstMs + timing.claimForMs - (yield* Clock.currentTimeMillis);
         if (leftMs <= 0) {
-          return yield* log(
+          return yield* log.warn(
             `could not tell the cell why the claim of session ${sessionId} at lease ${lease} was given up: its lease runs out at the cell`,
+            { sessionId },
           );
         }
         const wait = retryDelayMs(
@@ -854,8 +882,9 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           return claimed === 'taken' || claimed === 'ended' ? null : claimed;
         }
         if (answer.failure.refused) {
-          yield* log(
+          yield* log.warn(
             `the cell refused the claim of session ${work.sessionId} at lease ${work.lease}`,
+            { sessionId: work.sessionId },
           );
           return null;
         }
@@ -865,8 +894,9 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           // never given up, but left to run out at the cell, whose sweep offers the session again
           // or ends it as a runner that went away, as for any takeover not renewed.
           if (work.takeover) {
-            yield* log(
+            yield* log.warn(
               `could not read the takeover claim of session ${work.sessionId} at lease ${work.lease}: it is not given up, and its lease runs out at the cell`,
+              { sessionId: work.sessionId },
             );
             return null;
           }
@@ -875,8 +905,9 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         }
         const leftMs = firstMs + timing.claimForMs - (yield* Clock.currentTimeMillis);
         if (leftMs <= 0) {
-          yield* log(
+          yield* log.warn(
             `gave up claiming session ${work.sessionId} at lease ${work.lease} after ${failures} tries`,
+            { sessionId: work.sessionId },
           );
           return null;
         }
@@ -899,8 +930,9 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
       const { takeover } = claim;
       if (takeover !== null && !takeovers) {
         // Neither started, renewed nor released: a release would end a session that runs on.
-        return yield* log(
+        return yield* log.warn(
           `session ${sessionId}'s claim at lease ${claim.lease} is a takeover, which this runner does not take: its lease is left to run out`,
+          { sessionId },
         );
       }
       book.hold(sessionId, {
@@ -922,7 +954,9 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           scope,
         );
       } else {
-        yield* log(`session ${sessionId} runs on ${harness}, which this runner does not run`);
+        yield* log.warn(`session ${sessionId} runs on ${harness}, which this runner does not run`, {
+          sessionId,
+        });
         yield* say(sessionId, {
           type: 'session.update',
           sessionId,
@@ -937,16 +971,22 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
       if (yield* Deferred.isDone(stopping)) return;
       const sessionId = work.sessionId;
       if (book.endStateOf(sessionId) !== null || claiming.has(sessionId)) {
-        return yield* log(`ignored a start of session ${sessionId}: it holds it already`);
+        return yield* log.warn(`ignored a start of session ${sessionId}: it holds it already`, {
+          sessionId,
+        });
       }
       if (work.takeover && !takeovers) {
-        return yield* log(
+        return yield* log.warn(
           `ignored a takeover of session ${sessionId}: this runner takes none over`,
+          { sessionId },
         );
       }
       // Lost here and offered again before its path here is over: the cell offers it again.
       if (!sessions.settled(sessionId)) {
-        return yield* log(`ignored a start of session ${sessionId}: its path here is not over`);
+        return yield* log.warn(
+          `ignored a start of session ${sessionId}: its path here is not over`,
+          { sessionId },
+        );
       }
       // Beside the poll, which goes on (a pool whose runner stops asking reads as offline), and
       // taking a slot until it is held or given up.
@@ -969,11 +1009,15 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
     ) {
       const held = book.leaseOf(work.sessionId);
       if (held === null) {
-        return yield* log(`ignored a stop of session ${work.sessionId}: it holds no lease of it`);
+        return yield* log.warn(
+          `ignored a stop of session ${work.sessionId}: it holds no lease of it`,
+          { sessionId: work.sessionId },
+        );
       }
       if (held.lease !== work.lease) {
-        return yield* log(
+        return yield* log.warn(
           `ignored a stop of session ${work.sessionId} at lease ${work.lease}: it holds lease ${held.lease}`,
+          { sessionId: work.sessionId },
         );
       }
       yield* askStop(work.sessionId);

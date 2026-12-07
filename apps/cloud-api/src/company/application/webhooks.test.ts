@@ -5,6 +5,7 @@ import { asc } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import type { PgliteDatabase } from 'drizzle-orm/pglite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import { createWebhookSignatures } from '../adapters/github/webhookSignatures.js';
 import { createGitHubStores } from '../adapters/persistence/gitHubStores.js';
 import * as gitHubTables from '../adapters/persistence/gitHubTables.js';
@@ -90,13 +91,11 @@ function delivery(
  * its factories, counted, and the lines it reports. Nothing past the list is reached.
  */
 function agentRunsWith(list: FactoryStore['list'] = async () => []) {
-  const lines: string[] = [];
+  const lines = memoryLog();
   const listed = vi.fn(list);
   const ports = {
     factories: { list: listed },
-    report: (line: string) => {
-      lines.push(line);
-    },
+    log: lines.log,
   } as unknown as AgentRunPorts;
   return { ports, listed, lines };
 }
@@ -242,7 +241,7 @@ describe('receiveGitHubWebhook', () => {
         { signatures, installations, events: failing },
         delivery(pullRequestOpened),
       ),
-    ).toEqual({ kind: 'unavailable', delivery: named, reason: 'the database is gone' });
+    ).toEqual({ kind: 'unavailable', delivery: named, error: expect.any(Error) });
 
     await client.close();
     expect(await receive(delivery(pullRequestOpened))).toMatchObject({
@@ -392,8 +391,13 @@ describe('an event recorded now starts its agent runs', () => {
     });
     expect(await receive(delivery(pullRequestOpened), ports)).toMatchObject({ kind: 'recorded' });
     expect(await recorded()).toHaveLength(1);
-    expect(lines).toEqual([
-      `GitHub delivery ${DELIVERY_ID} (pull_request) for workspace sprocket started no agent run: the factories could not be read`,
+    expect(lines.lines()).toEqual([
+      expect.objectContaining({
+        level: 'error',
+        msg: `GitHub delivery ${DELIVERY_ID} (pull_request) for workspace sprocket started no agent run.`,
+        workspaceId: 'sprocket',
+        err: expect.objectContaining({ message: 'the factories could not be read' }),
+      }),
     ]);
   });
 });

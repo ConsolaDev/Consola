@@ -88,9 +88,11 @@ test("the runner reads its own .env, else the host's old one, else none", () => 
   );
 });
 
-test("the runner calls the API's address on loopback, and names no runner id", () => {
+test("the runner loads the tracing entry, calls the API's address on loopback, and names no runner id", () => {
   assert.deepEqual(runnerArgs(RUNNER_ENV, '3100'), [
     '--env-file=apps/runner/.env',
+    '--import',
+    './packages/logging/dist/instrument.js',
     'apps/runner/src/main.ts',
     '--api-url',
     'http://127.0.0.1:3100',

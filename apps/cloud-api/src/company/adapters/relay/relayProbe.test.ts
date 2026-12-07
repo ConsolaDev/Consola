@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import { RELAY_PROBE_PATH, createRelayProbe } from './relayProbe.js';
 
 // The relay's internal door, stood in for by a `node:http` server on loopback: what the app sends
@@ -68,8 +69,8 @@ async function closeStandIn(): Promise<void> {
 
 afterEach(closeStandIn);
 
-const probeAt = (internalUrl: string, reported: string[] = [], timeoutMs = 15_000) =>
-  createRelayProbe({ internalUrl, secret: SECRET, timeoutMs, report: (l) => reported.push(l) });
+const probeAt = (internalUrl: string, reported = memoryLog(), timeoutMs = 15_000) =>
+  createRelayProbe({ internalUrl, secret: SECRET, timeoutMs, log: reported.log });
 
 describe('the relay probe', () => {
   it("asks the internal door with the relay's secret, and reads the tools it answers", async () => {
@@ -117,10 +118,10 @@ describe('the relay probe', () => {
       [tool('a', { title: 't'.repeat(201) })],
       [tool('a', { description: 'd'.repeat(10_001) })],
     ]) {
-      const reported: string[] = [];
+      const reported = memoryLog();
       const at = await standIn(answered(tools));
       expect(await probeAt(at, reported).probe(TARGET)).toEqual({ kind: 'relay_unavailable' });
-      expect(reported).toHaveLength(1);
+      expect(reported.messages()).toHaveLength(1);
       await closeStandIn();
     }
     const limit = await standIn(
@@ -142,10 +143,10 @@ describe('the relay probe', () => {
         response.end();
       } else json(200, { kind: 'tools', tools: TOOLS, toolsHash: HASH })(each, response);
     });
-    const reported: string[] = [];
+    const reported = memoryLog();
     expect(await probeAt(at, reported).probe(TARGET)).toEqual({ kind: 'relay_unavailable' });
     expect(asked.map((each) => each.url)).toEqual([RELAY_PROBE_PATH]);
-    expect(reported).toHaveLength(1);
+    expect(reported.messages()).toHaveLength(1);
   });
 
   it.each([
@@ -165,10 +166,10 @@ describe('the relay probe', () => {
     ],
   ])('says relay_unavailable for %s, quoting none of it', async (_what, answer) => {
     const at = await standIn(answer);
-    const reported: string[] = [];
+    const reported = memoryLog();
     expect(await probeAt(at, reported).probe(TARGET)).toEqual({ kind: 'relay_unavailable' });
-    expect(reported).toHaveLength(1);
-    expect(reported.join('\n')).not.toMatch(/sprocket|tracker|<html>|xxxx/);
+    expect(reported.messages()).toHaveLength(1);
+    expect(reported.text()).not.toMatch(/sprocket|tracker|<html>|xxxx/);
   });
 
   it('says relay_unavailable when the relay does not answer in time', async () => {
@@ -176,7 +177,9 @@ describe('the relay probe', () => {
       // Never answers.
     });
     const started = Date.now();
-    expect(await probeAt(at, [], 300).probe(TARGET)).toEqual({ kind: 'relay_unavailable' });
+    expect(await probeAt(at, memoryLog(), 300).probe(TARGET)).toEqual({
+      kind: 'relay_unavailable',
+    });
     expect(Date.now() - started).toBeLessThan(10_000);
   });
 

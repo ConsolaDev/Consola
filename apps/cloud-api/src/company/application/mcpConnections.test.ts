@@ -1,6 +1,8 @@
 import { parseAgentTeam } from '@consola/factory-spec';
 import type { AgentTeam } from '@consola/factory-spec';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import { createConnectionStore } from '../adapters/persistence/connections.js';
 import { connections as connectionRows } from '../adapters/persistence/connectionTables.js';
 import type { Database } from '../adapters/persistence/database.js';
@@ -35,7 +37,7 @@ let factories: FactoryStore;
 let store: ConnectionStore;
 let membership: FakeMembership;
 let sealer: BoundSealer;
-let reported: string[];
+let reported: MemoryLog;
 
 const dana = () => callerAs('person-dana', 'owner', W);
 const eli = () => callerAs('person-eli', 'admin', W);
@@ -87,7 +89,7 @@ function connectionsWith(overrides: Partial<McpConnectionPorts> = {}) {
     clock: { nowSeconds: () => NOW },
     ids: { newId: () => `conn-${++made}` },
     loopback: false,
-    report: (line) => reported.push(line),
+    log: reported.log,
     ...overrides,
   });
 }
@@ -98,7 +100,7 @@ beforeEach(async () => {
   store = createConnectionStore(db);
   membership = fakeMembership();
   sealer = createBoundSealer(KEY);
-  reported = [];
+  reported = memoryLog();
 });
 
 afterEach(async () => {
@@ -225,7 +227,7 @@ describe('add', () => {
       health: 'refused',
       tools: null,
     });
-    expect(reported).toEqual([]);
+    expect(reported.messages()).toEqual([]);
   });
 
   it('leaves a connection unchecked when no relay is configured', async () => {
@@ -242,10 +244,10 @@ describe('add', () => {
     expect(await added(mcp, linear)).toMatchObject({ health: 'unchecked', tools: null });
     relay.answers('throw');
     expect(await added(mcp, { ...linear, name: 'sentry' })).toMatchObject({ health: 'unchecked' });
-    expect(reported).toHaveLength(2);
-    expect(reported.join('\n')).toContain('conn-1');
-    expect(reported.join('\n')).not.toContain(API_KEY);
-    expect(reported.join('\n')).not.toContain(URL);
+    expect(reported.messages()).toHaveLength(2);
+    expect(reported.text()).toContain('conn-1');
+    expect(reported.text()).not.toContain(API_KEY);
+    expect(reported.text()).not.toContain(URL);
   });
 
   it('refuses a draft that does not read, before anything is stored', async () => {
@@ -441,8 +443,8 @@ describe('check', () => {
       connection: { connectionId: first.connectionId, health: 'needs_reconnect' },
     });
     expect(relay.asked).toHaveLength(2);
-    expect(reported).toHaveLength(2);
-    expect(reported.join('\n')).not.toContain(API_KEY);
+    expect(reported.messages()).toHaveLength(2);
+    expect(reported.text()).not.toContain(API_KEY);
   });
 
   it('leaves the health as it was when the relay does not answer', async () => {
@@ -456,7 +458,7 @@ describe('check', () => {
     expect(await mcp.check(eli(), connectionId)).toEqual({ kind: 'relay-unavailable' });
     expect(await store.findMcp(W, connectionId)).toMatchObject({ health: 'ok' });
     expect((await store.toolLists(W)).get(connectionId)?.toolsHash).toBe('hash-1');
-    expect(reported).toHaveLength(2);
+    expect(reported.messages()).toHaveLength(2);
   });
 
   it('answers relay-not-configured with no relay, and not-found for another connection', async () => {

@@ -21,6 +21,12 @@ export const HOP_BY_HOP = [
   'upgrade',
 ] as const;
 
+/**
+ * The request's id, which the gateway's logs carry and its answers name: the browser's own, or
+ * one the gateway made. It is the gateway's, and never reaches a sandbox.
+ */
+export const REQUEST_ID = 'x-request-id';
+
 /** The names a `Connection` header lists, which are this hop's too. */
 function connectionListed(headers: Headers): Set<string> {
   return new Set(
@@ -35,8 +41,8 @@ function connectionListed(headers: Headers): Set<string> {
  * Headers a request never carries to the host: the hop's; the address the browser asked for
  * (`host`, which the gateway's request names for itself) and the body's length, which the
  * gateway's request states again; a browser's cookies, which are no host's; what the browser
- * accepts compressed, since the gateway asks for the body as it is; and what a proxy says of the
- * client, which the host has no use for.
+ * accepts compressed, since the gateway asks for the body as it is; what a proxy says of the
+ * client, which the host has no use for; and the request's id (`REQUEST_ID`), the gateway's own.
  */
 const NEVER_TOWARD_HOST = new Set<string>([
   ...HOP_BY_HOP,
@@ -46,6 +52,7 @@ const NEVER_TOWARD_HOST = new Set<string>([
   'accept-encoding',
   'forwarded',
   'x-real-ip',
+  REQUEST_ID,
 ]);
 
 /**

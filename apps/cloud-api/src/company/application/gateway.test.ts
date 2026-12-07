@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import { createCloudSessionStore } from '../adapters/persistence/cloudSessions.js';
 import { createConversationRecordStore } from '../adapters/persistence/conversationRecords.js';
 import { createSandboxLinkStore } from '../adapters/persistence/sandboxLinks.js';
@@ -48,13 +49,13 @@ const session = (over: Partial<CloudSession> = {}): CloudSession => ({
 function setup() {
   const membership = fakeMembership();
   membership.put('acme', 'person-1', 'member');
-  const reported: string[] = [];
+  const reported = memoryLog();
   const ports: GatewayPorts = {
     sessions: createCloudSessionStore(db),
     membership,
     sessionSecrets: secrets,
     addresses: { suffixes: ['e2b.app'], local: false },
-    report: (line) => reported.push(line),
+    log: reported.log,
     records: createConversationRecordStore(db),
     links: createSandboxLinkStore(db),
   };
@@ -105,9 +106,9 @@ describe('gatewayRoute', () => {
     const { ports, holds, reported } = setup();
     await holds(session({ hostUrl: 'https://metadata.internal.sprocket.test' }));
     expect(await gatewayRoute(ports, 'session-1')).toEqual({ kind: 'not_found' });
-    expect(reported).toEqual([expect.stringContaining('Session session-1:')]);
-    expect(reported.join('\n')).not.toContain('metadata.internal');
-    expect(reported.join('\n')).not.toContain(HEADERS['e2b-traffic-access-token']);
+    expect(reported.messages()).toEqual([expect.stringContaining('Session session-1:')]);
+    expect(reported.text()).not.toContain('metadata.internal');
+    expect(reported.text()).not.toContain(HEADERS['e2b-traffic-access-token']);
   });
 
   it('is unavailable while its headers cannot be opened, sealed under another key', async () => {

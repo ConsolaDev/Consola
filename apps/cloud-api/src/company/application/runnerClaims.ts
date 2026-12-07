@@ -209,7 +209,9 @@ async function endClaimed(
   const { lease } = claimed;
   await endFailed(ports, lease.sessionId, code, ports.clock.nowSeconds());
   await ports.leases.release(lease.sessionId, call.runnerId, lease.number);
-  ports.report(`The pool ended session ${lease.sessionId} at its claim: ${code}.`);
+  ports.log.warn(`The pool ended session ${lease.sessionId} at its claim: ${code}.`, {
+    sessionId: lease.sessionId,
+  });
   return ENDED;
 }
 
@@ -289,19 +291,28 @@ async function freshToken(
   let minted: SessionTokenOutcome;
   try {
     minted = await ports.gitTokens.mint(lease.workspaceId, pin);
-  } catch {
-    ports.report(`No fresh git token for ${about}: the mint failed. The next renewal tries again.`);
+  } catch (error) {
+    ports.log.warn(
+      `No fresh git token for ${about}: the mint failed. The next renewal tries again.`,
+      {
+        sessionId: lease.sessionId,
+        err: error,
+      },
+    );
     return { kind: 'none' };
   }
   if (minted.kind === 'refused' && GONE_FROM_WORKSPACE.has(minted.why)) {
-    ports.report(
+    ports.log.warn(
       `Session ${lease.sessionId} ends: its repository is no longer the workspace's (installation ${pin.installationId}, ${minted.why}).`,
+      { sessionId: lease.sessionId },
     );
     return { kind: 'gone' };
   }
   if (minted.kind !== 'minted') {
     const why = minted.kind === 'refused' ? minted.why : minted.kind;
-    ports.report(`No fresh git token for ${about} (${why}): the next renewal tries again.`);
+    ports.log.warn(`No fresh git token for ${about} (${why}): the next renewal tries again.`, {
+      sessionId: lease.sessionId,
+    });
     return { kind: 'none' };
   }
   const token = { token: minted.token, expiresAt: minted.expiresAt };
@@ -309,9 +320,10 @@ async function freshToken(
     if (!(await ports.leases.pinGit(lease.sessionId, lease.number, pin, toKeep(ports, token)))) {
       return { kind: 'lost' };
     }
-  } catch {
-    ports.report(
+  } catch (error) {
+    ports.log.error(
       `No fresh git token for ${about}: it could not be kept. The next renewal tries again.`,
+      { sessionId: lease.sessionId, err: error },
     );
     return { kind: 'none' };
   }

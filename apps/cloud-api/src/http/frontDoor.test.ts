@@ -1,5 +1,7 @@
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import { createRoute, z } from '@hono/zod-openapi';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createFrontDoor, describeApi } from './frontDoor.js';
 
 const WEB = 'http://localhost:5175';
@@ -43,17 +45,28 @@ const postBroken = createRoute({
   path: '/api/broken',
   responses: { 200: { description: 'Never.' } },
 });
+const getThing = createRoute({
+  method: 'get',
+  path: '/api/things/{thingId}',
+  request: { params: z.object({ thingId: z.string() }) },
+  responses: { 200: { description: 'Read.' } },
+});
+
+/** A secret the logger knows, which a route's error quotes. */
+const SECRET = 'sprocket-front-door-secret-0123456789';
 
 /** The front door with a few dummy routes behind it, as a part would register its own. */
 function door() {
-  const app = createFrontDoor({ publicUrl: WEB, originExempt: [HOOKS, SIGNED] });
+  const app = createFrontDoor({ publicUrl: WEB, originExempt: [HOOKS, SIGNED], log: logged.log });
   app.openapi(postThing, (c) => c.json({ name: c.req.valid('json').name }, 201));
   app.openapi(putThing, (c) => c.json({ name: c.req.valid('json').name }, 201));
   app.openapi(listThings, (c) => c.body(null, 200));
   app.openapi(postHook, (c) => c.body(null, 202));
   app.openapi(postBroken, () => {
-    throw new Error('the route broke');
+    throw new Error(`the route broke: ${SECRET} and https://sprocket.test/x?grant=g-123`);
   });
+  app.openapi(getThing, (c) => c.body(null, 200));
+  app.get('/api/health', (c) => c.body(null, 200));
   app.delete('/api/things', (c) => c.body(null, 204));
   app.patch('/api/things', (c) => c.body(null, 204));
   // Paths under the exempt prefix, and two beside it that are not under it.
@@ -65,12 +78,9 @@ function door() {
 
 const fromWeb = { origin: WEB, 'content-type': 'application/json' };
 
-let errors: ReturnType<typeof vi.spyOn>;
+let logged: MemoryLog;
 beforeEach(() => {
-  errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-});
-afterEach(() => {
-  errors.mockRestore();
+  logged = memoryLog({ service: 'cloud-api', secrets: () => [SECRET] });
 });
 
 describe('the front door', () => {
@@ -173,16 +183,70 @@ describe('the front door', () => {
     },
   );
 
-  it('answers an error no route handled with a bare 500, and logs it', async () => {
+  it('answers an error no route handled 500 internal_error, not stored, with its request id', async () => {
     const response = await door().request('/api/broken', { method: 'POST', headers: fromWeb });
     expect(response.status).toBe(500);
-    expect(await response.text()).toBe('Internal Server Error');
-    expect(errors).toHaveBeenCalledWith(expect.objectContaining({ message: 'the route broke' }));
+    expect(await response.json()).toEqual({ error: 'internal_error' });
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const id = response.headers.get('x-request-id');
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    const [thrown] = logged.lines().filter((line) => line.level === 'error');
+    expect(thrown).toMatchObject({
+      msg: 'A route threw: it answers 500.',
+      route: '/api/broken',
+      requestId: id,
+      err: { type: 'Error', message: expect.stringContaining('the route broke') },
+    });
+  });
+
+  it("logs a thrown error's cause with every secret and grant in it scrubbed", async () => {
+    await door().request('/api/broken', { method: 'POST', headers: fromWeb });
+    expect(logged.text()).toContain('the route broke');
+    expect(logged.text()).not.toContain(SECRET);
+    expect(logged.text()).not.toContain('g-123');
+  });
+
+  it("keeps a caller's request id that is a plain token, and makes one for any other", async () => {
+    const app = door();
+    const kept = await app.request('/api/things', {
+      headers: { 'x-request-id': 'req-sprocket.1' },
+    });
+    expect(kept.headers.get('x-request-id')).toBe('req-sprocket.1');
+    const made = await app.request('/api/things', { headers: { 'x-request-id': 'two words' } });
+    expect(made.headers.get('x-request-id')).toMatch(/^[0-9a-f-]{36}$/);
+    const refused = await app.request('/api/things', { method: 'POST', headers: { origin: 'x' } });
+    expect(refused.status).toBe(403);
+    expect(refused.headers.get('x-request-id')).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('logs one line per answer, by the route template, never the path, its values or the query', async () => {
+    const app = door();
+    await app.request('/api/things/thing-7?secret=s', { headers: { 'x-request-id': 'req-7' } });
+    await app.request('/api/things', { method: 'POST', headers: { origin: 'x' } });
+    await app.request('/api/health');
+    expect(logged.lines()).toEqual([
+      expect.objectContaining({
+        level: 'info',
+        msg: 'Answered a request.',
+        method: 'GET',
+        route: '/api/things/:thingId',
+        status: 200,
+        ms: expect.any(Number),
+        requestId: 'req-7',
+      }),
+      expect.objectContaining({ method: 'POST', route: '/api/things', status: 403 }),
+    ]);
+    expect(logged.text()).not.toMatch(/thing-7|secret=/);
   });
 
   it("describes the routes behind it in the app's document", () => {
     const document = describeApi(door());
     expect(document.info.title).toBe('Consola Cloud API');
-    expect(Object.keys(document.paths ?? {})).toEqual(['/api/things', HOOKS, '/api/broken']);
+    expect(Object.keys(document.paths ?? {})).toEqual([
+      '/api/things',
+      HOOKS,
+      '/api/broken',
+      '/api/things/{thingId}',
+    ]);
   });
 });

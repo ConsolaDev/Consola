@@ -24,6 +24,7 @@ import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import createClient from 'openapi-fetch';
+import type { Log } from '../core/log.ts';
 import { safeReason } from '../core/runnerDecisions.ts';
 import type { paths } from './api/apiContract.ts';
 
@@ -36,7 +37,7 @@ import type { paths } from './api/apiContract.ts';
  * - **Every answer is read again.** The types check nothing that arrives, so a 2xx body goes
  *   through the protocol's reader (`readRunnerWork`, `readSessionClaim`, `readRenewal`,
  *   `readRecordAnswer`), and what it refuses is `CellUnreachable` marked `unreadable`, with the
- *   field the reader named (`fieldOfReason`), logged with the reader's reason through
+ *   field the reader named (`fieldOfReason`), logged as a warning with the reader's reason through
  *   `safeReason`. The cell would answer the same call the same, so a caller never makes it again
  *   as if the cell were away: a start's claim is given up (`giveUp`), and a renewal is logged
  *   (`work.ts`). A body that is none at all or no JSON (an empty 200 from a proxy, an HTML page)
@@ -55,7 +56,8 @@ import type { paths } from './api/apiContract.ts';
  *   token goes to the cell alone.
  * - **A session's id is one encoded path segment**, whatever it holds.
  * - **No line holds the token, a body, a key or a git token**: it names a route and a status, or
- *   a reader's reason (which names a field, never its contents).
+ *   a reader's reason (which names a field, never its contents). A call that got no answer is
+ *   logged with what `fetch` threw as `err`, scrubbed by the runner's log like every line.
  */
 
 /** Why the cell could not be used for a call: no answer, one nothing can act on, or a refusal. */
@@ -67,6 +69,8 @@ export class CellUnreachable extends Schema.TaggedError<CellUnreachable>()('Cell
    * declare, the network, a timeout, an answer the protocol's reader refuses), which may pass.
    */
   refused: Schema.Boolean,
+  /** What `fetch` threw, for a call that got no answer: logged as `err`. */
+  cause: Schema.optional(Schema.Defect()),
   /**
    * The cell answered (a 2xx) and the protocol's reader refused the answer: it would refuse the
    * same answer every time, so the call is not made again as if the cell were away. Absent for
@@ -122,8 +126,8 @@ export type CellApiOptions = {
   readonly apiUrl: string;
   /** The pool's token. Never logged. */
   readonly token: string;
-  /** A line for the runner's log. */
-  readonly log: (line: string) => Effect.Effect<void>;
+  /** The runner's log: every way a call fails is a warning. */
+  readonly log: Log;
 };
 
 /** The route a line names, never a session. */
@@ -228,12 +232,17 @@ export function makeCellApi(options: CellApiOptions): CellApi {
         new CellUnreachable({
           problem: `the cell did not answer ${route} (${causeOf(error)})`,
           refused: false,
+          cause: error,
         }),
-    }).pipe(Effect.tapError((unreachable) => options.log(unreachable.problem)));
+    }).pipe(
+      Effect.tapError((unreachable) =>
+        options.log.warn(unreachable.problem, { err: unreachable.cause }),
+      ),
+    );
 
   const unreachable = (problem: string, refused = false): Effect.Effect<never, CellUnreachable> =>
-    options
-      .log(problem)
+    options.log
+      .warn(problem)
       .pipe(Effect.andThen(Effect.fail(new CellUnreachable({ problem, refused }))));
 
   /** 400 and 413 are the runner's own call refused; any other status may pass. */
@@ -260,7 +269,7 @@ export function makeCellApi(options: CellApiOptions): CellApi {
       field === undefined
         ? new CellUnreachable({ problem, refused: false, unreadable: true })
         : new CellUnreachable({ problem, refused: false, unreadable: true, field });
-    return options.log(problem).pipe(Effect.andThen(Effect.fail(failure)));
+    return options.log.warn(problem).pipe(Effect.andThen(Effect.fail(failure)));
   };
 
   const errorCode = (body: unknown): string | undefined =>

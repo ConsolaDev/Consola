@@ -1,3 +1,4 @@
+import { memoryLog } from '@consola/logging/testing';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { composeApi, ROUTES } from './compose.js';
@@ -22,8 +23,12 @@ let database: OpenDatabase;
 let app: OpenAPIHono;
 
 beforeAll(async () => {
-  database = openDatabase(config.databaseUrl);
-  ({ app } = await composeApi({ db: database, config }));
+  database = openDatabase(config.databaseUrl, memoryLog().log);
+  ({ app } = await composeApi({
+    db: database,
+    config,
+    makeLog: (options) => memoryLog(options).log,
+  }));
 });
 
 afterAll(async () => {

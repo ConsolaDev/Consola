@@ -70,6 +70,13 @@ const SANDBOX = '@consola/sandbox';
 const SANDBOX_E2B = '@consola/sandbox/e2b';
 /** The session's host, which the runner starts in each sandbox and never loads. */
 const HOST = '@consola/host';
+/**
+ * How the cloud services log (`createLog`): the wiring makes the runner's one log with it, and
+ * hands the adapters the runner's own port (`core/log.ts`), so no other ring names it.
+ */
+const LOGGING = '@consola/logging';
+/** The logger tests read what was logged with (`memoryLog`): in tests alone. */
+const LOGGING_TESTING = '@consola/logging/testing';
 
 /**
  * Agent code, which no file of the runner imports, tests included: t3's packages (`@t3tools/*`, and
@@ -129,13 +136,14 @@ const LAYERS: Layer[] = [
     noGlobals: [],
     consola: [],
   },
-  // The one wiring file, where everything meets, and the one place a real provider is made.
+  // The one wiring file, where everything meets, the one place a real provider is made, and the
+  // one place the log is.
   {
     at: 'bin',
     reaches: ['core', 'adapters'],
     refuses: [],
     noGlobals: [],
-    consola: [RUNNER_PROTOCOL, SANDBOX, SANDBOX_E2B],
+    consola: [RUNNER_PROTOCOL, SANDBOX, SANDBOX_E2B, LOGGING],
   },
 ];
 
@@ -343,6 +351,8 @@ function violationsOf(file: string, source: string): string[] {
     if (isAgentCode(specifier)) return true;
     // A test may reach the host's testing ring, by path; nothing else may name the host.
     if (packageName(specifier) === HOST) return !test;
+    // Any test may read what was logged; nothing else may load the logger meant for tests.
+    if (specifier === LOGGING_TESTING) return !test;
     if (specifier.startsWith('.')) {
       const target = posix.join(posix.dirname(file), specifier).replace(SOURCE_EXTENSION, '');
       if (target === '..' || target.startsWith('../')) return true; // leaves src/
@@ -462,6 +472,18 @@ describe('the dependency rule', () => {
     ['x.test.ts', '@consola/runner-protocol', false],
     ['adapters/x.ts', '@consola/runner-protocol/dist/index.js', false],
     ['adapters/x.ts', '@consola/sandbox/dist/index.js', false],
+    // The logger in the wiring alone, and the one for tests in tests alone.
+    ['bin.ts', '@consola/logging', true],
+    ['core/x.ts', '@consola/logging', false],
+    ['adapters/x.ts', '@consola/logging', false],
+    ['testing/x.ts', '@consola/logging', false],
+    ['main.ts', '@consola/logging', false],
+    ['bin.ts', '@consola/logging/testing', false],
+    ['adapters/x.ts', '@consola/logging/testing', false],
+    ['adapters/x.test.ts', '@consola/logging/testing', true],
+    ['core/x.test.ts', '@consola/logging/testing', true],
+    ['bin.test.ts', '@consola/logging/testing', true],
+    ['adapters/x.test.ts', '@consola/logging', false],
     // E2B's provider is made in the wiring alone.
     ['bin.ts', '@consola/sandbox/e2b', true],
     ['bin.test.ts', '@consola/sandbox/e2b', true],
@@ -584,8 +606,9 @@ describe('the package', () => {
     }
   });
 
-  it('runs on the protocol, the sandbox interface, Effect and openapi-fetch, and never on the host or a socket', () => {
+  it('runs on the protocol, the sandbox interface, Effect, openapi-fetch and its log, and never on the host or a socket', () => {
     expect(Object.keys(manifest.dependencies ?? {}).sort()).toEqual([
+      '@consola/logging',
       '@consola/runner-protocol',
       '@consola/sandbox',
       '@effect/platform-node',

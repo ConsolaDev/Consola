@@ -26,11 +26,13 @@ export function createLeasedPool(
     async stop(session) {
       try {
         await askToStop(ports, session);
-      } catch {
+      } catch (error) {
         // The row is ended: a renewal of a lease whose session ended answers `stop`, and a claim
-        // or the sweep lets go of a start nobody holds. What failed is never said: a store's
-        // error can quote what it was writing.
-        ports.report(`The pool could not be asked to stop session ${session.id}.`);
+        // or the sweep lets go of a start nobody holds.
+        ports.log.error(`The pool could not be asked to stop session ${session.id}.`, {
+          sessionId: session.id,
+          err: error,
+        });
       }
     },
 

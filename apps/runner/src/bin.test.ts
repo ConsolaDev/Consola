@@ -16,6 +16,7 @@ import {
   SANDBOX_PROVIDER_PORTS,
 } from '@consola/runner-protocol';
 import type { SessionStart, SessionStatus, UpdateCall } from '@consola/runner-protocol';
+import { memoryLog } from '@consola/logging/testing';
 import { E2BProvider } from '@consola/sandbox/e2b';
 import * as Clock from 'effect/Clock';
 import * as Duration from 'effect/Duration';
@@ -32,13 +33,14 @@ import {
   StartFailed,
   UsageError,
 } from './bin.ts';
+import { effectLog } from './core/log.ts';
 import {
   GIT_TOKEN_FILE,
   GIT_TOKEN_NEXT_FILE,
   NO_LONGER_READ,
   RUNNER_SECRET_VARIABLES,
-  scrubSecrets,
 } from './core/runnerDecisions.ts';
+import { makeSessionSecrets } from './core/sessionSecrets.ts';
 import {
   LocalProvider,
   MACHINE_VARIABLES,
@@ -174,6 +176,33 @@ const descendantsOf = (pid: number): number[] => {
   }
   return found;
 };
+
+/** A line the runner logged on stderr, parsed. */
+type Logged = { readonly level: string; readonly msg: string; readonly [field: string]: unknown };
+
+/**
+ * Every line a runner logged on stderr, parsed: it writes nothing there but its log's JSON lines,
+ * each naming the runner as its service.
+ */
+const loggedBy = (runner: Runner): Logged[] =>
+  runner
+    .stderr()
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => {
+      const parsed = JSON.parse(line) as Logged;
+      expect(parsed).toMatchObject({ service: 'runner', level: expect.any(String) });
+      return parsed;
+    });
+
+/** What each line a runner logged says. */
+const messagesOf = (runner: Runner): string[] => loggedBy(runner).map((line) => line.msg);
+
+/** The one line a runner logged saying `msg`. */
+const lineSaying = (runner: Runner, msg: string | RegExp): Logged | undefined =>
+  loggedBy(runner).find((line) =>
+    typeof msg === 'string' ? line.msg === msg : msg.test(line.msg),
+  );
 
 const isAlive = (pid: number): boolean => {
   try {
@@ -321,6 +350,7 @@ const expectNoSecret = (runner: Runner, cell: StandInCell) => {
     expect(sent).not.toContain(secret);
   }
   expect(runner.printed).toEqual([]);
+  expect(loggedBy(runner).length).toBeGreaterThan(0);
   expect(cell.refusals).toEqual([]);
 };
 
@@ -440,8 +470,8 @@ describe('consola-runner', () => {
           undefined,
           'running',
         ]);
-        expect(runner.stderr()).toContain(
-          `consola-runner: session ${sessionId}: left for another runner to take over; its sandbox ${sandboxId} is left running`,
+        expect(messagesOf(runner)).toContain(
+          `session ${sessionId}: left for another runner to take over; its sandbox ${sandboxId} is left running`,
         );
         // Its host runs on, and its sandbox was never stopped.
         expect(yield* statusOf(`${hostUrl}/.well-known/consola/environment`)).toBe(200);
@@ -534,9 +564,9 @@ describe('consola-runner', () => {
         // It waited for the release until 13 s into its stop; exit 0 with no word of the forced
         // exit says it stopped within its grace.
         expect(tookMs).toBeGreaterThan(12_000);
-        expect(runner.stderr()).toContain(
-          `consola-runner: not let go within 13s, left to the cell's sweep: ${sessionId}`,
-        );
+        expect(
+          lineSaying(runner, `not let go within 13s, left to the cell's sweep: ${sessionId}`),
+        ).toMatchObject({ level: 'warn' });
         expect(runner.stderr()).not.toMatch(/did not stop in time/);
         const said = callsAbout(cell, sessionId);
         expect(said.slice(0, 4)).toEqual(['claim', 'sandbox', 'running', 'stopped']);
@@ -577,8 +607,8 @@ describe('consola-runner', () => {
         );
         expect(exited).toEqual({ code: 0, signal: null });
         expect((yield* Clock.currentTimeMillis) - signalledAt).toBeLessThan(10_000);
-        expect(runner.stderr()).toContain(
-          `consola-runner: session ${sessionId}: left for another runner to take over before its sandbox was made`,
+        expect(messagesOf(runner)).toContain(
+          `session ${sessionId}: left for another runner to take over before its sandbox was made`,
         );
         expect(callsAbout(cell, sessionId)).toEqual(['claim']);
         expectNoSecret(runner, cell);
@@ -593,13 +623,14 @@ describe('consola-runner', () => {
         // The runner's process around a program that, interrupted, never ends: the forced exit is
         // all that ends it.
         const program = [
-          `const { runRunnerProcess } = await import(${JSON.stringify(pathToFileURL(join(SRC, 'bin.ts')).href)});`,
+          `const { runRunnerProcess, runnerLog } = await import(${JSON.stringify(pathToFileURL(join(SRC, 'bin.ts')).href)});`,
           "const Effect = await import('effect/Effect');",
-          "process.stderr.write('ready');",
-          'runRunnerProcess(Effect.never.pipe(Effect.onInterrupt(() => Effect.never)));',
+          'const log = runnerLog({ values: () => [], version: () => 0 });',
+          "Effect.runSync(log.info('ready'));",
+          'runRunnerProcess(Effect.never.pipe(Effect.onInterrupt(() => Effect.never)), log);',
         ].join('\n');
         const runner = yield* startRunner('--input-type=module', ['--eval', program], {}, []);
-        yield* waitFor(() => runner.stderr().includes('ready'), 'the program to run');
+        yield* waitFor(() => runner.stderr().includes('"ready"'), 'the program to run');
         const signalledAt = yield* Clock.currentTimeMillis;
         runner.signal('SIGTERM');
         const exited = yield* runner.exited.pipe(
@@ -611,7 +642,9 @@ describe('consola-runner', () => {
         );
         const tookMs = (yield* Clock.currentTimeMillis) - signalledAt;
         expect(exited).toEqual({ code: 1, signal: null });
-        expect(runner.stderr()).toContain('consola-runner: the runner did not stop in time.');
+        expect(lineSaying(runner, 'the runner did not stop in time.')).toMatchObject({
+          level: 'error',
+        });
         expect(tookMs).toBeGreaterThan(14_000);
         expect(tookMs).toBeLessThan(25_000);
       }).pipe(Effect.scoped, Effect.runPromise),
@@ -619,7 +652,35 @@ describe('consola-runner', () => {
   );
 
   it(
-    'loads no agent code and no socket as it starts: no orchestration, harness, agent SDK, host, t3 package or ws',
+    'writes a log line whole before it returns, so one said just before process.exit is never lost',
+    () =>
+      Effect.gen(function* () {
+        // About eight times a pipe's buffer: `process.stderr.write` on a pipe, asynchronous on
+        // macOS, loses all but its first 64 KiB or so to the exit. Touching `process.stderr` first
+        // makes fd 2 non-blocking, as anything in the runner touching it would, so a full pipe
+        // refuses the write (EAGAIN) until the reader takes what it holds. Words, not one long run
+        // of letters, which the log's scrub reads in time quadratic in its length.
+        const words = 60_000;
+        const program = [
+          `const { runnerLog } = await import(${JSON.stringify(pathToFileURL(join(SRC, 'bin.ts')).href)});`,
+          "const Effect = await import('effect/Effect');",
+          "process.stderr.write('');",
+          'const log = runnerLog({ values: () => [], version: () => 0 });',
+          `Effect.runSync(log.error('sprocket '.repeat(${words})));`,
+          'process.exit(1);',
+        ].join('\n');
+        const runner = yield* startRunner('--input-type=module', ['--eval', program], {}, []);
+        expect(yield* runner.exited).toEqual({ code: 1, signal: null });
+        const [line, ...more] = loggedBy(runner);
+        expect(more).toEqual([]);
+        expect(line?.level).toBe('error');
+        expect(line?.msg).toBe('sprocket '.repeat(words));
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'loads no agent code and no socket as it starts: no orchestration, harness, agent SDK, host, t3 package or ws, beside its log',
     () =>
       Effect.gen(function* () {
         const cell = yield* standInCell;
@@ -653,6 +714,10 @@ describe('consola-runner', () => {
         expect(loaded.some((url) => url.includes('/packages/runner-protocol/dist/'))).toBe(true);
         expect(loaded.some((url) => url.includes('/packages/sandbox/dist/'))).toBe(true);
         expect(loaded.some((url) => url.includes('/node_modules/openapi-fetch/'))).toBe(true);
+        // Its log: `@consola/logging`, with pino and OpenTelemetry's API beneath it.
+        expect(loaded.some((url) => url.includes('/packages/logging/dist/'))).toBe(true);
+        expect(loaded.some((url) => url.includes('/node_modules/pino/'))).toBe(true);
+        expect(loaded.some((url) => url.includes('/node_modules/@opentelemetry/api/'))).toBe(true);
         expect(loaded.filter((url) => AGENT_CODE.some((pattern) => pattern.test(url)))).toEqual([]);
         expect(loaded.filter((url) => WS.test(url))).toEqual([]);
         expect(runner.printed).toEqual([]);
@@ -679,12 +744,7 @@ describe('consola-runner', () => {
   );
 
   it.each<[string, string[], NodeJS.ProcessEnv, RegExp]>([
-    [
-      'no secret',
-      [],
-      { CONSOLA_RUNNER_SECRET: '' },
-      /consola-runner: CONSOLA_RUNNER_SECRET is not set/,
-    ],
+    ['no secret', [], { CONSOLA_RUNNER_SECRET: '' }, /^CONSOLA_RUNNER_SECRET is not set/],
     ['no --api-url', ['--no-api-url'], {}, /--api-url is required/],
     [
       'a socket address, which the runner no longer dials',
@@ -704,9 +764,9 @@ describe('consola-runner', () => {
       {},
       /--runner-id must be letters, digits/,
     ],
-    ['no sandbox provider to run on', [], {}, /consola-runner: No sandbox provider is configured/],
+    ['no sandbox provider to run on', [], {}, /^No sandbox provider is configured/],
   ])(
-    'refuses to start on %s: a message on stderr, exit 1, nothing on stdout, no secret said',
+    'refuses to start on %s: an error line on stderr, exit 1, nothing on stdout, no secret said',
     (_case, extra, env, message) =>
       Effect.gen(function* () {
         const withDefaults = [
@@ -722,7 +782,7 @@ describe('consola-runner', () => {
         });
         expect(yield* runner.exited).toEqual({ code: 1, signal: null });
         expect(runner.printed).toEqual([]);
-        expect(runner.stderr()).toMatch(message);
+        expect(lineSaying(runner, message)).toMatchObject({ level: 'error' });
         for (const secret of RUNNER_SECRETS) expect(runner.stderr()).not.toContain(secret);
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
@@ -737,14 +797,18 @@ describe('consola-runner', () => {
           CONSOLA_RUNNER_SECRET: '',
         });
         expect(yield* runner.exited).toEqual({ code: 1, signal: null });
-        const said = runner.stderr();
+        const said = messagesOf(runner).join('\n');
         for (const name of NO_LONGER_READ) {
-          if (name in LEFTOVER_ENV) expect(said).toMatch(`${name} is set but no longer read`);
+          if (name in LEFTOVER_ENV) {
+            expect(
+              lineSaying(runner, new RegExp(`^${name} is set but no longer read`)),
+            ).toMatchObject({ level: 'warn' });
+          }
         }
         expect(said).toMatch(/CONSOLA_RUNNER_SECRET is not set/);
         expect(said).not.toMatch(/GH_TOKEN is set/);
         expect(runner.printed).toEqual([]);
-        for (const secret of RUNNER_SECRETS) expect(said).not.toContain(secret);
+        for (const secret of RUNNER_SECRETS) expect(runner.stderr()).not.toContain(secret);
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );
@@ -966,10 +1030,11 @@ describe('runUntilStopped', () => {
 
 describe('parseRunnerArgs', () => {
   const flags = ['--api-url', 'https://api.sprocket.test', '--runner-id', 'r-1'];
+  const quiet = () => effectLog(memoryLog().log);
   const parse = (argv: readonly string[], env: NodeJS.ProcessEnv = RUNNER_ENV) =>
-    Effect.runSync(parseRunnerArgs(argv, env));
+    Effect.runSync(parseRunnerArgs(argv, env, quiet()));
   const refusal = (argv: readonly string[], env: NodeJS.ProcessEnv = RUNNER_ENV) =>
-    Effect.runSync(Effect.flip(parseRunnerArgs(argv, env)));
+    Effect.runSync(Effect.flip(parseRunnerArgs(argv, env, quiet())));
 
   it('reads its flags and environment, with ten slots, both harnesses, ten idle minutes and an eight-hour cap by default', () => {
     const args = parse(flags);
@@ -1024,19 +1089,21 @@ describe('parseRunnerArgs', () => {
   });
 
   it('reads no key or token from its environment: leftovers change nothing and join no secret', () => {
-    const lines: string[] = [];
+    const logged = memoryLog({ service: 'runner' });
     const args = Effect.runSync(
-      parseRunnerArgs(flags, { ...RUNNER_ENV, ...LEFTOVER_ENV, OPENAI_API_KEY: '' }, (line) =>
-        lines.push(line),
+      parseRunnerArgs(
+        flags,
+        { ...RUNNER_ENV, ...LEFTOVER_ENV, OPENAI_API_KEY: '' },
+        effectLog(logged.log),
       ),
     );
     expect(args.secrets.values()).toEqual([RUNNER_SECRET]);
     expect(args.harnesses).toEqual(['claude', 'codex']);
-    expect(lines).toHaveLength(3);
+    expect(logged.lines().map((line) => line.level)).toEqual(['warn', 'warn', 'warn']);
     for (const name of ['GIT_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY']) {
-      expect(lines.join('\n')).toContain(`${name} is set but no longer read`);
+      expect(logged.messages().join('\n')).toContain(`${name} is set but no longer read`);
     }
-    for (const secret of RUNNER_SECRETS) expect(lines.join('\n')).not.toContain(secret);
+    for (const secret of RUNNER_SECRETS) expect(logged.text()).not.toContain(secret);
   });
 
   it('takes the value of every variable in RUNNER_SECRET_VARIABLES out of what it says', () => {
@@ -1044,18 +1111,44 @@ describe('parseRunnerArgs', () => {
       RUNNER_SECRET_VARIABLES.map((name) => [name, `sprocket-${name.toLowerCase()}-0123456789`]),
     );
     const args = parse(flags, { ...RUNNER_ENV, ...values });
+    // The runner's log reads the set it was made with (`main`): the same pipeline, in memory.
+    const logged = memoryLog({ service: 'runner', secrets: () => args.secrets.values() });
     for (const [name, value] of Object.entries(values)) {
       expect(args.secrets.values(), name).toContain(value);
-      expect(scrubSecrets(`${name}=${value}`, args.secrets.values())).toBe(`${name}=${REDACTED}`);
+      logged.log.warn(`${name}=${value}`, {
+        err: new Error(`refused ${encodeURIComponent(value)}`),
+      });
     }
+    expect(logged.messages()).toEqual(Object.keys(values).map((name) => `${name}=${REDACTED}`));
+    for (const value of Object.values(values)) expect(logged.text()).not.toContain(value);
   });
 
   it('holds a session’s key and token only while the session is held', () => {
     const { secrets } = parse(flags);
-    secrets.add('session-sprocket-1', ['sk-ant-sprocket-claim', 'ghp_sprocketClaimToken']);
-    expect(scrubSecrets('sk-ant-sprocket-claim', secrets.values())).toBe(REDACTED);
+    const logged = memoryLog({ service: 'runner', secrets: () => secrets.values() });
+    // Of no credential's shape, which the log takes out whatever the set holds.
+    secrets.add('session-sprocket-1', ['sprocket-claim-model-key', 'sprocket-claim-git-token']);
+    logged.log.info('sprocket-claim-model-key');
     secrets.forget('session-sprocket-1');
-    expect(scrubSecrets('sk-ant-sprocket-claim', secrets.values())).toBe('sk-ant-sprocket-claim');
+    logged.log.info('sprocket-claim-model-key');
+    expect(logged.messages()).toEqual([REDACTED, 'sprocket-claim-model-key']);
+  });
+
+  it('fills the secret set its caller hands it, which the log reads, and holds every secret-named field of what it read', () => {
+    const secrets = makeSessionSecrets(['sprocket-e2b-0123456789', RUNNER_SECRET]);
+    const env = { ...RUNNER_ENV, E2B_API_KEY: 'sprocket-e2b-0123456789' };
+    const args = Effect.runSync(parseRunnerArgs(flags, env, quiet(), secrets));
+    expect(args.secrets).toBe(secrets);
+    // A new field whose name says it is secret joins the set the log is scrubbed of, or this
+    // fails. `secrets` is the set itself.
+    const secretNamed = Object.entries(args).filter(
+      ([name]) => /secret|key|token|password|credential/i.test(name) && name !== 'secrets',
+    );
+    expect(secretNamed.map(([name]) => name)).toEqual(['secret']);
+    for (const [name, value] of secretNamed) {
+      expect(typeof value, name).toBe('string');
+      expect(args.secrets.values(), name).toContain(value);
+    }
   });
 
   it('lists in RUNNER_SECRET_VARIABLES every secret variable the runner reads for its value', () => {
@@ -1154,10 +1247,11 @@ describe('productionProvider', () => {
   it('holds E2B_API_KEY among the secrets the runner scrubs', () => {
     expect(RUNNER_SECRET_VARIABLES).toContain('E2B_API_KEY');
     const args = Effect.runSync(
-      parseRunnerArgs(['--api-url', 'https://api.sprocket.test', '--runner-id', 'r-1'], {
-        ...RUNNER_ENV,
-        E2B_API_KEY: 'e2b_sprocket_0123456789',
-      }),
+      parseRunnerArgs(
+        ['--api-url', 'https://api.sprocket.test', '--runner-id', 'r-1'],
+        { ...RUNNER_ENV, E2B_API_KEY: 'e2b_sprocket_0123456789' },
+        effectLog(memoryLog().log),
+      ),
     );
     expect(args.secrets.values()).toContain('e2b_sprocket_0123456789');
   });

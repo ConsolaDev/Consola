@@ -363,8 +363,9 @@ Each part is built in rings, and imports point inward only.
 - `src/compose.ts` is the one place adapters are built and handed the ports
   they need (`composeApi`), and the one place a startup step would live. It
   builds the one `OpenAPIHono`: the front door first (`createFrontDoor`,
-  `src/http/frontDoor.ts`: the origin check, the body-error answers and
-  `defaultHook`), then accounts' routes (`registerAccountRoutes`), company's
+  `src/http/frontDoor.ts`: each request's id and its access line, the origin
+  check, the body-error answers, `defaultHook` and the 500; below,
+  "Logging"), then accounts' routes (`registerAccountRoutes`), company's
   (`registerCompanyRoutes`), GitHub's (`registerGitHubRoutes`) and the other
   company areas', the shared pool's runners' (`registerRunnerRoutes`) among
   them, then the health check. `ROUTES` holds every
@@ -388,7 +389,8 @@ Each part is built in rings, and imports point inward only.
   `x-consola-workspace`. Like the front door, it knows neither part: it is
   handed their checks.
 - `src/persistence/database.ts` opens the one database (`openDatabase`:
-  `pglite:memory`, `pglite:<folder>`, or `postgres://` through a pool) and
+  `pglite:memory`, `pglite:<folder>`, or `postgres://` through a pool, whose
+  lost connections it logs at `warn` with their cause) and
   migrates the one chain (`migrateDatabase`). Each part gets its Drizzle
   instance on the same client (`AppDatabase`: `accounts`, `company`), and
   types its stores over its own tables alone. The one schema (`SCHEMA`) is put
@@ -403,17 +405,23 @@ Each part is built in rings, and imports point inward only.
   the app is built (`restart({})`).
 - `src/main.ts` loads the environment (`.env`, for any variable the shell
   leaves unset), opens and migrates the database, calls `composeApi` and
-  serves. With a runner configured it calls `api.pool?.startSweeping()` once
+  serves, logging its startup lines at `info`. A failure to start is one line
+  at `error`, `Consola Cloud cannot start.`, with its `problems` and, when
+  something threw, the cause as `err`. With a runner configured it calls `api.pool?.startSweeping()` once
   the server listens, and on the way out `api.pool?.close()` ends the held
   polls (204) and the sweep's run in flight, then the server closes, and the
   database last.
 - `src/startupError.ts` words a failure to start, with every secret the
-  configuration holds hidden: `BETTER_AUTH_SECRET`, the Google and GitHub
-  client secrets, the webhook secret, the database's address and any password
-  in it, `RUNNER_SECRET`, `RUNNER_SECRET_PREVIOUS`, `PASS_PRIVATE_KEY`,
-  `CONNECTION_SECRETS_KEY`,
-  `SESSION_SECRETS_KEY`, `GATEWAY_SECRET` and `RELAY_SECRET`.
-- `src/config.ts` parses the environment, `REGION` included (one of
+  configuration holds hidden (`secretsOf`, below).
+- `src/config.ts` parses the environment, and names every secret value it holds
+  (`secretsOf`: `BETTER_AUTH_SECRET`, the Google and GitHub client secrets,
+  the webhook secret, the database's address and any password in it, as
+  written and decoded, `RUNNER_SECRET`, `RUNNER_SECRET_PREVIOUS`, the pass
+  key's private part, `CONNECTION_SECRETS_KEY`, `SESSION_SECRETS_KEY`,
+  `GATEWAY_SECRET`, `RELAY_SECRET` and `RESEND_API_KEY`). `config.test.ts`
+  fails when a setting named like a secret is not among them, unless it names
+  why it is not one (`privateKeyPath`, a path; `passPrivateKey`, an object
+  whose private part is listed). It parses `REGION` too (one of
   `REGIONS`, `eu` when unset). It is shared configuration that any adapter may
   read, so it stays a pure parser with no I/O, and imports only `shared/`,
   whose regions it checks `REGION` against. So it reads addresses (`API_HOST`,
@@ -424,6 +432,48 @@ Each part is built in rings, and imports point inward only.
   goes there, and the GitHub adapter logs one line naming the origin;
   `github.com` (sign-in, the install page) does not move.
 - `src/seed.ts` is the demo seed's entry (below, "Runs").
+
+### Logging
+
+The app logs through `@consola/logging` (the root `AGENTS.md`, "Logging"):
+one JSON line per event on stdout. Each part declares its own `Log` port in
+its `application/ports.ts` (`debug`, `info`, `warn`, `error`, `child`, each a
+message and its fields), and neither `domain` nor `application` imports the
+package. `compose.ts` makes the one logger, `createLog({ service:
+'cloud-api', secrets })`, and hands it to every adapter and use case that
+logs. Its `secrets` are every value `secretsOf` names, the GitHub App's
+private key, and the installation tokens the GitHub adapter keeps while it
+keeps them (`heldTokens`), read for every line, so each is scrubbed from it.
+A test hands `composeApi` a `makeLog` of its own; the HTTP suites' harness
+logs into `memoryLog`, read as `harness.logged`. `main.ts` and `seed.ts` make
+their own loggers, with the configuration's secrets once it is read.
+
+- **Levels.** `info` for what happened as intended (the startup lines, a run
+  started, a follow-up delivered, what was said in Slack, a webhook recorded,
+  each answer's access line); `warn` for handled trouble (a refusal, GitHub,
+  Slack or the relay not answering, a thing skipped, a lost Postgres
+  connection); `error` for a caught exception or a broken invariant (a store
+  that threw, the pool's sweep failing, work after an answer failing, a 500,
+  a failure to start, with its `problems`); `debug` for a Slack event dropped
+  as not for the bot.
+- **Fields.** A caught error is `err`, logged whole as the package serializes
+  it: its class, its message's first line, its stack's frames, `code` (a
+  database's SQLSTATE) and its causes, never a query's parameters. The ids at
+  hand are fields (`sessionId`, `workspaceId`, `factoryId`, `connectionId`,
+  `port`). Never a header, a body, a token, a pass, a grant, a cookie, a URL
+  or a config, as a field or in a message. The one cause left out is a
+  relay probe's throw in `mcpConnections.ts`: it can quote an MCP server's
+  address, whose path may hold a credential no scrub knows, and the relay's
+  own probe never throws.
+- **Requests.** The front door runs every `/api` request inside `inRequest`,
+  its id the caller's `x-request-id` when that is a plain token, else a new
+  one, so every line logged meanwhile carries it, and every answer, a 403 or
+  a 500 included, says it back in `x-request-id`. One line at `info` logs each
+  answer: the method, the matched route's template (`/api/teams/:teamId`),
+  the status and the milliseconds, never the path, its values or the query.
+  `/api/health` is not logged. An error no route handled is logged at `error`
+  with its cause and the route, and answered 500 `{ error: 'internal_error' }`,
+  `Cache-Control: no-store`.
 
 ## The dependency rule
 
@@ -492,6 +542,14 @@ Each part is built in rings, and imports point inward only.
     schema and parser every runner shares, with which `company` checks the
     files it stores (below, "Factories"). It parses texts it is handed and
     does no I/O.
+
+  And one more, the logger: `@consola/logging`, by its main entry point, in
+  the ring and the adapters alone (its `createLog`, `inRequest`,
+  `requestIdFrom` and `REQUEST_ID_HEADER`), never in `domain`,
+  `application`, `shared` or `config`, which keep their part's `Log` port
+  (above, "Logging"); and `@consola/logging/testing`, its memory logger, in
+  test code and `testing/` alone. Nothing imports its `instrument` entry,
+  which `node --import` loads before the app.
 - **No conversation package, ever.** No file, tests included, imports a
   package that reads or drives a conversation's items, by any spelling, a
   path into its folder included, and none is a dependency of the app or of a
@@ -524,7 +582,8 @@ file's imports from the TypeScript syntax tree (`import`, `import type`,
 too. The rules are data at its top (`LAYERS`, which holds both parts and
 `shared`, and `NEVER`), so a new layer or folder is added there first. It also
 reads every package in the workspace and checks that each one but the two
-shared ones is refused, so a new package is covered without being named.
+shared ones and the logger is refused, so a new package is covered without
+being named.
 
 ## Who is asking
 
@@ -1167,7 +1226,8 @@ A connected installation is a row of `github_installation`: its
 it (`connected_by`, the person's id, with no foreign key) and when. The
 repositories it covers are not kept: GitHub is asked for them each time. No
 token, code, client secret or key is ever logged: a failed call logs what it
-was and GitHub's status.
+was and GitHub's status, at `warn`, and a call GitHub never answered its cause
+as `err`.
 
 ## Webhooks
 
@@ -1224,8 +1284,9 @@ development a Cloudflare tunnel brings them to this machine (decided
   then, the use case calls `startAgentRunsFor` (below, "Agent runs"). Whatever
   happens there never changes the answer.
 - **What is logged** is one line per delivery (`webhookLine`): ids, the
-  event's name, the installation, the workspace and the outcome. A delivery's
-  id and event are logged only once its signature checks. Never the body, a
+  event's name, the installation, the workspace and the outcome, and the
+  store's error as `err` when the database did not answer. A delivery's id
+  and event are logged only once its signature checks. Never the body, a
   signature or the secret.
 
 ## GitHub tokens
@@ -1237,7 +1298,7 @@ from a repository (9.4) or saved to one (37.2), or a run (epic 21)) asks
 through an in-app use case, `mintGitHubToken(ports, { workspaceId,
 installationId, purpose, repositoryIds })`, where `installationId` is the
 installation the workspace holds, by its id on GitHub, and `ports` the
-token-mint store, the GitHub App, the clock and, optionally, a log. No route
+token-mint store, the GitHub App, the clock and a log. No route
 mints a token: a session's token (below) is the use case's one caller.
 
 **A session's token** (`sessionGitTokens.ts`). A cloud session works in one
@@ -1755,8 +1816,8 @@ in `company/domain/agentRun.ts`, the use cases in
   workspace's factories whose latest files hold a team with no issues starts
   one run per automation `matchPullRequestAutomations` finds. A team with
   issues starts nothing; any other event starts nothing. Whatever fails there
-  is logged, ids and names only, never the payload, and the event's answer
-  stays. A mention of a factory's Slack bot, or a direct message to it, starts
+  is logged with ids, names and its cause, never the payload, and the event's
+  answer stays. A mention of a factory's Slack bot, or a direct message to it, starts
   one too, for its orchestrator (below, "Requests from Slack"), and so does a
   person's first message to a factory in the web app (below, "Requests from
   the web").
@@ -1812,8 +1873,8 @@ in `company/domain/agentRun.ts`, the use cases in
   harness not run `harness_not_offered`. So is a plan that throws or a start
   the reader refuses (`agent_run_invalid`, the reason logged). A start whose
   facts cannot be read (the pool's store failed) is recorded
-  `runner_unavailable`, the line logged naming the run alone, never what was
-  thrown. A start the pool cannot take is `runner_unreachable`
+  `runner_unavailable`, the line logged naming the run, with what was thrown
+  as `err`. A start the pool cannot take is `runner_unreachable`
   (`queueOnPool`), as a person's is.
 - **Follow-ups** (`sendFollowUp(ports, { workspaceId, sessionId }, { key,
   text, author: { personId, label } })`, `application/followUps.ts`). The app
@@ -2366,8 +2427,8 @@ in `adapters/persistence/tables.ts` and its store in
   the app's own records (a session's or a lease's row), never from a runner's
   message. No other answer, log line or view holds a key: a view has no field
   for it, and `modelKeysApp.test.ts` and `runnerPoolApp.test.ts` search every
-  answer (a claim's and a renewal's aside) and every line logged by `console`
-  (every level, for the whole file) for one.
+  answer (a claim's and a renewal's aside) and every line logged, through the
+  app's logger and `console` (every level, for the whole file), for one.
 - **Who sets them.** Owners and admins, in Settings › Model keys.
 
 ## The runner pool
@@ -2534,7 +2595,8 @@ number is, which the records' store shares.
      claim is 409 `lease_taken` or 410 `session_ended` (below).
 
   Every answer is `Cache-Control: no-store`. A store that fails is 503
-  `unavailable`, logged by the route and the ids alone, never what it threw.
+  `unavailable`, logged at `error` by the route and the ids, with what it
+  threw as `err`.
 - **What each answer tells a runner.**
   - The work: `start` is a session to claim at the number named, offered to
     this runner alone for `OFFER_HOLD_SECONDS`; with `takeover`, one whose
@@ -2649,12 +2711,13 @@ number is, which the records' store shares.
   the lease at the next number, the session ends `failed`,
   `claim_unreadable`, the lease is let go (and the polls woken), and a record
   held unsealed is sealed `unfinished` (a claim never read copied none); the
-  field is logged on the line that says so. A store that fails is 503, and the
+  field is logged at `error` on the line that says so, with the session's id
+  as `sessionId`. A store that fails is 503, and the
   runner gives it up again; any other number or runner is 409 `lease_lost`
   and changes nothing. A takeover's claim is never given up: its session ran
   before it, and `claim_unreadable` says nothing ran. The runner leaves such a
   claim to run out, and the app refuses one anyway (400 `invalid_request`,
-  logged, from the lease's own `takeover`, which `heldBy` reads with it), so
+  logged at `warn`, from the lease's own `takeover`, which `heldBy` reads with it), so
   the sweep offers the session again or ends it `runner_lost`, as any takeover
   its runner never renewed. A runner deployed before this app hears 404 for
   the call and tells it nothing more, so the lease runs out as a takeover's
@@ -2676,8 +2739,9 @@ number is, which the records' store shares.
   and every line logged for them.
 - **The sweep** (`sweepPool`), which the composition runs on a timer
   through `createPoolSweeper`, with a runner configured. Each item is on its
-  own: one that fails is reported by its ids and its code, never what a
-  record holds, and left to a later step or sweep.
+  own: one that fails is logged at `error` by its ids and its code, with what
+  it threw as `err` and never what a record holds, and left to a later step
+  or sweep.
   - **Nothing before `sweepFrom`.** After the app was away longer than a
     lease, every lease has run out. The runners get one lease term to renew,
     and until then a sweep takes over, ends, seals and forgets nothing, so a
@@ -2739,8 +2803,9 @@ number is, which the records' store shares.
   and let go; a person's stop, held and in line; a workspace's cap; a lease
   run out and swept, with the old runner refused and a takeover claimed
   (`RUNNER_LEASE_SECONDS=6`, `Date` alone faked, `sweepNow()`); the secrets
-  (every `console` level and the process's streams, for every test, the app's
-  closing included, every answer, and every row of every table). With no
+  (the app's logger, every `console` level and the process's streams, for
+  every test, the app's closing included, every answer, and every row of
+  every table). With no
   runner configured, `Api.pool` is null.
   The use cases' own tests run on a fake `SessionPool`
   (`application/sessionPool.test-helpers.ts`).
@@ -3402,6 +3467,17 @@ shape, fails there and nowhere else. Company's tests make each
 `Caller` with `admitCaller` and use a fake `MembershipReader`
 (`company/application/membership.test-helpers.ts`: `fakeMembership`,
 `callerAs`); they never import an accounts file.
+
+A test that reads what was logged hands the code under test a
+`memoryLog()` (`@consola/logging/testing`) and reads its `messages()`,
+`lines()` or `text()`, never a spy on `console`: it runs the same redaction
+and scrub as the service. The HTTP suites read the harness's
+(`harness.logged`, with `since()` for what came after a moment and `said()`
+for every line but the access lines), whose loggers hold the app's own
+secrets. A test that says nothing logged holds a secret reads it there, and
+one case per path shows a cause that quotes a secret arrive as `err` with the
+secret scrubbed (`frontDoor.test.ts`, `relayFailure.test.ts`, the cloud
+sessions' route test).
 
 The ring's tests check the whole app: `src/rules.test.ts` (the two rules),
 `src/boundary.test.ts` (the parts and the layers) and `src/openapi.test.ts`

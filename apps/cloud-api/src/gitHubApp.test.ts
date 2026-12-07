@@ -107,11 +107,17 @@ function logged() {
   const spies = (['log', 'info', 'warn', 'error', 'debug', 'trace'] as const).map((method) =>
     vi.spyOn(console, method).mockImplementation(() => {}),
   );
+  // What the app logs from now on, and all a harness started after this logs.
+  const from = harness;
+  const fresh = harness.logged.since();
+  const appLogged = () => fresh.text() + (harness === from ? '' : harness.logged.text());
   return () =>
-    spies
-      .flatMap((spy) => spy.mock.calls)
-      .map((args) => args.map((arg) => inspect(arg, { depth: 10 })).join(' '))
-      .join('\n');
+    [
+      appLogged(),
+      ...spies
+        .flatMap((spy) => spy.mock.calls)
+        .map((args) => args.map((arg) => inspect(arg, { depth: 10 })).join(' ')),
+    ].join('\n');
 }
 
 type ContractResponse = {
@@ -2063,13 +2069,15 @@ describe('GitHub tokens for a workspace', () => {
   async function mintingPorts() {
     const { mints } = createGitHubStores(harness.db.company);
     const settings = harness.config.github;
+    const { log } = harness;
     const github = settings
       ? createGitHubApp({
           config: settings,
           privateKey: await loadGitHubAppKey(settings.privateKeyPath),
+          log,
         })
       : null;
-    return { mints, github, clock: systemClock };
+    return { mints, github, clock: systemClock, log };
   }
 
   async function holdInstallations() {

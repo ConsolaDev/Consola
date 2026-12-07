@@ -7,6 +7,8 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 import { WORK_POLL_SECONDS, workQueryParams } from '@consola/runner-protocol';
 import type { RunnerWork } from '@consola/runner-protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import type { PoolPorts, RunnerLeaseStore } from '../../application/ports.js';
 import type { ClaimPorts } from '../../application/runnerClaims.js';
 import { createPollWaits, registerRunnerRoutes } from './runner.js';
@@ -23,18 +25,19 @@ const PATH = `/api/runner/work?${new URLSearchParams(
 ).toString()}`;
 const WORK: RunnerWork = { kind: 'start', sessionId: 's-1', lease: 0, takeover: false };
 /** What a failing store throws: a database's error can quote what it was writing, a secret too. */
-const LEAKY = 'the database refused the write: ghs_sprocketMadeUpToken0123456789';
+/** As Drizzle words a failed query: its parameters, a token among them, after its first line. */
+const LEAKY = 'Failed query: update "runner_lease"\nparams: ghs_sprocketMadeUpToken0123456789';
 
 let app: OpenAPIHono;
 let waits: PollWaits;
-let lines: string[];
+let lines: MemoryLog;
 /** What the store's next look for work answers: work, nothing, or a failure. */
 let next: RunnerWork | null | 'fails';
 let looks: number;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  lines = [];
+  lines = memoryLog();
   next = null;
   looks = 0;
   waits = createPollWaits();
@@ -61,7 +64,7 @@ beforeEach(() => {
     sessions,
     clock: { nowSeconds: () => Math.floor(Date.now() / 1000) },
     settings: { leaseSeconds: 90, maxSessionsPerWorkspace: 5, startWaitSeconds: 900, sweepFrom: 0 },
-    report: (line: string) => lines.push(line),
+    log: lines.log,
     wake: () => waits.wake(),
   } as unknown as PoolPorts;
   app = new OpenAPIHono();
@@ -150,13 +153,17 @@ describe('the long poll', () => {
     expect(after.status).toBe(204);
   });
 
-  it('answers 503 when a look fails, and logs the runner and the route alone', async () => {
+  it('answers 503 when a look fails, and logs the runner, the route and the cause', async () => {
     next = 'fails';
     const response = await poll();
     expect([response.status, await response.json()]).toEqual([503, { error: 'unavailable' }]);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain('runner-a');
-    expect(lines[0]).not.toContain('database');
+    expect(lines.lines()).toEqual([
+      expect.objectContaining({
+        level: 'error',
+        msg: expect.stringContaining('runner-a'),
+        err: expect.objectContaining({ message: 'the database did not answer' }),
+      }),
+    ]);
   });
 
   it('ends a kept-alive connection with every 204 once the copy closes, so its server can close', async () => {
@@ -226,7 +233,7 @@ describe('the long poll', () => {
 });
 
 describe("a session's routes", () => {
-  it('answer 503 unavailable when the store fails, and log the route and the session alone', async () => {
+  it('answer 503 unavailable when the store fails, and log the route, the session and the cause, never its parameters', async () => {
     const printed: string[] = [];
     for (const level of ['error', 'warn', 'log', 'info', 'debug'] as const) {
       vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
@@ -260,13 +267,12 @@ describe("a session's routes", () => {
     } finally {
       vi.restoreAllMocks();
     }
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toContain('claim');
-    expect(lines[1]).toContain('update');
-    for (const line of [...lines, ...printed]) {
-      expect(line).not.toContain('ghs_sprocket');
-      expect(line).not.toContain('refused the write');
-    }
-    for (const line of lines) expect(line).toContain('session s-1');
+    const said = lines.messages();
+    expect(said).toHaveLength(2);
+    expect(said[0]).toContain('claim');
+    expect(said[1]).toContain('update');
+    for (const line of said) expect(line).toContain('session s-1');
+    expect(lines.text()).toContain('Failed query: update');
+    for (const text of [lines.text(), ...printed]) expect(text).not.toContain('ghs_sprocket');
   });
 });

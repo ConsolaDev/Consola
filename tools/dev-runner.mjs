@@ -55,12 +55,16 @@ export function runnerSkipped(apiEnv, apiEnvFile, envFile, flags, shellEnv = pro
 }
 
 /**
- * The runner's arguments to node: its .env, its bin, and the API on loopback, whose runner routes
- * it calls. No --runner-id: it names itself, and need not keep one name across restarts.
+ * The runner's arguments to node: its .env, @consola/logging's tracing entry (as the runner's
+ * `start` script loads it; by path, since node resolves `--import` from the root, which does not
+ * depend on the package), its bin, and the API on loopback, whose runner routes it calls. No
+ * --runner-id: it names itself, and need not keep one name across restarts.
  */
 export function runnerArgs(envFile, apiPort) {
   return [
     `--env-file=${envFile}`,
+    '--import',
+    './packages/logging/dist/instrument.js',
     'apps/runner/src/main.ts',
     '--api-url',
     `http://127.0.0.1:${apiPort}`,

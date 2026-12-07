@@ -123,8 +123,8 @@ In order (`application/gateway.ts`):
 6. **Forwarding** (`domain/headers.ts`): to the host's address (the path
    joined as text, and checked to stay at that origin), with the browser's
    end-to-end headers and the sandbox's (`towardHost`), never a hop's, a
-   cookie, a proxy's or the browser's `accept-encoding` (the gateway asks for
-   the body as it is). Back, the answer streams with no hop's headers,
+   cookie, a proxy's, the request's id (`x-request-id`) or the browser's
+   `accept-encoding` (the gateway asks for the body as it is). Back, the answer streams with no hop's headers,
    cookies, `server`, `via`, `alt-svc` or the provider's `e2b-*`/`x-e2b-*`
    (`towardBrowser`). A redirect, a `403`, `502`, `503` or `504` (what a
    sandbox's provider answers, never the host) or no answer is the gateway's
@@ -354,7 +354,8 @@ a link's origin:
 7. **Forwarding** to the link's address (the path joined as text and checked to
    stay at that origin), with the browser's end-to-end headers and cookies but
    the gateway's own, and the sandbox's headers added (`towardLink`); never a
-   hop's, a proxy's (`x-forwarded-*`) or the browser's `accept-encoding`. So
+   hop's, a proxy's (`x-forwarded-*`), the request's id or the browser's
+   `accept-encoding`. So
    the person's credential never reaches the sandbox, and the sandbox's never
    reaches the browser. Back (`fromLink`), the page's own headers and status as
    they are (its redirects and errors are the page's), less a hop's, the
@@ -424,10 +425,35 @@ The gateway's secret goes only to the API, in a header, with redirects
 refused. A pass goes only to the session's host, in the header it came in. A
 sandbox's headers go only to its host (or its link's port), never to the
 browser. A link's cookie goes to no sandbox: it is taken out of every request
-the gateway forwards there. None of them, nor a ticket, a grant, a grant's
-person, a link's cookie or a byte of an app document, is ever logged: a line
-names a session's id (and a link's port) and what became of it (`Log`), and an
-error's name, never its message.
+the gateway forwards there. Nor does the request's id (`x-request-id`).
+
+The gateway logs through `@consola/logging` (the root `AGENTS.md`,
+"Logging"): one JSON line per event, from the one logger `main.ts` makes with
+`createLog` and hands in as the core's `Log` port. A line names a session's id
+(and a link's port), what became of it, and a failure's cause as `err`, its
+message and stack whole. No line names the secret, a pass, a ticket, a grant,
+a grant's person, a cookie, a sandbox's header or a byte of an app document.
+Two things hold that. The gateway never passes one to the log, as a field or
+in a message. And the logger redacts credential keys and scrubs every line of
+what a cause may quote: the secrets `gatewaySecrets` reads for each line
+(`GATEWAY_SECRET`, and every sandbox credential the gateway holds, each header
+value of the sessions' and links' routes it holds, `heldCredentials`, for as
+long as it holds them), a URL's query string (so a `?grant=` address loses its
+grant), URL user info and a `Bearer` credential. The address tags' and links'
+cookies' keys are derived from the secret as bytes that never become text.
+`gateway.test.ts` fails when the configuration gains a field whose name looks
+secret that `gatewaySecrets` leaves out.
+
+Every request and socket upgrade runs as its request's id
+(`adapters/node/server.ts`): the caller's `x-request-id` when it is a plain
+token, else a new one. Every line it logs carries the id, its answer names it
+(a 500, a refused upgrade and the `101` included), and an answer from a host
+or a link carries the gateway's `x-request-id`, never the sandbox's own: a
+sandbox is untrusted, and that id is the one a person quotes. It logs one
+access line once it is answered: its method, the kind of origin it is at
+(`session`, `app`, `link` or `other`, `accessRouteOf`), its status and how
+long it took, never its host, path, query or headers. A health probe logs
+nothing.
 
 A grant travels in an app document's address (`?grant=`), since a frame
 loads by address alone, and a link's first visit carries one too
@@ -476,21 +502,26 @@ it.
   tags, WebCrypto), `adapters/cookie` (a link's cookie, WebCrypto) and
   `adapters/upstream` (the hosts and links' ports over `fetch`) use what every web-standard
   runtime has: no `node:` builtin and no Node global.
-- `src/adapters/node` is the one place that is Node's: its HTTP server and the
-  socket relay over `ws`.
+- `src/adapters/node` is the one place that is Node's: its HTTP server, the
+  socket relay over `ws`, and each request's id (`@consola/logging`'s
+  `inRequest`).
 - The ring: `src/config.ts` (a pure parser of the environment, which may read
   `domain`), `src/compose.ts` (the one place adapters are built: `startGateway`,
-  which also runs the sockets' check on a timer) and `src/main.ts` (the Node
-  entry: loads `.env`, then starts, and stops on SIGTERM and SIGINT).
+  which also runs the sockets' check on a timer, and `gatewaySecrets`) and
+  `src/main.ts` (the Node entry: loads `.env`, makes the one logger with
+  `createLog`, then starts, and stops on SIGTERM and SIGINT).
 - `src/testing/` is the tests' own: a stand-in for a host behind a locked
   sandbox (`fakeHost.ts`), for the API's gateway routes (`fakeApi.ts`, which
   can stop and start again on its port) and passes as the API signs them
   (`passes.ts`). Only a test reaches it; the build leaves it out.
 - No file imports another app, or a workspace package but
-  `@consola/runner-protocol`, by its entry point alone, and
+  `@consola/runner-protocol`, by its entry point alone,
   `@consola/conversation/mcpApp` (above; a test may compare an answer with
-  it). It is AGPL-3.0-only, Consola's own; jose, ws and Playwright (a test's
-  browser) are MIT or Apache-2.0.
+  it), `@consola/logging` in `adapters/node`, `compose.ts` and `main.ts`
+  alone (so pino and the request's id in `node:async_hooks` stay out of the
+  core, which logs through its own `Log` port), and `@consola/logging/testing`
+  in tests alone. It is AGPL-3.0-only, Consola's own; jose, ws and Playwright
+  (a test's browser) are MIT or Apache-2.0.
 
 To add a layer, add a row to `LAYERS` in `src/boundary.test.ts` first.
 
@@ -565,7 +596,16 @@ path or method, an app origin reaching no host and a session's address
 serving no document; 404 once the API says the person no longer sees it, 502
 for bytes that are not the entry's, 503 while the API is down, 429 past a
 person's bounds. Every test checks that nothing logged names the secret or
-the sandbox's credential. The rules, the route book, the tickets and the
+the sandbox's credential, through `@consola/logging/testing`'s `memoryLog`
+scrubbing `gatewaySecrets` as `main.ts`'s logger does, so the real redaction
+runs. Its log: a request's id kept or made, on its answer and every line it
+logs and never sent to the host; one access line per request and socket
+upgrade naming its origin's kind alone; a host that does not answer logged
+with its cause; a config field that looks secret refused unless
+`gatewaySecrets` has it; and the sandbox's credential scrubbed once a route
+holds it. `application/application.test.ts` shows a host's failure that
+quotes the sandbox's credential and a `?grant=` address reaching the log as
+`err` with both scrubbed. The rules, the route book, the tickets and the
 sockets' check are tested alone (`domain/domain.test.ts`, a grant's judging
 included, `application/application.test.ts`), and so are the adapters
 (`adapters/adapters.test.ts`: `none` and HMAC passes refused, a grant and a

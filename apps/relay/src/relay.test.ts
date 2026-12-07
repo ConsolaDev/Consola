@@ -3,8 +3,9 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { McpError } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import type { Clock } from './application/ports.js';
-import { CannotListen, SWEEP_EVERY_MS, startRelay, systemClock } from './compose.js';
+import { CannotListen, SWEEP_EVERY_MS, relaySecrets, startRelay, systemClock } from './compose.js';
 import type { RunningRelay } from './compose.js';
 import type { RelayConfig } from './config.js';
 import { LIMITS } from './domain/limits.js';
@@ -72,7 +73,6 @@ async function setUp(
     servers: new Map([['linear', reachOf(server, { sessionId: 'session-2' })]]),
     ended: false,
   });
-  const lines: string[] = [];
   const config: RelayConfig = {
     secret: RELAY_SECRET,
     apiUrl: api.apiUrl,
@@ -82,10 +82,10 @@ async function setUp(
     internalPort: 0,
     allowLoopback: true,
   };
-  const relay: RunningRelay = await startRelay(config, {
-    log: (line) => lines.push(line),
-    clock,
-  });
+  // The logger scrubs every secret the relay holds, as `main.ts` makes it.
+  const secrets = relaySecrets(config);
+  const logged = memoryLog({ service: 'relay', secrets });
+  const relay: RunningRelay = await startRelay(config, { log: logged.log, clock, secrets });
   let stopped = false;
   const stop = async () => {
     if (stopped) return;
@@ -93,7 +93,7 @@ async function setUp(
     await relay.close();
   };
   closers.push(stop);
-  return { server, api, relay, lines, stop };
+  return { server, api, relay, logged, secrets, stop };
 }
 
 /** An agent's CLI on the run door, with a run's token. */
@@ -176,6 +176,59 @@ describe('the relay', () => {
     // The server saw the one call it was given, with the credential the relay added.
     expect(server.calls).toEqual([{ name: 'get_issue', arguments: { id: 'CAT-1' } }]);
     expect(server.requests.every((request) => request.headers.authorization === KEY)).toBe(true);
+  });
+
+  it('gives an agent’s requests their ids, and sends none on to the server', async () => {
+    const { relay, server, logged } = await setUp();
+    const answered: Array<string | null> = [];
+    const asking: typeof fetch = async (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set('x-request-id', 'agent-request-1');
+      const answer = await fetch(input, { ...init, headers });
+      answered.push(answer.headers.get('x-request-id'));
+      return answer;
+    };
+    const { client } = await agent(relay, TOKEN, 'linear', { fetch: asking });
+    await client.callTool({ name: 'get_issue', arguments: { id: 'CAT-1' } });
+    expect(answered.length).toBeGreaterThan(0);
+    expect(answered.every((id) => id === 'agent-request-1')).toBe(true);
+    expect(server.requests.length).toBeGreaterThan(0);
+    expect(server.requests.every((request) => request.headers['x-request-id'] === undefined)).toBe(
+      true,
+    );
+    await until(
+      () => logged.lines().some((line) => line.requestId === 'agent-request-1'),
+      'an access line under the agent’s id',
+    );
+    expect(logged.lines()).toContainEqual(
+      expect.objectContaining({
+        msg: 'answered a request',
+        requestId: 'agent-request-1',
+        door: 'run',
+        route: '/mcp/{server}',
+      }),
+    );
+  });
+
+  it('scrubs a run’s token and its connection’s key from every line while it holds them, and only then', async () => {
+    const clock = fakeClock(Date.now());
+    const { relay, server, secrets } = await setUp({ clock });
+    expect(secrets()).toEqual([RELAY_SECRET]);
+    const { client } = await agent(relay);
+    await client.listTools();
+    expect(secrets()).toEqual(
+      expect.arrayContaining([RELAY_SECRET, TOKEN, KEY, 'sk-sprocket-0123456789']),
+    );
+    // The session idle past its time ends with its server's, as in the sweep's own test.
+    await clock.advance(LIMITS.idleSessionMs);
+    await until(() => clock.pending() > 0 || server.ended.length > 0, 'the next sweep');
+    await clock.advance(SWEEP_EVERY_MS);
+    await until(() => server.ended.length > 0, 'the server’s session to end');
+    // Then the cache lets the answer go past its minute, at a sweep.
+    await until(() => clock.pending() > 0, 'the next sweep');
+    await clock.advance(LIMITS.resolveCacheMs + SWEEP_EVERY_MS);
+    await until(() => secrets().length === 1, 'the credential to be let go');
+    expect(secrets()).toEqual([RELAY_SECRET]);
   });
 
   it('a wrong token is 401', async () => {
@@ -324,7 +377,7 @@ describe('the relay', () => {
   });
 
   it('answers unauthenticated GET /healthz on both doors without asking the API or logging', async () => {
-    const { relay, api, lines } = await setUp();
+    const { relay, api, logged } = await setUp();
     for (const port of [relay.runPort, relay.internalPort]) {
       const ok = await fetch(`http://127.0.0.1:${port}/healthz`);
       expect(ok.status).toBe(200);
@@ -343,7 +396,13 @@ describe('the relay', () => {
     }
     expect(api.asked).toEqual([]);
     expect(api.calls).toEqual([]);
-    expect(lines).toEqual([]);
+    // Only the doors' own 404s for `/healthz/more` are logged, each by its route's kind.
+    await until(() => logged.lines().length >= 2, 'the access lines');
+    expect(logged.lines()).toMatchObject([
+      { msg: 'answered a request', door: 'run', route: 'unknown', status: 404 },
+      { msg: 'answered a request', door: 'internal', route: 'unknown', status: 404 },
+    ]);
+    expect(logged.text()).not.toContain('healthz');
   });
 
   it('answers 503 on /healthz at both doors while it stops, until its sessions have ended', async () => {
@@ -383,18 +442,20 @@ describe('the relay', () => {
 
   it('names the door that could not listen, and nothing else of its configuration', async () => {
     const { relay, api } = await setUp();
-    const failed: unknown = await startRelay(
-      {
-        secret: RELAY_SECRET,
-        apiUrl: api.apiUrl,
-        host: '127.0.0.1',
-        runPort: 0,
-        internalHost: '127.0.0.1',
-        internalPort: relay.internalPort,
-        allowLoopback: true,
-      },
-      { log: () => {}, clock: systemClock },
-    ).catch((error: unknown) => error);
+    const config: RelayConfig = {
+      secret: RELAY_SECRET,
+      apiUrl: api.apiUrl,
+      host: '127.0.0.1',
+      runPort: 0,
+      internalHost: '127.0.0.1',
+      internalPort: relay.internalPort,
+      allowLoopback: true,
+    };
+    const failed: unknown = await startRelay(config, {
+      log: memoryLog().log,
+      clock: systemClock,
+      secrets: relaySecrets(config),
+    }).catch((error: unknown) => error);
     expect(failed).toBeInstanceOf(CannotListen);
     expect(failed).toMatchObject({
       message: `The internal door could not listen on 127.0.0.1:${relay.internalPort} (EADDRINUSE).`,
@@ -568,7 +629,7 @@ describe('the relay', () => {
 
   it('ends a session idle for ten minutes, with its server’s, and the agent’s next request is 404', async () => {
     const clock = fakeClock(Date.now());
-    const { relay, server } = await setUp({ clock });
+    const { relay, server, logged } = await setUp({ clock });
     // The agent's standing stream opens a moment after it connects: the relay has answered it
     // before the clock moves, so its start is the session's last use.
     let standing = false;
@@ -586,6 +647,9 @@ describe('the relay', () => {
     await clock.advance(SWEEP_EVERY_MS);
     await until(() => server.ended.length > 0, 'the server’s session to end');
     expect(server.ended).toHaveLength(1);
+    // Said by its server's name, never its `mcp-session-id`.
+    expect(logged.messages()).toContain('ended a session on linear: idle');
+    expect(logged.text()).not.toContain(transport.sessionId);
     const after = await post(
       `http://127.0.0.1:${relay.runPort}/mcp/linear`,
       { authorization: `Bearer ${TOKEN}`, 'mcp-session-id': transport.sessionId ?? '' },

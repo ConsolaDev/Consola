@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import type { CallReport } from '../../application/ports.js';
 import { RELAY_SECRET, startFakeApi } from '../../testing/fakeApi.js';
 import type { FakeReach } from '../../testing/fakeApi.js';
@@ -30,9 +31,9 @@ async function setUp(secret = RELAY_SECRET) {
   const fake = await startFakeApi();
   closers.push(() => fake.close());
   fake.runs.set(TOKEN, { servers: new Map([['linear', REACH]]), ended: false });
-  const lines: string[] = [];
-  const api = createRelayApi({ apiUrl: fake.apiUrl, secret, log: (line) => lines.push(line) });
-  return { fake, api, lines };
+  const logged = memoryLog();
+  const api = createRelayApi({ apiUrl: fake.apiUrl, secret, log: logged.log });
+  return { fake, api, logged };
 }
 
 const call = (overrides: Partial<CallReport> = {}): CallReport => ({
@@ -63,7 +64,7 @@ describe('the API’s relay routes', () => {
   });
 
   it('answer unknown for a 404, ended for a 410, and unavailable for anything else', async () => {
-    const { fake, api, lines } = await setUp();
+    const { fake, api, logged } = await setUp();
     expect(await api.resolve(TOKEN, 'sentry')).toEqual({ kind: 'unknown' });
     fake.runs.set(TOKEN, { servers: new Map(), ended: true });
     expect(await api.resolve(TOKEN, 'linear')).toEqual({ kind: 'ended' });
@@ -72,12 +73,15 @@ describe('the API’s relay routes', () => {
       expect(await api.resolve(TOKEN, 'linear')).toEqual({ kind: 'unavailable' });
     }
     // Said when it changes, by status, never with the token or the credential.
-    expect(lines.join('\n')).not.toContain(TOKEN);
-    expect(lines).toEqual([
-      'the API answered a resolve 400',
-      'the API answered a resolve 401: its RELAY_SECRET and the relay’s differ',
-      'the API answered a resolve 500',
-      'the API answered a resolve 503',
+    expect(logged.text()).not.toContain(TOKEN);
+    expect(logged.lines()).toMatchObject([
+      { level: 'warn', msg: 'the API answered a resolve 400' },
+      {
+        level: 'error',
+        msg: 'the API answered a resolve 401: its RELAY_SECRET and the relay’s differ',
+      },
+      { level: 'warn', msg: 'the API answered a resolve 500' },
+      { level: 'warn', msg: 'the API answered a resolve 503' },
     ]);
   });
 
@@ -123,17 +127,24 @@ describe('the API’s relay routes', () => {
     const api = createRelayApi({
       apiUrl: `http://127.0.0.1:${address.port}`,
       secret: RELAY_SECRET,
-      log: () => {},
+      log: memoryLog().log,
     });
     expect(await api.resolve(TOKEN, 'linear')).toEqual({ kind: 'unavailable' });
     expect(await api.report([call()])).toBe('unavailable');
     expect(elsewhere).toBe(0);
+    const logged = memoryLog({ service: 'relay', secrets: () => [RELAY_SECRET, TOKEN] });
     const nowhere = createRelayApi({
       apiUrl: 'http://127.0.0.1:1',
       secret: RELAY_SECRET,
-      log: () => {},
+      log: logged.log,
     });
     expect(await nowhere.resolve(TOKEN, 'linear')).toEqual({ kind: 'unavailable' });
+    // Said once, with the failure as its cause, and neither the secret nor the token.
+    expect(logged.lines()).toMatchObject([
+      { level: 'warn', msg: 'the API did not answer a resolve', err: { type: 'TypeError' } },
+    ]);
+    expect(logged.text()).not.toContain(RELAY_SECRET);
+    expect(logged.text()).not.toContain(TOKEN);
   });
 
   it('report calls with their start in ISO 8601 UTC, and say what became of the report', async () => {
