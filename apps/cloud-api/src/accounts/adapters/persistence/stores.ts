@@ -4,6 +4,7 @@ import type {
   MembershipStore,
   MembershipWrites,
   PeopleStore,
+  PreferencesStore,
   SessionStore,
   WorkspaceStore,
 } from '../../application/ports.js';
@@ -15,6 +16,7 @@ import { createMembershipStore } from './membershipStore.js';
 import { createMembershipWrites } from './membershipWrites.js';
 import type { RemovalHooks } from './membershipWrites.js';
 import { createPeopleStore } from './peopleStore.js';
+import { createPreferencesStore } from './preferencesStore.js';
 import { createSessionStore } from './sessionStore.js';
 import { createWorkspaceStore } from './workspaceStore.js';
 import type { WorkspaceStoreHooks } from './workspaceStore.js';
@@ -35,6 +37,7 @@ export function createDrizzleStores(
   invitations: InvitationStore;
   sessions: SessionStore;
   people: PeopleStore;
+  preferences: PreferencesStore;
   health: HealthProbe;
 } {
   return {
@@ -44,6 +47,7 @@ export function createDrizzleStores(
     invitations: createInvitationStore(db, hooks),
     sessions: createSessionStore(db),
     people: createPeopleStore(db),
+    preferences: createPreferencesStore(db),
     health: createHealthProbe(db),
   };
 }
