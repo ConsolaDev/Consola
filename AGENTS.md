@@ -541,8 +541,9 @@ at the foot of Settings → General and of the sign-in page.
 ### Logging
 
 The cloud services (cloud-api, the session gateway, the relay and the runner)
-log through `packages/logging` (`@consola/logging`): one JSON line per event
-on stdout, written by pino. Each service makes one logger with `createLog` in
+log through `packages/logging` (`@consola/logging`): one JSON line per event,
+written by pino, on stdout (the runner's on stderr, since its stdout stays
+empty). Each service makes one logger with `createLog` in
 its composition ring, naming itself and, where it holds secrets, a function
 that returns them (`secrets`, read for every line, so a set that changes, such
 as the runner's session secrets, counts). Its cores keep their own `Log` port,
@@ -799,7 +800,8 @@ pool runner: it long-polls the cloud app's shared pool over HTTPS
 claims in a sandbox through `@consola/sandbox` (on E2B, from the
 `consola-session` template in `packages/host/sandbox-template/`, which runs the
 session host from its bundle, never published), speaking
-`@consola/runner-protocol` (the only two Consola packages it imports). It
+`@consola/runner-protocol` and logging through `@consola/logging` (the only
+three Consola packages it imports). It
 loads no agent code: no t3 code, agent SDK, orchestration, harness,
 conversation package or host, which its boundary test and a test of the
 modules it loads keep true. Read each one's `AGENTS.md` before changing it.
