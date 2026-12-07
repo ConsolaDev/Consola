@@ -1,0 +1,48 @@
+# Consola Cloud's web app as its container serves it (Dockerfile, beside this file): the built page,
+# and /api handed to cloud-api on the same origin, as Vite's dev server does it (vite.config.ts).
+# One origin for both, so the session cookie is first-party and the API needs no CORS.
+#
+# Its settings are environment variables, each with its default:
+#   PORT             where it listens (8080)
+#   API_UPSTREAM     where cloud-api is (cloud-api:3100, the API's service in compose.yaml)
+#   TRUSTED_PROXIES  the proxies in front of this one, ranges separated by spaces, whose
+#                    X-Forwarded-For it keeps and adds to; none by default
+#
+# The API takes a client's address from X-Forwarded-For only from a proxy its own TRUSTED_PROXIES
+# names (apps/cloud-api/README.md, "Run"), so this one must be named there. It sets the header to
+# the address its caller connected from, and drops what a caller that is none of its own
+# TRUSTED_PROXIES wrote there. It writes no access log: an invite's token travels in a path.
+{
+	admin off
+	auto_https off
+	persist_config off
+	servers {
+		trusted_proxies static {$TRUSTED_PROXIES:127.0.0.1/32}
+	}
+}
+
+:{$PORT:8080} {
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy {$API_UPSTREAM:cloud-api:3100}
+	}
+
+	# The page, with no fallback to index.html: its routes are in the hash (#/runs, #/settings…).
+	handle {
+		root * /srv
+		encode zstd gzip
+		# FRAME_REFUSAL_HEADERS (src/domain/contentSecurity.ts), which work only as headers:
+		# build/frontDoor.test.ts holds this file to them.
+		header {
+			Content-Security-Policy "frame-ancestors 'none'"
+			X-Frame-Options "DENY"
+			X-Content-Type-Options "nosniff"
+		}
+		# What Vite names by its content is kept for good; everything else is asked about again.
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@named not path /assets/*
+		header @named Cache-Control "no-cache"
+		file_server
+	}
+}

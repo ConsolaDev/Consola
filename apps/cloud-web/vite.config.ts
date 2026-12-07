@@ -3,10 +3,12 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import type { Plugin } from 'vite';
 import { browserBundleGuard } from '../../tools/closed-source-sdks.mjs';
+import { commitOf } from './build/commit';
 import { thirdPartyNotices } from './build/thirdPartyNotices';
 import { FRAME_REFUSAL_HEADERS, imageSourcePolicy } from './src/domain/contentSecurity';
 
-function commit(): string {
+/** Git's HEAD, or empty where there is no git to ask. */
+function gitHead(): string {
   try {
     return execFileSync('git', ['rev-parse', 'HEAD'], { stdio: ['ignore', 'pipe', 'ignore'] })
       .toString()
@@ -62,6 +64,8 @@ export default defineConfig({
   },
   preview: { headers: { ...FRAME_REFUSAL_HEADERS } },
   define: {
-    __CONSOLA_COMMIT__: JSON.stringify(commit()),
+    // The source link's commit (AGPL §13): `CONSOLA_COMMIT` when the build is handed one, as a
+    // Docker build is, else git's HEAD (`build/commit.ts`).
+    __CONSOLA_COMMIT__: JSON.stringify(commitOf(process.env, gitHead)),
   },
 });
