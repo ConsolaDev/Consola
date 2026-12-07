@@ -254,7 +254,8 @@ test('a first message with New worktree works in a worktree of its own, which go
     await shoot(page, 'setup-card');
 
     // Then the answer, in the worktree, and the card is gone.
-    const answer = pane(page).locator('.cui-assistant-message');
+    // The answer's words, without the copy button and time an ended turn's answer carries.
+    const answer = pane(page).locator('.cui-assistant-message > .cui-markdown');
     await expect(answer).toHaveText(ANSWER, { timeout: 120_000 });
     await expect(card).toHaveCount(0);
     // The wait is one quiet line of the run's, never a step of the work log.
@@ -475,13 +476,26 @@ test('a worktree no session uses goes only on Clean up now, once confirmed; one 
     const dialog = page.getByRole('dialog', { name: 'Delete session' });
     await expect(dialog).toContainText('still running in it', { timeout: 30_000 });
     await expect(dialog.getByRole('checkbox', { name: 'Also remove its worktree' })).toHaveCount(0);
+    // What main settled for the worktree once the record went.
+    const settled = page.evaluate(
+      () =>
+        new Promise<string>((resolve) => {
+          const off = window.worktreeCleanupAPI.onDeleted((outcome) => {
+            off();
+            resolve(outcome.worktree);
+          });
+        }),
+    );
     await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(sessionRow(page, 'Held branch')).toHaveCount(0);
-    await page.waitForTimeout(2000);
+    expect(await settled).toBe('kept');
     expect(fs.existsSync(held)).toBe(true);
     busy.kill('SIGKILL');
     await expect.poll(() => fs.existsSync(held), { timeout: 90_000 }).toBe(false);
-    expect(git(repo, 'branch', '--list', 'consola/held')).toBe('');
+    // The branch goes after the folder.
+    await expect
+      .poll(() => git(repo, 'branch', '--list', 'consola/held'), { timeout: 30_000 })
+      .toBe('');
     // The orphan is still the person's to remove.
     expect(fs.existsSync(orphan)).toBe(true);
 
