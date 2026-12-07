@@ -1,5 +1,5 @@
 import { ArrowUpRight, Lock, Search, Send, UserRound } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   GITHUB_NOT_CONFIGURED,
   messageForConnectFailure,
@@ -26,7 +26,6 @@ import {
   INSTALL_LINK_COPIED,
   NO_REPOSITORIES_YET,
   noRepositoryMatches,
-  OPENING_GITHUB,
   OPENS_GITHUB_TAB,
   PRIVATE_REPOSITORY,
   REPOSITORIES_LABEL,
@@ -40,6 +39,7 @@ import {
   SLACK_WHO_LABEL,
   slackLede,
   SOMEONE_ELSE_THEN,
+  TRY_AGAIN,
   unlistedWords,
 } from '../domain/factoryOnboardingMessages';
 import {
@@ -51,7 +51,7 @@ import {
 import { messageForRefusal } from '../domain/refusal';
 import type { SlackAppAnswer } from '../domain/slack';
 import type { MyWorkspace } from '../domain/workspace';
-import { openInNewTab, pageOrigin } from '../services/address';
+import { pageOrigin } from '../services/address';
 import { startGitHubConnect } from '../services/api';
 import { TryAgain } from './ConnectionParts';
 import { FactorySlackSection } from './FactorySlackSection';
@@ -63,6 +63,7 @@ import {
   StepHeading,
 } from './FactoryOnboardingParts';
 import { ServiceMark } from './serviceMarks';
+import { useAddressAhead } from './useAddressAhead';
 
 /*
  * New factory's connection steps. GitHub comes before the factory is made, since the repositories
@@ -194,16 +195,11 @@ function Unread({
   );
 }
 
-type Connect =
-  | { kind: 'idle' }
-  | { kind: 'opening' }
-  | { kind: 'opened' }
-  | { kind: 'failed'; words: string };
-
 /**
  * Who installs Consola's GitHub App: the person, who signs in to GitHub in a new tab, or someone
  * else, an owner of their GitHub organization, who gets the install link; then the person
- * connects the account it went on here.
+ * connects the account it went on here. Both addresses are read as the step shows and kept fresh
+ * (`useAddressAhead`), so Connect GitHub is a link that opens its tab within the press.
  */
 function WhoConnects({
   workspace,
@@ -214,60 +210,62 @@ function WhoConnects({
 }) {
   const group = useId();
   const [who, setWho] = useState<Who>('me');
-  const [connect, setConnect] = useState<Connect>({ kind: 'idle' });
-  const [installUrl, setInstallUrl] = useState<string | null>(null);
+  // Whether the person opened GitHub's tab from here: Check again and the wait are said then.
+  const [opened, setOpened] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const first = useRef<HTMLInputElement>(null);
+  const workspaceId = workspace.id;
+  const read = useCallback(() => startGitHubConnect({ id: workspaceId }), [workspaceId]);
+  const { answer, again } = useAddressAhead(read);
+  const started = answer?.kind === 'started' ? answer : null;
+  const failure =
+    answer === null || answer.kind === 'started'
+      ? null
+      : answer.kind === 'signed-out'
+        ? messageForRefusal(answer)
+        : messageForConnectFailure(answer);
 
   useEffect(() => first.current?.focus(), []);
-
-  // Someone else installs it from the app's install page: the server says where that is.
-  useEffect(() => {
-    if (who !== 'someone' || installUrl !== null) return;
-    let live = true;
-    void startGitHubConnect(workspace).then((answer) => {
-      if (!live) return;
-      if (answer.kind === 'started') setInstallUrl(answer.installUrl);
-      else if (answer.kind !== 'signed-out')
-        setConnect({ kind: 'failed', words: messageForConnectFailure(answer) });
-    });
-    return () => {
-      live = false;
-    };
-  }, [who, installUrl, workspace]);
-
-  async function open() {
-    setConnect({ kind: 'opening' });
-    const answer = await startGitHubConnect(workspace);
-    if (answer.kind === 'started') {
-      // GitHub opens beside the dialog, which reads the connections again on the way back.
-      openInNewTab(answer.url);
-      setConnect({ kind: 'opened' });
-      return;
-    }
-    setConnect({
-      kind: 'failed',
-      words:
-        answer.kind === 'signed-out' ? messageForRefusal(answer) : messageForConnectFailure(answer),
-    });
-  }
 
   // Connect GitHub sits in the chosen card: the person's own install's main action, or, once
   // someone else installed the app, the quiet way to connect it here.
   const connectRow = (primary: boolean) => (
     <>
       <div className="fo-row">
-        <button
-          type="button"
-          className={primary && connect.kind !== 'opened' ? 'button primary' : 'button'}
-          disabled={connect.kind === 'opening'}
-          onClick={() => void open()}
-        >
-          <ServiceMark service="github" size={14} />
-          {connect.kind === 'opening' ? OPENING_GITHUB : CONNECT_GITHUB}
-          <ArrowUpRight size={14} aria-hidden="true" />
-        </button>
-        {connect.kind === 'opened' && (
+        {started !== null ? (
+          <a
+            className={primary && !opened ? 'button primary' : 'button'}
+            href={started.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => {
+              // GitHub opens beside the dialog, which reads the connections again on the way
+              // back; the next press gets an address of its own.
+              setOpened(true);
+              void again();
+            }}
+          >
+            <ServiceMark service="github" size={14} />
+            {CONNECT_GITHUB}
+            <ArrowUpRight size={14} aria-hidden="true" />
+            <span className="sr-only">{OPENS_GITHUB_TAB}</span>
+          </a>
+        ) : (
+          // Its address on its way (or refused, said below): drawn in place, waiting.
+          <button
+            type="button"
+            className={primary ? 'button primary' : 'button'}
+            aria-disabled="true"
+            aria-busy={answer === null || undefined}
+            data-waiting={answer === null ? '' : undefined}
+          >
+            <ServiceMark service="github" size={14} />
+            {CONNECT_GITHUB}
+            <ArrowUpRight size={14} aria-hidden="true" />
+          </button>
+        )}
+        {opened && (
           <TryAgainLike
             pending={checking}
             label={CHECK_AGAIN}
@@ -278,15 +276,25 @@ function WhoConnects({
           />
         )}
       </div>
-      {connect.kind === 'opened' && (
+      {opened && (
         <p className="fo-quiet" role="status">
           {GITHUB_WAITING}
         </p>
       )}
-      {connect.kind === 'failed' && (
-        <p className="fo-error" role="alert">
-          {connect.words}
-        </p>
+      {failure !== null && (
+        <div className="fo-row">
+          <p className="fo-error" role="alert">
+            {failure}
+          </p>
+          <TryAgainLike
+            pending={retrying}
+            label={TRY_AGAIN}
+            onPress={() => {
+              setRetrying(true);
+              void again().then(() => setRetrying(false));
+            }}
+          />
+        </div>
       )}
     </>
   );
@@ -315,9 +323,9 @@ function WhoConnects({
           detail={GITHUB_WHO.someone.detail}
           onChoose={() => setWho('someone')}
         >
-          {installUrl !== null ? (
+          {started !== null ? (
             <CopyButton
-              text={installUrl}
+              text={started.installUrl}
               label={COPY_INSTALL_LINK}
               copiedWords={INSTALL_LINK_COPIED}
             />

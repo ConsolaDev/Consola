@@ -1900,6 +1900,17 @@ a.crumb:focus-visible,
   cursor: default;
 }
 
+/* A link drawn as a button reads as one: no underline. */
+a.button {
+  text-decoration: none;
+}
+
+/* A link whose address is on its way: drawn in place, waiting, not dead. */
+.button[data-waiting] {
+  opacity: 0.7;
+  cursor: progress;
+}
+
 .button.primary {
   border-color: var(--cyan);
   background: var(--cyan);

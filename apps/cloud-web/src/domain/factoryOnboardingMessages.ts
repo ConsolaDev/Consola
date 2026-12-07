@@ -283,10 +283,10 @@ export const GITHUB_WHO = {
   },
 } as const;
 export const CONNECT_GITHUB = 'Connect GitHub';
-export const OPENING_GITHUB = 'Opening GitHub…';
 export const GITHUB_WAITING =
   'Finish in GitHub’s tab, then come back here. This page checks again as you return.';
 export const CHECK_AGAIN = 'Check again';
+export const TRY_AGAIN = 'Try again';
 export const COPY_INSTALL_LINK = 'Copy the install link';
 export const INSTALL_LINK_COPIED = 'Copied. Send it to an owner of your GitHub organization.';
 export const COPY_REFUSED = 'The browser didn’t allow copying.';

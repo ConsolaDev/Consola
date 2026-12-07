@@ -52,13 +52,14 @@ import {
 } from '../domain/slackMessages';
 import type { CredentialsMessages } from '../domain/slackMessages';
 import type { MyWorkspace } from '../domain/workspace';
-import { openInNewTab } from '../services/address';
 import { copyText } from '../services/clipboard';
 import { onPageVisibilityChange } from '../services/pageVisibility';
 import { slackService } from '../services/slack';
 import { goToSlack, takeSlackResult } from '../services/slackAddress';
+import { TryAgain } from './ConnectionParts';
 import './FactorySlack.css';
 import { ServiceMark } from './serviceMarks';
+import { useAddressAhead } from './useAddressAhead';
 
 /** How long a copy's check stays before the button offers to copy again. */
 const COPIED_MS = 1600;
@@ -366,6 +367,7 @@ function Steps({
               )}
               {id === 'install' && (
                 <InstallStep
+                  key={app.clientId ?? ''}
                   waiting={status === 'waiting'}
                   workspaceId={workspaceId}
                   factoryId={factoryId}
@@ -547,7 +549,11 @@ function CredentialsForm({
   );
 }
 
-/** Step 3, and adding an app Slack stopped accepting again: Slack's authorise page. */
+/**
+ * Step 3, and adding an app Slack stopped accepting again: Slack's authorise page. In place of the
+ * page, a button asks for its address and leaves for it; in a new tab, a link that already holds
+ * it (`InstallLink`), since a tab opened after an answer is awaited is one Safari blocks.
+ */
 function InstallStep({
   waiting,
   workspaceId,
@@ -563,6 +569,35 @@ function InstallStep({
   hint?: string;
 }) {
   const opens = useContext(OpensSlack);
+  return (
+    <>
+      {waiting ? <p className="hint">{INSTALL_WAITS}</p> : hint && <p className="hint">{hint}</p>}
+      {opens === 'new-tab' && !waiting ? (
+        <InstallLink workspaceId={workspaceId} factoryId={factoryId} label={label} />
+      ) : (
+        <InstallHere
+          waiting={waiting}
+          workspaceId={workspaceId}
+          factoryId={factoryId}
+          label={label}
+        />
+      )}
+    </>
+  );
+}
+
+/** Add to Slack in place of the page: the address asked for on the press, then left for. */
+function InstallHere({
+  waiting,
+  workspaceId,
+  factoryId,
+  label,
+}: {
+  waiting: boolean;
+  workspaceId: string;
+  factoryId: string;
+  label: string;
+}) {
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -571,12 +606,6 @@ function InstallStep({
     setFailure(null);
     const answer = await slackService.startInstall({ id: workspaceId }, factoryId);
     if (answer.kind === 'started') {
-      if (opens === 'new-tab') {
-        // Slack opens beside this page, which stays, and reads the app again on the way back.
-        openInNewTab(answer.url);
-        setPending(false);
-        return;
-      }
       // The page is left for Slack, which sends the person back here.
       goToSlack(answer.url);
       return;
@@ -587,7 +616,6 @@ function InstallStep({
 
   return (
     <>
-      {waiting ? <p className="hint">{INSTALL_WAITS}</p> : hint && <p className="hint">{hint}</p>}
       <div className="factory-slack-row">
         <button
           type="button"
@@ -602,6 +630,74 @@ function InstallStep({
         <p className="error" role="alert">
           {failure}
         </p>
+      )}
+    </>
+  );
+}
+
+/**
+ * Add to Slack in a new tab: a link to Slack's authorise page, its address read as it shows, again
+ * as the page comes back into view, after each press and every few minutes (`useAddressAhead`).
+ * Slack opens beside this page, which stays and reads the app again on the way back.
+ */
+function InstallLink({
+  workspaceId,
+  factoryId,
+  label,
+}: {
+  workspaceId: string;
+  factoryId: string;
+  label: string;
+}) {
+  const read = useCallback(
+    () => slackService.startInstall({ id: workspaceId }, factoryId),
+    [workspaceId, factoryId],
+  );
+  const { answer, again } = useAddressAhead(read);
+  const [retrying, setRetrying] = useState(false);
+
+  return (
+    <>
+      <div className="factory-slack-row">
+        {answer?.kind === 'started' ? (
+          <a
+            className="button primary"
+            href={answer.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => void again()}
+          >
+            {label}
+            <ArrowUpRight size={14} aria-hidden="true" />
+            <span className="sr-only"> (opens Slack in a new tab)</span>
+          </a>
+        ) : (
+          // Its address on its way (or refused, said below): drawn in place, waiting.
+          <button
+            type="button"
+            className="button primary"
+            aria-disabled="true"
+            aria-busy={answer === null || undefined}
+            data-waiting={answer === null ? '' : undefined}
+          >
+            {label}
+            <ArrowUpRight size={14} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {answer !== null && answer.kind !== 'started' && (
+        <div className="factory-slack-row">
+          <p className="error" role="alert">
+            {messageForInstallFailure(answer)}
+          </p>
+          <TryAgain
+            pending={retrying}
+            onPress={() => {
+              setRetrying(true);
+              void again().then(() => setRetrying(false));
+            }}
+          />
+        </div>
       )}
     </>
   );

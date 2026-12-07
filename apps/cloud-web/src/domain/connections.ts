@@ -61,6 +61,25 @@ export function afterQuietRead(
 }
 
 /**
+ * How often an address a link holds before it is pressed (GitHub's Connect, Slack's Add to Slack)
+ * is read again while it waits: well inside the ten minutes the API signs its state for, so a link
+ * left on screen never opens a state the API refuses.
+ */
+export const ADDRESS_AHEAD_REFRESH_MS = 4 * 60_000;
+
+/**
+ * What a link fetched ahead holds after a read it made by itself (the page shown again, the
+ * clock, a use): the answer, except that a read that did not answer keeps an address already
+ * held, so a moment's outage never takes the link away.
+ */
+export function addressAfterRead<Answer extends { kind: string }>(
+  shown: Answer | null,
+  read: Answer,
+): Answer {
+  return read.kind === 'unavailable' && shown?.kind === 'started' ? shown : read;
+}
+
+/**
  * The answer to starting a Connect: the addresses on GitHub to send the person to. `url` is
  * GitHub's sign-in for the app, where a Connect starts, since GitHub always sends the person back
  * from it; `installUrl` is the app's install page, for installing it on another account.
