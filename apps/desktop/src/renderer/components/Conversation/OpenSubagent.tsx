@@ -23,8 +23,9 @@ type SharedTimelineProps = Omit<
  * The subagent the person has open, in the conversation's place: `@consola/conversation-ui`'s
  * `SubagentView` over its own thread, which the conversation follows and nobody writes to. Its
  * rows read, shorten their paths and open an edited file as the conversation's do, its links open
- * as the conversation's do (`onOpenLink`, by "Open links in"), and its own subagents open from it. An MCP app in it is its tool's plain row: main serves an app's document
- * for the session's own thread alone.
+ * as the conversation's do (`onOpenLink`, by "Open links in", with the same menu, `linkMenu`), and
+ * its own subagents open from it. An MCP app in it is its tool's plain row: main serves an app's
+ * document for the session's own thread alone.
  *
  * Nothing in it can answer what the conversation waits for, so a strip says so and goes there.
  */

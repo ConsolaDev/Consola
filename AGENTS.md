@@ -1304,7 +1304,15 @@ socket is running any binary as the person, so:
   click: under Consola, a plain click on a web link opens it in the session's
   Browser tab (`openKind`, `browserBridge.open`) and the anchor's own opening
   is stopped; otherwise, and for a click with ⌘, Ctrl, Shift or Alt
-  (`linkTargetFor`), the anchor opens apart, to the default browser.
+  (`linkTargetFor`), the anchor opens apart, to the default browser. A
+  right-click on a web link, or the menu key or Shift+F10 on it, opens its
+  menu (conversation-ui's `linkMenu`, handed beside `onOpenLink` as
+  `conversationLinkMenu`), as t3's chat does, whatever "Open links in" says,
+  since the person chose: "Open in integrated browser" opens it in the
+  session's Browser tab (`openKind`, `browserBridge.open`, a failure logged),
+  "Open in system browser" sends it to `window.open`, which main's
+  window-open handler hands to `shell.openExternal`, and "Copy Link" copies
+  the address as the link holds it.
 - **Consola's own tools draw apps (42.47, CON-215).** Every conversation's
   CLI gets Consola's MCP server, which the host serves (t3's `t3-code` name,
   `packages/host/AGENTS.md`, "Consola's MCP server and its apps"):
@@ -1485,7 +1493,9 @@ socket is running any binary as the person, so:
   off its document stops it. On the same replay, a link in the person's
   message opens in the default browser by default, in the session's Browser
   tab once "Open links in" is Consola, and in the default browser again for
-  a ⌘-click.
+  a ⌘-click; and its menu, with "Open links in" left on the default
+  browser, opens it in the session's Browser tab, in the default browser,
+  or copies it to the clipboard.
 
 ### Pages Live in One Place
 

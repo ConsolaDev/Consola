@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LinkClick } from '@consola/conversation-ui';
 import type { LinkTarget } from '../../../shared/browser';
 
@@ -16,7 +16,11 @@ vi.mock('../../stores/sidePanelStore', () => ({
   useSidePanelStore: { getState: () => ({ openKind }) },
 }));
 
-import { conversationLinkHandler, openConversationLink } from './conversationLinks';
+import {
+  conversationLinkHandler,
+  conversationLinkMenu,
+  openConversationLink,
+} from './conversationLinks';
 
 const click = (held: Partial<LinkClick> = {}): LinkClick => ({
   metaKey: false,
@@ -84,6 +88,57 @@ describe('openConversationLink', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     open.mockRejectedValueOnce(new Error('refused'));
     expect(openConversationLink('session-1', 'https://example.com/', click())).toBe(true);
+    await vi.waitFor(() => expect(error).toHaveBeenCalled());
+    error.mockRestore();
+  });
+});
+
+describe('conversationLinkMenu', () => {
+  const windowOpen = vi.fn();
+
+  beforeEach(() => {
+    linkTarget = 'system';
+    open.mockReset().mockResolvedValue({ id: 'tab' });
+    openKind.mockReset();
+    windowOpen.mockReset();
+    vi.stubGlobal('window', { open: windowOpen });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("opens in the session's Browser tab from the menu, though links open in the default browser", () => {
+    const menu = conversationLinkMenu('session-1');
+    expect(menu.openInApp).toBeDefined();
+    menu.openInApp?.('https://example.com/');
+    expect(openKind).toHaveBeenCalledTimes(1);
+    expect(openKind).toHaveBeenCalledWith('session-1', 'browser');
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith('session-1', 'https://example.com/');
+    expect(windowOpen).not.toHaveBeenCalled();
+  });
+
+  it('opens in the default browser from the menu, though links open in Consola', () => {
+    linkTarget = 'consola';
+    conversationLinkMenu('session-1').openInSystem('https://example.com/');
+    // The address goes to `window.open`: main's window-open handler refuses the window and hands
+    // the address to the person's browser (`shell.openExternal`, `window-manager.ts`).
+    expect(windowOpen).toHaveBeenCalledTimes(1);
+    expect(windowOpen).toHaveBeenCalledWith(
+      'https://example.com/',
+      '_blank',
+      'noopener,noreferrer',
+    );
+    expect(open).not.toHaveBeenCalled();
+    expect(openKind).not.toHaveBeenCalled();
+  });
+
+  it('logs a page the Browser tab could not open', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    open.mockRejectedValueOnce(new Error('refused'));
+    conversationLinkMenu('session-2').openInApp?.('https://example.com/');
+    expect(openKind).toHaveBeenCalledWith('session-2', 'browser');
     await vi.waitFor(() => expect(error).toHaveBeenCalled());
     error.mockRestore();
   });

@@ -26,6 +26,9 @@ import { createProfileDir, launchElectron, removeProfile, settingsChord } from '
  * The person's message, which holds `https://example.com`, also shows that a conversation's links
  * follow Settings › Browser › "Open links in", as a terminal's do: the default browser by default,
  * the session's Browser tab once the person chose Consola, and the default browser for a ⌘-click.
+ * And that a right-click on the link opens its menu, as t3's chat does: "Open in integrated
+ * browser" opens it in the session's Browser tab though links open in the default browser, "Open
+ * in system browser" in the default browser, and "Copy Link" puts its address on the clipboard.
  */
 
 const REPLAY = path.resolve(__dirname, '../fixtures/machine-host-replay.cjs');
@@ -467,6 +470,65 @@ test('a link in the conversation opens where "Open links in" says', async () => 
     await expect.poll(() => openedExternally(app)).toEqual([MESSAGE_LINK, MESSAGE_LINK]);
     expect(await tabUrls(page, sessionId)).toEqual([MESSAGE_LINK]);
   } finally {
+    await close();
+  }
+});
+
+/** What the system clipboard holds, put back once a test that copies is done with it. */
+async function keptClipboard(app: ElectronApplication): Promise<() => Promise<void>> {
+  const held = await app.evaluate(({ clipboard }) => ({
+    text: clipboard.readText(),
+    html: clipboard.readHTML(),
+    rtf: clipboard.readRTF(),
+  }));
+  return async () => {
+    await app.evaluate(({ clipboard }, data) => clipboard.write(data), held).catch(() => undefined);
+  };
+}
+
+test("a link's menu opens it in the Browser tab or the default browser, or copies it", async () => {
+  test.setTimeout(240_000);
+  const { app, page, sessionId, close } = await openTheConversation();
+  const putBack = await keptClipboard(app);
+  try {
+    const link = pane(page).locator('.cui-user-message a[href^="https://example.com"]').first();
+    await expect(link).toBeVisible();
+    const menu = page.locator('.cui-link-menu');
+    const choose = async (words: string) => {
+      await link.click({ button: 'right' });
+      await expect(menu.getByRole('menuitem')).toHaveText([
+        'Open in integrated browser',
+        'Open in system browser',
+        'Copy Link',
+      ]);
+      await menu.getByRole('menuitem', { name: words, exact: true }).click();
+      await expect(menu).toHaveCount(0);
+      await expect(link).toBeFocused();
+    };
+
+    // Links open in the default browser, as they do by default; the menu is the person's choice.
+    expect((await page.evaluate(() => window.preferencesAPI.get())).linkTarget).toBe('system');
+    await expect(page.getByTestId('browser-panel')).toHaveCount(0);
+    await choose('Open in integrated browser');
+    await expect(page.getByTestId('browser-panel')).toBeVisible();
+    await expect.poll(() => tabUrls(page, sessionId)).toEqual([MESSAGE_LINK]);
+    expect(await openedExternally(app)).toEqual([]);
+
+    await choose('Open in system browser');
+    await expect.poll(() => openedExternally(app)).toEqual([MESSAGE_LINK]);
+    expect(await tabUrls(page, sessionId)).toEqual([MESSAGE_LINK]);
+
+    // The copy is the address as the link holds it.
+    const href = await link.getAttribute('href');
+    expect(href).toMatch(/^https:\/\/example\.com\/?$/);
+    await app.evaluate(({ clipboard }) => clipboard.writeText('before the copy'));
+    await choose('Copy Link');
+    await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe(href);
+    expect(await openedExternally(app)).toEqual([MESSAGE_LINK]);
+    expect(await tabUrls(page, sessionId)).toEqual([MESSAGE_LINK]);
+    expect((await page.evaluate(() => window.preferencesAPI.get())).linkTarget).toBe('system');
+  } finally {
+    await putBack();
     await close();
   }
 });

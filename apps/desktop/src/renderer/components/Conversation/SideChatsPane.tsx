@@ -11,7 +11,7 @@ import type { SideChatFollow } from '../../services/sessionConversation';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { isMac } from '../../utils/platform';
 import { useQuestionDrafts } from './composerDrafts';
-import { conversationLinkHandler } from './conversationLinks';
+import { conversationLinkHandler, conversationLinkMenu } from './conversationLinks';
 import { useSessionFolder } from './sessionFolder';
 
 /** What a side chat's own composer says of `/side`: side chats do not nest (t3's words). */
@@ -42,7 +42,7 @@ const NOT_FOLLOWED: SideChatFollow = {
  * which a side chat refuses, and attachments, which the host stores for a side chat too. Its
  * timeline reads an opened row, shortens its paths and opens an edited file as the pane's does:
  * a side chat works in the session's own folder. Its links open as the pane's do (`onOpenLink`,
- * by "Open links in"). An MCP app in a side chat draws as its tool's plain row: main serves an
+ * by "Open links in"), with the same menu (`linkMenu`). An MCP app in a side chat draws as its tool's plain row: main serves an
  * app's document for the session's own thread alone.
  */
 export default function SideChatsPane({ facts }: { facts: TabFacts }) {
@@ -63,6 +63,7 @@ export default function SideChatsPane({ facts }: { facts: TabFacts }) {
     [id],
   );
   const openLink = useMemo(() => conversationLinkHandler(id), [id]);
+  const linkMenu = useMemo(() => conversationLinkMenu(id), [id]);
   const loadAttachmentImage = useCallback(
     async (attachment: ChatAttachment) =>
       selected === null ? undefined : conversation.loadAttachmentImage(selected, attachment),
@@ -117,6 +118,7 @@ export default function SideChatsPane({ facts }: { facts: TabFacts }) {
                 itemSource: view.itemSource,
                 toolCallVisibility,
                 onOpenLink: openLink,
+                linkMenu,
                 ...folder,
                 'aria-label': 'Side chat',
               }

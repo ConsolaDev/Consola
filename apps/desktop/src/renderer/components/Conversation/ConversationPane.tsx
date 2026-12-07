@@ -35,7 +35,7 @@ import { isMac } from '../../utils/platform';
 import { swallowHeldKeyRepeats } from '../SidePanel/keyboardAfterClose';
 import { appHostOf } from './appHost';
 import { useComposerDraft, useQuestionDrafts } from './composerDrafts';
-import { conversationLinkHandler } from './conversationLinks';
+import { conversationLinkHandler, conversationLinkMenu } from './conversationLinks';
 import { FolderQuestion } from './FolderQuestion';
 import { rememberedSelection, useModelPick } from './modelPicks';
 import { sendAgain } from './sendAgain';
@@ -71,7 +71,9 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * A plain click on a web link in the conversation opens in the session's Browser tab once the
  * person chose Consola in Settings › Browser › "Open links in" (`conversationLinkHandler`), as a
  * terminal's links do; otherwise, and for a click with ⌘, Ctrl, Shift or Alt, in their default
- * browser. A subagent's timeline does the same.
+ * browser. A right-click on one, or the menu key or Shift+F10 on it, opens its menu, as t3's chat
+ * does (`conversationLinkMenu`): the session's Browser tab or the default browser, whatever "Open
+ * links in" says, or a copy of its address. A subagent's timeline does the same.
  *
  * The composer's bottom row holds the model picker (`ModelControls`): the thread's own provider's
  * models as the host lists them (a session keeps its harness), their thinking levels, and beside it
@@ -184,6 +186,7 @@ function ConversationView({
   const toolCallVisibility = useSettingsStore((state) => state.toolCallVisibility);
   const appHost = useMemo(() => appHostOf(conversation), [conversation]);
   const openLink = useMemo(() => conversationLinkHandler(sessionId), [sessionId]);
+  const linkMenu = useMemo(() => conversationLinkMenu(sessionId), [sessionId]);
   const loadLocalImage = useCallback(
     (path: string) => conversationBridge.readImage(sessionId, path),
     [sessionId],
@@ -298,6 +301,7 @@ function ConversationView({
     returnToSubagent: subagents.returnTo ?? undefined,
     onReturned: conversation.subagents.returned,
     onOpenLink: openLink,
+    linkMenu,
     ...folder,
   };
   // The pane is the conversation's drop area: files dropped anywhere on it join the composer's

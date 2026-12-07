@@ -47,6 +47,7 @@ import '@consola/conversation-ui/styles.css';
       onOpenFileChange={showChange}  // optional: shows an edited file in the app's own view
       workspaceRoot={folder}  // optional: the session's folder, which paths are shortened against
       onOpenLink={openLink}  // optional: takes a click on a web link, true when it opened it ("Links say where they go")
+      linkMenu={linkMenu}  // optional: a web link's menu, { openInApp?, openInSystem } ("Links say where they go")
       onOpenSubagent={openSubagent}  // optional: opens a subagent's own thread ("Subagents")
       providers={providers}  // optional: the host's providers, which name a subagent's model
       toolCallVisibility="showAll"  // optional: which steps are drawn
@@ -130,9 +131,9 @@ composer in the same context the timeline makes.
   of the same origins, as a wall behind the view's own image policy (below).
 - `ConversationViewContext` carries the image policy, the attachment
   preview, the app host, the sandbox links, the skills, how the host's
-  messages read and the app's way to open links to every row; `Markdown` and
-  `TurnItemView` read it, so a view
-  drawing them alone (a story, a test) provides it or gets the defaults.
+  messages read, the app's way to open links and its link menu to every
+  row; `Markdown` and `TurnItemView` read it, so a view drawing them alone
+  (a story, a test) provides it or gets the defaults.
 - `ConversationDropArea` is the element the app lays the conversation out in
   (a column, `className` the app's own), so files dropped anywhere on it
   attach ("The composer", Attachments). A composer with no area around it
@@ -556,6 +557,26 @@ An agent's text, a tool's output and a file's content can carry anything.
   send to the default browser. A middle-click fires no `click`, so it keeps the
   link's own way. Without `onOpenLink` (cloud-web) the links and their markup
   are as they were.
+- **The app may give a web link a menu** (`linkMenu`, a `ConversationLinkMenu`,
+  `links/linkMenu.tsx`), as t3's chat does (`externalLinkContextMenu.ts`): a
+  message's link, a refused image's and a search result's, when its address is
+  http or https, on a right-click, or on the menu key or Shift+F10 while
+  the link has the keyboard (Chromium on a Mac turns neither key into a
+  `contextmenu`, so the view sends its own, from the link's lower left
+  corner). Its items, in t3's words and order: "Open in integrated browser"
+  only where the app hands `openInApp`, "Open in system browser"
+  (`openInSystem`) and "Copy Link", each with the address exactly as the link
+  holds it, never parsed again. The copy goes through `copy/useCopy.ts` and a
+  polite live region beside the link says "Link copied" or "Could not copy the
+  link"; opening is the app's, which reports its own failures. Choosing an item
+  closes the menu, and the keyboard goes back to the link, as Escape gives it
+  back. It is Radix Themes' `ContextMenu`, drawn in a portal: it carries the
+  root class itself (`.consola-conversation.cui-link-menu`) and stands on the
+  lightbox's layer (`--cui-overlay-layer`, which Radix's popper takes from the
+  content's `z-index`), and React's events from it end there, so a folded
+  message under it does not open as the keyboard reaches an item. The view
+  reads no setting: the person chose where. An email has no menu, and without
+  `linkMenu` (cloud-web) no link has one and the markup is as it was.
 - **Fragments never reach the address.** The desktop's renderer routes on the
   hash (`createHashRouter`, one route), and a fragment fires no
   `will-navigate`, so a `#…` link would replace the window with the router's
@@ -1571,6 +1592,9 @@ follows the page's theme. Status chips are Radix `Badge`s.
   than scroll sideways in a narrow window; "Learn more" is `--accent-11`. Its
   panel is 288px, as the permissions switcher's, or as wide as its speeds need
   (Codex's three); its words wrap within that width and never widen it.
+- A web link's menu (`.cui-link-menu`) is Radix's context menu, `size="2"`,
+  soft and grey: its rows a model row's height (32px), `--gray-a4` under the
+  pointer or the keyboard, at least 200px wide, on the lightbox's layer.
 - The model picker's panel, the permissions switcher's and the speed
   switcher's are drawn in a portal, so each carries `.consola-conversation`
   itself (`.cui-model-popover`, `.cui-permissions-popover`,
@@ -1763,6 +1787,17 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   `defaultPrevented` after the view's handler; ⌘ said; never for an email;
   the same for a refused image's link, a search result's `ExternalLink` and
   through the timeline; and without it, nothing stopped and the same markup);
+  a web link's menu (`links/linkMenu.browser.test.tsx`): a right-click shows
+  its three items in t3's order, and only the last two without `openInApp`;
+  each item calls its own with the address once, closes the menu and gives the
+  keyboard back to the link; Copy Link copies the address as the link holds it
+  and says so politely, or that it could not; Shift+F10 and the menu key open
+  it from the link's lower left corner with the keyboard on its first item,
+  Enter chooses and Escape gives the keyboard back, and no other key opens it;
+  a folded message under it stays folded as the keyboard moves through its
+  items; none on an email, nor without `linkMenu` (the same markup); a refused
+  image's link, `ExternalLink` and the timeline carry it; it stands on the app's
+  overlay layer; both appearances read;
   an image on another origin, or one not written out in full, is never
   requested (Playwright's record of every request the page makes,
   `watchRequests`), from Markdown, raw `<img>`, `<picture>` or a `srcset`
