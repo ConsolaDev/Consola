@@ -57,7 +57,7 @@ describe.each(Object.entries(TEMPLATES))('the %s template', (_, files) => {
 
 describe('the bug fixer template', () => {
   it('takes the code review team’s skills as they are', () => {
-    const skills = (files: readonly { path: string }[]) =>
+    const skills = (files: ReadonlyArray<{ path: string }>) =>
       files.filter((file) => file.path.startsWith('skills/'));
     expect(skills(BUG_FIXER_FILES)).toEqual(skills(CODE_REVIEW_TEAM_FILES));
   });
