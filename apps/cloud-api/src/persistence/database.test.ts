@@ -3,6 +3,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { memoryLog } from '@consola/logging/testing';
 import { PGlite } from '@electric-sql/pglite';
 import { generateDrizzleJson, generateMigration } from 'drizzle-kit/api';
 import { getTableName, is, sql } from 'drizzle-orm';
@@ -13,6 +14,9 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { describe, expect, it } from 'vitest';
 import { migrateDatabase, openDatabase, SCHEMA } from './database.js';
 import type { OpenDatabase } from './database.js';
+
+/** Where a lost connection would be logged: no test here opens Postgres. */
+const { log } = memoryLog();
 
 async function rowsOf<Row>(database: OpenDatabase, query: SQL): Promise<Row[]> {
   // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- the Database type's raw results are `unknown`; a type argument cannot name the rows
@@ -109,7 +113,7 @@ async function catalogOf(query: (text: string) => Promise<unknown[]>) {
  * index included.
  */
 async function wholeCatalogOfTheChain(thenRun?: string) {
-  const database = openDatabase('pglite:memory');
+  const database = openDatabase('pglite:memory', log);
   try {
     await migrateDatabase(database);
     if (thenRun) await database.accounts.execute(sql.raw(thenRun));
@@ -185,7 +189,7 @@ describe('the one database', () => {
   });
 
   it('migrates a fresh database to every table the schema declares, and no other', async () => {
-    const database = openDatabase('pglite:memory');
+    const database = openDatabase('pglite:memory', log);
     try {
       await migrateDatabase(database);
       expect(await publicTables(database)).toEqual(declaredTables);
@@ -198,7 +202,7 @@ describe('the one database', () => {
     const journal = JSON.parse(
       readFileSync(new URL('../../drizzle/meta/_journal.json', import.meta.url), 'utf8'),
     ) as { entries: Array<{ tag: string }> };
-    const database = openDatabase('pglite:memory');
+    const database = openDatabase('pglite:memory', log);
     try {
       await migrateDatabase(database);
       const [applied] = await rowsOf<{ count: number }>(
@@ -212,7 +216,7 @@ describe('the one database', () => {
   });
 
   it('migrating twice changes nothing', async () => {
-    const database = openDatabase('pglite:memory');
+    const database = openDatabase('pglite:memory', log);
     try {
       await migrateDatabase(database);
       await expect(migrateDatabase(database)).resolves.toBeUndefined();
@@ -223,7 +227,7 @@ describe('the one database', () => {
   });
 
   it('gives both parts the one client: what one writes, the other reads', async () => {
-    const database = openDatabase('pglite:memory');
+    const database = openDatabase('pglite:memory', log);
     try {
       await migrateDatabase(database);
       await database.accounts.execute(
@@ -246,14 +250,14 @@ describe('the one database', () => {
     const folder = await mkdtemp(join(tmpdir(), 'cloud-api-db-'));
     const url = `pglite:${join(folder, 'db')}`;
     try {
-      const first = openDatabase(url);
+      const first = openDatabase(url, log);
       await migrateDatabase(first);
       await first.accounts.execute(
         sql`insert into "organization" (id, name, slug, region, created_at) values ('ws-1', 'Acme', 'acme', 'eu', now())`,
       );
       await first.close();
 
-      const second = openDatabase(url);
+      const second = openDatabase(url, log);
       await migrateDatabase(second);
       const rows = await rowsOf<{ slug: string }>(second, sql`select slug from organization`);
       expect(rows.map((row) => row.slug)).toEqual(['acme']);
@@ -264,15 +268,15 @@ describe('the one database', () => {
   });
 
   it('refuses an unknown scheme', () => {
-    expect(() => openDatabase('mysql://x')).toThrow(/mysql/);
+    expect(() => openDatabase('mysql://x', log)).toThrow(/mysql/);
   });
 
   it('refuses a pglite address with no location', () => {
-    expect(() => openDatabase('pglite:')).toThrow(/memory/);
+    expect(() => openDatabase('pglite:', log)).toThrow(/memory/);
   });
 
   it('refuses to migrate a database it did not open', async () => {
-    const opened = openDatabase('pglite:memory');
+    const opened = openDatabase('pglite:memory', log);
     try {
       await expect(migrateDatabase({ ...opened })).rejects.toThrow(/openDatabase/);
     } finally {
@@ -347,7 +351,7 @@ describe('member', () => {
     `insert into member (id, organization_id, user_id, role, created_at) values ('${id}', 'ws-1', '${userId}', '${role}', '${createdAt}')`;
 
   it('holds one row per person and workspace', async () => {
-    const database = openDatabase('pglite:memory');
+    const database = openDatabase('pglite:memory', log);
     try {
       await migrateDatabase(database);
       for (const statement of [person('dana'), workspace]) {
@@ -402,7 +406,7 @@ describe('invitation', () => {
     `insert into invitation (id, organization_id, email, role, status, expires_at, inviter_id, token_hash) values ('${id}', 'ws-1', '${email}', 'member', '${status}', now() + interval '7 days', 'dana', 'hash-${id}')`;
 
   it('holds one pending invitation per workspace and email, whatever the email case', async () => {
-    const database = openDatabase('pglite:memory');
+    const database = openDatabase('pglite:memory', log);
     try {
       await migrateDatabase(database);
       for (const statement of [person, workspace, invite('i-1', 'Lee@Sprocket.test', 'pending')]) {
@@ -419,7 +423,7 @@ describe('invitation', () => {
   });
 
   it('lets an accepted invitation and a pending one share an email', async () => {
-    const database = openDatabase('pglite:memory');
+    const database = openDatabase('pglite:memory', log);
     try {
       await migrateDatabase(database);
       for (const statement of [

@@ -1,3 +1,4 @@
+import { secretsOf } from './config.js';
 import type { CloudConfig } from './config.js';
 
 const HIDDEN = '<hidden>';
@@ -22,35 +23,6 @@ function innermostMessage(error: unknown): string | undefined {
     current = current.cause;
   }
   return message;
-}
-
-function secretsOf(config: CloudConfig): string[] {
-  const secrets = [
-    config.databaseUrl,
-    config.authSecret,
-    config.google.clientSecret,
-    config.github?.clientSecret ?? '',
-    config.githubSignIn?.clientSecret ?? '',
-    config.githubWebhookSecret ?? '',
-    config.connectionSecretsKey ?? '',
-  ];
-  try {
-    const { password } = new URL(config.databaseUrl);
-    if (password) secrets.push(password, decodeURIComponent(password));
-  } catch {
-    // A pglite: address has no password.
-  }
-  if (config.gateway) secrets.push(config.gateway.secret);
-  if (config.relay) secrets.push(config.relay.secret);
-  if (config.email) secrets.push(config.email.resendApiKey);
-  if (config.runner) {
-    secrets.push(...config.runner.secrets, config.runner.sessionSecretsKey);
-    // The pass key's private part, however the rest of the key is written out.
-    const { d } = config.runner.passPrivateKey;
-    if (typeof d === 'string') secrets.push(d);
-  }
-  // Longest first, so a secret inside another is hidden by the longer one.
-  return secrets.filter((secret) => secret !== '').sort((a, b) => b.length - a.length);
 }
 
 /**

@@ -41,6 +41,22 @@ import type { CheckedRun, Phase, PhaseCounts, RunCursor, RunSummary } from '../d
 import type { Team } from '../domain/team.js';
 import type { SecretSealer } from './slackPorts.js';
 
+/** What company says happened: ids and kinds as fields, a failure's cause as `err`. */
+export type LogFields = Readonly<Record<string, unknown>>;
+
+/**
+ * Where company says what happened, one line per event, filled by the ring's one logger. A field
+ * is an id, a kind or a count, and a caught error is `err`; never a header, a body, a token, a
+ * pass, a grant, a URL or a config.
+ */
+export type Log = {
+  debug(message: string, fields?: LogFields): void;
+  info(message: string, fields?: LogFields): void;
+  warn(message: string, fields?: LogFields): void;
+  error(message: string, fields?: LogFields): void;
+  child(fields: LogFields): Log;
+};
+
 export type HealthProbe = {
   /** Whether the database answers a query, never throwing when it does not. */
   databaseAnswers(): Promise<boolean>;

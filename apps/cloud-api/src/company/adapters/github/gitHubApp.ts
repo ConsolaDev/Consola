@@ -197,7 +197,8 @@ function rateLimited(response: Response): boolean {
  * for metadata read, are kept in memory until five minutes before they expire. A token minted
  * for a caller (`mintToken`), narrowed to its repositories and permissions, is a new one each
  * time, never kept, and never the one the repositories are listed with. No token, code or
- * secret is ever logged: a failure logs the call and GitHub's status.
+ * secret is ever logged: a failure logs the call and GitHub's status. `heldTokens` names the
+ * installation tokens kept now, which the ring's logger scrubs from every line.
  */
 export function createGitHubApp(deps: {
   config: GitHubAppConfig;
@@ -207,7 +208,7 @@ export function createGitHubApp(deps: {
   log?: (line: string) => void;
   /** GitHub's REST API origin: https://api.github.com unless `GITHUB_API_URL` says (tests only). */
   apiUrl?: string;
-}): GitHubApp & GitHubTokenMinter {
+}): GitHubApp & GitHubTokenMinter & { heldTokens(): string[] } {
   const { config, privateKey } = deps;
   const API = new URL(deps.apiUrl ?? DEFAULT_API).origin;
   const call: Fetch = deps.fetch ?? ((input, init) => fetch(input, init));
@@ -540,6 +541,7 @@ export function createGitHubApp(deps: {
   return {
     mintToken,
     revokeToken: revokeInstallationToken,
+    heldTokens: () => [...installationTokens.values()].map((kept) => kept.token),
 
     signInUrl(state) {
       // No `redirect_uri`: GitHub sends the person to the app's callback URL, the one the code

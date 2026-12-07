@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Log } from '@consola/logging';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle as drizzleNodePg } from 'drizzle-orm/node-postgres';
 import { migrate as migrateNodePg } from 'drizzle-orm/node-postgres/migrator';
@@ -59,10 +60,10 @@ const migrators = new WeakMap<object, () => Promise<void>>();
 
 /**
  * Opens the database `url` names: `pglite:memory`, `pglite:<folder>` (made if missing), or
- * `postgres://` / `postgresql://`, which a pool serves. Nothing is migrated yet
- * (`migrateDatabase`).
+ * `postgres://` / `postgresql://`, which a pool serves, logging to `log` a connection it loses.
+ * Nothing is migrated yet (`migrateDatabase`).
  */
-export function openDatabase(url: string): OpenDatabase {
+export function openDatabase(url: string, log: Pick<Log, 'warn'>): OpenDatabase {
   if (url.startsWith(PGLITE_PREFIX)) {
     const location = url.slice(PGLITE_PREFIX.length);
     if (location === '') throw new Error('A pglite: database needs "memory" or a folder path.');
@@ -73,10 +74,11 @@ export function openDatabase(url: string): OpenDatabase {
 
   if (url.startsWith('postgres://') || url.startsWith('postgresql://')) {
     const pool = new pg.Pool({ connectionString: url });
-    // An idle connection that breaks (Postgres restarting, say) is reported here, and an
-    // unheard 'error' would end the process. The pool opens a new connection when next asked.
+    // An idle connection that breaks (Postgres restarting, say) is logged here, its cause as
+    // `err`, and an unheard 'error' would end the process. The pool opens a new connection when
+    // next asked.
     pool.on('error', (error) => {
-      console.error(`A database connection was lost: ${error.message.split('\n')[0]}`);
+      log.warn('A database connection was lost.', { err: error });
     });
     const opened: OpenDatabase = {
       accounts: drizzleNodePg(pool, { schema: accountsSchema }),

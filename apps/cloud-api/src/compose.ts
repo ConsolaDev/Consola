@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto';
+import type { KeyObject } from 'node:crypto';
+import { createLog } from '@consola/logging';
+import type { Log } from '@consola/logging';
 import type { BetterAuthPlugin } from 'better-auth';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import {
@@ -78,6 +81,7 @@ import { slackStatusMemory } from './company/application/slackStatus.js';
 import { handleSlackEvent } from './company/application/slackRequests.js';
 import { SLACK_EVENTS_PATH_PREFIX } from './company/domain/slack.js';
 import type { CloudSessionPorts, PoolPorts, SessionPool } from './company/application/ports.js';
+import { secretsOf } from './config.js';
 import type { CloudConfig } from './config.js';
 import { createFrontDoor } from './http/frontDoor.js';
 import { RING_ROUTES, registerHealthRoute } from './http/health.js';
@@ -127,17 +131,29 @@ export const ORIGIN_EXEMPT = [
 
 /**
  * Runs work once the answer that started it is sent: on the next turn of the event loop, so the
- * answer goes first. A task that throws is logged in one line, with nothing of what it held.
+ * answer goes first. A task that throws is logged as an error, its cause as `err`.
  */
 const afterTheAnswer =
-  (report: (line: string) => void) =>
+  (log: Log) =>
   (task: () => Promise<void>): void => {
     setImmediate(() => {
-      task().catch(() => {
-        report('Work after an answer failed, and said nothing of why.');
+      task().catch((error: unknown) => {
+        log.error('Work after an answer failed, and said nothing of why.', { err: error });
       });
     });
   };
+
+/** The GitHub App's private key as a `.pem` file holds it, in either encoding it may be saved in. */
+const pemsOf = (key: KeyObject | null): string[] =>
+  key
+    ? [
+        String(key.export({ type: 'pkcs1', format: 'pem' })),
+        String(key.export({ type: 'pkcs8', format: 'pem' })),
+      ]
+    : [];
+
+/** How the app makes its one logger: `createLog`, or a test's logger that writes into memory. */
+export type MakeLog = (options: { service: string; secrets: () => Iterable<string> }) => Log;
 
 /** The machine's clock, as accounts reads it. */
 const accountsClock: Clock = { now: () => new Date() };
@@ -182,8 +198,8 @@ export type PoolControl = {
 
 /**
  * The shared pool's sweep on a timer, through one sweeper (which keeps the grace) and one sweep at
- * a time: a tick that finds the last sweep still running skips. A failed sweep is reported by id
- * alone, never by its error, and the next tick tries again.
+ * a time: a tick that finds the last sweep still running skips. A failed sweep is logged as an
+ * error, its cause as `err`, and the next tick tries again.
  */
 function createPoolControl(ports: PoolPorts, waits: PollWaits): PoolControl {
   const sweeper = createPoolSweeper(ports);
@@ -248,11 +264,27 @@ function createPoolControl(ports: PoolPorts, waits: PollWaits): PoolControl {
  * start answers `no_runner`.
  */
 export async function composeApi(
-  deps: { db: AppDatabase; config: CloudConfig; mailer?: InvitationMailer | null },
+  deps: {
+    db: AppDatabase;
+    config: CloudConfig;
+    mailer?: InvitationMailer | null;
+    /** How the one logger is made: `createLog` unless a test hands its own. */
+    makeLog?: MakeLog;
+  },
   extraAuthPlugins: BetterAuthPlugin[] = [],
 ): Promise<Api> {
   const { db, config } = deps;
-  const report = (line: string) => console.error(line);
+  const gitHubKey = config.github ? await loadGitHubAppKey(config.github.privateKeyPath) : null;
+  // Every secret the app holds, read for every line: its configuration's, the GitHub App's key,
+  // and what an adapter keeps for a while (the GitHub App's installation tokens), so each is
+  // scrubbed for as long as it is held.
+  const configured = [...secretsOf(config), ...pemsOf(gitHubKey)];
+  const held: Array<() => Iterable<string>> = [];
+  const log = (deps.makeLog ?? createLog)({
+    service: 'cloud-api',
+    secrets: () => [...configured, ...held.flatMap((source) => [...source()])],
+  });
+  const report = (line: string) => log.warn(line);
 
   // Company's side of a workspace's making, of a person's leaving it, and of an invite's making
   // and revoking, each run inside accounts' own transaction (`src/persistence/database.ts`).
@@ -272,7 +304,7 @@ export async function composeApi(
     ? createSecretSealer(config.connectionSecretsKey)
     : null;
   /** Runs work once the answer or the change that called for it is done. */
-  const later = afterTheAnswer(report);
+  const later = afterTheAnswer(log);
 
   const auth = createAuth(
     {
@@ -288,13 +320,15 @@ export async function composeApi(
   );
   const whoIsAsking = whoIsAskingOf(auth);
 
-  const github = config.github
-    ? createGitHubApp({
-        config: config.github,
-        privateKey: await loadGitHubAppKey(config.github.privateKeyPath),
-        apiUrl: config.githubApiUrl ?? undefined,
-      })
-    : null;
+  const github =
+    config.github && gitHubKey
+      ? createGitHubApp({
+          config: config.github,
+          privateKey: gitHubKey,
+          apiUrl: config.githubApiUrl ?? undefined,
+        })
+      : null;
+  if (github) held.push(() => github.heldTokens());
 
   // Every writer of a cloud session moves an agent run's run with it (`keepingRunsInStep`), and,
   // with Slack on, says in a request's Slack thread where its run stands (`answeringInSlack`).
@@ -399,8 +433,10 @@ export async function composeApi(
   // removal is written by then, so a failure here is logged and changes nothing of it.
   const departures: Departures = {
     left: (left) =>
-      endSessionsOfFormerMember(cloudSessions, left).catch(() => {
-        report('Ending the cloud sessions of someone who left a workspace failed.');
+      endSessionsOfFormerMember(cloudSessions, left).catch((error: unknown) => {
+        log.error('Ending the cloud sessions of someone who left a workspace failed.', {
+          err: error,
+        });
       }),
   };
 
