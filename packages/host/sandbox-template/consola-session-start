@@ -1,6 +1,6 @@
 #!/bin/sh
 # consola-session-start: what a consola-session sandbox runs for one session
-# (packages/runner/AGENTS.md, "A session's sandbox"). It clones the session's
+# (apps/runner/AGENTS.md, "A session's sandbox"). It clones the session's
 # repository into /workspace/repo, signs Codex in when the session runs on it,
 # then becomes the session's host, `consola-host session`, from its bundle.
 # A session with no repository (CONSOLA_REPOSITORY unset or empty) clones

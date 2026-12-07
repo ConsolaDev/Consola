@@ -7,7 +7,7 @@ Paths below are relative to `packages/runner-protocol`.
 
 ## What it is
 
-What a runner (`@consola/runner`, `packages/runner`), the cloud app
+What a runner (`@consola/runner`, `apps/runner`), the cloud app
 (`apps/cloud-api`, which this package calls the cell), and the session hosts
 a runner starts (`@consola/host`) say to each other, written once so that no
 side keeps its own copy:
@@ -191,7 +191,7 @@ never proof that the host printed it. The runner ties each stream to its own
 sandbox, so a line speaks only for that sandbox's session, and it trusts
 nothing a line says. The cell hears only what the runner checked: the
 `hostUrl` and `hostHeaders` the provider gave for a port, never a line's text,
-and a title or a report scrubbed and bounded. `packages/runner/AGENTS.md` ("What a
+and a title or a report scrubbed and bounded. `apps/runner/AGENTS.md` ("What a
 line becomes") says what each line moves.
 
 ## Sandbox links
@@ -515,7 +515,7 @@ cell refuses.
 **Resending.** A runner holds every message the cell has not acknowledged,
 and sends the same message again when its call gets no answer it can act on,
 after its wait, and from the number a `record.resend` names
-(`packages/runner/AGENTS.md`, "Copying a session's record out"). The cell
+(`apps/runner/AGENTS.md`, "Copying a session's record out"). The cell
 drops a repeat (the same content under a number it holds) and acknowledges
 it, so a resend costs nothing.
 
@@ -695,7 +695,7 @@ parameter, never what it held.
   refuses is not given up so: it landed at the cloud app, and a stop still
   reaches the runner by the long poll, so the runner logs it and renews on,
   and fails the session in its own words only once the git token it holds is
-  about to run out with no fresher one read (`packages/runner/AGENTS.md`, "The
+  about to run out with no fresher one read (`apps/runner/AGENTS.md`, "The
   rings").
 - **The query** is `runnerId`, `slots` (a whole number from 0 to
   `RUNNER_SLOTS_MAX`, 1000), `harnesses` (known harnesses, comma-separated,
@@ -766,7 +766,7 @@ the sender first. The order goes by direction, each on its own:
   give-up calls, with the messages they carry): the cloud app before the
   runner. A runner that goes first anyway hears a 404 for a call the cloud
   app has no route for yet; for the give-up, the one new call so far, it reads
-  that as a cloud app that does not know it (`packages/runner/AGENTS.md`), so
+  that as a cloud app that does not know it (`apps/runner/AGENTS.md`), so
   the claim's lease runs out there as it did before the call;
 - what the runner reads (the work, the claim, the renewal and a record's
   answers): the runner before the cloud app;

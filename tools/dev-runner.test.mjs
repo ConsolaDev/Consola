@@ -34,7 +34,7 @@ test('--no-runner leaves it out', () => {
 test('the runner stays out with no .env of its own, saying how to make one', () => {
   assert.equal(
     runnerSkipped(pool, file, null, none, {}),
-    "skipped: no packages/runner/.env (copy its .env.example; in a worktree, pnpm link-env links the main checkout's)",
+    "skipped: no apps/runner/.env (copy its .env.example; in a worktree, pnpm link-env links the main checkout's)",
   );
 });
 
@@ -90,8 +90,8 @@ test("the runner reads its own .env, else the host's old one, else none", () => 
 
 test("the runner calls the API's address on loopback, and names no runner id", () => {
   assert.deepEqual(runnerArgs(RUNNER_ENV, '3100'), [
-    '--env-file=packages/runner/.env',
-    'packages/runner/src/main.ts',
+    '--env-file=apps/runner/.env',
+    'apps/runner/src/main.ts',
     '--api-url',
     'http://127.0.0.1:3100',
   ]);

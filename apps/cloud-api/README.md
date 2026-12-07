@@ -467,7 +467,7 @@ ran. Seeding again records nothing new.
 
 ## The runner and session passes
 
-Consola's runners (`consola-runner`, `packages/runner`) serve every workspace
+Consola's runners (`consola-runner`, `apps/runner`) serve every workspace
 through the shared pool. A runner asks the API for work over HTTPS
 (`GET /api/runner/work`, a long poll), claims each session people start, runs
 it in a sandbox and renews its lease while it does (`apps/cloud-api/AGENTS.md`,
@@ -482,7 +482,7 @@ secrets key", below), which seals the model keys, and three variables in
 
 | Variable | What it is |
 | --- | --- |
-| `RUNNER_SECRET` | The pool's token, which every runner presents (`Authorization: Bearer`), at least 32 printable characters with no spaces: `openssl rand -base64 32`. The runner's `CONSOLA_RUNNER_SECRET` (`packages/runner/.env`) holds the same value. |
+| `RUNNER_SECRET` | The pool's token, which every runner presents (`Authorization: Bearer`), at least 32 printable characters with no spaces: `openssl rand -base64 32`. The runner's `CONSOLA_RUNNER_SECRET` (`apps/runner/.env`) holds the same value. |
 | `PASS_PRIVATE_KEY` | The API's own Ed25519 private key, as a JSON Web Key on one line, which signs session passes: `pnpm --filter @consola/cloud-api pass-key:generate`. Keep it in `.env` only: anyone who has it can sign passes every session host accepts. |
 | `SESSION_SECRETS_KEY` | 32 random bytes in base64 (`pnpm --filter @consola/cloud-api secrets-key:generate`, a key of its own, never `CONNECTION_SECRETS_KEY`'s), which seals what a session's host needs to be reached: a locked sandbox's credential, which a runner reports after each claim: as the session starts, and again when another runner takes it over. Changing it leaves the sessions running then unreachable through the gateway until they end or are taken over; later sessions are sealed under the new key. |
 
@@ -508,10 +508,10 @@ the API answers, or by hand from the repository root:
 
 ```bash
 pnpm exec turbo run build --filter=@consola/runner^...
-node --env-file=packages/runner/.env packages/runner/src/main.ts --api-url http://127.0.0.1:3100
+node --env-file=apps/runner/.env apps/runner/src/main.ts --api-url http://127.0.0.1:3100
 ```
 
-`packages/runner/.env` holds `CONSOLA_RUNNER_SECRET`, `E2B_API_KEY` and,
+`apps/runner/.env` holds `CONSOLA_RUNNER_SECRET`, `E2B_API_KEY` and,
 optionally, `CONSOLA_SESSION_TEMPLATE` (its `.env.example`), and nothing of a
 workspace's: a `GIT_TOKEN`, `GH_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or
 `CONSOLA_RUNNER_REPOSITORIES` left there is named on its stderr and never read.

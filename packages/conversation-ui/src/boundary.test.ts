@@ -337,7 +337,7 @@ describe("conversation-ui's boundary", () => {
       'node:fs',
       'fs',
       'effect/socket/Socket',
-      '../../runner/src/index.ts',
+      '../../../apps/runner/src/index.ts',
     ]) {
       expect(refusal('index.ts', specifier), specifier).not.toBeNull();
     }

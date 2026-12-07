@@ -1,7 +1,7 @@
 #!/bin/sh
 # consola-session-finish: what the runner runs in a consola-session sandbox to
 # ask the session's host to finish before it stops the sandbox
-# (packages/runner/AGENTS.md, "Copying a session's record out"). A sandbox's
+# (apps/runner/AGENTS.md, "Copying a session's record out"). A sandbox's
 # stop may end everything in it at once (E2B destroys it), so the host would
 # never print its record's record-done, and its record would be sealed
 # unfinished. This sends the host SIGTERM, on which it prints record-done and

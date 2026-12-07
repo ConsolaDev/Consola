@@ -12,9 +12,9 @@
 //           on every edit: only when apps/cloud-api/.env sets GATEWAY_SECRET and
 //           SESSION_GATEWAY_URL. Its settings come from that .env (the public half of
 //           PASS_PRIVATE_KEY, never the private one), so it needs no .env of its own
-//   runner  `consola-runner` (packages/runner) on the shared pool, once the API answers, calling
+//   runner  `consola-runner` (apps/runner) on the shared pool, once the API answers, calling
 //           its runner routes at http://127.0.0.1:<its port> (tools/dev-runner.mjs): only when
-//           packages/runner/.env exists and apps/cloud-api/.env sets RUNNER_SECRET and
+//           apps/runner/.env exists and apps/cloud-api/.env sets RUNNER_SECRET and
 //           CONNECTION_SECRETS_KEY and no RUNNER_WORKSPACE_ID (a runner's .env still at
 //           packages/host/.env, where it lived before the runner was a package of its own, is read
 //           there, with a line saying to move it). Each session's model key is its workspace's,

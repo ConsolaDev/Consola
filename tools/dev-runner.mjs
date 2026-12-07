@@ -9,7 +9,7 @@
 import { effectiveEnv } from './dev-relay.mjs';
 
 /** Where the runner's settings live. */
-export const RUNNER_ENV = 'packages/runner/.env';
+export const RUNNER_ENV = 'apps/runner/.env';
 /** Where the runner's .env lived while the runner was a command of the host's. */
 export const OLD_RUNNER_ENV = 'packages/host/.env';
 
@@ -61,7 +61,7 @@ export function runnerSkipped(apiEnv, apiEnvFile, envFile, flags, shellEnv = pro
 export function runnerArgs(envFile, apiPort) {
   return [
     `--env-file=${envFile}`,
-    'packages/runner/src/main.ts',
+    'apps/runner/src/main.ts',
     '--api-url',
     `http://127.0.0.1:${apiPort}`,
   ];
