@@ -716,12 +716,7 @@ describe('consola-runner', () => {
   );
 
   it.each<[string, string[], NodeJS.ProcessEnv, RegExp]>([
-    [
-      'no secret',
-      [],
-      { CONSOLA_RUNNER_SECRET: '' },
-      /^CONSOLA_RUNNER_SECRET is not set/,
-    ],
+    ['no secret', [], { CONSOLA_RUNNER_SECRET: '' }, /^CONSOLA_RUNNER_SECRET is not set/],
     ['no --api-url', ['--no-api-url'], {}, /--api-url is required/],
     [
       'a socket address, which the runner no longer dials',
@@ -777,9 +772,9 @@ describe('consola-runner', () => {
         const said = messagesOf(runner).join('\n');
         for (const name of NO_LONGER_READ) {
           if (name in LEFTOVER_ENV) {
-            expect(lineSaying(runner, new RegExp(`^${name} is set but no longer read`))).toMatchObject(
-              { level: 'warn' },
-            );
+            expect(
+              lineSaying(runner, new RegExp(`^${name} is set but no longer read`)),
+            ).toMatchObject({ level: 'warn' });
           }
         }
         expect(said).toMatch(/CONSOLA_RUNNER_SECRET is not set/);

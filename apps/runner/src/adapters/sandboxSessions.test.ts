@@ -30,6 +30,7 @@ import type {
   ProviderSandbox,
   SandboxProvider,
 } from '@consola/sandbox';
+import { memoryLog } from '@consola/logging/testing';
 import type * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Duration from 'effect/Duration';
@@ -39,6 +40,7 @@ import * as Queue from 'effect/Queue';
 import type * as Scope from 'effect/Scope';
 import { describe, expect, it } from 'vite-plus/test';
 import type { EndState } from '../core/leases.ts';
+import { effectLog } from '../core/log.ts';
 import type { RecordCopyLimits } from '../core/recordCopies.ts';
 import { GIT_TOKEN_FILE, MAX_LINE_BYTES } from '../core/runnerDecisions.ts';
 import { makeSessionSecrets } from '../core/sessionSecrets.ts';
@@ -213,8 +215,12 @@ type Harnessed = {
   readonly unreadable: readonly string[];
   /** What the sessions asked of each sandbox, in order (`recording`). */
   readonly events: readonly SandboxEvent[];
-  /** Every line logged so far. */
+  /** What each line logged so far says. */
   readonly logged: readonly string[];
+  /** Every line logged so far, whole and parsed. */
+  readonly lines: () => ReadonlyArray<Record<string, unknown>>;
+  /** Every line logged so far, as written. */
+  readonly loggedText: () => string;
   /**
    * Waits for the session's own path to finish (its "ended" log, which comes once its end is
    * said and its sandbox stopped); dies when it does not in time. Never `stopAll`, which would
@@ -302,9 +308,11 @@ const harness = Effect.fn('harness')(function* (
   const said: SaidCall[] = [];
   const unreadable: string[] = [];
   const events: SandboxEvent[] = [];
-  const logged: string[] = [];
   const recordedTexts: string[] = [];
   const secrets = makeSessionSecrets([RUNNER_SECRET]);
+  // The runner's log, through its real pipeline, scrubbed of the secrets it holds.
+  const logged = memoryLog({ service: 'runner', secrets: () => secrets.values() });
+  const log = effectLog(logged.log);
   /**
    * Where each session's end stands at the cell, as the work's book holds it: `applied` (taken at
    * once) unless a test says otherwise (`said`, not yet taken; `lost`, another runner's lease).
@@ -341,7 +349,7 @@ const harness = Effect.fn('harness')(function* (
     // The work holds every session's lease here.
     leases: { leaseOf: () => ({ runnerId: 'runner-sprocket-1', lease: 1 }), lose: () => undefined },
     secrets,
-    log: (message) => Effect.sync(() => logged.push(message)),
+    log,
     limits: { batchWaitMs: 0, ...options.recordLimits },
     tick: Duration.millis(10),
   });
@@ -380,7 +388,7 @@ const harness = Effect.fn('harness')(function* (
       }),
     records,
     leases: { endStateOf: (sessionId) => endStates.get(sessionId) ?? 'applied' },
-    log: (message) => Effect.sync(() => logged.push(message)),
+    log,
   });
   /** Every session the test started or took over, for `stopAll`. */
   const claimed = new Set<string>();
@@ -419,17 +427,25 @@ const harness = Effect.fn('harness')(function* (
     said,
     unreadable,
     events,
-    logged,
+    get logged() {
+      return logged.messages();
+    },
+    lines: () => logged.lines(),
+    loggedText: () => logged.text(),
     untilEnded: (sessionId) =>
       Effect.gen(function* () {
-        while (!logged.includes(`session ${sessionId}: ended`)) {
+        while (!logged.messages().includes(`session ${sessionId}: ended`)) {
           yield* Effect.sleep(Duration.millis(10));
         }
       }).pipe(
         Effect.timeoutOrElse({
           duration: ENDED_TIMEOUT,
           orElse: () =>
-            Effect.die(new Error(`session ${sessionId} did not end; logged ${logged.join(' | ')}`)),
+            Effect.die(
+              new Error(
+                `session ${sessionId} did not end; logged ${logged.messages().join(' | ')}`,
+              ),
+            ),
         }),
       ),
     recorded: () => recordedTexts.map((text) => JSON.parse(text) as Record<string, unknown>),
@@ -447,7 +463,7 @@ const run = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) =>
  * or in its variables but as its harness's own key; and the cell would read every call.
  */
 const expectNoSecret = (h: Harnessed) => {
-  const said = JSON.stringify({ said: h.said, logged: h.logged, recorded: h.recorded() });
+  const said = JSON.stringify({ said: h.said, logged: h.loggedText(), recorded: h.recorded() });
   for (const secret of SECRET_VALUES) expect(said).not.toContain(secret);
   const commandLines = JSON.stringify(
     h.fake.sandboxes.flatMap((sandbox) => sandbox.commands.map((command) => command.argv)),
@@ -568,7 +584,7 @@ describe('makeSandboxSessions', () => {
           hostHeaders: headers,
         });
         yield* h.stopAll;
-        expect(h.logged.join('\n')).not.toContain(fakePortToken('fake-1'));
+        expect(h.loggedText()).not.toContain(fakePortToken('fake-1'));
       }),
     ));
 
@@ -620,7 +636,7 @@ describe('makeSandboxSessions', () => {
           /port 49983 has no link: it names a port the sandbox provider's own service holds/,
         );
         yield* h.stopAll;
-        expect(h.logged.join('\n')).not.toContain(fakePortToken('fake-1'));
+        expect(h.loggedText()).not.toContain(fakePortToken('fake-1'));
       }),
     ));
 

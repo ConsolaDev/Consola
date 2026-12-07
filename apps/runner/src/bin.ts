@@ -409,16 +409,10 @@ export const runRunner = (
   log: Log,
 ): Effect.Effect<void, RunnerFailed> =>
   Effect.gen(function* () {
-    const line = (message: string) => log.info(message);
     const book = new LeaseBook(args.runnerId);
-    const cell = makeCellApi({ apiUrl: args.apiUrl, token: args.secret, log: line });
-    const say = yield* makeUpdateSender({ cell, book, log: line });
-    const records = yield* makeRecordCopier({
-      cell,
-      leases: book,
-      secrets: args.secrets,
-      log: line,
-    });
+    const cell = makeCellApi({ apiUrl: args.apiUrl, token: args.secret, log });
+    const say = yield* makeUpdateSender({ cell, book, log });
+    const records = yield* makeRecordCopier({ cell, leases: book, secrets: args.secrets, log });
     const sessions = yield* makeSandboxSessions({
       sandboxes: sandboxesFrom(provider),
       template: args.template,
@@ -429,7 +423,7 @@ export const runRunner = (
       say,
       records,
       leases: book,
-      log: line,
+      log,
     });
     const work = yield* makeWork({
       cell,
@@ -442,7 +436,7 @@ export const runRunner = (
       harnesses: args.harnesses,
       takeovers: true,
       say,
-      log: line,
+      log,
     });
     const stopping = yield* RunnerStopping;
 
@@ -573,7 +567,10 @@ export const runRunnerProcess = <E>(program: Effect.Effect<void, E>, log: Log): 
  * the bin, calls it once it has loaded this module, its early signal handlers swapped for
  * `runRunnerProcess`'s.
  */
-export const main = (argv: readonly string[], providerFor: ProviderFor = productionProvider): void => {
+export const main = (
+  argv: readonly string[],
+  providerFor: ProviderFor = productionProvider,
+): void => {
   const env = process.env;
   const secrets = makeSessionSecrets(secretValuesOf(env));
   const log = runnerLog(secrets);

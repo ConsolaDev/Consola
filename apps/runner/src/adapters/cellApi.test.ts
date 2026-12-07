@@ -16,11 +16,13 @@ import type {
   UpdateCall,
   WorkQuery,
 } from '@consola/runner-protocol';
+import { memoryLog } from '@consola/logging/testing';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
 import * as Fiber from 'effect/Fiber';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { effectLog } from '../core/log.ts';
 import { SAFE_REASON_MAX } from '../core/runnerDecisions.ts';
 import { CellUnreachable, CELL_CALL_TIMEOUT, makeCellApi, WORK_CALL_TIMEOUT } from './cellApi.ts';
 import type { CellApi } from './cellApi.ts';
@@ -101,14 +103,14 @@ async function startCell(
   return Object.assign(cell, { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` });
 }
 
+/**
+ * The client of `cell`, logging through the runner's real pipeline, scrubbed of the pool's token
+ * as the runner's log is: `lines()` says what each line said, `logged` holds the lines whole.
+ */
 function setUp(cell: Cell) {
-  const lines: string[] = [];
-  const api = makeCellApi({
-    apiUrl: cell.url,
-    token: TOKEN,
-    log: (line) => Effect.sync(() => void lines.push(line)),
-  });
-  return { api, lines };
+  const logged = memoryLog({ service: 'runner', secrets: () => [TOKEN] });
+  const api = makeCellApi({ apiUrl: cell.url, token: TOKEN, log: effectLog(logged.log) });
+  return { api, lines: () => logged.messages(), logged };
 }
 
 const run = <A>(effect: Effect.Effect<A, CellUnreachable>): Promise<A> => Effect.runPromise(effect);
@@ -328,8 +330,8 @@ describe('what each status means', () => {
       await unreachable(api.renew(SESSION, LEASE));
       await unreachable(api.update(SESSION, update));
       await unreachable(api.release(SESSION, LEASE));
-      expect(lines.length).toBeGreaterThanOrEqual(5);
-      for (const line of lines) expect(line).toContain(String(status));
+      expect(lines().length).toBeGreaterThanOrEqual(5);
+      for (const line of lines()) expect(line).toContain(String(status));
     }
   });
 
@@ -365,7 +367,7 @@ describe('what each status means', () => {
       );
       const call = { ...LEASE, reason: 'claim_unreadable', field: 'gitToken.token' } as const;
       expect(await run(api.giveUp(SESSION, call))).toBe('unknown');
-      expect(lines).toEqual([]);
+      expect(lines()).toEqual([]);
       // Every other call keeps its rule: the cell is away.
       await unreachable(api.release(SESSION, LEASE));
     }
@@ -387,9 +389,9 @@ describe('what each status means', () => {
     expect((await unreachable(gone.api.update(SESSION, update))).refused).toBe(false);
   });
 
-  it('is unreachable when the cell does not answer, or answers a redirect', async () => {
+  it('is unreachable when the cell does not answer, or answers a redirect, logging what fetch threw as a warning', async () => {
     const closed = await startCell();
-    const { api, lines } = setUp(closed);
+    const { api, lines, logged } = setUp(closed);
     for (const server of servers.splice(0)) {
       await new Promise<void>((done) => {
         server.closeAllConnections();
@@ -397,7 +399,11 @@ describe('what each status means', () => {
       });
     }
     expect((await unreachable(api.work(query))).refused).toBe(false);
-    expect(lines).toEqual(['the cell did not answer work (no connection)']);
+    expect(lines()).toEqual(['the cell did not answer work (no connection)']);
+    expect(logged.lines()[0]).toMatchObject({
+      level: 'warn',
+      err: { type: 'TypeError', message: expect.any(String) },
+    });
 
     const target = await startCell(() => ({ status: 200, json: RENEWAL }));
     const redirecting = await startCell(() => ({
@@ -406,7 +412,7 @@ describe('what each status means', () => {
     }));
     const second = setUp(redirecting);
     expect((await unreachable(second.api.renew(SESSION, LEASE))).refused).toBe(false);
-    expect(second.lines).toEqual(['the cell did not answer renew (refused a redirect)']);
+    expect(second.lines()).toEqual(['the cell did not answer renew (refused a redirect)']);
     expect(target.seen).toEqual([]);
   });
 });
@@ -452,13 +458,14 @@ describe('what the cell answers', () => {
       ['seal', { type: 'nope' }, (api) => api.seal(SESSION, seal)],
     ];
     for (const [route, json, call] of cases) {
-      const { api, lines } = setUp(await startCell(() => ({ status: 200, json })));
+      const { api, lines, logged } = setUp(await startCell(() => ({ status: 200, json })));
       // The cell took the call; its answer is what the runner cannot read, and would not be.
       const failure = await unreachable(call(api));
       expect(failure.refused).toBe(false);
       expect(failure.unreadable).toBe(true);
-      expect(lines).toHaveLength(1);
-      expect(lines[0]).toContain(route);
+      expect(lines()).toHaveLength(1);
+      expect(lines()[0]).toContain(route);
+      expect(logged.lines()[0]?.level).toBe('warn');
     }
   });
 
@@ -468,8 +475,8 @@ describe('what the cell answers', () => {
     const { api, lines } = setUp(await startCell(() => ({ status: 200, json })));
     const failure = await unreachable(api.claim(SESSION, LEASE));
     expect(failure).toMatchObject({ unreadable: true, field: 'gitToken.token', refused: false });
-    expect(lines.join('\n')).toContain('`gitToken.token`');
-    expect(lines.join('\n')).not.toContain(CLAIM.gitToken.token.slice(0, 24));
+    expect(lines().join('\n')).toContain('`gitToken.token`');
+    expect(lines().join('\n')).not.toContain(CLAIM.gitToken.token.slice(0, 24));
     // A reason that names no field gives none.
     const bare = setUp(await startCell(() => ({ status: 200, json: [] })));
     expect(await unreachable(bare.api.claim(SESSION, LEASE))).toMatchObject({ unreadable: true });
@@ -490,15 +497,15 @@ describe('what the cell answers', () => {
       expect(failure).toMatchObject({ refused: false });
       // A claim's would otherwise be given up, and its session ended `claim_unreadable`.
       expect(failure.unreadable).toBeUndefined();
-      expect(lines.at(-1)).toBe(`the cell did not answer ${route} (answer empty)`);
+      expect(lines().at(-1)).toBe(`the cell did not answer ${route} (answer empty)`);
     }
-    expect(lines).toHaveLength(calls.length);
+    expect(lines()).toHaveLength(calls.length);
   });
 
   it('is unreachable on a body that is not JSON or is too large', async () => {
     const notJson = setUp(await startCell(() => ({ status: 200, text: '<html>' })));
     expect((await unreachable(notJson.api.renew(SESSION, LEASE))).refused).toBe(false);
-    expect(notJson.lines).toEqual(['the cell did not answer renew (answer not JSON)']);
+    expect(notJson.lines()).toEqual(['the cell did not answer renew (answer not JSON)']);
     const huge = setUp(
       await startCell(() => ({
         status: 200,
@@ -506,7 +513,7 @@ describe('what the cell answers', () => {
       })),
     );
     expect((await unreachable(huge.api.renew(SESSION, LEASE))).refused).toBe(false);
-    expect(huge.lines).toEqual(['the cell did not answer renew (answer too large)']);
+    expect(huge.lines()).toEqual(['the cell did not answer renew (answer too large)']);
   });
 
   it('reads a claim past 1 MiB whole: its start carries an agent run’s prompt and files', async () => {
@@ -521,14 +528,14 @@ describe('what the cell answers', () => {
     const { api, lines } = setUp(await startCell(() => ({ status: 200, json })));
     const claim = await run(api.claim(SESSION, LEASE));
     expect(claim).toEqual(json);
-    expect(lines).toEqual([]);
+    expect(lines()).toEqual([]);
   });
 
   it('is unreachable on a claim past the protocol’s bound, as on any answer too large', async () => {
     const json = { ...CLAIM, filler: 'x'.repeat(SESSION_CLAIM_MAX_BYTES) };
     const { api, lines } = setUp(await startCell(() => ({ status: 200, json })));
     expect((await unreachable(api.claim(SESSION, LEASE))).refused).toBe(false);
-    expect(lines).toEqual(['the cell did not answer claim (answer too large)']);
+    expect(lines()).toEqual(['the cell did not answer claim (answer too large)']);
   });
 
   it('logs a refusal reason on one line, within the cap', async () => {
@@ -536,8 +543,8 @@ describe('what the cell answers', () => {
     const cell = await startCell(() => ({ status: 200, json: { ...RENEWAL, [key]: 1 } }));
     const { api, lines } = setUp(cell);
     await unreachable(api.renew(SESSION, LEASE));
-    expect(lines).toHaveLength(1);
-    const [line] = lines;
+    expect(lines()).toHaveLength(1);
+    const [line] = lines();
     expect(line).not.toMatch(/[\n\r]/);
     expect(line).toContain('renew');
     expect(line?.includes('…')).toBe(true);
@@ -561,7 +568,7 @@ describe('the token', () => {
     ];
     for (const answer of answers) {
       const cell = await startCell(() => answer);
-      const { api, lines } = setUp(cell);
+      const { api, logged } = setUp(cell);
       await Effect.runPromiseExit(api.work(query));
       await Effect.runPromiseExit(api.claim(SESSION, LEASE));
       await Effect.runPromiseExit(api.renew(SESSION, LEASE));
@@ -569,18 +576,20 @@ describe('the token', () => {
       await Effect.runPromiseExit(api.batch(SESSION, batch));
       await Effect.runPromiseExit(api.seal(SESSION, seal));
       await Effect.runPromiseExit(api.release(SESSION, LEASE));
-      for (const line of lines) {
-        expect(line).not.toContain(TOKEN);
-        expect(line).not.toContain(CLAIM.modelKey);
-        expect(line).not.toContain(CLAIM.gitToken.token);
-      }
+      // The whole of every line, fields and all: neither the body's key and token, which the
+      // client never logs, nor the pool's token, which the log also scrubs.
+      expect(logged.text()).not.toContain(TOKEN);
+      expect(logged.text()).not.toContain(CLAIM.modelKey);
+      expect(logged.text()).not.toContain(CLAIM.gitToken.token);
     }
-    await Effect.runPromiseExit(
-      makeCellApi({
-        apiUrl: 'http://127.0.0.1:1',
-        token: TOKEN,
-        log: (line) => Effect.sync(() => expect(line).not.toContain(TOKEN)),
-      }).work(query),
-    );
+    const nobody = setUp({
+      url: 'http://127.0.0.1:1',
+      seen: [],
+      answer: () => ({ status: 204 }),
+      closed: 0,
+    });
+    await Effect.runPromiseExit(nobody.api.work(query));
+    expect(nobody.logged.lines()).toHaveLength(1);
+    expect(nobody.logged.text()).not.toContain(TOKEN);
   });
 });

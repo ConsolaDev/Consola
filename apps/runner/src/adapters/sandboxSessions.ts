@@ -82,12 +82,12 @@ import {
   sandboxEnvFor,
   sandboxLifetimeSeconds,
   sandboxLinkRefusal,
-  scrubSecrets,
   scrubUpdate,
   updateForExit,
   updateForLine,
 } from '../core/runnerDecisions.ts';
 import type { LeaseBook } from '../core/leases.ts';
+import type { Log } from '../core/log.ts';
 import { isRecordLine, recordLineProblem } from '../core/recordCopies.ts';
 import type { SessionSecrets } from '../core/sessionSecrets.ts';
 import type { RecordCopier } from './recordCopies.ts';
@@ -212,13 +212,20 @@ export type SandboxSessionsOptions = {
    * its end.
    */
   readonly leases: Pick<LeaseBook, 'endStateOf'>;
-  /** A line for the runner's log. Scrubbed of the secrets, and never the environment. */
-  readonly log: (message: string) => Effect.Effect<void>;
+  /**
+   * The runner's log, scrubbed of `secrets` as each line is written: ids as fields, a failure's
+   * cause as `err`, and never the environment.
+   */
+  readonly log: Log;
 };
 
-/** A call on a sandbox failed; `problem` is its message (the provider's own, for `provider`). */
+/**
+ * A call on a sandbox failed; `problem` is its message (the provider's own, for `provider`), and
+ * `cause` what the provider threw, which a line that logs the failure carries as `err`.
+ */
 class SandboxCallFailed extends Schema.TaggedError<SandboxCallFailed>()('SandboxCallFailed', {
   problem: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
     return this.problem;
@@ -231,7 +238,7 @@ const messageOf = (error: unknown): string =>
 const attempt = <A>(call: () => Promise<A>): Effect.Effect<A, SandboxCallFailed> =>
   Effect.tryPromise({
     try: call,
-    catch: (error) => new SandboxCallFailed({ problem: messageOf(error) }),
+    catch: (error) => new SandboxCallFailed({ problem: messageOf(error), cause: error }),
   });
 
 /** Why the runner stops a session's sandbox, the first to come. */
@@ -439,8 +446,7 @@ export const makeSandboxSessions = (
     /** A provider that renews a lifetime leases its sandboxes; any other gets the whole cap. */
     const keepAlive = options.sandboxes.keepAlive;
     const leaseSeconds = keepAlive === undefined ? null : SANDBOX_LEASE_SECONDS;
-    const { secrets } = options;
-    const log = (message: string) => options.log(scrubSecrets(message, secrets.values()));
+    const { secrets, log } = options;
 
     /** What was asked about `sessionId` before its start, made on the first ask. */
     const earlyOf = (sessionId: string): Early => {
@@ -535,11 +541,14 @@ export const makeSandboxSessions = (
         session.unsaid = 'release';
         session.recordEnded = true;
         const { sessionId } = session.start;
-        return log(
-          `session ${sessionId}: it could not be taken over (${why}); its lease is let go, and the cell ends it`,
-        ).pipe(
-          Effect.andThen(options.records.drop(sessionId, 'its session could not be taken over')),
-        );
+        return log
+          .warn(
+            `session ${sessionId}: it could not be taken over (${why}); its lease is let go, and the cell ends it`,
+            { sessionId },
+          )
+          .pipe(
+            Effect.andThen(options.records.drop(sessionId, 'its session could not be taken over')),
+          );
       });
 
     /** The session's failure (`error`), or, for a takeover not ready yet, no end (`cannotTakeOver`). */
@@ -583,10 +592,17 @@ export const makeSandboxSessions = (
     ): Effect.Effect<void> =>
       writeToken(session, sandbox).pipe(
         Effect.flatMap((wrote) =>
-          wrote ? log(`session ${session.start.sessionId}: ${written}`) : Effect.void,
+          wrote
+            ? log.info(`session ${session.start.sessionId}: ${written}`, {
+                sessionId: session.start.sessionId,
+              })
+            : Effect.void,
         ),
         Effect.catchTag('SandboxCallFailed', (error) =>
-          log(`session ${session.start.sessionId}: ${unwritten}: ${error.problem}`),
+          log.warn(`session ${session.start.sessionId}: ${unwritten}: ${error.problem}`, {
+            sessionId: session.start.sessionId,
+            err: error,
+          }),
         ),
       );
 
@@ -616,13 +632,14 @@ export const makeSandboxSessions = (
       const asking = Effect.gen(function* () {
         for (let asked = 1; ; asked += 1) {
           if (session.abandoned) return false;
-          const problem = yield* attempt(() => sandbox.stop()).pipe(
+          const failure = yield* attempt(() => sandbox.stop()).pipe(
             Effect.as(null),
-            Effect.catchTag('SandboxCallFailed', (error) => Effect.succeed(error.problem)),
+            Effect.catchTag('SandboxCallFailed', (error) => Effect.succeed(error)),
           );
-          if (problem === null) return true;
-          yield* log(
-            `session ${sessionId}: its sandbox did not stop (attempt ${asked} of ${STOP_ATTEMPTS}): ${problem}`,
+          if (failure === null) return true;
+          yield* log.warn(
+            `session ${sessionId}: its sandbox did not stop (attempt ${asked} of ${STOP_ATTEMPTS}): ${failure.problem}`,
+            { sessionId, err: failure },
           );
           if (asked >= STOP_ATTEMPTS) return false;
           yield* Effect.sleep(Duration.times(STOP_RETRY_BACKOFF, 2 ** (asked - 1)));
@@ -632,9 +649,12 @@ export const makeSandboxSessions = (
         Effect.timeoutOrElse({
           duration: stopTimeout,
           orElse: () =>
-            log(
-              `session ${sessionId}: its sandbox did not stop within ${Duration.toSeconds(stopTimeout)} s; the runner goes on without it`,
-            ).pipe(Effect.as(false)),
+            log
+              .warn(
+                `session ${sessionId}: its sandbox did not stop within ${Duration.toSeconds(stopTimeout)} s; the runner goes on without it`,
+                { sessionId },
+              )
+              .pipe(Effect.as(false)),
         }),
       );
     };
@@ -655,13 +675,17 @@ export const makeSandboxSessions = (
             `it did not answer ${withinCallTimeoutText}`,
           ).pipe(
             Effect.catchTag('SandboxCallFailed', (error) =>
-              log(`session ${sessionId}: its command was not let go of: ${error.problem}`),
+              log.warn(`session ${sessionId}: its command was not let go of: ${error.problem}`, {
+                sessionId,
+                err: error,
+              }),
             ),
           ),
           untilLeaveDeadline.pipe(
             Effect.andThen(
-              log(
+              log.warn(
                 `session ${sessionId}: its command was not let go of within ${Duration.toSeconds(leaveTimeout)} s of the runner stopping`,
+                { sessionId },
               ),
             ),
           ),
@@ -683,18 +707,25 @@ export const makeSandboxSessions = (
           Effect.matchEffect({
             // Nothing was made, so nothing is left running.
             onFailure: (error) =>
-              log(`session ${sessionId}: the sandbox it asked for was not made: ${error.problem}`),
+              log.warn(
+                `session ${sessionId}: the sandbox it asked for was not made: ${error.problem}`,
+                { sessionId, err: error },
+              ),
             onSuccess: (sandbox) =>
-              log(
-                `session ${sessionId}: its sandbox ${sandbox.id}, never said to the cell, is stopped`,
-              ).pipe(
-                Effect.andThen(attempt(() => sandbox.stop())),
-                Effect.catchTag('SandboxCallFailed', (error) =>
-                  log(
-                    `session ${sessionId}: its sandbox ${sandbox.id} did not stop: ${error.problem}`,
+              log
+                .info(
+                  `session ${sessionId}: its sandbox ${sandbox.id}, never said to the cell, is stopped`,
+                  { sessionId },
+                )
+                .pipe(
+                  Effect.andThen(attempt(() => sandbox.stop())),
+                  Effect.catchTag('SandboxCallFailed', (error) =>
+                    log.warn(
+                      `session ${sessionId}: its sandbox ${sandbox.id} did not stop: ${error.problem}`,
+                      { sessionId, err: error },
+                    ),
                   ),
                 ),
-              ),
           }),
           Effect.forkDetach,
           Effect.asVoid,
@@ -720,15 +751,19 @@ export const makeSandboxSessions = (
         const asked = yield* attempt(() => sandbox.run({ argv: [...SESSION_FINISH_ARGV] })).pipe(
           Effect.map((result) => result.exitCode),
           Effect.catchTag('SandboxCallFailed', (error) =>
-            log(`session ${sessionId}: its host was not asked to finish: ${error.problem}`).pipe(
-              Effect.as(null),
-            ),
+            log
+              .warn(`session ${sessionId}: its host was not asked to finish: ${error.problem}`, {
+                sessionId,
+                err: error,
+              })
+              .pipe(Effect.as(null)),
           ),
         );
         if (asked !== 0) {
           if (asked !== null) {
-            yield* log(
+            yield* log.warn(
               `session ${sessionId}: its host was not asked to finish (exit ${asked}); its sandbox is stopped now`,
+              { sessionId },
             );
           }
           return;
@@ -738,8 +773,9 @@ export const makeSandboxSessions = (
         Effect.timeoutOrElse({
           duration: grace,
           orElse: () =>
-            log(
+            log.warn(
               `session ${sessionId}: its host did not finish within ${seconds} s; its sandbox is stopped anyway`,
+              { sessionId },
             ),
         }),
       );
@@ -753,7 +789,10 @@ export const makeSandboxSessions = (
         const refuse = (error: string) =>
           // Once the command has ended the session's end says what happened; nothing to stop.
           session.ending
-            ? log(`session ${session.start.sessionId}: port ${port} not exposed: ${error}`)
+            ? log.warn(`session ${session.start.sessionId}: port ${port} not exposed: ${error}`, {
+                sessionId: session.start.sessionId,
+                port,
+              })
             : Deferred.succeed(session.stopSignal, { kind: 'failed', error }).pipe(Effect.asVoid);
         const exposed = yield* withinCallTimeout(
           () => sandbox.exposePort(port),
@@ -776,7 +815,9 @@ export const makeSandboxSessions = (
         }
         session.ready = true;
         session.hostPort = port;
-        // The headers are the sandbox's credential: they go to the cell, never to a log.
+        // The headers are the sandbox's credential: they go to the cell, never to a log, and are
+        // scrubbed from everything else the runner says while it holds the session.
+        secrets.add(session.start.sessionId, Object.values(exposed.headers));
         yield* send(session, {
           type: 'session.update',
           sessionId: session.start.sessionId,
@@ -786,8 +827,9 @@ export const makeSandboxSessions = (
         });
         // Until now a stop says no end (`cannotTakeOver`); from here the session is this runner's.
         if (session.takeover !== null) {
-          yield* log(
+          yield* log.info(
             `session ${session.start.sessionId}: taken over; its host in sandbox ${sandbox.id} said ready`,
+            { sessionId: session.start.sessionId },
           );
         }
       });
@@ -815,7 +857,10 @@ export const makeSandboxSessions = (
           port,
         );
         if (refusal !== null) {
-          return log(`session ${sessionId}: port ${port} has no link: ${refusal}`);
+          return log.warn(`session ${sessionId}: port ${port} has no link: ${refusal}`, {
+            sessionId,
+            port,
+          });
         }
         session.linksAsked.add(port);
         return linkPort(session, sandbox, port).pipe(Effect.forkChild, Effect.asVoid);
@@ -830,15 +875,20 @@ export const makeSandboxSessions = (
           `The sandbox did not expose port ${port} ${withinCallTimeoutText}.`,
         ).pipe(
           Effect.catchTag('SandboxCallFailed', (error) =>
-            log(`session ${sessionId}: port ${port} has no link: ${error.problem}`).pipe(
-              Effect.as(null),
-            ),
+            log
+              .warn(`session ${sessionId}: port ${port} has no link: ${error.problem}`, {
+                sessionId,
+                port,
+                err: error,
+              })
+              .pipe(Effect.as(null)),
           ),
         );
         if (exposed === null || session.capAtMs === null) return;
         if (!isHostUrl(exposed.url) || !isHostHeaders(exposed.headers)) {
-          return yield* log(
+          return yield* log.warn(
             `session ${sessionId}: port ${port} has no link: the sandbox exposed it at an address or with headers the cell does not take`,
+            { sessionId, port },
           );
         }
         const link: SandboxLinkReport = {
@@ -847,7 +897,9 @@ export const makeSandboxSessions = (
           headers: exposed.headers,
           endsBy: Math.floor(session.capAtMs / 1000),
         };
-        // The headers are the sandbox's credential: they go to the cell, never to a log.
+        // The headers are the sandbox's credential: they go to the cell, never to a log, and are
+        // scrubbed from everything else the runner says while it holds the session.
+        secrets.add(sessionId, Object.values(exposed.headers));
         yield* send(session, { type: 'session.update', sessionId, link });
       });
 
@@ -905,8 +957,9 @@ export const makeSandboxSessions = (
         // The start script prints it before the host runs, never after the host said `ready`, and
         // a takeover's follow runs no start script.
         if (read.kind === 'clone-failed' && (session.ready || session.takeover !== null)) {
-          return log(
+          return log.warn(
             `session ${session.start.sessionId}: a clone-failed line ${session.takeover === null ? 'after ready' : 'in its follow'}, ignored`,
+            { sessionId: session.start.sessionId },
           );
         }
         if (read.kind === 'host' && read.line.type === 'ready') {
@@ -969,8 +1022,9 @@ export const makeSandboxSessions = (
           `it did not answer ${withinCallTimeoutText}`,
         ).pipe(
           Effect.catchTag('SandboxCallFailed', (error) =>
-            log(
+            log.warn(
               `session ${session.start.sessionId}: its sandbox's lease was not renewed: ${error.problem}`,
+              { sessionId: session.start.sessionId, err: error },
             ),
           ),
         );
@@ -1132,20 +1186,26 @@ export const makeSandboxSessions = (
           `The sandbox was not made ${withinCallTimeoutText}.`,
           // Made after all: nothing will use it, and nothing else would stop it.
           (late) =>
-            log(
-              `session ${sessionId}: its sandbox was made after its create timed out; it is stopped`,
-            ).pipe(
-              Effect.andThen(attempt(() => late.stop())),
-              Effect.catchTag('SandboxCallFailed', (error) =>
-                log(`session ${sessionId}: that sandbox did not stop: ${error.problem}`),
+            log
+              .warn(
+                `session ${sessionId}: its sandbox was made after its create timed out; it is stopped`,
+                { sessionId },
+              )
+              .pipe(
+                Effect.andThen(attempt(() => late.stop())),
+                Effect.catchTag('SandboxCallFailed', (error) =>
+                  log.warn(`session ${sessionId}: that sandbox did not stop: ${error.problem}`, {
+                    sessionId,
+                    err: error,
+                  }),
+                ),
               ),
-            ),
         );
         session.sandbox = sandbox;
         // Said before anything else about the session, so a runner that takes it over finds it.
         yield* options.say(sessionId, { type: 'session.update', sessionId }, sandbox.id);
         session.sandboxSaid = true;
-        yield* log(`session ${sessionId}: sandbox ${sandbox.id} created`);
+        yield* log.info(`session ${sessionId}: sandbox ${sandbox.id} created`, { sessionId });
         yield* renewLease(session, sandbox, capAtMs).pipe(Effect.forkChild);
 
         // A stop that came while the sandbox was being made: nothing is written or started.
@@ -1160,13 +1220,15 @@ export const makeSandboxSessions = (
             () => writeFiles(sandbox, files, stillOurs(session)),
             `The sandbox did not take the agent run's files ${withinCallTimeoutText}.`,
           );
-          yield* log(`session ${sessionId}: wrote the agent run's ${files.length} files`);
+          yield* log.info(`session ${sessionId}: wrote the agent run's ${files.length} files`, {
+            sessionId,
+          });
         }
         if (session.gitToken !== null) {
           // From here a fresh token is written as it comes; before, the start writes the newest.
           session.tokenFileBegun = true;
           yield* writeToken(session, sandbox);
-          yield* log(`session ${sessionId}: wrote its git token's file`);
+          yield* log.info(`session ${sessionId}: wrote its git token's file`, { sessionId });
         }
 
         // A stop that came while they were written: the start script is not run.
@@ -1213,7 +1275,7 @@ export const makeSandboxSessions = (
         session.sandbox = sandbox;
         // The cell has its id: the claim carried it.
         session.sandboxSaid = true;
-        yield* log(`session ${sessionId}: its sandbox ${sandbox.id} attached`);
+        yield* log.info(`session ${sessionId}: its sandbox ${sandbox.id} attached`, { sessionId });
         // A stop that came meanwhile (the cell's, or a cap already past): nothing is followed.
         if (yield* Deferred.isDone(session.stopSignal)) {
           yield* takeoverStoppedEarly(session, yield* Deferred.await(session.stopSignal));
@@ -1325,11 +1387,15 @@ export const makeSandboxSessions = (
         let exitCode = outcome.exitCode;
         // A takeover stopped before its host said `ready` says no end.
         if (outcome.stop !== null && takeover !== null && !session.ready) {
-          yield* log(`session ${sessionId}: stopping its takeover (${outcome.stop.kind})`);
+          yield* log.info(`session ${sessionId}: stopping its takeover (${outcome.stop.kind})`, {
+            sessionId,
+          });
           return yield* takeoverStoppedEarly(session, outcome.stop);
         }
         if (outcome.stop !== null) {
-          yield* log(`session ${sessionId}: stopping its sandbox (${outcome.stop.kind})`);
+          yield* log.info(`session ${sessionId}: stopping its sandbox (${outcome.stop.kind})`, {
+            sessionId,
+          });
           // A ready host is asked to finish first, so its record is done before the provider's
           // stop, which may end it at once: for the cell's stop and the lifetime cap. A failed
           // session's sandbox is stopped now, and so is one the backstop after an `exit` line
@@ -1400,9 +1466,9 @@ export const makeSandboxSessions = (
       }).pipe(
         Effect.catchTag('SandboxCallFailed', (error) => failedOrUnsaid(session, error.problem)),
         Effect.catchDefect((defect) =>
-          log(`session ${sessionId}: ${messageOf(defect)}`).pipe(
-            Effect.andThen(failedOrUnsaid(session, COULD_NOT_RUN)),
-          ),
+          log
+            .error(`session ${sessionId}: ${messageOf(defect)}`, { sessionId, err: defect })
+            .pipe(Effect.andThen(failedOrUnsaid(session, COULD_NOT_RUN))),
         ),
       );
       // Letting the session go cuts its path short wherever it is (a provider's call it waits for
@@ -1421,7 +1487,7 @@ export const makeSandboxSessions = (
             held.delete(sessionId);
             remember(over, sessionId, true);
             if (session.unsaid !== null) remember(unsaidEnds, sessionId, session.unsaid);
-            yield* log(`session ${sessionId}: ended`);
+            yield* log.info(`session ${sessionId}: ended`, { sessionId });
             yield* Deferred.succeed(session.done, true);
           }),
         ),
@@ -1457,10 +1523,11 @@ export const makeSandboxSessions = (
         if (left && !session.ended && session.unsaid === null) session.unsaid = 'leave';
         const sandbox = session.sandbox;
         const to = left ? 'left for another runner to take over' : 'let go to another runner';
-        yield* log(
+        yield* log.info(
           sandbox === null
             ? `session ${sessionId}: ${to} before its sandbox was made`
             : `session ${sessionId}: ${to}; its sandbox ${sandbox.id} is left running`,
+          { sessionId },
         );
         // A seal on its way goes on as the runner stops, so the cell holds the copy sealed.
         yield* left
@@ -1495,7 +1562,9 @@ export const makeSandboxSessions = (
         const what = takeover === null ? 'its start' : 'its takeover';
         if (asked?.abandoned === true) {
           remember(over, sessionId, true);
-          yield* log(`session ${sessionId}: let go before ${what} began; nothing is started`);
+          yield* log.info(`session ${sessionId}: let go before ${what} began; nothing is started`, {
+            sessionId,
+          });
           return null;
         }
         if (stopping) {
@@ -1509,20 +1578,29 @@ export const makeSandboxSessions = (
           }
           // Its sandbox runs on: left, as every session is as the runner stops.
           remember(unsaidEnds, sessionId, 'leave');
-          yield* log(
+          yield* log.info(
             `session ${sessionId}: the runner is stopping, so it is left for another runner to take over`,
+            { sessionId },
           );
           return null;
         }
         const failure = asked?.failure ?? null;
         if (failure !== null && takeover === null) {
           yield* endedUnstarted(sessionId, failure);
-          yield* log(`session ${sessionId}: failed before its start began; nothing is started`);
+          yield* log.warn(
+            `session ${sessionId}: failed before its start began; nothing is started`,
+            {
+              sessionId,
+            },
+          );
           return null;
         }
         if (asked?.stop === true && takeover === null) {
           yield* endedUnstarted(sessionId, STOPPED_BEFORE_READY);
-          yield* log(`session ${sessionId}: stopped before its start began; nothing is started`);
+          yield* log.info(
+            `session ${sessionId}: stopped before its start began; nothing is started`,
+            { sessionId },
+          );
           return null;
         }
         // With no repository there is no token, whatever came; a fresh one that came first is
@@ -1571,12 +1649,15 @@ export const makeSandboxSessions = (
         const { start } = claim;
         const { sessionId } = start;
         if (held.has(sessionId)) {
-          return yield* log(`session ${sessionId}: started already; the start is ignored`);
+          return yield* log.warn(`session ${sessionId}: started already; the start is ignored`, {
+            sessionId,
+          });
         }
         const session = yield* holdFrom(claim, null);
         if (session === null) return;
-        yield* log(
+        yield* log.info(
           `session ${sessionId}: starting (${start.harness}, ${start.repository ?? 'no repository'})`,
+          { sessionId },
         );
         yield* runSession(session).pipe(Effect.forkDetach);
       }),
@@ -1586,12 +1667,15 @@ export const makeSandboxSessions = (
         const { start, takeover } = claim;
         const { sessionId } = start;
         if (held.has(sessionId)) {
-          return yield* log(`session ${sessionId}: held already; the takeover is ignored`);
+          return yield* log.warn(`session ${sessionId}: held already; the takeover is ignored`, {
+            sessionId,
+          });
         }
         const session = yield* holdFrom(claim, takeover);
         if (session === null) return;
-        yield* log(
+        yield* log.info(
           `session ${sessionId}: taking it over in sandbox ${takeover.sandboxId} (${start.harness}, ${start.repository ?? 'no repository'}, ${takeover.copy === null ? 'its record sealed' : `its record from message ${takeover.copy.held}`})`,
+          { sessionId },
         );
         yield* runSession(session).pipe(Effect.forkDetach);
       }),
@@ -1637,7 +1721,10 @@ export const makeSandboxSessions = (
           return;
         }
         if (session.start.repository === undefined) {
-          return yield* log(`session ${sessionId} has no repository: a git token is not written`);
+          return yield* log.warn(
+            `session ${sessionId} has no repository: a git token is not written`,
+            { sessionId },
+          );
         }
         // A session whose end is said, whose sandbox is stopping, or let go, needs none.
         if (session.ended || session.stopAsked || session.abandoned || session.unsaid !== null) {
