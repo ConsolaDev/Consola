@@ -134,6 +134,13 @@
       "when": 1796618558109,
       "tag": "0018_lease_git_token",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796639032934,
+      "tag": "0019_person_preferences",
+      "breakpoints": true
     }
   ]
 }

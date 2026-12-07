@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  conversationShowingOf,
   keptAppDocumentIds,
   keptAppDocumentsOf,
   recordNoticeOf,
@@ -150,5 +151,41 @@ describe('the app documents a sealed record keeps, which alone the page asks an 
     expect(keptAppDocumentsOf(sealed())).toBe('');
     expect(keptAppDocumentIds(keptAppDocumentsOf(sealed()))).toEqual(new Set());
     expect(keptAppDocumentsOf(sealed('s-1-html-1'))).not.toBe(kept);
+  });
+});
+
+describe('whether a chat’s conversation is on its way, which the run’s page lays itself out by', () => {
+  it('shows once there is a conversation, whatever the record says', () => {
+    expect(conversationShowingOf(true, undefined)).toBe('shown');
+    expect(conversationShowingOf(true, { kind: 'waiting', answer: 'copying', error: null })).toBe(
+      'shown',
+    );
+    expect(conversationShowingOf(true, { kind: 'never-kept', answer: 'none' })).toBe('shown');
+  });
+
+  it('is on its way while nothing was read yet, and while the first read waits for its answer', () => {
+    expect(conversationShowingOf(false, undefined)).toBe('coming');
+    expect(conversationShowingOf(false, { kind: 'not-read' })).toBe('coming');
+    expect(conversationShowingOf(false, { kind: 'waiting', answer: null, error: null })).toBe(
+      'coming',
+    );
+  });
+
+  it('is not on its way while the record is saved or read again, nor once it will not show', () => {
+    for (const answer of ['none', 'copying'] as const) {
+      expect(conversationShowingOf(false, { kind: 'waiting', answer, error: null })).toBe(
+        'not-coming',
+      );
+      expect(conversationShowingOf(false, { kind: 'never-kept', answer })).toBe('not-coming');
+    }
+    expect(
+      conversationShowingOf(false, { kind: 'waiting', answer: null, error: 'No answer.' }),
+    ).toBe('not-coming');
+    expect(conversationShowingOf(false, { kind: 'unavailable', error: 'No answer.' })).toBe(
+      'not-coming',
+    );
+    expect(conversationShowingOf(false, { kind: 'unreadable', reason: 'events' })).toBe(
+      'not-coming',
+    );
   });
 });

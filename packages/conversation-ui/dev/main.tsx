@@ -15,7 +15,8 @@
  * address can pick the first view (`?appearance=dark&turn=idle&mode=full-access`), and
  * `?items=text` draws a conversation of text alone: code, tables, long messages, plans, to-do
  * lists and the lines between them.
- * `?view=failures` draws the notices and failures instead (`failures.tsx`).
+ * `?view=failures` draws the notices and failures instead (`failures.tsx`), and `?view=loading`
+ * a conversation that is still loading, its shape of messages in its place.
  */
 import '@radix-ui/themes/styles.css';
 import '../src/styles.css';
@@ -359,7 +360,17 @@ const root = document.getElementById('root');
 if (root !== null) {
   createRoot(root).render(
     <StrictMode>
-      {shown.get('view') === 'failures' ? (
+      {shown.get('view') === 'loading' ? (
+        <Theme
+          accentColor="cyan"
+          appearance={shown.get('appearance') === 'dark' ? 'dark' : 'light'}
+          grayColor="slate"
+          hasBackground
+          style={{ height: '100%' }}
+        >
+          <ConversationTimeline projection={null} status="loading" />
+        </Theme>
+      ) : shown.get('view') === 'failures' ? (
         <Theme
           accentColor="cyan"
           appearance={shown.get('appearance') === 'dark' ? 'dark' : 'light'}

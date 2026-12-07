@@ -9,7 +9,8 @@ import { describe, expect, it } from 'vitest';
 
 const UI = import.meta.dirname;
 const css = readFileSync(join(UI, 'styles.css'), 'utf8');
-const [light = '', dark = ''] = css.split('@media (prefers-color-scheme: dark)');
+// The light scheme is the root's and `[data-theme="light"]`'s, the dark one `[data-theme="dark"]`'s.
+const [light = '', dark = ''] = css.split('[data-theme="dark"] {');
 /** Radix's solid cyan, at rest and hovered, in each scheme. */
 const SCHEMES = [
   { name: 'light', css: light, fills: ['#00a2c7', '#0797b9'] },

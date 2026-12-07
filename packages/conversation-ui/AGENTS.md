@@ -1484,9 +1484,11 @@ follows the page's theme. Status chips are Radix `Badge`s.
   takes a bite out of it, so it reads on any background. Nothing in it moves
   with `prefers-reduced-motion`, and it uses the system's colours where they
   are forced.
-- Seventeen `@keyframes` (`cui-pulse`, a streaming answer's dot and a running turn's
+- Nineteen `@keyframes` (`cui-pulse`, a streaming answer's dot and a running turn's
   bar, `cui-landed`, the message the position rail went to, `cui-fade-in`,
-  the lightbox opening, `cui-limit-in` and `cui-gauge-settle`, the
+  the lightbox opening and the shape of messages coming in,
+  `cui-placeholder-rise` and `cui-placeholder-light`, that shape's rows rising
+  in and the light passing along its lines, `cui-limit-in` and `cui-gauge-settle`, the
   usage-limit strip coming in, `cui-log-shimmer`, the current step's words,
   `cui-log-ring`, the ring of what runs, `cui-keyhole-breath`, a sign-in the
   browser has, `cui-queued-in` and `cui-queued-rise`, a queued message coming in
@@ -1582,11 +1584,20 @@ beyond each edge), so a long conversation scrolls without drawing every row.
 - It says where the thread stands: loading, reconnecting, or what the host
   said when it refused the thread; and "Nothing has been said yet." for an
   empty one. Each stands in the items' own column and type, so nothing moves
-  sideways as the items come. Under the loading line, while there is nothing
-  to show, stands the shape of a message and its answer
-  (`MessagesPlaceholder`): still, hidden from a screen reader (the line is
-  what it hears), and drawn only after 300 ms, so a conversation that loads
-  fast never flashes it.
+  sideways as the items come. While it loads with nothing to show, the shape
+  of a message and its answer stands in the line's place
+  (`MessagesPlaceholder`), and the line is a screen reader's alone
+  (`cui-visually-hidden`), the shape hidden from it: the person's bubble at
+  the right with two lines in it, then the answer's first step (an icon and
+  its words) and a paragraph, each line a bone as thin as a line of text, at
+  a line's pitch. It is drawn only after 300 ms, so a conversation that loads
+  fast never flashes it; it rises in, the bubble then the answer, and a light
+  passes along its bones one after the other from the bubble down, then
+  rests before the next pass (`cui-placeholder-light`: one band, as wide on
+  every bone and moved by the same lengths, so it passes the lines at one
+  speed whatever their widths). With `prefers-reduced-motion` it simply
+  appears, still; where colours are forced, an outline keeps its shape. The
+  dev page draws it (`?view=loading`).
 - **The position rail** (`timeline/PositionRail.tsx`, its marks from the pure
   `timeline/positions.ts`) behaves as t3's timeline minimap: it stands in the
   left margin once there are two messages, a bar per message of the person's
@@ -1673,7 +1684,7 @@ bundling, builds.
 pnpm --filter @consola/conversation-ui test        # unit (Node) and browser (Chromium)
 pnpm --filter @consola/conversation-ui typecheck   # effect-tsgo, the browser's program and Node's
 pnpm --filter @consola/conversation-ui exec playwright install chromium   # once
-pnpm --filter @consola/conversation-ui dev         # the dev page, http://localhost:5177 (the work log's: /log.html, subagents': /subagents.html)
+pnpm --filter @consola/conversation-ui dev         # the dev page, http://localhost:5177 (the work log's: /log.html, subagents': /subagents.html, loading: /?view=loading)
 ```
 
 - **Unit** (`*.test.ts`, Node): the boundary, the bundle guard, the image

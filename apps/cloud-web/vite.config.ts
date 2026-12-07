@@ -4,6 +4,7 @@ import { defineConfig } from 'vite';
 import type { Plugin } from 'vite';
 import { browserBundleGuard } from '../../tools/closed-source-sdks.mjs';
 import { commitOf } from './build/commit';
+import { themeBeforePaint } from './build/themeBeforePaint';
 import { thirdPartyNotices } from './build/thirdPartyNotices';
 import { FRAME_REFUSAL_HEADERS, imageSourcePolicy } from './src/domain/contentSecurity';
 
@@ -46,7 +47,7 @@ const COMMONJS_LINKED = ['@consola/factory-spec'];
 export default defineConfig({
   // `browserBundleGuard` first: no closed-source agent SDK and no harness's Node side reaches the
   // page (tools/closed-source-sdks.mjs), checked before Vite's resolver answers an import.
-  plugins: [browserBundleGuard(), react(), imagePolicy(), thirdPartyNotices()],
+  plugins: [browserBundleGuard(), react(), imagePolicy(), themeBeforePaint(), thirdPartyNotices()],
   worker: { plugins: () => [browserBundleGuard()] },
   optimizeDeps: { include: COMMONJS_LINKED },
   build: {

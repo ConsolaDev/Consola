@@ -474,6 +474,7 @@ export async function composeApi(
     membershipWrites: accounts.membershipWrites,
     sessions: accounts.sessions,
     people: accounts.people,
+    preferences: accounts.preferences,
     departures,
     region: config.region,
     invitations: accounts.invitations,

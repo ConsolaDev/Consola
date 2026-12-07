@@ -1,0 +1,369 @@
+/* Settings › Appearance: a radio per theme, each drawn as a small window of the app in that
+   theme's own colours. A preview names its scheme with `data-theme`, which `styles.css` keeps
+   each scheme's colours under, so it is drawn from the very tokens the page wears in that theme;
+   sizes inside it are fractions of its width (`cqw`), so it draws the same at any width. */
+
+.theme-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  max-width: 640px;
+}
+
+.theme-choice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The radio itself: unseen, and still the one the keyboard and a screen reader work. */
+.theme-choice-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.theme-preview {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  container-type: inline-size;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 0 0 1px var(--line-strong);
+  transition:
+    box-shadow 160ms var(--ease-out-quart),
+    translate 200ms var(--ease-out-quart);
+}
+
+.theme-choice:hover .theme-preview {
+  box-shadow: 0 0 0 1px var(--text-3);
+  translate: 0 -1px;
+}
+
+/* Cyan marks what is chosen: a ring a step off the window, over the dialog's own surface. */
+.theme-choice[data-checked] .theme-preview {
+  box-shadow:
+    0 0 0 2px var(--color-background),
+    0 0 0 4px var(--cyan);
+}
+
+.theme-choice:has(.theme-choice-input:focus-visible) .theme-preview {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 6px;
+}
+
+.theme-choice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding-inline: 2px;
+}
+
+.theme-choice-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+  color: var(--gray-12);
+}
+
+.theme-choice-check {
+  flex: none;
+  color: var(--cyan-text);
+  visibility: hidden;
+}
+
+.theme-choice[data-checked] .theme-choice-check {
+  visibility: visible;
+}
+
+.theme-choice-hint {
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-tight);
+  color: var(--gray-a10);
+}
+
+/* Once, as the person picks it: the window settles into place and its check pops in. */
+.theme-choice[data-just-chosen] .theme-preview {
+  animation: theme-choice-settle 380ms var(--ease-out-expo);
+}
+
+.theme-choice[data-just-chosen] .theme-choice-check {
+  animation: theme-check-pop 420ms var(--ease-out-expo);
+}
+
+@keyframes theme-choice-settle {
+  from {
+    scale: 0.96;
+  }
+  to {
+    scale: 1;
+  }
+}
+
+@keyframes theme-check-pop {
+  0% {
+    opacity: 0;
+    scale: 0.4;
+  }
+  60% {
+    opacity: 1;
+    scale: 1.15;
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+/* ---- The small window: the rail, the panel and the page's sheet, as the dashboard lays them ---- */
+
+.mini-app {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 11cqw 25cqw 1fr;
+  background: var(--bg-sidebar);
+  color: var(--text);
+}
+
+.mini-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2.2cqw;
+  padding-top: 2.4cqw;
+}
+
+/* Consola's C, whose cursor blinks as the choice is pointed at, as the rail's own does. */
+.mini-mark {
+  display: block;
+  width: 5.2cqw;
+  height: 5.2cqw;
+  margin-bottom: 1.4cqw;
+  color: var(--text);
+}
+
+.mini-mark .brand-mark {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.theme-choice:hover .mini-mark .brand-cursor {
+  animation: brand-blink 0.84s steps(1, end) 3;
+}
+
+.mini-icon {
+  width: 4.4cqw;
+  height: 4.4cqw;
+  border-radius: 1.1cqw;
+  box-shadow: inset 0 0 0 0.45cqw var(--text-3);
+}
+
+.mini-icon-open {
+  background: var(--active);
+  box-shadow: inset 0 0 0 0.45cqw var(--text-2);
+}
+
+/* The workspace and account at the rail's foot. */
+.mini-icon-foot {
+  margin-top: auto;
+  margin-bottom: 2.6cqw;
+  border-radius: 999px;
+  background: var(--line-strong);
+  box-shadow: none;
+}
+
+.mini-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1.6cqw;
+  padding: 3.4cqw 2.4cqw 0 0.8cqw;
+}
+
+.mini-heading {
+  width: 45%;
+  height: 1.1cqw;
+  margin: 0 0 1.4cqw 1.4cqw;
+  border-radius: 1cqw;
+  background: var(--text-3);
+}
+
+.mini-row {
+  position: relative;
+  height: 4.8cqw;
+  border-radius: 0.9cqw;
+}
+
+.mini-row::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 1.4cqw;
+  width: 70%;
+  height: 1.3cqw;
+  border-radius: 1cqw;
+  background: var(--text-3);
+  translate: 0 -50%;
+}
+
+.mini-row-open {
+  background: var(--active);
+}
+
+.mini-row-open::before {
+  background: var(--text);
+}
+
+.mini-row-short::before {
+  width: 46%;
+}
+
+.mini-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 2.4cqw;
+  margin: 8.6cqw 2.6cqw 0 0;
+  padding: 3.6cqw 3.8cqw;
+  border-radius: 2cqw 2cqw 0 0;
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--sheet-edge);
+}
+
+.mini-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1cqw;
+}
+
+.mini-title {
+  width: 36%;
+  height: 2.1cqw;
+  border-radius: 1cqw;
+  background: var(--text);
+}
+
+.mini-button {
+  width: 13cqw;
+  height: 4.6cqw;
+  border-radius: 1.2cqw;
+  background: var(--cyan);
+}
+
+.mini-run {
+  display: flex;
+  align-items: center;
+  gap: 2.2cqw;
+  padding-bottom: 2.4cqw;
+  box-shadow: 0 1px 0 var(--line);
+}
+
+/* A run's status, as the Runs list draws it: grey queued, a cyan pie at work, green done. */
+.mini-status {
+  flex: none;
+  box-sizing: border-box;
+  width: 3.4cqw;
+  height: 3.4cqw;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 0.45cqw var(--text-3);
+}
+
+.mini-status-running {
+  padding: 0.85cqw;
+  background: conic-gradient(var(--cyan) 0 38%, transparent 0) content-box;
+  box-shadow: inset 0 0 0 0.45cqw var(--cyan);
+}
+
+.mini-status-done {
+  background: var(--success);
+  box-shadow: none;
+}
+
+.mini-line {
+  flex: 1;
+  max-width: 62%;
+  height: 1.3cqw;
+  border-radius: 1cqw;
+  background: var(--text-3);
+}
+
+.mini-line-short {
+  max-width: 44%;
+}
+
+.mini-line-shorter {
+  max-width: 54%;
+}
+
+/* System draws both schemes, parted on a slant that leans toward what the computer asks for now,
+   and glides there when the computer changes. */
+.theme-preview-split {
+  --seam-top: 64%;
+  --seam-bottom: 48%;
+}
+
+.theme-preview-split[data-now="dark"] {
+  --seam-top: 52%;
+  --seam-bottom: 36%;
+}
+
+.theme-preview-split .mini-app + .mini-app {
+  clip-path: polygon(var(--seam-top) 0, 100% 0, 100% 100%, var(--seam-bottom) 100%);
+  transition: clip-path 640ms var(--ease-out-expo);
+}
+
+/* ---- A theme the account did not take ---- */
+
+.appearance-failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  max-width: 640px;
+}
+
+.appearance-failure p {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--red-11);
+}
+
+@media (max-width: 640px) {
+  .theme-choices {
+    gap: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-preview,
+  .theme-preview-split .mini-app + .mini-app {
+    transition: none;
+  }
+
+  .theme-choice:hover .theme-preview {
+    translate: none;
+  }
+
+  .theme-choice[data-just-chosen] .theme-preview,
+  .theme-choice[data-just-chosen] .theme-choice-check {
+    animation: none;
+  }
+
+  .theme-choice:hover .mini-mark .brand-cursor {
+    animation: none;
+    opacity: 1;
+  }
+}
