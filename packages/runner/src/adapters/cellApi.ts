@@ -342,9 +342,7 @@ export function makeCellApi(options: CellApiOptions): CellApi {
         }),
       );
       if (answered.status === 200) {
-        return yield* reading('batch', answered.body, (body) =>
-          readRecordAnswer(body, sessionId),
-        );
+        return yield* reading('batch', answered.body, (body) => readRecordAnswer(body, sessionId));
       }
       if (answered.status === 409 && errorCode(answered.body) === 'lease_lost') return 'lost';
       return yield* unexpected('batch', answered.status);

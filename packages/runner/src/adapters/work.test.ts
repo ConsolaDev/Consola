@@ -1445,7 +1445,9 @@ describe('the work: a renewal it cannot read', () => {
             renewals += 1;
             if (renewals === 1) return UNREADABLE;
             if (renewals === 2) {
-              return renewalIn(5, { gitToken: { token: FRESH_TOKEN, expiresAt: nowSeconds() + 30 } });
+              return renewalIn(1, {
+                gitToken: { token: FRESH_TOKEN, expiresAt: nowSeconds() + 30 },
+              });
             }
             return renewalIn(1);
           };
