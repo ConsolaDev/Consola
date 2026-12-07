@@ -210,6 +210,27 @@ describe('the relay', () => {
     );
   });
 
+  it('scrubs a run’s token and its connection’s key from every line while it holds them, and only then', async () => {
+    const clock = fakeClock(Date.now());
+    const { relay, server, secrets } = await setUp({ clock });
+    expect(secrets()).toEqual([RELAY_SECRET]);
+    const { client } = await agent(relay);
+    await client.listTools();
+    expect(secrets()).toEqual(
+      expect.arrayContaining([RELAY_SECRET, TOKEN, KEY, 'sk-sprocket-0123456789']),
+    );
+    // The session idle past its time ends with its server's, as in the sweep's own test.
+    await clock.advance(LIMITS.idleSessionMs);
+    await until(() => clock.pending() > 0 || server.ended.length > 0, 'the next sweep');
+    await clock.advance(SWEEP_EVERY_MS);
+    await until(() => server.ended.length > 0, 'the server’s session to end');
+    // Then the cache lets the answer go past its minute, at a sweep.
+    await until(() => clock.pending() > 0, 'the next sweep');
+    await clock.advance(LIMITS.resolveCacheMs + SWEEP_EVERY_MS);
+    await until(() => secrets().length === 1, 'the credential to be let go');
+    expect(secrets()).toEqual([RELAY_SECRET]);
+  });
+
   it('a wrong token is 401', async () => {
     const { relay, api } = await setUp();
     const url = `http://127.0.0.1:${relay.runPort}/mcp/linear`;

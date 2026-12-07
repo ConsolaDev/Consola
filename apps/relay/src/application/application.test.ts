@@ -386,9 +386,12 @@ describe('the reporter', () => {
     await clock.advance(LIMITS.reportEveryMs);
     expect(api.reported).toHaveLength(2);
     // Said once as the API stopped taking them, once as it took them again: counts, nothing more.
-    expect(logged.messages()).toEqual([
-      'the API did not take a report of 2 calls; the relay keeps them and sends them again',
-      'the API takes reports again',
+    expect(logged.lines()).toMatchObject([
+      {
+        level: 'warn',
+        msg: 'the API did not take a report of 2 calls; the relay keeps them and sends them again',
+      },
+      { level: 'info', msg: 'the API takes reports again' },
     ]);
   });
 
@@ -419,8 +422,9 @@ describe('the reporter', () => {
     await clock.advance(LIMITS.reportEveryMs);
     await clock.advance(LIMITS.reportEveryMs * 2);
     expect(api.reported).toEqual([calls(0, 2)]);
-    expect(logged.messages()).toEqual([
-      'the API refused a report of 2 calls as a whole; they are dropped',
+    // Never right as it is: the two apps disagree on a report's shape.
+    expect(logged.lines()).toMatchObject([
+      { level: 'error', msg: 'the API refused a report of 2 calls as a whole; they are dropped' },
     ]);
   });
 

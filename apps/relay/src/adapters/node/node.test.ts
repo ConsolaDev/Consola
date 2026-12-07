@@ -226,6 +226,28 @@ describe('the internal door', () => {
     // Held while the probe was answered, and let go after.
     expect(door.held()).toEqual([]);
   });
+
+  it('logs an MCP server’s failure whole, with the connection’s key and a URL’s token scrubbed', async () => {
+    const door = internalDoor(async () => {
+      throw new Error(
+        'https://mcp.sprocket.example/mcp?token=sprocket-url-token refused key sk-sprocket-0123456789',
+        { cause: new Error(`the server said: ${KEY} is not valid`) },
+      );
+    });
+    expect((await door.handle(probeRequest())).status).toBe(500);
+    expect(door.logged.lines()).toMatchObject([
+      {
+        level: 'error',
+        msg: 'the internal door’s probe failed in the relay',
+        err: {
+          type: 'Error',
+          message: 'https://mcp.sprocket.example/mcp?[redacted] refused key [redacted]',
+          cause: { message: 'the server said: [redacted] is not valid' },
+        },
+      },
+    ]);
+    expect(door.logged.text()).not.toMatch(/sk-sprocket|sprocket-url-token/);
+  });
 });
 
 describe('the health check', () => {
