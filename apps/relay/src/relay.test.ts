@@ -178,6 +178,38 @@ describe('the relay', () => {
     expect(server.requests.every((request) => request.headers.authorization === KEY)).toBe(true);
   });
 
+  it('gives an agent’s requests their ids, and sends none on to the server', async () => {
+    const { relay, server, logged } = await setUp();
+    const answered: Array<string | null> = [];
+    const asking: typeof fetch = async (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set('x-request-id', 'agent-request-1');
+      const answer = await fetch(input, { ...init, headers });
+      answered.push(answer.headers.get('x-request-id'));
+      return answer;
+    };
+    const { client } = await agent(relay, TOKEN, 'linear', { fetch: asking });
+    await client.callTool({ name: 'get_issue', arguments: { id: 'CAT-1' } });
+    expect(answered.length).toBeGreaterThan(0);
+    expect(answered.every((id) => id === 'agent-request-1')).toBe(true);
+    expect(server.requests.length).toBeGreaterThan(0);
+    expect(server.requests.every((request) => request.headers['x-request-id'] === undefined)).toBe(
+      true,
+    );
+    await until(
+      () => logged.lines().some((line) => line.requestId === 'agent-request-1'),
+      'an access line under the agent’s id',
+    );
+    expect(logged.lines()).toContainEqual(
+      expect.objectContaining({
+        msg: 'answered a request',
+        requestId: 'agent-request-1',
+        door: 'run',
+        route: '/mcp/{server}',
+      }),
+    );
+  });
+
   it('a wrong token is 401', async () => {
     const { relay, api } = await setUp();
     const url = `http://127.0.0.1:${relay.runPort}/mcp/linear`;
@@ -343,7 +375,13 @@ describe('the relay', () => {
     }
     expect(api.asked).toEqual([]);
     expect(api.calls).toEqual([]);
-    expect(logged.messages()).toEqual([]);
+    // Only the doors' own 404s for `/healthz/more` are logged, each by its route's kind.
+    await until(() => logged.lines().length >= 2, 'the access lines');
+    expect(logged.lines()).toMatchObject([
+      { msg: 'answered a request', door: 'run', route: 'unknown', status: 404 },
+      { msg: 'answered a request', door: 'internal', route: 'unknown', status: 404 },
+    ]);
+    expect(logged.text()).not.toContain('healthz');
   });
 
   it('answers 503 on /healthz at both doors while it stops, until its sessions have ended', async () => {
@@ -570,7 +608,7 @@ describe('the relay', () => {
 
   it('ends a session idle for ten minutes, with its server’s, and the agent’s next request is 404', async () => {
     const clock = fakeClock(Date.now());
-    const { relay, server } = await setUp({ clock });
+    const { relay, server, logged } = await setUp({ clock });
     // The agent's standing stream opens a moment after it connects: the relay has answered it
     // before the clock moves, so its start is the session's last use.
     let standing = false;
@@ -588,6 +626,9 @@ describe('the relay', () => {
     await clock.advance(SWEEP_EVERY_MS);
     await until(() => server.ended.length > 0, 'the server’s session to end');
     expect(server.ended).toHaveLength(1);
+    // Said by its server's name, never its `mcp-session-id`.
+    expect(logged.messages()).toContain('ended a session on linear: idle');
+    expect(logged.text()).not.toContain(transport.sessionId);
     const after = await post(
       `http://127.0.0.1:${relay.runPort}/mcp/linear`,
       { authorization: `Bearer ${TOKEN}`, 'mcp-session-id': transport.sessionId ?? '' },

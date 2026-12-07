@@ -31,6 +31,10 @@ import type { Handler } from './server.js';
 export const BODY_MAX = 64 * 1024;
 export const PROBE_PATH = '/internal/probe';
 
+/** A request's route on the internal door, for its access line. */
+export const internalRoute = (path: string): string =>
+  path === PROBE_PATH ? PROBE_PATH : 'unknown';
+
 /** The longest address the API keeps for a connection. */
 const URL_MAX = 2048;
 

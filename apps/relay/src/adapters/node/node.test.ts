@@ -9,7 +9,8 @@ import type { ProbeAnswer } from '../../application/probe.js';
 import { CannotListen, addressOf } from '../../domain/doors.js';
 import { bearerCheck, runTokenCheck, sha256 } from './hasher.js';
 import { HEALTH_PATH, withHealth } from './health.js';
-import { createInternalDoor } from './internalDoor.js';
+import { createInternalDoor, internalRoute } from './internalDoor.js';
+import { runRoute } from '../mcp/runServer.js';
 import { readCapped, serveRelay } from './server.js';
 import type { Handler } from './server.js';
 
@@ -307,12 +308,21 @@ describe('the health check', () => {
 async function listening(run: Handler, internal: Handler, maxBytes = 1024) {
   const logged = memoryLog();
   const served = await serveRelay({
-    run: { host: '127.0.0.1', port: 0, handle: run, maxBytes },
-    internal: { host: '127.0.0.1', port: 0, handle: internal, maxBytes },
+    run: { host: '127.0.0.1', port: 0, handle: run, maxBytes, route: runRoute },
+    internal: { host: '127.0.0.1', port: 0, handle: internal, maxBytes, route: internalRoute },
     log: logged.log,
   });
   closers.push(() => served.close());
   return { ...served, logged };
+}
+
+/** The lines logged once `count` access lines are in: a door logs one after its answer has gone. */
+async function accessLines(logged: { lines(): Array<Record<string, unknown>> }, count: number) {
+  const access = () => logged.lines().filter((line) => line.msg === 'answered a request');
+  for (let tries = 0; tries < 200 && access().length < count; tries += 1) {
+    await new Promise((settled) => setTimeout(settled, 5));
+  }
+  return logged.lines();
 }
 
 /**
@@ -439,12 +449,19 @@ describe('the listeners', () => {
 
   it('say the address each door really listens on', async () => {
     const served = await serveRelay({
-      run: { host: 'localhost', port: 0, handle: async () => new Response('run'), maxBytes: 1024 },
+      run: {
+        host: 'localhost',
+        port: 0,
+        handle: async () => new Response('run'),
+        maxBytes: 1024,
+        route: runRoute,
+      },
       internal: {
         host: '127.0.0.1',
         port: 0,
         handle: async () => new Response('internal'),
         maxBytes: 1024,
+        route: internalRoute,
       },
       log: memoryLog().log,
     });
@@ -463,6 +480,7 @@ describe('the listeners', () => {
         port: 0,
         handle: async (request) => new Response(`run ${new URL(request.url).pathname}`),
         maxBytes: 1024,
+        route: runRoute,
       },
       internal: {
         host: '::1',
@@ -473,6 +491,7 @@ describe('the listeners', () => {
           return new Response(`internal ${pathname}`);
         },
         maxBytes: 1024,
+        route: internalRoute,
       },
       log: memoryLog().log,
     });
@@ -506,12 +525,14 @@ describe('the listeners', () => {
           port: 0,
           handle: async () => new Response('run'),
           maxBytes: 1024,
+          route: runRoute,
         },
         internal: {
           host: '127.0.0.1',
           port: held,
           handle: async () => new Response('internal'),
           maxBytes: 1024,
+          route: internalRoute,
         },
         log: memoryLog().log,
       }).catch((error: unknown) => error);
@@ -532,8 +553,20 @@ describe('the listeners', () => {
     const held = await listenOn(holder, '127.0.0.1');
     closers.push(() => closed(holder));
     const failed: unknown = await serveRelay({
-      run: { host: '127.0.0.1', port: held, handle: async () => new Response(), maxBytes: 1024 },
-      internal: { host: '127.0.0.1', port: 0, handle: async () => new Response(), maxBytes: 1024 },
+      run: {
+        host: '127.0.0.1',
+        port: held,
+        handle: async () => new Response(),
+        maxBytes: 1024,
+        route: runRoute,
+      },
+      internal: {
+        host: '127.0.0.1',
+        port: 0,
+        handle: async () => new Response(),
+        maxBytes: 1024,
+        route: internalRoute,
+      },
       log: memoryLog().log,
     }).catch((error: unknown) => error);
     expect(failed).toBeInstanceOf(CannotListen);
@@ -644,13 +677,60 @@ describe('the listeners', () => {
     );
     const answer = await fetch(`http://127.0.0.1:${served.runPort}/mcp/linear`);
     expect(answer.status).toBe(500);
-    expect(served.logged.lines()).toMatchObject([
+    const requestId = answer.headers.get('x-request-id');
+    expect(await accessLines(served.logged, 1)).toMatchObject([
       {
         level: 'error',
         msg: 'a request to the run door failed in the relay',
+        requestId,
         err: { type: 'TypeError', message: 'Cannot read Bearer [redacted]' },
       },
+      { level: 'info', msg: 'answered a request', requestId, status: 500 },
     ]);
     expect(served.logged.text()).not.toContain('sk-sprocket');
+  });
+
+  it('give every answer a request id, keeping a caller’s plain one, and log one access line each but the health check’s', async () => {
+    const served = await listening(
+      async () => new Response('run'),
+      async () => new Response('internal', { status: 404 }),
+    );
+    const run = `http://127.0.0.1:${served.runPort}`;
+    const kept = await fetch(`${run}/mcp/linear?token=sprocket-run-token`, {
+      headers: { 'x-request-id': 'agent-request-1' },
+    });
+    expect(kept.headers.get('x-request-id')).toBe('agent-request-1');
+    // An id that is no plain token is replaced, never echoed.
+    const replaced = await fetch(`${run}/mcp/linear`, {
+      headers: { 'x-request-id': 'two words' },
+    });
+    const made = replaced.headers.get('x-request-id');
+    expect(made).toMatch(/^[0-9a-f-]{36}$/);
+    const internal = await fetch(`http://127.0.0.1:${served.internalPort}/internal/elsewhere`);
+    expect(internal.headers.get('x-request-id')).toMatch(/^[0-9a-f-]{36}$/);
+    // A refusal from the headers alone has one too.
+    const tooLarge = await fetch(`${run}/mcp/linear`, { method: 'POST', body: 'x'.repeat(2048) });
+    expect(tooLarge.status).toBe(413);
+    expect(tooLarge.headers.get('x-request-id')).toMatch(/^[0-9a-f-]{36}$/);
+    // The health check is answered and logged by nobody.
+    await fetch(`${run}/healthz`);
+    const lines = await accessLines(served.logged, 4);
+    expect(lines).toMatchObject([
+      {
+        level: 'info',
+        msg: 'answered a request',
+        requestId: 'agent-request-1',
+        door: 'run',
+        method: 'GET',
+        route: '/mcp/{server}',
+        status: 200,
+      },
+      { requestId: made, door: 'run', route: '/mcp/{server}', status: 200 },
+      { door: 'internal', route: 'unknown', status: 404 },
+      { door: 'run', method: 'POST', route: '/mcp/{server}', status: 413 },
+    ]);
+    expect(lines.every((line) => typeof line.ms === 'number')).toBe(true);
+    // A route's template, never the path, its query or a header.
+    expect(served.logged.text()).not.toMatch(/linear|sprocket-run-token|elsewhere|healthz/);
   });
 });

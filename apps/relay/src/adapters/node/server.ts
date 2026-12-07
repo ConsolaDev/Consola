@@ -1,8 +1,10 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import { REQUEST_ID_HEADER, inRequest, requestIdFrom } from '@consola/logging';
 import type { Log } from '../../application/ports.js';
 import { CannotListen } from '../../domain/doors.js';
 import type { DoorName } from '../../domain/doors.js';
+import { HEALTH_PATH } from './health.js';
 
 /**
  * The relay's two listeners on Node's HTTP server (`AGENTS.md`, "Two doors"): the run door, for
@@ -17,19 +19,32 @@ import type { DoorName } from '../../domain/doors.js';
  *   connection with it (`Connection: close`), so a sender cannot hold a connection by never
  *   finishing a body.
  * - **A caller that hangs up** aborts its request's `signal`, and lets its answer go.
- * - **A handler that fails** is a 500, and the log names the error's kind alone: its message can
- *   quote what a server sent.
+ * - **Every request has an id** (`x-request-id`: the caller's when it is a plain token, else a new
+ *   one), on its answer and on every line logged while it runs, and one access line once its
+ *   answer has gone: the door, the method, the route's template, the status and how long it took.
+ *   The health check is not logged.
+ * - **A handler that fails** is a 500, and the log has the failure as `err`, which the logger
+ *   scrubs of every secret the relay holds.
  * - **A door that cannot listen** stops the other, and the error says which one it was
  *   (`CannotListen`).
  *
- * Nothing here logs a header, a body or an answer.
+ * Nothing here logs a header, a body, an answer or a request's address.
  */
 
 /** A door's handler: one request, its answer. */
 export type Handler = (request: Request) => Promise<Response>;
 
-/** One listener: where it listens, what answers it, and the most of a body it reads. */
-export type Door = { host: string; port: number; handle: Handler; maxBytes: number };
+/**
+ * One listener: where it listens, what answers it, the most of a body it reads, and the route a
+ * path takes there, for its access line (a template, never the path).
+ */
+export type Door = {
+  host: string;
+  port: number;
+  handle: Handler;
+  maxBytes: number;
+  route(path: string): string;
+};
 
 /** The address each door really listens on (`localhost` becomes one), and how to stop both. */
 export type Served = {
@@ -196,42 +211,74 @@ async function answer(
   }
 }
 
+/** How an access line names each door. */
+const DOOR_FIELD: Record<DoorName, string> = { 'run door': 'run', 'internal door': 'internal' };
+
 /** A listener for one door. */
 function listenerFor(door: Door, name: DoorName, log: Log): Server {
   return createServer((incoming, outgoing) => {
-    const declared = Number(incoming.headers['content-length'] ?? Number.NaN);
-    if (Number.isFinite(declared) && declared > door.maxBytes) {
-      // Nothing of the body is read; the connection goes with the answer.
-      outgoing.writeHead(413, { 'content-type': 'text/plain', connection: 'close' });
-      outgoing.end('The body is larger than the relay reads.');
-      return;
-    }
-    const hungUp = new AbortController();
-    outgoing.on('close', () => {
-      if (!outgoing.writableFinished) hungUp.abort();
-    });
-    const request = requestOf(incoming, door.maxBytes, hungUp.signal);
-    if (request === null) {
-      outgoing.writeHead(400, { 'content-type': 'text/plain', connection: 'close' });
-      outgoing.end('Bad request.');
-      return;
-    }
-    door
-      .handle(request)
-      .then((response) => answer(incoming, outgoing, response))
-      .catch((error: unknown) => {
-        log.error(`a request to the ${name} failed in the relay`, { err: error });
-        if (!outgoing.headersSent) {
-          outgoing.writeHead(
-            500,
-            incoming.complete
-              ? { 'content-type': 'text/plain' }
-              : { 'content-type': 'text/plain', connection: 'close' },
-          );
-        }
-        outgoing.end();
+    const started = performance.now();
+    const asked = incoming.headers[REQUEST_ID_HEADER];
+    const requestId = requestIdFrom(typeof asked === 'string' ? asked : undefined);
+    outgoing.setHeader(REQUEST_ID_HEADER, requestId);
+    const path = (incoming.url ?? '').split('?')[0] ?? '';
+    if (path !== HEALTH_PATH) {
+      outgoing.on('close', () => {
+        inRequest(requestId, () =>
+          log.info('answered a request', {
+            door: DOOR_FIELD[name],
+            method: incoming.method,
+            route: door.route(path),
+            status: outgoing.statusCode,
+            ms: Math.round(performance.now() - started),
+          }),
+        );
       });
+    }
+    inRequest(requestId, () => serve(door, name, log, incoming, outgoing));
   });
+}
+
+/** Answers one request to `door`. */
+function serve(
+  door: Door,
+  name: DoorName,
+  log: Log,
+  incoming: IncomingMessage,
+  outgoing: ServerResponse,
+): void {
+  const declared = Number(incoming.headers['content-length'] ?? Number.NaN);
+  if (Number.isFinite(declared) && declared > door.maxBytes) {
+    // Nothing of the body is read; the connection goes with the answer.
+    outgoing.writeHead(413, { 'content-type': 'text/plain', connection: 'close' });
+    outgoing.end('The body is larger than the relay reads.');
+    return;
+  }
+  const hungUp = new AbortController();
+  outgoing.on('close', () => {
+    if (!outgoing.writableFinished) hungUp.abort();
+  });
+  const request = requestOf(incoming, door.maxBytes, hungUp.signal);
+  if (request === null) {
+    outgoing.writeHead(400, { 'content-type': 'text/plain', connection: 'close' });
+    outgoing.end('Bad request.');
+    return;
+  }
+  door
+    .handle(request)
+    .then((response) => answer(incoming, outgoing, response))
+    .catch((error: unknown) => {
+      log.error(`a request to the ${name} failed in the relay`, { err: error });
+      if (!outgoing.headersSent) {
+        outgoing.writeHead(
+          500,
+          incoming.complete
+            ? { 'content-type': 'text/plain' }
+            : { 'content-type': 'text/plain', connection: 'close' },
+        );
+      }
+      outgoing.end();
+    });
 }
 
 /** An error's code (`EADDRINUSE`…), when it has one. */

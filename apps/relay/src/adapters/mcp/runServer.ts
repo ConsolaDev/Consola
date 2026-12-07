@@ -88,6 +88,9 @@ type Held = {
 };
 
 const PATH = /^\/mcp\/([^/]+)$/;
+
+/** A request's route on the run door, for its access line: a template, never the path. */
+export const runRoute = (path: string): string => (PATH.test(path) ? '/mcp/{server}' : 'unknown');
 /** A bearer token, of the shape a run's token has (`RUN_TOKEN_PATTERN`). */
 const BEARER = /^Bearer (\S+)$/i;
 const SERVER_INFO = { name: 'consola-relay', version: '0.0.0' };

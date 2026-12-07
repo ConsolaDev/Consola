@@ -1,10 +1,10 @@
 import { createRelayApi } from './adapters/api/relayApi.js';
 import { openUpstream } from './adapters/mcp/upstream.js';
-import { createRunServer } from './adapters/mcp/runServer.js';
+import { createRunServer, runRoute } from './adapters/mcp/runServer.js';
 import { guardedFetch } from './adapters/net/guardedFetch.js';
 import { runTokenCheck, sha256 } from './adapters/node/hasher.js';
 import { withHealth } from './adapters/node/health.js';
-import { BODY_MAX, createInternalDoor } from './adapters/node/internalDoor.js';
+import { BODY_MAX, createInternalDoor, internalRoute } from './adapters/node/internalDoor.js';
 import { serveRelay } from './adapters/node/server.js';
 import type { Clock, Holder, Log } from './application/ports.js';
 import { probe } from './application/probe.js';
@@ -123,12 +123,14 @@ export async function startRelay(
       port: config.runPort,
       handle: withHealth(run.handle, stopping),
       maxBytes: LIMITS.messageBytes,
+      route: runRoute,
     },
     internal: {
       host: config.internalHost,
       port: config.internalPort,
       handle: withHealth(internal.handle, stopping),
       maxBytes: BODY_MAX,
+      route: internalRoute,
     },
     log,
   });
