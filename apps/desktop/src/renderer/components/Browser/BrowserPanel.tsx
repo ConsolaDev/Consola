@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { browserBridge } from '../../services/browserBridge';
+import { FILL_VIEWPORT, isSizedViewport } from '../../../shared/browserViewport';
 import { matchBrowserFocusedShortcut } from '../../../shared/shortcuts';
 import { closeFind, useBrowserFindStore } from '../../stores/browserFindStore';
 import { chordOf, PLATFORM } from '../../utils/platform';
@@ -8,8 +9,11 @@ import { clearAgentDot } from '../../stores/browserAgentDotStore';
 import { useBrowserPanelFocusStore } from '../../stores/browserPanelFocusStore';
 import { showBrowserSlot } from '../../stores/browserSlotStore';
 import { activeTabOf, loadBrowser, useBrowserSnapshot } from '../../stores/browserStore';
+import { usePreferencesStore } from '../../stores/preferencesStore';
 import { isBlankUrl, nextToolbarMount } from './browserView';
+import { BrowserDeviceToolbar } from './BrowserDeviceToolbar';
 import { BrowserEmptyTab } from './BrowserEmptyTab';
+import { viewportForDeviceToolbar } from './browserViewportLayout';
 import { handleBrowserAction } from './handleBrowserAction';
 import { FindBar } from './FindBar';
 import { BrowserTabStrip } from './BrowserTabStrip';
@@ -25,8 +29,9 @@ interface BrowserPanelProps {
 }
 
 /**
- * The browser beside a session, in its Browser tab: its toolbar, and the slot
- * its page is drawn over. The page is not in here. It lives in `BrowserHost`
+ * The browser beside a session, in its Browser tab: its toolbar, the device
+ * toolbar while the page has a size of its own, and the slot its page is drawn
+ * over. The page is not in here. It lives in `BrowserHost`
  * at the layout's root, because this panel unmounts whenever its tab goes
  * behind, the side panel hides, or an overlay covers it, and a `<webview>`
  * that moves loses its page; the slot only says where to draw it.
@@ -46,6 +51,8 @@ export function BrowserPanel({ sessionId, instanceId, cwd }: BrowserPanelProps) 
   }, [sessionId]);
 
   const findOpen = useBrowserFindStore((state) => state.open);
+  const defaultViewport = usePreferencesStore((state) => state.browserDefaultViewport);
+  const slotRef = useRef<HTMLDivElement>(null);
 
   // ⌘W closed the tab the keyboard was in: the keyboard stays in the browser,
   // so the next ⌘W closes the next tab rather than something elsewhere.
@@ -77,6 +84,22 @@ export function BrowserPanel({ sessionId, instanceId, cwd }: BrowserPanelProps) 
   const open = async (url: string): Promise<boolean> =>
     tab ? browserBridge.navigate(tab.id, url) : (await browserBridge.open(sessionId, url)) !== null;
 
+  // The More menu's "Show device toolbar": the person's default size, or
+  // Responsive at what the slot holds; "Hide" fills the panel again.
+  const toggleDeviceToolbar = () => {
+    if (!tab) return;
+    const rect = slotRef.current?.getBoundingClientRect();
+    const next = isSizedViewport(tab.viewport)
+      ? FILL_VIEWPORT
+      : viewportForDeviceToolbar(
+          defaultViewport,
+          rect ? { width: rect.width, height: rect.height } : null,
+        );
+    browserBridge
+      .setViewport(tab.id, next)
+      .catch((error: unknown) => console.warn('In-app browser action failed:', error));
+  };
+
   // The browser's chords pressed in the panel itself (toolbar, address bar,
   // find bar): a page's keys never get here, main forwards those. The terminal
   // is not inside this panel, so it keeps its keys.
@@ -106,9 +129,18 @@ export function BrowserPanel({ sessionId, instanceId, cwd }: BrowserPanelProps) 
         onOpen={open}
         instanceId={instanceId}
         cwd={cwd}
+        onToggleDeviceToolbar={toggleDeviceToolbar}
       />
       {findOpen && tab && <FindBar key={tab.id} tabId={tab.id} onClose={closeFind} />}
-      <div className="browser-slot" data-testid="browser-slot">
+      {/* Above the slot, so the page drawn over it moves down to make room. */}
+      {tab && isSizedViewport(tab.viewport) && (
+        <BrowserDeviceToolbar
+          key={tab.id}
+          viewport={tab.viewport}
+          onChange={(next) => browserBridge.setViewport(tab.id, next)}
+        />
+      )}
+      <div ref={slotRef} className="browser-slot" data-testid="browser-slot">
         {/* Keyed by session: one session's server list, or its scan still in
             flight, is not another's, wherever this panel is mounted. */}
         {(!tab || isBlankUrl(tab.url)) && (

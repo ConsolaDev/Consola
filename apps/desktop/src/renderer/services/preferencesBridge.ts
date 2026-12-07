@@ -1,5 +1,6 @@
 import type { RuntimeMode } from '@consola/conversation';
 import type { LinkTarget } from '../../shared/browser';
+import type { BrowserViewport } from '../../shared/browserViewport';
 import { DEFAULT_PREFERENCES } from '../../shared/preferences';
 import type { Preferences } from '../../shared/preferences';
 import type { WorktreeCleanupRules } from '../../shared/worktreeCleanup';
@@ -32,6 +33,11 @@ export const preferencesBridge = {
   /** Where a link clicked in a conversation or a terminal opens. */
   setLinkTarget: async (target: LinkTarget): Promise<void> => {
     await getAPI()?.setLinkTarget(target);
+  },
+
+  /** The size a new browser tab's page starts at. */
+  setBrowserDefaultViewport: async (viewport: BrowserViewport): Promise<void> => {
+    await getAPI()?.setBrowserDefaultViewport(viewport);
   },
 
   /** The person has read the one-time explanation, in whichever window. */

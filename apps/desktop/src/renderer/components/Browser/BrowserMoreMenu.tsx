@@ -1,6 +1,15 @@
 import { useRef, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Bug, MoreHorizontal, RefreshCcw, Search, Trash2, ZoomIn, ZoomOut } from 'lucide-react';
+import {
+  Bug,
+  MonitorSmartphone,
+  MoreHorizontal,
+  RefreshCcw,
+  Search,
+  Trash2,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import { zoomPercent } from '../../../shared/browserTools';
 import type { ZoomStep } from '../../../shared/browserTools';
 import { browserBridge } from '../../services/browserBridge';
@@ -11,19 +20,27 @@ import { ClearBrowsingDataDialog } from './ClearBrowsingDataDialog';
 interface BrowserMoreMenuProps {
   /** The page showing; the menu is inert while the session has none. */
   tabId: string | undefined;
+  /** Whether the page showing has a size of its own, with the device toolbar over it. */
+  deviceToolbarShown: boolean;
+  /** Shows the device toolbar at a size, or hides it and fills the panel. */
+  onToggleDeviceToolbar: () => void;
 }
 
 const MOD = isMac ? '⌘' : 'Ctrl+';
 const HARD_RELOAD_KEYS = isMac ? '⇧⌘R' : 'Ctrl+Shift+R';
 
 /**
- * The toolbar's "more" menu: find, zoom, hard reload, DevTools and clearing the workspace's browsing data (confirmed first). Every item
+ * The toolbar's "more" menu: find, zoom, the device toolbar, hard reload, DevTools and clearing the workspace's browsing data (confirmed first). Every item
  * goes to main by tab id, like the toolbar's buttons. Zoom keeps the menu open
  * so a few steps are a few clicks. Chromium zooms per host (as Chrome does),
  * so the level belongs to the page's site, not the tab: it is read from the
  * page each time the menu opens and after every step, never remembered here.
  */
-export function BrowserMoreMenu({ tabId }: BrowserMoreMenuProps) {
+export function BrowserMoreMenu({
+  tabId,
+  deviceToolbarShown,
+  onToggleDeviceToolbar,
+}: BrowserMoreMenuProps) {
   const [level, setLevel] = useState(0);
   const [clearing, setClearing] = useState(false);
   // Set when the menu closes to open the find bar, which takes the focus.
@@ -118,6 +135,15 @@ export function BrowserMoreMenu({ tabId }: BrowserMoreMenuProps) {
               <span className="browser-menu-keys" data-testid="browser-zoom-level">
                 {zoomPercent(level)}%
               </span>
+            </DropdownMenu.Item>
+            <DropdownMenu.Separator className="dropdown-separator" />
+            <DropdownMenu.Item
+              className="dropdown-item"
+              disabled={!tabId}
+              onSelect={onToggleDeviceToolbar}
+            >
+              <MonitorSmartphone size={14} />
+              <span>{deviceToolbarShown ? 'Hide device toolbar' : 'Show device toolbar'}</span>
             </DropdownMenu.Item>
             <DropdownMenu.Separator className="dropdown-separator" />
             <DropdownMenu.Item

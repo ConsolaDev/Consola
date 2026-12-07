@@ -1535,6 +1535,25 @@ leave a macOS guest blank for good. DevTools open in a window of their own
   the cleared partition. A tab on an address also keeps a session that never
   had a message from being removed as empty (`browsedIn`,
   `EmptySessionReaper`): the person used it.
+- **A page is sized where it is.** Each tab has a viewport, t3's
+  (`shared/browserViewport.ts`): filling the panel (no `BrowserTab.viewport`),
+  Responsive, or one of Chromium DevTools' devices, 240 to 3840 a side and no
+  larger than a 4K screen. Main keeps it with the tab (`browser:set-viewport`,
+  checked against the window's workspace like every tab call, and not the
+  person's input on the tab: the page neither moves nor loads), and starts
+  every new tab, the person's or an agent's, at Settings › Browser's Default
+  browser viewport (`Preferences.browserDefaultViewport`). The window lays a
+  sized page out at that size and scales it down to fit, centred, in CSS on
+  the element it already has (`resolveBrowserViewportLayout`, custom
+  properties on `.browser-page`, the `.browser-page-frame` every page has, fill
+  or not), never by moving or remaking it, so the page's own `innerWidth` and
+  `innerHeight`, which agents read and capture, are the viewport's. A page an
+  agent reads keeps full detail while scaled (`resolveBrowserViewportTransform`).
+  The device toolbar (`BrowserDeviceToolbar`: a device, the size, the ratio
+  lock, rotate, ×) shows above the slot while the tab has a size; More › Show
+  device toolbar gives it the default size, or Responsive at what the slot
+  holds. `browser-viewport.spec.ts` sees a page's own size follow it, in place,
+  and an agent read and capture the page at it.
 - **A page ends when its window removes the element**, once a snapshot stops
   calling the tab `live`; until then main blanks it (`destroyGuest`). Never
   `close()` a loaded guest: on Electron 43 that ends only main's handle while

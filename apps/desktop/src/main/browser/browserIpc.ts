@@ -65,6 +65,7 @@ const CHANNELS = [
   IPC_CHANNELS.BROWSER_FIND,
   IPC_CHANNELS.BROWSER_STOP_FIND,
   IPC_CHANNELS.BROWSER_ZOOM,
+  IPC_CHANNELS.BROWSER_SET_VIEWPORT,
   IPC_CHANNELS.BROWSER_DEVTOOLS,
   IPC_CHANNELS.BROWSER_HISTORY,
   IPC_CHANNELS.BROWSER_CERTIFICATE_CONTINUE,
@@ -161,6 +162,14 @@ export function registerBrowserHandlers(deps: BrowserIpcDeps): { remove(): void 
   });
   ipc.handle(IPC_CHANNELS.BROWSER_ZOOM, (event, tabId: string, step: ZoomStep | 'get'): number =>
     ownedTab(event, tabId) ? service.zoom(tabId, step) : 0,
+  );
+  // How the window draws the tab's page, checked like every tab-scoped call.
+  // Not the person's input on the tab: the page neither moves nor loads, so an
+  // agent's hands on it are not taken.
+  ipc.handle(
+    IPC_CHANNELS.BROWSER_SET_VIEWPORT,
+    (event, tabId: string, viewport: unknown): boolean =>
+      ownedTab(event, tabId) ? service.setViewport(tabId, viewport) : false,
   );
   ipc.handle(IPC_CHANNELS.BROWSER_DEVTOOLS, (event, tabId: string) => {
     if (ownedTab(event, tabId)) service.openDevTools(tabId);

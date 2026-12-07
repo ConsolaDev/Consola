@@ -1,5 +1,7 @@
 import type { AttentionRecord } from './attention';
 import type { LinkTarget } from './browser';
+import { DEFAULT_BROWSER_VIEWPORT } from './browserViewport';
+import type { BrowserViewport } from './browserViewport';
 import { DEFAULT_WORKTREE_CLEANUP_RULES } from './worktreeCleanup';
 import type { WorktreeCleanupRules } from './worktreeCleanup';
 import { DEFAULT_SNOOZE_PRESETS } from './snooze';
@@ -38,6 +40,12 @@ export interface Preferences {
    * with every open; a conversation the host already holds keeps its own.
    */
   conversationRuntimeMode: ConversationRuntimeMode;
+  /**
+   * The size a new browser tab's page starts at, for the person's tabs and agents' alike: filling
+   * the panel (the default), "Responsive" or a device (`shared/browserViewport.ts`). Each tab then
+   * keeps its own; any size but the panel's shows the device toolbar.
+   */
+  browserDefaultViewport: BrowserViewport;
 }
 
 /**
@@ -85,6 +93,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   snoozeAtUsageLimit: false,
   linkTarget: 'system',
   conversationRuntimeMode: 'approval-required',
+  browserDefaultViewport: DEFAULT_BROWSER_VIEWPORT,
 };
 
 /**

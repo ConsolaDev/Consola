@@ -84,6 +84,7 @@ export const IPC_CHANNELS = {
   PREFERENCES_CHANGED: 'preferences:changed', // main -> renderer: the full preferences, to every window
   PREFERENCES_SET_WORKTREE_CLEANUP: 'preferences:set-worktree-cleanup',
   PREFERENCES_SET_LINK_TARGET: 'preferences:set-link-target', // where clicked links open: the default browser or Consola's
+  PREFERENCES_SET_BROWSER_DEFAULT_VIEWPORT: 'preferences:set-browser-default-viewport', // the size a new browser tab's page starts at
   PREFERENCES_SET_CONVERSATION_RUNTIME_MODE: 'preferences:set-conversation-runtime-mode', // the person's last choice in a conversation's permissions switcher
   WORKTREE_CLEANUP_PREVIEW: 'worktree-cleanup:preview', // renderer -> main: what the rules would remove now, and why the rest stays
   WORKTREE_CLEANUP_RUN: 'worktree-cleanup:run', // renderer -> main: "Clean up now"; answers the report
@@ -234,6 +235,7 @@ export const IPC_CHANNELS = {
   BROWSER_FIND: 'browser:find', // Search a tab's page for text
   BROWSER_STOP_FIND: 'browser:stop-find', // Clear a tab's find highlights
   BROWSER_ZOOM: 'browser:zoom', // Step, reset or read a tab's zoom level
+  BROWSER_SET_VIEWPORT: 'browser:set-viewport', // Size a tab's page: the panel, Responsive or a device (the device toolbar)
   BROWSER_DEVTOOLS: 'browser:devtools', // Open a tab's DevTools in their own window
   BROWSER_HISTORY: 'browser:history', // The sender's workspace's visited pages, newest first
   BROWSER_CERTIFICATE_CONTINUE: 'browser:certificate-continue', // Trust a refused loopback certificate and reload

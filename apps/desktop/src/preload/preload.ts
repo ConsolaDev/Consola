@@ -23,6 +23,7 @@ import type {
 } from '../shared/worktreeCleanup';
 import type { ShellAPI } from '../shared/shell';
 import type { BrowserAPI, LinkTarget } from '../shared/browser';
+import type { BrowserViewport } from '../shared/browserViewport';
 import type { SessionCheckout, CheckoutContext, CheckoutInfo } from '../shared/sessionCheckout';
 import type { BranchFacts } from '../shared/branchFacts';
 import type { BranchPullRequestAnswer } from '../shared/branchPullRequest';
@@ -125,6 +126,8 @@ contextBridge.exposeInMainWorld('browserAPI', {
     ipcRenderer.invoke(IPC_CHANNELS.BROWSER_FIND, tabId, text, options),
   stopFind: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_STOP_FIND, tabId),
   zoom: (tabId, step) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_ZOOM, tabId, step),
+  setViewport: (tabId, viewport) =>
+    ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SET_VIEWPORT, tabId, viewport),
   openDevTools: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_DEVTOOLS, tabId),
   history: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_HISTORY),
   capture: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CAPTURE, tabId),
@@ -575,6 +578,8 @@ contextBridge.exposeInMainWorld('preferencesAPI', {
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_WORKTREE_CLEANUP, rules),
   setLinkTarget: (target: LinkTarget): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_LINK_TARGET, target),
+  setBrowserDefaultViewport: (viewport: BrowserViewport): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_VIEWPORT, viewport),
   setAutoSettleDays: (days: number): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_AUTO_SETTLE_DAYS, days),
   acknowledgeAutoSettle: (): Promise<void> =>

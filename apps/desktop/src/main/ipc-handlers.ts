@@ -400,6 +400,8 @@ export function setupIpcHandlers(): boolean {
         .find((workspace) => workspace.sessions.some((session) => session.id === sessionId))?.id,
     findWindowForWorkspace: (workspaceId) => findWindowForWorkspace(workspaceId) ?? undefined,
     send: (window, channel, payload) => window.webContents.send(channel, payload),
+    // Read at each new tab, the person's and agents' alike.
+    defaultViewport: () => preferences.get().browserDefaultViewport,
     // Logged and rethrown: a deleted workspace's caller already ignores the
     // rejection, while "Clear browsing data" must tell the person it failed.
     clearPartition: async (workspaceId) => {
@@ -1550,6 +1552,10 @@ export function setupIpcHandlers(): boolean {
   );
   ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_LINK_TARGET, (_event, target: unknown) =>
     preferences.setLinkTarget(target),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_VIEWPORT,
+    (_event, viewport: unknown) => preferences.setBrowserDefaultViewport(viewport),
   );
   /** The cleanup rules that apply in a workspace now: its own, none, or the global ones. */
   const cleanupRulesFor = (workspace: Workspace) =>
@@ -3581,6 +3587,7 @@ export function cleanupIpcHandlers(): void {
   ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_SESSION_DELETE_PREVIEW);
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_WORKTREE_CLEANUP);
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_LINK_TARGET);
+  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_VIEWPORT);
   ipcMain.removeHandler(IPC_CHANNELS.WORKTREE_CLEANUP_PREVIEW);
   ipcMain.removeHandler(IPC_CHANNELS.WORKTREE_CLEANUP_RUN);
   ipcMain.removeHandler(IPC_CHANNELS.WORKTREE_CLEANUP_HISTORY);

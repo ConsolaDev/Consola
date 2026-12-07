@@ -438,3 +438,35 @@
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-tertiary);
 }
+
+/* --- Settings → Browser → Default browser viewport ----------------------------
+
+   The list, then a chosen size's width and height with rotate beside them, on
+   one line that wraps when the dialog is narrow. */
+.browser-viewport-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.browser-viewport-size {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.browser-viewport-input {
+  width: 80px;
+  font-variant-numeric: tabular-nums;
+}
+
+.browser-viewport-times {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+}
+
+.browser-viewport-rotate {
+  width: 24px;
+  height: 24px;
+}

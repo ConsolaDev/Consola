@@ -33,6 +33,7 @@ describe('PreferencesService', () => {
       snoozeAtUsageLimit: false,
       linkTarget: 'system',
       conversationRuntimeMode: 'approval-required',
+      browserDefaultViewport: { kind: 'fill' },
     });
   });
 
@@ -76,6 +77,7 @@ describe('PreferencesService', () => {
       snoozeAtUsageLimit: false,
       linkTarget: 'system',
       conversationRuntimeMode: 'approval-required',
+      browserDefaultViewport: { kind: 'fill' },
     });
   });
 
@@ -187,6 +189,61 @@ describe('PreferencesService', () => {
     fs.writeFileSync(file(), JSON.stringify({ conversationRuntimeMode: 'yolo' }));
     next.load();
     expect(next.get().conversationRuntimeMode).toBe('approval-required');
+  });
+
+  it('reads the default browser viewport, starting new tabs filling the panel when it is none', () => {
+    const read = (stored: unknown) => {
+      fs.writeFileSync(file(), JSON.stringify({ browserDefaultViewport: stored }));
+      const service = build();
+      service.load();
+      return service.get().browserDefaultViewport;
+    };
+    expect(read(undefined)).toEqual({ kind: 'fill' });
+    expect(read({ kind: 'preset', width: 375, height: 667, presetId: 'iphone-se' })).toEqual({
+      kind: 'preset',
+      width: 375,
+      height: 667,
+      presetId: 'iphone-se',
+    });
+    expect(read({ kind: 'freeform', width: 1280, height: 800 })).toEqual({
+      kind: 'freeform',
+      width: 1280,
+      height: 800,
+    });
+    // A size out of bounds, or a device this build does not know, costs only itself.
+    expect(read({ kind: 'freeform', width: 100, height: 800 })).toEqual({ kind: 'fill' });
+    expect(read({ kind: 'preset', width: 375, height: 667, presetId: 'nokia' })).toEqual({
+      kind: 'fill',
+    });
+  });
+
+  it('sets the default browser viewport, persists it, hands out copies, and ignores what is none', () => {
+    const service = build();
+    service.load();
+    const listener = vi.fn();
+    service.onChange(listener);
+    service.setBrowserDefaultViewport({ kind: 'freeform', width: 1280, height: 800 });
+    service.setBrowserDefaultViewport({ kind: 'freeform', width: 3840, height: 3840 });
+    service.setBrowserDefaultViewport('iphone-se');
+    service.setBrowserDefaultViewport(undefined);
+    expect(service.get().browserDefaultViewport).toEqual({
+      kind: 'freeform',
+      width: 1280,
+      height: 800,
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
+    const copy = service.get().browserDefaultViewport;
+    if (copy.kind === 'freeform') copy.width = 999;
+    expect(service.get().browserDefaultViewport).toMatchObject({ width: 1280 });
+    const next = build();
+    next.load();
+    expect(next.get().browserDefaultViewport).toEqual({
+      kind: 'freeform',
+      width: 1280,
+      height: 800,
+    });
+    service.setBrowserDefaultViewport({ kind: 'fill' });
+    expect(service.get().browserDefaultViewport).toEqual({ kind: 'fill' });
   });
 
   it('persists a changed threshold, and 0 means off', () => {

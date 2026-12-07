@@ -1,4 +1,5 @@
 import type { LinkTarget } from '../../shared/browser';
+import { readBrowserViewport } from '../../shared/browserViewport';
 import {
   DEFAULT_PREFERENCES,
   isConversationRuntimeMode,
@@ -42,6 +43,9 @@ export function normalizePreferences(value: unknown): Preferences {
     conversationRuntimeMode: isConversationRuntimeMode(row.conversationRuntimeMode)
       ? row.conversationRuntimeMode
       : DEFAULT_PREFERENCES.conversationRuntimeMode,
+    // A file from before the setting, or one with a size out of bounds, starts new tabs filling the panel.
+    browserDefaultViewport:
+      readBrowserViewport(row.browserDefaultViewport) ?? DEFAULT_PREFERENCES.browserDefaultViewport,
   };
 }
 
@@ -75,6 +79,7 @@ export class PreferencesService {
       pendingAutoSettle: [...this.preferences.pendingAutoSettle],
       worktreeCleanup: { ...worktreeCleanup, runFinished: { ...worktreeCleanup.runFinished } },
       snoozePresets: this.preferences.snoozePresets.map((preset) => ({ ...preset })),
+      browserDefaultViewport: { ...this.preferences.browserDefaultViewport },
     };
   }
 
@@ -100,6 +105,16 @@ export class PreferencesService {
   public setLinkTarget(target: unknown): void {
     if (!isLinkTarget(target)) return;
     this.update({ linkTarget: target });
+  }
+
+  /**
+   * The size a new browser tab's page starts at. Anything that is not a viewport within the
+   * limits, or names no known device, is ignored.
+   */
+  public setBrowserDefaultViewport(viewport: unknown): void {
+    const next = readBrowserViewport(viewport);
+    if (!next) return;
+    this.update({ browserDefaultViewport: next });
   }
 
   /**

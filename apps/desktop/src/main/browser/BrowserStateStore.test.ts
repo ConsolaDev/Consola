@@ -83,6 +83,33 @@ describe('normalizeSessionBrowser', () => {
     expect(s?.tabs[0].url).toBe('https://long.example.com/');
   });
 
+  it('keeps a tab’s viewport, and lets one out of bounds go so the tab fills the panel', () => {
+    const se = { kind: 'preset', width: 375, height: 667, presetId: 'iphone-se' };
+    const session = normalizeSessionBrowser({
+      tabs: [
+        { id: 'a', url: 'https://a.com', title: '', openedBy: 'person', viewport: se },
+        {
+          id: 'b',
+          url: 'https://b.com',
+          title: '',
+          openedBy: 'agent',
+          viewport: { kind: 'freeform', width: 99_999, height: 800 },
+        },
+        {
+          id: 'c',
+          url: 'https://c.com',
+          title: '',
+          openedBy: 'person',
+          viewport: { kind: 'fill' },
+        },
+      ],
+      activeTabId: 'a',
+    });
+    expect(session?.tabs.map((tab) => tab.viewport)).toEqual([se, undefined, undefined]);
+    expect(session?.tabs[1]).not.toHaveProperty('viewport');
+    expect(session?.tabs[2]).not.toHaveProperty('viewport');
+  });
+
   it('falls a dangling activeTabId to the first tab', () => {
     expect(
       normalizeSessionBrowser({ tabs: [tab('a'), tab('b')], activeTabId: 'gone' })?.activeTabId,

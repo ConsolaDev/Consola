@@ -1,4 +1,5 @@
 import type { ZoomStep } from '../../shared/browserTools';
+import type { BrowserViewport } from '../../shared/browserViewport';
 import type {
   BrowserAuthCancelledMessage,
   BrowserAuthRequestMessage,
@@ -92,6 +93,15 @@ export const browserBridge = {
 
   openDevTools(tabId: string): Promise<void> {
     return window.browserAPI.openDevTools(tabId);
+  },
+
+  /**
+   * Size a tab's page: the panel, Responsive or a device. Main keeps it with
+   * the tab and the window draws the page at it where it is, with no reload.
+   * False when main refused it.
+   */
+  setViewport(tabId: string, viewport: BrowserViewport): Promise<boolean> {
+    return window.browserAPI.setViewport(tabId, viewport);
   },
 
   /** Pages this workspace visited, newest first. */
