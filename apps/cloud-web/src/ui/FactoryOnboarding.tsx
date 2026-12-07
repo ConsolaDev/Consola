@@ -159,8 +159,11 @@ function useScrolledUnder(scroller: RefObject<HTMLElement | null>, step: StepId)
   useEffect(() => {
     const element = scroller.current;
     if (!element) return;
-    const measure = () =>
-      setUnder(element.scrollTop + element.clientHeight < element.scrollHeight - 1);
+    // Only content counts: the body's own padding below it may sit under the row unremarked.
+    const measure = () => {
+      const padding = Number.parseFloat(getComputedStyle(element).paddingBottom) || 0;
+      setUnder(element.scrollTop + element.clientHeight < element.scrollHeight - padding - 1);
+    };
     measure();
     element.addEventListener('scroll', measure, { passive: true });
     const sizes = new ResizeObserver(measure);
