@@ -317,15 +317,26 @@ describe('a first visit with a grant', () => {
 describe('a request with the gateway’s cookie', () => {
   it('reaches the sandbox’s port with its credential, never the gateway’s cookie, and comes back as the page’s', async () => {
     const cookie = await visit();
+    expect(gateway.gateway.heldCredentials()).toEqual([SANDBOX_TOKEN]);
     const answer = await ask('GET', '/assets/app.js?v=1', {
-      headers: { cookie: `theme=dark; ${cookie}`, 'x-forwarded-for': '203.0.113.9' },
+      headers: {
+        cookie: `theme=dark; ${cookie}`,
+        'x-forwarded-for': '203.0.113.9',
+        'x-request-id': 'req-link-1',
+      },
     });
     expect(answer.status).toBe(200);
     expect(answer.body).toBe('<title>Sprocket preview</title>/assets/app.js?v=1');
+    expect(answer.headers['x-request-id']).toBe('req-link-1');
     const [heard] = dev.heard;
     expect(heard?.path).toBe('/assets/app.js?v=1');
     expect(heard?.headers.cookie).toBe('theme=dark');
     expect(heard?.headers['x-forwarded-for']).toBeUndefined();
+    expect(heard?.headers['x-request-id']).toBeUndefined();
+    // Its access line names the kind of origin alone: never the link's host, path or query.
+    const line = memory.lines().find((each) => each.requestId === 'req-link-1');
+    expect(line).toMatchObject({ msg: 'answered', method: 'GET', route: 'link', status: 200 });
+    expect(JSON.stringify(line)).not.toContain('app.js');
     // The page's own cookie comes back; the gateway's and one for every link's host never do.
     expect(answer.headers['set-cookie']).toEqual(['preview=sprocket; Path=/']);
     expect(answer.headers.server).toBeUndefined();

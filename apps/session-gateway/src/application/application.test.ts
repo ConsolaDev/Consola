@@ -345,85 +345,157 @@ describe('socketWatch', () => {
   });
 });
 
-describe('createGateway healthz', () => {
-  const SESSION = '0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f';
-  const TAG = '0123456789abcdef0123';
+const SESSION = '0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f';
+const TAG = '0123456789abcdef0123';
 
-  function makeGateway() {
-    let calls = 0;
-    const memory = memoryLog();
-    const ports: GatewayPorts = {
-      api: {
-        route: async () => {
-          calls += 1;
-          return { kind: 'unknown' };
-        },
-        checkSockets: async () => {
-          calls += 1;
-          return [];
-        },
+/** A gateway on stand-ins, `overrides` in their place, every call to one counted. */
+function makeGateway(overrides: Partial<GatewayPorts> = {}) {
+  let calls = 0;
+  // As the ring makes it: every sandbox credential the gateway holds is scrubbed from each line.
+  const memory = memoryLog({
+    service: 'session-gateway',
+    secrets: () => gateway.heldCredentials(),
+  });
+  const ports: GatewayPorts = {
+    api: {
+      route: async () => {
+        calls += 1;
+        return { kind: 'unknown' };
       },
-      passes: {
-        verify: async () => {
-          calls += 1;
-          return null;
-        },
+      checkSockets: async () => {
+        calls += 1;
+        return [];
       },
-      addresses: {
-        verify: async (sessionId, tag) => sessionId === SESSION && tag === TAG,
+    },
+    passes: {
+      verify: async () => {
+        calls += 1;
+        return null;
       },
+    },
+    addresses: {
+      verify: async (sessionId, tag) => sessionId === SESSION && tag === TAG,
+    },
+    upstream: {
+      send: async () => {
+        calls += 1;
+        return new Response(null, { status: 200 });
+      },
+    },
+    documents: {
+      appDocument: async () => {
+        calls += 1;
+        return { kind: 'unknown' };
+      },
+    },
+    grants: {
+      verify: async () => {
+        calls += 1;
+        return null;
+      },
+    },
+    links: {
+      route: async () => {
+        calls += 1;
+        return { kind: 'refused' };
+      },
+    },
+    linkGrants: {
+      verify: async () => {
+        calls += 1;
+        return null;
+      },
+    },
+    cookies: {
+      make: async () => 'cookie',
+      read: async () => null,
+    },
+    clock: clockAt(),
+    timers: { after: () => () => undefined },
+    log: memory.log,
+    ...overrides,
+  };
+  const gateway = createGateway(ports, {
+    hostSuffix: '.sessions.example.com',
+    appDocuments: { hostSuffix: '.apps.example.com', webOrigin: 'https://app.example.com' },
+    links: { hostSuffix: '.links.example.net', webOrigin: 'https://app.example.com' },
+  });
+  return {
+    gateway,
+    memory,
+    get calls() {
+      return calls;
+    },
+  };
+}
+
+describe('createGateway logs', () => {
+  const ADDRESS = `http://${SESSION}-${TAG}.sessions.example.com`;
+  const CREDENTIAL = 'e2b-traffic-token-of-sprocket-catalog-portal';
+  const GRANT = 'eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJwZXJzb24tMSJ9.c3Byb2NrZXQ';
+  const routed = (headers: Record<string, string>): Partial<GatewayPorts> => ({
+    api: {
+      route: async () => ({
+        kind: 'route',
+        route: { hostUrl: 'https://7420-sbx.e2b.app', headers },
+      }),
+      checkSockets: async () => [],
+    },
+  });
+
+  it("logs a host's failure as its cause, with the sandbox's credential and a grant it quotes scrubbed", async () => {
+    const state = makeGateway({
+      ...routed({ 'x-sandbox-token': CREDENTIAL }),
       upstream: {
         send: async () => {
-          calls += 1;
-          return new Response(null, { status: 200 });
+          throw new Error(
+            `connect to https://7420-sbx.e2b.app/doc?grant=${GRANT} failed, sent ${CREDENTIAL}`,
+          );
         },
       },
-      documents: {
-        appDocument: async () => {
-          calls += 1;
-          return { kind: 'unknown' };
-        },
-      },
-      grants: {
-        verify: async () => {
-          calls += 1;
-          return null;
-        },
-      },
-      links: {
-        route: async () => {
-          calls += 1;
-          return { kind: 'refused' };
-        },
-      },
-      linkGrants: {
-        verify: async () => {
-          calls += 1;
-          return null;
-        },
-      },
-      cookies: {
-        make: async () => 'cookie',
-        read: async () => null,
-      },
-      clock: clockAt(),
-      timers: { after: () => () => undefined },
-      log: memory.log,
-    };
-    const gateway = createGateway(ports, {
-      hostSuffix: '.sessions.example.com',
-      appDocuments: { hostSuffix: '.apps.example.com', webOrigin: 'https://app.example.com' },
-      links: { hostSuffix: '.links.example.net', webOrigin: 'https://app.example.com' },
     });
-    return {
-      gateway,
-      memory,
-      get calls() {
-        return calls;
-      },
-    };
-  }
+    const response = await state.gateway.handle(
+      new Request(`${ADDRESS}/.well-known/consola/environment`),
+    );
+    expect(response.status).toBe(502);
+    expect(state.memory.lines()).toEqual([
+      expect.objectContaining({
+        level: 'warn',
+        msg: `session ${SESSION}: its host did not answer`,
+        sessionId: SESSION,
+        err: expect.objectContaining({
+          type: 'Error',
+          message: 'connect to https://7420-sbx.e2b.app/doc?[redacted] failed, sent [redacted]',
+          stack: expect.stringContaining('failed, sent [redacted]'),
+        }),
+      }),
+    ]);
+    expect(state.memory.text()).not.toContain(CREDENTIAL);
+    expect(state.memory.text()).not.toContain(GRANT);
+  });
 
+  it('holds a sandbox credential as long as it holds its route', async () => {
+    const state = makeGateway(routed({ 'x-sandbox-token': CREDENTIAL }));
+    expect(state.gateway.heldCredentials()).toEqual([]);
+    await state.gateway.handle(new Request(`${ADDRESS}/.well-known/consola/environment`));
+    expect(state.gateway.heldCredentials()).toEqual([CREDENTIAL]);
+  });
+
+  it('names the kind of origin a request is at, and nothing for a health probe', () => {
+    const state = makeGateway();
+    const routeOf = (url: string) => state.gateway.accessRouteOf(new Request(url));
+    expect(routeOf(`${ADDRESS}/anything?x=1`)).toBe('session');
+    expect(routeOf(`http://${SESSION}-${TAG}.apps.example.com/doc`)).toBe('app');
+    expect(routeOf(`http://${SESSION}-3000.links.example.net/`)).toBe('link');
+    expect(routeOf('http://elsewhere.example.org/anything?x=1')).toBe('other');
+    expect(
+      state.gateway.accessRouteOf(new Request('http://10.0.1.5/healthz', { method: 'POST' })),
+    ).toBe('other');
+    expect(routeOf('http://10.0.1.5:3200/healthz')).toBeNull();
+  });
+});
+
+describe('createGateway healthz', () => {
   it('answers GET /healthz on non-gateway hosts with no API calls or logs', async () => {
     const state = makeGateway();
     for (const url of [

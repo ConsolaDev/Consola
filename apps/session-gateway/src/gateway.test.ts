@@ -139,13 +139,20 @@ async function ticketFor(pass: string): Promise<string> {
   return (JSON.parse(answer.body) as { ticket: string }).ticket;
 }
 
-/** A socket to `address`'s `/ws` through the gateway, open, or the code it was closed with. */
+/**
+ * A socket to `address`'s `/ws` through the gateway, open (with its upgrade's answer's headers),
+ * or the code it was closed with.
+ */
 function socketTo(
   path: string,
   address = ADDRESS,
-): Promise<{ socket: WebSocket } | { closed: number } | { refused: number }> {
+  headers: Record<string, string> = {},
+): Promise<
+  { socket: WebSocket; headers: IncomingHttpHeaders } | { closed: number } | { refused: number }
+> {
   return new Promise((resolve) => {
     const socket = new WebSocket(`ws://${address}:${gateway.port}${path}`, {
+      headers,
       // Every session's address is this machine's, whatever its name resolves to here.
       lookup: (_name: string, options: { all?: boolean }, found: (...args: unknown[]) => void) =>
         options.all
@@ -153,7 +160,11 @@ function socketTo(
           : found(null, '127.0.0.1', 4),
     } as WebSocket.ClientOptions);
     opened.push(socket);
-    socket.once('open', () => resolve({ socket }));
+    let upgraded: IncomingHttpHeaders = {};
+    socket.once('upgrade', (response) => {
+      upgraded = response.headers;
+    });
+    socket.once('open', () => resolve({ socket, headers: upgraded }));
     socket.once('close', (code) => resolve({ closed: code }));
     socket.once('unexpected-response', (_request, response) => {
       resolve({ refused: response.statusCode ?? 0 });
@@ -543,6 +554,111 @@ describe('a socket', () => {
   });
 });
 
+describe('the log', () => {
+  /** The access lines logged, each a request's or an upgrade's. */
+  const accessLines = () => memory.lines().filter((line) => line.msg === 'answered');
+
+  it('names each request by its id, a caller’s plain one kept, never sent to the host, and logs one access line naming its origin’s kind alone', async () => {
+    const answer = await ask('GET', '/.well-known/consola/environment?probe=1', {
+      headers: { 'x-request-id': 'req-sprocket-1' },
+    });
+    expect(answer.status).toBe(200);
+    expect(answer.headers['x-request-id']).toBe('req-sprocket-1');
+    expect(host.heard.at(-1)?.headers['x-request-id']).toBeUndefined();
+    expect(accessLines()).toEqual([
+      expect.objectContaining({
+        level: 'info',
+        service: 'session-gateway',
+        requestId: 'req-sprocket-1',
+        method: 'GET',
+        route: 'session',
+        status: 200,
+        ms: expect.any(Number),
+      }),
+    ]);
+    // Never the host (which names the session), the path or the query.
+    const line = JSON.stringify(accessLines());
+    for (const part of [SESSION, 'localhost', '.well-known', 'probe']) {
+      expect(line).not.toContain(part);
+    }
+
+    // A caller's id that is no plain token is replaced with one of the gateway's.
+    const made = await ask('GET', '/.well-known/consola/environment', {
+      headers: { 'x-request-id': 'not a token' },
+    });
+    expect(made.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
+    expect(accessLines().at(-1)).toMatchObject({ requestId: made.headers['x-request-id'] });
+  });
+
+  it('carries the request’s id on every line it logs: a host that does not answer, with its cause, then the 502', async () => {
+    api.routes.set(SESSION, {
+      hostUrl: 'http://127.0.0.1:1',
+      headers: { [SANDBOX_HEADER]: SANDBOX_TOKEN },
+    });
+    const answer = await ask('GET', '/.well-known/consola/environment', {
+      headers: { 'x-request-id': 'req-sprocket-2' },
+    });
+    expect(answer.status).toBe(502);
+    expect(answer.headers['x-request-id']).toBe('req-sprocket-2');
+    expect(memory.lines()).toEqual([
+      expect.objectContaining({
+        level: 'warn',
+        msg: `session ${SESSION}: its host did not answer`,
+        requestId: 'req-sprocket-2',
+        sessionId: SESSION,
+        err: expect.objectContaining({ type: 'TypeError', message: 'fetch failed' }),
+      }),
+      expect.objectContaining({ msg: 'answered', requestId: 'req-sprocket-2', status: 502 }),
+    ]);
+  });
+
+  it('names a socket’s upgrade by its id in its 101, and logs its access line', async () => {
+    const ticket = await ticketFor(await signPass(keys, { sessionId: SESSION }));
+    const opening = await socketTo(`/ws?wsTicket=${encodeURIComponent(ticket)}`, ADDRESS, {
+      'x-request-id': 'req-socket-1',
+    });
+    if (!('socket' in opening))
+      throw new Error(`the socket did not open: ${JSON.stringify(opening)}`);
+    expect(opening.headers['x-request-id']).toBe('req-socket-1');
+    expect(host.heard.at(-1)?.headers['x-request-id']).toBeUndefined();
+    expect(accessLines().at(-1)).toMatchObject({
+      requestId: 'req-socket-1',
+      method: 'GET',
+      route: 'session',
+      status: 101,
+    });
+    expect(JSON.stringify(accessLines())).not.toContain(ticket);
+  });
+
+  it('scrubs every field of the configuration whose name looks secret', () => {
+    /** Fields whose names look secret and are not, each with its reason. */
+    const NOT_SECRET = new Set([
+      // The public half of the API's pass key: what checks a pass, never what signs one.
+      'passPublicKey',
+    ]);
+    const secretLooking = (value: unknown, path = ''): Array<[string, unknown]> =>
+      typeof value !== 'object' || value === null
+        ? []
+        : Object.entries(value).flatMap(([name, inner]): Array<[string, unknown]> => {
+            const at = path === '' ? name : `${path}.${name}`;
+            if (NOT_SECRET.has(at)) return [];
+            if (/secret|key|token|password|credential/i.test(name)) return [[at, inner]];
+            return secretLooking(inner, at);
+          });
+    const named = secretLooking(config);
+    expect(named.length).toBeGreaterThan(0);
+    for (const [at, value] of named) {
+      expect([at, gatewaySecrets(config)]).toEqual([at, expect.arrayContaining([value])]);
+    }
+  });
+
+  it('scrubs the sandbox’s credential once the gateway holds its route', async () => {
+    expect(gatewaySecrets(config, gateway.gateway)).toEqual([GATEWAY_SECRET]);
+    expect((await ask('GET', '/.well-known/consola/environment')).status).toBe(200);
+    expect(gatewaySecrets(config, gateway.gateway)).toEqual([GATEWAY_SECRET, SANDBOX_TOKEN]);
+  });
+});
+
 describe("an ended session's saved app document", () => {
   const ATTACHMENT = 'mcp-app-sprocket-1';
   const HTML =
@@ -575,7 +691,8 @@ describe("an ended session's saved app document", () => {
 
   it("is served on the session's app origin as every server of saved documents answers it, the tool's policy with it", async () => {
     keep();
-    const answer = await load(await grantFor({ personId: 'person-3' }));
+    const grant = await grantFor({ personId: 'person-3' });
+    const answer = await load(grant);
     expect(answer.status).toBe(200);
     const expected = mcpAppDocumentResponse({ html: HTML, csp: CSP, frameAncestors: [WEB_URL] });
     expect(answer.body).toBe(expected.body);
@@ -596,6 +713,9 @@ describe("an ended session's saved app document", () => {
       { sessionId: SESSION, attachmentId: ATTACHMENT, personId: 'person-3' },
     ]);
     expect(host.heard).toEqual([]);
+    // Its access line names the kind of origin alone: no grant, document or person.
+    expect(memory.lines().at(-1)).toMatchObject({ msg: 'answered', route: 'app', status: 200 });
+    for (const part of [grant, ATTACHMENT, 'person-3']) expect(memory.text()).not.toContain(part);
   });
 
   it('carries the policy the API keeps, never one the request names', async () => {
