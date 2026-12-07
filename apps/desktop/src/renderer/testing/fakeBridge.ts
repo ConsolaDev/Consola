@@ -618,6 +618,19 @@ export function installFakeBridge(target: Window = window): FakeBridge {
         cancelSignIn: async () => {},
         signInState: async () => ({ phase: 'signed_out' }),
         onSignInChanged: listen('conversationAPI', 'onSignInChanged'),
+        // No machine host makes worktrees here: the session's folder, and nothing more to choose.
+        checkoutOptions: async (sessionId) => ({
+          folder:
+            world.workspaces.flatMap((each) => each.sessions).find((each) => each.id === sessionId)
+              ?.cwd ?? '',
+          offersWorktrees: false,
+          current: { branch: null, isWorktree: false },
+          bases: [],
+          defaultBase: null,
+          hasRemote: false,
+          previous: null,
+          defaultChoice: 'current',
+        }),
       },
       labsAPI: {
         get automations() {

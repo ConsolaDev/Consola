@@ -77,7 +77,6 @@ const workspace = (sessions: Session[], overrides: Partial<Workspace> = {}): Wor
   defaultHarnessId: 'personal',
   scopes: [{ id: 'scope-1', name: 'catalog-portal', path: repo, isGitRepo: true, createdAt: 1 }],
   groups: [],
-  labels: [],
   actions: [],
   sectionDefaults: {},
   sessions,

@@ -44,7 +44,7 @@ export function ArrowUpIcon() {
   );
 }
 
-/** Remove: a cross. */
+/** Remove, and a worktree setup's stage that failed: a cross. */
 export function CrossIcon() {
   return (
     <Icon>
@@ -137,15 +137,6 @@ export function CheckIcon() {
   return (
     <Icon>
       <path {...stroke} d="M3.5 8.5l3 3 6-6.5" strokeWidth={1.6} />
-    </Icon>
-  );
-}
-
-/** A stage that failed: a cross. */
-export function CrossIcon() {
-  return (
-    <Icon>
-      <path {...stroke} d="M4.5 4.5l7 7M11.5 4.5l-7 7" strokeWidth={1.6} />
     </Icon>
   );
 }

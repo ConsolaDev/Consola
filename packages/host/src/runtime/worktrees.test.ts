@@ -205,7 +205,7 @@ const withWorktreeSession = <A, E>(
         const driver = replayClaudeDriver(transcript, [], undefined, options.cutShort === true);
         const context = yield* buildComposition(
           layerCompositionForTests(
-            { stateDir, instances: { harness: 'claude' }, record: 'memory' },
+            { stateDir, instances: { harness: 'claude' }, record: 'memory', ports: 'none' },
             [
               (options.driver ?? ((given) => given))(
                 options.gate === undefined ? driver : gatedDriver(driver, options.gate),
@@ -222,6 +222,7 @@ const withWorktreeSession = <A, E>(
           commands: MACHINE_HOST_COMMANDS,
           textModel: 'settings',
           stop: 'commands',
+          running: 'none',
           worktrees: options.policy === undefined ? host.open : options.policy(host.open),
         });
         const worktreeSession: WorktreeSession = { threadId, projectRoot: cwd, handle };

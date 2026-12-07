@@ -81,6 +81,7 @@ export function fakeConversation(sessionId: string): FakeConversation {
     sideChatsOffered: false,
     sideChats: [],
     selectedSideChat: null,
+    worktreeSetup: null,
   };
   let sequence = 0;
   let closed = false;
@@ -122,6 +123,8 @@ export function fakeConversation(sessionId: string): FakeConversation {
     sideChat: () => NO_SIDE_CHAT,
     subagents: NO_SUBAGENTS_HELD,
     running: NOTHING_RUNNING_HELD,
+    worktreeSetupAction: () =>
+      Promise.reject(new Error('fakeConversation: no worktree is set up in this test.')),
     close() {
       closed = true;
       listeners.clear();

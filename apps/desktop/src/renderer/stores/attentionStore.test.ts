@@ -76,7 +76,7 @@ describe('a pushed change with records', () => {
     const session = { id: 's-new', lastActiveAt: 1000, scopeId: 'scope' } as Session;
     // Main's snapshot came before the session was made: no record of it.
     useAttentionStore.setState({ records: {}, attention: {} });
-    expect(sessionEntries([session], store(), [])[0]?.activityAt).toBe(1000);
+    expect(sessionEntries([session], store())[0]?.activityAt).toBe(1000);
 
     // Twenty seconds later its first message starts a turn: the broadcast carries the ledger.
     applyAttentionChange({
@@ -84,7 +84,7 @@ describe('a pushed change with records', () => {
       removed: [],
       records: { 's-new': { sessionId: 's-new', workspaceId: 'w', lastActiveAt: 21_000 } },
     });
-    const [entry] = sessionEntries([session], store(), []);
+    const [entry] = sessionEntries([session], store());
     expect(entry?.attention).toBe('working');
     expect(entry?.activityAt).toBe(21_000);
   });
