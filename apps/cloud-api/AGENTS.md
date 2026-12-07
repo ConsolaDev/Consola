@@ -2615,7 +2615,13 @@ number is, which the records' store shares.
   claim moves the number on), with less left, or that no sealer opens (a key
   rotated meanwhile) is minted again, and the new one kept in its place, as a
   renewal's fresh token is. With no sealer nothing is kept, and each claim
-  mints. The token is opaque
+  mints. Known limit: a claim made again while the one before is still
+  minting (the runner's call timed out first) finds no token kept and mints
+  its own, and the first is left live for its hour. Closing it would hold the
+  lease row's lock across the mint, which reads the installation and records
+  itself through the app's database outside that transaction, so on PGlite,
+  one transaction at a time, it would wait on itself; it is a follow-up. The
+  token is opaque
   to the app: it hands GitHub's on as GitHub gave it, and the protocol reads
   it as visible ASCII up to `GIT_TOKEN_MAX` (GitHub's stateless installation
   tokens are about 520 characters). A start whose credentials fail ends at its claim, `failed`,
