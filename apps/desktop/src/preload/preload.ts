@@ -22,7 +22,7 @@ import type {
   WorktreeCleanupRules,
 } from '../shared/worktreeCleanup';
 import type { ShellAPI } from '../shared/shell';
-import type { BrowserAPI, TerminalLinkRule } from '../shared/browser';
+import type { BrowserAPI, LinkTarget } from '../shared/browser';
 import type { SessionCheckout, CheckoutContext, CheckoutInfo } from '../shared/sessionCheckout';
 import type { BranchFacts } from '../shared/branchFacts';
 import type { BranchPullRequestAnswer } from '../shared/branchPullRequest';
@@ -573,8 +573,8 @@ contextBridge.exposeInMainWorld('preferencesAPI', {
   get: (): Promise<Preferences> => ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_GET),
   setWorktreeCleanup: (rules: WorktreeCleanupRules): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_WORKTREE_CLEANUP, rules),
-  setTerminalLinks: (rule: TerminalLinkRule): Promise<void> =>
-    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_TERMINAL_LINKS, rule),
+  setLinkTarget: (target: LinkTarget): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_LINK_TARGET, target),
   setAutoSettleDays: (days: number): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_AUTO_SETTLE_DAYS, days),
   acknowledgeAutoSettle: (): Promise<void> =>

@@ -269,7 +269,7 @@ test.describe('in-app browser safety', () => {
 
     await page.keyboard.press(settingsChord());
     const modal = page.getByRole('dialog', { name: /Settings/ });
-    // The app has its own "Browser links" entry; this is the workspace's.
+    // The app has its own "Browser" entry too; this is the workspace's.
     await modal
       .getByRole('group', { name: /^Workspace/ })
       .getByRole('button', { name: 'Browser', exact: true })
