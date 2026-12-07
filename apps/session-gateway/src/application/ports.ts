@@ -156,8 +156,18 @@ export interface Timers {
   after(ms: number, run: () => void): () => void;
 }
 
+/** What a line says beside its message: ids, kinds and counts, and a failure's cause as `err`. */
+export type LogFields = Readonly<Record<string, unknown>>;
+
 /**
- * Where the gateway says what it did: ids, statuses and reasons, never a pass, a ticket, a
- * sandbox's headers or the gateway's secret.
+ * Where the gateway says what happened. A line names ids and kinds, and a failure's cause as
+ * `err`; never a pass, a ticket, a grant, a cookie, a sandbox's headers, a URL or the gateway's
+ * secret. The composition's logger scrubs what a cause quotes.
  */
-export type Log = (line: string) => void;
+export type Log = {
+  debug(message: string, fields?: LogFields): void;
+  info(message: string, fields?: LogFields): void;
+  warn(message: string, fields?: LogFields): void;
+  error(message: string, fields?: LogFields): void;
+  child(fields: LogFields): Log;
+};

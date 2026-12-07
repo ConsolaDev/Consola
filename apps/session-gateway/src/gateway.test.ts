@@ -2,11 +2,14 @@ import { createHash, createHmac, hkdfSync } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import type { IncomingHttpHeaders } from 'node:http';
 import { mcpAppDocumentResponse } from '@consola/conversation/mcpApp';
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
-import { startGateway } from './compose.js';
+import { gatewaySecrets, startGateway } from './compose.js';
 import type { RunningGateway } from './compose.js';
 import { loadConfig } from './config.js';
+import type { GatewayConfig } from './config.js';
 import { SOCKET_FRAME_MAX_BYTES } from './domain/limits.js';
 import { GATEWAY_SECRET, startFakeApi } from './testing/fakeApi.js';
 import type { FakeApi } from './testing/fakeApi.js';
@@ -44,26 +47,27 @@ let keys: PassKeys;
 let api: FakeApi;
 let host: FakeHost;
 let gateway: RunningGateway;
-let logged: string[];
+let config: GatewayConfig;
+/** What the gateway logged, through the redaction and scrubbing it runs with. */
+let memory: MemoryLog;
 let opened: WebSocket[];
 
-const start = async () =>
-  startGateway(
-    loadConfig({
-      GATEWAY_SECRET,
-      API_URL: api.apiUrl,
-      SESSION_GATEWAY_URL: 'http://{session}.sessions.localhost:3200',
-      APP_DOCUMENTS_URL: 'http://{session}.apps.localhost:3200',
-      WEB_URL,
-      PASS_PUBLIC_KEY: JSON.stringify(keys.publicJwk),
-      PORT: '0',
-    }),
-    {
-      log: (line) => logged.push(line),
-      checkEveryMs: CHECK_EVERY_MS,
-      settings: { appDocuments: { hostSuffix: '.apps.localhost', webOrigin: WEB_URL, burst: 6 } },
-    },
-  );
+const start = async () => {
+  config = loadConfig({
+    GATEWAY_SECRET,
+    API_URL: api.apiUrl,
+    SESSION_GATEWAY_URL: 'http://{session}.sessions.localhost:3200',
+    APP_DOCUMENTS_URL: 'http://{session}.apps.localhost:3200',
+    WEB_URL,
+    PASS_PUBLIC_KEY: JSON.stringify(keys.publicJwk),
+    PORT: '0',
+  });
+  return startGateway(config, {
+    log: memory.log,
+    checkEveryMs: CHECK_EVERY_MS,
+    settings: { appDocuments: { hostSuffix: '.apps.localhost', webOrigin: WEB_URL, burst: 6 } },
+  });
+};
 
 beforeEach(async () => {
   keys = makePassKeys();
@@ -73,7 +77,11 @@ beforeEach(async () => {
     hostUrl: host.hostUrl,
     headers: { [SANDBOX_HEADER]: SANDBOX_TOKEN },
   });
-  logged = [];
+  // As main.ts makes it: the gateway's own secrets, read as each line is written.
+  memory = memoryLog({
+    service: 'session-gateway',
+    secrets: () => gatewaySecrets(config, gateway.gateway),
+  });
   opened = [];
   gateway = await start();
 });
@@ -83,8 +91,8 @@ afterEach(async () => {
   await gateway.close();
   await host.close();
   await api.stop();
-  // Nothing the gateway said names its secret, the sandbox's credential or a ticket.
-  const said = logged.join('\n');
+  // Nothing the gateway said names its secret or the sandbox's credential.
+  const said = memory.text();
   expect(said).not.toContain(GATEWAY_SECRET);
   expect(said).not.toContain(SANDBOX_TOKEN);
 });
@@ -218,7 +226,7 @@ describe('a request', () => {
     expect(answer.status).toBe(200);
     expect(JSON.parse(answer.body)).toEqual({ echoed: '{"hello":"sprocket"}' });
     expect(host.heard.at(-1)?.headers.authorization).toBe(`Bearer ${pass}`);
-    expect(logged.join('\n')).not.toContain(pass);
+    expect(memory.text()).not.toContain(pass);
   });
 
   it('whose pass is missing, expired, another key’s, not a pass or another session’s never reaches the host, and reads as the host’s refusal', async () => {
@@ -475,7 +483,9 @@ describe('a socket', () => {
     const checksBefore = api.asked.checks.length;
     await new Promise((resolve) => setTimeout(resolve, CHECK_EVERY_MS * 5));
     expect(socket.readyState).toBe(WebSocket.OPEN);
-    expect(logged).toContain('the API did not answer the sockets check; every socket is kept');
+    expect(memory.messages()).toContain(
+      'the API did not answer the sockets check; every socket is kept',
+    );
     const reply = nextMessage(socket);
     socket.send('still here');
     expect(await reply).toBe('echo:still here');
@@ -517,16 +527,14 @@ describe('a socket', () => {
     expect((await closing).code).toBe(1001);
     await vi.waitFor(() => expect(host.sockets.size).toBe(0));
 
-    gateway = await startGateway(
-      loadConfig({
-        GATEWAY_SECRET,
-        API_URL: api.apiUrl,
-        SESSION_GATEWAY_URL: 'http://{session}.sessions.localhost:3200',
-        PASS_PUBLIC_KEY: JSON.stringify(keys.publicJwk),
-        PORT: String(port),
-      }),
-      { log: (line) => logged.push(line), checkEveryMs: CHECK_EVERY_MS },
-    );
+    config = loadConfig({
+      GATEWAY_SECRET,
+      API_URL: api.apiUrl,
+      SESSION_GATEWAY_URL: 'http://{session}.sessions.localhost:3200',
+      PASS_PUBLIC_KEY: JSON.stringify(keys.publicJwk),
+      PORT: String(port),
+    });
+    gateway = await startGateway(config, { log: memory.log, checkEveryMs: CHECK_EVERY_MS });
     // As t3's client does: a new ticket for the pass it holds, then the socket.
     const again = await openSocket(pass);
     const reply = nextMessage(again);
@@ -674,8 +682,10 @@ describe("an ended session's saved app document", () => {
     const broken = await load(await grantFor());
     expect(broken.status).toBe(502);
     expect(broken.body).not.toContain('catalog');
-    expect(logged.join('\n')).toContain(`session ${SESSION}: an app document was refused`);
-    expect(logged.join('\n')).not.toContain('catalog');
+    expect(memory.messages().join('\n')).toContain(
+      `session ${SESSION}: an app document was refused`,
+    );
+    expect(memory.text()).not.toContain('catalog');
     await api.stop();
     const away = await load(await grantFor());
     expect(away.status).toBe(503);
@@ -735,13 +745,14 @@ describe('healthz', () => {
       expect(answer.headers['access-control-allow-origin']).toBeUndefined();
       expect(JSON.parse(answer.body)).toEqual({ ok: true });
     }
+    // A health probe logs nothing, not even its access line.
+    expect(memory.lines()).toEqual([]);
     expect((await ask('GET', '/healthz', { headers: { host: '[::::]:3200' } })).status).toBe(400);
     expect(api.asked.routes).toEqual([]);
     expect(api.asked.checks).toEqual([]);
     expect(api.asked.documents).toEqual([]);
     expect(api.asked.links).toEqual([]);
     expect(host.heard).toEqual([]);
-    expect(logged).toEqual([]);
   });
 
   it('returns 404 for non-GET methods and WebSocket upgrades on /healthz', async () => {

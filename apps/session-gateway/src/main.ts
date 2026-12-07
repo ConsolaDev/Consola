@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { createLog } from '@consola/logging';
 import { PassKeyInvalid } from './adapters/pass/passVerifier.js';
-import { startGateway } from './compose.js';
+import { gatewaySecrets, startGateway } from './compose.js';
 import type { RunningGateway } from './compose.js';
 import { ConfigError, loadConfig } from './config.js';
 import type { GatewayConfig } from './config.js';
@@ -11,12 +12,20 @@ const ENV_FILE = fileURLToPath(new URL('../.env', import.meta.url));
 
 if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 
-function cannotStart(problems: string[]): never {
-  console.error(['The session gateway cannot start:', ...problems.map((p) => `  ${p}`)].join('\n'));
+let config: GatewayConfig | undefined;
+let running: RunningGateway | undefined;
+
+// The one logger, which scrubs every secret the gateway holds from each line, read as it writes.
+const log = createLog({
+  service: 'session-gateway',
+  secrets: () => (config === undefined ? [] : gatewaySecrets(config, running?.gateway)),
+});
+
+function cannotStart(problems: string[], err?: unknown): never {
+  log.error('The session gateway cannot start', { problems, err });
   process.exit(1);
 }
 
-let config: GatewayConfig;
 try {
   config = loadConfig(process.env);
 } catch (error) {
@@ -24,30 +33,28 @@ try {
   cannotStart(error.problems);
 }
 
-let running: RunningGateway;
 try {
-  running = await startGateway(config);
+  running = await startGateway(config, { log });
 } catch (error) {
   if (error instanceof PassKeyInvalid) cannotStart([error.message]);
-  // The port in use, say: the error's code, never anything of the configuration.
+  // The port in use, say: its code, and the cause, scrubbed by the logger.
   const code = (error as { code?: unknown }).code;
-  cannotStart([
-    `It could not listen on ${config.host}:${config.port}${typeof code === 'string' ? ` (${code})` : ''}.`,
-  ]);
+  cannotStart(
+    [
+      `It could not listen on ${config.host}:${config.port}${typeof code === 'string' ? ` (${code})` : ''}.`,
+    ],
+    error,
+  );
 }
 
-console.info(
-  `Consola session gateway on http://${config.host}:${running.port}, serving ${config.addressTemplate}${
-    config.appDocuments === null
-      ? ''
-      : ` and app documents at ${config.appDocuments.template} for ${config.appDocuments.webOrigin}`
-  }${
-    config.links === null
-      ? ''
-      : ` and sandbox links at ${config.links.template}, granted at ${config.links.webOrigin}`
-  } for the API at ${config.apiUrl}`,
-);
+log.info('Consola session gateway listening', {
+  host: config.host,
+  port: running.port,
+  appDocuments: config.appDocuments !== null,
+  links: config.links !== null,
+});
 
+const started = running;
 let stopping = false;
 function stop() {
   if (stopping) return;
@@ -55,7 +62,7 @@ function stop() {
   // Every socket closes with 1001, which t3's client opens again once the gateway is back.
   const forced = setTimeout(() => process.exit(1), 10_000);
   forced.unref();
-  void running.close().then(() => process.exit(0));
+  void started.close().then(() => process.exit(0));
 }
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);

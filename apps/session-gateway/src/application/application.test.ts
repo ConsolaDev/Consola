@@ -1,3 +1,4 @@
+import { memoryLog } from '@consola/logging/testing';
 import { describe, expect, it } from 'vitest';
 import { createGateway } from './gateway.js';
 import type { GatewayPorts } from './gateway.js';
@@ -7,6 +8,9 @@ import { REVOKED_CLOSE, revocations, socketWatch } from './sockets.js';
 import { ticketBook, ticketRequests } from './tickets.js';
 
 const ROUTE: HostRoute = { hostUrl: 'https://7420-sbx.e2b.app', headers: { 'x-token': 't' } };
+
+/** A logger nobody reads. */
+const quiet = () => memoryLog().log;
 
 const clockAt = (start = 1_000_000) => {
   const clock = { now: start, nowMs: () => clock.now };
@@ -35,7 +39,7 @@ describe('routeBook', () => {
       { kind: 'route', route: ROUTE },
       { kind: 'route', route: ROUTE },
     );
-    const book = routeBook({ api, clock, log: () => {} }, { freshMs: 1000 });
+    const book = routeBook({ api, clock, log: quiet() }, { freshMs: 1000 });
     expect(await book.lookup('s-1', 'pass')).toEqual({ kind: 'route', route: ROUTE });
     expect(await book.lookup('s-1', 'pass')).toEqual({ kind: 'route', route: ROUTE });
     expect(asked).toEqual(['s-1']);
@@ -46,24 +50,30 @@ describe('routeBook', () => {
 
   it('keeps the route it holds while the API does not answer, and drops it once the API says unknown', async () => {
     const clock = clockAt();
-    const lines: string[] = [];
+    const memory = memoryLog();
     const { api } = apiAnswering(
       { kind: 'route', route: ROUTE },
       { kind: 'unavailable' },
       { kind: 'unknown' },
     );
-    const book = routeBook({ api, clock, log: (line) => lines.push(line) }, { freshMs: 10 });
+    const book = routeBook({ api, clock, log: memory.log }, { freshMs: 10 });
     await book.lookup('s-1', 'pass');
     clock.now += 10;
     expect(await book.lookup('s-1', 'pass')).toEqual({ kind: 'route', route: ROUTE });
-    expect(lines).toEqual(['session s-1: the API did not answer; its route held is kept']);
+    expect(memory.lines()).toEqual([
+      expect.objectContaining({
+        level: 'warn',
+        msg: 'session s-1: the API did not answer; its route held is kept',
+        sessionId: 's-1',
+      }),
+    ]);
     expect(await book.lookup('s-1', 'pass')).toEqual({ kind: 'unknown' });
   });
 
   it('keeps an unknown id unknown for a while, and is unavailable with nothing held', async () => {
     const clock = clockAt();
     const { api, asked } = apiAnswering({ kind: 'unknown' }, { kind: 'unavailable' });
-    const book = routeBook({ api, clock, log: () => {} }, { unknownForMs: 500 });
+    const book = routeBook({ api, clock, log: quiet() }, { unknownForMs: 500 });
     expect(await book.lookup('s-2', 'pass')).toEqual({ kind: 'unknown' });
     expect(await book.lookup('s-2', 'pass')).toEqual({ kind: 'unknown' });
     clock.now += 500;
@@ -83,7 +93,7 @@ describe('routeBook', () => {
       },
       checkSockets: async () => [],
     };
-    const book = routeBook({ api, clock: clockAt(), log: () => {} });
+    const book = routeBook({ api, clock: clockAt(), log: quiet() });
     const waiting = [
       book.lookup('s-3', 'pass'),
       book.lookup('s-3', 'pass'),
@@ -104,7 +114,7 @@ describe('routeBook', () => {
       { kind: 'unknown' },
     );
     const book = routeBook(
-      { api, clock, log: () => {} },
+      { api, clock, log: quiet() },
       { passLookupsPerSecond: 1, passLookupBurst: 2 },
     );
     expect(await book.lookup('a', 'pass')).toEqual({ kind: 'unknown' });
@@ -119,7 +129,7 @@ describe('routeBook', () => {
     const clock = clockAt();
     const answers = Array.from({ length: 5 }, (): RouteAnswer => ({ kind: 'route', route: ROUTE }));
     const { api, asked } = apiAnswering(...answers);
-    const book = routeBook({ api, clock, log: () => {} }, { max: 2 });
+    const book = routeBook({ api, clock, log: quiet() }, { max: 2 });
     await book.lookup('a', 'pass');
     await book.lookup('b', 'pass');
     await book.lookup('c', 'pass');
@@ -137,7 +147,7 @@ describe('routeBook, by who asks', () => {
   it('never asks the API for a socket’s upgrade, which is served from a route held alone', async () => {
     const clock = clockAt();
     const { api, asked } = apiAnswering({ kind: 'route', route: ROUTE });
-    const book = routeBook({ api, clock, log: () => {} }, { freshMs: 10 });
+    const book = routeBook({ api, clock, log: quiet() }, { freshMs: 10 });
     expect(await book.lookup('s-1', 'held')).toEqual({ kind: 'unknown' });
     expect(asked).toEqual([]);
     await book.lookup('s-1', 'pass');
@@ -152,7 +162,7 @@ describe('routeBook, by who asks', () => {
     const unknown: RouteAnswer = { kind: 'unknown' };
     const { api, asked } = apiAnswering(unknown, unknown, unknown, unknown, unknown);
     const book = routeBook(
-      { api, clock, log: () => {} },
+      { api, clock, log: quiet() },
       {
         addressLookupsPerSecond: 1,
         addressLookupBurst: 2,
@@ -252,7 +262,7 @@ describe('revocations', () => {
 describe('socketWatch', () => {
   function watching(verdict: (check: SocketCheck) => boolean | 'fail') {
     const calls: SocketCheck[][] = [];
-    const lines: string[] = [];
+    const memory = memoryLog();
     const revoked: SocketCheck[] = [];
     const forgotten: string[] = [];
     const api: SessionApi = {
@@ -264,7 +274,7 @@ describe('socketWatch', () => {
       },
     };
     const watch = socketWatch(
-      { api, clock: clockAt(), log: (line) => lines.push(line) },
+      { api, clock: clockAt(), log: memory.log },
       { revoke: (pair) => revoked.push(pair), forget: (id) => forgotten.push(id) },
       2,
     );
@@ -275,7 +285,7 @@ describe('socketWatch', () => {
         personId,
         close: (code, reason) => closed.push(`${name} ${code} ${reason}`),
       });
-    return { watch, calls, lines, revoked, forgotten, closed, hold };
+    return { watch, calls, memory, revoked, forgotten, closed, hold };
   }
 
   it('asks about each pair once, in batches, and closes every socket of a refused pair', async () => {
@@ -305,10 +315,16 @@ describe('socketWatch', () => {
     await w.watch.check();
     await w.watch.check();
     expect(w.closed).toEqual([]);
-    expect(w.lines).toEqual(['the API did not answer the sockets check; every socket is kept']);
+    expect(w.memory.lines()).toEqual([
+      expect.objectContaining({
+        level: 'warn',
+        msg: 'the API did not answer the sockets check; every socket is kept',
+        err: expect.objectContaining({ message: 'down' }),
+      }),
+    ]);
     down = false;
     await w.watch.check();
-    expect(w.lines.at(-1)).toBe('the API answers the sockets check again');
+    expect(w.memory.messages().at(-1)).toBe('the API answers the sockets check again');
   });
 
   it('asks nothing with no socket held, and nothing more of one released', async () => {
@@ -335,7 +351,7 @@ describe('createGateway healthz', () => {
 
   function makeGateway() {
     let calls = 0;
-    const logged: string[] = [];
+    const memory = memoryLog();
     const ports: GatewayPorts = {
       api: {
         route: async () => {
@@ -392,7 +408,7 @@ describe('createGateway healthz', () => {
       },
       clock: clockAt(),
       timers: { after: () => () => undefined },
-      log: (line) => logged.push(line),
+      log: memory.log,
     };
     const gateway = createGateway(ports, {
       hostSuffix: '.sessions.example.com',
@@ -401,7 +417,7 @@ describe('createGateway healthz', () => {
     });
     return {
       gateway,
-      logged,
+      memory,
       get calls() {
         return calls;
       },
@@ -424,7 +440,7 @@ describe('createGateway healthz', () => {
       expect(await response.json()).toEqual({ ok: true });
     }
     expect(state.calls).toBe(0);
-    expect(state.logged).toEqual([]);
+    expect(state.memory.lines()).toEqual([]);
   });
 
   it('returns 404 for non-GET methods and WebSocket upgrades on /healthz', async () => {

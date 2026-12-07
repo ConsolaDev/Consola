@@ -308,7 +308,7 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
         }),
       );
     } catch (error) {
-      ports.log(`session ${sessionId}: its host did not answer (${describe(error)})`);
+      ports.log.warn(`session ${sessionId}: its host did not answer`, { sessionId, err: error });
       routes.doubt(sessionId);
       return badGateway();
     }
@@ -317,7 +317,10 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
       [403, 502, 503, 504].includes(answer.status)
     ) {
       await answer.body?.cancel().catch(() => undefined);
-      ports.log(`session ${sessionId}: its host's address answered ${answer.status}, not the host`);
+      ports.log.warn(
+        `session ${sessionId}: its host's address answered ${answer.status}, not the host`,
+        { sessionId, status: answer.status },
+      );
       routes.doubt(sessionId);
       return badGateway();
     }
@@ -378,16 +381,15 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
     sockets: watch,
     /** A socket's host refused or dropped it at its address: ask the API for its route again. */
     doubt: routes.doubt,
+    /**
+     * Every sandbox credential the gateway holds now (each header value of the sessions' and the
+     * links' routes it holds), so the composition's logger scrubs them from every line.
+     */
+    heldCredentials: (): string[] => [
+      ...routes.credentials(),
+      ...(links?.server.credentials() ?? []),
+    ],
   };
 }
 
 export type Gateway = ReturnType<typeof createGateway>;
-
-/** An error's name, for a log line: never its message, which may quote an address. */
-function describe(error: unknown): string {
-  if (error instanceof Error) {
-    const code = (error as { cause?: { code?: unknown } }).cause?.code;
-    return typeof code === 'string' ? `${error.name}: ${code}` : error.name;
-  }
-  return 'an unexpected failure';
-}

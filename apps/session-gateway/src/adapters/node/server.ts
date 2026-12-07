@@ -136,8 +136,8 @@ export async function serveGateway(options: {
     const handled = request === null ? Promise.resolve(badRequest()) : gateway.handle(request);
     handled
       .then((response) => answer(outgoing, response))
-      .catch(() => {
-        log('a request failed in the gateway; answered 500');
+      .catch((error: unknown) => {
+        log.error('a request failed in the gateway; answered 500', { err: error });
         if (!outgoing.headersSent) outgoing.writeHead(500).end();
         else outgoing.destroy();
       });
@@ -210,11 +210,14 @@ export async function serveGateway(options: {
       });
       opening.add(upstream);
       let settled = false;
-      const fail = (why: string) => {
+      const fail = (why: string, fields: { status?: number; err?: unknown }) => {
         if (settled) return;
         settled = true;
         opening.delete(upstream);
-        log(`session ${sessionId}: its host's socket did not open (${why})`);
+        log.warn(`session ${sessionId}: its host's socket did not open (${why})`, {
+          sessionId,
+          ...fields,
+        });
         gateway.doubt(sessionId);
         void refuseUpgrade(socket, badGateway());
       };
@@ -222,11 +225,11 @@ export async function serveGateway(options: {
       upstream.once('unexpected-response', (_request, response) => {
         response.resume();
         upstream.terminate();
-        fail(`answered ${response.statusCode ?? 'nothing'}`);
+        fail(`answered ${response.statusCode ?? 'nothing'}`, { status: response.statusCode });
       });
-      upstream.once('error', () => {
+      upstream.once('error', (error) => {
         upstream.terminate();
-        fail('no answer');
+        fail('no answer', { err: error });
       });
       socket.once('close', () => {
         if (settled) return;
@@ -245,8 +248,8 @@ export async function serveGateway(options: {
           relay(client, upstream, decision.socket);
         });
       });
-    })().catch(() => {
-      log('a socket failed in the gateway before it opened');
+    })().catch((error: unknown) => {
+      log.error('a socket failed in the gateway before it opened', { err: error });
       socket.destroy();
     });
   });
