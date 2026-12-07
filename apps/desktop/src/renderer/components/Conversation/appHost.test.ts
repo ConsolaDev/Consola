@@ -51,7 +51,7 @@ describe('appHostOf', () => {
   });
 
   it('refuses a second link within the pause after one opens, even with the activation still held', () => {
-    let now = 5_000;
+    let now = 5000;
     const { openLink } = appHostOf(conversation, () => now);
     // Chromium may not have spent the click's activation yet when main refused the window.
     activation(true);
@@ -63,7 +63,7 @@ describe('appHostOf', () => {
   });
 
   it('opens a link a new click asks for once the pause is over', () => {
-    let now = 5_000;
+    let now = 5000;
     const { openLink } = appHostOf(conversation, () => now);
     activation(true);
     openLink?.(TICKET);
@@ -78,7 +78,7 @@ describe('appHostOf', () => {
   });
 
   it('keeps the pause per app host: another conversation’s app is not held by it', () => {
-    const now = 5_000;
+    const now = 5000;
     const first = appHostOf(conversation, () => now);
     const second = appHostOf(conversation, () => now);
     activation(true);
