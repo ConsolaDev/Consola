@@ -523,6 +523,18 @@ legend.fo-group-label {
   color: var(--cyan-text);
 }
 
+/* A harness's own mark keeps its owner's colours, chosen or not: Claude's orange, OpenAI's in the
+   text's colour. The card's border and wash say which is chosen. */
+.fo-choice-icon:has(.fo-brand-mark),
+.fo-choice[data-checked] .fo-choice-icon:has(.fo-brand-mark) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.fo-brand-mark {
+  display: flex;
+}
+
 .fo-choice-copy {
   display: flex;
   flex-direction: column;

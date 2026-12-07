@@ -1,4 +1,3 @@
-import { Sparkle, SquareTerminal } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Harness } from '../domain/factoryOnboarding';
 import {
@@ -30,11 +29,10 @@ import { messageForRefusal } from '../domain/refusal';
 import { modelKeysService } from '../services/modelKeys';
 import type { ModelKeyFailure } from '../services/modelKeys';
 import { ChoiceCard, DrawnCheck, StepHeading } from './FactoryOnboardingParts';
+import { ServiceMark } from './serviceMarks';
 
 /** The model keys as the dialog read them, or why they could not be. */
 export type KeysRead = { kind: 'loaded'; keys: ModelKeys } | ModelKeyFailure;
-
-const HARNESS_ICONS: Record<Harness, typeof Sparkle> = { claude: Sparkle, codex: SquareTerminal };
 
 /** What a refused save of a key says. */
 function keyFailureWords(failure: ModelKeyFailure): string {
@@ -90,7 +88,6 @@ export function ModelStep({
       </StepHeading>
       <div className="fo-choices" role="radiogroup" aria-label={HARNESS_LABEL}>
         {MODEL_KEY_HARNESSES.map((each) => {
-          const Icon = HARNESS_ICONS[each];
           const label = MODEL_KEY_WORDS[each].label;
           const view = loaded?.keys.find((key) => key.harness === each);
           const eachState = keyStateOf(loaded, each);
@@ -101,7 +98,11 @@ export function ModelStep({
               name={each}
               group={group}
               checked={each === harness}
-              icon={<Icon size={18} aria-hidden="true" />}
+              icon={
+                <span className="fo-brand-mark">
+                  <ServiceMark service={each} size={20} />
+                </span>
+              }
               title={label}
               detail={
                 <>
