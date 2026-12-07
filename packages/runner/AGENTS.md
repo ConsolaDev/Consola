@@ -106,14 +106,24 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   as if the cell were away, since the cell would answer the same: a claim's is
   given up at once and the cell told why (`giveUp`, the protocol's "A claim
   given up": `claim_unreadable` and the field, made again while the cell does
-  not answer, for a lease term, else its lease runs out at the cell), and a
-  renewal's (the lease renewed at the cell, but its stop, its expiry and a
-  fresh token unheard) fails the session once (`SandboxSessions.fail`,
-  `RENEWAL_UNREADABLE`, in the runner's own words), whose lease is renewed and
-  let go as any ended session's. While the cell is away a session holds at most
-  `UPDATES_HELD_MAX` (32) updates that are not its end; past it the oldest
-  title or report goes (the next replaces it), else the oldest of the rest,
-  never an end, with one line per session per outage. A keeper renews a third
+  not answer, for a lease term, else its lease runs out at the cell). A
+  renewal's landed at the cell, and a stop still comes by the long poll (a
+  `stop` work), so what the runner misses is the renewal's expiry and any
+  fresh git token in it: it is logged once per session, naming the field
+  alone, and the renewals go on. The session fails (`SandboxSessions.fail`,
+  `RENEWAL_UNREADABLE`, in the runner's own words, once) only once the git
+  token it holds (its claim's, or the last a renewal brought) is within
+  `GIT_TOKEN_MARGIN_MS` (a lease term) of running out while a renewal that
+  could not be read may have carried the fresh one, that is, with no token
+  read since it: the cell brings no other until that one nears its end, and
+  git would be refused with no word of why. A reader that refuses the whole
+  answer loses the token in it whatever field it named first, so the field
+  decides nothing. A session with no token never fails for it, and one that
+  fails has its lease renewed and let go as any ended session's. While the
+  cell is away a session holds at most `UPDATES_HELD_MAX` (32) updates that
+  are not its end; past it the oldest title or report goes (the next replaces
+  it), else the oldest of the rest, never an end, with one line per session
+  per outage. A keeper renews a third
   of the way to the expiry the cell answered, never sooner than a second
   (`RENEW_RETRY_MIN_MS`), and logs once per lease an expiry already past by the
   runner's clock: it renews from the expiry the cell answers, so the runner's
@@ -1038,8 +1048,10 @@ session was claimed again with.
 `work.test.ts` holds the work over a stand-in cell and stand-in sessions: the
 claims, keepers, releases and update sender, a claim whose answer could not be
 read given up at once and the cell told why (again while it does not answer,
-until `lost`, or left to run out), a renewal that could not be read failing its
-session once while its lease is still renewed, and the takeovers (one claimed
+until `lost`, or left to run out), a renewal that could not be read logged
+once and renewed on, failing nothing while the git token held has time left or
+once a fresh one is read, and failing its session once, its lease still
+renewed, when that token is about to run out unheard, and the takeovers (one claimed
 and taken over, its key and token held first; one whose renewal is lost let go,
 never stopped or released; one that could not run released at once; one left
 as the runner stops forgotten with no call; one whose path here is not over

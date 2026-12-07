@@ -689,9 +689,11 @@ parameter, never what it held.
   letters and digits, dotted, `GIVE_UP_FIELD_MAX` at most), which
   `fieldOfReason` takes out of a reason's first span in backquotes. Never a
   value: no key or token reaches the cloud app. A renewal's answer the reader
-  refuses is not given up so: the runner holds that lease, so it fails the
-  session in its own words and lets the lease go as for any end
-  (`packages/runner/AGENTS.md`, "The rings").
+  refuses is not given up so: it landed at the cloud app, and a stop still
+  reaches the runner by the long poll, so the runner logs it and renews on,
+  and fails the session in its own words only once the git token it holds is
+  about to run out with no fresher one read (`packages/runner/AGENTS.md`, "The
+  rings").
 - **The query** is `runnerId`, `slots` (a whole number from 0 to
   `RUNNER_SLOTS_MAX`, 1000), `harnesses` (known harnesses, comma-separated,
   each once, at least one) and `takeovers`, which is `1` or left out. A

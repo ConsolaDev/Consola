@@ -45,6 +45,7 @@ const FAST: WorkTiming = {
   renewRetryMinMs: 40,
   renewRetryMaxMs: 160,
   lookMs: 20,
+  gitTokenMarginMs: 90_000,
 };
 
 // The machine these run on is often loaded far past its cores: no test bounds how fast the work
@@ -72,11 +73,14 @@ const claimOf = (
     repository = true,
     takeover = null,
     expiresIn = 2,
+    tokenExpiresIn = 3600,
   }: {
     harness?: Harness;
     repository?: boolean;
     takeover?: Takeover | null;
     expiresIn?: number;
+    /** When its git token runs out, in whole seconds from now. */
+    tokenExpiresIn?: number;
   } = {},
 ): SessionClaim => {
   const start: SessionStart = {
@@ -92,7 +96,7 @@ const claimOf = (
     leaseExpiresAt: nowSeconds() + expiresIn,
     start,
     modelKey: MODEL_KEY,
-    gitToken: repository ? { token: GIT_TOKEN, expiresAt: nowSeconds() + 3600 } : null,
+    gitToken: repository ? { token: GIT_TOKEN, expiresAt: nowSeconds() + tokenExpiresIn } : null,
     takeover,
   };
 };
@@ -1298,35 +1302,118 @@ describe('the work: a refused call', () => {
 });
 
 describe('the work: a renewal it cannot read', () => {
-  it('fails its session once, in words, and goes on renewing the lease until it is let go', () => {
+  /** Lines saying a renewal of s1's lease 4 could not be read. */
+  const unreadableLines = (rig: Rig) =>
+    rig.logged.filter((line) => line.includes('renewal of lease 4 could not be read'));
+
+  it('logs it once, the field alone, and renews on, failing nothing while its git token has time left', () => {
     let unreadable = 3;
     return withWork(
       (rig) =>
         Effect.gen(function* () {
           yield* holdS1(rig);
-          yield* until('renewed', () => rig.cell.of('renew', 's1').length > 3);
-          // Failed once, however many renewals could not be read: never stopped, never abandoned.
-          expect(rig.sessions.of('fail', 's1')).toEqual([
-            { kind: 'fail', sessionId: 's1', error: RENEWAL_UNREADABLE },
-          ]);
-          expect(RENEWAL_UNREADABLE).toContain('could not read');
+          yield* until('renewed', () => rig.cell.of('renew', 's1').length > 4);
+          // A stop still comes by the long poll; what a renewal brings besides is its expiry and a
+          // fresh token, and the token the session holds has its hour.
+          expect(rig.sessions.of('fail', 's1')).toEqual([]);
           expect(rig.sessions.of('stop', 's1')).toEqual([]);
           expect(rig.sessions.of('abandon')).toEqual([]);
           expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 4 });
-          expect(
-            rig.logged.filter((line) => line.includes('renewal of lease 4 could not be read')),
-          ).toHaveLength(1);
+          const lines = unreadableLines(rig);
+          expect(lines).toHaveLength(1);
+          expect(lines[0]).toContain('(`gitToken.token`)');
         }),
       {
         script: (script) => {
           script.renew = () => {
             unreadable -= 1;
-            return unreadable >= 0 ? UNREADABLE : renewalIn(5);
+            return unreadable >= 0 ? UNREADABLE : renewalIn(1);
           };
         },
       },
     );
   });
+
+  it('fails its session once, in words, when its git token is about to run out with no fresher one heard', () => {
+    let renewals = 0;
+    return withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          yield* until('renewed', () => rig.cell.of('renew', 's1').length > 6);
+          expect(rig.sessions.of('fail', 's1')).toEqual([
+            { kind: 'fail', sessionId: 's1', error: RENEWAL_UNREADABLE },
+          ]);
+          expect(RENEWAL_UNREADABLE).toContain('could not read');
+          // Only once a renewal could not be read: the two read before it failed nothing.
+          const failedAt = rig.logged.findIndex((line) => line.includes('its git token runs out'));
+          expect(failedAt).toBeGreaterThan(rig.logged.indexOf(unreadableLines(rig)[0] ?? ''));
+          // Its renewals go on until it is let go, as any ended session's.
+          expect(rig.sessions.of('stop', 's1')).toEqual([]);
+          expect(rig.sessions.of('abandon')).toEqual([]);
+          expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 4 });
+        }),
+      {
+        script: (script) => {
+          // A token with less than the margin left: the fresh one the cell brought for it is lost.
+          script.claim = (sessionId, call) =>
+            claimOf(sessionId, call.lease + 1, { tokenExpiresIn: 30 });
+          script.renew = () => {
+            renewals += 1;
+            return renewals === 3 || renewals === 4 ? UNREADABLE : renewalIn(1);
+          };
+        },
+      },
+    );
+  });
+
+  it('fails nothing once a fresh git token is read after it', () => {
+    let renewals = 0;
+    return withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          yield* until('renewed', () => rig.cell.of('renew', 's1').length > 5);
+          // The token read after the unreadable renewal is the one the session holds: it runs out
+          // within the margin, but nothing of it went unheard.
+          expect(rig.sessions.of('writeGitToken', 's1').map((call) => call.kind)).toEqual([
+            'writeGitToken',
+          ]);
+          expect(unreadableLines(rig)).toHaveLength(1);
+          expect(rig.sessions.of('fail', 's1')).toEqual([]);
+        }),
+      {
+        script: (script) => {
+          script.renew = () => {
+            renewals += 1;
+            if (renewals === 1) return UNREADABLE;
+            if (renewals === 2) {
+              return renewalIn(5, { gitToken: { token: FRESH_TOKEN, expiresAt: nowSeconds() + 30 } });
+            }
+            return renewalIn(1);
+          };
+        },
+      },
+    );
+  });
+
+  it('fails nothing for a session with no git token', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          yield* until('renewed', () => rig.cell.of('renew', 's1').length > 4);
+          expect(unreadableLines(rig)).toHaveLength(1);
+          expect(rig.sessions.of('fail', 's1')).toEqual([]);
+        }),
+      {
+        script: (script) => {
+          script.claim = (sessionId, call) =>
+            claimOf(sessionId, call.lease + 1, { repository: false });
+          script.renew = () => UNREADABLE;
+        },
+      },
+    ));
 });
 
 describe('the update sender', () => {

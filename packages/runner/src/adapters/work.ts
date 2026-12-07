@@ -44,10 +44,12 @@
  * - **An answer the protocol's reader refuses is never waited out** (`CellUnreachable.unreadable`:
  *   the cell answered, and would answer the same again). A claim's is given up at once, and the
  *   cell told why (`giveUp`, `claim_unreadable`, naming the field the reader refused), so the
- *   session ends as a fault in Consola rather than a runner that went away. A renewal's has landed
- *   at the cell, but the runner cannot hear its stop, its expiry or a fresh token, so the session
- *   fails in words (`RENEWAL_UNREADABLE`, once) and its lease is still renewed until it is let
- *   go, as any ended session's is.
+ *   session ends as a fault in Consola rather than a runner that went away. A renewal's has
+ *   landed at the cell, and what the runner misses by
+ *   it is its expiry and any fresh git token in it: a stop still comes by the long poll. So it is
+ *   logged once per session (the field alone), the renewals go on, and the session fails in words
+ *   (`RENEWAL_UNREADABLE`, once) only once the git token it holds is about to run out
+ *   (`GIT_TOKEN_MARGIN_MS`) with no fresher one heard since a renewal could not be read.
  * - **No line holds a secret.** Every line names ids, numbers and fixed words; the cell's
  *   reasons are logged by `cellApi.ts`, through `safeReason`.
  */
@@ -56,6 +58,7 @@ import type {
   GiveUpCall,
   Harness,
   LeaseCall,
+  Renewal,
   RunnerWork,
   SessionClaim,
   SessionUpdate,
@@ -79,7 +82,7 @@ import type { Held, LeaseBook } from '../core/leases.ts';
 import type { CopyState } from '../core/recordCopies.ts';
 import { endOf } from '../core/runnerDecisions.ts';
 import type { SessionSecrets } from '../core/sessionSecrets.ts';
-import type { CellApi } from './cellApi.ts';
+import type { CellApi, CellUnreachable } from './cellApi.ts';
 
 export type { Held } from '../core/leases.ts';
 
@@ -166,11 +169,21 @@ export type Say = (
 ) => Effect.Effect<void>;
 
 /**
- * How a session whose renewal the runner could not read fails: the runner can no longer hear the
- * cell's stop or a fresh git token for it, and the cell's answer would be the same again.
+ * How a session fails whose git token is about to run out while a renewal the runner could not
+ * read may have carried the fresh one: the cell, which handed it, brings no other until that one
+ * nears its end, and git in the sandbox would be refused with no word of why.
  */
 export const RENEWAL_UNREADABLE =
-  "Consola's runner could not read the API's renewal of this session's lease, so it stopped the session. The fault is Consola's, not the session's.";
+  "Consola's runner could not read the API's renewal of this session's lease, so it never received the session's fresh git token, and it stopped the session before the one it held ran out. The fault is Consola's, not the session's.";
+
+/**
+ * How long before the git token a session holds runs out the runner fails the session, once a
+ * renewal it could not read may have carried a fresher one (`RENEWAL_UNREADABLE`). The runner
+ * renews no token itself (the cell brings a fresh one by renewal once the held one has under a
+ * quarter of an hour left), so this is the runner's own unit: a lease term, three renewals, so
+ * the failure is said before git is refused, a renewal or two late included.
+ */
+export const GIT_TOKEN_MARGIN_MS = LEASE_SECONDS * 1000;
 
 /** The longest wait before a claim the cell did not answer is made again. */
 export const CLAIM_RETRY_MAX_MS = 5000;
@@ -212,6 +225,8 @@ export type WorkTiming = {
   readonly renewRetryMaxMs: number;
   /** `KEEPER_LOOK_MS`. */
   readonly lookMs: number;
+  /** `GIT_TOKEN_MARGIN_MS`. */
+  readonly gitTokenMarginMs: number;
 };
 
 const TIMING: WorkTiming = {
@@ -223,6 +238,7 @@ const TIMING: WorkTiming = {
   renewRetryMinMs: RENEW_RETRY_MIN_MS,
   renewRetryMaxMs: RENEW_RETRY_MAX_MS,
   lookMs: KEEPER_LOOK_MS,
+  gitTokenMarginMs: GIT_TOKEN_MARGIN_MS,
 };
 
 export type UpdateSenderOptions = {
@@ -475,8 +491,17 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
     const lastTokenWrite = new Map<string, Fiber.Fiber<void>>();
     /** The sessions whose lease was renewed to an expiry already past: said once each. */
     const pastExpirySaid = new Set<string>();
-    /** The sessions failed because a renewal of theirs could not be read: failed once each. */
-    const failedUnreadable = new Set<string>();
+    /** When the git token each session holds runs out, in seconds: its claim's, then each fresh one's. */
+    const tokenExpiry = new Map<string, number>();
+    /**
+     * The sessions a renewal of which could not be read since the last git token heard for them:
+     * that renewal may have carried a fresh one, which the cell then brings no other of for a while.
+     */
+    const tokenUnheard = new Set<string>();
+    /** The sessions whose unreadable renewal was logged: once each. */
+    const unreadableSaid = new Set<string>();
+    /** The sessions failed because their git token ran out unheard (`RENEWAL_UNREADABLE`): once each. */
+    const failedUnheard = new Set<string>();
 
     const retryDelay = (failures: number) =>
       Duration.millis(retryDelayMs(failures, random(), timing.retryFirstMs, timing.retryMaxMs));
@@ -524,7 +549,10 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         stopsAsked.delete(sessionId);
         lastTokenWrite.delete(sessionId);
         pastExpirySaid.delete(sessionId);
-        failedUnreadable.delete(sessionId);
+        tokenExpiry.delete(sessionId);
+        tokenUnheard.delete(sessionId);
+        unreadableSaid.delete(sessionId);
+        failedUnheard.delete(sessionId);
         book.drop(sessionId);
       });
 
@@ -540,15 +568,46 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
       });
 
     /**
-     * Fails a session whose renewal the cell answered and the reader refused, once: the runner
-     * cannot hear its stop or a fresh token now, and the next answer would be the same.
+     * A renewal the cell answered and the reader refused: it landed at the cell, and a stop still
+     * comes by the long poll, so the renewals go on. Logged once per session, the field alone; and
+     * a git token in it would be lost, the next one the cell brings only once that one nears its
+     * end, so the session holds the token it has as unheard until a fresh one is read.
      */
-    const failUnreadable = (sessionId: string, lease: number): Effect.Effect<void> =>
+    const renewalUnreadable = (
+      sessionId: string,
+      lease: number,
+      field: string | undefined,
+    ): Effect.Effect<void> =>
       Effect.suspend(() => {
-        if (failedUnreadable.has(sessionId)) return Effect.void;
-        failedUnreadable.add(sessionId);
+        tokenUnheard.add(sessionId);
+        if (unreadableSaid.has(sessionId)) return Effect.void;
+        unreadableSaid.add(sessionId);
+        const named = field === undefined ? '' : ` (\`${field}\`)`;
         return log(
-          `session ${sessionId}: the cell's renewal of lease ${lease} could not be read, and would not be again: the session fails`,
+          `session ${sessionId}: the cell's renewal of lease ${lease} could not be read${named}: the renewals go on, and the session fails only if its git token is about to run out with no fresher one heard`,
+        );
+      });
+
+    /**
+     * Fails a session, once, whose git token is about to run out (`GIT_TOKEN_MARGIN_MS`) while a
+     * renewal that could not be read may have carried its fresh one. Nothing for a session with
+     * no token, none unheard, or whose end is said already.
+     */
+    const failIfTokenRunsOut = (
+      sessionId: string,
+      lease: number,
+      nowMs: number,
+    ): Effect.Effect<void> =>
+      Effect.suspend(() => {
+        const expiry = tokenExpiry.get(sessionId);
+        if (expiry === undefined || !tokenUnheard.has(sessionId)) return Effect.void;
+        if (failedUnheard.has(sessionId) || book.endStateOf(sessionId) !== 'none') {
+          return Effect.void;
+        }
+        if (expiry * 1000 - nowMs > timing.gitTokenMarginMs) return Effect.void;
+        failedUnheard.add(sessionId);
+        return log(
+          `session ${sessionId}: its git token runs out, and a renewal of lease ${lease} that could not be read may have carried the fresh one: the session fails`,
         ).pipe(Effect.andThen(Effect.forkIn(sessions.fail(sessionId, RENEWAL_UNREADABLE), scope)));
       }).pipe(Effect.asVoid);
 
@@ -580,11 +639,28 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         const nowMs = yield* Clock.currentTimeMillis;
         // Lost while the cell answered (an update's `lost`, say): no stop, no token, no expiry.
         if (answer === LOST || book.leaseOf(sessionId) === null) return { at: nowMs, late };
+        if (Result.isFailure(answer) && answer.failure.unreadable === true) {
+          yield* renewalUnreadable(sessionId, lease.lease, answer.failure.field);
+        }
+        const next = yield* renewed(sessionId, lease, answer, nowMs, late);
+        // After every answer, read or not: a token unheard may be about to run out.
+        yield* failIfTokenRunsOut(sessionId, lease.lease, nowMs);
+        return next;
+      });
+
+    /** What one renewal's answer comes to: when the next is due, and how late the renewals run. */
+    const renewed = (
+      sessionId: string,
+      lease: LeaseCall,
+      answer: Result.Result<Renewal | 'lost', CellUnreachable>,
+      nowMs: number,
+      late: number,
+    ): Effect.Effect<{ at: number; late: number }> =>
+      Effect.gen(function* () {
         if (Result.isFailure(answer)) {
-          // Answered and unreadable: the lease was renewed at the cell, which says no more to this
-          // runner of it. The renewals go on below, as after any failure, until it is let go.
-          if (answer.failure.unreadable === true) yield* failUnreadable(sessionId, lease.lease);
-          // Refused or not answered alike: a renewal carries nothing but the lease.
+          // Refused, not answered or unreadable alike: a renewal carries nothing but the lease. An
+          // unreadable one landed at the cell, but its expiry was not heard, so it goes again as
+          // after any failure.
           const expiry = book.expiryOf(sessionId) ?? 0;
           if (nowMs < expiry * 1000) {
             return {
@@ -616,6 +692,8 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           const token = renewal.gitToken.token;
           // Held before it is written, so a line that echoes it is scrubbed from the start.
           secrets.add(sessionId, [token]);
+          tokenExpiry.set(sessionId, renewal.gitToken.expiresAt);
+          tokenUnheard.delete(sessionId);
           yield* writeToken(sessionId, lease.lease, token);
         }
         if (renewal.stop) yield* askStop(sessionId);
@@ -820,6 +898,7 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         sessionId,
         claim.gitToken === null ? [claim.modelKey] : [claim.modelKey, claim.gitToken.token],
       );
+      if (claim.gitToken !== null) tokenExpiry.set(sessionId, claim.gitToken.expiresAt);
       const harness = claim.start.harness;
       if (harnesses.includes(harness)) {
         yield* Effect.forkIn(
