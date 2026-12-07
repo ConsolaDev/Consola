@@ -230,6 +230,11 @@
   height: 36px;
 }
 
+.fo-bone-card {
+  height: 76px;
+  border-radius: 10px;
+}
+
 /* --- the intro --------------------------------------------------------------- */
 
 .fo-dots {
@@ -594,6 +599,17 @@ legend.fo-group-label {
 
 .fo-who-body:empty {
   display: none;
+}
+
+/* Who to ask, for someone who may not do it, over what to send them. */
+.fo-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fo-ask > .fo-note {
+  margin: 0;
 }
 
 /* --- fields ------------------------------------------------------------------ */

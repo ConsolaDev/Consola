@@ -430,6 +430,9 @@ export const SLACK_WHO = {
     detail: 'Send a link to its Settings to an owner or admin who can add apps to Slack.',
   },
 } as const;
+export const SLACK_MEMBER_WORDS =
+  'Only an owner or admin of this workspace can set up its Slack app. Send one of them the link to its Settings, or skip this for now.';
+export const SLACK_LOADING_WORDS = 'Loading its Slack app…';
 export const COPY_SETTINGS_LINK = 'Copy the link to its Settings';
 export const SETTINGS_LINK_COPIED =
   'Copied. Whoever opens it sets up the Slack app under Settings › Slack.';

@@ -32,6 +32,8 @@ import {
   REPOSITORIES_LABEL,
   REPOSITORY_SEARCH_PLACEHOLDER,
   SETTINGS_LINK_COPIED,
+  SLACK_LOADING_WORDS,
+  SLACK_MEMBER_WORDS,
   SLACK_REPOSITORY_BADGE,
   SLACK_TITLE,
   SLACK_WHO,
@@ -447,7 +449,8 @@ function Repositories({
 /**
  * Slack, once the factory is made: its own Slack app, set up here by the person (the factory's
  * Slack section, opening Slack in a new tab), or by someone else, an owner or admin who can add
- * apps to Slack, sent a link to the factory's Settings.
+ * apps to Slack, sent a link to the factory's Settings. Someone who may not set it up (the app's
+ * `canManage`) gets no choice: who to ask, and the link to send them.
  */
 export function SlackStep({
   headingId,
@@ -463,19 +466,41 @@ export function SlackStep({
   app: SlackAppAnswer | null;
 }) {
   const group = useId();
-  const mayManage = app?.kind !== 'found' || app.app.canManage;
-  const [who, setWho] = useState<Who>(mayManage ? 'me' : 'someone');
+  const [who, setWho] = useState<Who>('me');
   const first = useRef<HTMLInputElement>(null);
+  const settingsLink = (
+    <CopyButton
+      text={factorySettingsAddress(pageOrigin(), factory.id)}
+      label={COPY_SETTINGS_LINK}
+      copiedWords={SETTINGS_LINK_COPIED}
+    />
+  );
 
-  useEffect(() => first.current?.focus(), []);
+  // The choice shows once the app is read, so the keyboard goes to it then.
+  const choosing = app !== null && app.kind !== 'not-configured' && !isMember(app);
+  useEffect(() => {
+    if (choosing) first.current?.focus();
+  }, [choosing]);
 
   return (
     <>
       <StepHeading id={headingId} title={SLACK_TITLE}>
         {slackLede(need, factory.name)}
       </StepHeading>
-      {app?.kind === 'not-configured' ? (
+      {app === null ? (
+        <>
+          <span className="fo-bone fo-bone-card" aria-hidden="true" />
+          <span className="sr-only" role="status">
+            {SLACK_LOADING_WORDS}
+          </span>
+        </>
+      ) : app.kind === 'not-configured' ? (
         <FactorySlackSection factory={factory} workspace={workspace} slackOpens="new-tab" />
+      ) : isMember(app) ? (
+        <div className="fo-ask">
+          <p className="fo-note">{SLACK_MEMBER_WORDS}</p>
+          {settingsLink}
+        </div>
       ) : (
         <ChoiceGroup label={SLACK_WHO_LABEL}>
           <ChoiceCard
@@ -502,14 +527,15 @@ export function SlackStep({
             detail={SLACK_WHO.someone.detail}
             onChoose={() => setWho('someone')}
           >
-            <CopyButton
-              text={factorySettingsAddress(pageOrigin(), factory.id)}
-              label={COPY_SETTINGS_LINK}
-              copiedWords={SETTINGS_LINK_COPIED}
-            />
+            {settingsLink}
           </ChoiceCard>
         </ChoiceGroup>
       )}
     </>
   );
+}
+
+/** Whether the app was read for someone who may not set it up. */
+function isMember(app: SlackAppAnswer): boolean {
+  return app.kind === 'found' && !app.app.canManage;
 }
