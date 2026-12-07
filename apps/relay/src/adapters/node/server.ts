@@ -220,9 +220,7 @@ function listenerFor(door: Door, name: DoorName, log: Log): Server {
       .handle(request)
       .then((response) => answer(incoming, outgoing, response))
       .catch((error: unknown) => {
-        log(
-          `a request to the ${name} failed in the relay: ${error instanceof Error ? error.name : 'unknown'}`,
-        );
+        log.error(`a request to the ${name} failed in the relay`, { err: error });
         if (!outgoing.headersSent) {
           outgoing.writeHead(
             500,

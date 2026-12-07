@@ -56,8 +56,8 @@ import { RUN_WORDS } from '../../domain/words.js';
  *   again for the rest, so a run's access taken away ends an idle session too. A run holds at most
  *   `LIMITS.sessionsPerRun`: past them its least recently used idle session is ended.
  *
- * Nothing here logs a token, a header, an argument or a result: a session's id, its server's
- * name, and a refusal's code.
+ * Nothing here logs a token, a header, an argument, a result or a session's `mcp-session-id`: its
+ * server's name, a refusal's code, and a failure's cause as `err`.
  */
 
 export type RunServer = {
@@ -133,9 +133,6 @@ const idOf = (body: unknown): string | number | null =>
   (typeof body.id === 'string' || typeof body.id === 'number')
     ? body.id
     : null;
-
-/** The first characters of a session's id, for a log line. */
-const short = (id: string | undefined): string => (id ?? '-').slice(0, 8);
 
 /**
  * `response`, with `done` called once its body has ended or been let go (at once with no body):
@@ -280,7 +277,7 @@ export function createRunServer(options: {
     if (own.length + (opening.get(tokenHash) ?? 0) >= LIMITS.sessionsPerRun) {
       const idle = own.filter((held) => held.open === 0).sort((a, b) => a.lastSeen - b.lastSeen)[0];
       if (idle === undefined) return null;
-      log(`ended session ${short(idle.id)} on ${idle.server}: its run opened more`);
+      log.info(`ended a session on ${idle.server}: its run opened more`);
       void closeHeld(idle);
     }
     opening.set(tokenHash, (opening.get(tokenHash) ?? 0) + 1);
@@ -411,14 +408,15 @@ export function createRunServer(options: {
         request.signal,
       );
     } catch (error) {
-      // The agent hung up as the door connected, or the door failed: never the error's words.
-      log(
-        `a session on ${server} failed to open: ${error instanceof Error ? error.name : 'unknown'}`,
-      );
+      // The agent hung up as the door connected, or the door failed. Its words stay here: the
+      // agent hears fixed ones.
+      log[request.signal.aborted ? 'warn' : 'error'](`a session on ${server} failed to open`, {
+        err: error,
+      });
       return rpcError(502, idOf(body), -32_000, 'The relay could not open the session.');
     }
     if (session instanceof Refusal) {
-      log(`refused a session on ${server}: ${session.code}`);
+      log.warn(`refused a session on ${server}: ${session.code}`);
       if (session.code === 'access_ended') return unauthorized();
       // The API down, or the run's slots full: the CLI may try again shortly.
       const status =
@@ -530,7 +528,7 @@ export function createRunServer(options: {
       await Promise.all(
         [...sessions.values()].map(async (held) => {
           if (held.open === 0 && now - held.lastSeen >= LIMITS.idleSessionMs) {
-            log(`ended session ${short(held.id)} on ${held.server}: idle`);
+            log.info(`ended a session on ${held.server}: idle`);
             await closeHeld(held);
           } else {
             await held.session.recheck();

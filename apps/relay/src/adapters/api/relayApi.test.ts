@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import type { CallReport } from '../../application/ports.js';
 import { RELAY_SECRET, startFakeApi } from '../../testing/fakeApi.js';
 import type { FakeReach } from '../../testing/fakeApi.js';
@@ -30,9 +31,9 @@ async function setUp(secret = RELAY_SECRET) {
   const fake = await startFakeApi();
   closers.push(() => fake.close());
   fake.runs.set(TOKEN, { servers: new Map([['linear', REACH]]), ended: false });
-  const lines: string[] = [];
-  const api = createRelayApi({ apiUrl: fake.apiUrl, secret, log: (line) => lines.push(line) });
-  return { fake, api, lines };
+  const logged = memoryLog();
+  const api = createRelayApi({ apiUrl: fake.apiUrl, secret, log: logged.log });
+  return { fake, api, logged };
 }
 
 const call = (overrides: Partial<CallReport> = {}): CallReport => ({
@@ -63,7 +64,7 @@ describe('the API’s relay routes', () => {
   });
 
   it('answer unknown for a 404, ended for a 410, and unavailable for anything else', async () => {
-    const { fake, api, lines } = await setUp();
+    const { fake, api, logged } = await setUp();
     expect(await api.resolve(TOKEN, 'sentry')).toEqual({ kind: 'unknown' });
     fake.runs.set(TOKEN, { servers: new Map(), ended: true });
     expect(await api.resolve(TOKEN, 'linear')).toEqual({ kind: 'ended' });
@@ -72,8 +73,8 @@ describe('the API’s relay routes', () => {
       expect(await api.resolve(TOKEN, 'linear')).toEqual({ kind: 'unavailable' });
     }
     // Said when it changes, by status, never with the token or the credential.
-    expect(lines.join('\n')).not.toContain(TOKEN);
-    expect(lines).toEqual([
+    expect(logged.text()).not.toContain(TOKEN);
+    expect(logged.messages()).toEqual([
       'the API answered a resolve 400',
       'the API answered a resolve 401: its RELAY_SECRET and the relay’s differ',
       'the API answered a resolve 500',
@@ -123,7 +124,7 @@ describe('the API’s relay routes', () => {
     const api = createRelayApi({
       apiUrl: `http://127.0.0.1:${address.port}`,
       secret: RELAY_SECRET,
-      log: () => {},
+      log: memoryLog().log,
     });
     expect(await api.resolve(TOKEN, 'linear')).toEqual({ kind: 'unavailable' });
     expect(await api.report([call()])).toBe('unavailable');
@@ -131,7 +132,7 @@ describe('the API’s relay routes', () => {
     const nowhere = createRelayApi({
       apiUrl: 'http://127.0.0.1:1',
       secret: RELAY_SECRET,
-      log: () => {},
+      log: memoryLog().log,
     });
     expect(await nowhere.resolve(TOKEN, 'linear')).toEqual({ kind: 'unavailable' });
   });

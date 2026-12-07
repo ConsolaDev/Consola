@@ -3,8 +3,9 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { McpError } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import type { Clock } from './application/ports.js';
-import { CannotListen, SWEEP_EVERY_MS, startRelay, systemClock } from './compose.js';
+import { CannotListen, SWEEP_EVERY_MS, relaySecrets, startRelay, systemClock } from './compose.js';
 import type { RunningRelay } from './compose.js';
 import type { RelayConfig } from './config.js';
 import { LIMITS } from './domain/limits.js';
@@ -72,7 +73,6 @@ async function setUp(
     servers: new Map([['linear', reachOf(server, { sessionId: 'session-2' })]]),
     ended: false,
   });
-  const lines: string[] = [];
   const config: RelayConfig = {
     secret: RELAY_SECRET,
     apiUrl: api.apiUrl,
@@ -82,10 +82,10 @@ async function setUp(
     internalPort: 0,
     allowLoopback: true,
   };
-  const relay: RunningRelay = await startRelay(config, {
-    log: (line) => lines.push(line),
-    clock,
-  });
+  // The logger scrubs every secret the relay holds, as `main.ts` makes it.
+  const secrets = relaySecrets(config);
+  const logged = memoryLog({ service: 'relay', secrets });
+  const relay: RunningRelay = await startRelay(config, { log: logged.log, clock, secrets });
   let stopped = false;
   const stop = async () => {
     if (stopped) return;
@@ -93,7 +93,7 @@ async function setUp(
     await relay.close();
   };
   closers.push(stop);
-  return { server, api, relay, lines, stop };
+  return { server, api, relay, logged, secrets, stop };
 }
 
 /** An agent's CLI on the run door, with a run's token. */
@@ -324,7 +324,7 @@ describe('the relay', () => {
   });
 
   it('answers unauthenticated GET /healthz on both doors without asking the API or logging', async () => {
-    const { relay, api, lines } = await setUp();
+    const { relay, api, logged } = await setUp();
     for (const port of [relay.runPort, relay.internalPort]) {
       const ok = await fetch(`http://127.0.0.1:${port}/healthz`);
       expect(ok.status).toBe(200);
@@ -343,7 +343,7 @@ describe('the relay', () => {
     }
     expect(api.asked).toEqual([]);
     expect(api.calls).toEqual([]);
-    expect(lines).toEqual([]);
+    expect(logged.messages()).toEqual([]);
   });
 
   it('answers 503 on /healthz at both doors while it stops, until its sessions have ended', async () => {
@@ -383,18 +383,20 @@ describe('the relay', () => {
 
   it('names the door that could not listen, and nothing else of its configuration', async () => {
     const { relay, api } = await setUp();
-    const failed: unknown = await startRelay(
-      {
-        secret: RELAY_SECRET,
-        apiUrl: api.apiUrl,
-        host: '127.0.0.1',
-        runPort: 0,
-        internalHost: '127.0.0.1',
-        internalPort: relay.internalPort,
-        allowLoopback: true,
-      },
-      { log: () => {}, clock: systemClock },
-    ).catch((error: unknown) => error);
+    const config: RelayConfig = {
+      secret: RELAY_SECRET,
+      apiUrl: api.apiUrl,
+      host: '127.0.0.1',
+      runPort: 0,
+      internalHost: '127.0.0.1',
+      internalPort: relay.internalPort,
+      allowLoopback: true,
+    };
+    const failed: unknown = await startRelay(config, {
+      log: memoryLog().log,
+      clock: systemClock,
+      secrets: relaySecrets(config),
+    }).catch((error: unknown) => error);
     expect(failed).toBeInstanceOf(CannotListen);
     expect(failed).toMatchObject({
       message: `The internal door could not listen on 127.0.0.1:${relay.internalPort} (EADDRINUSE).`,

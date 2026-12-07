@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import { LIMITS } from '../domain/limits.js';
 import { canonicalToolsJson } from '../domain/tools.js';
 import type { ToolDefinition } from '../domain/tools.js';
@@ -347,7 +348,7 @@ describe('the reporter', () => {
   it('sends the calls every five seconds, in the order made', async () => {
     const clock = fakeClock();
     const api = fakeApi(() => ({ kind: 'unknown' }));
-    const reporter = createReporter(api, clock, () => {});
+    const reporter = createReporter(api, clock, memoryLog().log);
     for (const each of calls(0, 3)) reporter.add(each);
     await clock.advance(LIMITS.reportEveryMs - 1);
     expect(api.reported).toEqual([]);
@@ -362,7 +363,7 @@ describe('the reporter', () => {
   it('sends a full batch at once, and no more than a batch in one report', async () => {
     const clock = fakeClock();
     const api = fakeApi(() => ({ kind: 'unknown' }));
-    const reporter = createReporter(api, clock, () => {});
+    const reporter = createReporter(api, clock, memoryLog().log);
     for (const each of calls(0, LIMITS.reportBatch + 1)) reporter.add(each);
     await clock.advance(0);
     expect(api.reported.map((batch) => batch.length)).toEqual([LIMITS.reportBatch, 1]);
@@ -372,8 +373,8 @@ describe('the reporter', () => {
   it('keeps the calls a report did not carry, and sends them again', async () => {
     const clock = fakeClock();
     const api = fakeApi(() => ({ kind: 'unknown' }));
-    const lines: string[] = [];
-    const reporter = createReporter(api, clock, (line) => lines.push(line));
+    const logged = memoryLog();
+    const reporter = createReporter(api, clock, logged.log);
     api.answerReports('unavailable');
     for (const each of calls(0, 2)) reporter.add(each);
     await clock.advance(LIMITS.reportEveryMs);
@@ -385,7 +386,7 @@ describe('the reporter', () => {
     await clock.advance(LIMITS.reportEveryMs);
     expect(api.reported).toHaveLength(2);
     // Said once as the API stopped taking them, once as it took them again: counts, nothing more.
-    expect(lines).toEqual([
+    expect(logged.messages()).toEqual([
       'the API did not take a report of 2 calls; the relay keeps them and sends them again',
       'the API takes reports again',
     ]);
@@ -394,8 +395,8 @@ describe('the reporter', () => {
   it('keeps 1000 calls at most while the API takes none, dropping the oldest by count', async () => {
     const clock = fakeClock();
     const api = fakeApi(() => ({ kind: 'unknown' }));
-    const lines: string[] = [];
-    const reporter = createReporter(api, clock, (line) => lines.push(line));
+    const logged = memoryLog();
+    const reporter = createReporter(api, clock, logged.log);
     api.answerReports('unavailable');
     for (const each of calls(0, 1005)) reporter.add(each);
     await clock.advance(LIMITS.reportEveryMs);
@@ -403,27 +404,31 @@ describe('the reporter', () => {
     api.reported.length = 0;
     await clock.advance(LIMITS.reportEveryMs);
     expect(api.reported.flat()).toEqual(calls(5, 1000));
-    expect(lines).toContain('dropped the 5 oldest calls the API has not taken, past the 1000 kept');
+    expect(logged.messages()).toContain(
+      'dropped the 5 oldest calls the API has not taken, past the 1000 kept',
+    );
   });
 
   it('drops a report the API refused as a whole, saying how many', async () => {
     const clock = fakeClock();
     const api = fakeApi(() => ({ kind: 'unknown' }));
-    const lines: string[] = [];
-    const reporter = createReporter(api, clock, (line) => lines.push(line));
+    const logged = memoryLog();
+    const reporter = createReporter(api, clock, logged.log);
     api.answerReports('refused');
     for (const each of calls(0, 2)) reporter.add(each);
     await clock.advance(LIMITS.reportEveryMs);
     await clock.advance(LIMITS.reportEveryMs * 2);
     expect(api.reported).toEqual([calls(0, 2)]);
-    expect(lines).toEqual(['the API refused a report of 2 calls as a whole; they are dropped']);
+    expect(logged.messages()).toEqual([
+      'the API refused a report of 2 calls as a whole; they are dropped',
+    ]);
   });
 
   it('reports at most twenty refused calls of a run in a turn, counting the rest by number alone', async () => {
     const clock = fakeClock();
     const api = fakeApi(() => ({ kind: 'unknown' }));
-    const lines: string[] = [];
-    const reporter = createReporter(api, clock, (line) => lines.push(line));
+    const logged = memoryLog();
+    const reporter = createReporter(api, clock, logged.log);
     const refused = (sessionId: string, index: number): CallReport => ({
       ...call(index),
       sessionId,
@@ -446,7 +451,7 @@ describe('the reporter', () => {
     );
     expect(sent).toContainEqual(call(5000));
     expect(sent.filter((each) => each.sessionId === 'session-2')).toHaveLength(3);
-    expect(lines).toEqual([
+    expect(logged.messages()).toEqual([
       `left out 4980 refused calls, past the ${LIMITS.refusedReportsPerRun} a run may report in ${LIMITS.reportEveryMs / 1000} seconds`,
     ]);
     // The next turn, the run's refusals are reported again.
@@ -459,7 +464,7 @@ describe('the reporter', () => {
   it('sends a call held after a flush that found nothing', async () => {
     const clock = fakeClock();
     const api = fakeApi(() => ({ kind: 'unknown' }));
-    const reporter = createReporter(api, clock, () => {});
+    const reporter = createReporter(api, clock, memoryLog().log);
     await reporter.flush();
     reporter.add(call(0));
     await clock.advance(LIMITS.reportEveryMs);
@@ -473,7 +478,7 @@ describe('the reporter', () => {
   it('a full batch sent before its turn leaves the next calls reported at theirs', async () => {
     const clock = fakeClock();
     const api = fakeApi(() => ({ kind: 'unknown' }));
-    const reporter = createReporter(api, clock, () => {});
+    const reporter = createReporter(api, clock, memoryLog().log);
     for (const each of calls(0, LIMITS.reportBatch)) reporter.add(each);
     await clock.advance(0);
     expect(api.reported.flat()).toEqual(calls(0, LIMITS.reportBatch));
@@ -490,8 +495,8 @@ describe('the reporter', () => {
   it('says the refusals it left out at the next turn, with nothing else to send', async () => {
     const clock = fakeClock();
     const api = fakeApi(() => ({ kind: 'unknown' }));
-    const lines: string[] = [];
-    const reporter = createReporter(api, clock, (line) => lines.push(line));
+    const logged = memoryLog();
+    const reporter = createReporter(api, clock, logged.log);
     const refused = (index: number): CallReport => ({
       ...call(index),
       outcome: 'refused',
@@ -512,7 +517,7 @@ describe('the reporter', () => {
     reporter.add(refused(99));
     await clock.advance(LIMITS.reportEveryMs);
     expect(api.reported.flat()).toHaveLength(1 + LIMITS.refusedReportsPerRun);
-    expect(lines).toEqual([
+    expect(logged.messages()).toEqual([
       `left out 1 refused calls, past the ${LIMITS.refusedReportsPerRun} a run may report in ${LIMITS.reportEveryMs / 1000} seconds`,
     ]);
     expect(clock.pending()).toBe(0);
@@ -521,7 +526,7 @@ describe('the reporter', () => {
   it('sends what it holds as it closes, and nothing after', async () => {
     const clock = fakeClock();
     const api = fakeApi(() => ({ kind: 'unknown' }));
-    const reporter = createReporter(api, clock, () => {});
+    const reporter = createReporter(api, clock, memoryLog().log);
     for (const each of calls(0, 2)) reporter.add(each);
     await reporter.close();
     expect(api.reported).toEqual([calls(0, 2)]);

@@ -3,6 +3,7 @@ import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { connect, createServer } from 'node:net';
 import type { Server as NetServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import type { UpstreamTarget } from '../../application/ports.js';
 import type { ProbeAnswer } from '../../application/probe.js';
 import { CannotListen, addressOf } from '../../domain/doors.js';
@@ -100,17 +101,20 @@ function internalDoor(
   answer: (target: UpstreamTarget, signal: AbortSignal) => Promise<ProbeAnswer>,
 ) {
   const asked: Array<{ target: UpstreamTarget; signal: AbortSignal }> = [];
-  const lines: string[] = [];
-  const handle = createInternalDoor({
+  // The logger scrubs what the door holds, as the relay's does (`relaySecrets`).
+  const holder: { held(): string[] } = { held: () => [] };
+  const logged = memoryLog({ service: 'relay', secrets: () => holder.held() });
+  const door = createInternalDoor({
     secret: SECRET,
     probe: (target, signal) => {
       asked.push({ target, signal });
       return answer(target, signal);
     },
-    log: (line) => lines.push(line),
+    log: logged.log,
     deadlineMs: 200,
   });
-  return { handle, asked, lines };
+  holder.held = door.held;
+  return { handle: door.handle, held: door.held, asked, logged };
 }
 
 const probeRequest = (
@@ -202,7 +206,7 @@ describe('the internal door', () => {
     expect(door.asked).toEqual([]);
   });
 
-  it('answers 500 for a probe that failed in the relay, quoting nothing', async () => {
+  it('answers 500 for a probe that failed in the relay, quoting nothing, and logs its cause scrubbed', async () => {
     const door = internalDoor(async () => {
       throw new TypeError(`Cannot read ${KEY}`);
     });
@@ -210,8 +214,16 @@ describe('the internal door', () => {
     expect(answer.status).toBe(500);
     const text = await answer.text();
     expect(text).not.toContain('sk-sprocket');
-    expect(door.lines.join('\n')).not.toContain('sk-sprocket');
-    expect(door.lines).toEqual(['the internal door’s probe failed in the relay: TypeError']);
+    expect(door.logged.text()).not.toContain('sk-sprocket');
+    expect(door.logged.lines()).toMatchObject([
+      {
+        level: 'error',
+        msg: 'the internal door’s probe failed in the relay',
+        err: { type: 'TypeError', message: 'Cannot read [redacted]' },
+      },
+    ]);
+    // Held while the probe was answered, and let go after.
+    expect(door.held()).toEqual([]);
   });
 });
 
@@ -293,14 +305,14 @@ describe('the health check', () => {
 
 /** Both listeners on loopback, port 0, with the handlers given. */
 async function listening(run: Handler, internal: Handler, maxBytes = 1024) {
-  const lines: string[] = [];
+  const logged = memoryLog();
   const served = await serveRelay({
     run: { host: '127.0.0.1', port: 0, handle: run, maxBytes },
     internal: { host: '127.0.0.1', port: 0, handle: internal, maxBytes },
-    log: (line) => lines.push(line),
+    log: logged.log,
   });
   closers.push(() => served.close());
-  return { ...served, lines };
+  return { ...served, logged };
 }
 
 /**
@@ -434,7 +446,7 @@ describe('the listeners', () => {
         handle: async () => new Response('internal'),
         maxBytes: 1024,
       },
-      log: () => {},
+      log: memoryLog().log,
     });
     closers.push(() => served.close());
     expect(['127.0.0.1', '::1']).toContain(served.runHost);
@@ -462,7 +474,7 @@ describe('the listeners', () => {
         },
         maxBytes: 1024,
       },
-      log: () => {},
+      log: memoryLog().log,
     });
     closers.push(() => served.close());
     expect(served.runHost).toBe('127.0.0.1');
@@ -501,7 +513,7 @@ describe('the listeners', () => {
           handle: async () => new Response('internal'),
           maxBytes: 1024,
         },
-        log: () => {},
+        log: memoryLog().log,
       }).catch((error: unknown) => error);
     });
     expect(failed).toBeInstanceOf(CannotListen);
@@ -522,7 +534,7 @@ describe('the listeners', () => {
     const failed: unknown = await serveRelay({
       run: { host: '127.0.0.1', port: held, handle: async () => new Response(), maxBytes: 1024 },
       internal: { host: '127.0.0.1', port: 0, handle: async () => new Response(), maxBytes: 1024 },
-      log: () => {},
+      log: memoryLog().log,
     }).catch((error: unknown) => error);
     expect(failed).toBeInstanceOf(CannotListen);
     expect(failed).toMatchObject({
@@ -623,7 +635,7 @@ describe('the listeners', () => {
     expect([cancelled, aborted]).toEqual([true, true]);
   });
 
-  it('answer 500 for a handler that failed, and say so by name alone', async () => {
+  it('answer 500 for a handler that failed, and log its cause with the credential scrubbed', async () => {
     const served = await listening(
       async () => {
         throw new TypeError(`Cannot read ${KEY}`);
@@ -632,6 +644,13 @@ describe('the listeners', () => {
     );
     const answer = await fetch(`http://127.0.0.1:${served.runPort}/mcp/linear`);
     expect(answer.status).toBe(500);
-    expect(served.lines).toEqual(['a request to the run door failed in the relay: TypeError']);
+    expect(served.logged.lines()).toMatchObject([
+      {
+        level: 'error',
+        msg: 'a request to the run door failed in the relay',
+        err: { type: 'TypeError', message: 'Cannot read Bearer [redacted]' },
+      },
+    ]);
+    expect(served.logged.text()).not.toContain('sk-sprocket');
   });
 });

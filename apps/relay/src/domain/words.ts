@@ -122,8 +122,11 @@ export const RUN_WORDS = {
   serverSaid: (words: string, said: string) => `${words} The server said: ${said}`,
 } as const;
 
-/** A credential header's value, and its token when it is `<scheme> <token>`: what to redact. */
-function secretsIn(headerValues: readonly string[]): string[] {
+/**
+ * A credential header's value, and its token when it is `<scheme> <token>`: what to redact, and
+ * what the logger scrubs while the relay holds the credential.
+ */
+export function secretsIn(headerValues: readonly string[]): string[] {
   const secrets = new Set<string>();
   for (const value of headerValues) {
     const whole = value.trim();

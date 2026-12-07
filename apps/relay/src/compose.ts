@@ -6,7 +6,7 @@ import { runTokenCheck, sha256 } from './adapters/node/hasher.js';
 import { withHealth } from './adapters/node/health.js';
 import { BODY_MAX, createInternalDoor } from './adapters/node/internalDoor.js';
 import { serveRelay } from './adapters/node/server.js';
-import type { Clock, Log } from './application/ports.js';
+import type { Clock, Holder, Log } from './application/ports.js';
 import { probe } from './application/probe.js';
 import { createReporter } from './application/reporter.js';
 import { createResolveCache } from './application/resolveCache.js';
@@ -14,7 +14,8 @@ import { createRunDoor } from './application/runDoor.js';
 import type { RelayConfig } from './config.js';
 import { LIMITS } from './domain/limits.js';
 
-// What `main.ts` prints: it imports only this file and `config.ts`.
+// What the relay says as it starts, and why it could not: `main.ts` imports only this file,
+// `config.ts` and the logger.
 export { CannotListen, startedWords } from './domain/doors.js';
 
 /** The machine's clock, its timers never holding the process up. */
@@ -34,6 +35,23 @@ export const systemClock: Clock = {
  * minute of its `until`.
  */
 export const SWEEP_EVERY_MS = 30_000;
+
+/**
+ * Every secret the relay holds now, which the logger reads for every line and scrubs from it:
+ * `RELAY_SECRET`, and each run token and connection credential for as long as it is held, read
+ * from where it is kept (`hold`): the resolve cache, the run door's sessions and the internal
+ * door's probes, which `startRelay` adds before a door listens.
+ */
+export type RelaySecrets = {
+  (): string[];
+  hold(holder: Holder): void;
+};
+
+export function relaySecrets(config: RelayConfig): RelaySecrets {
+  const holders: Holder[] = [];
+  const secrets = (): string[] => [config.secret, ...holders.flatMap((holder) => holder.held())];
+  return Object.assign(secrets, { hold: (holder: Holder) => void holders.push(holder) });
+}
 
 /** A running relay: where its doors really listen, and how to stop it. */
 export type RunningRelay = {
@@ -56,14 +74,15 @@ export type RunningRelay = {
  * need. One guard serves the whole process (its connection pools are never closed), and one
  * opener over it serves both doors: the run door's sessions and the internal door's probes. The
  * guard's time is a call's (`LIMITS.callMs`), the longest a request may take; the opener bounds
- * a connect and a list more tightly. The tests build through it too, on port 0, so they test the
- * wiring that runs.
+ * a connect and a list more tightly. Everything that holds a run token or a credential is added
+ * to `secrets`, the logger's, before a door listens. The tests build through it too, on port 0,
+ * so they test the wiring that runs.
  */
 export async function startRelay(
   config: RelayConfig,
-  deps: { log: Log; clock: Clock },
+  deps: { log: Log; clock: Clock; secrets: RelaySecrets },
 ): Promise<RunningRelay> {
-  const { log, clock } = deps;
+  const { log, clock, secrets } = deps;
   const guarded = guardedFetch({
     allowLoopback: config.allowLoopback,
     maxBytes: LIMITS.messageBytes,
@@ -92,6 +111,9 @@ export async function startRelay(
     probe: (target, signal) => probe(open, sha256, target, signal),
     log,
   });
+  secrets.hold(cache);
+  secrets.hold(door);
+  secrets.hold(internal);
   // Made before the doors listen, since their health checks read it.
   let stopped = false;
   const stopping = (): boolean => stopped;
@@ -105,7 +127,7 @@ export async function startRelay(
     internal: {
       host: config.internalHost,
       port: config.internalPort,
-      handle: withHealth(internal, stopping),
+      handle: withHealth(internal.handle, stopping),
       maxBytes: BODY_MAX,
     },
     log,
@@ -118,7 +140,7 @@ export async function startRelay(
       cache.sweep();
       run
         .sweep()
-        .catch(() => log('a sweep of the sessions failed'))
+        .catch((error: unknown) => log.error('a sweep of the sessions failed', { err: error }))
         .finally(sweepLater);
     });
   };
