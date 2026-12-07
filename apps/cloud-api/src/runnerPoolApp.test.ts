@@ -48,6 +48,7 @@ import {
   postRunnerClaim,
   postRunnerRecordBatch,
   postRunnerRecordSeal,
+  postRunnerGiveUp,
   postRunnerRelease,
   postRunnerRenew,
   postRunnerUpdate,
@@ -301,6 +302,11 @@ function runner(runnerId: string, to?: Reach) {
       call(postRunnerRecordSeal, seal.sessionId, 'record/seal', { lease, seal }),
     release: (sessionId: string, lease: number) =>
       call(postRunnerRelease, sessionId, 'release', { lease }),
+    giveUp: (sessionId: string, lease: number, field?: string) => {
+      const body: Record<string, unknown> = { lease, reason: 'claim_unreadable' };
+      if (field !== undefined) body.field = field;
+      return call(postRunnerGiveUp, sessionId, 'give-up', body);
+    },
   };
 }
 
@@ -501,9 +507,14 @@ describe("the runner's routes refuse", () => {
       },
     ],
     [postRunnerRelease, sessionPath('s-1', 'release'), { runnerId: 'runner-a', lease: 1 }],
+    [
+      postRunnerGiveUp,
+      sessionPath('s-1', 'give-up'),
+      { runnerId: 'runner-a', lease: 0, reason: 'claim_unreadable' },
+    ],
   ];
 
-  it('are the seven the contract declares', () => {
+  it('are the eight the contract declares', () => {
     expect(RUNNER_ROUTES).toEqual(calls.map(([route]) => route));
   });
 
@@ -541,6 +552,7 @@ describe("the runner's routes refuse", () => {
       [postRunnerRecordBatch, sessionPath('s-1', 'record/batches'), RUNNER_RECORD_BODY_MAX_BYTES],
       [postRunnerRecordSeal, sessionPath('s-1', 'record/seal'), RUNNER_BODY_MAX_BYTES],
       [postRunnerRelease, sessionPath('s-1', 'release'), RUNNER_BODY_MAX_BYTES],
+      [postRunnerGiveUp, sessionPath('s-1', 'give-up'), RUNNER_BODY_MAX_BYTES],
     ] as const) {
       const padded = JSON.stringify({ ...lease, padding: 'x'.repeat(limit) });
       const answer = await asRunner(route, path, { body: padded });
@@ -1128,6 +1140,46 @@ describe("the pool's other answers", () => {
       },
     });
     expect([other.status, other.body]).toEqual([400, { error: 'invalid_request' }]);
+  });
+});
+
+describe('a claim its runner could not read', () => {
+  it('ends the session claim_unreadable, worded as a fault in Consola, and lets go of its lease', async () => {
+    const { owner, id, claim } = await claimedBy('runner-a');
+    const a = runner('runner-a');
+    expect(claim.lease).toBe(1);
+    logged.length = 0;
+
+    // Another runner, or the lease's own number, gives nothing up.
+    expect(await runner('runner-b').giveUp(id, 0)).toMatchObject({
+      status: 409,
+      body: { error: 'lease_lost' },
+    });
+    expect(await a.giveUp(id, claim.lease)).toMatchObject({
+      status: 409,
+      body: { error: 'lease_lost' },
+    });
+    expect(await sessionAs(owner, id)).toMatchObject({ status: 'starting', errorCode: null });
+
+    // A value where a field's path goes is refused unread, and never logged.
+    const token = claim.gitToken?.token ?? '';
+    const refused = await a.giveUp(id, 0, token);
+    expect([refused.status, refused.body]).toEqual([400, { error: 'invalid_request' }]);
+    expect(logged.join('\n')).not.toContain(token);
+
+    // The runner gives up the claim it made at 0, naming the field its reader refused.
+    const answer = await a.giveUp(id, 0, 'gitToken.token');
+    expect(answer.status).toBe(204);
+    expect(answer.headers.get('cache-control')).toBe('no-store');
+    expect(await sessionAs(owner, id)).toMatchObject({
+      status: 'failed',
+      error: null,
+      errorCode: 'claim_unreadable',
+    });
+    expect(await leaseRow(id)).toBeUndefined();
+    expect(logged.filter((line) => line.includes('`gitToken.token`'))).toHaveLength(1);
+    // Its claim made again finds the session ended.
+    expect(await a.claim(id, 0)).toMatchObject({ status: 410, body: { error: 'session_ended' } });
   });
 });
 

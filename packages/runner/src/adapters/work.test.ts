@@ -1,4 +1,5 @@
 import type {
+  GiveUpCall,
   Harness,
   LeaseCall,
   Renewal,
@@ -20,7 +21,7 @@ import { makeSessionSecrets } from '../core/sessionSecrets.ts';
 import type { SecretSource, SessionSecrets } from '../core/sessionSecrets.ts';
 import { CellUnreachable } from './cellApi.ts';
 import type { CellApi } from './cellApi.ts';
-import { makeUpdateSender, makeWork, UPDATES_HELD_MAX } from './work.ts';
+import { makeUpdateSender, makeWork, RENEWAL_UNREADABLE, UPDATES_HELD_MAX } from './work.ts';
 import { madeUpGitToken } from '../testing/gitTokens.ts';
 import type { CopyState, SandboxSessions, Say, UnsaidEnd, Work, WorkTiming } from './work.ts';
 
@@ -121,12 +122,19 @@ const UNREACHABLE: Unreachable = 'unreachable';
 /** The cell refused the call (a 400, a 413): `CellUnreachable` with `refused`, never sent again. */
 type Refused = 'refused';
 const REFUSED: Refused = 'refused';
+/**
+ * The cell answered, and the protocol's reader refused the answer, naming `gitToken.token`:
+ * `CellUnreachable` with `unreadable`, as the claim GitHub's stateless tokens once broke.
+ */
+type Unreadable = 'unreadable';
+const UNREADABLE: Unreadable = 'unreadable';
 
 type Call =
   | { route: 'work'; at: number; query: WorkQuery }
   | { route: 'claim'; at: number; sessionId: string; call: LeaseCall }
   | { route: 'renew'; at: number; sessionId: string; call: LeaseCall }
   | { route: 'release'; at: number; sessionId: string; call: LeaseCall }
+  | { route: 'giveUp'; at: number; sessionId: string; call: GiveUpCall }
   | { route: 'update'; at: number; sessionId: string; call: UpdateCall };
 
 /** What the stand-in cell answers, each changeable while a test runs. */
@@ -137,9 +145,12 @@ type Script = {
     sessionId: string,
     call: LeaseCall,
     attempt: number,
-  ) => SessionClaim | 'taken' | 'ended' | Unreachable | Refused;
+  ) => SessionClaim | 'taken' | 'ended' | Unreachable | Refused | Unreadable;
   /** `hang`: a renewal the cell never answers (it would time out after 30 s). */
-  renew: (sessionId: string, call: LeaseCall) => Renewal | 'lost' | Unreachable | Refused | 'hang';
+  renew: (
+    sessionId: string,
+    call: LeaseCall,
+  ) => Renewal | 'lost' | Unreachable | Refused | Unreadable | 'hang';
   /** `later`: an answer the cell gives once a test says so. */
   update: (
     sessionId: string,
@@ -155,6 +166,7 @@ type Script = {
     sessionId: string,
     call: LeaseCall,
   ) => 'released' | 'lost' | Unreachable | Refused | 'hang';
+  giveUp: (sessionId: string, call: GiveUpCall) => 'given-up' | 'lost' | Unreachable | Refused;
 };
 
 /** A cell that records every call and answers as its script says. */
@@ -167,6 +179,7 @@ const standInCell = () => {
     renew: () => renewalIn(2),
     update: () => 'applied',
     release: () => 'released',
+    giveUp: () => 'given-up',
   };
   const failed = (route: string, refused: boolean) =>
     Effect.fail(
@@ -175,10 +188,19 @@ const standInCell = () => {
         refused,
       }),
     );
-  const answer = <A>(route: string, value: A | Unreachable | Refused) =>
-    value === UNREACHABLE || value === REFUSED
-      ? failed(route, value === REFUSED)
-      : Effect.succeed(value);
+  const answer = <A>(route: string, value: A | Unreachable | Refused | Unreadable) =>
+    value === UNREADABLE
+      ? Effect.fail(
+          new CellUnreachable({
+            problem: `the cell's answer to ${route} is unreadable`,
+            refused: false,
+            unreadable: true,
+            field: 'gitToken.token',
+          }),
+        )
+      : value === UNREACHABLE || value === REFUSED
+        ? failed(route, value === REFUSED)
+        : Effect.succeed(value);
   const cell: CellApi = {
     work: (query) =>
       Effect.suspend(() => {
@@ -216,6 +238,11 @@ const standInCell = () => {
         const released = script.release(sessionId, call);
         return released === 'hang' ? Effect.never : answer('release', released);
       }),
+    giveUp: (sessionId, call) =>
+      Effect.suspend(() => {
+        calls.push({ route: 'giveUp', at: wallMs(), sessionId, call });
+        return answer('giveUp', script.giveUp(sessionId, call));
+      }),
   };
   const of = <R extends Call['route']>(route: R, sessionId?: string) =>
     calls.filter(
@@ -229,6 +256,7 @@ const standInCell = () => {
 type SessionCall =
   | { kind: 'start' | 'takeOver'; sessionId: string; claim: SessionClaim }
   | { kind: 'stop' | 'abandon' | 'claimed'; sessionId: string }
+  | { kind: 'fail'; sessionId: string; error: string }
   | { kind: 'writeGitToken'; sessionId: string; token: string }
   | { kind: 'leaveAll' };
 
@@ -257,6 +285,7 @@ const standInSessions = (secrets: SecretSource) => {
     start: (claim) => record({ kind: 'start', sessionId: claim.start.sessionId, claim }),
     takeOver: (claim) => record({ kind: 'takeOver', sessionId: claim.start.sessionId, claim }),
     stop: (sessionId) => record({ kind: 'stop', sessionId }),
+    fail: (sessionId, error) => record({ kind: 'fail', sessionId, error }),
     abandon: (sessionId) => record({ kind: 'abandon', sessionId }),
     writeGitToken: (sessionId, token) =>
       record({ kind: 'writeGitToken', sessionId, token }).pipe(
@@ -517,6 +546,80 @@ describe('the work: a start', () => {
       {
         script: (script) => {
           script.claim = () => REFUSED;
+        },
+      },
+    ));
+
+  it('gives a claim whose answer it cannot read up at once, and tells the cell why, naming the field alone', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          rig.cell.script.works.push(startWork('s1', 3));
+          yield* until('given up', () =>
+            rig.logged.some((line) => line.includes('gave up the claim of session s1 at lease 3')),
+          );
+          yield* pause(150);
+          // Never claimed again: the cell would answer the same, and the reader refuse it again.
+          expect(rig.cell.of('claim', 's1')).toHaveLength(1);
+          expect(rig.cell.of('giveUp', 's1').map(({ call }) => call)).toEqual([
+            { runnerId: RUNNER_ID, lease: 3, reason: 'claim_unreadable', field: 'gitToken.token' },
+          ]);
+          expect(rig.sessions.calls).toEqual([]);
+          expect(rig.book.size()).toBe(0);
+          expect(rig.secrets.values()).toEqual([POOL_TOKEN]);
+          // Its slot is back, and the poll goes on.
+          const polls = rig.cell.of('work').length;
+          yield* until('polled again', () => rig.cell.of('work').length > polls);
+        }),
+      {
+        script: (script) => {
+          script.claim = () => UNREADABLE;
+        },
+      },
+    ));
+
+  it('tells the cell again while it does not answer, until it is answered lost, and claims nothing again', () => {
+    let tries = 0;
+    return withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          rig.cell.script.works.push(startWork('s1', 3));
+          yield* until('answered', () =>
+            rig.logged.some((line) => line.includes('holds it for this claim no more')),
+          );
+          expect(rig.cell.of('giveUp', 's1')).toHaveLength(3);
+          expect(rig.cell.of('claim', 's1')).toHaveLength(1);
+          expect(rig.book.size()).toBe(0);
+        }),
+      {
+        script: (script) => {
+          script.claim = () => UNREADABLE;
+          script.giveUp = () => {
+            tries += 1;
+            return tries < 3 ? UNREACHABLE : 'lost';
+          };
+        },
+      },
+    );
+  });
+
+  it('leaves the lease to run out at the cell when it cannot tell the cell in a lease term', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          rig.cell.script.works.push(startWork('s1', 3));
+          yield* until('given up', () =>
+            rig.logged.some((line) => line.includes('could not tell the cell why')),
+          );
+          expect(rig.cell.of('giveUp', 's1').length).toBeGreaterThan(1);
+          expect(rig.cell.of('claim', 's1')).toHaveLength(1);
+          expect(rig.book.size()).toBe(0);
+        }),
+      {
+        timing: { ...FAST, claimForMs: 300 },
+        script: (script) => {
+          script.claim = () => UNREADABLE;
+          script.giveUp = () => UNREACHABLE;
         },
       },
     ));
@@ -1187,6 +1290,38 @@ describe('the work: a refused call', () => {
           script.renew = () => {
             refusals -= 1;
             return refusals >= 0 ? REFUSED : renewalIn(5);
+          };
+        },
+      },
+    );
+  });
+});
+
+describe('the work: a renewal it cannot read', () => {
+  it('fails its session once, in words, and goes on renewing the lease until it is let go', () => {
+    let unreadable = 3;
+    return withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          yield* holdS1(rig);
+          yield* until('renewed', () => rig.cell.of('renew', 's1').length > 3);
+          // Failed once, however many renewals could not be read: never stopped, never abandoned.
+          expect(rig.sessions.of('fail', 's1')).toEqual([
+            { kind: 'fail', sessionId: 's1', error: RENEWAL_UNREADABLE },
+          ]);
+          expect(RENEWAL_UNREADABLE).toContain('could not read');
+          expect(rig.sessions.of('stop', 's1')).toEqual([]);
+          expect(rig.sessions.of('abandon')).toEqual([]);
+          expect(rig.work.leaseOf('s1')).toEqual({ runnerId: RUNNER_ID, lease: 4 });
+          expect(
+            rig.logged.filter((line) => line.includes('renewal of lease 4 could not be read')),
+          ).toHaveLength(1);
+        }),
+      {
+        script: (script) => {
+          script.renew = () => {
+            unreadable -= 1;
+            return unreadable >= 0 ? UNREADABLE : renewalIn(5);
           };
         },
       },

@@ -41,6 +41,11 @@ export const CELL_FAILURE_CODES = {
   noModelKey: 'no_model_key',
   /** GitHub did not answer when the session's start needed it. */
   githubUnavailable: 'github_unavailable',
+  /**
+   * The runner that claimed the session could not read the claim's answer (the protocol's reader
+   * refused it), so it gave the claim up: a fault in Consola, never a runner that went away.
+   */
+  claimUnreadable: 'claim_unreadable',
 } as const;
 export type CellFailureCode = (typeof CELL_FAILURE_CODES)[keyof typeof CELL_FAILURE_CODES];
 

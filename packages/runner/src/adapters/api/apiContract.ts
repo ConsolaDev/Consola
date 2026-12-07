@@ -910,6 +910,136 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runner/sessions/{sessionId}/give-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A runner gives up a claim it could not read
+         * @description For a claim the app answered whose answer the runner's reader refused (`claim_unreadable`): the same claim would be answered the same, so the session cannot run. When that runner holds the lease the claim was answered with, the session ends `claim_unreadable` (a fault in Consola, worded as one, never as a runner that went away), the lease is let go, and a record the app holds unsealed is sealed `unfinished`. The field it names is logged; nothing else of the answer reaches the app.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description The session the call is about; a message the call carries may speak of no other. */
+                    sessionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RunnerGiveUpCall"];
+                };
+            };
+            responses: {
+                /** @description Given up, and the session ended. */
+                204: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description A query or a body the protocol's reader refuses: a field it does not name or of another shape, or a message about another session than the path names. Why is logged, never what was sent. */
+                400: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "invalid_request";
+                        };
+                    };
+                };
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read. */
+                401: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "runner_refused";
+                        };
+                    };
+                };
+                /** @description The runner does not hold the lease at that number: another runner took the session over, or the lease was let go. Nothing changed: the runner drops the session. */
+                409: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "lease_lost";
+                        };
+                    };
+                };
+                /** @description A body over what the app reads. */
+                413: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "too_large";
+                        };
+                    };
+                };
+                /** @description The body is not JSON (`Content-Type: application/json`). */
+                415: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unsupported_media_type";
+                        };
+                    };
+                };
+                /** @description The database does not answer. The runner calls again. */
+                503: {
+                    headers: {
+                        /** @description Never kept by a cache. */
+                        "Cache-Control"?: "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            error: "unavailable";
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -933,6 +1063,22 @@ export interface components {
             token: string;
             /** @description In whole seconds since the epoch. */
             expiresAt: number;
+        };
+        /** @description A runner gives up a session's claim it could not read. */
+        RunnerGiveUpCall: {
+            /** @description The runner, as it names itself in every call: a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`. */
+            runnerId: string;
+            /** @description The number the runner claimed at (the one it was offered), as its claim named it: it could not read the lease the claim was answered with. */
+            lease: number;
+            /**
+             * @description `claim_unreadable`: the app answered the claim, and the runner's reader refused the answer, as it would every time.
+             * @enum {string}
+             */
+            reason: "claim_unreadable";
+            /** @description The field the runner's reader refused (`gitToken.token`), when its reason named one: a field's path, never its value. */
+            field?: string;
+        } & {
+            [key: string]: unknown;
         };
         /** @description What every call about a session carries: the runner, and the lease's number it holds (for a claim, the number it was offered). */
         RunnerLeaseCall: {

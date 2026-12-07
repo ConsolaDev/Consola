@@ -648,7 +648,7 @@ parameter, never what it held.
 - **Who reads what.** The cloud app reads what the runner sends: the long
   poll's query (`readWorkQuery`; `workQueryParams` writes one, its inverse) and
   the calls that carry a lease (`readLeaseCall`, `readUpdateCall`,
-  `readBatchCall`, `readSealCall`). The runner reads what the cloud app answers:
+  `readBatchCall`, `readSealCall`) and a claim given up (`readGiveUpCall`). The runner reads what the cloud app answers:
   the work (`readRunnerWork`) and the answer to a batch or a seal
   (`readRecordAnswer`).
 - **The claim and the renewal** are the cloud app's answers, and **the host's
@@ -677,6 +677,21 @@ parameter, never what it held.
   sandbox's credential helper prints `password=<token>` from the token file's
   first line, so a line break must never reach it. The cloud app's contract
   says the same (`RunnerGitToken`'s `maxLength`).
+- **A claim given up** (`GiveUpCall`, read with `readGiveUpCall`). A claim's
+  answer the runner's reader refuses would be refused however often it
+  claimed again, so the runner never claims again: it gives the claim up at
+  once and says why, so the cloud app ends the session in its own words
+  rather than let its lease run out and read as a runner that went away. The
+  call is `runnerId`, `lease` (the number the claim was made at: the runner
+  could not read the lease it was answered), `reason` (one of
+  `GIVE_UP_REASONS`: `claim_unreadable`) and, when the reader's reason named
+  one, `field`, the field it refused, as a field's path (`isFieldPath`:
+  letters and digits, dotted, `GIVE_UP_FIELD_MAX` at most), which
+  `fieldOfReason` takes out of a reason's first span in backquotes. Never a
+  value: no key or token reaches the cloud app. A renewal's answer the reader
+  refuses is not given up so: the runner holds that lease, so it fails the
+  session in its own words and lets the lease go as for any end
+  (`packages/runner/AGENTS.md`, "The rings").
 - **The query** is `runnerId`, `slots` (a whole number from 0 to
   `RUNNER_SLOTS_MAX`, 1000), `harnesses` (known harnesses, comma-separated,
   each once, at least one) and `takeovers`, which is `1` or left out. A
@@ -705,7 +720,7 @@ parameter, never what it held.
   offered to another.
 - **The order the sides deploy in** goes by direction ("Changing the
   protocol"): the cloud app first for what it reads (the work query and the
-  lease, update, batch and seal calls), the runner first for what it reads
+  lease, update, batch, seal and give-up calls), the runner first for what it reads
   (the work, the claim, the renewal and a record's answer), and the host (its
   session template) before the runner for the follow request, which the host
   reads.
@@ -742,8 +757,9 @@ sent"). So the side that reads goes first: add a field or a message to the
 reader and its handling, then to the sender. Removing one goes the other way,
 the sender first. The order goes by direction, each on its own:
 
-- what the cloud app reads (the work query; the lease, update, batch and seal
-  calls, with the messages they carry): the cloud app before the runner;
+- what the cloud app reads (the work query; the lease, update, batch, seal and
+  give-up calls, with the messages they carry): the cloud app before the
+  runner;
 - what the runner reads (the work, the claim, the renewal and a record's
   answers): the runner before the cloud app;
 - what the runner reads of its host (the host's lines, a record's lines among

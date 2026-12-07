@@ -41,11 +41,19 @@
  *   the same however often it is sent). A refused update is dropped, and a refused end counts as
  *   taken, so the session is let go; a refused release abandons the session; a refused claim is
  *   given up. A renewal is the exception: it carries nothing but the lease, so it is made again.
+ * - **An answer the protocol's reader refuses is never waited out** (`CellUnreachable.unreadable`:
+ *   the cell answered, and would answer the same again). A claim's is given up at once, and the
+ *   cell told why (`giveUp`, `claim_unreadable`, naming the field the reader refused), so the
+ *   session ends as a fault in Consola rather than a runner that went away. A renewal's has landed
+ *   at the cell, but the runner cannot hear its stop, its expiry or a fresh token, so the session
+ *   fails in words (`RENEWAL_UNREADABLE`, once) and its lease is still renewed until it is let
+ *   go, as any ended session's is.
  * - **No line holds a secret.** Every line names ids, numbers and fixed words; the cell's
  *   reasons are logged by `cellApi.ts`, through `safeReason`.
  */
 import { LEASE_SECONDS } from '@consola/runner-protocol';
 import type {
+  GiveUpCall,
   Harness,
   LeaseCall,
   RunnerWork,
@@ -97,6 +105,12 @@ export type SandboxSessions = {
    */
   takeOver(claim: SessionClaim & { readonly takeover: Takeover }): Effect.Effect<void>;
   stop(sessionId: string): Effect.Effect<void>;
+  /**
+   * Fails the session with `error`, as the runner's own failure: its end says `failed` with it, and
+   * its sandbox is stopped. A session whose start has not begun starts nothing, and says it. A stop
+   * already under way stays as it is.
+   */
+  fail(sessionId: string, error: string): Effect.Effect<void>;
   /**
    * Stops reading and copying the session, letting go of its command and leaving its sandbox
    * running: another runner may hold it now.
@@ -150,6 +164,13 @@ export type Say = (
   update: SessionUpdate,
   sandboxId?: string,
 ) => Effect.Effect<void>;
+
+/**
+ * How a session whose renewal the runner could not read fails: the runner can no longer hear the
+ * cell's stop or a fresh git token for it, and the cell's answer would be the same again.
+ */
+export const RENEWAL_UNREADABLE =
+  "Consola's runner could not read the API's renewal of this session's lease, so it stopped the session. The fault is Consola's, not the session's.";
 
 /** The longest wait before a claim the cell did not answer is made again. */
 export const CLAIM_RETRY_MAX_MS = 5000;
@@ -454,6 +475,8 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
     const lastTokenWrite = new Map<string, Fiber.Fiber<void>>();
     /** The sessions whose lease was renewed to an expiry already past: said once each. */
     const pastExpirySaid = new Set<string>();
+    /** The sessions failed because a renewal of theirs could not be read: failed once each. */
+    const failedUnreadable = new Set<string>();
 
     const retryDelay = (failures: number) =>
       Duration.millis(retryDelayMs(failures, random(), timing.retryFirstMs, timing.retryMaxMs));
@@ -501,6 +524,7 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         stopsAsked.delete(sessionId);
         lastTokenWrite.delete(sessionId);
         pastExpirySaid.delete(sessionId);
+        failedUnreadable.delete(sessionId);
         book.drop(sessionId);
       });
 
@@ -514,6 +538,19 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         yield* sessions.abandon(sessionId);
         yield* forget(sessionId);
       });
+
+    /**
+     * Fails a session whose renewal the cell answered and the reader refused, once: the runner
+     * cannot hear its stop or a fresh token now, and the next answer would be the same.
+     */
+    const failUnreadable = (sessionId: string, lease: number): Effect.Effect<void> =>
+      Effect.suspend(() => {
+        if (failedUnreadable.has(sessionId)) return Effect.void;
+        failedUnreadable.add(sessionId);
+        return log(
+          `session ${sessionId}: the cell's renewal of lease ${lease} could not be read, and would not be again: the session fails`,
+        ).pipe(Effect.andThen(Effect.forkIn(sessions.fail(sessionId, RENEWAL_UNREADABLE), scope)));
+      }).pipe(Effect.asVoid);
 
     const lostLine = (sessionId: string) =>
       `session ${sessionId}'s lease is lost: it is left to the runner that holds it`;
@@ -544,6 +581,9 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         // Lost while the cell answered (an update's `lost`, say): no stop, no token, no expiry.
         if (answer === LOST || book.leaseOf(sessionId) === null) return { at: nowMs, late };
         if (Result.isFailure(answer)) {
+          // Answered and unreadable: the lease was renewed at the cell, which says no more to this
+          // runner of it. The renewals go on below, as after any failure, until it is let go.
+          if (answer.failure.unreadable === true) yield* failUnreadable(sessionId, lease.lease);
           // Refused or not answered alike: a renewal carries nothing but the lease.
           const expiry = book.expiryOf(sessionId) ?? 0;
           if (nowMs < expiry * 1000) {
@@ -670,8 +710,54 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
       });
 
     /**
+     * Tells the cell the runner gives up its claim of `work` (made at the number it was offered),
+     * whose answer its reader refused, naming the field the reader named: the cell ends the session
+     * `claim_unreadable`. Made again while the cell does not answer, for `claimForMs`; `lost` (the
+     * lease is not this claim's now) or a refusal ends it, and past the window the lease is left
+     * to run out at the cell.
+     */
+    const giveUpClaim = Effect.fn('giveUpClaim')(function* (
+      work: Extract<RunnerWork, { kind: 'start' }>,
+      field: string | undefined,
+    ) {
+      const { sessionId, lease } = work;
+      const call: GiveUpCall = { runnerId, lease, reason: 'claim_unreadable' };
+      if (field !== undefined) call.field = field;
+      const firstMs = yield* Clock.currentTimeMillis;
+      for (let failures = 1; ; failures += 1) {
+        const answer = yield* Effect.result(cell.giveUp(sessionId, call));
+        if (Result.isSuccess(answer)) {
+          return yield* log(
+            answer.success === 'given-up'
+              ? `gave up the claim of session ${sessionId} at lease ${lease}: its answer could not be read, and the cell ends the session`
+              : `gave up the claim of session ${sessionId} at lease ${lease}: the cell holds it for this claim no more`,
+          );
+        }
+        if (answer.failure.refused) {
+          return yield* log(
+            `the cell refused the give-up of session ${sessionId} at lease ${lease}: its lease runs out at the cell`,
+          );
+        }
+        const leftMs = firstMs + timing.claimForMs - (yield* Clock.currentTimeMillis);
+        if (leftMs <= 0) {
+          return yield* log(
+            `could not tell the cell why the claim of session ${sessionId} at lease ${lease} was given up: its lease runs out at the cell`,
+          );
+        }
+        const wait = retryDelayMs(
+          failures,
+          random(),
+          timing.claimRetryFirstMs,
+          timing.claimRetryMaxMs,
+        );
+        yield* Effect.sleep(Duration.millis(Math.min(wait, leftMs)));
+      }
+    });
+
+    /**
      * Claims an offered start at its number, again while the cell does not answer, for
-     * `claimForMs` after the first try; a refusal gives it up at once.
+     * `claimForMs` after the first try; a refusal gives it up at once, and so does an answer the
+     * reader refused, which the cell is then told of (`giveUpClaim`).
      */
     const claimAt = Effect.fn('claimAt')(function* (work: Extract<RunnerWork, { kind: 'start' }>) {
       const call = { runnerId, lease: work.lease };
@@ -686,6 +772,11 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           yield* log(
             `the cell refused the claim of session ${work.sessionId} at lease ${work.lease}`,
           );
+          return null;
+        }
+        // The cell answered, and its answer would be refused however often it was asked again.
+        if (answer.failure.unreadable === true) {
+          yield* giveUpClaim(work, answer.failure.field);
           return null;
         }
         const leftMs = firstMs + timing.claimForMs - (yield* Clock.currentTimeMillis);

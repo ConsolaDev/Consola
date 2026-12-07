@@ -1016,6 +1016,30 @@ describe('makeSandboxSessions', () => {
       }),
     ));
 
+  it('fails a ready session the work fails, in its words, and stops its sandbox: a stop after it changes nothing', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+        });
+        yield* h.start(startOf('session-acme-fail'));
+        yield* h.next;
+        yield* h.sessions.fail('session-acme-fail', 'The renewal could not be read.');
+        yield* h.untilEnded('session-acme-fail');
+        expect(h.fake.sandboxes[0]?.state).toBe('stopped');
+        yield* h.sessions.stop('session-acme-fail');
+        expect(finalsOf(h.sent, 'session-acme-fail')).toEqual([
+          {
+            type: 'session.update',
+            sessionId: 'session-acme-fail',
+            status: 'failed',
+            error: 'The renewal could not be read.',
+          },
+        ]);
+        expectNoSecret(h);
+      }),
+    ));
+
   it("stops the sandbox on the cell's stop and says stopped once", () =>
     run(
       Effect.gen(function* () {
@@ -2059,6 +2083,28 @@ describe('makeSandboxSessions, when a stop, an abandon or a token comes around a
           sessionId: 'session-acme-early',
           status: 'failed',
           error: STOPPED_BEFORE_READY,
+        });
+        expect(h.fake.sandboxes).toHaveLength(0);
+        expect(h.said).toHaveLength(1);
+        expectNoSecret(h);
+      }),
+    ));
+
+  it('makes no sandbox for a session failed before its start began, and says its failure', () =>
+    run(
+      Effect.gen(function* () {
+        const h = yield* harness({
+          fake: { programs: { 'consola-session-start': readyUntilStopped() } },
+        });
+        yield* h.sessions
+          .fail('session-acme-early-fail', 'The renewal could not be read.')
+          .pipe(Effect.timeout(Duration.seconds(1)));
+        yield* h.start(startOf('session-acme-early-fail'));
+        expect(yield* h.next).toEqual({
+          type: 'session.update',
+          sessionId: 'session-acme-early-fail',
+          status: 'failed',
+          error: 'The renewal could not be read.',
         });
         expect(h.fake.sandboxes).toHaveLength(0);
         expect(h.said).toHaveLength(1);

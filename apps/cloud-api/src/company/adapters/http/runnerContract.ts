@@ -1,6 +1,7 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import {
   GIT_TOKEN_MAX,
+  GIVE_UP_REASONS,
   HARNESSES,
   LEASE_SECONDS,
   OFFER_HOLD_SECONDS,
@@ -165,6 +166,26 @@ const LeaseCall = z.looseObject({ runnerId: RunnerId, lease: Lease }).openapi('R
     "What every call about a session carries: the runner, and the lease's number it holds (for a claim, the number it was offered).",
 });
 
+const GiveUpCall = z
+  .looseObject({
+    runnerId: RunnerId,
+    lease: Lease.openapi({
+      description:
+        'The number the runner claimed at (the one it was offered), as its claim named it: it could not read the lease the claim was answered with.',
+    }),
+    reason: z.enum(GIVE_UP_REASONS).openapi({
+      description:
+        "`claim_unreadable`: the app answered the claim, and the runner's reader refused the answer, as it would every time.",
+    }),
+    field: z.string().optional().openapi({
+      description:
+        "The field the runner's reader refused (`gitToken.token`), when its reason named one: a field's path, never its value.",
+    }),
+  })
+  .openapi('RunnerGiveUpCall', {
+    description: "A runner gives up a session's claim it could not read.",
+  });
+
 const UpdateCall = z
   .looseObject({
     runnerId: RunnerId,
@@ -208,14 +229,10 @@ const body = <Schema extends z.ZodType>(schema: Schema) => ({
 
 const GitToken = z
   .strictObject({
-    token: z
-      .string()
-      .min(1)
-      .max(GIT_TOKEN_MAX)
-      .openapi({
-        description:
-          "A secret: kept in the sandbox alone, never logged. Opaque visible ASCII, the protocol's `isGitToken`: GitHub's stateless installation tokens are about 520 characters.",
-      }),
+    token: z.string().min(1).max(GIT_TOKEN_MAX).openapi({
+      description:
+        "A secret: kept in the sandbox alone, never logged. Opaque visible ASCII, the protocol's `isGitToken`: GitHub's stateless installation tokens are about 520 characters.",
+    }),
     expiresAt: Epoch,
   })
   .openapi('RunnerGitToken', {
@@ -403,6 +420,21 @@ export const postRunnerRecordSeal = createRoute({
       failure('unavailable'),
       'The database does not answer, or the copy moved meanwhile: nothing was kept, and the runner sends it again.',
     ),
+  },
+});
+
+export const postRunnerGiveUp = createRoute({
+  method: 'post',
+  path: '/api/runner/sessions/{sessionId}/give-up',
+  summary: 'A runner gives up a claim it could not read',
+  description:
+    "For a claim the app answered whose answer the runner's reader refused (`claim_unreadable`): the same claim would be answered the same, so the session cannot run. When that runner holds the lease the claim was answered with, the session ends `claim_unreadable` (a fault in Consola, worded as one, never as a runner that went away), the lease is let go, and a record the app holds unsealed is sealed `unfinished`. The field it names is logged; nothing else of the answer reaches the app.",
+  request: { params, ...body(GiveUpCall) },
+  responses: {
+    204: { description: 'Given up, and the session ended.', headers: noStore },
+    ...bodyFailures,
+    409: lost,
+    503: unavailable,
   },
 });
 

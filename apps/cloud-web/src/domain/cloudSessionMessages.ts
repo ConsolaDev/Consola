@@ -147,7 +147,7 @@ type Failed = Pick<CloudSession, 'error' | 'errorCode' | 'repository' | 'harness
 /**
  * A failure the API decided itself, by its code. The agent run's codes are for a run the API
  * could not hand to a runner when the pull request's event arrived: it was recorded failed, and
- * nothing ran. The last four are the shared pool's.
+ * nothing ran. The last five are the shared pool's.
  */
 const FAILURE_CODE_WORDS: Readonly<Record<CellFailureCode, (session: Failed) => string>> = {
   runner_restarted: () => 'The runner restarted.',
@@ -168,6 +168,8 @@ const FAILURE_CODE_WORDS: Readonly<Record<CellFailureCode, (session: Failed) => 
   no_model_key: ({ harness }) =>
     `This workspace has no ${HARNESS_NAMES[harness] ?? harness} key (Settings › Model keys), so this never started.`,
   github_unavailable: () => 'GitHub didn’t answer when this started, so it never started.',
+  claim_unreadable: () =>
+    'Consola’s runner couldn’t read this session’s start from Consola’s API, so it never started. The fault is Consola’s, not the session’s.',
 };
 
 /**

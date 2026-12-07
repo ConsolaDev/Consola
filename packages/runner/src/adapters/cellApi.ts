@@ -1,4 +1,5 @@
 import {
+  fieldOfReason,
   readRecordAnswer,
   readRenewal,
   readRunnerWork,
@@ -8,6 +9,7 @@ import {
 } from '@consola/runner-protocol';
 import type {
   BatchCall,
+  GiveUpCall,
   LeaseCall,
   ReadResult,
   RecordAnswer,
@@ -33,10 +35,13 @@ import type { paths } from './api/apiContract.ts';
  *
  * - **Every answer is read again.** The types check nothing that arrives, so a 2xx body goes
  *   through the protocol's reader (`readRunnerWork`, `readSessionClaim`, `readRenewal`,
- *   `readRecordAnswer`), and what it refuses is `CellUnreachable`, logged with the reader's
- *   reason through `safeReason`.
+ *   `readRecordAnswer`), and what it refuses is `CellUnreachable` marked `unreadable`, with the
+ *   field the reader named (`fieldOfReason`), logged with the reader's reason through
+ *   `safeReason`. The cell would answer the same call the same, so a caller never makes it again
+ *   as if the cell were away: a claim is given up (`giveUp`), and a renewal fails its session.
  * - **A status is a decision, or the cell is unreachable.** 409 `lease_taken` (a claim) is
- *   `'taken'`, 410 `'ended'`, 409 `lease_lost` `'lost'`; 204 is no work, `'applied'`, `'released'`.
+ *   `'taken'`, 410 `'ended'`, 409 `lease_lost` `'lost'`; 204 is no work, `'applied'`, `'released'`,
+ *   `'given-up'`.
  *   Any other status (401, 400, 413, 503, one the route does not declare) and every network
  *   failure or timeout is `CellUnreachable`. It is `refused` for 400 and 413 alone (the cell read
  *   the call and refused it, so the same call is never sent again), and the caller tries any other
@@ -59,6 +64,17 @@ export class CellUnreachable extends Schema.TaggedError<CellUnreachable>()('Cell
    * declare, the network, a timeout, an answer the protocol's reader refuses), which may pass.
    */
   refused: Schema.Boolean,
+  /**
+   * The cell answered (a 2xx) and the protocol's reader refused the answer: it would refuse the
+   * same answer every time, so the call is not made again as if the cell were away. Absent for
+   * every other failure.
+   */
+  unreadable: Schema.optionalKey(Schema.Boolean),
+  /**
+   * With `unreadable`, the field the reader's reason named, as a field's path (`fieldOfReason`):
+   * never what it held.
+   */
+  field: Schema.optionalKey(Schema.String),
 }) {
   override get message(): string {
     return this.problem;
@@ -88,6 +104,8 @@ export type CellApi = {
   batch(sessionId: string, call: BatchCall): Effect.Effect<RecordAnswer | 'lost', CellUnreachable>;
   seal(sessionId: string, call: SealCall): Effect.Effect<RecordAnswer | 'lost', CellUnreachable>;
   release(sessionId: string, call: LeaseCall): Effect.Effect<'released' | 'lost', CellUnreachable>;
+  /** Gives up a claim the runner could not read, saying why: the cell ends the session. */
+  giveUp(sessionId: string, call: GiveUpCall): Effect.Effect<'given-up' | 'lost', CellUnreachable>;
 };
 
 export type CellApiOptions = {
@@ -100,7 +118,7 @@ export type CellApiOptions = {
 };
 
 /** The route a line names, never a session. */
-type Route = 'work' | 'claim' | 'renew' | 'update' | 'batch' | 'seal' | 'release';
+type Route = 'work' | 'claim' | 'renew' | 'update' | 'batch' | 'seal' | 'release' | 'give-up';
 
 /** What came back: a status and the body's JSON, or `undefined` for none or one that is no JSON. */
 type Answered = { readonly status: number; readonly body: unknown };
@@ -213,11 +231,20 @@ export function makeCellApi(options: CellApiOptions): CellApi {
   const unexpected = (route: Route, status: number) =>
     unreachable(`the cell answered ${route} ${status}`, status === 400 || status === 413);
 
-  /** A body read again with the protocol's reader, or the cell unreachable with its reason. */
-  const reading = <T>(route: Route, read: ReadResult<T>): Effect.Effect<T, CellUnreachable> =>
-    read.ok
-      ? Effect.succeed(read.value)
-      : unreachable(`the cell's answer to ${route} is unreadable (${safeReason(read.reason)})`);
+  /**
+   * A body read again with the protocol's reader, or the cell unreachable with its reason, marked
+   * `unreadable` with the field the reason names.
+   */
+  const reading = <T>(route: Route, read: ReadResult<T>): Effect.Effect<T, CellUnreachable> => {
+    if (read.ok) return Effect.succeed(read.value);
+    const problem = `the cell's answer to ${route} is unreadable (${safeReason(read.reason)})`;
+    const field = fieldOfReason(read.reason);
+    const failure =
+      field === undefined
+        ? new CellUnreachable({ problem, refused: false, unreadable: true })
+        : new CellUnreachable({ problem, refused: false, unreadable: true, field });
+    return options.log(problem).pipe(Effect.andThen(Effect.fail(failure)));
+  };
 
   const errorCode = (body: unknown): string | undefined =>
     typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string'
@@ -332,6 +359,20 @@ export function makeCellApi(options: CellApiOptions): CellApi {
       if (answered.status === 204) return 'released';
       if (answered.status === 409 && errorCode(answered.body) === 'lease_lost') return 'lost';
       return yield* unexpected('release', answered.status);
+    }),
+
+    giveUp: Effect.fn('giveUp')(function* (sessionId: string, call: GiveUpCall) {
+      const answered = yield* send('give-up', CELL_CALL_TIMEOUT, (signal) =>
+        client.POST('/api/runner/sessions/{sessionId}/give-up', {
+          params: pathOf(sessionId),
+          body: call,
+          signal,
+          ...bearer,
+        }),
+      );
+      if (answered.status === 204) return 'given-up';
+      if (answered.status === 409 && errorCode(answered.body) === 'lease_lost') return 'lost';
+      return yield* unexpected('give-up', answered.status);
     }),
   };
 }

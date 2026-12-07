@@ -1022,7 +1022,9 @@ every status.
   alone (below). A failure says the runner's message as it came, or the
   sentence for the API's code (`runner_restarted`, `runner_unreachable`,
   `runner_failed`, the shared pool's `runner_lost`, `start_waited_too_long`,
-  `no_model_key`, which names the harness, and `github_unavailable`, and an
+  `no_model_key`, which names the harness, `github_unavailable` and
+  `claim_unreadable`, which says the fault is Consola's and never that a
+  runner went away, and an
   agent run's four: see "Agent runs"), never a code.
 - **The chat** (`ui/SessionChat.tsx`) is `@consola/conversation-ui`'s
   `ConversationTimeline` and, below it, its `ConversationComposer`, with the

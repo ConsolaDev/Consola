@@ -190,6 +190,8 @@ export const FAILURE_WORDS: Record<CellFailureCode, string> = {
   start_waited_too_long: 'No runner had room for this run in time, so nothing ran.',
   no_model_key: "The workspace has no model key for the first agent's harness, so nothing ran.",
   github_unavailable: 'GitHub did not answer when this run started, so nothing ran.',
+  claim_unreadable:
+    "Consola's runner could not read this run's start from Consola's API, so nothing ran. The fault is Consola's, not the run's.",
 };
 
 /** `text` cut to at most `REQUEST_TEXT_MAX_BYTES` of UTF-8, at a whole character. */

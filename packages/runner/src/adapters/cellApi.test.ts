@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import {
   AGENT_RUN_FILES_MAX_BYTES,
   AGENT_RUN_PROMPT_MAX,
+  GIT_TOKEN_MAX,
   SESSION_CLAIM_MAX_BYTES,
   workQueryParams,
 } from '@consola/runner-protocol';
@@ -274,6 +275,15 @@ describe('the calls about a session', () => {
     expect(cell.seen[0]?.url).toBe(`/api/runner/sessions/${SESSION}/release`);
   });
 
+  it('give-up posts its call and is given up on 204', async () => {
+    const cell = await startCell(() => ({ status: 204 }));
+    const { api } = setUp(cell);
+    const call = { ...LEASE, reason: 'claim_unreadable', field: 'gitToken.token' } as const;
+    expect(await run(api.giveUp(SESSION, call))).toBe('given-up');
+    expect(cell.seen[0]?.url).toBe(`/api/runner/sessions/${SESSION}/give-up`);
+    expect(JSON.parse(cell.seen[0]?.body ?? '')).toEqual(call);
+  });
+
   it('puts a session id that holds / ? and # in one encoded path segment', async () => {
     const id = 'sprocket/a?b#c d%e';
     const cell = await startCell(() => ({ status: 204 }));
@@ -306,6 +316,7 @@ describe('what each status means', () => {
     expect(await run(api.batch(SESSION, batch))).toBe('lost');
     expect(await run(api.seal(SESSION, seal))).toBe('lost');
     expect(await run(api.release(SESSION, LEASE))).toBe('lost');
+    expect(await run(api.giveUp(SESSION, { ...LEASE, reason: 'claim_unreadable' }))).toBe('lost');
   });
 
   it('is unreachable on 401, 400, 413, 503 and a status the route does not declare', async () => {
@@ -335,9 +346,13 @@ describe('what each status means', () => {
         api.batch(SESSION, batch),
         api.seal(SESSION, seal),
         api.release(SESSION, LEASE),
+        api.giveUp(SESSION, { ...LEASE, reason: 'claim_unreadable' }),
       ];
       for (const call of calls) {
-        expect((await unreachable(call)).refused).toBe(status === 400 || status === 413);
+        const failure = await unreachable(call);
+        expect(failure.refused).toBe(status === 400 || status === 413);
+        // Only a 2xx the reader refuses is unreadable.
+        expect(failure.unreadable).toBeUndefined();
       }
     }
   });
@@ -424,11 +439,27 @@ describe('what the cell answers', () => {
     ];
     for (const [route, json, call] of cases) {
       const { api, lines } = setUp(await startCell(() => ({ status: 200, json })));
-      // The cell took the call; its answer is what the runner cannot read.
-      expect((await unreachable(call(api))).refused).toBe(false);
+      // The cell took the call; its answer is what the runner cannot read, and would not be.
+      const failure = await unreachable(call(api));
+      expect(failure.refused).toBe(false);
+      expect(failure.unreadable).toBe(true);
       expect(lines).toHaveLength(1);
       expect(lines[0]).toContain(route);
     }
+  });
+
+  it("names the field a claim's reader refused, and never its value", async () => {
+    const token = `${CLAIM.gitToken.token}${'x'.repeat(GIT_TOKEN_MAX)}`;
+    const json = { ...CLAIM, gitToken: { ...CLAIM.gitToken, token } };
+    const { api, lines } = setUp(await startCell(() => ({ status: 200, json })));
+    const failure = await unreachable(api.claim(SESSION, LEASE));
+    expect(failure).toMatchObject({ unreadable: true, field: 'gitToken.token', refused: false });
+    expect(lines.join('\n')).toContain('`gitToken.token`');
+    expect(lines.join('\n')).not.toContain(CLAIM.gitToken.token.slice(0, 24));
+    // A reason that names no field gives none.
+    const bare = setUp(await startCell(() => ({ status: 200, json: [] })));
+    expect(await unreachable(bare.api.claim(SESSION, LEASE))).toMatchObject({ unreadable: true });
+    expect((await unreachable(bare.api.claim(SESSION, LEASE))).field).toBeUndefined();
   });
 
   it('is unreachable on a body that is not JSON or is too large', async () => {

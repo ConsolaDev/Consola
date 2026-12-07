@@ -2953,6 +2953,7 @@ describe('routes', () => {
       'POST /api/runner/sessions/:sessionId/record/batches',
       'POST /api/runner/sessions/:sessionId/record/seal',
       'POST /api/runner/sessions/:sessionId/release',
+      'POST /api/runner/sessions/:sessionId/give-up',
       'GET /api/health',
     ]);
   });

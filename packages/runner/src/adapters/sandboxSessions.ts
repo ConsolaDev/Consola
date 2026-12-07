@@ -316,6 +316,8 @@ type Held = {
 type Early = {
   /** The cell's stop: the start makes no sandbox, and says the session failed. */
   stop: boolean;
+  /** The work failed the session (`fail`): the start makes no sandbox, and says this failure. */
+  failure: string | null;
   /** Let go: the start does nothing at all. */
   abandoned: boolean;
   /** A fresh token, which the start writes instead of its claim's. */
@@ -444,7 +446,7 @@ export const makeSandboxSessions = (
     const earlyOf = (sessionId: string): Early => {
       const found = early.get(sessionId);
       if (found !== undefined) return found;
-      const made: Early = { stop: false, abandoned: false, gitToken: null };
+      const made: Early = { stop: false, failure: null, abandoned: false, gitToken: null };
       remember(early, sessionId, made);
       return made;
     };
@@ -1512,6 +1514,12 @@ export const makeSandboxSessions = (
           );
           return null;
         }
+        const failure = asked?.failure ?? null;
+        if (failure !== null && takeover === null) {
+          yield* endedUnstarted(sessionId, failure);
+          yield* log(`session ${sessionId}: failed before its start began; nothing is started`);
+          return null;
+        }
         if (asked?.stop === true && takeover === null) {
           yield* endedUnstarted(sessionId, STOPPED_BEFORE_READY);
           yield* log(`session ${sessionId}: stopped before its start began; nothing is started`);
@@ -1552,6 +1560,9 @@ export const makeSandboxSessions = (
         held.set(sessionId, session);
         // A takeover the cell stopped before it began: its sandbox is stopped once attached.
         if (asked?.stop === true) yield* Deferred.succeed(session.stopSignal, { kind: 'cell' });
+        if (failure !== null) {
+          yield* Deferred.succeed(session.stopSignal, { kind: 'failed', error: failure });
+        }
         return session;
       });
 
@@ -1593,6 +1604,16 @@ export const makeSandboxSessions = (
         }
         yield* Deferred.succeed(session.stopSignal, { kind: 'cell' });
         yield* Deferred.await(session.done);
+      }),
+      fail: Effect.fn('SandboxSessions.fail')(function* (sessionId: string, error: string) {
+        const session = held.get(sessionId);
+        if (session === undefined) {
+          // Its start has not begun: it makes no sandbox, and says this failure.
+          if (!over.has(sessionId)) earlyOf(sessionId).failure = error;
+          return;
+        }
+        // The first reason to stop wins: a stop already under way stays as it is.
+        yield* Deferred.succeed(session.stopSignal, { kind: 'failed', error });
       }),
       abandon: Effect.fn('SandboxSessions.abandon')(function* (sessionId: string) {
         const session = held.get(sessionId);

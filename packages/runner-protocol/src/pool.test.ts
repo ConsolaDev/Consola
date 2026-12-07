@@ -4,7 +4,10 @@ import { conversationRecordEnd, conversationRecordHead } from './conversationRec
 import { EMPTY_RECORD_COPY_POINT } from './conversationRecordCopy.js';
 import { SESSION_CLAIM_MAX_BYTES } from './messages.js';
 import {
+  fieldOfReason,
   GIT_TOKEN_MAX,
+  GIVE_UP_FIELD_MAX,
+  isFieldPath,
   isGitToken,
   isModelKey,
   isRunnerId,
@@ -14,6 +17,7 @@ import {
   MODEL_KEY_MIN,
   OFFER_HOLD_SECONDS,
   readBatchCall,
+  readGiveUpCall,
   readHostFollowRequest,
   readLeaseCall,
   readRecordAnswer,
@@ -636,6 +640,75 @@ describe('the renewal', () => {
     );
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason).not.toContain(TOKEN);
+  });
+});
+
+describe('a claim given up', () => {
+  const call = {
+    runnerId: 'runner-1',
+    lease: 0,
+    reason: 'claim_unreadable',
+    field: 'gitToken.token',
+  };
+
+  it('reads a give-up, with and without the field its reader refused', () => {
+    expect(readGiveUpCall(wire(call))).toEqual({ ok: true, value: call });
+    const { field: _field, ...bare } = call;
+    expect(readGiveUpCall(wire(bare))).toEqual({ ok: true, value: bare });
+  });
+
+  it.each([
+    ['another reason', { ...call, reason: 'bored' }],
+    ['no reason', { runnerId: 'runner-1', lease: 0 }],
+    ['a field that is a value', { ...call, field: 'ghs_1234567_eyJhbGci.x y' }],
+    ['a field with a backquote', { ...call, field: 'gitToken`' }],
+    ['an empty field', { ...call, field: '' }],
+    ['a null field', { ...call, field: null }],
+    ['a field past its cap', { ...call, field: 'a'.repeat(GIVE_UP_FIELD_MAX + 1) }],
+    ['a bad runner id', { ...call, runnerId: '-x' }],
+    ['a negative lease', { ...call, lease: -1 }],
+    ['an extra field', { ...call, extra: 1 }],
+  ])('refuses %s', (_name, value) => {
+    expect(readGiveUpCall(wire(value)).ok).toBe(false);
+  });
+
+  it("takes a field's path alone out of a reader's reason, never what it held", () => {
+    expect(isFieldPath('gitToken.token')).toBe(true);
+    expect(isFieldPath('a'.repeat(GIVE_UP_FIELD_MAX))).toBe(true);
+    expect(isFieldPath('gitToken token')).toBe(false);
+    expect(fieldOfReason('`gitToken.token` is not a git token')).toBe('gitToken.token');
+    expect(fieldOfReason('`start` is not a session start: `agentRun` is not an object')).toBe(
+      'start',
+    );
+    expect(fieldOfReason('the claim is not an object')).toBeUndefined();
+    expect(fieldOfReason('`a b` is not a field')).toBeUndefined();
+    // The claim the runner refused before 4096: its reason names the field, and the field alone
+    // goes to the cell.
+    const start = {
+      type: 'session.start',
+      sessionId: 's1',
+      workspaceId: 'ws-1',
+      repository: 'sprocket/catalog-portal',
+      harness: 'claude',
+      passPublicKeyPem: 'key',
+    };
+    const token = `${STATELESS_TOKEN}${'x'.repeat(GIT_TOKEN_MAX)}`;
+    const refusal = readSessionClaim(
+      wire({
+        lease: 1,
+        leaseExpiresAt: 5,
+        start,
+        modelKey: 'sk-test-0123456789',
+        gitToken: { token, expiresAt: 5 },
+        takeover: null,
+      }),
+      's1',
+    );
+    expect(refusal.ok).toBe(false);
+    if (!refusal.ok) {
+      expect(fieldOfReason(refusal.reason)).toBe('gitToken.token');
+      expect(refusal.reason).not.toContain(STATELESS_TOKEN.slice(0, 20));
+    }
   });
 });
 

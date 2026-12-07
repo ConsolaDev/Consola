@@ -1684,7 +1684,7 @@ instead, and every start answers `no_runner`.
   `errorCode` is a code the app decided itself (`CELL_FAILURE_CODES`:
   `runner_restarted`, which only older rows hold, `runner_unreachable`,
   `runner_failed` for a failure a runner reported without a message,
-  `runnerFailure`, the shared pool's four, next, and an agent run's four,
+  `runnerFailure`, the shared pool's five, next, and an agent run's four,
   below), which `cloud-web` words. A failed row
   has exactly one of them, so a runner can never forge a code by naming one in
   its message, and the web never shows a code as text.
@@ -1693,7 +1693,10 @@ instead, and every start answers `no_runner`.
   lease went away and no other took it over in time. `start_waited_too_long`:
   the start waited in line past the longest wait and no runner took it.
   `no_model_key`: the workspace had no key for the session's harness.
-  `github_unavailable`: GitHub did not answer when the start needed it. The
+  `github_unavailable`: GitHub did not answer when the start needed it.
+  `claim_unreadable`: the runner that claimed the session could not read the
+  claim's answer and gave the claim up (below, "The runner pool"), a fault in
+  Consola, worded as one and never as a runner that went away. The
   pool's sweep also ends a starting session no lease holds
   `runner_unreachable` (below, "The runner pool").
 - **Stop never waits for the runner.** A person can always end a session
@@ -2496,6 +2499,7 @@ number is, which the records' store shares.
   | `POST …/record/batches` | 200 `RunnerRecordAnswer`, 409 `lease_lost`, 503 (nothing kept: send it again), 400, 401, 413, 415 |
   | `POST …/record/seal` | as a batch |
   | `POST …/release` | 204, 409 `lease_lost`, 503, 400, 401, 413, 415 |
+  | `POST …/give-up` | 204, 409 `lease_lost`, 503, 400, 401, 413, 415 |
 
   Each checks, in this order, and the first that refuses answers:
   1. `Authorization: Bearer <a pool token>`, by the route's own middleware
@@ -2504,7 +2508,7 @@ number is, which the records' store shares.
      with `WWW-Authenticate: Bearer`, before anything else is read. With no
      runner configured every call is 401;
   2. the body's size (`RUNNER_BODY_MAX_BYTES`, 64 KiB, for a claim, a
-     renewal, a seal and a release; an update `RUNNER_UPDATE_BODY_MAX_BYTES`,
+     renewal, a seal, a release and a give-up; an update `RUNNER_UPDATE_BODY_MAX_BYTES`,
      the protocol's `SESSION_UPDATE_MAX_BYTES`, 4 MiB, since an agent run's
      report alone can pass 80,000 characters; a batch
      `RUNNER_RECORD_BODY_MAX_BYTES`, the protocol's largest batch and 64 KiB),
@@ -2517,8 +2521,10 @@ number is, which the records' store shares.
      quotes a field name the runner chose), never the body;
   5. the lease, at the runner and the number the call names: a renewal, an
      update, a batch, a seal and a release are 409 `lease_lost` unless that
-     runner holds the lease there, and change nothing; a claim is 409
-     `lease_taken` or 410 `session_ended` (below).
+     runner holds the lease there, and change nothing; a give-up names the
+     number its claim was made at, and is 409 `lease_lost` unless that runner
+     holds the lease at the next one, the number its claim was answered; a
+     claim is 409 `lease_taken` or 410 `session_ended` (below).
 
   Every answer is `Cache-Control: no-store`. A store that fails is 503
   `unavailable`, logged by the route and the ids alone, never what it threw.
@@ -2540,7 +2546,7 @@ number is, which the records' store shares.
     again at the same number, and is answered the same lease.
   - The renewal: 200 holds the lease to the new `leaseExpiresAt`; `stop: true`
     is a stop, as above; a `gitToken` replaces the last.
-  - An update, a release: 204 is taken. A batch or a seal: the record's answer
+  - An update, a release, a give-up: 204 is taken. A batch or a seal: the record's answer
     (`record.ack`, `record.resend` from the first the copy lacks,
     `record.refused`); 503 is nothing kept, sent again.
   - 409 `lease_lost`, on any call under a lease: another runner took the
@@ -2592,8 +2598,10 @@ number is, which the records' store shares.
   `SessionClaim`: the lease, when it runs out, the `session.start` (the
   repository only when there is one, the pass key's public half, and the agent
   run the start was queued with, never the row's), the key, the token (null
-  exactly when there is no repository) and the takeover. A claim made again
-  mints again. A start whose credentials fail ends at its claim, `failed`,
+  exactly when there is no repository) and the takeover. The token is opaque
+  to the app: it hands GitHub's on as GitHub gave it, and the protocol reads
+  it as visible ASCII up to `GIT_TOKEN_MAX` (GitHub's stateless installation
+  tokens are about 520 characters). A start whose credentials fail ends at its claim, `failed`,
   with the runner's claim let go (`release` at the claimed number) and 410
   `session_ended`: no key `no_model_key`; a repository no installation of the
   workspace covers, or a token GitHub refuses, `repository_not_offered`.
@@ -2606,6 +2614,21 @@ number is, which the records' store shares.
   `renewedAt` at the last renewal of the runner it takes over from, so the
   takeover window counts from there however often the session is claimed and
   never renewed, until its new holder renews it.
+- **A claim given up** (`giveUpClaim`, `POST …/give-up`, the protocol's
+  `GiveUpCall`). A runner whose reader refused a claim's answer (a 200) gives
+  the claim up at once, rather than claim again for a lease term, since the
+  app would answer the same and the reader refuse it again (`claim_unreadable`,
+  2026-12-07: a protocol that capped a git token at 255 characters refused
+  every claim with GitHub's stateless tokens, and each such run read "went
+  away"). The call names the number the claim was made at, since the runner
+  could not read the lease it was answered, and the field the reader refused
+  (`gitToken.token`), a field's path and never a value. When that runner holds
+  the lease at the next number, the session ends `failed`,
+  `claim_unreadable`, the lease is let go (and the polls woken), and a record
+  held unsealed is sealed `unfinished` (a claim never read copied none); the
+  field is logged on the line that says so. A store that fails is 503, and the
+  runner gives it up again; any other number or runner is 409 `lease_lost`
+  and changes nothing. `runner_lost` stays for a runner that went away.
 - **The renewal** (`renewSession`) is `renewHeldLease` (its `stop`), and, for
   a session that goes on with a pinned repository whose last token has less
   than `GIT_TOKEN_REFRESH_SECONDS` (15 minutes) left, a fresh token, kept on

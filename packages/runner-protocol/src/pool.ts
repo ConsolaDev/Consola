@@ -246,6 +246,64 @@ export function readSealCall(json: unknown, sessionId: string): ReadResult<SealC
   return read({ ...lease.value, seal: seal.value });
 }
 
+/**
+ * Why a runner gives a session's claim up: `claim_unreadable`, the cell answered the claim (a
+ * 200) and the runner's reader refused the answer, which it would refuse however often it claimed
+ * again, so the session cannot run.
+ */
+export const GIVE_UP_REASONS = ['claim_unreadable'] as const;
+export type GiveUpReason = (typeof GIVE_UP_REASONS)[number];
+
+/** The most characters of the field a give-up names. */
+export const GIVE_UP_FIELD_MAX = 128;
+
+/** A field of the protocol, as a reader's reason names one: `gitToken.token`, `start`. */
+const FIELD_PATH = /^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*$/;
+
+/** A field of the protocol, named by its path: letters and digits, dotted, `GIVE_UP_FIELD_MAX` at most. */
+export function isFieldPath(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= GIVE_UP_FIELD_MAX && FIELD_PATH.test(value);
+}
+
+/**
+ * The field a reader's reason names first (its first span in backquotes), when that is a field's
+ * path, else undefined. A reason names fields and never their contents, and this keeps only a
+ * path, so it can go to the cell.
+ */
+export function fieldOfReason(reason: string): string | undefined {
+  const named = /`([^`]*)`/.exec(reason)?.[1];
+  return isFieldPath(named) ? named : undefined;
+}
+
+/**
+ * A runner gives up the claim it made at `lease` (the number it was offered, as its claim named
+ * it, since it could not read the lease the cell granted), for `reason`, naming the `field` its
+ * reader refused when the reason named one. Never a value: no key or token reaches the cell.
+ */
+export type GiveUpCall = LeaseCall & { reason: GiveUpReason; field?: string };
+
+/** Reads a give-up call, strictly. */
+export function readGiveUpCall(json: unknown): ReadResult<GiveUpCall> {
+  if (!isRecord(json)) return refused('the call is not an object');
+  const withField = Object.hasOwn(json, 'field');
+  const fields = fieldProblem(
+    json,
+    ['runnerId', 'lease', 'reason', ...(withField ? ['field'] : [])],
+    'the call',
+  );
+  if (fields !== null) return refused(fields);
+  const lease = readLeaseFields(json);
+  if (!lease.ok) return lease;
+  const { reason, field } = json;
+  if (!GIVE_UP_REASONS.some((known) => known === reason)) {
+    return refused('`reason` is not a reason to give a claim up');
+  }
+  const why = reason as GiveUpReason;
+  if (!withField) return read({ ...lease.value, reason: why });
+  if (!isFieldPath(field)) return refused("`field` is not a field's path");
+  return read({ ...lease.value, reason: why, field });
+}
+
 /** What cloud-api answers a batch or a seal: an ack, a resend or a refusal of the record. */
 export type RecordAnswer = RecordAck | RecordResend | RecordRefusal;
 

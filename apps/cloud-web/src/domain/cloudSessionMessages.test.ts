@@ -14,11 +14,18 @@ describe('the shared pool’s failure codes', () => {
     'start_waited_too_long',
     'no_model_key',
     'github_unavailable',
+    'claim_unreadable',
   ] as const;
   it('each have words of their own, none a failure with no code has', () => {
     const words = codes.map((errorCode) => failedWords({ ...base, errorCode }));
     expect(new Set(words).size).toBe(codes.length);
     expect(words).not.toContain(failedWords({ ...base, errorCode: null }));
+  });
+  it('says a claim the runner could not read is a fault in Consola, never a runner that went away', () => {
+    const words = failedWords({ ...base, errorCode: 'claim_unreadable' });
+    expect(words).toContain('couldn’t read this session’s start');
+    expect(words).toContain('fault is Consola’s');
+    expect(words).not.toContain('went away');
   });
   it('names the harness a missing key was for', () => {
     expect(failedWords({ ...base, errorCode: 'no_model_key' })).toContain('no Claude Code key');

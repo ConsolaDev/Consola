@@ -2,6 +2,7 @@ import { RUNNERS_ONLINE_WITHIN_SECONDS } from '@consola/runner-protocol';
 import type {
   AgentRun,
   BatchCall,
+  GiveUpCall,
   LeaseCall,
   RecordAnswer,
   RunnerWork,
@@ -239,6 +240,35 @@ export async function releaseLease(
   const session = await endAsLost(ports, sessionId, now);
   await sealLeftUnsealed(ports, sessionId, session?.endedAt ?? null);
   return 'released';
+}
+
+/**
+ * A runner gives up the claim it made at `call.lease`, which it could not read (`claim_unreadable`:
+ * its reader refused the answer, and would refuse it every time). The claim was answered the lease
+ * at the next number, so `lost` when that runner does not hold it there (another claim, a takeover,
+ * or a give-up answered before), and nothing changes. Otherwise, in this order: the session ends
+ * `failed` with the reason as its code, so the person reads a fault in Consola rather than a runner
+ * that went away (a store that fails throws, and the runner gives it up again); the lease is let go
+ * at that number; and a record the app holds unsealed is sealed `unfinished` (a claim that was
+ * never read copied nothing, so there is none). The field the runner's reader refused is logged:
+ * the protocol's reader took a field's path alone, never what it held.
+ */
+export async function giveUpClaim(
+  ports: PoolPorts,
+  sessionId: string,
+  call: GiveUpCall,
+): Promise<'given-up' | 'lost'> {
+  const claimed = call.lease + 1;
+  if ((await ports.leases.heldBy(sessionId, call.runnerId, claimed)) === null) return 'lost';
+  const now = ports.clock.nowSeconds();
+  const ending = await endFailed(ports, sessionId, CELL_FAILURE_CODES.claimUnreadable, now);
+  ports.report(
+    `The pool ended session ${sessionId}: runner ${call.runnerId} could not read its claim at ${call.lease} (${call.reason}${call.field === undefined ? '' : `, \`${call.field}\``}).`,
+  );
+  if (!(await ports.leases.release(sessionId, call.runnerId, claimed))) return 'given-up';
+  await sealLeftUnsealed(ports, sessionId, ending?.session.endedAt ?? null);
+  ports.wake();
+  return 'given-up';
 }
 
 /**
