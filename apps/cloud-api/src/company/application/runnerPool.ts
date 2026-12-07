@@ -2,6 +2,7 @@ import { RUNNERS_ONLINE_WITHIN_SECONDS } from '@consola/runner-protocol';
 import type {
   AgentRun,
   BatchCall,
+  GiveUpCall,
   LeaseCall,
   RecordAnswer,
   RunnerWork,
@@ -16,7 +17,7 @@ import { SHARED_POOL, sweepStep, unleasedEnd } from '../domain/runnerLease.js';
 import type { RunnerLease, StartFacts, SweepStep } from '../domain/runnerLease.js';
 import type { HeldCopy } from '../domain/sessionRecord.js';
 import { applyRunnerUpdate, UPDATE_ATTEMPTS } from './cloudSessions.js';
-import type { ModelKeyReader, PoolPorts, SessionRepositories } from './ports.js';
+import type { KeptGitToken, ModelKeyReader, PoolPorts, SessionRepositories } from './ports.js';
 import { keepSandboxLink } from './sandboxLinks.js';
 import { receiveRecordMessage, sealUnfinished } from './sessionRecords.js';
 
@@ -69,14 +70,16 @@ export async function lookForWork(ports: PoolPorts, query: WorkQuery): Promise<R
 }
 
 /**
- * A lease a runner claimed, the session it runs, for a takeover what it takes over, and the agent
- * run its start was queued with (null for a person's session), which only a claim reads.
+ * A lease a runner claimed, the session it runs, for a takeover what it takes over, the agent run
+ * its start was queued with (null for a person's session) and the git token the lease keeps,
+ * sealed (null for none), which only a claim reads.
  */
 export type Claimed = {
   lease: RunnerLease;
   session: CloudSession;
   takeover: Takeover | null;
   agentRun: AgentRun | null;
+  gitToken: KeptGitToken | null;
 };
 
 export type ClaimAnswer =
@@ -129,9 +132,9 @@ export async function claimLease(
   );
   if (result.kind === 'gone') return ENDED;
   if (result.kind === 'taken') return TAKEN;
-  const { lease, copy, agentRun } = result;
+  const { lease, copy, agentRun, gitToken } = result;
   if (!lease.takeover) {
-    return { kind: 'claimed', claimed: { lease, session, takeover: null, agentRun } };
+    return { kind: 'claimed', claimed: { lease, session, takeover: null, agentRun, gitToken } };
   }
   if (lease.sandboxId === null) {
     ports.report(
@@ -140,7 +143,7 @@ export async function claimLease(
     return TAKEN;
   }
   const takeover = { sandboxId: lease.sandboxId, startedAt: session.createdAt, copy };
-  return { kind: 'claimed', claimed: { lease, session, takeover, agentRun } };
+  return { kind: 'claimed', claimed: { lease, session, takeover, agentRun, gitToken } };
 }
 
 /**
@@ -239,6 +242,49 @@ export async function releaseLease(
   const session = await endAsLost(ports, sessionId, now);
   await sealLeftUnsealed(ports, sessionId, session?.endedAt ?? null);
   return 'released';
+}
+
+/**
+ * A runner gives up the claim it made at `call.lease`, which it could not read (`claim_unreadable`:
+ * its reader refused the answer, and would refuse it every time). The claim was answered the lease
+ * at the next number, so `lost` when that runner does not hold it there (another claim, a takeover,
+ * or a give-up answered before), and nothing changes. A takeover's lease (`takeover`, which the
+ * lease keeps once offered for takeover) is `refused`, and nothing changes either: its session ran
+ * before the claim, and `claim_unreadable` says nothing ran, so it is left to run out, and the
+ * sweep offers it again or ends it `runner_lost`, as any takeover its runner never renewed.
+ * Otherwise, in this order: the session ends `failed` with the reason as its code, so the person
+ * reads a fault in Consola rather than a runner that went away (a store that fails throws, and the
+ * runner gives it up again); the lease is let go at that number; and a record the app holds
+ * unsealed is sealed `unfinished` (a claim that was never read copied nothing, so there is none).
+ * The field the runner's reader refused is logged: the protocol's reader took a field's path alone,
+ * never what it held.
+ */
+export async function giveUpClaim(
+  ports: PoolPorts,
+  sessionId: string,
+  call: GiveUpCall,
+): Promise<'given-up' | 'lost' | 'refused'> {
+  const claimed = call.lease + 1;
+  const lease = await ports.leases.heldBy(sessionId, call.runnerId, claimed);
+  if (lease === null) return 'lost';
+  if (lease.takeover) {
+    ports.report(
+      `The pool refused runner ${call.runnerId}'s give-up of session ${sessionId} at ${call.lease}: it is a takeover, whose session ran before the claim, so its lease runs out instead.`,
+    );
+    return 'refused';
+  }
+  const now = ports.clock.nowSeconds();
+  const ending = await endFailed(ports, sessionId, CELL_FAILURE_CODES.claimUnreadable, now);
+  const why = `${call.reason}${call.field === undefined ? '' : `, \`${call.field}\``}`;
+  ports.report(
+    ending?.endedHere === true
+      ? `The pool ended session ${sessionId}: runner ${call.runnerId} could not read its claim at ${call.lease} (${why}).`
+      : `Runner ${call.runnerId} gave up its claim of session ${sessionId} at ${call.lease} (${why}): the session had ended already.`,
+  );
+  if (!(await ports.leases.release(sessionId, call.runnerId, claimed))) return 'given-up';
+  await sealLeftUnsealed(ports, sessionId, ending?.session.endedAt ?? null);
+  ports.wake();
+  return 'given-up';
 }
 
 /**

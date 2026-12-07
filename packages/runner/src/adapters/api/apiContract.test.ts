@@ -93,6 +93,7 @@ describe('apiContract.ts', () => {
     const filtered = runnerSpecOf(loadSpec());
     expect(Object.keys(objectOf(filtered.paths)).sort()).toEqual([
       '/api/runner/sessions/{sessionId}/claim',
+      '/api/runner/sessions/{sessionId}/give-up',
       '/api/runner/sessions/{sessionId}/record/batches',
       '/api/runner/sessions/{sessionId}/record/seal',
       '/api/runner/sessions/{sessionId}/release',

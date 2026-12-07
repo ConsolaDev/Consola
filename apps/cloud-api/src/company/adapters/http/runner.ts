@@ -2,6 +2,7 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import {
   CONVERSATION_RECORD_BATCH_MAX_BYTES,
   readBatchCall,
+  readGiveUpCall,
   readLeaseCall,
   readSealCall,
   readUpdateCall,
@@ -16,6 +17,7 @@ import type { ClaimPorts } from '../../application/runnerClaims.js';
 import { claimSession, renewSession } from '../../application/runnerClaims.js';
 import {
   applyLeasedUpdate,
+  giveUpClaim,
   lookForWork,
   receiveLeasedRecord,
   releaseLease,
@@ -24,6 +26,7 @@ import { oneLineOf } from '../../domain/oneLine.js';
 import {
   getRunnerWork,
   postRunnerClaim,
+  postRunnerGiveUp,
   postRunnerRecordBatch,
   postRunnerRecordSeal,
   postRunnerRelease,
@@ -54,9 +57,13 @@ export const RUNNER_ROUTES = [
   postRunnerRecordBatch,
   postRunnerRecordSeal,
   postRunnerRelease,
+  postRunnerGiveUp,
 ];
 
-/** The most of a claim's, a renewal's, a seal's or a release's body the app reads, in bytes. */
+/**
+ * The most of a claim's, a renewal's, a seal's, a release's or a give-up's body the app reads, in
+ * bytes.
+ */
 export const RUNNER_BODY_MAX_BYTES = 64 * 1024;
 
 /**
@@ -324,6 +331,26 @@ export function registerRunnerRoutes(app: OpenAPIHono, deps: RunnerRouteDeps): v
       return c.body(null, 204, NO_STORE);
     } catch {
       failedOn('release', named(sessionId));
+      return unavailable(c);
+    }
+  });
+
+  app.openapi({ ...postRunnerGiveUp, middleware: leaseCall }, async (c) => {
+    if (pool === null) return unavailable(c);
+    const { sessionId } = c.req.valid('param');
+    const call = readGiveUpCall(c.req.valid('json'));
+    if (!call.ok) {
+      refusedBecause('give-up', call.reason);
+      return invalid(c);
+    }
+    try {
+      const given = await giveUpClaim(pool, sessionId, call.value);
+      if (given === 'lost') return lost(c);
+      // A takeover's: refused, as a call the app reads and answers the same every time.
+      if (given === 'refused') return invalid(c);
+      return c.body(null, 204, NO_STORE);
+    } catch {
+      failedOn('give-up', named(sessionId));
       return unavailable(c);
     }
   });

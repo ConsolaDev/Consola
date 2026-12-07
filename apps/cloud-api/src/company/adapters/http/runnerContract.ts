@@ -1,5 +1,7 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import {
+  GIT_TOKEN_MAX,
+  GIVE_UP_REASONS,
   HARNESSES,
   LEASE_SECONDS,
   OFFER_HOLD_SECONDS,
@@ -164,6 +166,26 @@ const LeaseCall = z.looseObject({ runnerId: RunnerId, lease: Lease }).openapi('R
     "What every call about a session carries: the runner, and the lease's number it holds (for a claim, the number it was offered).",
 });
 
+const GiveUpCall = z
+  .looseObject({
+    runnerId: RunnerId,
+    lease: Lease.openapi({
+      description:
+        'The number the runner claimed at (the one it was offered), as its claim named it: it could not read the lease the claim was answered with.',
+    }),
+    reason: z.enum(GIVE_UP_REASONS).openapi({
+      description:
+        "`claim_unreadable`: the app answered the claim, and the runner's reader refused the answer, as it would every time.",
+    }),
+    field: z.string().optional().openapi({
+      description:
+        "The field the runner's reader refused (`gitToken.token`), when its reason named one: a field's path, never its value.",
+    }),
+  })
+  .openapi('RunnerGiveUpCall', {
+    description: "A runner gives up a session's claim it could not read.",
+  });
+
 const UpdateCall = z
   .looseObject({
     runnerId: RunnerId,
@@ -207,8 +229,9 @@ const body = <Schema extends z.ZodType>(schema: Schema) => ({
 
 const GitToken = z
   .strictObject({
-    token: z.string().openapi({
-      description: 'A secret: kept in the sandbox alone, never logged.',
+    token: z.string().min(1).max(GIT_TOKEN_MAX).openapi({
+      description:
+        "A secret: kept in the sandbox alone, never logged. Opaque visible ASCII, the protocol's `isGitToken`: GitHub's stateless installation tokens are about 520 characters.",
     }),
     expiresAt: Epoch,
   })
@@ -316,7 +339,7 @@ export const postRunnerClaim = createRoute({
   method: 'post',
   path: '/api/runner/sessions/{sessionId}/claim',
   summary: 'A runner claims the session it was offered',
-  description: `At the number it was offered. The answer holds the session's start, the workspace's model key and, for a session with a repository, a git token for it. The same runner's claim made again (its answer lost on the wire) is answered the same lease, with a token minted again. A start whose credentials are missing or refused ends at its claim (\`session_ended\`): no model key ends it \`no_model_key\`, a repository the workspace's installations no longer cover \`repository_not_offered\`; GitHub not answering is \`unavailable\` until half a lease term (${LEASE_SECONDS / 2} seconds by default) passed since the claim, then it ends \`github_unavailable\`.`,
+  description: `At the number it was offered. The answer holds the session's start, the workspace's model key and, for a session with a repository, a git token for it. The same runner's claim made again (its answer lost on the wire) is answered the same lease, with the same token while it has a quarter of an hour left (the app keeps it on the lease, sealed): no token is minted for an answer that was lost. A start whose credentials are missing or refused ends at its claim (\`session_ended\`): no model key ends it \`no_model_key\`, a repository the workspace's installations no longer cover \`repository_not_offered\`; GitHub not answering is \`unavailable\` until half a lease term (${LEASE_SECONDS / 2} seconds by default) passed since the claim, then it ends \`github_unavailable\`.`,
   request: { params, ...body(LeaseCall) },
   responses: {
     200: json(RunnerSessionClaim, 'The runner holds the lease, and runs the session.'),
@@ -397,6 +420,21 @@ export const postRunnerRecordSeal = createRoute({
       failure('unavailable'),
       'The database does not answer, or the copy moved meanwhile: nothing was kept, and the runner sends it again.',
     ),
+  },
+});
+
+export const postRunnerGiveUp = createRoute({
+  method: 'post',
+  path: '/api/runner/sessions/{sessionId}/give-up',
+  summary: 'A runner gives up a claim it could not read',
+  description:
+    "For a claim the app answered whose answer the runner's reader refused (`claim_unreadable`): the same claim would be answered the same, so the session cannot run. When that runner holds the lease the claim was answered with, the session ends `claim_unreadable` (a fault in Consola, worded as one, never as a runner that went away), the lease is let go, and a record the app holds unsealed is sealed `unfinished`. The field it names is logged; nothing else of the answer reaches the app. A takeover's claim is never given up (its session ran before it): 400 `invalid_request`, and its lease runs out instead.",
+  request: { params, ...body(GiveUpCall) },
+  responses: {
+    204: { description: 'Given up, and the session ended.', headers: noStore },
+    ...bodyFailures,
+    409: lost,
+    503: unavailable,
   },
 });
 

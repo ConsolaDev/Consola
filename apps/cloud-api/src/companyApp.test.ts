@@ -390,6 +390,7 @@ const OPEN_ROUTES: Record<string, number> = {
   'POST /api/runner/sessions/:sessionId/record/batches': 401,
   'POST /api/runner/sessions/:sessionId/record/seal': 401,
   'POST /api/runner/sessions/:sessionId/release': 401,
+  'POST /api/runner/sessions/:sessionId/give-up': 401,
 };
 
 /** The methods that change something, which the front door lets through only from the web app. */

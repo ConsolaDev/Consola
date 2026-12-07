@@ -21,6 +21,17 @@ export const REPOSITORY = { id: 101, fullName: 'sprocket/catalog-portal' };
 /** Every token the stand-in hands out starts so, so a test can look for any of them. */
 export const TOKEN_PREFIX = 'ghs_sprocket';
 
+/**
+ * A made-up token in the shape of GitHub's stateless installation tokens, every app's since
+ * 2026-11-30 (`ghs_<app id>_<JWT>`, about 520 characters, no maximum documented): `name` (which
+ * starts with `TOKEN_PREFIX`), then a JWT's three base64url parts, its signature made up.
+ */
+export function statelessToken(name: string): string {
+  const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const head = `${name}_${part({ alg: 'RS256', typ: 'JWT' })}.${part({ sub: name, note: 'made up' })}.`;
+  return `${head}${'FakeSignature-0123456789_'.repeat(24).slice(0, Math.max(16, 520 - head.length))}`;
+}
+
 /** A token the stand-in minted: to list an installation's repositories, or for a session's. */
 export type Mint = {
   token: string;
@@ -108,7 +119,7 @@ function answer(stand: StandInGitHub, request: IncomingMessage, response: Server
       const repositoryIds = body.repository_ids ?? null;
       const permissions = body.permissions ?? {};
       const kind = repositoryIds === null ? 'listing' : 'session';
-      const token = `${TOKEN_PREFIX}_${kind}_${stand.mints.length + 1}`;
+      const token = statelessToken(`${TOKEN_PREFIX}_${kind}_${stand.mints.length + 1}`);
       stand.mints.push({ token, repositoryIds, permissions });
       if (repositoryIds === null) return json(201, { token, expires_at: expiresAt });
       return json(201, {

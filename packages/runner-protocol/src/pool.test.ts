@@ -4,6 +4,11 @@ import { conversationRecordEnd, conversationRecordHead } from './conversationRec
 import { EMPTY_RECORD_COPY_POINT } from './conversationRecordCopy.js';
 import { SESSION_CLAIM_MAX_BYTES } from './messages.js';
 import {
+  fieldOfReason,
+  GIT_TOKEN_MAX,
+  GIVE_UP_FIELD_MAX,
+  isFieldPath,
+  isGitToken,
   isModelKey,
   isRunnerId,
   isSandboxId,
@@ -12,6 +17,7 @@ import {
   MODEL_KEY_MIN,
   OFFER_HOLD_SECONDS,
   readBatchCall,
+  readGiveUpCall,
   readHostFollowRequest,
   readLeaseCall,
   readRecordAnswer,
@@ -31,6 +37,13 @@ import type { WorkQuery } from './pool.js';
 
 /** What the other side really sends: the value after `JSON.stringify` and `JSON.parse`. */
 const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
+
+/**
+ * Made up, in the shape of GitHub's stateless installation tokens (`ghs_<app id>_<JWT>`, the
+ * format every app's tokens have had since 2026-11-30): 520 characters, past the 255 the readers
+ * once capped a token at.
+ */
+const STATELESS_TOKEN = `ghs_1234567_eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiIxMjM0NTY3Iiwic3ViIjoiaW5zdGFsbGF0aW9uLTAwMDEiLCJyZXBvIjoic3Byb2NrZXQvY2F0YWxvZy1wb3J0YWwiLCJleHAiOjE3OTAwMDM2MDAsIm5vdGUiOiJtYWRlIHVwIGZvciB0ZXN0cyJ9.${'FakeSignatureForConsolaTests-0123456789_'.repeat(8).slice(0, 310)}`;
 
 const SECRET = 'secret-ish-value';
 
@@ -353,10 +366,27 @@ describe('isModelKey', () => {
   });
 });
 
+describe('isGitToken', () => {
+  it('takes a token as opaque visible ASCII, up to the cap', () => {
+    expect(STATELESS_TOKEN).toHaveLength(520);
+    expect(GIT_TOKEN_MAX).toBe(4096);
+    expect(isGitToken(STATELESS_TOKEN)).toBe(true);
+    expect(isGitToken('ghs_0123456789abcdefABCDEF0123456789abcd')).toBe(true);
+    expect(isGitToken('t'.repeat(GIT_TOKEN_MAX))).toBe(true);
+    expect(isGitToken('t'.repeat(GIT_TOKEN_MAX + 1))).toBe(false);
+    expect(isGitToken('')).toBe(false);
+    expect(isGitToken('ghs_a b')).toBe(false);
+    // A line break would end the credential helper's `password=` line and start another.
+    expect(isGitToken(`${STATELESS_TOKEN}\nusername=someone`)).toBe(false);
+    expect(isGitToken('ghs_\u00e9')).toBe(false);
+    expect(isGitToken(12_345)).toBe(false);
+  });
+});
+
 describe('the claim', () => {
   const SESSION = 'session-sprocket-catalog-portal';
   const KEY = 'sk-test-0123456789';
-  const TOKEN = 'ghs_test-token-0123';
+  const TOKEN = STATELESS_TOKEN;
   const start = {
     type: 'session.start',
     sessionId: SESSION,
@@ -412,7 +442,11 @@ describe('the claim', () => {
     ['a negative lease', { ...claim, lease: -1 }],
     ['a token with a space', { ...claim, gitToken: { token: 'ghs test', expiresAt: 5 } }],
     ['an empty token', { ...claim, gitToken: { token: '', expiresAt: 5 } }],
-    ['a token of 256 characters', { ...claim, gitToken: { token: 'a'.repeat(256), expiresAt: 5 } }],
+    [
+      'a token past the cap',
+      { ...claim, gitToken: { token: 't'.repeat(GIT_TOKEN_MAX + 1), expiresAt: 5 } },
+    ],
+    ['a token with a line break', { ...claim, gitToken: { token: `${TOKEN}\n`, expiresAt: 5 } }],
     ['a token with an expiry of 0', { ...claim, gitToken: { token: TOKEN, expiresAt: 0 } }],
     ['a token with an extra field', { ...claim, gitToken: { ...claim.gitToken, extra: 1 } }],
     [
@@ -538,7 +572,7 @@ describe('the claim', () => {
       ...claim,
       start: { ...start, agentRun },
       modelKey: 'k'.repeat(512),
-      gitToken: { token: 't'.repeat(255), expiresAt: 1_790_003_600 },
+      gitToken: { token: 't'.repeat(GIT_TOKEN_MAX), expiresAt: 1_790_003_600 },
       takeover: { sandboxId: 's'.repeat(128), startedAt: 1_789_999_000, copy: null },
     };
 
@@ -570,7 +604,7 @@ describe('the claim', () => {
 });
 
 describe('the renewal', () => {
-  const TOKEN = 'ghs_test-token-0123';
+  const TOKEN = STATELESS_TOKEN;
   const renewal = { leaseExpiresAt: 1_790_000_090, stop: false };
 
   it('reads a renewal with and without a new token', () => {
@@ -586,6 +620,10 @@ describe('the renewal', () => {
   it.each([
     ['a null token', { ...renewal, gitToken: null }],
     ['a bad token', { ...renewal, gitToken: { token: 'a b', expiresAt: 5 } }],
+    [
+      'a token past the cap',
+      { ...renewal, gitToken: { token: 't'.repeat(GIT_TOKEN_MAX + 1), expiresAt: 5 } },
+    ],
     ['stop that is no boolean', { ...renewal, stop: 'no' }],
     ['no stop', { leaseExpiresAt: 5 }],
     ['a fractional expiry', { ...renewal, leaseExpiresAt: 1.5 }],
@@ -602,6 +640,75 @@ describe('the renewal', () => {
     );
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason).not.toContain(TOKEN);
+  });
+});
+
+describe('a claim given up', () => {
+  const call = {
+    runnerId: 'runner-1',
+    lease: 0,
+    reason: 'claim_unreadable',
+    field: 'gitToken.token',
+  };
+
+  it('reads a give-up, with and without the field its reader refused', () => {
+    expect(readGiveUpCall(wire(call))).toEqual({ ok: true, value: call });
+    const { field: _field, ...bare } = call;
+    expect(readGiveUpCall(wire(bare))).toEqual({ ok: true, value: bare });
+  });
+
+  it.each([
+    ['another reason', { ...call, reason: 'bored' }],
+    ['no reason', { runnerId: 'runner-1', lease: 0 }],
+    ['a field that is a value', { ...call, field: 'ghs_1234567_eyJhbGci.x y' }],
+    ['a field with a backquote', { ...call, field: 'gitToken`' }],
+    ['an empty field', { ...call, field: '' }],
+    ['a null field', { ...call, field: null }],
+    ['a field past its cap', { ...call, field: 'a'.repeat(GIVE_UP_FIELD_MAX + 1) }],
+    ['a bad runner id', { ...call, runnerId: '-x' }],
+    ['a negative lease', { ...call, lease: -1 }],
+    ['an extra field', { ...call, extra: 1 }],
+  ])('refuses %s', (_name, value) => {
+    expect(readGiveUpCall(wire(value)).ok).toBe(false);
+  });
+
+  it("takes a field's path alone out of a reader's reason, never what it held", () => {
+    expect(isFieldPath('gitToken.token')).toBe(true);
+    expect(isFieldPath('a'.repeat(GIVE_UP_FIELD_MAX))).toBe(true);
+    expect(isFieldPath('gitToken token')).toBe(false);
+    expect(fieldOfReason('`gitToken.token` is not a git token')).toBe('gitToken.token');
+    expect(fieldOfReason('`start` is not a session start: `agentRun` is not an object')).toBe(
+      'start',
+    );
+    expect(fieldOfReason('the claim is not an object')).toBeUndefined();
+    expect(fieldOfReason('`a b` is not a field')).toBeUndefined();
+    // The claim the runner refused before 4096: its reason names the field, and the field alone
+    // goes to the cell.
+    const start = {
+      type: 'session.start',
+      sessionId: 's1',
+      workspaceId: 'ws-1',
+      repository: 'sprocket/catalog-portal',
+      harness: 'claude',
+      passPublicKeyPem: 'key',
+    };
+    const token = `${STATELESS_TOKEN}${'x'.repeat(GIT_TOKEN_MAX)}`;
+    const refusal = readSessionClaim(
+      wire({
+        lease: 1,
+        leaseExpiresAt: 5,
+        start,
+        modelKey: 'sk-test-0123456789',
+        gitToken: { token, expiresAt: 5 },
+        takeover: null,
+      }),
+      's1',
+    );
+    expect(refusal.ok).toBe(false);
+    if (!refusal.ok) {
+      expect(fieldOfReason(refusal.reason)).toBe('gitToken.token');
+      expect(refusal.reason).not.toContain(STATELESS_TOKEN.slice(0, 20));
+    }
   });
 });
 

@@ -19,7 +19,7 @@ import {
 import type { SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import type { ClaimResult, RunnerLeaseStore } from '../../application/ports.js';
+import type { ClaimResult, KeptGitToken, RunnerLeaseStore } from '../../application/ports.js';
 import { LIVE_STATUSES } from '../../domain/cloudSession.js';
 import { waitingOf } from '../../domain/runnerLease.js';
 import type { RunnerLease, Waiting } from '../../domain/runnerLease.js';
@@ -55,10 +55,26 @@ const leaseColumns = {
   gitTokenExpiresAt: runnerLeases.gitTokenExpiresAt,
 };
 
-/** A claim's columns: the lease's, and the agent run its start was queued with. */
-const claimColumns = { ...leaseColumns, agentRun: runnerLeases.agentRun };
+/** A claim's columns: the lease's, the agent run its start was queued with, and its kept token. */
+const claimColumns = {
+  ...leaseColumns,
+  agentRun: runnerLeases.agentRun,
+  gitTokenSealed: runnerLeases.gitTokenSealed,
+  gitTokenNumber: runnerLeases.gitTokenNumber,
+};
 
-type Row = Omit<typeof runnerLeases.$inferSelect, 'agentRun'>;
+type Row = Omit<typeof runnerLeases.$inferSelect, 'agentRun' | 'gitTokenSealed' | 'gitTokenNumber'>;
+
+/** The git token a claimed lease keeps, sealed: both columns or neither (`runner_lease_git_token_check`). */
+const keptTokenOf = (
+  row: Pick<
+    typeof runnerLeases.$inferSelect,
+    'gitTokenSealed' | 'gitTokenNumber' | 'gitTokenExpiresAt'
+  >,
+): KeptGitToken | null =>
+  row.gitTokenSealed === null || row.gitTokenNumber === null || row.gitTokenExpiresAt === null
+    ? null
+    : { sealed: row.gitTokenSealed, number: row.gitTokenNumber, expiresAt: row.gitTokenExpiresAt };
 
 const TAKEN: ClaimResult = { kind: 'taken' };
 const GONE: ClaimResult = { kind: 'gone' };
@@ -302,12 +318,19 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
 
     async claim(sessionId, runnerId, offered, now, settings) {
       return db.transaction(async (tx) => {
-        const claimed = (lease: Row & { agentRun: string | null }) =>
+        const claimed = (
+          lease: Row &
+            Pick<
+              typeof runnerLeases.$inferSelect,
+              'agentRun' | 'gitTokenSealed' | 'gitTokenNumber'
+            >,
+        ) =>
           copyPointOn(tx, sessionId).then((copy) => ({
             kind: 'claimed' as const,
             lease: toLease(lease),
             copy,
             agentRun: agentRunOf(lease.agentRun),
+            gitToken: keptTokenOf(lease),
           }));
         // A claim made again by the runner that made it (its answer lost on the wire) is answered
         // the lease as it stands; any other at a number the lease left is another runner's, or
@@ -406,14 +429,17 @@ export function createRunnerLeaseStore(db: Database): RunnerLeaseStore {
       return set.length === 1;
     },
 
-    async pinGit(sessionId, number, pin, tokenExpiresAt) {
+    async pinGit(sessionId, number, pin, token) {
       if (!isLeaseNumber(number)) return false;
       const pinned = await db
         .update(runnerLeases)
         .set({
           gitInstallationId: pin.installationId,
           gitRepositoryId: pin.repositoryId,
-          gitTokenExpiresAt: tokenExpiresAt,
+          gitTokenExpiresAt: token.expiresAt,
+          // The token handed out now replaces the one kept before, or leaves none kept.
+          gitTokenSealed: token.sealed,
+          gitTokenNumber: token.sealed === null ? null : number,
         })
         .where(heldAt(sessionId, number))
         .returning({ sessionId: runnerLeases.sessionId });

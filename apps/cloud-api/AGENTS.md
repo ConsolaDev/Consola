@@ -588,7 +588,7 @@ header. The workspace is the session's active one, and the role is read from
   `POST /api/gateway/sockets/check`, behind the gateway's secret, below, "The
   session gateway"), the relay's (`POST /api/relay/resolve` and
   `POST /api/relay/calls`, behind the relay's secret, below, "The relay"),
-  the shared pool's runners' (`GET /api/runner/work` and the six
+  the shared pool's runners' (`GET /api/runner/work` and the seven
   `POST /api/runner/sessions/{sessionId}/…`, behind the pool's tokens, below,
   "The runner pool"), and an invite's preview (`GET /api/invitations/{token}`, the token is the
   secret, below, "Invites") take no `requireCaller` and no
@@ -1294,7 +1294,11 @@ each start: the git token").
   and refused (`not-as-asked`). GitHub refusing the
   scope (422: a permission the app lacks, or a repository it stopped
   covering) is `refused`. Each token is a new one: never kept, never reused,
-  never the one the repositories are listed with.
+  never the one the repositories are listed with. The one exception is a
+  session's token, once handed out: its lease keeps it sealed, so the same
+  runner's claim made again at the same lease number is answered it rather
+  than a token minted again ("The runner pool", "The claim"). The use case
+  itself still mints a new one each time it is asked.
 - **Every token handed out is recorded first** (`github_token_mint`): its
   `workspace_id`, the installation, the purpose, the repositories by their
   GitHub ids, the permissions, and when it was minted and expires; never the
@@ -1684,7 +1688,7 @@ instead, and every start answers `no_runner`.
   `errorCode` is a code the app decided itself (`CELL_FAILURE_CODES`:
   `runner_restarted`, which only older rows hold, `runner_unreachable`,
   `runner_failed` for a failure a runner reported without a message,
-  `runnerFailure`, the shared pool's four, next, and an agent run's four,
+  `runnerFailure`, the shared pool's five, next, and an agent run's four,
   below), which `cloud-web` words. A failed row
   has exactly one of them, so a runner can never forge a code by naming one in
   its message, and the web never shows a code as text.
@@ -1693,7 +1697,11 @@ instead, and every start answers `no_runner`.
   lease went away and no other took it over in time. `start_waited_too_long`:
   the start waited in line past the longest wait and no runner took it.
   `no_model_key`: the workspace had no key for the session's harness.
-  `github_unavailable`: GitHub did not answer when the start needed it. The
+  `github_unavailable`: GitHub did not answer when the start needed it.
+  `claim_unreadable`: the runner that claimed the session's start could not
+  read the claim's answer and gave the claim up (below, "The runner pool"), a
+  fault in Consola, worded as one and never as a runner that went away; only a
+  start's claim is given up, so its words say nothing ran. The
   pool's sweep also ends a starting session no lease holds
   `runner_unreachable` (below, "The runner pool").
 - **Stop never waits for the runner.** A person can always end a session
@@ -2432,7 +2440,9 @@ number is, which the records' store shares.
   (`takeover`), its place in line (`queued_at`) and last offer
   (`offered_at`), a person's stop
   (`stop_asked`, and when its holder was told, `stop_told_at`), the sandbox it
-  runs in, its git pin, and the agent run it starts as JSON text
+  runs in, its git pin, the last git token it handed out, sealed under
+  `SESSION_SECRETS_KEY` (`git_token_sealed`, never the token), with the number
+  it was handed out at (`git_token_number`), and the agent run it starts as JSON text
   (`agent_run`), which only a claim reads: it holds the factory's files, which
   a renewal, an update, a batch or the sweep never need. `pool_runner`, a
   runner of a pool as its long poll last said: its harnesses as JSON text, its
@@ -2496,6 +2506,7 @@ number is, which the records' store shares.
   | `POST …/record/batches` | 200 `RunnerRecordAnswer`, 409 `lease_lost`, 503 (nothing kept: send it again), 400, 401, 413, 415 |
   | `POST …/record/seal` | as a batch |
   | `POST …/release` | 204, 409 `lease_lost`, 503, 400, 401, 413, 415 |
+  | `POST …/give-up` | 204, 409 `lease_lost`, 503, 400 (a takeover's too), 401, 413, 415 |
 
   Each checks, in this order, and the first that refuses answers:
   1. `Authorization: Bearer <a pool token>`, by the route's own middleware
@@ -2504,7 +2515,7 @@ number is, which the records' store shares.
      with `WWW-Authenticate: Bearer`, before anything else is read. With no
      runner configured every call is 401;
   2. the body's size (`RUNNER_BODY_MAX_BYTES`, 64 KiB, for a claim, a
-     renewal, a seal and a release; an update `RUNNER_UPDATE_BODY_MAX_BYTES`,
+     renewal, a seal, a release and a give-up; an update `RUNNER_UPDATE_BODY_MAX_BYTES`,
      the protocol's `SESSION_UPDATE_MAX_BYTES`, 4 MiB, since an agent run's
      report alone can pass 80,000 characters; a batch
      `RUNNER_RECORD_BODY_MAX_BYTES`, the protocol's largest batch and 64 KiB),
@@ -2517,8 +2528,10 @@ number is, which the records' store shares.
      quotes a field name the runner chose), never the body;
   5. the lease, at the runner and the number the call names: a renewal, an
      update, a batch, a seal and a release are 409 `lease_lost` unless that
-     runner holds the lease there, and change nothing; a claim is 409
-     `lease_taken` or 410 `session_ended` (below).
+     runner holds the lease there, and change nothing; a give-up names the
+     number its claim was made at, and is 409 `lease_lost` unless that runner
+     holds the lease at the next one, the number its claim was answered; a
+     claim is 409 `lease_taken` or 410 `session_ended` (below).
 
   Every answer is `Cache-Control: no-store`. A store that fails is 503
   `unavailable`, logged by the route and the ids alone, never what it threw.
@@ -2540,7 +2553,7 @@ number is, which the records' store shares.
     again at the same number, and is answered the same lease.
   - The renewal: 200 holds the lease to the new `leaseExpiresAt`; `stop: true`
     is a stop, as above; a `gitToken` replaces the last.
-  - An update, a release: 204 is taken. A batch or a seal: the record's answer
+  - An update, a release, a give-up: 204 is taken. A batch or a seal: the record's answer
     (`record.ack`, `record.resend` from the first the copy lacks,
     `record.refused`); 503 is nothing kept, sent again.
   - 409 `lease_lost`, on any call under a lease: another runner took the
@@ -2592,8 +2605,26 @@ number is, which the records' store shares.
   `SessionClaim`: the lease, when it runs out, the `session.start` (the
   repository only when there is one, the pass key's public half, and the agent
   run the start was queued with, never the row's), the key, the token (null
-  exactly when there is no repository) and the takeover. A claim made again
-  mints again. A start whose credentials fail ends at its claim, `failed`,
+  exactly when there is no repository) and the takeover. A claim made again at
+  the same number (its answer lost on the wire, or a runner that claims again
+  while the app does not answer) is answered the same token, opened from the
+  lease (`keptAtClaim`), while it has `GIT_TOKEN_REFRESH_SECONDS` left, and
+  GitHub is asked nothing: each claim made again once minted a token of its
+  own, and every one before it was left live for its hour with nobody holding
+  it (24 in an hour's dev log). A token kept at another number (a takeover's
+  claim moves the number on), with less left, or that no sealer opens (a key
+  rotated meanwhile) is minted again, and the new one kept in its place, as a
+  renewal's fresh token is. With no sealer nothing is kept, and each claim
+  mints. Known limit: a claim made again while the one before is still
+  minting (the runner's call timed out first) finds no token kept and mints
+  its own, and the first is left live for its hour. Closing it would hold the
+  lease row's lock across the mint, which reads the installation and records
+  itself through the app's database outside that transaction, so on PGlite,
+  one transaction at a time, it would wait on itself; it is a follow-up. The
+  token is opaque
+  to the app: it hands GitHub's on as GitHub gave it, and the protocol reads
+  it as visible ASCII up to `GIT_TOKEN_MAX` (GitHub's stateless installation
+  tokens are about 520 characters). A start whose credentials fail ends at its claim, `failed`,
   with the runner's claim let go (`release` at the claimed number) and 410
   `session_ended`: no key `no_model_key`; a repository no installation of the
   workspace covers, or a token GitHub refuses, `repository_not_offered`.
@@ -2606,6 +2637,28 @@ number is, which the records' store shares.
   `renewedAt` at the last renewal of the runner it takes over from, so the
   takeover window counts from there however often the session is claimed and
   never renewed, until its new holder renews it.
+- **A claim given up** (`giveUpClaim`, `POST …/give-up`, the protocol's
+  `GiveUpCall`). A runner whose reader refused a claim's answer (a 200) gives
+  the claim up at once, rather than claim again for a lease term, since the
+  app would answer the same and the reader refuse it again (`claim_unreadable`,
+  2026-12-07: a protocol that capped a git token at 255 characters refused
+  every claim with GitHub's stateless tokens, and each such run read "went
+  away"). The call names the number the claim was made at, since the runner
+  could not read the lease it was answered, and the field the reader refused
+  (`gitToken.token`), a field's path and never a value. When that runner holds
+  the lease at the next number, the session ends `failed`,
+  `claim_unreadable`, the lease is let go (and the polls woken), and a record
+  held unsealed is sealed `unfinished` (a claim never read copied none); the
+  field is logged on the line that says so. A store that fails is 503, and the
+  runner gives it up again; any other number or runner is 409 `lease_lost`
+  and changes nothing. A takeover's claim is never given up: its session ran
+  before it, and `claim_unreadable` says nothing ran. The runner leaves such a
+  claim to run out, and the app refuses one anyway (400 `invalid_request`,
+  logged, from the lease's own `takeover`, which `heldBy` reads with it), so
+  the sweep offers the session again or ends it `runner_lost`, as any takeover
+  its runner never renewed. A runner deployed before this app hears 404 for
+  the call and tells it nothing more, so the lease runs out as a takeover's
+  does. `runner_lost` stays for a runner that went away.
 - **The renewal** (`renewSession`) is `renewHeldLease` (its `stop`), and, for
   a session that goes on with a pinned repository whose last token has less
   than `GIT_TOKEN_REFRESH_SECONDS` (15 minutes) left, a fresh token, kept on
@@ -2618,7 +2671,8 @@ number is, which the records' store shares.
   rate limit is never a gone installation, so it never ends a working session.
 - **The secrets.** The workspace's model key and every git token reach the
   claim's and the renewal's answers alone: never a log line, another answer, a
-  session's row or its record. `runnerPoolApp.test.ts` searches every answer
+  session's row or its record. The lease keeps the last token it handed out
+  sealed alone, and only a claim reads it. `runnerPoolApp.test.ts` searches every answer
   and every line logged for them.
 - **The sweep** (`sweepPool`), which the composition runs on a timer
   through `createPoolSweeper`, with a runner configured. Each item is on its
@@ -3364,7 +3418,10 @@ against the contract:
 - `src/relayApp.test.ts`: the relay's resolve and calls, with its internal
   door stood in for on loopback;
 - `src/runnerPoolApp.test.ts`: the shared pool's runner routes, on the app
-  composed with a runner configured, with GitHub stood in for on loopback;
+  composed with a runner configured, with GitHub stood in for on loopback
+  (`testing/standInGitHub.ts`, whose tokens have the shape of GitHub's
+  stateless installation tokens, about 520 characters, so the runner's own
+  reader takes the app's real claim);
 - `src/companyApp.test.ts`: teams, factories, runs and cloud sessions. Its
   "every route" test asks every route the app has without a session and
   expects 401 from all but the ones that need none (`OPEN_ROUTES`), so a new

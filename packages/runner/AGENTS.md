@@ -91,20 +91,48 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   `openapi.json` filtered to the paths under `/api/runner/` and the schemas they
   reach (never edited by hand; `apiContract.test.ts` fails while it is stale).
   Every 2xx body is read again with the protocol's reader, a refusal is
-  `CellUnreachable` and logged through `safeReason`; a 409 `lease_taken` is
-  `'taken'`, a 410 `'ended'`, a 409 `lease_lost` `'lost'`, and any other status,
-  a network failure or a timeout is `CellUnreachable`, which the caller tries
-  again, unless it is `refused` (a 400 or a 413: the cell read the call and
-  refused it, and the same call is answered the same). No line holds the
-  token. `work.ts` calls it: the long poll, the claims (each beside the poll,
+  `CellUnreachable` marked `unreadable`, with the field the reason named
+  (`fieldOfReason`), and logged through `safeReason`; a body that is empty or
+  no JSON (a proxy's, say) is no answer the cell gave, so it is never
+  `unreadable`: the cell is unreachable, and the call tried again; a 409 `lease_taken` is
+  `'taken'`, a 410 `'ended'`, a 409 `lease_lost` `'lost'`, a give-up's 404 or
+  405 `'unknown'` (a cell older than the call, with no route for it), and any
+  other status, a network failure or a timeout is `CellUnreachable`, which the
+  caller tries again, unless it is `refused` (a 400 or a 413: the cell read
+  the call and refused it, and the same call is answered the same). No line
+  holds the token. `work.ts` calls it: the long poll, the claims (each beside the poll,
   taking a slot, made again at its number for a lease term), each held lease's
   keeper (its renewals and its release) and the update sender (`makeWork`,
   `makeUpdateSender`, over one `LeaseBook`); a refused update is dropped, a
   refused end counts as taken, a refused release abandons its session and a
-  refused claim is given up. While the cell is away a session holds at most
-  `UPDATES_HELD_MAX` (32) updates that are not its end; past it the oldest
-  title or report goes (the next replaces it), else the oldest of the rest,
-  never an end, with one line per session per outage. A keeper renews a third
+  refused claim is given up. An answer the reader refused is never waited out
+  as if the cell were away, since the cell would answer the same: a start's
+  claim is given up at once and the cell told why (`giveUp`, the protocol's "A claim
+  given up": `claim_unreadable` and the field, made again while the cell does
+  not answer, for a lease term, else its lease runs out at the cell; a cell
+  older than the call, `unknown`, is told once and never again, logged once,
+  and its lease runs out there, so its sweep ends the session `runner_lost`
+  as before the call was made). A takeover's claim is never given up, since
+  its session ran before it and `claim_unreadable` says nothing ran: it is
+  logged, claimed no more, and its lease left to run out at the cell, whose
+  sweep offers the session again or ends it `runner_lost`. A
+  renewal's landed at the cell, and a stop still comes by the long poll (a
+  `stop` work), so what the runner misses is the renewal's expiry and any
+  fresh git token in it: it is logged once per session, naming the field
+  alone, and the renewals go on. The session fails (`SandboxSessions.fail`,
+  `RENEWAL_UNREADABLE`, in the runner's own words, once) only once the git
+  token it holds (its claim's, or the last a renewal brought) is within
+  `GIT_TOKEN_MARGIN_MS` (a lease term) of running out while a renewal that
+  could not be read may have carried the fresh one, that is, with no token
+  read since it: the cell brings no other until that one nears its end, and
+  git would be refused with no word of why. A reader that refuses the whole
+  answer loses the token in it whatever field it named first, so the field
+  decides nothing. A session with no token never fails for it, and one that
+  fails has its lease renewed and let go as any ended session's. While the
+  cell is away a session holds at most `UPDATES_HELD_MAX` (32) updates that
+  are not its end; past it the oldest title or report goes (the next replaces
+  it), else the oldest of the rest, never an end, with one line per session
+  per outage. A keeper renews a third
   of the way to the expiry the cell answered, never sooner than a second
   (`RENEW_RETRY_MIN_MS`), and logs once per lease an expiry already past by the
   runner's clock: it renews from the expiry the cell answers, so the runner's
@@ -142,7 +170,7 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   `http://127.0.0.1:<port>`; with a root, `<root>/<id>/` with its record,
   `localSandboxRecord.ts`, so another runner process takes one over: "The
   provider", below), `localRunner.ts` (the runner command over it),
-  `standInCell.ts` (the cell's seven runner routes on loopback, answered
+  `standInCell.ts` (the cell's eight runner routes on loopback, answered
   as cloud-api answers them, every call read with the protocol's readers and
   kept, a call without the pool's token refused; it offers the starts and
   stops a test queues, and acknowledges every batch and seal),
@@ -153,7 +181,10 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   thread's stored events in the wire's JSON, spelled out since the runner
   imports no conversation package, so a client can read them; with
   `--record-thread <id>` one whose head names another thread, as an agent
-  could) and `recordModules.ts` (above). No other ring reaches it, so only
+  could), `gitTokens.ts` (`madeUpGitToken`: a made-up token in the shape of
+  GitHub's stateless installation tokens, 520 characters, for every test that
+  hands out, writes or scrubs one) and `recordModules.ts` (above). No other
+  ring reaches it, so only
   `*.test.ts` files, a test's `node` and `scripts/agent-run-smoke.ts`, which
   plays the cell with `standInCell.ts`, use it; it may reach `bin.ts` to run
   its command.
@@ -928,7 +959,8 @@ folder of the test's environment (`MACHINE_VARIABLES`), its own temporary
 folder as `TMPDIR` and the test's stand-ins, so no key or setting of the
 developer's shell reaches it: the long poll with the pool's token (the cell
 refuses a call without it), a start claimed at the number it was offered,
-with a made-up model key and a made-up `ghs_` token for
+with a made-up model key and a made-up token in GitHub's stateless shape
+(`madeUpGitToken`) for
 `sprocket/catalog-portal`; the update naming the sandbox first, then `running`
 at `http://127.0.0.1:<port>`, where the stand-in host answers; the token in
 the local sandbox's `workspace/.consola/git-token`, moved into place whole;
@@ -950,7 +982,9 @@ within the grace. With `CONSOLA_TEST_SANDBOX_CREATE=hangs` no create returns:
 SIGTERM leaves it and exits 0 at once. `runRunnerProcess` around a program
 whose stop never ends exits 1 past the grace, saying the runner did not stop in
 time. In every case neither stderr nor any call the runner made holds the
-pool's token, the model key or the git token, and stdout is empty. It runs the
+pool's token, the model key or the git token, and stdout is empty. A claim the
+runner cannot read (a token past `GIT_TOKEN_MAX`) is claimed once and given up
+with `claim_unreadable` and `gitToken.token`, and nothing is started. It runs the
 real bin for each start failure, for a SIGTERM while it loads, and on E2B for
 the modules it loads ("It loads no agent code"). No test starts a CLI or an
 agent: a local sandbox runs the stand-in host, which ends by itself once idle
@@ -994,6 +1028,8 @@ kept as the runner leaves; a
 session
 not `settled` while its sandbox's stop, behind its end said, is still under
 way; a stop, an abandon or a token before the start began or while it runs; a
+session the work fails (`fail`), ready or before its start began, saying its
+failure in those words; a
 session's record lines reach its own copy alone, scrubbed, and its end seals it, over a
 stand-in of the cell's record calls that reads each as the cell would; a record
 line that is refused, not JSON or too long ends what the copy takes, its seal
@@ -1019,7 +1055,13 @@ sealed before its session ends; a resumed copy numbered from the point; an
 answer to a call made under a lease lost since moving nothing of the copy the
 session was claimed again with.
 `work.test.ts` holds the work over a stand-in cell and stand-in sessions: the
-claims, keepers, releases and update sender, and the takeovers (one claimed
+claims, keepers, releases and update sender, a claim whose answer could not be
+read given up at once and the cell told why (again while it does not answer,
+until `lost`, or left to run out; once alone to a cell that does not know the
+call; never for a takeover's claim, left to run out), a renewal that could not be read logged
+once and renewed on, failing nothing while the git token held has time left or
+once a fresh one is read, and failing its session once, its lease still
+renewed, when that token is about to run out unheard, and the takeovers (one claimed
 and taken over, its key and token held first; one whose renewal is lost let go,
 never stopped or released; one that could not run released at once; one left
 as the runner stops forgotten with no call; one whose path here is not over

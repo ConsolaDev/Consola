@@ -5,11 +5,11 @@
  * The cell's runner routes, for the runner's tests and its smoke tool: a stand-in for cloud-api's
  * shared pool ("Cloud · Design: Shared runner pools",
  * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38) on a free port
- * of loopback, which a runner reaches with `--api-url http://127.0.0.1:<port>`. It answers the seven
+ * of loopback, which a runner reaches with `--api-url http://127.0.0.1:<port>`. It answers the eight
  * routes (`GET /api/runner/work`; `POST /api/runner/sessions/{id}/claim`, `renew`, `update`,
- * `record/batches`, `record/seal` and `release`) as cloud-api answers them, and reads every call
- * with the protocol's readers (`readWorkQuery`, `readLeaseCall`, `readUpdateCall`,
- * `readBatchCall`, `readSealCall`), keeping what each read in `calls`, in order.
+ * `record/batches`, `record/seal`, `release` and `give-up`) as cloud-api answers them, and reads
+ * every call with the protocol's readers (`readWorkQuery`, `readLeaseCall`, `readUpdateCall`,
+ * `readBatchCall`, `readSealCall`, `readGiveUpCall`), keeping what each read in `calls`, in order.
  *
  * - **The pool's token, and cloud-api's limits.** A call whose bearer is not `token` is answered
  *   401 (`runner_refused`); a body over cloud-api's limit for its route 413 (`too_large`: 64 KiB
@@ -24,7 +24,8 @@
  * - **The lease.** A claim at the number its start was offered at is answered the session's start,
  *   its model key and its git token, with a lease of `LEASE_SECONDS` from now; the same claim made
  *   again is answered the same. Any other claim is 409 `lease_taken`, or 410 for a session never
- *   offered. A renewal says `stop` once the session was asked to stop. Every call at another
+ *   offered. A give-up of that claim lets the lease go, as a release does. The claim hands out what
+ *   the test gave it unread, so a test can hand out one the runner cannot read. A renewal says `stop` once the session was asked to stop. Every call at another
  *   number, or after the release, is 409 `lease_lost`.
  * - **The record.** Every batch and seal is acknowledged at its own number; the stand-in keeps no
  *   record but the calls.
@@ -48,6 +49,7 @@ import {
   CONVERSATION_RECORD_BATCH_MAX_BYTES,
   LEASE_SECONDS,
   readBatchCall,
+  readGiveUpCall,
   readLeaseCall,
   readSealCall,
   readUpdateCall,
@@ -58,6 +60,7 @@ import {
 import type {
   BatchCall,
   GitToken,
+  GiveUpCall,
   LeaseCall,
   ReadResult,
   RunnerWork,
@@ -75,7 +78,8 @@ export type CellCall =
   | { readonly route: 'update'; readonly sessionId: string; readonly call: UpdateCall }
   | { readonly route: 'batch'; readonly sessionId: string; readonly call: BatchCall }
   | { readonly route: 'seal'; readonly sessionId: string; readonly call: SealCall }
-  | { readonly route: 'release'; readonly sessionId: string; readonly call: LeaseCall };
+  | { readonly route: 'release'; readonly sessionId: string; readonly call: LeaseCall }
+  | { readonly route: 'giveUp'; readonly sessionId: string; readonly call: GiveUpCall };
 
 /** What a claim of a session's start brings the runner, besides its lease. */
 export type StandInClaim = {
@@ -121,7 +125,7 @@ const isJson = (contentType: string | undefined): boolean =>
   /^application\/json\s*(?:;|$)/i.test(contentType ?? '');
 
 const SESSION_ROUTE =
-  /^\/api\/runner\/sessions\/([^/]+)\/(claim|renew|update|record\/batches|record\/seal|release)$/;
+  /^\/api\/runner\/sessions\/([^/]+)\/(claim|renew|update|record\/batches|record\/seal|release|give-up)$/;
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
@@ -394,6 +398,15 @@ export class StandInCell {
         if (this.heard({ route: 'seal', sessionId, call })) return away();
         if (heldBy(call) === null) return lost();
         answer(200, { type: 'record.ack', sessionId, sequence: call.seal.sequence });
+      });
+    } else if (route === 'give-up') {
+      reading(readGiveUpCall(json), (call) => {
+        if (this.heard({ route: 'giveUp', sessionId, call })) return away();
+        // The stand-in answers a claim at the number it was offered: the give-up names that one.
+        const held = heldBy(call);
+        if (held === null) return lost();
+        held.released = true;
+        answer(204);
       });
     } else {
       reading(readLeaseCall(json), (call) => {

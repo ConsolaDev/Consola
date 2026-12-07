@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   conversationRecordHead,
+  GIT_TOKEN_MAX,
   isRunnerId,
   REDACTED,
   RUNNER_SLOTS_MAX,
@@ -44,6 +45,7 @@ import {
   SANDBOX_RECORD_FILE,
   STAND_IN_HOST,
 } from './testing/localProvider.ts';
+import { madeUpGitToken } from './testing/gitTokens.ts';
 import { StandInCell } from './testing/standInCell.ts';
 import type { CellCall, StandInClaim } from './testing/standInCell.ts';
 import { STAND_IN_RECORD_STARTED_AT, standInRecordEvents } from './testing/standInRecord.ts';
@@ -206,7 +208,8 @@ const LEFTOVER_ENV: NodeJS.ProcessEnv = {
 
 /** What a session's claim brings: the workspace's model key and a git token, made up. */
 const CLAIM_MODEL_KEY = 'sk-ant-sprocket-claim-0123456789';
-const CLAIM_GIT_TOKEN = 'ghs_sprocketClaimToken0123456789';
+/** In the shape of GitHub's stateless installation tokens: 520 characters (`madeUpGitToken`). */
+const CLAIM_GIT_TOKEN = madeUpGitToken('claim');
 /** Every secret a runner holding a session holds: none may reach its log or a call it makes. */
 const SESSION_SECRETS = [RUNNER_SECRET, CLAIM_MODEL_KEY, CLAIM_GIT_TOKEN];
 
@@ -742,6 +745,54 @@ describe('consola-runner', () => {
         expect(said).not.toMatch(/GH_TOKEN is set/);
         expect(runner.printed).toEqual([]);
         for (const secret of RUNNER_SECRETS) expect(said).not.toContain(secret);
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
+});
+
+describe('consola-runner and a claim it cannot read', () => {
+  it(
+    'gives the claim up at once, tells the cell why, naming the field alone, and starts nothing',
+    () =>
+      Effect.gen(function* () {
+        const cell = yield* standInCell;
+        const folder = yield* temporaryFolder;
+        const runner = yield* startRunner(
+          LOCAL_RUNNER,
+          ['--api-url', cell.url, '--runner-id', RUNNER_ID],
+          { ...RUNNER_ENV, TMPDIR: folder },
+        );
+        yield* awaitCall(cell, 'a poll', (call) => (call.route === 'work' ? call : undefined));
+        // A token past even the generous cap: the runner's reader refuses the claim, as it refused
+        // every claim with GitHub's stateless tokens while the cap was 255.
+        const sessionId = 'session-sprocket-unreadable';
+        const unreadable = `${CLAIM_GIT_TOKEN}${'x'.repeat(GIT_TOKEN_MAX)}`;
+        const claim = claimOf(sessionId);
+        cell.offerStart({ ...claim, gitToken: { token: unreadable, expiresAt: 4_102_444_800 } }, 3);
+        expect(
+          yield* awaitCall(cell, 'the give-up', (call) =>
+            call.route === 'giveUp' ? call : undefined,
+          ),
+        ).toEqual({
+          route: 'giveUp',
+          sessionId,
+          call: {
+            runnerId: RUNNER_ID,
+            lease: 3,
+            reason: 'claim_unreadable',
+            field: 'gitToken.token',
+          },
+        });
+        // Claimed once, never again, and nothing started or said of the session.
+        yield* Effect.sleep(Duration.millis(1500));
+        expect(callsAbout(cell, sessionId)).toEqual(['claim', 'giveUp']);
+        expect(runner.stderr()).toContain(
+          `gave up the claim of session ${sessionId} at lease 3: its answer could not be read, and the cell ends the session`,
+        );
+        runner.signal('SIGTERM');
+        expect(yield* runner.exited).toEqual({ code: 0, signal: null });
+        expect(runner.stderr()).not.toContain(unreadable.slice(0, 40));
+        expectNoSecret(runner, cell);
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );

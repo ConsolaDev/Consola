@@ -648,7 +648,7 @@ parameter, never what it held.
 - **Who reads what.** The cloud app reads what the runner sends: the long
   poll's query (`readWorkQuery`; `workQueryParams` writes one, its inverse) and
   the calls that carry a lease (`readLeaseCall`, `readUpdateCall`,
-  `readBatchCall`, `readSealCall`). The runner reads what the cloud app answers:
+  `readBatchCall`, `readSealCall`) and a claim given up (`readGiveUpCall`). The runner reads what the cloud app answers:
   the work (`readRunnerWork`) and the answer to a batch or a seal
   (`readRecordAnswer`).
 - **The claim and the renewal** are the cloud app's answers, and **the host's
@@ -657,7 +657,8 @@ parameter, never what it held.
   path names): the new `lease` and when it runs out (`leaseExpiresAt`), the
   `start` whole (read as `readCellMessage` reads a `session.start`, and for
   that session alone), the workspace's `modelKey` (`isModelKey`: 8 to 512
-  characters of visible ASCII), the `gitToken` (a `GitToken`) or `null`, null
+  characters of visible ASCII), the `gitToken` (a `GitToken`: its `token`
+  read by `isGitToken`, and its `expiresAt`) or `null`, null
   exactly when the start names no repository, and for a takeover the sandbox
   id, when the session started (`startedAt`) and where the copy stands
   (`copy`, a `RecordCopyPoint`, null when the cell's record is sealed already,
@@ -667,6 +668,35 @@ parameter, never what it held.
   not, never `null`). The host reads the follow request (`readHostFollowRequest`:
   `type` `follow` and `from`, the point to print the record again from). **No
   reason quotes the model key or a token**: a refusal names a field.
+- **A git token is opaque** (`isGitToken`): 1 to `GIT_TOKEN_MAX` (4096)
+  characters of visible ASCII, nothing about its format. GitHub's installation
+  tokens are stateless since 2026-11-30 (`ghs_<app id>_<JWT>`, about 520
+  characters, longer as GitHub adds claims) and GitHub documents no maximum,
+  so the cap only bounds what a reader holds. A cap of 255 refused every one of
+  them, and every claim with it, until 2026-12-07. Visible ASCII stays: the
+  sandbox's credential helper prints `password=<token>` from the token file's
+  first line, so a line break must never reach it. The cloud app's contract
+  says the same (`RunnerGitToken`'s `maxLength`).
+- **A claim given up** (`GiveUpCall`, read with `readGiveUpCall`). A start's
+  claim whose answer the runner's reader refuses would be refused however
+  often it claimed again, so the runner never claims again: it gives the claim
+  up at once and says why, so the cloud app ends the session in its own words
+  rather than let its lease run out and read as a runner that went away. A
+  takeover's claim is never given up (its session ran before it, and the
+  reason says nothing ran): its lease runs out, and the cloud app refuses a
+  give-up of one. The
+  call is `runnerId`, `lease` (the number the claim was made at: the runner
+  could not read the lease it was answered), `reason` (one of
+  `GIVE_UP_REASONS`: `claim_unreadable`) and, when the reader's reason named
+  one, `field`, the field it refused, as a field's path (`isFieldPath`:
+  letters and digits, dotted, `GIVE_UP_FIELD_MAX` at most), which
+  `fieldOfReason` takes out of a reason's first span in backquotes. Never a
+  value: no key or token reaches the cloud app. A renewal's answer the reader
+  refuses is not given up so: it landed at the cloud app, and a stop still
+  reaches the runner by the long poll, so the runner logs it and renews on,
+  and fails the session in its own words only once the git token it holds is
+  about to run out with no fresher one read (`packages/runner/AGENTS.md`, "The
+  rings").
 - **The query** is `runnerId`, `slots` (a whole number from 0 to
   `RUNNER_SLOTS_MAX`, 1000), `harnesses` (known harnesses, comma-separated,
   each once, at least one) and `takeovers`, which is `1` or left out. A
@@ -695,7 +725,7 @@ parameter, never what it held.
   offered to another.
 - **The order the sides deploy in** goes by direction ("Changing the
   protocol"): the cloud app first for what it reads (the work query and the
-  lease, update, batch and seal calls), the runner first for what it reads
+  lease, update, batch, seal and give-up calls), the runner first for what it reads
   (the work, the claim, the renewal and a record's answer), and the host (its
   session template) before the runner for the follow request, which the host
   reads.
@@ -732,8 +762,12 @@ sent"). So the side that reads goes first: add a field or a message to the
 reader and its handling, then to the sender. Removing one goes the other way,
 the sender first. The order goes by direction, each on its own:
 
-- what the cloud app reads (the work query; the lease, update, batch and seal
-  calls, with the messages they carry): the cloud app before the runner;
+- what the cloud app reads (the work query; the lease, update, batch, seal and
+  give-up calls, with the messages they carry): the cloud app before the
+  runner. A runner that goes first anyway hears a 404 for a call the cloud
+  app has no route for yet; for the give-up, the one new call so far, it reads
+  that as a cloud app that does not know it (`packages/runner/AGENTS.md`), so
+  the claim's lease runs out there as it did before the call;
 - what the runner reads (the work, the claim, the renewal and a record's
   answers): the runner before the cloud app;
 - what the runner reads of its host (the host's lines, a record's lines among

@@ -1,11 +1,14 @@
 import { createHash } from 'node:crypto';
 import { readRenewal, readSessionClaim } from '@consola/runner-protocol';
 import type { AgentRun, Harness, Repository, WorkQuery } from '@consola/runner-protocol';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCloudSessionStore } from '../adapters/persistence/cloudSessions.js';
 import { createConversationRecordStore } from '../adapters/persistence/conversationRecords.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import { createRunnerLeaseStore } from '../adapters/persistence/runnerLeases.js';
+import { runnerLeases } from '../adapters/persistence/tables.js';
+import { createSecretSealer } from '../adapters/sealing/secretSealer.js';
 import { createSandboxLinkStore } from '../adapters/persistence/sandboxLinks.js';
 import type { CloudSession } from '../domain/cloudSession.js';
 import { GIT_TOKEN_REFRESH_SECONDS, SHARED_POOL } from '../domain/runnerLease.js';
@@ -26,6 +29,7 @@ import { lookForWork, queueStart } from './runnerPool.js';
 // credentials are missing, refused or out of reach ends, or waits.
 
 let close: () => Promise<void>;
+let db: Awaited<ReturnType<typeof openTestDatabase>>['db'];
 let sessions: CloudSessionStore;
 let leases: RunnerLeaseStore;
 let lines: string[];
@@ -51,6 +55,8 @@ const MODEL_KEY = 'sprocket-model-key-0123456789';
 const PASS_PUBLIC_KEY_PEM =
   '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAc3Byb2NrZXQtcGFzcy1rZXktc3RhbmQtaW4=\n-----END PUBLIC KEY-----\n';
 const PIN: GitPin = { installationId: 11, repositoryId: 101 };
+/** The session secrets key, as `SESSION_SECRETS_KEY` holds one: 32 bytes in base64. Made up. */
+const SESSION_SECRETS_KEY = Buffer.alloc(32, 7).toString('base64');
 
 const AGENT_RUN: AgentRun = {
   agent: 'orchestrator',
@@ -92,7 +98,6 @@ function fakeTokens(): FakeTokens {
 }
 
 beforeEach(async () => {
-  let db: Awaited<ReturnType<typeof openTestDatabase>>['db'];
   ({ db, close } = await openTestDatabase());
   sessions = createCloudSessionStore(db);
   leases = createRunnerLeaseStore(db);
@@ -107,7 +112,8 @@ beforeEach(async () => {
     links: createSandboxLinkStore(db),
     clock: { nowSeconds: () => now },
     settings: SETTINGS,
-    sessionSecrets: null,
+    // A pool always has one: `RUNNER_SECRET` comes with `SESSION_SECRETS_KEY`.
+    sessionSecrets: createSecretSealer(SESSION_SECRETS_KEY, 'SESSION_SECRETS_KEY'),
     report: (line) => lines.push(line),
     sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'),
     wake: () => {},
@@ -202,22 +208,63 @@ describe('claimSession', () => {
     expect(lines).toEqual([]);
   });
 
-  it('answers a claim made again the same lease, with a token minted again on the pin it kept', async () => {
+  it('answers a claim made again the same lease and the same token, minted once', async () => {
+    await offered();
+    const first = asTheRunnerReads(await claimSession(ports, 's-1', CALL));
+    // The runner claims again for a lease term while its answers are lost: never a mint each time,
+    // which left every token before live for its hour with nobody holding it.
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      now += 5;
+      const again = asTheRunnerReads(await claimSession(ports, 's-1', CALL));
+      expect(again).toEqual(first);
+    }
+    expect(first.gitToken).toEqual({ token: 'ghs_sprocket1', expiresAt: NOW + 3600 });
+    expect(tokens.pins).toHaveLength(1);
+    expect(tokens.mints).toEqual([['acme', PIN]]);
+    // Kept sealed on the lease, at the number it was handed out at, never as it is.
+    const [row] = await db
+      .select({ sealed: runnerLeases.gitTokenSealed, number: runnerLeases.gitTokenNumber })
+      .from(runnerLeases)
+      .where(eq(runnerLeases.sessionId, 's-1'));
+    expect(row?.number).toBe(1);
+    expect(row?.sealed).not.toContain('ghs_sprocket1');
+    expect(ports.sessionSecrets?.open(row?.sealed ?? ('' as never))).toBe('ghs_sprocket1');
+  });
+
+  it('mints again for a claim made again once the kept token has less than a quarter of an hour left', async () => {
     await offered();
     asTheRunnerReads(await claimSession(ports, 's-1', CALL));
-    now += 5;
+    now = NOW + 3600 - GIT_TOKEN_REFRESH_SECONDS + 1;
     const again = asTheRunnerReads(await claimSession(ports, 's-1', CALL));
-    expect(again).toMatchObject({
-      lease: 1,
-      leaseExpiresAt: NOW + LEASE_SECONDS,
-      modelKey: MODEL_KEY,
-      gitToken: { token: 'ghs_sprocket2', expiresAt: NOW + 5 + 3600 },
-    });
-    expect(tokens.pins).toHaveLength(1);
-    expect(tokens.mints).toEqual([
-      ['acme', PIN],
-      ['acme', PIN],
-    ]);
+    expect(again.gitToken).toEqual({ token: 'ghs_sprocket2', expiresAt: now + 3600 });
+    expect(tokens.mints).toHaveLength(2);
+    // The new one is the one kept now.
+    now += 5;
+    expect(asTheRunnerReads(await claimSession(ports, 's-1', CALL)).gitToken?.token).toBe(
+      'ghs_sprocket2',
+    );
+    expect(tokens.mints).toHaveLength(2);
+  });
+
+  it('mints again for a claim made again when nothing can open the kept token', async () => {
+    await offered();
+    asTheRunnerReads(await claimSession(ports, 's-1', CALL));
+    // The key was rotated: what it sealed opens to nothing.
+    ports = {
+      ...ports,
+      sessionSecrets: createSecretSealer(Buffer.alloc(32, 9).toString('base64')),
+    };
+    now += 5;
+    expect(asTheRunnerReads(await claimSession(ports, 's-1', CALL)).gitToken?.token).toBe(
+      'ghs_sprocket2',
+    );
+    // With no sealer, nothing is kept, and each claim mints.
+    ports = { ...ports, sessionSecrets: null };
+    now += 5;
+    expect(asTheRunnerReads(await claimSession(ports, 's-1', CALL)).gitToken?.token).toBe(
+      'ghs_sprocket3',
+    );
+    expect(tokens.mints).toHaveLength(3);
   });
 
   it("starts an agent run with the agent run its start was queued with, never the session's", async () => {
@@ -325,14 +372,20 @@ describe('claimSession', () => {
     expect(await claimSession(ports, 's-1', takeoverCall)).toEqual({ kind: 'unavailable' });
     expect(await sessions.find('s-1')).toMatchObject({ status: 'running', errorCode: null });
 
-    // Once GitHub answers, the takeover is handed over, with the sandbox and the pin it kept.
+    // Once GitHub answers, the takeover is handed over, with the sandbox and the pin it kept, and
+    // a token of its own: the one kept for the runner before was handed out at another number.
     tokens.mintAnswer = 'minted';
     const claim = asTheRunnerReads(await claimSession(ports, 's-1', takeoverCall));
     expect(claim).toMatchObject({
       lease: 3,
       takeover: { sandboxId: 'sbx-sprocket-1', startedAt: NOW - 60 },
     });
+    expect(claim.gitToken?.token).not.toBe('ghs_sprocket1');
     expect(tokens.pins).toHaveLength(1);
+    // Its claim made again is answered that same token.
+    const mints = tokens.mints.length;
+    expect(asTheRunnerReads(await claimSession(ports, 's-1', takeoverCall))).toEqual(claim);
+    expect(tokens.mints).toHaveLength(mints);
   });
 
   it('holds the model key and tokens to the claim: nothing it logs names them', async () => {
