@@ -9,12 +9,15 @@ import {
   redactedEverywhere,
   redactedText,
   refusalWords,
+  secretsIn,
 } from '../domain/words.js';
 import type {
   CallReport,
   CallResult,
   Clock,
   Hasher,
+  Holder,
+  Log,
   Progress,
   ReadResult,
   ResolvePort,
@@ -135,6 +138,8 @@ export type RunDoorPorts = {
   hash: Hasher;
   report: (call: CallReport) => void;
   clock: Clock;
+  /** Where a session that failed to open in a way the opener did not name is logged. */
+  log: Log;
 };
 
 /**
@@ -155,10 +160,16 @@ const sameTarget = (a: RunReach, b: RunReach): boolean =>
   a.url === b.url &&
   canonicalJson(a.headers) === canonicalJson(b.headers);
 
-export function createRunDoor(ports: RunDoorPorts): RunDoor {
+/**
+ * The run door, and what its sessions hold (`held`): each one's token and credential, from the
+ * moment it connects to its close.
+ */
+export function createRunDoor(ports: RunDoorPorts): RunDoor & Holder {
   const { resolve, hash, report, clock } = ports;
   /** The calls open for each token, every session's together. */
   const callsOpen = new Map<string, number>();
+  /** Each session's token and credential, while it holds them. */
+  const holding = new Set<readonly string[]>();
 
   const release = (token: string): void => {
     const left = (callsOpen.get(token) ?? 1) - 1;
@@ -167,6 +178,8 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
   };
 
   return {
+    held: () => [...holding].flat(),
+
     async open(token, server, events, signal) {
       const first = await resolve.resolve(token, server);
       if (first.kind === 'unknown' || first.kind === 'ended') {
@@ -205,10 +218,12 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
           liveHash,
         });
 
+      const held = [token, ...secretsIn(secrets)];
       const closeUpstream = (): Promise<void> => {
         closing ??= (async () => {
           ended = true;
           await upstream?.close();
+          holding.delete(held);
         })();
         return closing;
       };
@@ -228,6 +243,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
         return new Refusal('too_many_calls', RUN_WORDS.tooManyOpens);
       }
       callsOpen.set(token, busy + 1);
+      holding.add(held);
       const startedAt = clock.now();
       try {
         upstream = await ports.open({ url: opened.url, headers: { ...opened.headers } }, signal, {
@@ -237,9 +253,18 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
           ended: end,
         });
       } catch (error) {
-        if (!(error instanceof UpstreamFailed)) throw error;
-        reported(startedAt, null, OUTCOME_OF[error.kind], null, 0);
-        return new Refusal('upstream_failed', wordsOf(error));
+        if (error instanceof UpstreamFailed) {
+          holding.delete(held);
+          reported(startedAt, null, OUTCOME_OF[error.kind], null, 0);
+          return new Refusal('upstream_failed', wordsOf(error));
+        }
+        // Any other failure (the agent hanging up, a fault) can quote the credential, so it is
+        // logged while the session still holds it, and the agent hears fixed words.
+        ports.log[signal?.aborted ? 'warn' : 'error'](`a session on ${server} failed to open`, {
+          err: error,
+        });
+        holding.delete(held);
+        return new Refusal('upstream_failed', RUN_WORDS.couldNotOpen);
       } finally {
         release(token);
       }

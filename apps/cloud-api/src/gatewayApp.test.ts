@@ -8,11 +8,17 @@ import {
   randomBytes,
   verify,
 } from 'node:crypto';
+import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { readCellMessage } from '@consola/runner-protocol';
-import type { CellMessage } from '@consola/runner-protocol';
+import {
+  readRecordAnswer,
+  readRunnerWork,
+  readSessionClaim,
+  workQueryParams,
+} from '@consola/runner-protocol';
+import type { RecordAnswer } from '@consola/runner-protocol';
 import { serve } from '@hono/node-server';
-import WebSocket from 'ws';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZodType } from 'zod';
 import {
@@ -32,14 +38,24 @@ import {
   getGatewaySandboxLink,
   postGatewaySocketCheck,
 } from './company/adapters/http/gatewayContract.js';
+import { poolRunners } from './company/adapters/persistence/tables.js';
 import type { ROUTES } from './compose.js';
 import { startApi } from './testing/harness.js';
 import type { Harness, Member, Restarted } from './testing/harness.js';
+import {
+  MODEL_KEY,
+  readyWorkspace,
+  REPOSITORY,
+  startStandInGitHub,
+  TOKEN_PREFIX,
+} from './testing/standInGitHub.js';
 
 // The session gateway's routes on the app as `main.ts` composes it (`startApi`, through
-// `composeApi`), with a runner on a real socket that reports its session's host and the headers
-// its sandbox needs, as `consola-runner` does: the route the gateway is given, the check of
-// the sockets it holds, and the address a person's pages are given instead of the sandbox's.
+// `composeApi`), with a runner of the shared pool that reports its session's host and the headers
+// its sandbox needs, as `consola-runner` does, over the pool's HTTPS routes (plain `fetch` against
+// the served app, with a stand-in GitHub on loopback for the session's token): the route the
+// gateway is given, the check of the sockets it holds, and the address a person's pages are given
+// instead of the sandbox's.
 
 // Stand-ins, never real credentials.
 const RUNNER_SECRET = 'sprocket-runner-secret-0123456789abcdef';
@@ -69,7 +85,12 @@ function captureLogs(): () => string {
   const spies = (['log', 'error', 'warn', 'info', 'debug'] as const).map((level) =>
     vi.spyOn(console, level).mockImplementation(() => {}),
   );
-  return () => spies.flatMap((spy) => spy.mock.calls.flat().map(String)).join('\n');
+  // What the app logs from now on, and all a harness started after this logs.
+  const from = harness;
+  const fresh = harness.logged.since();
+  const appLogged = () => fresh.text() + (harness === from ? '' : harness.logged.text());
+  return () =>
+    [appLogged(), ...spies.flatMap((spy) => spy.mock.calls.flat().map(String))].join('\n');
 }
 
 const waitFor = <T>(callback: () => T | Promise<T>) =>
@@ -78,7 +99,8 @@ const waitFor = <T>(callback: () => T | Promise<T>) =>
 const asGateway = (secret = GATEWAY_SECRET) => ({ authorization: `Bearer ${secret}` });
 
 let harness: Harness;
-let closeServer: (() => Promise<void>) | null = null;
+/** What the test's `sessionRunning` made and must end, newest first when run. */
+let cleanups: Array<() => Promise<void> | void> = [];
 
 beforeEach(async () => {
   harness = await startApi();
@@ -86,97 +108,164 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  await closeServer?.();
-  closeServer = null;
+  await endRunning();
   await harness.close();
 });
+
+/** An installation belongs to one workspace, so each `sessionRunning` connects the next one. */
+let installations = 10;
+/** Each `sessionRunning` is a runner of its own, so a poll is never answered about an earlier session. */
+let runners = 0;
+
+/** What a runner says of a session, without the fields every update carries. */
+type Said = Record<string, unknown>;
+
+/** The runner of the pool that holds a session's lease, and what it says to the app. */
+type PoolRunner = {
+  /** A session update, as the runner reports it (`status`, `link`, …); the answer is 204. */
+  update(said: Said): Promise<Response>;
+  /** A batch of the session's record: the answer, as the runner reads it. */
+  batch(batch: Record<string, unknown>): Promise<RecordAnswer>;
+  /** The seal of the session's record: the answer, as the runner reads it. */
+  seal(seal: Record<string, unknown>): Promise<RecordAnswer>;
+};
+
+/** Ends what every `sessionRunning` so far made: the polls, the servers, the stand-in GitHub. */
+async function endRunning() {
+  const ending = cleanups.reverse();
+  cleanups = [];
+  for (const end of ending) await end();
+}
 
 type Running = {
   app: Restarted['app'];
   person: Member;
   sessionId: string;
-  runner: WebSocket;
-  received: CellMessage[];
+  runner: PoolRunner;
 };
 
 /**
- * The app with a runner serving `person`'s workspace and a gateway configured, served on a real
- * port, its runner connected and saying hello, and a session `person` started reported running at
- * `HOST_URL`, needing `HOST_HEADERS`.
+ * The app as the shared pool runs it, with a gateway configured, served on a real port, and a
+ * session `person` started, offered to a runner on its held poll, claimed, and reported running
+ * at `HOST_URL`, needing `HOST_HEADERS`. Every case runs with `LOCAL_SANDBOXES=true` (the stand-in
+ * GitHub needs it), so none about a loopback host may rely on the app refusing one.
  */
 async function sessionRunning(environment: Record<string, string> = {}): Promise<Running> {
+  const RUNNER_ID = `runner-${++runners}`;
   const person = await harness.member('member');
+  const owner = await harness.member('owner', { workspace: person.workspaceId });
+  const gitHub = await startStandInGitHub();
+  cleanups.push(() => gitHub.close());
   const restarted = await harness.restart({
     RUNNER_SECRET,
-    RUNNER_WORKSPACE_ID: person.workspaceId,
     PASS_PRIVATE_KEY: JSON.stringify(passJwk),
     SESSION_SECRETS_KEY: randomBytes(32).toString('base64'),
+    CONNECTION_SECRETS_KEY: randomBytes(32).toString('base64'),
     GATEWAY_SECRET,
     SESSION_GATEWAY_URL,
+    ...gitHub.environment,
     ...environment,
   });
   const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
     const started = serve({ fetch: restarted.app.fetch, hostname: '127.0.0.1', port: 0 }, () =>
       resolve(started),
     );
-    restarted.api.injectWebSocket(started);
   });
-  closeServer = () =>
-    new Promise<void>((done) => {
-      restarted.api.closeRunnerSockets();
-      server.close(() => done());
-    });
-  const port = (server.address() as AddressInfo).port;
+  cleanups.push(async () => {
+    (server as Server).closeAllConnections();
+    await new Promise<void>((done) => server.close(() => done()));
+  });
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  await readyWorkspace(harness, restarted.app, owner, ++installations);
 
-  const received: CellMessage[] = [];
-  const runner = new WebSocket(`ws://127.0.0.1:${port}/api/runner`, {
-    headers: { authorization: `Bearer ${RUNNER_SECRET}` },
-  });
-  runner.on('message', (data) => {
-    const read = readCellMessage(JSON.parse(String(data)));
-    if (read.ok) received.push(read.value);
-  });
-  await new Promise((resolve) => runner.once('open', resolve));
-  runner.send(
-    JSON.stringify({
-      type: 'hello',
-      runnerId: 'runner-1',
-      repositories: ['sprocket/catalog-portal'],
-      harnesses: ['claude'],
-      runningSessionIds: [],
-      endedSessions: [],
-    }),
-  );
-  await waitFor(async () => {
-    const options = await restarted.app.request('/api/cloud-sessions/options', {
-      headers: person.headers,
+  const asRunner = (path: string, init: RequestInit = {}) =>
+    fetch(`${origin}${path}`, {
+      ...init,
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${RUNNER_SECRET}`,
+      },
     });
-    expect(options.status).toBe(200);
+  // The runner's poll is held until the person starts a session, which needs a runner online.
+  const query = workQueryParams({
+    runnerId: RUNNER_ID,
+    slots: 2,
+    harnesses: ['claude'],
+    takeovers: true,
+  });
+  const aborted = new AbortController();
+  const polling = asRunner(`/api/runner/work?${new URLSearchParams(query).toString()}`, {
+    signal: aborted.signal,
+  });
+  // A poll still held when a setup throws is aborted, and nothing reads its failure then.
+  polling.catch(() => {});
+  cleanups.push(() => aborted.abort());
+  await waitFor(async () => {
+    const rows = await harness.db.company
+      .select({ slots: poolRunners.slots })
+      .from(poolRunners)
+      .where(eq(poolRunners.runnerId, RUNNER_ID));
+    expect(rows).toHaveLength(1);
   });
   const started = await restarted.app.request('/api/cloud-sessions', {
     method: 'POST',
     headers: person.headers,
-    body: JSON.stringify({ repository: 'sprocket/catalog-portal', harness: 'claude' }),
+    body: JSON.stringify({ repository: REPOSITORY.fullName, harness: 'claude' }),
   });
   expect(started.status).toBe(201);
   const { id: sessionId } = (await answerOf(postCloudSession, started)) as { id: string };
-  await waitFor(() => expect(received).toHaveLength(1));
-  runner.send(
-    JSON.stringify({
-      type: 'session.update',
-      sessionId,
-      status: 'running',
-      hostUrl: HOST_URL,
-      hostHeaders: HOST_HEADERS,
-    }),
-  );
+  const work = readRunnerWork(await (await polling).json());
+  expect(work).toMatchObject({ ok: true, value: { kind: 'start', sessionId } });
+  const claimed = await asRunner(`/api/runner/sessions/${sessionId}/claim`, {
+    method: 'POST',
+    body: JSON.stringify({ runnerId: RUNNER_ID, lease: 0 }),
+  });
+  expect(claimed.status).toBe(200);
+  const claim = readSessionClaim(await claimed.json(), sessionId);
+  if (!claim.ok) throw new Error(claim.reason);
+  const { lease } = claim.value;
+
+  const say = (path: string, body: Record<string, unknown>) =>
+    asRunner(`/api/runner/sessions/${sessionId}/${path}`, {
+      method: 'POST',
+      body: JSON.stringify({ runnerId: RUNNER_ID, lease, ...body }),
+    });
+  const answerOfRecord = async (response: Response) => {
+    expect(response.status).toBe(200);
+    const read = readRecordAnswer(await response.json(), sessionId);
+    if (!read.ok) throw new Error(read.reason);
+    return read.value;
+  };
+  let sandboxId: string | undefined = 'sbx-sprocket-1';
+  const runner: PoolRunner = {
+    update: (said) => {
+      // The sandbox with the first update only, as the runner sends it when it has just started one.
+      const body = { update: { type: 'session.update', sessionId, ...said }, sandboxId };
+      sandboxId = undefined;
+      return say('update', body);
+    },
+    batch: async (batch) =>
+      answerOfRecord(
+        await say('record/batches', { batch: { type: 'record.batch', sessionId, ...batch } }),
+      ),
+    seal: async (seal) =>
+      answerOfRecord(
+        await say('record/seal', { seal: { type: 'record.seal', sessionId, ...seal } }),
+      ),
+  };
+  const running = await runner.update({
+    status: 'running',
+    hostUrl: HOST_URL,
+    hostHeaders: HOST_HEADERS,
+  });
+  expect(running.status).toBe(204);
   await waitFor(async () => {
     const read = await restarted.app.request(`/api/cloud-sessions/${sessionId}`, {
       headers: person.headers,
     });
     expect(await answerOf(getCloudSession, read)).toMatchObject({ status: 'running' });
   });
-  return { app: restarted.app, person, sessionId, runner, received };
+  return { app: restarted.app, person, sessionId, runner };
 }
 
 const routeOf = (app: Running['app'], sessionId: string, headers: Record<string, string>) =>
@@ -221,8 +310,15 @@ describe("the session gateway's route", () => {
     expect(await answerOf(getGatewayRoute, unknown)).toEqual({ error: 'not_found' });
 
     const said = logs();
-    expect(said).not.toContain(GATEWAY_SECRET);
-    expect(said).not.toContain(HOST_HEADERS['e2b-traffic-access-token']);
+    for (const secret of [
+      GATEWAY_SECRET,
+      RUNNER_SECRET,
+      MODEL_KEY,
+      TOKEN_PREFIX,
+      HOST_HEADERS['e2b-traffic-access-token'],
+    ]) {
+      expect(said).not.toContain(secret);
+    }
   });
 
   it('is refused to every gateway when none is configured', async () => {
@@ -245,8 +341,7 @@ describe("the session gateway's route", () => {
     expect(stopped.status).toBe(202);
     expect((await routeOf(app, sessionId, asGateway())).status).toBe(404);
 
-    await closeServer?.();
-    closeServer = null;
+    await endRunning();
     const elsewhere = await sessionRunning({ SANDBOX_HOST_SUFFIXES: 'sandboxes.sprocket.test' });
     const logs = captureLogs();
     const route = await routeOf(elsewhere.app, elsewhere.sessionId, asGateway());
@@ -260,7 +355,7 @@ describe("the session gateway's saved app documents", () => {
   const sha256 = createHash('sha256').update(HTML, 'utf8').digest('hex');
 
   it("serve the document an ended session's record keeps, as its runner carried it out, to the gateway alone", async () => {
-    const { app, person, sessionId, runner, received } = await sessionRunning();
+    const { app, person, sessionId, runner } = await sessionRunning();
     const document = {
       attachmentId: `${sessionId}-html-1`,
       sha256,
@@ -268,24 +363,21 @@ describe("the session gateway's saved app documents", () => {
       csp: { connectDomains: ['https://catalog-portal.sprocket.test'] },
     };
     const chunk = (index: number, text: string) => ({ sha256, index, text });
-    runner.send(
-      JSON.stringify({
-        type: 'record.batch',
-        sessionId,
-        sequence: 0,
-        part: {
-          head: {
-            format: 'consola.conversation-record',
-            version: 1,
-            threadId: sessionId,
-            startedAt: '2026-11-29T10:00:00.000Z',
-          },
-          events: [{ n: 1 }],
-          appDocuments: [document],
-          appDocumentChunks: [chunk(0, HTML.slice(0, 20)), chunk(1, HTML.slice(20))],
+    const batched = await runner.batch({
+      sequence: 0,
+      part: {
+        head: {
+          format: 'consola.conversation-record',
+          version: 1,
+          threadId: sessionId,
+          startedAt: '2026-11-29T10:00:00.000Z',
         },
-      }),
-    );
+        events: [{ n: 1 }],
+        appDocuments: [document],
+        appDocumentChunks: [chunk(0, HTML.slice(0, 20)), chunk(1, HTML.slice(20))],
+      },
+    });
+    expect(batched).toMatchObject({ type: 'record.ack' });
     const documentOf = (
       id: string,
       headers: Record<string, string> = asGateway(),
@@ -298,19 +390,12 @@ describe("the session gateway's saved app documents", () => {
         { headers },
       );
     // Not before the record is sealed: what is kept is what the app checked as it sealed it.
-    await waitFor(() => expect(received.some((m) => m.type === 'record.ack')).toBe(true));
     expect((await documentOf(document.attachmentId)).status).toBe(404);
-    runner.send(
-      JSON.stringify({
-        type: 'record.seal',
-        sessionId,
-        sequence: 1,
-        end: { endedAt: '2026-11-29T10:05:00.000Z', cutOff: null },
-      }),
-    );
-    await waitFor(() =>
-      expect(received.some((m) => m.type === 'record.ack' && m.sequence === 1)).toBe(true),
-    );
+    const sealed = await runner.seal({
+      sequence: 1,
+      end: { endedAt: '2026-11-29T10:05:00.000Z', cutOff: null },
+    });
+    expect(sealed).toMatchObject({ type: 'record.ack', sequence: 1 });
     const served = await documentOf(document.attachmentId);
     expect(served.status).toBe(200);
     expect(served.headers.get('cache-control')).toBe('no-store');
@@ -348,39 +433,30 @@ describe("the session gateway's saved app documents", () => {
   });
 
   it("give a person's page the document's address on the session's app origin, with a grant the gateway reads", async () => {
-    const { app, person, sessionId, runner, received } = await sessionRunning({
+    const { app, person, sessionId, runner } = await sessionRunning({
       APP_DOCUMENTS_URL: 'http://{session}.apps.localhost:3200',
     });
     const attachmentId = `${sessionId}-html-1`;
-    runner.send(
-      JSON.stringify({
-        type: 'record.batch',
-        sessionId,
-        sequence: 0,
-        part: {
-          head: {
-            format: 'consola.conversation-record',
-            version: 1,
-            threadId: sessionId,
-            startedAt: '2026-11-29T10:00:00.000Z',
-          },
-          events: [{ n: 1 }],
-          appDocuments: [{ attachmentId, sha256, bytes: Buffer.byteLength(HTML, 'utf8') }],
-          appDocumentChunks: [{ sha256, index: 0, text: HTML }],
+    const batched = await runner.batch({
+      sequence: 0,
+      part: {
+        head: {
+          format: 'consola.conversation-record',
+          version: 1,
+          threadId: sessionId,
+          startedAt: '2026-11-29T10:00:00.000Z',
         },
-      }),
-    );
-    runner.send(
-      JSON.stringify({
-        type: 'record.seal',
-        sessionId,
-        sequence: 1,
-        end: { endedAt: '2026-11-29T10:05:00.000Z', cutOff: null },
-      }),
-    );
-    await waitFor(() =>
-      expect(received.some((m) => m.type === 'record.ack' && m.sequence === 1)).toBe(true),
-    );
+        events: [{ n: 1 }],
+        appDocuments: [{ attachmentId, sha256, bytes: Buffer.byteLength(HTML, 'utf8') }],
+        appDocumentChunks: [{ sha256, index: 0, text: HTML }],
+      },
+    });
+    expect(batched).toMatchObject({ type: 'record.ack' });
+    const sealed = await runner.seal({
+      sequence: 1,
+      end: { endedAt: '2026-11-29T10:05:00.000Z', cutOff: null },
+    });
+    expect(sealed).toMatchObject({ type: 'record.ack', sequence: 1 });
     const ask = () =>
       app.request(`/api/cloud-sessions/${sessionId}/app-documents/${attachmentId}/address`, {
         method: 'POST',
@@ -460,6 +536,9 @@ describe("a person's pages, with a gateway", () => {
     for (const answer of [issued, sessions]) {
       expect(JSON.stringify(answer)).not.toContain('e2b.app');
       expect(JSON.stringify(answer)).not.toContain(HOST_HEADERS['e2b-traffic-access-token']);
+      for (const secret of [RUNNER_SECRET, MODEL_KEY, TOKEN_PREFIX]) {
+        expect(JSON.stringify(answer)).not.toContain(secret);
+      }
     }
   });
 });
@@ -546,13 +625,10 @@ describe('sandbox links (42.49, CON-217)', () => {
   async function linked(environment: Record<string, string> = { SANDBOX_LINKS_URL }) {
     const running = await sessionRunning(environment);
     const { app, sessionId, runner } = running;
-    runner.send(
-      JSON.stringify({
-        type: 'session.update',
-        sessionId,
-        link: { port: 5173, url: LINK_URL, headers: LINK_HEADERS, endsBy: ENDS_BY },
-      }),
-    );
+    const reported = await runner.update({
+      link: { port: 5173, url: LINK_URL, headers: LINK_HEADERS, endsBy: ENDS_BY },
+    });
+    expect(reported.status).toBe(204);
     const links = (headers: Headers) =>
       app.request(`/api/cloud-sessions/${sessionId}/links`, { headers });
     const address = (headers: Headers, port: string | number = 5173) =>
@@ -690,7 +766,7 @@ describe('sandbox links (42.49, CON-217)', () => {
 
   it('ends with its session, for everyone, and can no longer be shared', async () => {
     const { app, person, sessionId, runner, links, address, share, route } = await linked();
-    runner.send(JSON.stringify({ type: 'session.update', sessionId, status: 'stopped' }));
+    expect((await runner.update({ status: 'stopped' })).status).toBe(204);
     await waitFor(async () => {
       const read = await app.request(`/api/cloud-sessions/${sessionId}`, {
         headers: person.headers,

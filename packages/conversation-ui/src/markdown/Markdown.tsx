@@ -8,33 +8,21 @@
 import type { Element, ElementContent } from 'hast';
 import { createContext, createElement, memo, useContext, useMemo } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
-import ReactMarkdown from 'react-markdown';
-import type { Components, ExtraProps, Options } from 'react-markdown';
-import rehypeRaw from 'rehype-raw';
-import rehypeSanitize from 'rehype-sanitize';
-import remarkGfm from 'remark-gfm';
+import type { Components, ExtraProps } from 'react-markdown';
 
+import { CodeBlock } from '../code/CodeBlock.tsx';
 import { FileChip, fileChipOf, withSkillChips } from '../composer/chips.tsx';
 import type { MarkdownChips } from '../composer/chips.tsx';
 import { useConversationView } from '../context.ts';
-import {
-  allowedSrcset,
-  imageHost,
-  imageSourceAllowed,
-  localImagePath,
-  webAddress,
-} from './imagePolicy.ts';
-import { linkHostHint } from './linkHost.ts';
+import { CopyAction } from '../copy/IconAction.tsx';
+import { DrawBoundary, PlainText } from '../items/DrawBoundary.tsx';
+import { fenceOf } from './fence.ts';
+import { allowedSrcset, imageHost, imageSourceAllowed, localImagePath } from './imagePolicy.ts';
+import { isLiveAddress, linkHostHint } from './linkHost.ts';
 import { LocalImage } from './LocalImage.tsx';
+import { readMarkdown } from './pipeline.ts';
 import { rehypeImagePolicy } from './rehypeImagePolicy.ts';
-import { CONVERSATION_SANITIZE_SCHEMA } from './sanitizeSchema.ts';
-
-const REMARK_PLUGINS: NonNullable<Options['remarkPlugins']> = [remarkGfm];
-/**
- * Footnotes' ids unprefixed, as the allowlist prefixes every id itself (`CLOBBER_PREFIX`): with
- * both, a note's id read `user-content-user-content-fn-1` while its link said `#user-content-fn-1`.
- */
-const REMARK_REHYPE_OPTIONS: NonNullable<Options['remarkRehypeOptions']> = { clobberPrefix: '' };
+import { tableText } from './tableText.ts';
 
 function textOf(node: Element | ElementContent | undefined): string {
   if (node === undefined) return '';
@@ -80,8 +68,6 @@ type LinkProps = ComponentProps<'a'> &
     readonly 'data-footnote-backref'?: unknown;
   };
 
-const isMail = (href: string) => /^mailto:/i.test(href.trim());
-
 function MarkdownLink({ node, href, children, id, ...rest }: LinkProps) {
   if (href?.startsWith('#')) {
     const footnote =
@@ -116,7 +102,7 @@ function MarkdownLink({ node, href, children, id, ...rest }: LinkProps) {
   }
   // A link goes only to an address written out in full, or to an email: a relative one, or one
   // a page reads against its own address, does not say where it goes.
-  if (href === undefined || (webAddress(href) === null && !isMail(href))) {
+  if (href === undefined || !isLiveAddress(href)) {
     return (
       <span className="cui-link-dead" title={href}>
         {children}
@@ -200,17 +186,58 @@ function MarkdownSource({
   return <source media={media} srcSet={drawnSrcSet} type={type} />;
 }
 
-function MarkdownTable({ node: _node, children }: ComponentProps<'table'> & ExtraProps) {
+/** The item's whole text, for what a fence's first line says. */
+const MarkdownTextContext = createContext('');
+
+/** A table scrolls in a box of its own; its copy button copies the table as it is drawn. */
+function MarkdownTable({ node, children }: ComponentProps<'table'> & ExtraProps) {
   return (
-    <div className="cui-table-scroll">
-      <table>{children}</table>
+    <div className="cui-code-table">
+      <div className="cui-table-scroll">
+        <table>{children}</table>
+      </div>
+      {node === undefined ? null : (
+        <div className="cui-code-table-actions">
+          <CopyAction label="Copy table" text={() => tableText(node)} />
+        </div>
+      )}
     </div>
+  );
+}
+
+/**
+ * A `<pre>` that holds one `<code>` alone (a fence, indented code, or HTML written so) is a code
+ * block; any other is drawn as it is.
+ */
+function MarkdownPre({ node, children }: ComponentProps<'pre'> & ExtraProps) {
+  const text = useContext(MarkdownTextContext);
+  const [only, ...others] = node?.children ?? [];
+  if (only?.type !== 'element' || only.tagName !== 'code' || others.length > 0) {
+    return <pre>{children}</pre>;
+  }
+  const fence = fenceOf(node, text);
+  const named = only.properties.className;
+  const language = Array.isArray(named)
+    ? named.find((each) => typeof each === 'string' && each.startsWith('language-'))
+    : undefined;
+  const code = textOf(only);
+  return (
+    <CodeBlock
+      // The last line ending is the fence's own, not the code's.
+      code={code.endsWith('\n') ? code.slice(0, -1) : code}
+      language={
+        fence.language ??
+        (typeof language === 'string' ? language.slice('language-'.length) : undefined)
+      }
+      title={fence.title}
+    />
   );
 }
 
 const COMPONENTS: Components = {
   a: MarkdownLink,
   img: MarkdownImage,
+  pre: MarkdownPre,
   source: MarkdownSource,
   table: MarkdownTable,
 };
@@ -264,26 +291,25 @@ function MarkdownView({ text, className, chips }: MarkdownProps): ReactNode {
   const { imagePolicy, loadLocalImage } = useConversationView();
   const loadsLocal = loadLocalImage !== undefined;
   const components = chips === undefined ? COMPONENTS : CHIP_COMPONENTS;
-  const rehypePlugins = useMemo<NonNullable<Options['rehypePlugins']>>(
-    () => [
-      rehypeRaw,
-      [rehypeSanitize, CONVERSATION_SANITIZE_SCHEMA],
-      [rehypeImagePolicy, imagePolicy, loadsLocal],
-    ],
-    [imagePolicy, loadsLocal],
+  const drawn = useMemo(
+    () =>
+      readMarkdown(text, {
+        components,
+        rehypePlugins: [[rehypeImagePolicy, imagePolicy, loadsLocal]],
+      }),
+    [text, components, imagePolicy, loadsLocal],
   );
+  const plain = <PlainText text={text} />;
+  if (drawn === null) return plain;
   return (
     <MarkdownChipsContext.Provider value={chips?.skills ?? NO_CHIP_SKILLS}>
-      <div className={className === undefined ? 'cui-markdown' : `cui-markdown ${className}`}>
-        <ReactMarkdown
-          components={components}
-          rehypePlugins={rehypePlugins}
-          remarkPlugins={REMARK_PLUGINS}
-          remarkRehypeOptions={REMARK_REHYPE_OPTIONS}
-        >
-          {text}
-        </ReactMarkdown>
-      </div>
+      <MarkdownTextContext.Provider value={text}>
+        <DrawBoundary fallback={plain} of={drawn}>
+          <div className={className === undefined ? 'cui-markdown' : `cui-markdown ${className}`}>
+            {drawn}
+          </div>
+        </DrawBoundary>
+      </MarkdownTextContext.Provider>
     </MarkdownChipsContext.Provider>
   );
 }

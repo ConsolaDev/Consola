@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { MCP_APP_FRAME_SANDBOX } from '@consola/conversation/mcpApp';
+import { memoryLog } from '@consola/logging/testing';
 import { chromium } from 'playwright';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -171,7 +172,7 @@ beforeEach(async () => {
       PASS_PUBLIC_KEY: JSON.stringify(keys.publicJwk),
       PORT: '0',
     }),
-    { log: () => undefined },
+    { log: memoryLog().log },
   );
   context = await browser.newContext();
 });

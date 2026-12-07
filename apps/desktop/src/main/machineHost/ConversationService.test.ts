@@ -69,7 +69,6 @@ const workspace = (sessions: Session[], id = 'ws-sprocket'): Workspace => ({
   defaultHarnessId: 'personal',
   scopes: [{ id: 'scope-1', name: 'catalog-portal', path: FOLDER, isGitRepo: true, createdAt: 1 }],
   groups: [],
-  labels: [],
   actions: [],
   sectionDefaults: {},
   sessions,

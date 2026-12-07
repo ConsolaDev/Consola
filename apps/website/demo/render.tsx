@@ -11,7 +11,7 @@ import { useNavigationStore } from '../../desktop/src/renderer/stores/navigation
 import { useGitReviewStore } from '../../desktop/src/renderer/stores/gitReviewStore';
 import { useGitStatusStore } from '../../desktop/src/renderer/stores/gitStatusStore';
 import { useSettingsStore } from '../../desktop/src/renderer/stores/settingsStore';
-import { useSidePanelStore } from '../../desktop/src/renderer/stores/sidePanelStore';
+import { layoutOf, useSidePanelStore } from '../../desktop/src/renderer/stores/sidePanelStore';
 import { isInFront } from '../../desktop/src/renderer/sidePanel/layout';
 import '@fontsource-variable/jetbrains-mono';
 import '@radix-ui/themes/styles.css';
@@ -74,12 +74,15 @@ function Root() {
 async function openChanges() {
   await useNavigationStore.getState().setActiveWorkspace('acme');
   useNavigationStore.getState().setActiveSession('retry');
-  useSidePanelStore.getState().openKind('changes');
+  useSidePanelStore.getState().openKind('retry', 'changes');
   await useGitStatusStore.getState().refresh('/demo/acme/platform');
 }
+/** The sample agent changed files in a session's folder: its Changes tab shows them. */
 async function showChanges(event: Event): Promise<void> {
-  await useGitStatusStore.getState().refresh((event as CustomEvent<string>).detail);
-  useSidePanelStore.getState().openKind('changes');
+  const { cwd, sessionId } = (event as CustomEvent<{ cwd: string; sessionId: string | null }>)
+    .detail;
+  await useGitStatusStore.getState().refresh(cwd);
+  if (sessionId !== null) useSidePanelStore.getState().openKind(sessionId, 'changes');
 }
 document.addEventListener('demo:changes', (event) => void showChanges(event));
 async function runDemoCommand(event: MessageEvent): Promise<void> {
@@ -94,7 +97,7 @@ async function runDemoCommand(event: MessageEvent): Promise<void> {
   if (data.command === 'home') {
     await useNavigationStore.getState().setActiveWorkspace('acme');
     useNavigationStore.getState().setActiveSession('onboarding');
-    useSidePanelStore.getState().setVisible(false);
+    useSidePanelStore.getState().setVisible('onboarding', false);
   }
   if (data.command === 'personal') {
     await useNavigationStore.getState().setActiveWorkspace('personal');
@@ -127,7 +130,11 @@ function reportView() {
         ? null
         : navigation.overlay === 'inbox'
           ? 'inbox'
-          : isInFront(useSidePanelStore.getState().layout, 'changes') && navigation.activeSessionId
+          : navigation.activeSessionId &&
+              isInFront(
+                layoutOf(useSidePanelStore.getState(), navigation.activeSessionId),
+                'changes',
+              )
             ? 'changes'
             : 'home';
   window.parent.postMessage({ type: 'consola:demo-view', view }, location.origin);

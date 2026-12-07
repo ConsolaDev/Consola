@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Session } from '../../src/shared/workspace';
-import { MOVED_ROW_PRESS_MS } from '../../src/renderer/sidebar/shiftGuard';
 import { launchElectron } from './helpers/electron';
+import { untilRowSettles } from './helpers/sidebarRows';
 
 /**
  * An agent's MCP servers and skills, end to end (phase 2-C): north-star
@@ -823,27 +823,9 @@ function settingsOf(launch: string): { hooks?: unknown; allowedMcpServers?: unkn
   return JSON.parse(values[0]);
 }
 
-/**
- * Right-click a sidebar row once the list has left it where it is for longer
- * than the sidebar's shift guard holds a row it moved (`MOVED_ROW_PRESS_MS`,
- * `automation-sources.spec.ts`' `clickWhenRowSettles`).
- */
+/** Right-click a sidebar row once the shift guard lets a press on it through. */
 async function rightClickWhenSettled(row: Locator): Promise<void> {
-  let last = '';
-  let since = Date.now();
-  await expect
-    .poll(
-      async () => {
-        const box = JSON.stringify(await row.boundingBox());
-        if (box !== last) {
-          last = box;
-          since = Date.now();
-        }
-        return Date.now() - since;
-      },
-      { intervals: [100], timeout: 15_000 },
-    )
-    .toBeGreaterThan(MOVED_ROW_PRESS_MS + 100);
+  await untilRowSettles(row);
   await row.click({ button: 'right' });
 }
 

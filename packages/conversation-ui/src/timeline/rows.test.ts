@@ -12,23 +12,7 @@ import {
   projectionOf,
   userMessage,
 } from '../testing/items.ts';
-import { groupTimelineRows, timelineRows } from './rows.ts';
-
-function mcpSignInNotice(
-  id: string,
-  ordinal: number,
-  server: string,
-  runId?: RunId,
-): ItemOf<'system_notice'> {
-  return {
-    ...itemBase(id, ordinal),
-    ...(runId === undefined ? {} : { runId }),
-    type: 'system_notice',
-    title: `MCP server ${server} needs a sign-in`,
-    message: `The ${server} MCP server needs a sign-in before Claude can use it.`,
-    mcpSignIn: { server },
-  };
-}
+import { timelineRows } from './rows.ts';
 
 describe('timelineRows', () => {
   it('draws nothing before the thread is loaded', () => {
@@ -194,45 +178,5 @@ describe('timelineRows', () => {
     expect(
       timelineRows(projection, { hideUsageLimitNotice: true }).map((row) => row.item.id),
     ).toEqual(['prompt']);
-  });
-});
-
-describe('groupTimelineRows', () => {
-  it('keeps a single MCP sign-in notice as an ordinary row', () => {
-    const rows = timelineRows(
-      projectionOf([userMessage('u1', 0, 'Hi'), mcpSignInNotice('s1', 1, 'notion')]),
-    );
-    const entries = groupTimelineRows(rows);
-    expect(entries.map((entry) => entry.kind)).toEqual(['item', 'item']);
-  });
-
-  it('collapses two or more adjacent MCP sign-in notices from the same run into one group', () => {
-    const rows = timelineRows(
-      projectionOf([
-        userMessage('u1', 0, 'Hi'),
-        mcpSignInNotice('s1', 1, 'notion'),
-        mcpSignInNotice('s2', 2, 'miro'),
-        assistantMessage('a1', 3, 'Done.'),
-      ]),
-    );
-    const entries = groupTimelineRows(rows);
-    expect(entries.map((entry) => entry.kind)).toEqual(['item', 'mcp_sign_in_group', 'item']);
-    const group = entries[1];
-    expect(group?.kind).toBe('mcp_sign_in_group');
-    if (group?.kind === 'mcp_sign_in_group') {
-      expect(group.items.map((item) => item.mcpSignIn.server)).toEqual(['notion', 'miro']);
-    }
-  });
-
-  it('keeps MCP sign-in notices from different runs separate', () => {
-    const run1 = RunId.make('run-1');
-    const run2 = RunId.make('run-2');
-    const rows = timelineRows(
-      projectionOf([
-        mcpSignInNotice('s1', 0, 'notion', run1),
-        mcpSignInNotice('s2', 1, 'miro', run2),
-      ]),
-    );
-    expect(groupTimelineRows(rows).map((entry) => entry.kind)).toEqual(['item', 'item']);
   });
 });

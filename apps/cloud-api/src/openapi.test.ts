@@ -1,3 +1,4 @@
+import { memoryLog } from '@consola/logging/testing';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { composeApi, ROUTES } from './compose.js';
@@ -22,8 +23,12 @@ let database: OpenDatabase;
 let app: OpenAPIHono;
 
 beforeAll(async () => {
-  database = openDatabase(config.databaseUrl);
-  ({ app } = await composeApi({ db: database, config }));
+  database = openDatabase(config.databaseUrl, memoryLog().log);
+  ({ app } = await composeApi({
+    db: database,
+    config,
+    makeLog: (options) => memoryLog(options).log,
+  }));
 });
 
 afterAll(async () => {
@@ -81,10 +86,6 @@ const OUTSIDE_THE_CONTRACT = [
   // The front door's origin check every change passes (`app.use`), which answers only 403
   // `bad_origin`.
   'ALL /api/*',
-  // The runner's socket (`company/adapters/runner`): a WebSocket upgrade, which OpenAPI does not
-  // describe, behind the runner's secret rather than a session. No client calls it through the
-  // contract: only a runner opens it, and what it says over it is `@consola/runner-protocol`'s.
-  'GET /api/runner',
 ];
 
 describe('the contract', () => {

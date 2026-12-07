@@ -15,7 +15,7 @@ import { repairLayout } from './repairLayout';
 const tabCount = (layout: SidePanelLayout) =>
   groupsOf(layout).reduce((count, each) => count + each.tabs.length, 0);
 
-const known = ['changes', 'files', 'terminal'];
+const known = ['changes', 'files', 'pull-request'];
 
 const group = (id: string, tabs: string[], active: string | null = tabs[0] ?? null) =>
   ({ type: 'group', id, tabs, active }) as const;
@@ -35,7 +35,7 @@ const unusable: unknown[] = [
   'x',
   [],
   {},
-  { version: 2 },
+  { version: 3 },
   { isExplorerVisible: true },
 ];
 const malformed: unknown[] = [
@@ -50,7 +50,7 @@ const wellFormed = shown(
   split(
     'stacked',
     group('g1', ['changes', NEW_TAB], NEW_TAB),
-    group('g2', ['files', 'terminal'], 'terminal'),
+    group('g2', ['files', 'pull-request'], 'pull-request'),
   ),
   { maximized: 'g2', lastGroupOf: { changes: 'g2' } },
 );
@@ -58,14 +58,14 @@ const overfull = shown(
   split(
     'stacked',
     split('side-by-side', group('g1', ['changes']), group('g2', ['files'])),
-    group('g3', ['terminal']),
+    group('g3', ['pull-request']),
   ),
 );
 const repeats = shown(
   split(
     'side-by-side',
     group('g1', ['changes', NEW_TAB, 'changes', NEW_TAB, 'files']),
-    group('g2', [NEW_TAB, 'files', 'terminal', NEW_TAB], 'files'),
+    group('g2', [NEW_TAB, 'files', 'pull-request', NEW_TAB], 'files'),
   ),
 );
 const unnamed = shown(
@@ -105,7 +105,7 @@ describe('repairLayout', () => {
         split(
           'side-by-side',
           group('g1', ['changes', NEW_TAB, 'files'], 'changes'),
-          group('g2', [NEW_TAB, 'terminal'], NEW_TAB),
+          group('g2', [NEW_TAB, 'pull-request'], NEW_TAB),
         ),
       ),
     );
@@ -127,7 +127,7 @@ describe('repairLayout', () => {
       ...overfull,
       root: {
         type: 'split',
-        children: [group('g1', ['changes']), group('g2', ['files']), group('g3', ['terminal'])],
+        children: [group('g1', ['changes']), group('g2', ['files']), group('g3', ['pull-request'])],
       },
     };
     expect(repairLayout(unoriented, known)).toEqual(
@@ -165,7 +165,13 @@ describe('repairLayout', () => {
   it('forgets lastGroupOf entries for unknown kinds or groups that are gone', () => {
     const stored = {
       ...shown(split('stacked', group('g1', ['changes']), group('g2', ['browser']))),
-      lastGroupOf: { files: 'g1', terminal: 'g2', browser: 'g1', [NEW_TAB]: 'g1', changes: 7 },
+      lastGroupOf: {
+        files: 'g1',
+        'pull-request': 'g2',
+        browser: 'g1',
+        [NEW_TAB]: 'g1',
+        changes: 7,
+      },
     };
     expect(repairLayout(stored, known)).toEqual(
       shown(group('g1', ['changes']), { lastGroupOf: { files: 'g1' } }),
@@ -174,7 +180,7 @@ describe('repairLayout', () => {
     // A renamed group was never the group an entry was written about.
     const renamed = {
       ...shown(split('stacked', group('g1', ['changes']), group('g1', ['files']))),
-      lastGroupOf: { terminal: 'g2' },
+      lastGroupOf: { 'pull-request': 'g2' },
     };
     expect(repairLayout(renamed, known).lastGroupOf).toEqual({});
   });
@@ -240,5 +246,106 @@ describe('repairLayout', () => {
     for (const raw of repairedOtherwise) {
       expect(repairLayout(raw, known)).not.toEqual(defaultLayout());
     }
+  });
+});
+
+describe('repairLayout with a numbered kind', () => {
+  const kinds = ['changes', 'files', 'terminal'];
+  const numbered = ['terminal'];
+  const version1 = (layout: SidePanelLayout) => {
+    const { lastTabOf: _dropped, ...rest } = layout;
+    return { ...rest, version: 1 };
+  };
+
+  it('reads version 1’s one Terminal tab as its first numbered tab, Terminal', () => {
+    const stored = version1(
+      shown(
+        split('stacked', group('g1', ['changes']), group('g2', ['files', 'terminal'], 'terminal')),
+        {
+          lastGroupOf: { terminal: 'g2' },
+        },
+      ),
+    );
+    expect(repairLayout(stored, kinds, numbered)).toEqual(
+      shown(
+        split(
+          'stacked',
+          group('g1', ['changes']),
+          group('g2', ['files', 'terminal:1'], 'terminal:1'),
+        ),
+        { lastGroupOf: { terminal: 'g2' } },
+      ),
+    );
+  });
+
+  it('keeps version 2’s numbered tabs, each once, and the one it last used', () => {
+    const stored = shown(
+      split(
+        'side-by-side',
+        group('g1', ['terminal:1', 'changes', 'terminal:3'], 'terminal:3'),
+        group('g2', ['terminal:3', 'terminal:2'], 'terminal:2'),
+      ),
+      { lastTabOf: { terminal: 'terminal:3' } },
+    );
+    expect(repairLayout(stored, kinds, numbered)).toEqual(
+      shown(
+        split(
+          'side-by-side',
+          group('g1', ['terminal:1', 'changes', 'terminal:3'], 'terminal:3'),
+          group('g2', ['terminal:2'], 'terminal:2'),
+        ),
+        { lastTabOf: { terminal: 'terminal:3' } },
+      ),
+    );
+  });
+
+  it('drops a numbered kind’s bare id, a one-tab kind’s numbered one, and malformed numbers', () => {
+    const stored = shown(
+      group(
+        'g1',
+        [
+          'terminal',
+          'files:1',
+          'terminal:0',
+          'terminal:01',
+          'terminal:-1',
+          'terminal:1.5',
+          'terminal:',
+          'terminal:x',
+          'browser:2',
+          'terminal:4',
+          'files',
+        ],
+        'terminal',
+      ),
+    );
+    expect(repairLayout(stored, kinds, numbered)).toEqual(
+      shown(group('g1', ['terminal:4', 'files'], 'terminal:4')),
+    );
+  });
+
+  it('forgets a last used tab that is not kept, or not its kind’s', () => {
+    const stored = shown(group('g1', ['terminal:1', 'changes']), {
+      lastTabOf: { terminal: 'terminal:2', changes: 'changes', files: 'terminal:1' },
+    });
+    expect(repairLayout(stored, kinds, numbered).lastTabOf).toEqual({});
+    const kept = shown(group('g1', ['terminal:1', 'changes']), {
+      lastTabOf: { terminal: 'terminal:1' },
+    });
+    expect(repairLayout(kept, kinds, numbered).lastTabOf).toEqual({ terminal: 'terminal:1' });
+  });
+
+  it('reads no last used tab from version 1, which had none', () => {
+    const stored = {
+      ...version1(shown(group('g1', ['terminal']))),
+      lastTabOf: { terminal: 'terminal:1' },
+    };
+    expect(repairLayout(stored, kinds, numbered).lastTabOf).toEqual({});
+  });
+
+  it('reads no other version', () => {
+    expect(
+      repairLayout({ ...shown(group('g1', ['changes'])), version: 3 }, kinds, numbered),
+    ).toEqual(defaultLayout());
   });
 });

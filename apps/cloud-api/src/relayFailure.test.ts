@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import { registerRelayRoutes } from './company/adapters/http/relay.js';
 import { RELAY_CALLS_PATH, RELAY_RESOLVE_PATH } from './company/adapters/http/relayContract.js';
 import { createFrontDoor } from './http/frontDoor.js';
@@ -8,13 +9,16 @@ import { createFrontDoor } from './http/frontDoor.js';
 const SECRET = 'sprocket-relay-secret-0123456789abcdef';
 
 describe("the relay's routes when the database fails", () => {
-  it('answers 503 and reports the failure by kind alone', async () => {
-    const reported: string[] = [];
+  it('answers 503 and logs the failure at error with its cause, the secrets it quotes scrubbed', async () => {
+    const reported = memoryLog({ service: 'cloud-api', secrets: () => [SECRET] });
     const app = createFrontDoor({
       publicUrl: 'http://localhost',
       originExempt: [RELAY_RESOLVE_PATH, RELAY_CALLS_PATH],
+      log: reported.log,
     });
-    const failure = Object.assign(new Error('params: sprocket-token-123'), { code: '08006' });
+    const failure = Object.assign(new Error(`connection lost while it held ${SECRET}`), {
+      code: '08006',
+    });
     registerRelayRoutes(app, {
       secret: SECRET,
       runs: {
@@ -22,7 +26,7 @@ describe("the relay's routes when the database fails", () => {
         recordCalls: () => Promise.reject(failure),
       },
       hashOf: (token) => token,
-      report: (line) => reported.push(line),
+      log: reported.log,
     });
     const send = (path: string, body: unknown) =>
       app.request(path, {
@@ -32,9 +36,16 @@ describe("the relay's routes when the database fails", () => {
       });
     expect((await send(RELAY_RESOLVE_PATH, { token: 't', server: 'tracker' })).status).toBe(503);
     expect((await send(RELAY_CALLS_PATH, { calls: [] })).status).toBe(503);
-    expect(reported).toEqual([
-      "The relay's resolve could not be answered (Error, SQLSTATE 08006): the database did not answer.",
-      "The relay's calls could not be recorded (Error, SQLSTATE 08006): the database did not answer.",
+    const failed = reported.lines().filter((line) => line.level === 'error');
+    expect(failed.map((line) => line.msg)).toEqual([
+      "The relay's resolve could not be answered: the database did not answer.",
+      "The relay's calls could not be recorded: the database did not answer.",
     ]);
+    for (const line of failed) {
+      expect(line).toMatchObject({
+        err: { type: 'Error', code: '08006', message: 'connection lost while it held [redacted]' },
+      });
+    }
+    expect(reported.text()).not.toContain(SECRET);
   });
 });

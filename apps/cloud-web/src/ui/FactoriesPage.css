@@ -1,0 +1,353 @@
+/* The Factories page, after Entire's Projects page: a search at the top left and New factory at
+   the right, then one row per factory, a hairline apart: its 32px tile, its name over its team,
+   and quiet facts at the right, which give way first when the column is narrow. Every class
+   here is `factories-`. */
+
+.factories-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.factories-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* New factory stands as tall as the search beside it. */
+.factories-head > .button {
+  height: 32px;
+  padding: 0 12px;
+}
+
+/* The search, drawn as the Runs list's. */
+.factories-search {
+  display: flex;
+  flex: 0 1 320px;
+  align-items: center;
+  gap: 8px;
+  min-width: 180px;
+  height: 32px;
+  padding: 0 6px 0 9px;
+  box-sizing: border-box;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  color: var(--text-3);
+  cursor: text;
+}
+
+.factories-search:focus-within {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 2px var(--cyan-muted);
+}
+
+.factories-search:has(:disabled) {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.factories-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-md);
+}
+
+/* The field's own ring says where the keyboard is; the page's outline would draw a second. */
+.factories-search-input:focus-visible {
+  outline: none;
+}
+
+.factories-search-input::placeholder {
+  color: var(--text-3);
+}
+
+.factories-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+/* `/` puts the keyboard here: said by the key itself, until something is typed. */
+.factories-search-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+/* ---- The rows ---- */
+
+.factories-list {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+  container-type: inline-size;
+}
+
+.factories-list > li {
+  border-bottom: 1px solid var(--line);
+}
+
+.factories-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 8px;
+  box-sizing: border-box;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  text-decoration: none;
+  transition: background 140ms var(--ease-out-quart);
+}
+
+.factories-row:hover {
+  background: color-mix(in srgb, var(--hover) 50%, transparent);
+}
+
+/* A row's star, laid over its end beside the link: filled while starred, else shown while the
+   row is pointed at or holds the keyboard. The row keeps its room, so the facts never move. */
+.factories-item {
+  position: relative;
+}
+
+.factories-row {
+  padding-right: 40px;
+}
+
+.factories-star {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  translate: 0 -50%;
+}
+
+.factories-item:hover .factories-star,
+.factories-item:focus-within .factories-star {
+  opacity: 1;
+}
+
+/* A press of a star that did not hold, above the rows until the next press. */
+.factories-star-failure {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--font-size-sm);
+}
+
+.factories-star-retry {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cyan-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.factories-star-retry:hover {
+  text-decoration: underline;
+}
+
+.factories-star-retry:focus-visible {
+  outline: 1px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.factories-row:focus-visible {
+  outline: 1px solid var(--focus-ring);
+  outline-offset: -1px;
+}
+
+.factories-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.factories-row-name,
+.factories-row-team {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.factories-row-name {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-medium);
+}
+
+.factories-row-team {
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.factories-row-facts {
+  display: flex;
+  flex: none;
+  align-items: center;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+
+.factories-row-facts > * + *::before {
+  content: "";
+  display: inline-block;
+  width: 3px;
+  height: 3px;
+  margin: 0 8px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: middle;
+  opacity: 0.6;
+}
+
+/* A narrow column keeps the names whole and lets the facts go, the source first. */
+@container (max-width: 560px) {
+  .factories-row-facts > :first-child {
+    display: none;
+  }
+}
+
+@container (max-width: 420px) {
+  .factories-row-facts {
+    display: none;
+  }
+}
+
+/* ---- States ---- */
+
+/* The list's shape while it is read: still, as the Runs list loads, never shimmering. */
+.factories-skeleton {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+}
+
+.factories-skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 56px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.factories-skeleton-tile {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  background: var(--hover);
+}
+
+.factories-skeleton-lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.factories-skeleton-bar {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--hover);
+}
+
+.factories-skeleton-short {
+  width: 22%;
+  opacity: 0.6;
+}
+
+.factories-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.factories-notice p {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.factories-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 56px 16px;
+  text-align: center;
+}
+
+.factories-empty-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 8px;
+  box-sizing: border-box;
+  border: 1px solid var(--gray-a5);
+  border-radius: var(--radius-md);
+  background: var(--gray-2);
+  color: var(--text-2);
+}
+
+.factories-empty-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.factories-empty-words {
+  max-width: 46ch;
+  margin: 0 0 10px;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}
+
+.factories-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.factories-empty-actions .button {
+  max-width: 100%;
+}
+
+.factories-empty-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .factories-row {
+    transition: none;
+  }
+}

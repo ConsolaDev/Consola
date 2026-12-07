@@ -1,8 +1,15 @@
+import type { Session } from '../../shared/workspace';
+import type { HeldSubagents } from './conversationSubagents';
+import type { HeldRunning } from './conversationRunning';
+
 /**
  * The conversations this window holds open, by session: the light half of
  * `sessionConversation.ts`, with no client in it, so the window's housekeeping
  * (`useConversationHousekeeping`) can let them go without loading the
- * conversation's client into the main bundle (or the website's demo).
+ * conversation's client into the main bundle (or the website's demo). What is
+ * drawn beside the pane reads a held conversation's subagents and what its
+ * agent has running here (`useHeldSubagents`, `useHeldRunning`), and never
+ * opens one.
  *
  * A conversation outlives its view, as a terminal does ("Terminals Outlive
  * Their Views"): the pane unmounts on every tab switch, the conversation runs
@@ -23,7 +30,16 @@ export const MAX_HELD_CONVERSATIONS = 8;
 /** What the registry holds of one: enough to close it and to choose which goes first. */
 export interface HeldConversation {
   readonly sessionId: string;
+  /** Its subagents, for the header and the info panel. */
+  readonly subagents?: HeldSubagents;
+  /** What its agent has running, for the info panel. */
+  readonly running?: HeldRunning;
   close(): void;
+}
+
+/** The key a session's conversation is held under: the session and the conversation it names. */
+export function conversationKey(session: Pick<Session, 'id' | 'claudeSessionId'>): string {
+  return `${session.id}:${session.claudeSessionId}`;
 }
 
 interface Entry {
@@ -34,6 +50,21 @@ interface Entry {
 
 const held = new Map<string, Entry>();
 let clock = 0;
+const heldListeners = new Set<() => void>();
+
+/** Hears when a conversation is held or let go, once whatever did it has finished. */
+export function onHeldChange(listener: () => void): () => void {
+  heldListeners.add(listener);
+  return () => {
+    heldListeners.delete(listener);
+  };
+}
+
+// Later, never at once: a pane holds its conversation as it renders, and no other may render then.
+const heldChanged = () =>
+  queueMicrotask(() => {
+    for (const listener of [...heldListeners]) listener();
+  });
 
 /** The conversation held for a session, under its key (the session and its conversation). */
 export function heldConversation(key: string): HeldConversation | undefined {
@@ -43,6 +74,7 @@ export function heldConversation(key: string): HeldConversation | undefined {
 /** Holds a conversation just opened, letting go of the least recently shown past the cap. */
 export function holdConversation(key: string, conversation: HeldConversation): void {
   held.set(key, { held: conversation, views: 0, lastShown: ++clock });
+  heldChanged();
   const idle = [...held.entries()]
     .filter(([candidate, entry]) => candidate !== key && entry.views === 0)
     .sort(([, a], [, b]) => a.lastShown - b.lastShown);
@@ -99,4 +131,5 @@ function letGo(key: string): void {
   if (!entry) return;
   held.delete(key);
   entry.held.close();
+  heldChanged();
 }

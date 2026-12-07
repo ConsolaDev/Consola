@@ -1110,6 +1110,15 @@ describe("the conversation's commands", () => {
           input: { threadId, runId: queuedRunId, commandId: CommandId.make('composer-run-one') },
         },
         {
+          type: 'send-queued-now',
+          input: {
+            threadId,
+            queuedRunId,
+            targetRunId: RunId.make('run-sprocket-1'),
+            commandId: CommandId.make('composer-send-now'),
+          },
+        },
+        {
           type: 'remove-queued-message',
           input: { threadId, runId: queuedRunId, commandId: CommandId.make('composer-remove') },
         },
@@ -1134,6 +1143,7 @@ describe("the conversation's commands", () => {
         ['runtime-request.respond', 'composer-answer'],
         ['queue.resume', 'composer-resume'],
         ['queued-run.start', 'composer-run-one'],
+        ['queued-message.promote-to-steer', 'composer-send-now'],
         ['queued-run.cancel', 'composer-remove'],
         ['thread.runtime-mode.set', 'composer-mode'],
       ]);
@@ -1143,8 +1153,9 @@ describe("the conversation's commands", () => {
       expect(commands[3]).toMatchObject({ requestId, answers: { scope: 'Both' } });
       expect(commands[4]).toEqual({ type: 'queue.resume', commandId: 'composer-resume', threadId });
       expect(commands[5]).toMatchObject({ runId: queuedRunId });
-      expect(commands[6]).toMatchObject({ runId: queuedRunId });
-      expect(commands[7]).toEqual({
+      expect(commands[6]).toMatchObject({ queuedRunId, targetRunId: 'run-sprocket-1' });
+      expect(commands[7]).toMatchObject({ runId: queuedRunId });
+      expect(commands[8]).toEqual({
         type: 'thread.runtime-mode.set',
         commandId: 'composer-mode',
         threadId,

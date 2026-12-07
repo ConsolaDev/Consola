@@ -65,7 +65,7 @@ function namedIn(ifNoneMatch: string | undefined, tag: string): boolean {
 /**
  * A sealed record's answer, as JSON text: its facts, then the record as the text its sealer
  * wrote, spliced in last and never parsed or written again, since it can be 32 MiB (parsing and
- * writing it back would hold the one event loop, the runner's socket included, for each read).
+ * writing it back would hold the one event loop, the runners' calls included, for each read).
  * The facts are written with `JSON.stringify`, an object whose text ends with its `}`.
  */
 function sealedRecordBody(answer: Extract<SessionRecordAnswer, { kind: 'sealed' }>): string {
@@ -102,10 +102,15 @@ export function cloudSessionRoutes(
     links: deps.links,
     sandboxLinks: deps.sandboxLinks,
   };
-  app.openapi(behindCaller(caller, getCloudSessionOptions), (c) => {
-    const answer = sessionOptions(ports, c.var.caller);
-    if (answer.kind === 'no_runner') return c.json(NO_RUNNER, 503);
-    return c.json({ repositories: answer.repositories, harnesses: answer.harnesses }, 200);
+  app.openapi(behindCaller(caller, getCloudSessionOptions), async (c) => {
+    const answer = await sessionOptions(ports, c.var.caller);
+    switch (answer.kind) {
+      case 'ok':
+        return c.json({ repositories: answer.repositories, harnesses: answer.harnesses }, 200);
+      case 'no_runner':
+      case 'github_unavailable':
+        return c.json({ error: answer.kind }, 503);
+    }
   });
 
   app.openapi(behindCaller(caller, postCloudSession), async (c) => {
@@ -116,10 +121,13 @@ export function cloudSessionRoutes(
       case 'ok':
         return c.json(answer.session, 201);
       case 'no_runner':
-        return c.json(NO_RUNNER, 503);
+      case 'github_unavailable':
+        return c.json({ error: answer.kind }, 503);
       case 'repository_not_offered':
       case 'harness_not_offered':
         return c.json({ error: answer.kind }, 400);
+      case 'no_model_key':
+        return c.json({ error: 'no_model_key', harness: answer.harness } as const, 409);
     }
   });
 

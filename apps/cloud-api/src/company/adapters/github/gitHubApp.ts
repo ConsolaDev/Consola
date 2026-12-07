@@ -3,6 +3,7 @@ import type { KeyObject } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { GitHubApp, GitHubTokenMinter, MintAnswer } from '../../application/gitHubPorts.js';
+import type { Log } from '../../application/ports.js';
 import type {
   GitHubInstallation,
   GitHubRepository,
@@ -12,7 +13,7 @@ import { ConfigError } from '../../../config.js';
 import type { GitHubAppConfig } from '../../../config.js';
 
 const WEB = 'https://github.com';
-const API = 'https://api.github.com';
+const DEFAULT_API = 'https://api.github.com';
 const API_VERSION = '2022-11-28';
 /** How long any one call to GitHub may take. */
 const TIMEOUT_MS = 10_000;
@@ -92,9 +93,18 @@ const USER_TOKEN = z.union([
   z.object({ error: z.string() }),
 ]);
 
+/** An installation as GitHub reads it back: what it granted, and when it was suspended, if it was. */
+const INSTALLATION = z.object({
+  permissions: z.record(z.string(), z.string()),
+  suspended_at: z.string().nullish(),
+});
+
 const PERSON = z.object({ id: z.number().int() });
 
 const MEMBERSHIP = z.object({ state: z.string(), role: z.string() });
+
+/** How much of a 403's body is read to look for a suspension. */
+const SUSPENDED_BODY_BYTES = 4096;
 
 const INSTALLATION_TOKEN = z.object({ token: z.string().min(1), expires_at: z.string() });
 
@@ -124,27 +134,97 @@ class Refused extends Error {
 }
 
 /**
+ * Whether a 403 body says the installation is suspended (GitHub's message: "This installation
+ * has been suspended"). The body is read bounded, never logged, and anything that is not JSON
+ * with a string `message` says no.
+ */
+async function saysSuspended(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false;
+  try {
+    const text = await boundedText(response, SUSPENDED_BODY_BYTES);
+    const body: unknown = JSON.parse(text);
+    if (typeof body !== 'object' || body === null || !('message' in body)) return false;
+    return typeof body.message === 'string' && /suspended/i.test(body.message);
+  } catch {
+    return false;
+  }
+}
+
+/** Reads at most `limit` bytes of a response's body, as text; a longer body reads as cut off. */
+async function boundedText(response: Response, limit: number): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) return '';
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (size < limit) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      size += value.byteLength;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return Buffer.concat(chunks).subarray(0, limit).toString('utf8');
+}
+
+/**
+ * Whether a mint's answer says the installation is gone: a 404, or a 403 whose body says
+ * suspended. Every other 403 (a secondary rate limit comes as a bare one), and a 429, is not.
+ */
+async function installationGoneOnMint(response: Response): Promise<boolean> {
+  if (response.status === 404) return true;
+  if (rateLimited(response)) return false;
+  return saysSuspended(response);
+}
+
+/**
+ * Whether a response is GitHub's rate limit: a 403 or 429 with `retry-after`, or with
+ * `x-ratelimit-remaining` at 0. It is not a suspended installation, which answers 403 alone.
+ */
+function rateLimited(response: Response): boolean {
+  if (response.status !== 403 && response.status !== 429) return false;
+  return (
+    response.headers.get('retry-after') !== null ||
+    response.headers.get('x-ratelimit-remaining') === '0'
+  );
+}
+
+/**
  * Consola's GitHub App over GitHub's REST API, with `fetch`. It signs its own app token (an
  * RS256 JWT whose issuer is the client ID) for each call that needs one. A person's token, from
  * the callback's code, is used for one list and then revoked. Installation tokens, asked only
  * for metadata read, are kept in memory until five minutes before they expire. A token minted
  * for a caller (`mintToken`), narrowed to its repositories and permissions, is a new one each
  * time, never kept, and never the one the repositories are listed with. No token, code or
- * secret is ever logged: a failure logs the call and GitHub's status.
+ * secret is ever logged: a failure logs the call and GitHub's status. `heldTokens` names the
+ * installation tokens kept now, which the ring's logger scrubs from every line.
  */
 export function createGitHubApp(deps: {
   config: GitHubAppConfig;
   privateKey: KeyObject;
   fetch?: Fetch;
   now?: () => number;
-  log?: (line: string) => void;
-}): GitHubApp & GitHubTokenMinter {
+  /** Hears what GitHub refused or did not answer: the call and its status, a failure as `err`. */
+  log: Log;
+  /** GitHub's REST API origin: https://api.github.com unless `GITHUB_API_URL` says (tests only). */
+  apiUrl?: string;
+}): GitHubApp & GitHubTokenMinter & { heldTokens(): string[] } {
   const { config, privateKey } = deps;
+  const API = new URL(deps.apiUrl ?? DEFAULT_API).origin;
   const call: Fetch = deps.fetch ?? ((input, init) => fetch(input, init));
   const now = deps.now ?? Date.now;
-  const log = deps.log ?? ((line: string) => console.error(line));
+  const { log } = deps;
+  if (deps.apiUrl !== undefined) {
+    log.info(`GitHub's REST API is ${API} (GITHUB_API_URL), not ${DEFAULT_API}.`);
+  }
   const installationTokens = new Map<number, { token: string; expiresAt: number }>();
   const repositoriesRead = new Map<number, { repositories: GitHubRepository[]; at: number }>();
+  const permissionsRead = new Map<
+    number,
+    { permissions: Readonly<Record<string, string>>; at: number }
+  >();
 
   function appToken(): string {
     const seconds = Math.floor(now() / 1000);
@@ -182,8 +262,7 @@ export function createGitHubApp(deps: {
         redirect: 'error',
       });
     } catch (error) {
-      const reason = error instanceof Error ? error.name : 'error';
-      log(`GitHub did not answer ${what} (${reason}).`);
+      log.warn(`GitHub did not answer ${what}.`, { err: error });
       throw new Unanswered();
     }
   }
@@ -197,7 +276,9 @@ export function createGitHubApp(deps: {
     }
     const parsed = shape.safeParse(body);
     if (!parsed.success) {
-      log(`GitHub answered ${what} with a body Consola does not know (HTTP ${response.status}).`);
+      log.warn(
+        `GitHub answered ${what} with a body Consola does not know (HTTP ${response.status}).`,
+      );
       throw new Unanswered();
     }
     return parsed.data;
@@ -218,7 +299,7 @@ export function createGitHubApp(deps: {
       items.push(...more);
       if (items.length >= total || more.length < PER_PAGE) return items;
     }
-    log(`GitHub's answer to ${what} was cut at ${MAX_PAGES} pages.`);
+    log.warn(`GitHub's answer to ${what} was cut at ${MAX_PAGES} pages.`);
     return items;
   }
 
@@ -245,7 +326,7 @@ export function createGitHubApp(deps: {
         { method: 'DELETE', basic, body: { access_token: userToken } },
       );
       if (response.status !== 204) {
-        log(`GitHub did not revoke a person's token (HTTP ${response.status}).`);
+        log.warn(`GitHub did not revoke a person's token (HTTP ${response.status}).`);
       }
     } catch {
       // Logged by `request`; the token expires on its own.
@@ -270,13 +351,13 @@ export function createGitHubApp(deps: {
         body: { client_id: config.clientId, client_secret: config.clientSecret, code },
       });
       if (!response.ok) {
-        log(`GitHub refused ${what} (HTTP ${response.status}).`);
+        log.warn(`GitHub refused ${what} (HTTP ${response.status}).`);
         return { kind: 'unavailable' };
       }
       const answer = await jsonOf(what, response, USER_TOKEN);
       if ('error' in answer) {
         if (answer.error === 'bad_verification_code') return { kind: 'code-refused' };
-        log(`GitHub refused ${what}: ${answer.error.slice(0, 64)}.`);
+        log.warn(`GitHub refused ${what}: ${answer.error.slice(0, 64)}.`);
         return { kind: 'unavailable' };
       }
       userToken = answer.access_token;
@@ -289,7 +370,7 @@ export function createGitHubApp(deps: {
       return await read(userToken);
     } catch (error) {
       if (error instanceof Refused) {
-        log(`GitHub refused ${error.what} (HTTP ${error.status}).`);
+        log.warn(`GitHub refused ${error.what} (HTTP ${error.status}).`);
         return { kind: 'unavailable' };
       }
       if (error instanceof Unanswered) return { kind: 'unavailable' };
@@ -350,7 +431,7 @@ export function createGitHubApp(deps: {
     // Not a member (or not yet one) is 404; anything else unanswered says nothing.
     if (response.status === 404) return facts;
     if (!response.ok) {
-      log(
+      log.warn(
         `GitHub refused ${what} (HTTP ${response.status}). The app needs the Members organization permission (read) to tell an organisation's owners from its members.`,
       );
       throw new Unanswered();
@@ -359,6 +440,10 @@ export function createGitHubApp(deps: {
     if (membership.state !== 'active') return facts;
     return { ...facts, organizationRole: membership.role === 'admin' ? 'admin' : 'member' };
   }
+
+  /** Counts each installation's forgets, so a read that began before one does not keep its answer. */
+  const generations = new Map<number, number>();
+  const generationOf = (installationId: number) => generations.get(installationId) ?? 0;
 
   async function installationToken(installationId: number): Promise<string | 'gone'> {
     const kept = installationTokens.get(installationId);
@@ -371,10 +456,10 @@ export function createGitHubApp(deps: {
       `${API}/app/installations/${installationId}/access_tokens`,
       { method: 'POST', token: appToken(), body: { permissions: { metadata: 'read' } } },
     );
-    // Uninstalled is 404; suspended is 403.
-    if (response.status === 404 || response.status === 403) return 'gone';
+    // Uninstalled is 404; suspended is a 403 that says so. No other 403 or 429 is gone.
+    if (await installationGoneOnMint(response)) return 'gone';
     if (response.status !== 201) {
-      log(`GitHub refused ${what} (HTTP ${response.status}).`);
+      log.warn(`GitHub refused ${what} (HTTP ${response.status}).`);
       throw new Unanswered();
     }
     const { token, expires_at } = await jsonOf(what, response, INSTALLATION_TOKEN);
@@ -391,7 +476,7 @@ export function createGitHubApp(deps: {
         token,
       });
       if (response.status !== 204) {
-        log(`GitHub did not revoke a narrowed token (HTTP ${response.status}).`);
+        log.warn(`GitHub did not revoke a narrowed token (HTTP ${response.status}).`);
       }
     } catch {
       // Logged by `request`; the token expires on its own within the hour.
@@ -414,15 +499,15 @@ export function createGitHubApp(deps: {
       if (error instanceof Unanswered) return { kind: 'unavailable' };
       throw error;
     }
-    // Uninstalled is 404; suspended is 403.
-    if (response.status === 404 || response.status === 403) return { kind: 'gone' };
+    // Uninstalled is 404; suspended is a 403 that says so. No other 403 or 429 is gone.
+    if (await installationGoneOnMint(response)) return { kind: 'gone' };
     // A repository the installation does not cover, or a permission it was not granted.
     if (response.status === 422) {
-      log(`GitHub refused ${what} (HTTP 422).`);
+      log.warn(`GitHub refused ${what} (HTTP 422).`);
       return { kind: 'refused' };
     }
     if (response.status !== 201) {
-      log(`GitHub refused ${what} (HTTP ${response.status}).`);
+      log.warn(`GitHub refused ${what} (HTTP ${response.status}).`);
       return { kind: 'unavailable' };
     }
 
@@ -434,7 +519,7 @@ export function createGitHubApp(deps: {
     }
     const parsed = NARROWED_TOKEN.safeParse(body);
     if (!parsed.success) {
-      log(`GitHub answered ${what} with a body Consola does not know (HTTP 201).`);
+      log.warn(`GitHub answered ${what} with a body Consola does not know (HTTP 201).`);
       // A token in an answer that does not read is never left live.
       const token = (body as { token?: unknown } | undefined)?.token;
       if (typeof token === 'string' && token !== '') await revokeInstallationToken(token);
@@ -443,7 +528,7 @@ export function createGitHubApp(deps: {
     const { token, expires_at, permissions, repositories } = parsed.data;
     const expiresAt = Date.parse(expires_at);
     if (!Number.isFinite(expiresAt)) {
-      log(`GitHub answered ${what} with no time it expires.`);
+      log.warn(`GitHub answered ${what} with no time it expires.`);
       await revokeInstallationToken(token);
       return { kind: 'unavailable' };
     }
@@ -459,6 +544,7 @@ export function createGitHubApp(deps: {
   return {
     mintToken,
     revokeToken: revokeInstallationToken,
+    heldTokens: () => [...installationTokens.values()].map((kept) => kept.token),
 
     signInUrl(state) {
       // No `redirect_uri`: GitHub sends the person to the app's callback URL, the one the code
@@ -498,6 +584,39 @@ export function createGitHubApp(deps: {
       // A token minted before the change may not reach what the installation covers now.
       installationTokens.delete(installationId);
       repositoriesRead.delete(installationId);
+      permissionsRead.delete(installationId);
+      generations.set(installationId, generationOf(installationId) + 1);
+    },
+
+    async installationPermissions(installationId) {
+      const what = `reading installation ${installationId}`;
+      const read = permissionsRead.get(installationId);
+      if (read && now() - read.at < REPOSITORIES_FRESH_MS) {
+        return { kind: 'ok', permissions: read.permissions };
+      }
+      permissionsRead.delete(installationId);
+      const generation = generationOf(installationId);
+      try {
+        const response = await request(what, `${API}/app/installations/${installationId}`, {
+          token: appToken(),
+        });
+        // Uninstalled is 404; a suspension is a `suspended_at` on a 200. This route answers no
+        // other 403, so one is never a suspension: it reads as unavailable below.
+        if (response.status === 404) return { kind: 'gone' };
+        if (response.status !== 200) {
+          log.warn(`GitHub refused ${what} (HTTP ${response.status}).`);
+          return { kind: 'unavailable' };
+        }
+        const body = await jsonOf(what, response, INSTALLATION);
+        if (body.suspended_at != null) return { kind: 'gone' };
+        if (generationOf(installationId) === generation) {
+          permissionsRead.set(installationId, { permissions: body.permissions, at: now() });
+        }
+        return { kind: 'ok', permissions: body.permissions };
+      } catch (error) {
+        if (error instanceof Unanswered) return { kind: 'unavailable' };
+        throw error;
+      }
     },
 
     async repositoriesOf(installationId) {
@@ -507,6 +626,7 @@ export function createGitHubApp(deps: {
         return { kind: 'listed', repositories: read.repositories };
       }
       repositoriesRead.delete(installationId);
+      const generation = generationOf(installationId);
       try {
         const token = await installationToken(installationId);
         if (token === 'gone') return { kind: 'gone' };
@@ -529,13 +649,15 @@ export function createGitHubApp(deps: {
             };
           },
         );
-        repositoriesRead.set(installationId, { repositories, at: now() });
+        if (generationOf(installationId) === generation) {
+          repositoriesRead.set(installationId, { repositories, at: now() });
+        }
         return { kind: 'listed', repositories };
       } catch (error) {
         if (error instanceof Refused) {
           // A token GitHub no longer takes is not kept for the next call.
           installationTokens.delete(installationId);
-          log(`GitHub refused ${what} (HTTP ${error.status}).`);
+          log.warn(`GitHub refused ${what} (HTTP ${error.status}).`);
           return { kind: 'unavailable' };
         }
         if (error instanceof Unanswered) return { kind: 'unavailable' };

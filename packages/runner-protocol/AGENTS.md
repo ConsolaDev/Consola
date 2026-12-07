@@ -7,21 +7,19 @@ Paths below are relative to `packages/runner-protocol`.
 
 ## What it is
 
-What a runner (`@consola/runner`, `packages/runner`), its cell, the cloud app
-(`apps/cloud-api`), and the session hosts it starts (`@consola/host`) say to
-each other, written once so that no side keeps its own copy:
+What a runner (`@consola/runner`, `apps/runner`), the cloud app
+(`apps/cloud-api`, which this package calls the cell), and the session hosts
+a runner starts (`@consola/host`) say to each other, written once so that no
+side keeps its own copy:
 
-- the messages over the runner's socket. Runner to cell: `hello`
-  (`runnerId`, the `repositories` and `harnesses` it offers, the
-  `runningSessionIds` it still holds, `endedSessions`, the sessions that
-  ended while the socket was down, each with its real end, and, optional,
-  `copyingSessionIds`, the records it is still copying out),
-  `session.update` (`status`, `hostUrl`, `hostHeaders`, `title`, `error`,
-  `agentRun`, `link`), and a record's `record.batch` and `record.seal`. Cell
-  to runner: `session.start` (with `agentRun` for an agent run, below),
-  `session.stop`, and a record's `record.ack`, `record.resend` and
-  `record.refused`. Read with
-  `readRunnerMessage` and `readCellMessage`.
+- the messages the pool's calls carry (`src/messages.ts`; "The pool's
+  calls", below). Runner to cell: `session.update` (`status`, `hostUrl`,
+  `hostHeaders`, `title`, `error`, `agentRun`, `link`), in an update call,
+  and a record's `record.batch` and `record.seal`, in a batch or a seal call.
+  Cell to runner: `session.start` (with `agentRun` for an agent run, below),
+  in a claim's answer, and a record's `record.ack`, `record.resend` and
+  `record.refused`, the answers to a batch or a seal. Read with
+  `readRunnerMessage` and `readCellMessage`, which refuse any other `type`.
   `session.start`'s `repository` is optional: left out, the session has none
   (below, "Agent runs");
 - the session pass both sides check: `PASS_AUDIENCE`, `PASS_TYPE` (the JWS
@@ -58,7 +56,7 @@ each other, written once so that no side keeps its own copy:
   (`packages/host/sandbox-template/`), so the two agree on its name;
 - a follow-up, what the cell sends an agent run's host for its orchestrator
   (`FollowUp`, `readFollowUp`, `readFollowUpReceipt`; "Follow-ups", below).
-  It goes from the cell to the host directly, never over the runner's socket;
+  It goes from the cell to the host directly, never through the runner;
 - the frame of an ended session's record (`src/conversationRecord.ts`): what
   the host, the runner and the cloud app write and read of a record without
   opening its items ("An ended session's record", below);
@@ -67,6 +65,12 @@ each other, written once so that no side keeps its own copy:
   the host's record lines, the runner's numbered batches and seal, the cell's
   answers, their caps, the bounds on a copy that never moves, and the rule the
   cell judges each numbered message by ("Copying a record out", below).
+- what a pool's runner and the cloud app say over HTTPS (`src/pool.ts`; "The
+  pool's calls", below): the runner's long poll for work, its lease, update,
+  batch and seal calls, and the cloud app's answers, among them the claim of a
+  session's start and the lease's renewal, with the runner's follow request to
+  a session's host and where a record's copy stands (`RecordCopyPoint`). Each reader is strict, and a call
+  about a session speaks only of the session its path names.
 - what desktop main and the machine host say about a folder's own settings
   before a session opens in it (`src/folderQuestion.ts`: `FolderAnswer`,
   `FolderQuestion`, `MachineRefusal`; "A folder's own settings", below). On
@@ -147,10 +151,6 @@ throws on what it reads.
   document, a batch's part, a seal's end), while the line's or the message's
   own fields stay strict: a newer host's head field is never refused at the
   first hop ("Copying a record out").
-- **Sessions that ended while the socket was down** ride in `hello`'s
-  `endedSessions`. The cell applies them before it judges `runningSessionIds`,
-  so a session that ended keeps its real end instead of becoming "the runner
-  restarted".
 
 ## The host's lines
 
@@ -175,7 +175,10 @@ object, a `HostLine`, and the host prints nothing else there:
   `record-event` with each `event`, `record-app-document` with each
   `document`, `record-app-document-chunk` with each `chunk` of a document's
   bytes, and `record-done` with what the host says of its `copy` and how many
-  event and document lines it printed ("Copying a record out", below).
+  event and document lines the record holds ("Copying a record out", below).
+  After a print from a point (a runner that took the session over,
+  `RecordCopyPoint`), those are the point's counts plus the lines the runner
+  received, which is what it checks them against.
 
 `readHostLine` reads one line, parsed from JSON, as strictly as the other
 readers, but what a record line carries of the record, which it reads as the
@@ -188,7 +191,7 @@ never proof that the host printed it. The runner ties each stream to its own
 sandbox, so a line speaks only for that sandbox's session, and it trusts
 nothing a line says. The cell hears only what the runner checked: the
 `hostUrl` and `hostHeaders` the provider gave for a port, never a line's text,
-and a title or a report scrubbed and bounded. `packages/runner/AGENTS.md` ("What a
+and a title or a report scrubbed and bounded. `apps/runner/AGENTS.md` ("What a
 line becomes") says what each line moves.
 
 ## Sandbox links
@@ -254,8 +257,6 @@ one typing its first message or approving its commands.
   works in `SESSION_REPOSITORY_DIR` left empty, and the runner gives its
   sandbox no git credentials. A start with no repository may name no
   `checkout`, since there is nothing to fetch it from (refused, naming both).
-  A runner's `hello` still offers its repositories: a start that names one
-  names one the runner offers.
 - `session.update` may carry `agentRun` (`AgentRunReport`): the run's `state`,
   the orchestrator's last message as `summary`, and the `agents` it dispatched.
 - Read with `readAgentRun` and `readAgentRunReport`; a bad one refuses the
@@ -263,8 +264,14 @@ one typing its first message or approving its commands.
   `AGENT_RUN_FILES_MAX_BYTES` (characters) and `AGENT_RUN_SUMMARY_MAX`.
 - `prompt` and each agent's `instructions` are composed by the cell; the
   runner passes them on as they are and never interprets them.
-- Both sides cap the socket's frames at `RUNNER_SOCKET_FRAME_LIMIT_BYTES`
-  (4 MiB), so an agent run fits in one `session.start`.
+- An update call's body is at most `SESSION_UPDATE_MAX_BYTES` (4 MiB), room
+  for an agent run's report: the cloud app reads no more of it. A claim's
+  answer is at most `SESSION_CLAIM_MAX_BYTES` (40 MiB): it carries the whole
+  `session.start`, and the largest start the readers take is about 32 MiB
+  (every text at its cap, each character one JSON writes in six bytes, the
+  prompt and 16 agents' instructions most of it). The runner reads no more of
+  it. The start's `workspaceId`, `passPublicKeyPem` and `repository` have no
+  cap here; the cell's own are short, and the room holds them.
 
 ## Follow-ups
 
@@ -397,20 +404,27 @@ session runs, in two hops, and none of them opens an event:
    `HOST_RECORD_COPY_OUTCOMES`: `whole`, `fell-behind` (it could not keep up,
    and stopped rather than hold up a turn) or `too-large` (the next event
    would not fit in a line, or the record would pass its cap). `events` and
-   `appDocuments` count the `record-event` and `record-app-document` lines it
-   printed, so a line the runner did not take (one too long to read, one the
-   reader refused) or one the agent added is noticed. Chunks are not counted:
+   `appDocuments` count the record's `record-event` and `record-app-document`
+   lines, so a line the runner did not take (one too long to read, one the
+   reader refused) or one the agent added is noticed. They are the record's
+   totals: a host that prints from a point (`RecordCopyPoint`, for a runner
+   that took the session over) counts the lines before it too, so its counts
+   are the point's plus the lines that runner received. Chunks are not counted:
    a document's bytes are checked against its hash instead. After `record-done`
    nothing of the record is printed. So a record's events are always the first
    of its thread's: once a host leaves one out, it prints no more. A record
-   line is at most `CONVERSATION_RECORD_LINE_MAX_BYTES` (the frame limit less
+   line is at most `CONVERSATION_RECORD_LINE_MAX_BYTES` (a batch's limit less
    64 KiB), counted in bytes of UTF-8 as the pipe carries them, never in UTF-16
    code units: a runner reads every line up to that many bytes. An honest
    host's event that fits in a line fits in a batch of its own. The host writes
    no end.
-2. **The runner to the cell**, over the socket, as numbered messages: each
-   `record.batch` (`{ sessionId, sequence, part }`) carries what the record
-   gained since the last (`ConversationRecordPart`: the `head` in the first
+2. **The runner to the cell**, as numbered messages over the pool's calls
+   ("The pool's calls"), each in a batch call
+   (`POST /api/runner/sessions/{sessionId}/record/batches`) or a seal call
+   (`…/record/seal`) under the session's lease, one at a time per session,
+   each answered before the next goes. Each `record.batch`
+   (`{ sessionId, sequence, part }`) carries what the record gained since the
+   last (`ConversationRecordPart`: the `head` in the first
    batch alone, then `events` and `appDocuments`, each a list, and
    `appDocumentChunks`, the documents' chunks, a list that a part before 42.46
    left out and that a part's reader keeps only when it is there), and a
@@ -422,23 +436,25 @@ session runs, in two hops, and none of them opens an event:
    can make it longer than the line was (a number printed `1e20` comes back 21
    bytes long, a byte that is no UTF-8 comes back as U+FFFD, three), and the
    agent can print any line. An event that cannot fit in a batch ends the copy,
-   sealed `too-large`. A batch over the frame limit would have the cell close
-   the socket (1009), and its resend after the next `hello` close it again: one
-   sandbox would take the workspace's runner socket down. It also reads every
-   batch it builds back as the cell will (`readRunnerMessage` of its JSON)
-   before it sends it, and ends the copy (drops it, logs it with the session's
-   id, lists the session no more) when its own reader refuses one: the agent
-   can print a `record-head` that names another session's thread, and the
-   cell would drop that batch 0 unanswered, answer every later message with a
-   resend from 0, and the resends would push up to 32 MiB through the cell's
-   one runner queue, again and again, until the runner gave the copy up. The
-   runner writes the
+   sealed `too-large`. A batch over the limit is refused (a 400, or a 413 past
+   the cloud app's body limit), and the same call would be refused every time
+   it was sent again, so the runner drops the copy. It also reads every batch
+   it builds back as the cell will (`readRunnerMessage` of its JSON) before it
+   sends it, and ends the copy (drops it and logs it with the session's id)
+   when its own reader refuses one: the agent can print a `record-head` that
+   names another session's thread, which the cell would refuse (a 400). A
+   record line the runner cannot read (longer than
+   `CONVERSATION_RECORD_LINE_MAX_BYTES`, not JSON, or refused by its reader)
+   is never skipped: the copy takes nothing after it, `record-done` included,
+   and its seal says `copy-fell-behind`. The runner writes the
    end when the session ends, its `cutOff` from the host's `record-done` and
-   the lines it took (`cutOffForHostCopy`: no `record-done` is `unfinished`;
+   the lines it took, with the point's counts added after a takeover
+   (`cutOffForHostCopy`: no `record-done` is `unfinished`;
    counts other than the lines it took are `copy-fell-behind`; otherwise
    `whole` is null, `fell-behind` `copy-fell-behind` and `too-large`
-   `too-large`), or `too-large` when it cut the copy itself (an event that
-   could not fit in a batch, the record's cap).
+   `too-large`), `too-large` when it cut the copy itself (an event that could
+   not fit in a batch, the record's cap), or `copy-fell-behind` when a record
+   line could not be read.
 
 Like every line, a record line may be the agent's (above, "The lines are
 untrusted"): the runner reads each stream for its own sandbox's session, so a
@@ -452,21 +468,18 @@ spoils is its own session's alone.
   that record up to and including `sequence`. It is cumulative, and sent only
   once the message is kept where the cell keeps records, the message and the
   copy's state in one transaction, never once it is read: a runner counts a
-  message kept on an ack alone, never on a pong or on the socket staying open,
-  so nothing the cell dropped (on a socket whose `hello` was being judged, or
-  that another replaced: CON-108's gap) is ever counted as kept. A repeat, and
-  any message below a sealed record's last, is answered with the ack of the
-  last message the cell holds.
+  message kept on an ack alone, never on its call having gone out, so
+  nothing the cell dropped is ever counted as kept. A repeat, and any message
+  below a sealed record's last, is answered with the ack of the last message
+  the cell holds.
 - `record.resend` (`{ sessionId, sequence }`): a message came past the next
   one the cell takes, so one before it never reached the copy (a store that
   failed, say): the cell holds every message below `sequence` and none from it
   on, and the runner sends every message from `sequence` again, in order. A gap
   is not a refusal: nothing was lost on the runner's side, and the copy goes
-  on. One comes for each message the cell read past the gap, so a runner
-  resends once per gap: it ignores a `record.resend` from the number it last
-  resent from until an ack moves past it (should that resend fail again, the
-  overdue probe below covers it: it sends the message that resend asked for
-  once more, which the cell keeps, and later probes go on from there).
+  on. A runner sends one message at a time, so a resend answers the one it
+  sent: it lets go every message below the number (the cell holds them) and
+  sends from it.
 - `record.refused` (`{ sessionId, sequence, reason }`, the judge's reason, at
   most `RECORD_REFUSAL_REASON_MAX` characters): the cell can never keep this
   record's copy. It keeps nothing more of it and seals what it holds at once,
@@ -475,52 +488,45 @@ spoils is its own session's alone.
 
 **A record the cell cannot keep.** What the judge refuses, and what the cell's
 store refuses for good, the cell refuses, and seals the record at once (with
-no batch held there is no record to seal). A store that fails for now answers
-nothing, and the runner resends. A copy that never moves is bounded on the
-runner's side, three ways, each giving the copy up (dropping what it holds of
-it, logging it with the session's id, and listing the session in
-`copyingSessionIds` no more, so the cell seals it `unfinished` at the next
-`hello`):
+no batch held there is no record to seal). A store that fails for now keeps
+nothing and answers nothing it can act on (a 503), and the runner sends
+again. A copy that never moves is bounded on the runner's side, each bound
+giving the copy up: the runner drops what it holds of it and logs it with the
+session's id, then lets the session's lease go once its end is taken, and the
+cell seals what it holds `unfinished` at the release. The bounds:
 
-- its oldest unacknowledged message has gone unacknowledged for
-  `CONVERSATION_RECORD_GIVE_UP_MS` (an hour) of time connected to the cell;
-- or that message has been sent `CONVERSATION_RECORD_RESENDS_MAX` (60) times,
-  the first send included: a socket that drops and comes back keeps the
-  connected time short, while every `hello` sends the copy again;
+- its oldest unacknowledged message has been sent
+  `CONVERSATION_RECORD_RESENDS_MAX` (60) times, the first send included, with
+  no answer that moves the copy: a runner waits 1 s after a failed send,
+  doubling to a minute, so it gives up after about an hour of a cell that
+  does not answer, longer when calls time out;
 - or, across all its copies, the runner holds more than
   `CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES` (256 MiB: its unacknowledged
   messages, each as `conversationRecordBatchBytes` counts a batch, and what it
-  has read and not yet batched). While the cell is away no copy moves and
-  neither bound above runs out; past this one the runner drops its oldest
-  copies (the oldest unacknowledged message first) until it holds no more.
+  has read and not yet batched). While the cell is away no copy moves, and the
+  bound above takes an hour or more to run out; past this one the runner
+  drops its oldest copies (the oldest unacknowledged message first) until it
+  holds no more.
 
-A message the cell's reader refuses names no session it can trust, and is
-dropped unanswered; the runner reads its own batches first (above), and these
-bounds end what is left.
+A call whose message the cell's reader refuses is answered 400 and keeps
+nothing. The runner reads its own batches first (above), and drops a copy the
+cell refuses.
 
-**Resending.** A runner holds every message the cell has not acknowledged, and
-sends them again, in order, after each `hello` and when a `record.resend` asks
-(above). When an ack is overdue (the database may be down), it probes: it sends
-one message of the copy again, alone, and the cell's answer (an ack of what it
-holds, or a resend from the first it lacks) says what to send next, so a cell
-that is only slow, still holding the rest in its queue, is never sent them
-twice (`packages/runner/AGENTS.md`, "Copying a session's record out"). An
-answer never says that an earlier message was lost: the cell answers in the
-order it read, but a message sent again may still wait in its queue as it was
-first sent. The cell drops a repeat (the same content under a number it holds)
-and acknowledges it, so a resend costs nothing.
+**Resending.** A runner holds every message the cell has not acknowledged,
+and sends the same message again when its call gets no answer it can act on,
+after its wait, and from the number a `record.resend` names
+(`apps/runner/AGENTS.md`, "Copying a session's record out"). The cell
+drops a repeat (the same content under a number it holds) and acknowledges
+it, so a resend costs nothing.
 
-**Who will seal a record** (`hello`'s `copyingSessionIds`). A runner lists a
-session in `copyingSessionIds` from, at the latest, the moment it leaves
-`runningSessionIds`, until the cell acknowledges its seal or the runner drops
-its copy (refused, or given up). As it judges a `hello`, and only then, the
-cell seals a record it holds unsealed whose session that `hello` lists in
-neither `runningSessionIds` nor `copyingSessionIds`: no runner will seal it
-(its runner restarted and lost it, or gave it up), so the cell seals it itself,
-`unfinished` (`conversationRecordEnd`), with what it holds. Never at another
-moment: a session started after that `hello` is in neither list, and a cell
-that sealed a record at its session's end would seal it mid-copy and refuse
-the runner's own seal.
+**Who will seal a record.** The lease says it: the runner holding a session's
+lease seals its record, and holds the lease until the cell acknowledges the
+seal or the runner drops its copy (refused, or given up). When a lease goes
+with the record unsealed (released, or removed by the sweep once its session
+ended), no runner will seal it, so the cell seals what it holds itself,
+`unfinished` (`conversationRecordEnd`; `apps/cloud-api/AGENTS.md`, "The runner
+pool"). Never at the session's end alone: a cell that sealed a record then
+would seal it mid-copy and refuse the runner's own seal.
 
 **Reading them.** `readRunnerMessage` and `readCellMessage` read the five
 messages as strictly as the others, but what they carry of the record: a
@@ -535,7 +541,8 @@ refuses a first batch with no head, a head in a later one, a head whose
 session's: so a batch can only ever start its own session's record), a later
 part that holds nothing, a `sessionId` longer than
 `CONVERSATION_RECORD_ID_MAX`, a seal numbered 0, and a batch over
-`CONVERSATION_RECORD_BATCH_MAX_BYTES`: the socket's frame limit, counted as
+`CONVERSATION_RECORD_BATCH_MAX_BYTES` (4 MiB; a batch goes whole in one call,
+whose body the cloud app reads with room for the call around it), counted as
 `conversationRecordBatchBytes` counts it (the message's JSON in UTF-8, which a
 runner measures every batch with).
 
@@ -568,7 +575,7 @@ record is put together. The step says what to do and what to answer:
   one that holds no batch. Keep `copy` with the seal, in one transaction: it
   is sealed when `sealWith` is set, so a message still in flight is judged
   against a sealed record (acked below its last, refused past it), never
-  answered with a resend and sealed a second time at the next `hello`. A
+  answered with a resend and sealed a second time when its lease goes. A
   runner never sends a batch past the cap: it stops the copy and seals the
   record `too-large`.
 
@@ -602,12 +609,126 @@ never changes a chunk (a scrub would change the bytes): one that holds a
 secret, or that joined to the end of the one before it does, is left out, so
 the document never comes whole and is left out too.
 
-**The order the sides deploy in.** The side that reads goes first: the cloud
-app (which reads batches and seals), then the runner (which reads the host's
-lines and the cell's answers, and whose batches the cloud app then reads
-already), then the host (which prints the lines). A runner older than its
-host's record reads a newer head or document field and leaves it out, so the
-record it copies does not hold it; deploying readers first covers that.
+**Where a copy stands** is a `RecordCopyPoint` (`src/conversationRecordCopy.ts`):
+`held` (how many numbered messages the cell holds, so the next is numbered
+`held`), `bytes` (what those batches take), and `events` and `appDocuments`
+(how many record-event and record-app-document lines they carry). A record is
+always the thread's first events in order, so counts name the point without
+the cell opening an event: a host told to print again from a point skips that
+many events and documents. `pointAfter` moves a point by a batch the cell
+keeps (`held` + 1, the batch's bytes, its part's events and documents), and
+`readRecordCopyPoint` reads one strictly: whole numbers from 0, `bytes` within
+`CONVERSATION_RECORD_MAX_BYTES`, and `held: 0` means nothing else is held, so
+any other count above 0 is refused, as is a held batch that takes no bytes.
+Chunks are not counted, because a point is where a takeover's host prints
+from, and a document's chunks are never printed again: printing them again
+could carry a secret split across two chunks, which only the runner that read
+the chunk before could have caught. So a document whose entry the cell holds
+but whose chunks did not all come before the takeover never comes whole: the
+seal leaves it out and names it, as any document whose bytes did not come
+whole, and its tool shows as a plain row.
+
+**The order the sides deploy in** is the protocol's ("Changing the
+protocol"), one direction at a time: the cloud app before the runner for
+batches and seals, which the cloud app reads; the runner before the cloud app
+for the answers to them, which the runner reads; and the runner before its
+host for the host's lines, which the runner reads. A runner older than its host's record
+reads a newer head or document field and leaves it out, so the record it
+copies does not hold it; deploying readers first covers that. A newer kind of
+record line is one an older runner's reader refuses, which ends its copy
+(`copy-fell-behind`), so the runner goes before a host that prints one.
+
+## The pool's calls
+
+A runner and the cloud app speak over HTTPS (`src/pool.ts`, the design "Cloud · Design: Shared runner pools",
+https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38).
+Each reader is strict like the others, and a reason names a field or a
+parameter, never what it held.
+
+- **Who reads what.** The cloud app reads what the runner sends: the long
+  poll's query (`readWorkQuery`; `workQueryParams` writes one, its inverse) and
+  the calls that carry a lease (`readLeaseCall`, `readUpdateCall`,
+  `readBatchCall`, `readSealCall`) and a claim given up (`readGiveUpCall`). The runner reads what the cloud app answers:
+  the work (`readRunnerWork`) and the answer to a batch or a seal
+  (`readRecordAnswer`).
+- **The claim and the renewal** are the cloud app's answers, and **the host's
+  follow request** is the runner's request to a session's host.
+  The runner reads the claim (`readSessionClaim`, given the session the route's
+  path names): the new `lease` and when it runs out (`leaseExpiresAt`), the
+  `start` whole (read as `readCellMessage` reads a `session.start`, and for
+  that session alone), the workspace's `modelKey` (`isModelKey`: 8 to 512
+  characters of visible ASCII), the `gitToken` (a `GitToken`: its `token`
+  read by `isGitToken`, and its `expiresAt`) or `null`, null
+  exactly when the start names no repository, and for a takeover the sandbox
+  id, when the session started (`startedAt`) and where the copy stands
+  (`copy`, a `RecordCopyPoint`, null when the cell's record is sealed already,
+  so the new runner copies nothing). Times are whole seconds since the epoch,
+  above 0. The runner also reads the renewal (`readRenewal`): when the lease
+  now runs out, `stop`, and a fresh `gitToken` when one is due (absent when
+  not, never `null`). The host reads the follow request (`readHostFollowRequest`:
+  `type` `follow` and `from`, the point to print the record again from). **No
+  reason quotes the model key or a token**: a refusal names a field.
+- **A git token is opaque** (`isGitToken`): 1 to `GIT_TOKEN_MAX` (4096)
+  characters of visible ASCII, nothing about its format. GitHub's installation
+  tokens are stateless since 2026-11-30 (`ghs_<app id>_<JWT>`, about 520
+  characters, longer as GitHub adds claims) and GitHub documents no maximum,
+  so the cap only bounds what a reader holds. A cap of 255 refused every one of
+  them, and every claim with it, until 2026-12-07. Visible ASCII stays: the
+  sandbox's credential helper prints `password=<token>` from the token file's
+  first line, so a line break must never reach it. The cloud app's contract
+  says the same (`RunnerGitToken`'s `maxLength`).
+- **A claim given up** (`GiveUpCall`, read with `readGiveUpCall`). A start's
+  claim whose answer the runner's reader refuses would be refused however
+  often it claimed again, so the runner never claims again: it gives the claim
+  up at once and says why, so the cloud app ends the session in its own words
+  rather than let its lease run out and read as a runner that went away. A
+  takeover's claim is never given up (its session ran before it, and the
+  reason says nothing ran): its lease runs out, and the cloud app refuses a
+  give-up of one. The
+  call is `runnerId`, `lease` (the number the claim was made at: the runner
+  could not read the lease it was answered), `reason` (one of
+  `GIVE_UP_REASONS`: `claim_unreadable`) and, when the reader's reason named
+  one, `field`, the field it refused, as a field's path (`isFieldPath`:
+  letters and digits, dotted, `GIVE_UP_FIELD_MAX` at most), which
+  `fieldOfReason` takes out of a reason's first span in backquotes. Never a
+  value: no key or token reaches the cloud app. A renewal's answer the reader
+  refuses is not given up so: it landed at the cloud app, and a stop still
+  reaches the runner by the long poll, so the runner logs it and renews on,
+  and fails the session in its own words only once the git token it holds is
+  about to run out with no fresher one read (`apps/runner/AGENTS.md`, "The
+  rings").
+- **The query** is `runnerId`, `slots` (a whole number from 0 to
+  `RUNNER_SLOTS_MAX`, 1000), `harnesses` (known harnesses, comma-separated,
+  each once, at least one) and `takeovers`, which is `1` or left out. A
+  parameter whose value is `undefined` counts as absent, and one the protocol
+  does not name is refused.
+- **The work** is a `start` (`sessionId`, `lease`, `takeover`) or a `stop`
+  (`sessionId`, `lease`). A session id is read as a record's is: not empty, at
+  most `CONVERSATION_RECORD_ID_MAX` characters, no surrounding whitespace.
+- **A call** carries `runnerId` and `lease` (a whole number from 0), and its
+  message under `update` (with an optional `sandboxId`), `batch` or `seal`,
+  read as `readRunnerMessage` reads it, so a record's parts are read as the
+  record's reader reads them ("Reading what the other side sent"). The reader takes the session the route's path names (trusted,
+  never validated) and refuses a message that is not the expected type or that
+  speaks of another session, so **a call about a session can speak only of the
+  session its path names**. The cloud app's answer, which the runner reads, is read the same way
+  (`readRecordAnswer` takes `record.ack`, `record.resend` and `record.refused`
+  for that session alone).
+- **The timing** is shared so that both sides agree: `LEASE_SECONDS` (90) is how
+  long a lease holds after its last renewal, three missed at one every 30 s;
+  `WORK_POLL_SECONDS` (25) is the longest the cloud app holds a long poll
+  before it answers 204; `RUNNERS_ONLINE_WITHIN_SECONDS` (60) is how recently a
+  runner must have asked for work for its pool to be online;
+  `TAKEOVER_WITHIN_SECONDS` (600) is how long after its runner's last renewal a
+  session can be taken over, the sandbox's own lease; and `OFFER_HOLD_SECONDS`
+  (10) is how long an offered start waits for that runner's claim before it is
+  offered to another.
+- **The order the sides deploy in** goes by direction ("Changing the
+  protocol"): the cloud app first for what it reads (the work query and the
+  lease, update, batch, seal and give-up calls), the runner first for what it reads
+  (the work, the claim, the renewal and a record's answer), and the host (its
+  session template) before the runner for the follow request, which the host
+  reads.
 
 ## A folder's own settings
 
@@ -634,12 +755,30 @@ host's (`packages/host/src/machine/core/requests.ts`).
 
 ## Changing the protocol
 
-The cell and the runner deploy apart and every reader refuses what it does not
-know, so the side that reads goes first: add a field or a message to the
-reader and its handling, then to the sender. Removing one goes the other way.
-A host and its runner deploy apart too (the host from the session template),
-so the same order holds for the host's lines. For a record, that is the cloud
-app, then the runner, then the host ("Copying a record out").
+The cloud app, the runner and a session's host (from the session template)
+deploy apart, and every reader refuses what it does not know, but for what a
+record's parts carry, which it leaves out ("Reading what the other side
+sent"). So the side that reads goes first: add a field or a message to the
+reader and its handling, then to the sender. Removing one goes the other way,
+the sender first. The order goes by direction, each on its own:
+
+- what the cloud app reads (the work query; the lease, update, batch, seal and
+  give-up calls, with the messages they carry): the cloud app before the
+  runner. A runner that goes first anyway hears a 404 for a call the cloud
+  app has no route for yet; for the give-up, the one new call so far, it reads
+  that as a cloud app that does not know it (`apps/runner/AGENTS.md`), so
+  the claim's lease runs out there as it did before the call;
+- what the runner reads (the work, the claim, the renewal and a record's
+  answers): the runner before the cloud app;
+- what the runner reads of its host (the host's lines, a record's lines among
+  them): the runner before the host;
+- what the host reads of its runner (the follow request): the host before the
+  runner.
+
+A change to a record's copy follows the directions it crosses, never one
+order for all three sides: a new field of a batch goes to the cloud app
+first, a new field of an answer to the runner first, and a new kind of record
+line to the runner before any host prints it ("Copying a record out").
 
 ## Building and using it
 

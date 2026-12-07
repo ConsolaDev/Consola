@@ -1,3 +1,4 @@
+import { cleanLabel } from '@consola/harness-core/shared/hiddenCharacters';
 import type { ServerProvider } from '@consola/harness-core';
 import type {
   ModelSelection,
@@ -66,7 +67,12 @@ export function summarizeSubagentStatuses(
     .join(' · ');
 }
 
+/** A subagent's name as it is drawn, with no character that does not show. */
 export function formatSubagentDisplayTitle(title: string): string {
+  return cleanLabel(displayTitleOf(title));
+}
+
+function displayTitleOf(title: string): string {
   const displayTitle = title.replace(/^Subagent:\s*/i, '');
   const path = /^\/root\/(?:[^/]+\/)*([^/]+)\/?$/u.exec(displayTitle);
   if (path === null) return displayTitle;
@@ -184,10 +190,10 @@ export function subagentDetailPreview(input: {
 export function subagentCardDetail(detail: string | null | undefined): string | null {
   if (!detail || /^Child task ended with status\b/i.test(detail)) return null;
   return (
-    linksWithTextAsText(detail)
-      .replaceAll('`', '')
-      .replaceAll(/^[ \t]*[-*][ \t]+/gm, '')
-      .replaceAll(/\s+/g, ' ')
-      .trim() || null
+    cleanLabel(
+      linksWithTextAsText(detail)
+        .replaceAll('`', '')
+        .replaceAll(/^[ \t]*[-*][ \t]+/gm, ''),
+    ) || null
   );
 }

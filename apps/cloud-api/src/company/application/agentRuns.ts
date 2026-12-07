@@ -18,20 +18,22 @@ import { CELL_FAILURE_CODES } from '../domain/cloudSession.js';
 import type { CellFailureCode, CloudSession } from '../domain/cloudSession.js';
 import type { Factory } from '../domain/factory.js';
 import { isoOfSeconds } from '../domain/run.js';
+import { coveredSpelling, REFUSAL_CODES, startRefusal } from '../domain/runnerLease.js';
+import type { StartFacts } from '../domain/runnerLease.js';
 import type { GitHubEvent } from '../domain/webhooks.js';
-import { handToRunner } from './cloudSessions.js';
-import type { AgentRunPorts, Clock, CloudSessionStore, RunStore } from './ports.js';
+import { queueOnPool } from './cloudSessions.js';
+import type { AgentRunPorts, Clock, CloudSessionStore, Log, RunStore } from './ports.js';
 import { recordRun } from './runs.js';
 
 /*
- * Agent runs: a software factory led by one agent, beside the steps design. A GitHub `pull_request`
+ * Agent runs: a software factory led by one agent. A GitHub `pull_request`
  * event fires the automations of a workspace's factories' agent teams whose triggers match it,
  * and each starts an agent run: a cloud session no person started or types into, whose first
- * agent is the automation's. The app records it, hands its start to the workspace's runner, and
- * keeps what the runner reports (`applyRunnerUpdate`).
+ * agent is the automation's. The app records it, hands its start to the pool that runs the
+ * workspace's sessions (`SessionPool`), and keeps what the runner reports (`applyRunnerUpdate`).
  *
- * Each agent run is also a run of the Runs pages: a request whose orchestrator is its first agent
- * and whose conversation is its session (`agentRunRecord`). The app records that run itself, as
+ * Each agent run is also a run of the Runs pages: a request handed to its first agent, whose
+ * conversation is its session (`agentRunRecord`). The app records that run itself, as
  * it starts the session, and again after every change to the session (`keepingRunsInStep`):
  * in this experiment the app, not a runner, decides that a run starts, so it is the run's writer.
  */
@@ -62,7 +64,7 @@ const about = (event: GitHubEvent) =>
  * files hold an agent team with no issues, whose triggers match it
  * (`matchPullRequestAutomations`), starts one run (`startAgentRun`). Any other event starts
  * nothing. A factory whose team has issues starts nothing, and says so in the log. One run that
- * cannot be recorded never stops the others; it is logged, with ids and names only. Answers the
+ * cannot be recorded never stops the others; it is logged, with ids, names and its cause. Answers the
  * runs as they were recorded. Throws only when the factories cannot be read.
  */
 export async function startAgentRunsFor(
@@ -72,7 +74,7 @@ export async function startAgentRunsFor(
   if (message.event !== PULL_REQUEST) return [];
   const event = pullRequestEventOf(message.payload);
   if (!event) {
-    ports.report(`${about(message)} is no pull request the cell reads: it starts nothing.`);
+    ports.log.warn(`${about(message)} is no pull request the cell reads: it starts nothing.`);
     return [];
   }
   const { workspaceId } = message;
@@ -82,8 +84,9 @@ export async function startAgentRunsFor(
     if (!version || !hasAgentTeam(version.files)) continue;
     const { team, issues } = parseAgentTeam(version.files);
     if (issues.length > 0) {
-      ports.report(
+      ports.log.warn(
         `${about(message)}: the team of factory ${factory.id} has ${issues.length} problem(s) in its files, so it starts nothing.`,
+        { workspaceId, factoryId: factory.id },
       );
       continue;
     }
@@ -93,9 +96,9 @@ export async function startAgentRunsFor(
     try {
       blockedBy = await connectionsProblem(ports, workspaceId, factory.id, team);
     } catch (error) {
-      const why = error instanceof Error ? error.message.split('\n')[0] : 'an unexpected error';
-      ports.report(
-        `${about(message)}: the servers of factory ${factory.id} could not be read, so it starts nothing: ${why}`,
+      ports.log.error(
+        `${about(message)}: the servers of factory ${factory.id} could not be read, so it starts nothing.`,
+        { workspaceId, factoryId: factory.id, err: error },
       );
       continue;
     }
@@ -105,9 +108,9 @@ export async function startAgentRunsFor(
           await startAgentRun(ports, { workspaceId, factory, team, automation, event, blockedBy }),
         );
       } catch (error) {
-        const why = error instanceof Error ? error.message.split('\n')[0] : 'an unexpected error';
-        ports.report(
-          `${about(message)}: the automation ${automation.name} of factory ${factory.id} could not start a run: ${why}`,
+        ports.log.error(
+          `${about(message)}: the automation ${automation.name} of factory ${factory.id} could not start a run.`,
+          { workspaceId, factoryId: factory.id, err: error },
         );
       }
     }
@@ -139,53 +142,72 @@ export async function connectionsProblem(
 /**
  * Starts one agent run: the row is recorded whatever happens, so a person sees that the event
  * arrived and why nothing ran. Its title is the app's (`agentRunTitle`), its origin the factory,
- * automation and pull request. It needs the workspace's connected runner to offer the event's
- * repository and the first agent's harness (`claude` when it names none), and a start the
- * protocol reads (`agentRunStart`); short of any of them, the row is recorded `failed` with the
- * app's code for it (`runner_unavailable`, `repository_not_offered`, `harness_not_offered`,
- * `agent_run_invalid`, whose reason is logged), and nothing is sent. So is a run whose agents name
- * an MCP server that does not resolve (`connections_unresolved`, the problems in its error): it
- * is checked first, and starts no token, no sandbox and no message to the runner. Otherwise it is recorded
- * `starting` and handed to the runner, as a person's session is (`handToRunner`).
+ * automation and pull request. A run whose agents name an MCP server that does not resolve is
+ * recorded `failed`, `connections_unresolved` (the problems in its error): it is checked first,
+ * before the pool is asked anything, and starts no token, no sandbox and no message to a runner.
+ * Otherwise it needs the pool's facts to take the event's repository and the first agent's harness
+ * (`claude` when it names none; `startRefusal`), and a start the protocol reads
+ * (`agentRunStart`); short of any of them, the row is recorded `failed` with the app's code for it
+ * (`REFUSAL_CODES`: `runner_unavailable`, `github_unavailable`, `repository_not_offered`,
+ * `no_model_key`, `harness_not_offered`; or `agent_run_invalid`, whose reason is logged), and
+ * nothing is sent. Facts that cannot be read (a store that failed) are `runner_unavailable`, the
+ * nearest code: the pool could not say whether a runner would take it. Otherwise it is recorded
+ * `starting`, with no runner (the runner that claims its lease runs it), and queued, as a
+ * person's session is (`queueOnPool`).
  */
 export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promise<CloudSession> {
   const { workspaceId, factory, team, automation, event, blockedBy } = firing;
   const id = ports.ids.newId();
   const now = ports.clock.nowSeconds();
   const harness = agentRunHarness(team, automation);
-  const offer = ports.runners.connected(workspaceId);
-  const wanted = event.repository.toLowerCase();
-  const repository = offer?.repositories.find((offered) => offered.toLowerCase() === wanted);
+  const about = `The agent run ${id} of automation ${automation.name} (factory ${factory.id})`;
 
   let code: CellFailureCode | null = null;
+  let facts: StartFacts | null = null;
   const start = agentRunStart(team, automation, event, id);
   if (blockedBy !== undefined) {
     code = CELL_FAILURE_CODES.connectionsUnresolved;
-    ports.report(
-      `The agent run ${id} of automation ${automation.name} (factory ${factory.id}) did not start: its agents' servers do not resolve.`,
-    );
-  } else if (!offer) code = CELL_FAILURE_CODES.runnerUnavailable;
-  else if (repository === undefined) code = CELL_FAILURE_CODES.repositoryNotOffered;
-  else if (!offer.harnesses.includes(harness)) code = CELL_FAILURE_CODES.harnessNotOffered;
-  else if (!start.ok) {
-    code = CELL_FAILURE_CODES.agentRunInvalid;
-    ports.report(
-      `The agent run ${id} of automation ${automation.name} (factory ${factory.id}) did not start: ${start.reason}`,
-    );
+    ports.log.warn(`${about} did not start: its agents' servers do not resolve.`, {
+      sessionId: id,
+      factoryId: factory.id,
+    });
+  } else {
+    try {
+      facts = await ports.pool.startFacts(workspaceId);
+    } catch (error) {
+      code = CELL_FAILURE_CODES.runnerUnavailable;
+      ports.log.error(`${about} did not start: the pool's facts could not be read.`, {
+        sessionId: id,
+        factoryId: factory.id,
+        err: error,
+      });
+    }
+    if (facts !== null) {
+      const refusal = startRefusal(facts, { repository: event.repository, harness });
+      if (refusal !== null) code = REFUSAL_CODES[refusal];
+      else if (!start.ok) {
+        code = CELL_FAILURE_CODES.agentRunInvalid;
+        ports.log.warn(`${about} did not start: ${start.reason}`, {
+          sessionId: id,
+          factoryId: factory.id,
+        });
+      }
+    }
   }
 
   const session: CloudSession = {
     id,
     workspaceId,
     personId: null,
-    repository: repository ?? event.repository,
+    repository:
+      (facts === null ? null : coveredSpelling(facts, event.repository)) ?? event.repository,
     harness,
     status: code === null ? 'starting' : 'failed',
     title: agentRunTitle(automation.name, event),
     hostUrl: null,
     error: code === CELL_FAILURE_CODES.connectionsUnresolved ? (blockedBy ?? null) : null,
     errorCode: code,
-    runnerId: code === null && offer ? offer.runnerId : null,
+    runnerId: null,
     createdAt: now,
     endedAt: code === null ? null : now,
     origin: agentRunOrigin(factory, automation, event),
@@ -197,12 +219,12 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
     text: start.ok ? start.value.prompt : automation.prompt,
     createdAt: isoOfSeconds(now),
   });
-  if (code !== null || !offer || !start.ok) return session;
-  return handToRunner(ports, session, offer.runnerId, { agentRun: start.value });
+  if (code !== null || !start.ok) return session;
+  return queueOnPool(ports, session, start.value);
 }
 
 /** What keeping an agent run's run needs: the runs, the clock, and the log. */
-export type RunKeeping = { runs: RunStore; clock: Clock; report: (line: string) => void };
+export type RunKeeping = { runs: RunStore; clock: Clock; log: Log };
 
 /**
  * Records an agent run's run as its session stands now (`agentRunRecord`). A run the app cannot
@@ -220,13 +242,19 @@ export async function recordAgentRun(
     const answer = await recordRun(ports.runs, session.workspaceId, record);
     if (answer.kind === 'invalid') {
       const fields = answer.problems.map((problem) => problem.field).join(', ');
-      ports.report(`The run of agent run ${session.id} was not recorded: ${fields}.`);
+      ports.log.warn(`The run of agent run ${session.id} was not recorded: ${fields}.`, {
+        sessionId: session.id,
+      });
     } else if (answer.kind !== 'recorded' && answer.kind !== 'stale') {
-      ports.report(`The run of agent run ${session.id} was not recorded: ${answer.kind}.`);
+      ports.log.warn(`The run of agent run ${session.id} was not recorded: ${answer.kind}.`, {
+        sessionId: session.id,
+      });
     }
   } catch (error) {
-    const why = error instanceof Error ? error.message.split('\n')[0] : 'an unexpected error';
-    ports.report(`The run of agent run ${session.id} was not recorded: ${why}`);
+    ports.log.error(`The run of agent run ${session.id} was not recorded.`, {
+      sessionId: session.id,
+      err: error,
+    });
   }
 }
 
@@ -235,10 +263,10 @@ export async function recordAgentRun(
  * change that lands (`update`'s compare-and-set won), the session is read again and, for an agent
  * run, its run recorded again from what the run already holds (its factory version, its text and
  * when it was made) and the session as it is now. Every writer of a session goes through it (a
- * runner's update, its `hello`, a person's stop, a start handed over), so none can move a session
- * without its run. A run the app holds no record of is left alone and logged: the record made as
- * the session started is the only one that may create it. Who started the run (the person who
- * asked in Slack) is the run's own, kept from that first record.
+ * runner's update, the pool's sweep, a person's stop, a start handed over), so none can move a
+ * session without its run. A run the app holds no record of is left alone and logged: the record
+ * made as the session started is the only one that may create it. Who started the run (the person
+ * who asked in Slack) is the run's own, kept from that first record.
  */
 export function keepingRunsInStep(
   sessions: CloudSessionStore,
@@ -264,8 +292,13 @@ async function followSession(
     if (session === null || session.origin === null) return;
     // The app's own read: it keeps every agent run's run, a private one included.
     const found = await ports.runs.get(session.workspaceId, session.id, null);
-    if (found === null || found.request === null) {
-      ports.report(`Agent run ${session.id} changed, but the cell holds no run of it to follow.`);
+    if (found === null) {
+      ports.log.warn(
+        `Agent run ${session.id} changed, but the cell holds no run of it to follow.`,
+        {
+          sessionId: session.id,
+        },
+      );
       return;
     }
     await recordAgentRun(ports, session, {
@@ -275,7 +308,9 @@ async function followSession(
       startedBy: found.run.startedBy,
     });
   } catch (error) {
-    const why = error instanceof Error ? error.message.split('\n')[0] : 'an unexpected error';
-    ports.report(`The run of agent run ${sessionId} was not followed: ${why}`);
+    ports.log.error(`The run of agent run ${sessionId} was not followed.`, {
+      sessionId,
+      err: error,
+    });
   }
 }

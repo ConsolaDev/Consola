@@ -18,7 +18,8 @@ import { SCHEMA } from './persistence/database.js';
  * The two rules that keep the data splittable ("Cloud · Design: One cloud app, one database
  * (40.1)", https://linear.app/consola/document/cloud-design-one-cloud-app-one-database-401-bfb98a2a64db):
  *
- * 1. Every company table carries its workspace id: a `workspace_id text not null`.
+ * 1. Every company table carries its workspace id: a `workspace_id text not null`, but the few
+ *    `WORKSPACE_FREE_TABLES` names, each with why, which belong to no workspace.
  * 2. Company data refers to people only by id: no foreign key from a company table into an
  *    accounts table, no column that holds an email, and no column that holds a person's name.
  *
@@ -47,6 +48,18 @@ const ACCOUNT_TABLES: Record<string, string> = {
   member: "Better Auth's membership, keyed by organization_id",
   invitation: "Better Auth's membership, keyed by organization_id",
   invitation_send: 'accounts: the invite emails sent, counted for the send limits',
+  person_preference:
+    "accounts: a person's own settings (the theme they chose), the same in every workspace",
+};
+
+/**
+ * The company tables that belong to no workspace, each with why: exempt from rule 1 alone. They
+ * are not accounts tables, so rule 2 holds for them (no foreign key out, no email, no person's
+ * name) and of them (a key into one is no key into accounts).
+ */
+const WORKSPACE_FREE_TABLES: Record<string, string> = {
+  pool_runner:
+    'a runner of a pool, as its long poll last said: the shared pool serves every workspace, so its runners belong to none (Cloud · Design: Shared runner pools, "Pools and routing"; https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38)',
 };
 
 /**
@@ -74,21 +87,25 @@ function ruleBreaks(
   tables: readonly TableFacts[],
   accountTables: Record<string, string>,
   nameColumns: Record<string, string>,
+  workspaceFreeTables: Record<string, string>,
 ): string[] {
   const breaks: string[] = [];
   const accounts = new Set(Object.keys(accountTables));
+  const workspaceFree = new Set(Object.keys(workspaceFreeTables));
   for (const table of tables) {
     if (accounts.has(table.name)) continue;
 
-    // Rule 1.
+    // Rule 1, but for a table the list says belongs to no workspace, which rule 2 still holds.
     const workspaceId = table.columns.get('workspace_id');
-    if (!workspaceId) {
-      breaks.push(`${table.name}: has no workspace_id`);
-    } else {
-      if (workspaceId.type !== 'text') {
-        breaks.push(`${table.name}.workspace_id: is ${workspaceId.type}, not text`);
+    if (!workspaceFree.has(table.name)) {
+      if (!workspaceId) {
+        breaks.push(`${table.name}: has no workspace_id`);
+      } else {
+        if (workspaceId.type !== 'text') {
+          breaks.push(`${table.name}.workspace_id: is ${workspaceId.type}, not text`);
+        }
+        if (!workspaceId.notNull) breaks.push(`${table.name}.workspace_id: may be null`);
       }
-      if (!workspaceId.notNull) breaks.push(`${table.name}.workspace_id: may be null`);
     }
 
     // Rule 2: no foreign key out, no email, no person's name.
@@ -183,9 +200,12 @@ function addColumn(table: TableFacts, definition: string): void {
   if (inline) table.references.set(`${table.name}.${column.name}`, inline[1] ?? '');
 }
 
-/** A statement that changes nothing the rules read: an index, a type, or rows deleted. */
+/**
+ * A statement that changes nothing the rules read: an index, a type, or rows deleted or filled (a
+ * backfill a migration writes after drizzle-kit's SQL).
+ */
 const LEFT_ALONE =
-  /^(?:CREATE (?:UNIQUE )?INDEX|DROP INDEX|CREATE SCHEMA|CREATE TYPE|CREATE EXTENSION|DELETE FROM)\b/i;
+  /^(?:CREATE (?:UNIQUE )?INDEX|DROP INDEX|CREATE SCHEMA|CREATE TYPE|CREATE EXTENSION|DELETE FROM|UPDATE)\b/i;
 
 /** A change to a table that touches neither its columns' names, types and nulls nor its keys out. */
 const CHANGE_LEFT_ALONE =
@@ -339,6 +359,10 @@ function readMigrations(): string[] {
 
 const names = (tables: readonly TableFacts[]) => tables.map((table) => table.name).sort();
 
+/** The tables `listed` names that `tables` does not hold: a list that names one is stale. */
+const notHeld = (listed: Record<string, string>, tables: readonly TableFacts[]) =>
+  Object.keys(listed).filter((name) => !names(tables).includes(name));
+
 /**
  * Drizzle's builders that declare a table, or a view (which `.existing()` lets read any table), by
  * its name in the database: `pgTable('team', …)`, called by its own name, through a namespace
@@ -463,11 +487,12 @@ describe('the two rules, over the one schema', () => {
   });
 
   it('holds both: every company table has its workspace_id, and people only by id', () => {
-    expect(ruleBreaks(tables, ACCOUNT_TABLES, NAME_COLUMNS)).toEqual([]);
+    expect(ruleBreaks(tables, ACCOUNT_TABLES, NAME_COLUMNS, WORKSPACE_FREE_TABLES)).toEqual([]);
   });
 
-  it('names only accounts tables that exist, and only name columns that exist', () => {
-    expect(Object.keys(ACCOUNT_TABLES).filter((name) => !names(tables).includes(name))).toEqual([]);
+  it('names only accounts and workspace-free tables that exist, and only name columns that exist', () => {
+    expect(notHeld(ACCOUNT_TABLES, tables)).toEqual([]);
+    expect(notHeld(WORKSPACE_FREE_TABLES, tables)).toEqual([]);
     const columns = new Set(
       tables.flatMap((table) =>
         [...table.columns.keys()].map((column) => `${table.name}.${column}`),
@@ -485,7 +510,7 @@ describe('the two rules, over every migration', () => {
   });
 
   it('holds both', () => {
-    expect(ruleBreaks(tables, ACCOUNT_TABLES, NAME_COLUMNS)).toEqual([]);
+    expect(ruleBreaks(tables, ACCOUNT_TABLES, NAME_COLUMNS, WORKSPACE_FREE_TABLES)).toEqual([]);
   });
 
   it('reads the same columns and foreign keys as the schema has', () => {
@@ -574,7 +599,7 @@ const FIXTURE_BREAKS = [
 
 describe('each check fails when its rule is broken', () => {
   it('on a fixture schema', () => {
-    expect(ruleBreaks(tablesOfSchema(FIXTURE_SCHEMA), FIXTURE_ACCOUNTS, FIXTURE_NAMES)).toEqual(
+    expect(ruleBreaks(tablesOfSchema(FIXTURE_SCHEMA), FIXTURE_ACCOUNTS, FIXTURE_NAMES, {})).toEqual(
       FIXTURE_BREAKS,
     );
   });
@@ -637,7 +662,7 @@ ALTER TABLE "seat" ADD CONSTRAINT "seat_member_fk" FOREIGN KEY ("member_id") REF
 ALTER TABLE "contact" ADD COLUMN "email" text;--> statement-breakpoint
 ALTER TABLE "profile" RENAME COLUMN "person" TO "person_name";`;
     expect(
-      ruleBreaks(tablesOfMigrations([first, second]), FIXTURE_ACCOUNTS, FIXTURE_NAMES),
+      ruleBreaks(tablesOfMigrations([first, second]), FIXTURE_ACCOUNTS, FIXTURE_NAMES, {}),
     ).toEqual(FIXTURE_BREAKS);
   });
 
@@ -649,11 +674,13 @@ CREATE TABLE "note" ("workspace_id" text, "author_id" text);
 ALTER TABLE "note" ADD CONSTRAINT "note_author_fk" FOREIGN KEY ("author_id") REFERENCES "public"."user"("id");`;
     const undone = `ALTER TABLE "note" ALTER COLUMN "workspace_id" SET NOT NULL;--> statement-breakpoint
 ALTER TABLE "note" DROP CONSTRAINT "note_author_fk";`;
-    expect(ruleBreaks(tablesOfMigrations([made]), { user: 'a person' }, {})).toEqual([
+    expect(ruleBreaks(tablesOfMigrations([made]), { user: 'a person' }, {}, {})).toEqual([
       'note.workspace_id: may be null',
       'note: has a foreign key into user',
     ]);
-    expect(ruleBreaks(tablesOfMigrations([made, undone]), { user: 'a person' }, {})).toEqual([]);
+    expect(ruleBreaks(tablesOfMigrations([made, undone]), { user: 'a person' }, {}, {})).toEqual(
+      [],
+    );
   });
 
   it('reads comments and deleted rows as changing no table', () => {
@@ -679,6 +706,56 @@ CREATE UNIQUE INDEX "note_workspace_unique" ON "note" USING btree ("workspace_id
         'ALTER TABLE "note" ADD "email" text',
       ]),
     ).toThrow(/Cannot read/);
+  });
+});
+
+describe('a table that belongs to no workspace', () => {
+  const box = pgTable('relay_box', {
+    id: text('id').primaryKey(),
+    ownerEmail: text('owner_email'),
+    ownerId: text('owner_id').references(() => fixtureUser.id),
+  });
+  const schema = {
+    fixtureUser,
+    box,
+    // In neither list, so rule 1 holds for it.
+    widget: pgTable('widget', { id: text('id').primaryKey() }),
+    // A company table that keys into the workspace-free one.
+    parcel: pgTable('parcel', {
+      workspaceId: workspaceId(),
+      boxId: text('box_id').references(() => box.id),
+    }),
+  };
+  const freeOfWorkspace = { relay_box: 'a fixture: a box no workspace owns' };
+
+  it('is exempt from rule 1 alone, and never counted an accounts table', () => {
+    expect(ruleBreaks(tablesOfSchema(schema), { user: 'a person' }, {}, freeOfWorkspace)).toEqual([
+      'relay_box.owner_email: may hold an email',
+      'relay_box: has a foreign key into user',
+      'widget: has no workspace_id',
+    ]);
+  });
+
+  it('fails rule 1 when the list does not name it', () => {
+    expect(ruleBreaks(tablesOfSchema(schema), { user: 'a person' }, {}, {})).toContain(
+      'relay_box: has no workspace_id',
+    );
+  });
+
+  it('is named in the list only while it exists', () => {
+    expect(
+      notHeld({ ...freeOfWorkspace, ghost: 'a table no schema holds' }, tablesOfSchema(schema)),
+    ).toEqual(['ghost']);
+  });
+
+  it("is not an accounts table to company's code", () => {
+    expect(
+      accountsTablesReachedIn(
+        'company/x.ts',
+        "const t = pgTable('pool_runner', {});",
+        ACCOUNT_TABLES,
+      ),
+    ).toEqual([]);
   });
 });
 

@@ -14,15 +14,28 @@ export type GitHubAppConfig = {
   privateKeyPath: string;
 };
 
+/** What the shared pool is held to (`SHARED_POOL_*`, `RUNNER_LEASE_SECONDS`). */
+export type PoolConfig = {
+  /** `SHARED_POOL_MAX_SESSIONS`: how many sessions of one workspace the pool runs at once. */
+  maxSessionsPerWorkspace: number;
+  /** `SHARED_POOL_START_WAIT_MINUTES`, in seconds: how long a session may wait for a runner. */
+  startWaitSeconds: number;
+  /** `RUNNER_LEASE_SECONDS`: how long a runner holds a session without renewing it. */
+  leaseSeconds: number;
+};
+
 /**
- * The workspace's runner and the key its sessions' passes are signed with: the POC's stand-in for
- * enrolling runners (epic 13). Neither the secret nor the key is ever logged.
+ * The shared pool's runners: their tokens, what the pool is held to, and the key its sessions'
+ * passes are signed with. Neither a token nor a key is ever logged.
  */
 export type RunnerConfig = {
-  /** `RUNNER_SECRET`: what the runner presents to open its socket. */
-  secret: string;
-  /** `RUNNER_WORKSPACE_ID`: the one workspace the runner serves. */
-  workspaceId: string;
+  /**
+   * `RUNNER_SECRET` first, then `RUNNER_SECRET_PREVIOUS` while it is rotated out: the pool's
+   * tokens.
+   */
+  secrets: readonly [string, ...string[]];
+  /** The shared pool's settings, each at its default when unset. */
+  pool: PoolConfig;
   /**
    * `PASS_PRIVATE_KEY`, the JSON object it holds. This parser checks no more than that, since it
    * may use no cryptography; `company/adapters/token` refuses one that is not an Ed25519 private
@@ -33,8 +46,8 @@ export type RunnerConfig = {
    * `SESSION_SECRETS_KEY`: 32 bytes in base64, the AES-256-GCM key that seals what a session's
    * host needs to be reached (a locked sandbox's credential, which its runner reports). A key of
    * its own, not `CONNECTION_SECRETS_KEY`: a sandbox's credential lives as long as its session,
-   * and its runner reports it again after every `hello`, so this key can change at any restart at
-   * no lasting cost, where changing that one loses every factory's Slack app. Never logged.
+   * so changing this key costs at most the sessions running then, where changing that one loses
+   * every factory's Slack app. Never logged.
    */
   sessionSecretsKey: string;
 };
@@ -132,7 +145,13 @@ export type CloudConfig = {
    * is never logged.
    */
   githubWebhookSecret: string | null;
-  /** Null when none of the runner's settings is set: then no runner connects, nor session starts. */
+  /**
+   * `GITHUB_API_URL`: the origin GitHub's REST API is called at, for tests that run a stand-in
+   * GitHub, and only with `LOCAL_SANDBOXES=true`. Null when unset: then `https://api.github.com`. Only the REST API moves, never
+   * `github.com` (sign-in, the install page, the code exchange).
+   */
+  githubApiUrl: string | null;
+  /** Null when none of the runner's settings is set: no runner is admitted, nor session starts. */
   runner: RunnerConfig | null;
   /**
    * Null when neither of the gateway's settings is set: then no gateway is admitted, and a pass
@@ -187,6 +206,43 @@ export class ConfigError extends Error {
   }
 }
 
+/**
+ * Every secret value the configuration holds, longest first, so a secret inside another is hidden
+ * by the longer one: the database's address and any password in it (as written and decoded),
+ * `BETTER_AUTH_SECRET`, the Google and GitHub client secrets (the GitHub App's and the sign-in
+ * app's), the webhook secret, `CONNECTION_SECRETS_KEY`, the gateway's and the relay's secrets,
+ * the email's API key, the runner's secrets (the rotated-out one too), `SESSION_SECRETS_KEY` and
+ * the pass key's private part. The logger scrubs each from every line, and a failure to start
+ * hides each (`startupError.ts`).
+ */
+export function secretsOf(config: CloudConfig): string[] {
+  const secrets = [
+    config.databaseUrl,
+    config.authSecret,
+    config.google.clientSecret,
+    config.github?.clientSecret ?? '',
+    config.githubSignIn?.clientSecret ?? '',
+    config.githubWebhookSecret ?? '',
+    config.connectionSecretsKey ?? '',
+  ];
+  try {
+    const { password } = new URL(config.databaseUrl);
+    if (password) secrets.push(password, decodeURIComponent(password));
+  } catch {
+    // A pglite: address has no password.
+  }
+  if (config.gateway) secrets.push(config.gateway.secret);
+  if (config.relay) secrets.push(config.relay.secret);
+  if (config.email) secrets.push(config.email.resendApiKey);
+  if (config.runner) {
+    secrets.push(...config.runner.secrets, config.runner.sessionSecretsKey);
+    // The pass key's private part, however the rest of the key is written out.
+    const { d } = config.runner.passPrivateKey;
+    if (typeof d === 'string') secrets.push(d);
+  }
+  return secrets.filter((secret) => secret !== '').sort((a, b) => b.length - a.length);
+}
+
 const DATABASE_SCHEMES = ['postgres://', 'postgresql://', 'pglite:'];
 
 /** An http(s) address with no path, query or hash beyond a single `/`, returned without it. */
@@ -212,16 +268,22 @@ const SECRETS_KEY = /^[A-Za-z0-9+/]{43}=$/;
 const MAKE_A_SECRETS_KEY = '`pnpm --filter @consola/cloud-api secrets-key:generate` makes one';
 
 /**
- * The runner's four settings, which go together: a runner needs the pass key, and its sessions'
+ * The runner's three settings, which go together: a runner needs the pass key, and its sessions'
  * hosts the key that seals what reaches them; neither key means anything without a runner.
  */
-const RUNNER_SETTINGS = [
-  'RUNNER_SECRET',
-  'RUNNER_WORKSPACE_ID',
-  'PASS_PRIVATE_KEY',
-  'SESSION_SECRETS_KEY',
-] as const;
+const RUNNER_SETTINGS = ['RUNNER_SECRET', 'PASS_PRIVATE_KEY', 'SESSION_SECRETS_KEY'] as const;
 type RunnerSetting = (typeof RUNNER_SETTINGS)[number];
+
+/** The shared pool's own settings, read beside the runner's three. */
+const POOL_SETTINGS = [
+  'RUNNER_SECRET_PREVIOUS',
+  'SHARED_POOL_MAX_SESSIONS',
+  'SHARED_POOL_START_WAIT_MINUTES',
+  'RUNNER_LEASE_SECONDS',
+] as const;
+const DEFAULT_POOL_MAX_SESSIONS = 5;
+const DEFAULT_POOL_START_WAIT_MINUTES = 15;
+const DEFAULT_LEASE_SECONDS = 90;
 
 /** The gateway's two settings, which go together. */
 const GATEWAY_SETTINGS = ['GATEWAY_SECRET', 'SESSION_GATEWAY_URL'] as const;
@@ -351,7 +413,33 @@ function togetherProblems<Name extends string>(
 
 /** One problem for each runner setting missing beside one that is set; none when all or none are. */
 function runnerSettingProblems(values: Record<RunnerSetting, string | undefined>): string[] {
-  return togetherProblems(RUNNER_SETTINGS, values, 'a runner needs all four, or none');
+  return togetherProblems(RUNNER_SETTINGS, values, 'a runner needs all three, or none');
+}
+
+/**
+ * The problems of the shared pool's settings: a leftover `RUNNER_WORKSPACE_ID`, which nothing
+ * reads, a previous secret with no current one, and, with a runner, no `CONNECTION_SECRETS_KEY`,
+ * which opens each claim's sealed model key. Never quotes a value.
+ */
+function poolProblems(input: Record<string, string | undefined>): string[] {
+  const problems: string[] = [];
+  if (input.RUNNER_WORKSPACE_ID !== undefined) {
+    problems.push(
+      'RUNNER_WORKSPACE_ID: no longer read: the shared pool serves every workspace (remove it)',
+    );
+  }
+  if (input.RUNNER_SECRET_PREVIOUS !== undefined && input.RUNNER_SECRET === undefined) {
+    problems.push(
+      'RUNNER_SECRET_PREVIOUS: is required beside RUNNER_SECRET: it is the one rotated out',
+    );
+  }
+  const runnerSet = RUNNER_SETTINGS.every((name) => input[name] !== undefined);
+  if (runnerSet && input.CONNECTION_SECRETS_KEY === undefined) {
+    problems.push(
+      "CONNECTION_SECRETS_KEY: is required beside the runner's settings: each claim of the shared pool opens its workspace's sealed model key",
+    );
+  }
+  return problems;
 }
 
 /** One problem for each gateway setting missing beside the other; none when both or none are. */
@@ -433,9 +521,24 @@ function relaySettingProblems(values: Record<RelaySetting, string | undefined>):
 function relaySecretProblems(input: Record<string, string | undefined>): string[] {
   const relay = input.RELAY_SECRET;
   if (relay === undefined) return [];
-  return (['GATEWAY_SECRET', 'RUNNER_SECRET'] as const)
+  return (['GATEWAY_SECRET', 'RUNNER_SECRET', 'RUNNER_SECRET_PREVIOUS'] as const)
     .filter((name) => input[name] === relay)
     .map((name) => `RELAY_SECRET: must not be the same value as ${name}: make one for each`);
+}
+
+/**
+ * One problem when `RUNNER_SECRET_PREVIOUS` is the value of `RUNNER_SECRET` (the rotation would
+ * change nothing) or of the gateway's or the relay's secret (a caller of theirs would be a
+ * runner). Never quotes a value.
+ */
+function previousSecretProblems(input: Record<string, string | undefined>): string[] {
+  const previous = input.RUNNER_SECRET_PREVIOUS;
+  if (previous === undefined) return [];
+  return (['RUNNER_SECRET', 'GATEWAY_SECRET', 'RELAY_SECRET'] as const)
+    .filter((name) => input[name] === previous)
+    .map(
+      (name) => `RUNNER_SECRET_PREVIOUS: must not be the same value as ${name}: make one for each`,
+    );
 }
 
 /** One problem for each email setting missing beside the other; none when both or none are. */
@@ -532,7 +635,33 @@ const rawEnv = z.object({
       'must be printable ASCII with no spaces, since a runner sends it in a header',
     )
     .optional(),
-  RUNNER_WORKSPACE_ID: z.string().optional(),
+  // No message quotes the value: it is a secret.
+  RUNNER_SECRET_PREVIOUS: z
+    .string()
+    .min(MIN_RUNNER_SECRET_LENGTH, `must be at least 32 characters (${MAKE_A_SECRET})`)
+    .regex(
+      HEADER_SAFE,
+      'must be printable ASCII with no spaces, since a runner sends it in a header',
+    )
+    .optional(),
+  SHARED_POOL_MAX_SESSIONS: z.coerce
+    .number({ error: 'must be a whole number' })
+    .int('must be a whole number')
+    .min(1, 'must be between 1 and 100')
+    .max(100, 'must be between 1 and 100')
+    .optional(),
+  SHARED_POOL_START_WAIT_MINUTES: z.coerce
+    .number({ error: 'must be a whole number' })
+    .int('must be a whole number')
+    .min(1, 'must be between 1 and 120')
+    .max(120, 'must be between 1 and 120')
+    .optional(),
+  RUNNER_LEASE_SECONDS: z.coerce
+    .number({ error: 'must be a whole number' })
+    .int('must be a whole number')
+    .min(6, 'must be between 6 and 600')
+    .max(600, 'must be between 6 and 600')
+    .optional(),
   PASS_PRIVATE_KEY: z
     .string()
     .transform((value, context) => {
@@ -652,6 +781,9 @@ const OPTIONAL = [
   'TRUSTED_PROXIES',
   'PORT',
   ...RUNNER_SETTINGS,
+  // Read only to be refused: a blank one, as an older `.env` leaves it, is unset.
+  'RUNNER_WORKSPACE_ID',
+  ...POOL_SETTINGS,
   ...GATEWAY_SETTINGS,
   ...RELAY_SETTINGS,
   ...EMAIL_SETTINGS,
@@ -729,6 +861,47 @@ function readSandboxHosts(
   };
 }
 
+/** The hosts `GITHUB_API_URL` may name over `http:`, and only with `LOCAL_SANDBOXES=true`. */
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/**
+ * `GITHUB_API_URL` (only with `LOCAL_SANDBOXES=true`: an `https:` origin, or `http:` on loopback; null
+ * when unset or empty), or what is wrong with it. The value is never quoted: it could hold
+ * credentials.
+ */
+function readGitHubApiUrl(
+  env: Record<string, string | undefined>,
+): { ok: true; url: string | null } | { ok: false; problem: string } {
+  const raw = (env.GITHUB_API_URL ?? '').trim();
+  if (raw === '') return { ok: true, url: null };
+  const refuse = (why: string) => ({ ok: false as const, problem: `GITHUB_API_URL: ${why}` });
+  if ((env.LOCAL_SANDBOXES ?? '').trim() !== 'true') {
+    return refuse(
+      'is for tests that run a stand-in GitHub and needs LOCAL_SANDBOXES=true; unset it to call api.github.com',
+    );
+  }
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return refuse('is not an address');
+  }
+  if (url.username !== '' || url.password !== '') {
+    return refuse('must hold no username or password');
+  }
+  if (url.pathname !== '/' || url.search !== '' || url.hash !== '') {
+    return refuse('must be an origin alone, with no path, query or hash');
+  }
+  if (url.protocol === 'https:') return { ok: true, url: url.origin };
+  if (url.protocol === 'http:') {
+    if (!LOOPBACK_HOSTS.has(url.hostname)) {
+      return refuse('must be https, or http on 127.0.0.1, localhost or [::1]');
+    }
+    return { ok: true, url: url.origin };
+  }
+  return refuse('must be an https address');
+}
+
 /** Lowercase letters and digits, with single dashes between: how GitHub spells an app's slug. */
 const GITHUB_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -778,7 +951,6 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
   const result = rawEnv.safeParse(input);
   const runnerMissing = runnerSettingProblems({
     RUNNER_SECRET: input.RUNNER_SECRET,
-    RUNNER_WORKSPACE_ID: input.RUNNER_WORKSPACE_ID,
     PASS_PRIVATE_KEY: input.PASS_PRIVATE_KEY,
     SESSION_SECRETS_KEY: input.SESSION_SECRETS_KEY,
   });
@@ -792,6 +964,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     RELAY_INTERNAL_URL: input.RELAY_INTERNAL_URL,
   });
   const relayShared = relaySecretProblems(input);
+  const runnerPool = [...poolProblems(input), ...previousSecretProblems(input)];
   const appDocumentsWrong = appDocumentsProblems(input);
   const sandboxLinksWrong = sandboxLinksProblems(input);
   const emailMissing = emailSettingProblems({
@@ -805,19 +978,22 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
   const github = readGitHubApp(env);
   const webhookSecret = readWebhookSecret(env.GITHUB_WEBHOOK_SECRET);
   const sandboxHosts = readSandboxHosts(env);
+  const githubApiUrl = readGitHubApiUrl(env);
   if (
     !result.success ||
     runnerMissing.length > 0 ||
     gatewayMissing.length > 0 ||
     relayMissing.length > 0 ||
     relayShared.length > 0 ||
+    runnerPool.length > 0 ||
     appDocumentsWrong.length > 0 ||
     sandboxLinksWrong.length > 0 ||
     emailMissing.length > 0 ||
     gitHubSignInMissing.length > 0 ||
     !github.ok ||
     !webhookSecret.ok ||
-    !sandboxHosts.ok
+    !sandboxHosts.ok ||
+    !githubApiUrl.ok
   ) {
     const issues = result.success ? [] : result.error.issues;
     throw new ConfigError([
@@ -826,6 +1002,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
       ...gatewayMissing,
       ...relayMissing,
       ...relayShared,
+      ...runnerPool,
       ...appDocumentsWrong,
       ...sandboxLinksWrong,
       ...emailMissing,
@@ -833,12 +1010,13 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
       ...(github.ok ? [] : github.problems),
       ...(webhookSecret.ok ? [] : [webhookSecret.problem]),
       ...(sandboxHosts.ok ? [] : sandboxHosts.problems),
+      ...(githubApiUrl.ok ? [] : [githubApiUrl.problem]),
     ]);
   }
   const parsed = result.data;
   const {
     RUNNER_SECRET: secret,
-    RUNNER_WORKSPACE_ID: workspaceId,
+    RUNNER_SECRET_PREVIOUS: previousSecret,
     PASS_PRIVATE_KEY: passPrivateKey,
     SESSION_SECRETS_KEY: sessionSecretsKey,
     GATEWAY_SECRET: gatewaySecret,
@@ -867,13 +1045,21 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
         ? { clientId: gitHubSignInId.trim(), clientSecret: gitHubSignInSecret.trim() }
         : null,
     github: github.app,
+    githubApiUrl: githubApiUrl.url,
     githubWebhookSecret: webhookSecret.secret,
     runner:
-      secret !== undefined &&
-      workspaceId !== undefined &&
-      passPrivateKey !== undefined &&
-      sessionSecretsKey !== undefined
-        ? { secret, workspaceId, passPrivateKey, sessionSecretsKey }
+      secret !== undefined && passPrivateKey !== undefined && sessionSecretsKey !== undefined
+        ? {
+            secrets: previousSecret === undefined ? [secret] : [secret, previousSecret],
+            passPrivateKey,
+            sessionSecretsKey,
+            pool: {
+              maxSessionsPerWorkspace: parsed.SHARED_POOL_MAX_SESSIONS ?? DEFAULT_POOL_MAX_SESSIONS,
+              startWaitSeconds:
+                (parsed.SHARED_POOL_START_WAIT_MINUTES ?? DEFAULT_POOL_START_WAIT_MINUTES) * 60,
+              leaseSeconds: parsed.RUNNER_LEASE_SECONDS ?? DEFAULT_LEASE_SECONDS,
+            },
+          }
         : null,
     gateway:
       gatewaySecret !== undefined && addressTemplate !== undefined

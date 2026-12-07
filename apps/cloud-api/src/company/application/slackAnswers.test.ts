@@ -1,6 +1,8 @@
 import { CODE_REVIEW_TEAM_FILES, SLACK_NO_REPLY } from '@consola/factory-spec';
 import type { AgentRunReport } from '@consola/runner-protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import type { Database } from '../adapters/persistence/database.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import { createSlackStores } from '../adapters/persistence/slackStores.js';
@@ -17,8 +19,9 @@ import { keepingRunsInStep } from './agentRuns.js';
 import { applyRunnerUpdate, stopSession } from './cloudSessions.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
-import type { CloudSessionStore, Offer, RunnerChannel } from './ports.js';
+import type { CloudSessionStore } from './ports.js';
 import { readRun } from './runs.js';
+import { fakePool } from './sessionPool.test-helpers.js';
 import {
   countingTokens,
   fakeSlackApi,
@@ -38,7 +41,8 @@ import type { SlackStatusMemory } from './slackStatus.js';
 const NOW = 1_795_000_000;
 const PUBLIC_URL = 'http://localhost:5175';
 const RUN_URL = `${PUBLIC_URL}/#/runs/session-1`;
-const RUNNER = { workspaceId: 'sprocket', runnerId: 'runner-1' };
+/** What the lease of the request's session holds: that session. */
+const OWN = (session: { id: string }) => session.id === 'session-1';
 
 let db: Database;
 let close: () => Promise<void>;
@@ -46,18 +50,12 @@ let membership: FakeMembership;
 let factory: Factory;
 let app: InstalledSlackApp;
 let slack: FakeSlack;
-let lines: string[];
+let lines: MemoryLog;
 let tasks: Array<() => Promise<void>>;
 let sessions: CloudSessionStore;
 let answerPorts: SlackAnswerPorts;
 let clockNow: number;
 let statusMemory: SlackStatusMemory;
-
-const offer: Offer = {
-  runnerId: 'runner-1',
-  repositories: ['sprocket/catalog-portal'],
-  harnesses: ['claude'],
-};
 
 beforeEach(async () => {
   ({ db, close } = await openTestDatabase());
@@ -69,15 +67,13 @@ beforeEach(async () => {
   app = await installSlackApp(db, factory);
   await linkSlackUser(db, 'U0FAY', 'person-fay');
   slack = fakeSlackApi();
-  lines = [];
+  lines = memoryLog();
   tasks = [];
   clockNow = NOW;
   statusMemory = slackStatusMemory();
   const stores = createDrizzleStores(db);
   const slackStores = createSlackStores(db);
-  const report = (line: string) => {
-    lines.push(line);
-  };
+  const log = lines.log;
   const clock = { nowSeconds: () => NOW };
   answerPorts = {
     slack: slack.api,
@@ -90,22 +86,17 @@ beforeEach(async () => {
     later: (task) => {
       tasks.push(task);
     },
-    report,
+    log,
   };
   // As `compose.ts` wires it: every change to a session moves its run, and is said in Slack.
   sessions = answeringInSlack(
-    keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, report }),
+    keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, log }),
     answerPorts,
   );
-  const runners: RunnerChannel = {
-    connected: () => offer,
-    startSession: async () => {},
-    stopSession: async () => {},
-  };
   const started = await handleSlackEvent(
     {
       sessions,
-      runners,
+      pool: fakePool().pool,
       ids: { newId: () => 'session-1' },
       clock,
       factories: stores.factories,
@@ -125,7 +116,7 @@ beforeEach(async () => {
       sealer: markingSealer,
       publicUrl: PUBLIC_URL,
       statusMemory,
-      report,
+      log,
     },
     app,
     {
@@ -158,7 +149,7 @@ async function afterTheChanges() {
   }
 }
 
-/** The runner says something of the request's session, as its socket would. */
+/** The runner says something of the request's session, as its lease would. */
 async function runnerSays(update: {
   status?: 'running' | 'stopped' | 'failed';
   error?: string;
@@ -167,7 +158,7 @@ async function runnerSays(update: {
 }) {
   await applyRunnerUpdate(
     { sessions, clock: { nowSeconds: () => NOW + 60 }, sessionSecrets: null },
-    RUNNER,
+    OWN,
     { type: 'session.update', sessionId: 'session-1', ...update },
   );
   await afterTheChanges();
@@ -260,17 +251,14 @@ describe('answering in the thread', () => {
     const stopped = await stopSession(
       {
         sessions,
-        runners: {
-          connected: () => null,
-          startSession: async () => {},
-          stopSession: async () => {},
-        },
+        pool: fakePool().pool,
         ids: { newId: () => 'x' },
         clock: { nowSeconds: () => NOW + 90 },
         passes: null,
         hosts: { sendFollowUp: async () => 'failed' },
         sessionSecrets: null,
         gateway: null,
+        log: memoryLog().log,
       },
       callerAs('person-fay', 'member', 'sprocket'),
       'session-1',
@@ -371,8 +359,8 @@ describe('answering in the thread', () => {
     await runnerSays({ status: 'running' });
     slack.refuse('chat.postMessage', 'channel_not_found');
     await runnerSays({ agentRun: { state: 'done', summary: 'Priced the catalog in euros.' } });
-    for (const line of lines) expect(line).not.toMatch(/Priced the catalog|xoxb/);
-    expect(lines).toContain(
+    for (const line of lines.messages()) expect(line).not.toMatch(/Priced the catalog|xoxb/);
+    expect(lines.messages()).toContain(
       `Slack refused chat.postMessage for factory ${factory.id}: channel_not_found.`,
     );
   });
@@ -438,7 +426,7 @@ describe("a request's turns", () => {
     ] as const) {
       await applyRunnerUpdate(
         { sessions, clock: { nowSeconds: () => NOW + 60 }, sessionSecrets: null },
-        RUNNER,
+        OWN,
         { type: 'session.update', sessionId: 'session-1', agentRun },
       );
     }
@@ -535,7 +523,7 @@ describe("a request's turns", () => {
       [MESSAGE, 'x'],
       [FOLLOW_UP, 'x'],
     ]);
-    expect(lines).toContain(
+    expect(lines.messages()).toContain(
       `Slack refused reactions.remove for factory ${factory.id}: no_permission.`,
     );
     expect(await createDrizzleStores(db).cloudSessions.find('session-1')).toMatchObject({
@@ -653,7 +641,9 @@ describe("Slack's own working status", () => {
       await runnerSays({ agentRun: { state: 'waiting' } });
       await runnerSays({ agentRun: { state: 'done', summary: 'Done.' } });
       expect(slack.of('agents.sessions.setStatus')).toHaveLength(1);
-      expect(lines.filter((line) => line.startsWith("Slack's own status is off"))).toEqual([
+      expect(
+        lines.messages().filter((line) => line.startsWith("Slack's own status is off")),
+      ).toEqual([
         `Slack's own status is off for the app of factory ${factory.id} until Consola restarts: Slack refused it (feature_disabled).`,
       ]);
       expect(posted().map((each) => each.text)).toEqual([

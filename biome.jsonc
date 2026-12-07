@@ -29,6 +29,7 @@
       "!apps/cloud-web/src/domain/apiContract.ts",
       "!apps/session-gateway/src/adapters/api/apiContract.ts",
       "!apps/relay/src/adapters/api/apiContract.ts",
+      "!apps/runner/src/adapters/api/apiContract.ts",
       // Embedded from packages/factory-spec/templates/ by its templates:embed script.
       "!packages/factory-spec/src/team/codeReviewTeam.generated.ts"
     ]

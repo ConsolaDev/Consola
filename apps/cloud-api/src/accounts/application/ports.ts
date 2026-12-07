@@ -4,11 +4,28 @@ import type {
   InvitationEmailStatus,
   InvitationStatus,
 } from '../domain/invitation.js';
+import type { Preferences, Theme } from '../domain/preferences.js';
 import type { Region } from '../domain/region.js';
 import type { MyWorkspace, NewWorkspace, Workspace, WorkspaceMember } from '../domain/workspace.js';
 import type { WorkspaceIcon } from '../domain/workspaceIcon.js';
 
 // What the use cases need from the world outside, each implemented by an adapter.
+
+/** What accounts says happened: ids and kinds as fields, a failure's cause as `err`. */
+export type LogFields = Readonly<Record<string, unknown>>;
+
+/**
+ * Where accounts says what happened, one line per event, filled by the ring's one logger. A field
+ * is an id, a kind or a count, and a caught error is `err`; never an address, a code, a token or
+ * a config.
+ */
+export type Log = {
+  debug(message: string, fields?: LogFields): void;
+  info(message: string, fields?: LogFields): void;
+  warn(message: string, fields?: LogFields): void;
+  error(message: string, fields?: LogFields): void;
+  child(fields: LogFields): Log;
+};
 
 export type WorkspaceStore = {
   /**
@@ -93,6 +110,14 @@ export type SessionStore = {
 export type PeopleStore = {
   /** Whether the person's email is verified, as stored now; null when there is no such person. */
   emailVerified(userId: string): Promise<boolean | null>;
+};
+
+/** A person's own settings, kept on their account rather than in any workspace. */
+export type PreferencesStore = {
+  /** The person's settings as stored now, or `DEFAULT_PREFERENCES` for a setting never chosen. */
+  of(userId: string): Promise<Preferences>;
+  /** Keeps the theme the person chose, in place of any before it, and nothing else. */
+  setTheme(change: { userId: string; theme: Theme }): Promise<void>;
 };
 
 export type HealthProbe = {

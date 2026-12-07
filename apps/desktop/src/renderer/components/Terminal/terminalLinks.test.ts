@@ -36,7 +36,7 @@ describe('openTerminalLink', () => {
   it('opens a local address in the session browser and its tab', () => {
     openTerminalLink('session-1', click(), 'http://localhost:5173/');
     expect(open).toHaveBeenCalledWith('session-1', 'http://localhost:5173/');
-    expect(openKind).toHaveBeenCalledWith('browser');
+    expect(openKind).toHaveBeenCalledWith('session-1', 'browser');
     expect(windowOpen).not.toHaveBeenCalled();
   });
 

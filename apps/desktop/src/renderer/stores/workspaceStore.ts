@@ -2,16 +2,15 @@ import type { SessionDeleteOutcome } from '../../shared/worktreeCleanup';
 import type { SessionCheckout } from '../../shared/sessionCheckout';
 import { create } from 'zustand';
 import { workspaceBridge } from '../services/workspaceBridge';
-import { forgetSessionLocally } from '../utils/forgetSession';
+import { forgetSessionLocally, keepOnlySessionsOf } from '../utils/forgetSession';
 import { vanishedSessions } from '../utils/vanishedSessions';
+import { useNavigationStore } from './navigationStore';
+import { writeLayoutsOnlyFor } from './sidePanelStore';
 import type { InboxSection } from '../../shared/inboxSections';
 import type { WorkItemAction } from '../../shared/workItemActions';
 import type {
   Group,
-  DeletedLabel,
-  Label,
   NewGroupFields,
-  NewLabelFields,
   NewSessionFields,
   Scope,
   Session,
@@ -21,7 +20,7 @@ import type {
   WorkspaceUpdates,
 } from '../../shared/workspace';
 
-export type { Group, Label, Scope, Session, Workspace } from '../../shared/workspace';
+export type { Group, Scope, Session, Workspace } from '../../shared/workspace';
 export { migrateWorkspaceState } from '../../shared/workspace';
 
 interface WorkspaceState {
@@ -75,15 +74,6 @@ interface WorkspaceState {
   ) => Promise<void>;
   archiveGroup: (workspaceId: string, groupId: string) => Promise<void>;
   restoreGroup: (workspaceId: string, groupId: string) => Promise<void>;
-  createLabel: (workspaceId: string, fields: NewLabelFields) => Promise<Label>;
-  updateLabel: (
-    workspaceId: string,
-    labelId: string,
-    updates: Partial<Pick<Label, 'name' | 'emoji' | 'color'>>,
-  ) => Promise<void>;
-  deleteLabel: (workspaceId: string, labelId: string) => Promise<DeletedLabel | null>;
-  assignLabel: (workspaceId: string, sessionId: string, labelId: string) => Promise<void>;
-  unassignLabel: (workspaceId: string, sessionId: string, labelId: string) => Promise<void>;
 }
 
 /**
@@ -145,20 +135,19 @@ export const useWorkspaceStore = create<WorkspaceState>()((_set, get) => ({
   archiveGroup: (workspaceId, groupId) => workspaceBridge.archiveGroup(workspaceId, groupId),
 
   restoreGroup: (workspaceId, groupId) => workspaceBridge.restoreGroup(workspaceId, groupId),
-
-  createLabel: (workspaceId, fields) => workspaceBridge.createLabel(workspaceId, fields),
-
-  updateLabel: (workspaceId, labelId, updates) =>
-    workspaceBridge.updateLabel(workspaceId, labelId, updates),
-
-  deleteLabel: (workspaceId, labelId) => workspaceBridge.deleteLabel(workspaceId, labelId),
-
-  assignLabel: (workspaceId, sessionId, labelId) =>
-    workspaceBridge.assignLabel(workspaceId, sessionId, labelId),
-
-  unassignLabel: (workspaceId, sessionId, labelId) =>
-    workspaceBridge.unassignLabel(workspaceId, sessionId, labelId),
 }));
+
+/**
+ * Whether a session is one of the workspace this window shows: the only
+ * sessions whose side panel layouts this window writes (`writeLayoutsOnlyFor`).
+ */
+export function sessionShownHere(sessionId: string): boolean {
+  const workspaceId = useNavigationStore.getState().activeWorkspaceId;
+  return (
+    workspaceId !== null &&
+    useWorkspaceStore.getState().getSession(workspaceId, sessionId) !== undefined
+  );
+}
 
 const LEGACY_STORAGE_KEY = 'consola-workspaces';
 
@@ -193,6 +182,9 @@ function readLegacyState(): { workspaces: Workspace[]; version: number } | null 
  * Called before the first render so no component ever sees an empty list it
  * would mistake for "no workspaces yet". The localStorage copy is deliberately
  * left in place after a successful import — it is the fallback for one release.
+ * Once main's snapshot is in, the side panel layouts stored for sessions in
+ * none of its workspaces are dropped, and the side panel store is told which
+ * sessions' layouts this window writes: those of the workspace it shows.
  */
 export async function hydrateWorkspaceStore(): Promise<void> {
   let snapshot = await workspaceBridge.getSnapshot();
@@ -206,6 +198,8 @@ export async function hydrateWorkspaceStore(): Promise<void> {
   }
 
   useWorkspaceStore.setState({ workspaces: snapshot.workspaces });
+  keepOnlySessionsOf(snapshot.workspaces);
+  writeLayoutsOnlyFor(sessionShownHere);
 
   workspaceBridge.onChanged((workspaces) => {
     const gone = vanishedSessions(useWorkspaceStore.getState().workspaces, workspaces);

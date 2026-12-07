@@ -135,11 +135,15 @@ export interface MachineSessionsOptions {
 /** How long a harness instance just written has to appear in t3's provider list. */
 const INSTANCE_WAIT = Duration.seconds(30);
 
-/** The composition the machine host runs: its instances from the settings, its record a file. */
+/**
+ * The composition the machine host runs: its instances from the settings, its record a file, this
+ * machine's ports scanned for the servers its agents start.
+ */
 export const machineComposition = (stateDir: string): CompositionOptions => ({
   stateDir,
   instances: { fromSettings: true },
   record: 'file',
+  ports: 'scanned',
 });
 
 const sameConfig = (left: unknown, right: unknown): boolean =>
@@ -457,6 +461,7 @@ const makeSessions = (
             // (`ThreadTitleModel`), and no session's open moves the composition's text model.
             textModel: 'none',
             stop: 'commands',
+            running: 'machine',
             ...(worktrees === null ? {} : { worktrees: worktrees.open }),
           }).pipe(
             Scope.provide(scope),

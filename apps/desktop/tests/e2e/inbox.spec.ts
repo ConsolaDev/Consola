@@ -1127,6 +1127,33 @@ test('a linked session shows its item pane beside the terminal, and Fix pastes i
     await expect(panel).toHaveCount(1);
     await expect(panel).toBeHidden();
 
+    // Each session has a side panel of its own. Here one is given to a
+    // session as another window writing it would give it, which this window
+    // follows: its Pull request tab is there without ever having been in
+    // front.
+    const arrangeFromAnotherWindow = (session: { item?: number; name?: string }, kinds: string[]) =>
+      page.evaluate(
+        async ({ session, kinds }) => {
+          const { workspaces } = await window.workspaceAPI.getSnapshot();
+          const found = workspaces
+            .flatMap((workspace) => workspace.sessions)
+            .find((candidate) =>
+              session.item !== undefined
+                ? candidate.workItem?.number === session.item
+                : candidate.name === session.name,
+            );
+          if (!found) throw new Error('no such session');
+          const key = `consola-side-panel-layout:${found.id}`;
+          const root = { type: 'group', id: 'g1', tabs: kinds, active: kinds[0] };
+          localStorage.setItem(
+            key,
+            JSON.stringify({ version: 1, visible: true, root, maximized: null, lastGroupOf: {} }),
+          );
+          window.dispatchEvent(new StorageEvent('storage', { key, storageArea: localStorage }));
+        },
+        { session, kinds },
+      );
+
     // A pane nobody can see reads nothing: the next linked session arrives
     // with its Pull request tab behind Changes, and its item is not read.
     // The info panel's Pull request section would read #52 at once, so it is
@@ -1134,14 +1161,14 @@ test('a linked session shows its item pane beside the terminal, and Fix pastes i
     const prHeading = prSection.getByRole('button', { name: 'Pull request', exact: true });
     await prHeading.click();
     await expect(prHeading).toHaveAttribute('aria-expanded', 'false');
+    await arrangeFromAnotherWindow({ item: 52 }, ['changes', 'pull-request']);
     await page.locator('.session-nav-item', { hasText: 'PR #52 · Review' }).click();
     await expect(tabs.getByRole('tab', { name: 'Pull request #52', exact: true })).toBeVisible();
     await expect(panel).toHaveCount(0);
     expect(detailReadsOf(52)).toBe(0);
 
-    // The tab belongs to the side panel, which every session shares: brought
-    // forward, it shows this session's own item. That item is not in the
-    // Inbox, so the pane names it from a fresh read.
+    // Brought forward, the tab shows this session's own item. That item is
+    // not in the Inbox, so the pane names it from a fresh read.
     await tabs.getByRole('tab', { name: 'Pull request #52', exact: true }).click();
     await expect(pane.locator('.inbox-pane-meta')).toContainText('sprocket/catalog-portal#52');
     await expect.poll(() => detailReadsOf(52)).toBeGreaterThan(0);
@@ -1153,13 +1180,22 @@ test('a linked session shows its item pane beside the terminal, and Fix pastes i
     await expect(prHeading).toHaveAttribute('aria-expanded', 'true');
     await expect(prSection).toContainText('#52');
 
-    // A session with no item keeps the tab, and says why it has nothing to show.
+    // A session with no item, whose Pull request tab is in front, says why
+    // it has nothing to show.
+    await arrangeFromAnotherWindow({ name: 'Notes on billing' }, ['pull-request']);
     await page.locator('.session-nav-item', { hasText: 'Notes on billing' }).click();
     await expect(sidePanel).toContainText('This session is not linked to a pull request or issue.');
     await expect(panel).toHaveCount(0);
 
-    // An unavailable tab stays in the layout: the linked session shows its pane again.
+    // Back on #51: its own side panel is as it was left, the pane behind
+    // Changes. Brought forward, it shows #51 again. Behind, the tab carries
+    // its failing check's mark in its name.
     await page.locator('.session-nav-item', { hasText: 'PR #51 · Fix CI' }).click();
+    await expect(tabs.getByRole('tab', { name: 'Changes', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await tabs.getByRole('tab', { name: /^Pull request #51/ }).click();
     await expect(pane.getByRole('heading', { name: 'Extract billing client' })).toBeVisible();
     await expect(thisRow).toContainText('This session');
     await expect(tabOf51).toHaveAttribute('aria-selected', 'true');

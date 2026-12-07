@@ -9,7 +9,7 @@ export type ThemeMode = 'light' | 'dark' | 'system';
  * How much a session row in the sidebar says.
  *
  * `detailed` is the two-line row: what runs it and its state above the name,
- * the worktree and labels under it. `compact` is one line, the harness mark,
+ * the worktree under it. `compact` is one line, the harness mark,
  * the name and its state or age, so a long list fits on screen; everything
  * else moves into the row's tooltip.
  */
@@ -19,6 +19,23 @@ export const SIDEBAR_DENSITIES: readonly SidebarDensity[] = ['detailed', 'compac
 
 export function isSidebarDensity(value: unknown): value is SidebarDensity {
   return value === 'detailed' || value === 'compact';
+}
+
+/**
+ * Which of an agent's steps a conversation lists (conversation-ui's `toolCallVisibility`): every
+ * one, all but those that went well, none, or the answers alone.
+ */
+export type ToolCallVisibility = 'showAll' | 'hideSuccessful' | 'hideAll' | 'zen';
+
+export const TOOL_CALL_VISIBILITIES: readonly ToolCallVisibility[] = [
+  'showAll',
+  'hideSuccessful',
+  'hideAll',
+  'zen',
+];
+
+export function isToolCallVisibility(value: unknown): value is ToolCallVisibility {
+  return TOOL_CALL_VISIBILITIES.some((choice) => choice === value);
 }
 
 /**
@@ -83,6 +100,9 @@ interface SettingsState {
   /** One line per session, or the two-line row (`SidebarDensity`). */
   sidebarDensity: SidebarDensity;
   setSidebarDensity: (density: SidebarDensity) => void;
+  /** Which of an agent's steps every conversation lists (`ToolCallVisibility`). */
+  toolCallVisibility: ToolCallVisibility;
+  setToolCallVisibility: (visibility: ToolCallVisibility) => void;
   /** The Inbox's repository and Updated filters, per workspace id. */
   inboxFilters: Record<string, InboxFilterState>;
   /**
@@ -110,6 +130,13 @@ interface SettingsState {
    */
   openInFavourite: string | null;
   setOpenInFavourite: (id: string) => void;
+  /**
+   * Whether closing a terminal's tab asks first while something besides its
+   * shell runs in it (Settings › Sessions, and the question's own "Don't ask
+   * again"). On until the person turns it off.
+   */
+  askBeforeClosingTerminal: boolean;
+  setAskBeforeClosingTerminal: (ask: boolean) => void;
   setTheme: (theme: ThemeMode) => void;
   /** Step to the next theme: light -> dark -> system -> light. */
   cycleTheme: () => void;
@@ -174,6 +201,8 @@ export const useSettingsStore = create<SettingsState>()(
       setSidebarWorkingSection: (sidebarWorkingSection) => set({ sidebarWorkingSection }),
       sidebarDensity: 'detailed',
       setSidebarDensity: (sidebarDensity) => set({ sidebarDensity }),
+      toolCallVisibility: 'showAll',
+      setToolCallVisibility: (toolCallVisibility) => set({ toolCallVisibility }),
       inboxFilters: {},
       sidebarShelfOpen: {},
       toggleSidebarShelf: (id, open) =>
@@ -193,6 +222,8 @@ export const useSettingsStore = create<SettingsState>()(
         })),
       openInFavourite: null,
       setOpenInFavourite: (openInFavourite) => set({ openInFavourite }),
+      askBeforeClosingTerminal: true,
+      setAskBeforeClosingTerminal: (askBeforeClosingTerminal) => set({ askBeforeClosingTerminal }),
       setTheme: (theme) => set({ theme }),
       // Lives in the store so the keyboard shortcut and the command palette
       // can never disagree about what "next theme" means.
@@ -230,11 +261,13 @@ export const useSettingsStore = create<SettingsState>()(
         showSidebarWorktree: state.showSidebarWorktree,
         sidebarWorkingSection: state.sidebarWorkingSection,
         sidebarDensity: state.sidebarDensity,
+        toolCallVisibility: state.toolCallVisibility,
         terminalFontSize: state.terminalFontSize,
         inboxFilters: state.inboxFilters,
         sidebarShelfOpen: state.sidebarShelfOpen,
         infoSectionOpen: state.infoSectionOpen,
         openInFavourite: state.openInFavourite,
+        askBeforeClosingTerminal: state.askBeforeClosingTerminal,
       }),
       // A persisted size from an older build (or a hand-edited value) still has
       // to land inside the bounds the terminal can actually lay out, and a
@@ -255,6 +288,9 @@ export const useSettingsStore = create<SettingsState>()(
           sidebarDensity: isSidebarDensity(saved?.sidebarDensity)
             ? saved.sidebarDensity
             : 'detailed',
+          toolCallVisibility: isToolCallVisibility(saved?.toolCallVisibility)
+            ? saved.toolCallVisibility
+            : 'showAll',
           terminalFontSize: clampTerminalFontSize(
             saved?.terminalFontSize ?? TERMINAL_FONT_SIZE_DEFAULT,
           ),
@@ -265,6 +301,10 @@ export const useSettingsStore = create<SettingsState>()(
             typeof saved?.openInFavourite === 'string' && saved.openInFavourite
               ? saved.openInFavourite
               : null,
+          askBeforeClosingTerminal:
+            typeof saved?.askBeforeClosingTerminal === 'boolean'
+              ? saved.askBeforeClosingTerminal
+              : true,
         };
       },
     },

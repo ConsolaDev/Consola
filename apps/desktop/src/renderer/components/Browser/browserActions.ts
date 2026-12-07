@@ -9,13 +9,13 @@ const FOCUS_AFTER_PALETTE_MS = 150;
 
 /**
  * Opens an address in a session's browser, for the palette's rows: opens the
- * Browser tab, and loads the address in a blank tab if that is what is
+ * session's Browser tab, and loads the address in a blank tab if that is what is
  * showing, else in a new tab so the page the person was on stays. A session
  * at its tab cap reuses the one showing.
  */
 export async function openInSessionBrowser(sessionId: string, url: string): Promise<void> {
   // The person's own palette row, so it counts as a use of the kind.
-  useSidePanelStore.getState().openKind('browser');
+  useSidePanelStore.getState().openKind(sessionId, 'browser');
   try {
     await loadBrowser(sessionId);
     const tab = activeTabOf(
@@ -38,7 +38,7 @@ export async function openInSessionBrowser(sessionId: string, url: string): Prom
  * browser, and like the chord it only ever follows the person's own action.
  */
 export async function focusSessionAddressBar(sessionId: string): Promise<void> {
-  useSidePanelStore.getState().openKind('browser');
+  useSidePanelStore.getState().openKind(sessionId, 'browser');
   let tabId: string | null = null;
   try {
     await loadBrowser(sessionId);

@@ -27,6 +27,7 @@ import { checkoutPathForSession } from '../../shared/workspace';
 import type { Session, Workspace } from '../../shared/workspace';
 import { BROWSER_SHORTCUT_LABEL, FILES_SHORTCUT_LABEL, isMac } from '../utils/platform';
 import { SHELL_SHORTCUT_LABEL } from '../utils/shellShortcut';
+import { kindOfTab, tabNumber } from './tabIds';
 
 export type TabKindId =
   | 'changes'
@@ -67,6 +68,14 @@ export interface TabKind {
   availability(facts: TabFacts): Availability;
   /** 'keep': stays mounted behind another tab in a visible group. 'front': mounted only while in front. */
   mount: 'keep' | 'front';
+  /**
+   * How many of its tabs a session's side panel holds. 'one': at most one,
+   * whose id is the kind's own. 'numbered': any number, each `<kind>:<n>`
+   * (`tabIds.ts`), titled by its number after the first: Terminal, Terminal
+   * 2, Terminal 3. A kind moves from one to the other by this field alone:
+   * the layout, its repair, the tab bar and the views read it, never an id.
+   */
+  tabs: 'one' | 'numbered';
 }
 
 const REMOVED_WORKTREE =
@@ -117,6 +126,7 @@ export const TAB_KINDS: readonly TabKind[] = [
       return { available: true };
     },
     mount: 'keep',
+    tabs: 'one',
   },
   {
     id: 'files',
@@ -127,14 +137,16 @@ export const TAB_KINDS: readonly TabKind[] = [
     title: () => 'Files',
     availability: folderAvailability,
     mount: 'keep',
+    tabs: 'one',
   },
   {
-    // The session's shell, in its checkout. Its view attaching spawns the
-    // shell, and main rebuilds a removed worktree first, so the view mounts
-    // only in front, in a group on screen, while there is a folder: a tab
-    // behind another, in a hidden panel, in a group Maximize hides, or for a
-    // removed worktree starts nothing. Closing the tab tears down only the
-    // view; the shell keeps running, and its screen comes back with the tab.
+    // The session's shells, each a tab of its own, in its checkout. A view
+    // attaching spawns its tab's shell, and main rebuilds a removed worktree
+    // first, so a view mounts only in front, in a group on screen, while
+    // there is a folder: a tab behind another, in a hidden panel, in a group
+    // Maximize hides, or for a removed worktree starts nothing. Hiding or
+    // moving a tab tears down only its view, and its screen comes back with
+    // it; closing the tab ends its shell (`closeTabs.ts`).
     id: 'terminal',
     key: 'T',
     icon: TerminalSquare,
@@ -143,6 +155,7 @@ export const TAB_KINDS: readonly TabKind[] = [
     title: () => 'Terminal',
     availability: folderAvailability,
     mount: 'front',
+    tabs: 'numbered',
   },
   {
     // The session's in-app browser. It holds no page: pages live in
@@ -160,6 +173,7 @@ export const TAB_KINDS: readonly TabKind[] = [
     title: () => 'Browser',
     availability: () => ({ available: true }),
     mount: 'front',
+    tabs: 'one',
   },
   {
     // The session's linked pull request or issue, else the pull request
@@ -182,6 +196,7 @@ export const TAB_KINDS: readonly TabKind[] = [
       return { available: true };
     },
     mount: 'keep',
+    tabs: 'one',
   },
   {
     // The session's side chats (CON-262), which `/side` and `/btw` start in its conversation:
@@ -194,6 +209,7 @@ export const TAB_KINDS: readonly TabKind[] = [
     availability: (facts) =>
       facts.session.onMachineHost === true ? { available: true } : unavailable(NOT_A_CONVERSATION),
     mount: 'keep',
+    tabs: 'one',
   },
 ];
 
@@ -206,6 +222,53 @@ export function tabKind(id: string): TabKind | undefined {
 
 export function isTabKindId(id: string): id is TabKindId {
   return tabKind(id) !== undefined;
+}
+
+/** The kinds whose tabs are numbered, which a session's side panel can hold many of. */
+export const NUMBERED_KIND_IDS: readonly TabKindId[] = TAB_KINDS.flatMap((kind) =>
+  kind.tabs === 'numbered' ? [kind.id] : [],
+);
+
+/** Whether `kind` is a kind this build lists whose tabs are numbered. */
+export function isNumberedKind(kind: string): boolean {
+  return tabKind(kind)?.tabs === 'numbered';
+}
+
+/**
+ * The kind a tab id is a tab of, or undefined for an id this build cannot
+ * show: an unknown kind, a numbered kind's bare id, a one-tab kind's
+ * numbered one, or the placeholder.
+ */
+export function tabKindOf(tab: string): TabKind | undefined {
+  const kind = tabKind(kindOfTab(tab));
+  if (!kind) return undefined;
+  if (kind.tabs === 'numbered') return tabNumber(tab) !== undefined ? kind : undefined;
+  return tab === kind.id ? kind : undefined;
+}
+
+/**
+ * The id main keeps a Terminal tab's shell by, the tab's number
+ * (`terminal:2` is `'2'`), or undefined for any other tab.
+ */
+export function terminalIdOf(tab: string): string | undefined {
+  if (kindOfTab(tab) !== 'terminal') return undefined;
+  const n = tabNumber(tab);
+  return n === undefined ? undefined : String(n);
+}
+
+/** A tab's title: its kind's, and after the first of a numbered kind, its number. */
+export function titleOfTab(kind: TabKind, tab: string, facts: TabFacts): string {
+  return numbered(kind.title(facts), tab);
+}
+
+/** A tab's label in the tab bar: its kind's short title, numbered as `titleOfTab` is. */
+export function barLabelOfTab(kind: TabKind, tab: string, facts: TabFacts): string {
+  return numbered(kind.tabTitle?.(facts) ?? kind.title(facts), tab);
+}
+
+function numbered(title: string, tab: string): string {
+  const n = tabNumber(tab);
+  return n === undefined || n === 1 ? title : `${title} ${n}`;
 }
 
 /** `found`: the pull request found from the checkout's branch, kept only for an unlinked session. */

@@ -36,9 +36,11 @@ import type {
   MembershipStore,
   MembershipWrites,
   PeopleStore,
+  PreferencesStore,
   SessionStore,
   WorkspaceStore,
 } from '../../application/ports.js';
+import { readPreferences, setTheme } from '../../application/preferences.js';
 import {
   createWorkspace,
   listMyWorkspaces,
@@ -64,6 +66,7 @@ import {
   getActiveWorkspaceMembers,
   getInvitationPreview,
   getMe,
+  getMyPreferences,
   getMyInvitations,
   getSignInMethods,
   listWorkspaces,
@@ -79,6 +82,7 @@ import {
   postWorkspace,
   putActiveWorkspace,
   putActiveWorkspaceIcon,
+  putMyTheme,
 } from './contract.js';
 
 export { ACCOUNT_ROUTES } from './contract.js';
@@ -116,6 +120,8 @@ export type AccountRouteDeps = {
   sessions: SessionStore;
   /** Whether a person's address is verified, as stored now: whose an invite is. */
   people: PeopleStore;
+  /** A person's own settings: the theme they chose. */
+  preferences: PreferencesStore;
   /** What the rest of the app does once someone is out of a workspace: ends their sessions. */
   departures: Departures;
   /** The deployment's region, which every new workspace is made in. */
@@ -238,6 +244,18 @@ export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps):
       return c.json(workspaceAnswer(answer.workspace), 200);
     },
   );
+
+  // The asker's own settings. Nothing in the request names whose they are, and no workspace is
+  // involved: they are the person's in every workspace.
+  app.openapi({ ...getMyPreferences, middleware: [requireSession] as const }, async (c) =>
+    c.json(await readPreferences(deps.preferences, c.var.session), 200),
+  );
+
+  app.openapi({ ...putMyTheme, middleware: [requireSession] as const }, async (c) => {
+    const answer = await setTheme(deps.preferences, c.var.session, c.req.valid('json'));
+    if (answer.kind === 'invalid') return c.json({ error: answer.problem } as const, 400);
+    return c.json(answer.preferences, 200);
+  });
 
   app.openapi(
     { ...getActiveWorkspaceMembers, middleware: [requireSession] as const },

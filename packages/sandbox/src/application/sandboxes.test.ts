@@ -18,7 +18,12 @@ function spy(
     id: 'spy-1',
     start: async (started) => {
       calls.push(`start ${started.argv.join(' ')}`);
-      return { wait: async () => 0, kill: async () => undefined, ...command };
+      return {
+        wait: async () => 0,
+        kill: async () => undefined,
+        release: async () => undefined,
+        ...command,
+      };
     },
     readFile: async (path) => {
       calls.push(`readFile ${path}`);
@@ -123,7 +128,7 @@ describe('sandboxesFrom refuses a malformed request before the provider sees it'
     const { sandboxes } = spy({
       start: async (command) => {
         seen.push(command);
-        return { wait: async () => 0, kill: async () => undefined };
+        return { wait: async () => 0, kill: async () => undefined, release: async () => undefined };
       },
     });
     const sandbox = await sandboxes.create({ template: 'base' });
@@ -199,7 +204,11 @@ describe('sandboxesFrom stops a sandbox whose answer it refuses', () => {
     let stopped = 0;
     const other: ProviderSandbox = {
       id: 'spy-2',
-      start: async () => ({ wait: async () => 0, kill: async () => undefined }),
+      start: async () => ({
+        wait: async () => 0,
+        kill: async () => undefined,
+        release: async () => undefined,
+      }),
       readFile: async () => new Uint8Array(),
       writeFile: async () => undefined,
       exposePort: async () => ({ url: 'https://spy.test' }),
@@ -326,6 +335,44 @@ describe('a sandbox from sandboxesFrom', () => {
     await sandbox.stop();
     await running.kill();
     expect(kills).toBe(0);
+  });
+
+  it('releases a command once, keeps its wait pending, and kills nothing after, or once the sandbox stopped', async () => {
+    let releases = 0;
+    let kills = 0;
+    const { sandboxes } = spy(
+      {},
+      {},
+      {
+        wait: async () => 0,
+        kill: async () => {
+          kills += 1;
+        },
+        release: async () => {
+          releases += 1;
+        },
+      },
+    );
+    const sandbox = await sandboxes.create({ template: 'base' });
+    const running = await sandbox.start({ argv: ['sleep', '600'] });
+    const cached = running.wait();
+    await cached;
+    await running.release();
+    await running.release();
+    await running.kill();
+    expect([releases, kills]).toEqual([1, 0]);
+    let settled = false;
+    running.wait().then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(settled).toBe(false);
+
+    const other = await sandbox.start({ argv: ['sleep', '600'] });
+    await sandbox.stop();
+    await other.release();
+    expect(releases).toBe(1);
   });
 
   it('reads and writes text as UTF-8', async () => {
@@ -536,7 +583,11 @@ describe('capabilities', () => {
   it('refuse a resume that gives back another sandbox, and a snapshot with no name', async () => {
     const sandbox: ProviderSandbox = {
       id: 'spy-2',
-      start: async () => ({ wait: async () => 0, kill: async () => undefined }),
+      start: async () => ({
+        wait: async () => 0,
+        kill: async () => undefined,
+        release: async () => undefined,
+      }),
       readFile: async () => new Uint8Array(),
       writeFile: async () => undefined,
       exposePort: async () => ({ url: 'https://spy.test' }),

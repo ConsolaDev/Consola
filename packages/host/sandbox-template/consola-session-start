@@ -1,6 +1,6 @@
 #!/bin/sh
 # consola-session-start: what a consola-session sandbox runs for one session
-# (packages/runner/AGENTS.md, "A session's sandbox"). It clones the session's
+# (apps/runner/AGENTS.md, "A session's sandbox"). It clones the session's
 # repository into /workspace/repo, signs Codex in when the session runs on it,
 # then becomes the session's host, `consola-host session`, from its bundle.
 # A session with no repository (CONSOLA_REPOSITORY unset or empty) clones
@@ -10,14 +10,17 @@
 # sandboxEnvFor):
 # CONSOLA_SESSION_ID, CONSOLA_HARNESS, CONSOLA_REPOSITORY (absent for a session
 # with no repository), CONSOLA_PASS_PUBLIC_KEY, CONSOLA_SESSION_IDLE_MINUTES,
-# GIT_TOKEN (for a repository that needs one; never without a repository) and
-# the harness's API key. An agent run's sandbox also has CONSOLA_AGENT_RUN (the
-# run's file, which the runner wrote, handed to the host as --agent-run),
-# GH_TOKEN (gh reads it as it is: nothing to set up; never without a
-# repository), and, for a run on a commit, CONSOLA_CHECKOUT_REF and
-# CONSOLA_CHECKOUT_SHA: that ref is fetched after the clone and the commit
-# checked out, detached. A commit needs a repository: with none, the script
-# stops.
+# the harness's API key (the workspace's model key) and, with a repository,
+# CONSOLA_GIT_TOKEN_FILE: the file /workspace/.consola/git-token, where the
+# runner writes the session's git token before this script runs and which it
+# replaces before the token runs out (never without a repository). GIT_TOKEN,
+# which an earlier runner gave instead, is still read when the file gives
+# nothing. An agent run's sandbox also has CONSOLA_AGENT_RUN (the run's file,
+# which the runner wrote, handed to the host as --agent-run), with a repository
+# CONSOLA_GH_TOKEN_FILE, the same file, for `gh` (the gh wrapper), and, for a
+# run on a commit, CONSOLA_CHECKOUT_REF and CONSOLA_CHECKOUT_SHA: that ref is
+# fetched after the clone and the commit checked out, detached. A commit needs
+# a repository: with none, the script stops.
 # CONSOLA_WORKSPACE moves /workspace, for this script's tests
 # (src/session/bundle.test.ts); the runner never sets it. As it becomes the
 # host it writes its pid to .consola/host.pid, for consola-session-finish.
@@ -25,7 +28,9 @@
 # Stdout belongs to the runner, which reads it as JSON lines: the script prints
 # one line only, `clone-failed`, when the clone or the checkout fails, and then
 # exits 1. What else it has to say goes to stderr. The git token never reaches
-# a command line, a URL, the repository's config or a message.
+# a command line, a URL, the repository's config or a message. The host is
+# started with --follow-socket, so a runner that takes the session over runs
+# consola-session-follow.
 set -eu
 
 fail() {
@@ -34,14 +39,20 @@ fail() {
 }
 
 # Prints the one `clone-failed` line, "$1: " then git's words ($2) on one line,
-# with the token (as it is and URL-encoded) taken out, and exits 1.
+# with the token (the file's and $GIT_TOKEN, each as it is and URL-encoded)
+# taken out, and exits 1.
 say_failed() {
   CONSOLA_FAILED="$1" CONSOLA_CLONE_OUTPUT="$2" node -e '
-    const token = process.env.GIT_TOKEN || "";
+    const tokens = [process.env.GIT_TOKEN || ""];
+    try {
+      const file = process.env.CONSOLA_GIT_TOKEN_FILE || "";
+      if (file !== "") tokens.push(require("node:fs").readFileSync(file, "utf8").split("\n")[0].trim());
+    } catch {}
     const said = (process.env.CONSOLA_CLONE_OUTPUT || "")
       .split("\n").map((line) => line.trim()).filter((line) => line !== "").join(" ");
     let message = `${process.env.CONSOLA_FAILED}: ${said || "git failed."}`;
-    if (token !== "") {
+    for (const token of tokens) {
+      if (token === "") continue;
       for (const form of [token, encodeURIComponent(token)]) message = message.split(form).join("[redacted]");
     }
     process.stdout.write(`${JSON.stringify({ type: "exit", reason: "clone-failed", message })}\n`);
@@ -58,9 +69,14 @@ workspace="${CONSOLA_WORKSPACE:-/workspace}"
 repo="$workspace/repo"
 key_file="$workspace/.consola/pass-public-key.pem"
 
-# Asked for github.com's credentials, git runs this, and it answers with
-# $GIT_TOKEN as the environment holds it then: the token is written nowhere.
-helper='!f() { test "$1" = get && test -n "${GIT_TOKEN-}" || return 0; printf "%s\n" username=x-access-token "password=$GIT_TOKEN"; }; f'
+# Asked for github.com's credentials, git runs this, and it answers with the
+# first line, trimmed, of the file $CONSOLA_GIT_TOKEN_FILE names when that is
+# readable and not empty, read afresh at every call (the runner replaces the file
+# before the token runs out, and a running process cannot see its environment
+# change); else with $GIT_TOKEN as the environment holds it; else with nothing.
+# The token reaches git on this helper's stdout alone: never a URL, a command
+# line or the repository's config.
+helper='!f() { test "$1" = get || return 0; t=; if test -n "${CONSOLA_GIT_TOKEN_FILE-}" && test -r "$CONSOLA_GIT_TOKEN_FILE"; then { IFS= read -r t; } < "$CONSOLA_GIT_TOKEN_FILE" 2>/dev/null || :; t="${t#"${t%%[![:space:]]*}"}"; t="${t%"${t##*[![:space:]]}"}"; fi; test -n "$t" || t="${GIT_TOKEN-}"; test -n "$t" || return 0; printf "%s\n" username=x-access-token "password=$t"; }; f'
 
 if [ -z "${CONSOLA_REPOSITORY-}" ]; then
   # No repository: nothing to clone, and no commit to check out. The host works
@@ -119,6 +135,10 @@ fi
 
 # The key the host checks every pass with (a public key).
 mkdir -p "$workspace/.consola"
+# The host listens on a socket in this folder (--follow-socket) and refuses a
+# folder others may open, never changing it: the runner may have made it
+# already (agent-run.json), at 0755, so it is made private every time.
+chmod 0700 "$workspace/.consola"
 key=$(printf '%s' "$CONSOLA_PASS_PUBLIC_KEY")
 printf '%s\n' "$key" > "$key_file"
 
@@ -136,7 +156,8 @@ set -- \
   --bind 0.0.0.0 \
   --port 7420 \
   --pass-public-key "$key_file" \
-  --idle-minutes "${CONSOLA_SESSION_IDLE_MINUTES:-10}"
+  --idle-minutes "${CONSOLA_SESSION_IDLE_MINUTES:-10}" \
+  --follow-socket "$workspace/.consola/host.sock"
 
 # An agent run: the host reads the run the runner wrote, and takes its first turn.
 if [ -n "${CONSOLA_AGENT_RUN-}" ]; then

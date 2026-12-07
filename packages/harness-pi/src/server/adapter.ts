@@ -3892,10 +3892,12 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
               sessionApprovals.add(pending.approvalKey);
             }
             const resolvedAt = yield* DateTime.now;
+            // Kept beside the request, or a refusal and an approval would read the same afterwards.
             pending.runtimeRequest = {
               ...pending.runtimeRequest,
               status: 'resolved',
               resolvedAt,
+              ...(requestInput.decision === undefined ? {} : { decision: requestInput.decision }),
             };
             yield* emit({
               type: 'runtime_request.updated',

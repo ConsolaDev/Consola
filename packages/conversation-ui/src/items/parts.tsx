@@ -3,6 +3,8 @@ import type { OrchestrationV2TurnItem } from '@consola/conversation';
 import { Badge } from '@radix-ui/themes';
 import type { ReactNode } from 'react';
 
+import { ChevronIcon } from '../log/icons.tsx';
+
 export type ItemStatus = OrchestrationV2TurnItem['status'];
 
 /** How a row reads at a glance: plain, a piece of work, a question for the person, a problem. */
@@ -100,7 +102,10 @@ export function Disclosure({
 }) {
   return (
     <details className="cui-disclosure" open={unfolded}>
-      <summary>{summary}</summary>
+      <summary>
+        {summary}
+        <ChevronIcon />
+      </summary>
       <div className="cui-disclosure-body">{children}</div>
     </details>
   );

@@ -51,10 +51,10 @@ export type WebhookOutcome =
   /** The event is recorded for the workspace that holds its installation, by this delivery. */
   | { kind: 'recorded'; delivery: DeliveryNames; holding: Holding }
   /**
-   * The database did not answer, so the event was not recorded. `reason` is what failed, never
-   * the query or the event; GitHub's Redeliver sends the delivery again.
+   * The database did not answer, so the event was not recorded. `error` is what it threw, which
+   * only the log hears; GitHub's Redeliver sends the delivery again.
    */
-  | { kind: 'unavailable'; delivery: DeliveryNames; reason: string };
+  | { kind: 'unavailable'; delivery: DeliveryNames; error: unknown };
 
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
@@ -74,47 +74,34 @@ function readBody(
   return { ok: true, payload: value as Record<string, unknown> };
 }
 
-/** The innermost cause's first line: what failed, without the query that failed. */
-function whatFailed(error: unknown): string {
-  let current = error;
-  for (
-    let depth = 0;
-    current instanceof Error && current.cause !== undefined && depth < 5;
-    depth++
-  ) {
-    current = current.cause;
-  }
-  const line = current instanceof Error ? current.message.split('\n')[0]?.trim() : undefined;
-  return line || 'an unexpected error';
-}
-
 /**
  * Records one GitHub event for its workspace, once by its delivery id: an event the workspace
  * has already changes nothing (`now` false). The workspace keeps it for its runners and
  * triggers, which come later (epics 21 and 39).
  *
  * An event recorded now, and only then, starts the agent runs it fires (`startAgentRunsFor`),
- * when `agentRuns` is given. Whatever goes wrong there is logged through its `report`, ids and
- * names only, and never changes the answer: the event is recorded either way. A database that
- * does not answer is `unavailable`, never thrown.
+ * when `agentRuns` is given. Whatever goes wrong there is logged through its `log`, with ids,
+ * names and the cause as `err`, and never changes the answer: the event is recorded either way. A
+ * database that does not answer is `unavailable`, with what it threw, never thrown.
  */
 export async function recordGitHubEvent(
   ports: { events: GitHubEventStore; agentRuns?: AgentRunPorts },
   event: GitHubEvent,
-): Promise<{ kind: 'recorded'; now: boolean } | { kind: 'unavailable'; reason: string }> {
+): Promise<{ kind: 'recorded'; now: boolean } | { kind: 'unavailable'; error: unknown }> {
   let recorded: Awaited<ReturnType<GitHubEventStore['record']>>;
   try {
     recorded = await ports.events.record(event);
   } catch (error) {
-    return { kind: 'unavailable', reason: whatFailed(error) };
+    return { kind: 'unavailable', error };
   }
   const now = recorded === 'recorded';
   if (now && ports.agentRuns) {
     try {
       await startAgentRunsFor(ports.agentRuns, event);
     } catch (error) {
-      ports.agentRuns.report(
-        `GitHub delivery ${event.deliveryId} (${event.event}) for workspace ${event.workspaceId} started no agent run: ${whatFailed(error)}`,
+      ports.agentRuns.log.error(
+        `GitHub delivery ${event.deliveryId} (${event.event}) for workspace ${event.workspaceId} started no agent run.`,
+        { workspaceId: event.workspaceId, err: error },
       );
     }
   }
@@ -137,7 +124,7 @@ export async function recordGitHubEvent(
  *
  * An event that says its installation changed (`changesInstallation`: `installation` or
  * `installation_repositories`, any action) makes the GitHub App forget what it keeps of that
- * installation, its repositories and its token, as soon as the installation is read and before
+ * installation, its repositories, its permissions and its token, as soon as the installation is read and before
  * anything is recorded, whether or not a workspace holds it: Connections then lists what GitHub
  * says now, rather than what it said up to a minute before.
  */
@@ -172,7 +159,7 @@ export async function receiveGitHubWebhook(
   try {
     workspaceId = await installations.holderOf(installationId);
   } catch (error) {
-    return { kind: 'unavailable', delivery, reason: whatFailed(error) };
+    return { kind: 'unavailable', delivery, error };
   }
   if (workspaceId === null) return { kind: 'unknown-installation', delivery, installationId };
 
@@ -182,7 +169,7 @@ export async function receiveGitHubWebhook(
     { ...delivery, workspaceId, installationId, payload: body.payload },
   );
   if (recorded.kind === 'unavailable') {
-    return { kind: 'unavailable', delivery, reason: recorded.reason };
+    return { kind: 'unavailable', delivery, error: recorded.error };
   }
   return recorded.now
     ? { kind: 'recorded', delivery, holding }

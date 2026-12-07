@@ -97,6 +97,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
    * setup's progress and actions (`@consola/conversation/worktrees`).
    */
   worktrees: Schema.optionalKey(Schema.Boolean),
+  /** Consola's: the threads of a session's subagents may be followed and read. Absent: not offered. */
+  subagentThreads: Schema.optionalKey(Schema.Boolean),
   vcsBranchStatus: Schema.optionalKey(Schema.Boolean),
   /** Every protocol-2 server sends this; older mobile builds still read it. */
   inlineMessageContext: Schema.optionalKey(Schema.Boolean),

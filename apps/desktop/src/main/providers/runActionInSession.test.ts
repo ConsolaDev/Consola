@@ -87,7 +87,7 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
     createdAt: 1,
     updatedAt: 1,
     ...overrides,
-  } as Workspace;
+  };
 }
 
 function makeDeps(workspace: Workspace, overrides: Partial<RunActionInSessionDeps> = {}) {

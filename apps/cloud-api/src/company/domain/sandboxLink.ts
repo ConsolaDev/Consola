@@ -68,8 +68,8 @@ export function sandboxLinkOrigin(
 /**
  * Whether a runner's report of a link is kept: a person's own session on a repository that runs.
  * An agent run's sandbox keeps none: one no person owns has nobody to own its links, and a
- * person's session with a factory is an agent run too, whose host offers no link tool. Whose
- * runner it came from is the caller's to check first (`belongsToRunner`).
+ * person's session with a factory is an agent run too, whose host offers no link tool. Whether
+ * the runner it came from holds the session is the caller's to check first (its lease).
  */
 export const keepsSandboxLinks = (session: CloudSession): boolean =>
   session.status === 'running' && session.personId !== null && !isAgentRun(session);

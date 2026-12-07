@@ -13,7 +13,8 @@
 # added or skipped without touching the ruleset.
 #
 # The release workflow runs the desktop's typecheck and tests again on its tag
-# before building installers. CodeQL runs in codeql.yml.
+# before building installers. CodeQL runs in codeql.yml, and the desktop's E2E
+# suite in desktop-e2e.yml, on main and on pull requests labelled `e2e`.
 name: CI
 
 on:
@@ -111,6 +112,22 @@ jobs:
       # workspace packages it loads, so they must not run side by side.
       - name: Typecheck
         run: pnpm --filter consola typecheck
+      # The renderer's browser tests (`*.browser.test.tsx`) run in
+      # Playwright's Chromium, which `setup:browser` installs. Cached by
+      # Playwright's version, which names the browser build it drives, so a
+      # hit leaves the install only a check.
+      - name: Playwright's version
+        id: playwright
+        run: echo "version=$(node -p "require('./apps/desktop/node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright's browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      - name: Browser for the tests
+        run: pnpm --filter consola run setup:browser
+      # Both of the desktop's Vitest projects: `unit` (Node) and `browser`
+      # (the renderer in Chromium, which the tests run as macOS).
       - name: Test
         run: pnpm --filter consola test
       - name: Build
@@ -120,41 +137,6 @@ jobs:
       # of one; this reads what it wrote.
       - name: No closed-source SDK in the renderer
         run: pnpm --filter consola run check:browser-bundle
-
-  # Not yet one of the checks `CI` waits on: main has known failures. Once it
-  # passes on main, add it to `CI`'s needs so it blocks merges.
-  desktop-e2e:
-    name: Desktop E2E (${{ matrix.shard }}/2)
-    needs: changes
-    if: needs.changes.outputs.desktop == 'true'
-    runs-on: macos-15
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-        with:
-          install-scripts: true
-      - name: Build
-        run: pnpm --filter consola build
-      - name: Test
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: pnpm --filter consola exec playwright test --shard="$SHARD/2"
-      - name: Save the report
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: desktop-e2e-report-${{ matrix.shard }}
-          retention-days: 7
-          path: |
-            apps/desktop/playwright-report
-            apps/desktop/test-results
 
   website:
     name: Website
@@ -175,16 +157,17 @@ jobs:
       # No pull request waits on Vercel's deploy, and one that touches only the
       # desktop or a package its renderer bundles gets no preview, so this is
       # the build that catches a broken site before it merges: Vercel's, from
-      # the files `.vercelignore` uploads alone, installed and built with
-      # vercel.json's commands (on the workspace's own pnpm, the same version).
-      # Then no closed-source agent SDK in what it wrote
-      # (tools/closed-source-sdks.mjs, which the upload carries).
+      # the files `.vercelignore` uploads alone, in a checkout that keeps the
+      # folders of the files it leaves out, empty, as Vercel's does. It runs
+      # vercel.json's own installCommand and buildCommand, read from the
+      # upload, so the two cannot drift. Then no closed-source agent SDK in
+      # what it wrote (tools/closed-source-sdks.mjs, which the upload carries).
       - name: Build as Vercel does
         run: |
           node tools/vercel-upload.mjs "$RUNNER_TEMP/vercel"
           cd "$RUNNER_TEMP/vercel"
-          pnpm install --frozen-lockfile --ignore-scripts
-          pnpm --filter @consola/website build
+          bash -ec "$(node -p "require('./vercel.json').installCommand")"
+          bash -ec "$(node -p "require('./vercel.json').buildCommand")"
           pnpm --filter @consola/website run check:browser-bundle
       - name: Install Chromium
         run: pnpm --filter @consola/website exec playwright install --with-deps chromium

@@ -42,6 +42,7 @@ import {
   SlackCallbackResult,
 } from './slackContract.js';
 import type { SLACK_CALLBACK_RESULTS } from './slackContract.js';
+import type { Log } from '../../application/ports.js';
 
 /** Every route `registerSlackRoutes` registers, in the order it registers them. */
 export const SLACK_ROUTES = [
@@ -99,7 +100,7 @@ export type SlackOn = {
   tokens: LinkTokens;
   clock: Clock;
   /** Hears what failed on Slack's side, by ids alone, one line each. */
-  report: (line: string) => void;
+  log: Log;
 };
 
 /** What Slack's routes need. */
@@ -156,7 +157,7 @@ export function registerSlackRoutes(app: OpenAPIHono, deps: SlackRouteDeps): voi
     slack: slack.api,
     membership,
     clock: slack.clock,
-    report: slack.report,
+    log: slack.log,
   };
   const linkPorts: SlackLinkPorts | null = slack && {
     links: slack.links,
@@ -167,7 +168,7 @@ export function registerSlackRoutes(app: OpenAPIHono, deps: SlackRouteDeps): voi
     sealer: slack.sealer,
     slack: slack.api,
     clock: slack.clock,
-    report: slack.report,
+    log: slack.log,
   };
 
   // The factory's Slack app, for anyone who sees the factory.

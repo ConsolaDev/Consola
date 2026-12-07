@@ -114,7 +114,6 @@ describe('seedDemoAgentRun', () => {
     const found = await stores.runs.get('acme', 'demo-agent-run-acme', null);
     expect(found).toMatchObject({
       run: {
-        kind: 'request',
         status: 'completed',
         trigger: 'event',
         summary: 'Posted a comment review on sprocket/catalog-portal#7 with two findings.',

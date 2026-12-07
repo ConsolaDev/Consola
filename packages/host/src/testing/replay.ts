@@ -14,12 +14,19 @@ import {
   makeClaudeRestartReplayHarness,
 } from '@consola/harness-claude/testing';
 import type { ClaudeReplayMcp } from '@consola/harness-claude/testing';
+import {
+  decodeCodexReplayTranscript,
+  makeReplayDriver,
+  replayAdapter,
+} from '@consola/harness-codex/testing';
 import type { AnyProviderDriver, ProviderInstance } from '@consola/harness-core/server/driver';
 import type {
   BranchNameGenerationInput,
   ThreadTitleGenerationInput,
 } from '@consola/harness-core/server/textGeneration';
 import { formatGeneratedBranchName } from '@consola/harness-core/shared/git';
+import type { ProviderReplayGate } from '@consola/harness-testing/replayGate';
+import { materializeReplayTranscriptWorkspace } from '@consola/harness-testing/replayTranscript';
 import { checkpointWorkspace } from '@consola/harness-testing/replayWorkspace';
 import {
   ORCHESTRATOR_REPLAY_FIXTURES,
@@ -88,6 +95,13 @@ const asInstalled = (provider: ServerProvider): ServerProvider => ({
   auth: { ...provider.auth, status: 'authenticated' },
 });
 
+const snapshotAsInstalled = (snapshot: ProviderInstance['snapshot']) => ({
+  ...snapshot,
+  getSnapshot: snapshot.getSnapshot.pipe(Effect.map(asInstalled)),
+  refresh: snapshot.refresh.pipe(Effect.map(asInstalled)),
+  streamChanges: snapshot.streamChanges.pipe(Stream.map(asInstalled)),
+});
+
 export type ReplayTranscript = Effect.Success<
   ReturnType<typeof ClaudeReplayHarness.decodeTranscript>
 >;
@@ -111,6 +125,8 @@ export const replayClaudeDriver = (
   titleRequests: ModelSelection[] = [],
   mcp?: ClaudeReplayMcp,
   cutShort = false,
+  /** Holds the frames it names until a test lets them go. */
+  replayGate?: ProviderReplayGate,
 ): AnyProviderDriver<HostDriversEnv> => ({
   ...hostClaudeDriver,
   create: (input) =>
@@ -122,7 +138,7 @@ export const replayClaudeDriver = (
         return REPLAY_TITLE;
       },
       mcp,
-      { cutShort },
+      { cutShort, ...(replayGate === undefined ? {} : { replayGate }) },
     ),
 });
 
@@ -140,6 +156,8 @@ export const replayClaudeDriverPerInstance = (
   onOutbound?: (frame: unknown) => void,
   /** The MCP server every instance's CLI answers for (`mcpAppReplay.ts`), when there is one. */
   mcp?: ClaudeReplayMcp,
+  /** Claude's temporary folder, whose commands' output files the test writes itself. */
+  claudeTemp?: string,
 ): AnyProviderDriver<HostDriversEnv> => {
   const asked = new Map<string, number>();
   const order: string[] = [];
@@ -166,7 +184,10 @@ export const replayClaudeDriverPerInstance = (
           return replayTitleOn(input.instanceId, count);
         },
         mcp,
-        onOutbound === undefined ? {} : { onOutbound },
+        {
+          ...(onOutbound === undefined ? {} : { onOutbound }),
+          ...(claudeTemp === undefined ? {} : { claudeTemp }),
+        },
       ),
   };
 };
@@ -181,9 +202,11 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
     readonly cutShort?: boolean;
     /** Sees every frame the adapter sends the SDK (the replay's `onOutbound`). */
     readonly onOutbound?: (frame: unknown) => void;
+    readonly replayGate?: ProviderReplayGate;
+    readonly claudeTemp?: string;
   } = {},
 ) {
-  const { cutShort = false, onOutbound } = options;
+  const { cutShort = false, onOutbound, replayGate, claudeTemp } = options;
   const instance = yield* created;
   // A replay with an MCP app keeps its CLI's session open after the turn, as a live CLI does, so
   // the app's calls find it running. One cut short plays on a cursor its close does not check
@@ -194,16 +217,13 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
       : ClaudeReplayHarness.makeAdapter(transcript, {
           ...(mcp === undefined ? {} : { mcp, holdOpen: true }),
           ...(onOutbound === undefined ? {} : { onOutbound }),
+          ...(replayGate === undefined ? {} : { replayGate }),
+          ...(claudeTemp === undefined ? {} : { claudeTemp }),
         })
   ).pipe(Effect.orDie);
   return {
     ...instance,
-    snapshot: {
-      ...instance.snapshot,
-      getSnapshot: instance.snapshot.getSnapshot.pipe(Effect.map(asInstalled)),
-      refresh: instance.snapshot.refresh.pipe(Effect.map(asInstalled)),
-      streamChanges: instance.snapshot.streamChanges.pipe(Stream.map(asInstalled)),
-    },
+    snapshot: snapshotAsInstalled(instance.snapshot),
     orchestrationAdapter: adapter,
     textGeneration: {
       ...instance.textGeneration,
@@ -213,6 +233,37 @@ const replayInstance = Effect.fn('replayInstance')(function* <E, R>(
         Effect.sync(() => ({ branch: formatGeneratedBranchName(REPLAY_BRANCH, request.naming) })),
     },
   };
+});
+
+export type CodexReplayTranscript = Effect.Success<ReturnType<typeof decodeCodexReplayTranscript>>;
+
+/** The host's own Codex driver, guarded as Claude's is. */
+const hostCodexDriver = hostDriverFor('codex');
+
+/**
+ * The host's Codex driver with its orchestration adapter replaced by Codex's replay adapter
+ * (`@consola/harness-codex/testing`), as `replayClaudeDriver` does Claude's, and a fixed thread
+ * title.
+ */
+export const replayCodexDriver = (
+  transcript: CodexReplayTranscript,
+): AnyProviderDriver<HostDriversEnv> => ({
+  ...hostCodexDriver,
+  create: (input) =>
+    Effect.gen(function* () {
+      const instance = yield* hostCodexDriver.create(input);
+      const driver = yield* makeReplayDriver(transcript);
+      const adapter = yield* replayAdapter({ transcript, driver }).pipe(Effect.orDie);
+      return {
+        ...instance,
+        snapshot: snapshotAsInstalled(instance.snapshot),
+        orchestrationAdapter: adapter,
+        textGeneration: {
+          ...instance.textGeneration,
+          generateThreadTitle: () => Effect.succeed({ title: REPLAY_TITLE }),
+        },
+      };
+    }),
 });
 
 /**
@@ -283,6 +334,40 @@ export const loadReplay = Effect.fn('loadReplay')(function* (name: string) {
   const cwd = yield* checkpointWorkspace(name, input?.workspaceFiles);
   const loaded: LoadedReplay = { variant, transcript, text: message.text, messages, cwd };
   return loaded;
+});
+
+type RecordedTranscript = Parameters<typeof decodeCodexReplayTranscript>[0];
+
+/** `transcript`, its recorded thread called `name`: Codex is told its thread's title. */
+const withThreadNamed = (name: string, transcript: RecordedTranscript): RecordedTranscript => ({
+  ...transcript,
+  entries: transcript.entries.map((entry) => {
+    if (entry.type !== 'expect_outbound' || entry.label !== 'thread/name/set') return entry;
+    const frame = entry.frame as { readonly params: Record<string, unknown> };
+    return { ...entry, frame: { ...frame, params: { ...frame.params, name } } };
+  }),
+});
+
+/**
+ * Reads the Codex variant of one of t3's fixtures, as `loadReplay` does the Claude one. Its thread
+ * keeps the title a session's opens with, so its first message carries no `titleSeed`.
+ */
+export const loadCodexReplay = Effect.fn('loadCodexReplay')(function* (name: string) {
+  const fixture = ORCHESTRATOR_REPLAY_FIXTURES.find((candidate) => candidate.name === name);
+  const variant = fixture?.providers.find((provider) => provider.driver === 'codex');
+  const input = fixture?.buildInput();
+  const message = input?.steps.find((step) => step.type === 'message');
+  if (variant === undefined || message?.type !== 'message') {
+    return yield* Effect.die(new Error(`t3 has no Codex replay of ${name}`));
+  }
+  const recorded = yield* ProviderReplayFixtures.readReplayFixtureTranscript(
+    variant.transcriptFile,
+  );
+  const cwd = yield* checkpointWorkspace(name, input?.workspaceFiles);
+  const transcript = yield* decodeCodexReplayTranscript(
+    withThreadNamed('New thread', materializeReplayTranscriptWorkspace(recorded, cwd)),
+  );
+  return { variant, transcript, text: message.text, cwd };
 });
 
 export const sessionSpec = (

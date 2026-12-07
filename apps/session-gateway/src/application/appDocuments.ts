@@ -110,7 +110,9 @@ export function appDocumentServer(ports: AppDocumentPorts, settings: AppDocument
       case 'unavailable':
         return documentUnavailable();
       case 'refused':
-        ports.log(`session ${sessionId}: an app document was refused: ${answer.reason}`);
+        ports.log.warn(`session ${sessionId}: an app document was refused: ${answer.reason}`, {
+          sessionId,
+        });
         return documentBroken();
       case 'document': {
         const { entry, html } = answer.document;

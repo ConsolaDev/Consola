@@ -1,12 +1,15 @@
 import { createServer, request as httpRequest } from 'node:http';
 import type { IncomingHttpHeaders, Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { startGateway } from './compose.js';
+import { gatewaySecrets, startGateway } from './compose.js';
 import type { RunningGateway } from './compose.js';
 import type { Timers } from './application/ports.js';
 import { loadConfig } from './config.js';
+import type { GatewayConfig } from './config.js';
 import { LINK_COOKIE } from './domain/sandboxLinks.js';
 import { GATEWAY_SECRET, startFakeApi } from './testing/fakeApi.js';
 import type { FakeApi } from './testing/fakeApi.js';
@@ -110,27 +113,28 @@ let api: FakeApi;
 let host: FakeHost;
 let dev: Awaited<ReturnType<typeof startDevServer>>;
 let gateway: RunningGateway;
-let logged: string[];
+let config: GatewayConfig;
+/** What the gateway logged, through the redaction and scrubbing it runs with. */
+let memory: MemoryLog;
 let nowMs: number;
 
-const start = (burst = 1000, timers?: Timers) =>
-  startGateway(
-    loadConfig({
-      GATEWAY_SECRET,
-      API_URL: api.apiUrl,
-      SESSION_GATEWAY_URL: 'http://{session}.sessions.localhost:3200',
-      SANDBOX_LINKS_URL: 'http://{link}.links.localhost:3200',
-      WEB_URL,
-      PASS_PUBLIC_KEY: JSON.stringify(keys.publicJwk),
-      PORT: '0',
-    }),
-    {
-      log: (line) => logged.push(line),
-      clock: { nowMs: () => nowMs },
-      ...(timers === undefined ? {} : { timers }),
-      settings: { links: { hostSuffix: '.links.localhost', webOrigin: WEB_URL, burst } },
-    },
-  );
+const start = (burst = 1000, timers?: Timers) => {
+  config = loadConfig({
+    GATEWAY_SECRET,
+    API_URL: api.apiUrl,
+    SESSION_GATEWAY_URL: 'http://{session}.sessions.localhost:3200',
+    SANDBOX_LINKS_URL: 'http://{link}.links.localhost:3200',
+    WEB_URL,
+    PASS_PUBLIC_KEY: JSON.stringify(keys.publicJwk),
+    PORT: '0',
+  });
+  return startGateway(config, {
+    log: memory.log,
+    clock: { nowMs: () => nowMs },
+    ...(timers === undefined ? {} : { timers }),
+    settings: { links: { hostSuffix: '.links.localhost', webOrigin: WEB_URL, burst } },
+  });
+};
 
 beforeEach(async () => {
   nowMs = Date.now();
@@ -143,7 +147,11 @@ beforeEach(async () => {
     url: dev.url,
     headers: { [SANDBOX_HEADER]: SANDBOX_TOKEN },
   });
-  logged = [];
+  // As main.ts makes it: the gateway's own secrets, read as each line is written.
+  memory = memoryLog({
+    service: 'session-gateway',
+    secrets: () => gatewaySecrets(config, gateway.gateway),
+  });
   gateway = await start();
 });
 
@@ -152,7 +160,7 @@ afterEach(async () => {
   await dev.close();
   await host.close();
   await api.stop();
-  const said = logged.join('\n');
+  const said = memory.text();
   expect(said).not.toContain(GATEWAY_SECRET);
   expect(said).not.toContain(SANDBOX_TOKEN);
   expect(said).not.toContain(PERSON);
@@ -309,15 +317,26 @@ describe('a first visit with a grant', () => {
 describe('a request with the gateway’s cookie', () => {
   it('reaches the sandbox’s port with its credential, never the gateway’s cookie, and comes back as the page’s', async () => {
     const cookie = await visit();
+    expect(gateway.gateway.heldCredentials()).toEqual([SANDBOX_TOKEN]);
     const answer = await ask('GET', '/assets/app.js?v=1', {
-      headers: { cookie: `theme=dark; ${cookie}`, 'x-forwarded-for': '203.0.113.9' },
+      headers: {
+        cookie: `theme=dark; ${cookie}`,
+        'x-forwarded-for': '203.0.113.9',
+        'x-request-id': 'req-link-1',
+      },
     });
     expect(answer.status).toBe(200);
     expect(answer.body).toBe('<title>Sprocket preview</title>/assets/app.js?v=1');
+    expect(answer.headers['x-request-id']).toBe('req-link-1');
     const [heard] = dev.heard;
     expect(heard?.path).toBe('/assets/app.js?v=1');
     expect(heard?.headers.cookie).toBe('theme=dark');
     expect(heard?.headers['x-forwarded-for']).toBeUndefined();
+    expect(heard?.headers['x-request-id']).toBeUndefined();
+    // Its access line names the kind of origin alone: never the link's host, path or query.
+    const line = memory.lines().find((each) => each.requestId === 'req-link-1');
+    expect(line).toMatchObject({ msg: 'answered', method: 'GET', route: 'link', status: 200 });
+    expect(JSON.stringify(line)).not.toContain('app.js');
     // The page's own cookie comes back; the gateway's and one for every link's host never do.
     expect(answer.headers['set-cookie']).toEqual(['preview=sprocket; Path=/']);
     expect(answer.headers.server).toBeUndefined();
@@ -577,7 +596,7 @@ describe('who sent a request (fetch metadata, `Origin`, `Referer`)', () => {
       expect(answer.body.trim()).toBe('This link takes requests from its own pages alone.');
     }
     expect(dev.heard).toEqual([]);
-    expect(logged.join('\n')).toMatch(/a request from another site's page was refused/);
+    expect(memory.messages().join('\n')).toMatch(/a request from another site's page was refused/);
   });
 
   it('lets a page of the same session, on another port, call the link', async () => {

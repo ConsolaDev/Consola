@@ -8,6 +8,7 @@ import type { OrchestrationV2TurnItem } from '@consola/conversation';
 import { memo } from 'react';
 import type { ComponentType } from 'react';
 
+import { DrawBoundary, PlainText } from './DrawBoundary.tsx';
 import {
   AssistantMessageView,
   NotificationView,
@@ -41,7 +42,7 @@ import {
   DynamicToolView,
   FileChangeView,
   FileSearchView,
-  SubagentView,
+  SubagentItemView,
   WebSearchView,
 } from './tools.tsx';
 
@@ -74,7 +75,7 @@ export const ITEM_VIEWS: ItemViews = {
   secret_request: SecretRequestView,
   link_request: LinkRequestView,
   feedback_request: FeedbackRequestView,
-  subagent: SubagentView,
+  subagent: SubagentItemView,
   dynamic_tool: DynamicToolView,
 };
 
@@ -105,12 +106,29 @@ export function UnknownItemView({
   );
 }
 
+/** An item whose view failed: what it says, as it was written. */
+function PlainItemView({ item }: { readonly item: OrchestrationV2TurnItem }) {
+  const fields = item as Readonly<Record<string, unknown>>;
+  const said = ['text', 'markdown', 'message', 'summary', 'prompt', 'input', 'title']
+    .map((name) => fields[name])
+    .find((value): value is string => typeof value === 'string' && value.trim() !== '');
+  return (
+    <ItemRow kind={item.type} status={item.status}>
+      <PlainText text={said ?? item.type.replaceAll('_', ' ')} />
+    </ItemRow>
+  );
+}
+
 function TurnItem({ item }: { readonly item: OrchestrationV2TurnItem }) {
   // An item read off the wire can be of a kind newer than this build; its type is a string.
   const type: unknown = (item as { readonly type?: unknown }).type;
   if (!hasView(type)) return <UnknownItemView item={item} />;
   const View = ITEM_VIEWS[type] as ComponentType<{ readonly item: OrchestrationV2TurnItem }>;
-  return <View item={item} />;
+  return (
+    <DrawBoundary fallback={<PlainItemView item={item} />} of={item}>
+      <View item={item} />
+    </DrawBoundary>
+  );
 }
 
 /** One item, drawn by its kind. The same item object draws once. */

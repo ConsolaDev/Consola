@@ -112,7 +112,6 @@ function seed(): void {
             },
           ],
           groups: [],
-          labels: [],
           actions: [],
           sectionDefaults: {},
           sessions: [

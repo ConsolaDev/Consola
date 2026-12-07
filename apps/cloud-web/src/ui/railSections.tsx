@@ -6,7 +6,7 @@ import type { RailSectionId } from '../domain/shell';
  * One section of the rail down the window's left edge: its button (`label` and `icon`, from the
  * desktop's set, never coloured), and the panel beside the rail while it is open, which lists the
  * dashboard's pages that name it (`Section.rail`, `sections.tsx`) and, with `factories`, the
- * factories under them. A `foot` section's button sits at the rail's foot, directly above the
+ * Factory group under them (the picker and the current factory's pages, `FactoryGroup`). A `foot` section's button sits at the rail's foot, directly above the
  * workspace and account menu, rather than under Consola's C.
  */
 export type RailSection = {
@@ -22,7 +22,7 @@ export type RailSection = {
  * id in `RAIL_SECTION_IDS` (`domain/shell.ts`), and its pages in `SECTIONS`. The address never
  * names one: a page or a factory says which section is open (`railSectionOf`).
  *
- * Agents holds the work: the Overview and Runs, and the factories. Customize, at the foot, holds
+ * Agents holds the work: the Overview, Runs and the Factories page, and the current factory. Customize, at the foot, holds
  * what the workspace adds to its agents: its MCPs (remote MCP servers) for now, and later its
  * skills, plugins and hooks, each a page of its own.
  */

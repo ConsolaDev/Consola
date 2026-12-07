@@ -3,6 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { McpError, ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import type { CallResult, Progress, ReadResult } from '../../application/ports.js';
 import { Refusal } from '../../application/runDoor.js';
 import type { RunDoor, RunSession, RunSessionEvents } from '../../application/runDoor.js';
@@ -123,16 +124,16 @@ afterEach(async () => {
 
 function setUp(clock: FakeClock = fakeClock()) {
   const { door, state } = fakeDoor();
-  const lines: string[] = [];
+  const logged = memoryLog();
   const server = createRunServer({
     door,
     hash: sha256,
     tokenCheck: (token) => token !== FORGED,
     clock,
-    log: (line) => lines.push(line),
+    log: logged.log,
   });
   closers.push(() => server.close());
-  return { server, state, lines, clock };
+  return { server, state, logged, clock };
 }
 
 /** A `fetch` that hands every request to the run server, as its listener would. */
@@ -473,7 +474,7 @@ describe('the run server', () => {
       hash: sha256,
       tokenCheck: () => true,
       clock: fakeClock(),
-      log: () => {},
+      log: memoryLog().log,
     });
     const failed = await ask(throwing, '/mcp/linear', { headers: bearer(TOKEN), body: INITIALIZE });
     expect(failed.status).toBe(502);

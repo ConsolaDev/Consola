@@ -285,7 +285,7 @@ describe('a mention of the bot, through the whole API', () => {
         body: {
           channel: 'C0CATALOG',
           thread_ts: '1795000000.000100',
-          text: 'No runner was connected for this workspace, so nothing ran.',
+          text: "No runner of Consola's pool was online, so nothing ran.",
         },
       },
     ]);
@@ -298,7 +298,6 @@ describe('a mention in the thread of an open request, through the whole API', ()
     const passJwk = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
     const withRunner = await harness.restart({
       RUNNER_SECRET: 'sprocket-runner-secret-0123456789abcdef',
-      RUNNER_WORKSPACE_ID: owner.workspaceId,
       PASS_PRIVATE_KEY: JSON.stringify(passJwk),
       SESSION_SECRETS_KEY: randomBytes(32).toString('base64'),
     });
@@ -474,14 +473,13 @@ describe('a request from Slack, as the web app reads it', () => {
     const read = await harness.app.request(`/api/cloud-sessions/${session.id}`, {
       headers: owner.headers,
     });
-    expect(await answered(read, getCloudSession)).toEqual([200, session]);
+    expect(await answered(read, getCloudSession)).toEqual([200, { ...session, waiting: null }]);
 
     const run = await harness.app.request(`/api/runs/${session.id}`, { headers: owner.headers });
     const [status, body] = await answered(run, getRun);
     expect(status).toBe(200);
     expect(body).toMatchObject({
       run: {
-        kind: 'request',
         trigger: 'event',
         triggerDetail: 'slack_dm',
         startedBy: owner.personId,

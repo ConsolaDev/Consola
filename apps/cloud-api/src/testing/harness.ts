@@ -2,7 +2,10 @@
 // database, with people signed in without Google through Better Auth's `testUtils`. For tests
 // only: nothing but a test imports this (`src/boundary.test.ts`), and the build leaves it out.
 
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
+import { PGlite } from '@electric-sql/pglite';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import { testUtils } from 'better-auth/plugins';
 import type { TestHelpers } from 'better-auth/plugins';
@@ -12,10 +15,11 @@ import { schema } from '../accounts/adapters/persistence/schema.js';
 import type { InvitationMailer } from '../accounts/application/ports.js';
 import { WORKSPACE_HEADER } from '../company/adapters/http/caller.js';
 import { composeApi } from '../compose.js';
-import type { Api } from '../compose.js';
-import { loadConfig } from '../config.js';
+import type { Log } from '@consola/logging';
+import type { Api, MakeLog } from '../compose.js';
+import { loadConfig, secretsOf } from '../config.js';
 import type { CloudConfig } from '../config.js';
-import { migrateDatabase, openDatabase } from '../persistence/database.js';
+import { migrateDatabase, openDatabase, openPgliteDatabase } from '../persistence/database.js';
 import type { OpenDatabase } from '../persistence/database.js';
 import type { WorkspaceRole } from '../shared/workspaceRole.js';
 
@@ -27,6 +31,30 @@ const TEST_ENVIRONMENT = {
   GOOGLE_CLIENT_ID: 'sprocket-test-client-id',
   GOOGLE_CLIENT_SECRET: 'sprocket-test-client-secret',
 };
+
+/** The shared pool's runner tokens in the pool's configuration: stand-ins, never real ones. */
+export const POOL_RUNNER_SECRET = 'sprocket-pool-runner-secret-0123456789abcdef';
+export const POOL_RUNNER_SECRET_PREVIOUS = 'sprocket-pool-runner-secret-previous-0123456789';
+
+/**
+ * The shared pool's configuration, as a deployment with runners has it: the runner's three
+ * settings (a pass key made for this run alone), the previous token while it is rotated out, the
+ * pool's three settings at their defaults, and `CONNECTION_SECRETS_KEY`, which the pool needs to
+ * open a workspace's model key.
+ */
+function poolEnvironment() {
+  const passKey = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
+  return {
+    RUNNER_SECRET: POOL_RUNNER_SECRET,
+    RUNNER_SECRET_PREVIOUS: POOL_RUNNER_SECRET_PREVIOUS,
+    PASS_PRIVATE_KEY: JSON.stringify(passKey),
+    SESSION_SECRETS_KEY: randomBytes(32).toString('base64'),
+    CONNECTION_SECRETS_KEY: randomBytes(32).toString('base64'),
+    SHARED_POOL_MAX_SESSIONS: '5',
+    SHARED_POOL_START_WAIT_MINUTES: '15',
+    RUNNER_LEASE_SECONDS: '90',
+  };
+}
 
 /** What an invitation's mailer is handed to send. */
 export type MailMessage = Parameters<InvitationMailer['send']>[0];
@@ -72,18 +100,60 @@ export type Member = {
 /** The app composed again on the harness's database, with a configuration of its own. */
 export type Restarted = {
   app: OpenAPIHono;
-  /** The rest of what `composeApi` built: the runner socket's hooks. */
+  /** The rest of what `composeApi` built: the shared pool's control. */
   api: Api;
   config: CloudConfig;
 };
 
+/**
+ * What every app the harness composed has logged, through the logger's real redaction and scrub
+ * with the app's own secrets: each line parsed, its `msg`, and the text as written. `said` is
+ * every `msg` but the front door's access lines, which every request writes.
+ */
+export type Logged = {
+  lines(): Array<Record<string, unknown>>;
+  messages(): string[];
+  said(): string[];
+  text(): string;
+  /** What is logged from now on, read the same ways. */
+  since(): Logged;
+};
+
+/** The message of the front door's line for each answer (`createFrontDoor`). */
+const ACCESS_LINE = 'Answered a request.';
+
+/** What `logs` hold past each one's length in `from`, read as `Logged`. */
+function loggedIn(logs: readonly MemoryLog[], from: ReadonlyMap<MemoryLog, number>): Logged {
+  const texts = () => logs.map((memory) => memory.text().slice(from.get(memory) ?? 0));
+  const lines = () =>
+    texts()
+      .flatMap((text) => text.split('\n'))
+      .filter((line) => line !== '')
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+  const messages = () => lines().map((line) => String(line.msg));
+  return {
+    lines,
+    messages,
+    said: () => messages().filter((message) => message !== ACCESS_LINE),
+    text: () => texts().join(''),
+    since: () => loggedIn(logs, new Map(logs.map((memory) => [memory, memory.text().length]))),
+  };
+}
+
 export type Harness = {
   app: OpenAPIHono;
   auth: CloudAuth;
+  /** Everything logged so far, by the app and every restart of it. */
+  logged: Logged;
+  /**
+   * A logger that writes where the app's do, with its secrets, for a test that builds a piece of
+   * the app itself.
+   */
+  log: Log;
   /** The one database the app runs on, migrated, for a test that reads or writes it directly. */
   db: OpenDatabase;
   config: CloudConfig;
-  /** The rest of what `composeApi` built: the runner socket's hooks. */
+  /** The rest of what `composeApi` built: the shared pool's control. */
   api: Api;
   /** Makes a person with a verified email and signs them in. */
   signIn(email: string, name: string): Promise<SignedInAs>;
@@ -101,38 +171,80 @@ export type Harness = {
   setRole(personId: string, workspaceId: string, role: WorkspaceRole): Promise<void>;
   /**
    * The app composed again on the same database, as a restart with `environment` added to the
-   * configuration would compose it: for a setting that names something a test makes first (the
-   * workspace a runner serves, say). Everyone signed in and every workspace made so far are still
+   * configuration would compose it: for a setting a test changes once it has made what it needs
+   * (a stand-in GitHub's address, say). Everyone signed in and every workspace made so far are still
    * there, their cookies still sign them in, and `app` keeps answering too.
    */
   restart(environment: Record<string, string | undefined>): Promise<Restarted>;
   /**
-   * Closes every runner's socket of every app composed, then the database. Closing again does
-   * nothing, so a test that closed the database itself (to see what a route answers without one)
+   * Ends the held polls and the sweep of every app composed, then closes the database. Closing
+   * again does nothing, so a test that closed the database itself (to see what a route answers without one)
    * leaves nothing for the next to trip on.
    */
   close(): Promise<void>;
 };
 
+/** A migrated in-memory database's data, made once in each test process (`migratedData`). */
+let migrated: Promise<File | Blob> | undefined;
+
+/**
+ * The data of an in-memory database migrated with the one chain, made once in each test process.
+ * Every app a suite starts on `pglite:memory` loads it into a fresh database of its own, rather
+ * than starting Postgres from nothing (its `initdb`, about half a second, most of what a test
+ * costs) and migrating again; `migrateDatabase` then finds nothing to apply.
+ */
+function migratedData(): Promise<File | Blob> {
+  migrated ??= (async () => {
+    const client = new PGlite();
+    try {
+      await migrateDatabase(openPgliteDatabase(client));
+      return await client.dumpDataDir('none');
+    } finally {
+      await client.close();
+    }
+  })();
+  return migrated;
+}
+
 /**
  * The app, built through `composeApi` with Better Auth's `testUtils`, on a fresh in-memory
  * database migrated with the one chain. `environment` overrides the stand-in configuration, and
  * `mailer` is the invitations' mailer (`recordingMailer`), here and after every `restart`: with
- * none, the app has none, as with no email configured, so no test ever reaches Resend.
+ * none, the app has none, as with no email configured, so no test ever reaches Resend. With
+ * `pool`, the app runs the shared pool (`poolEnvironment`, under `environment`), here and after
+ * every `restart`; every other suite runs as a deployment with no runner, unless it names the
+ * runner's settings itself.
  */
 export async function startApi(
   options: {
     environment?: Record<string, string | undefined>;
     mailer?: InvitationMailer | null;
+    pool?: boolean;
   } = {},
 ): Promise<Harness> {
-  const config = loadConfig({ ...TEST_ENVIRONMENT, ...options.environment });
+  const base = options.pool
+    ? { ...TEST_ENVIRONMENT, ...poolEnvironment() }
+    : { ...TEST_ENVIRONMENT };
+  const config = loadConfig({ ...base, ...options.environment });
   const mailer = options.mailer ?? null;
-  const db = openDatabase(config.databaseUrl);
+  // Every logger the app makes writes into memory, with the secrets compose hands it, and so does
+  // the database's, as `main.ts` opens it.
+  const opening = memoryLog({ service: 'cloud-api', secrets: () => secretsOf(config) });
+  const logs: MemoryLog[] = [opening];
+  const makeLog: MakeLog = (logOptions) => {
+    const memory = memoryLog(logOptions);
+    logs.push(memory);
+    return memory.log;
+  };
+  const logged = loggedIn(logs, new Map());
+  const db =
+    config.databaseUrl === TEST_ENVIRONMENT.DATABASE_URL
+      ? openPgliteDatabase(new PGlite({ loadDataDir: await migratedData() }))
+      : openDatabase(config.databaseUrl, opening.log);
   await migrateDatabase(db);
-  const api = await composeApi({ db, config, mailer }, [testUtils()]);
+  const api = await composeApi({ db, config, mailer, makeLog }, [testUtils()]);
   const { app, auth } = api;
-  /** Every app composed on `db`, whose runner sockets `close` closes. */
+  /** Every app composed on `db`, whose pools `close` closes. */
   const composed: Api[] = [api];
   // The plugin is passed in at runtime, so the type of `$context` does not know about it.
   const test = ((await auth.$context) as unknown as { test: TestHelpers }).test;
@@ -222,11 +334,13 @@ export async function startApi(
 
   async function restart(environment: Record<string, string | undefined>): Promise<Restarted> {
     const restartedConfig = loadConfig({
-      ...TEST_ENVIRONMENT,
+      ...base,
       ...options.environment,
       ...environment,
     });
-    const restarted = await composeApi({ db, config: restartedConfig, mailer }, [testUtils()]);
+    const restarted = await composeApi({ db, config: restartedConfig, mailer, makeLog }, [
+      testUtils(),
+    ]);
     composed.push(restarted);
     return { app: restarted.app, api: restarted, config: restartedConfig };
   }
@@ -234,7 +348,8 @@ export async function startApi(
   let closing: Promise<void> | null = null;
   function close(): Promise<void> {
     closing ??= (async () => {
-      for (const each of composed) each.closeRunnerSockets();
+      // Held polls and a sweep in flight end before the database does.
+      for (const each of composed) await each.pool?.close();
       await db.close();
     })();
     return closing;
@@ -243,6 +358,8 @@ export async function startApi(
   return {
     app,
     auth,
+    logged,
+    log: opening.log,
     db,
     config,
     api,

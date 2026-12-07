@@ -17,22 +17,44 @@ a Consola cloud session end to end, with no Google, no credential and no
 sandbox provider. Each of its cases starts:
 
 - the cloud app as it is built, `@consola/cloud-api`'s `dist/main.js`, on a
-  PGlite folder of the test's own, with every variable it reads (`config.ts`)
-  set by the test (`appEnvironment`: `DATABASE_URL`, `API_HOST`, `PORT`,
-  `PUBLIC_URL`, a `BETTER_AUTH_SECRET`, stand-in Google settings,
-  `RUNNER_SECRET`, `RUNNER_WORKSPACE_ID`, and a `PASS_PRIVATE_KEY` and a
-  `SESSION_SECRETS_KEY` made for the run, and `TRUSTED_PROXIES`, the GitHub
-  App's settings, GitHub sign-in's, the relay's, email's, the connections'
-  and `BETTER_AUTH_SECRETS` empty): the app's `main.ts` loads
-  `apps/cloud-api/.env` for any variable left unset, and in a worktree that
-  file is the developer's own. A variable set empty is unset to the app but
-  set to that loader, so the file cannot fill it;
+  PGlite folder of the test's own, serving the shared pool, with every
+  variable it reads (`config.ts`) set by the test (`appEnvironment`:
+  `DATABASE_URL`, `API_HOST`, `PORT`, `PUBLIC_URL`, a `BETTER_AUTH_SECRET`,
+  stand-in Google settings, `RUNNER_SECRET`, a `PASS_PRIVATE_KEY`, a
+  `SESSION_SECRETS_KEY` and a `CONNECTION_SECRETS_KEY` made for the run, the
+  GitHub App's settings, whose private key is an RSA key the test makes and
+  writes to its folder, `GITHUB_API_URL` at the stand-in GitHub below and
+  `LOCAL_SANDBOXES=true`; and `RUNNER_WORKSPACE_ID`, the pool's other
+  settings, `TRUSTED_PROXIES`, GitHub sign-in's, the webhook secret, the
+  relay's, email's, Slack's and `BETTER_AUTH_SECRETS` empty): the app's
+  `main.ts` loads `apps/cloud-api/.env` for any variable left unset, and in a
+  worktree that file is the developer's own. A variable set empty is unset to
+  the app but set to that loader, so the file cannot fill it: an empty
+  `RUNNER_WORKSPACE_ID` blanks a leftover in that file, which the app would
+  refuse to start with;
+- a stand-in GitHub (`src/standInGitHub.ts`), a `node:http` server on
+  loopback that answers the calls the pool makes for a session's repository
+  and git token as GitHub answers them (`@consola/cloud-api`'s
+  `company/adapters/github/gitHubApp.ts`): the installation's repositories
+  (`GET /installation/repositories`, `sprocket/catalog-portal`), the
+  installation (`GET /app/installations/:id`, `contents`, `pull_requests` and
+  `workflows` at `write`) and a token (`POST
+  /app/installations/:id/access_tokens`: a made-up `ghs_` token whose answer
+  carries exactly the repositories and permissions asked, so the app's
+  `grantedAsAsked` takes it; for GitHub's hour, or the `tokenLifetimeMs` a
+  case names). It checks the app's own token as GitHub does (an
+  RS256 JWT of the app's client ID, signed with the key the test made), keeps
+  every token it minted and every call it refused, and refuses anything else
+  (404); after each case it must have refused nothing;
 - the runner over local sandboxes (`@consola/runner`'s
-  `src/testing/localRunner.ts`, on its `localProvider.ts`), whose sandboxes
-  are processes of the host's session command over a replayed Claude
-  (`@consola/host`'s `src/testing/replaySession.ts`, which the test names in
-  `CONSOLA_TEST_SESSION_HOST`), with `ANTHROPIC_API_KEY=test` and
-  `GIT_TOKEN=test`.
+  `src/testing/localRunner.ts`, on its `localProvider.ts`), with
+  `--api-url` the app's origin and `CONSOLA_RUNNER_SECRET` alone of its
+  variables, whose sandboxes are processes of the host's session command over
+  a replayed Claude (`@consola/host`'s `src/testing/replaySession.ts`, which
+  the test names in `CONSOLA_TEST_SESSION_HOST`), made in a short folder of the
+  test's own (the runner's `TMPDIR`), so the test can read what the runner
+  wrote into one. A session's model key and git token come to it with the
+  session's claim.
 
 **Signing a person in without Google.** Each case starts the app three times
 on its folder, since PGlite takes one process per folder:
@@ -44,8 +66,13 @@ on its folder, since PGlite takes one process per folder:
    answered. Then the app starts again, with no runner, and the person makes
    their workspace through `POST /api/workspaces`, as the web app asks: it is
    born whole (its owner's `member` row, its first team) and becomes the
-   session's active workspace. The app stops again.
-3. With the runner's settings, `RUNNER_WORKSPACE_ID` naming that workspace.
+   session's active workspace. The app stops again, and the test writes the
+   workspace's installation of the GitHub App (`github_installation`, the
+   stand-in's, connected by the person), the row the app's own GitHub
+   callback writes once GitHub answered.
+3. With the pool's settings. The person enters the workspace's Anthropic key
+   (a made-up one) through `PUT /api/model-keys/claude`, as Settings › Model
+   keys does, before the runner starts: the pool offers Claude only with one.
 
 Every request carries Better Auth's session cookie, `better-auth.session_token`
 (no `__Secure-` prefix, as `PUBLIC_URL` is http), its value signed with the
@@ -58,8 +85,18 @@ carries the web app's origin (`PUBLIC_URL`), as a browser would send it, and
 reads who is asking from the cookie and the person's role from `member`, as
 it does for anyone ("Who is asking" in `apps/cloud-api/AGENTS.md`).
 
-Then it asks the app's API as a person would: a session starts, runs, and is
-given a pass. Its host is reached as a page reaches it, through
+Then it asks the app's API as a person would: a session starts (waiting in
+the pool's line, naming no runner, until the runner claims it), runs, and is
+given a pass. The claim brought the session's git token, which the stand-in
+minted for the session's one repository, and the runner wrote it to the local
+sandbox's `workspace/.consola/git-token` (the template's
+`CONSOLA_GIT_TOKEN_FILE`) before the host started: the test reads it there.
+The sandbox's variables, which the local provider writes to its folder
+(`LOCAL_SANDBOX_ENV_FILE`) because the test runs the runner with
+`CONSOLA_TEST_RECORD_SANDBOX_ENV=1`, hold the workspace's model key under
+`ANTHROPIC_API_KEY`, and no `GIT_TOKEN`, `GH_TOKEN` or minted token: the test
+compares them, never prints them.
+Its host is reached as a page reaches it, through
 `@consola/conversation-client` (`packages/conversation-client/AGENTS.md`):
 `HostConnection.layerWebSocket` at the address the runner reported (a host's
 own, as the pass says, `via: 'host'`, which `readHostAddress` takes as an
@@ -87,9 +124,58 @@ the end then reads that record alone (`openStoredConversation`, from the
 session's `endedAt`, as cloud-web's `openStoredSessionChat` opens one, with no
 host and no pass asked for) and shows what the page that saw the end shows:
 the same record, at the same sequence, folded into the same projection. The
-second case stops the runner with SIGTERM while a session runs, and the app
-must hold that session `stopped`, the end the runner said before it closed its
-socket.
+second case runs on a 12 s lease
+(`RUNNER_LEASE_SECONDS`, renewed about every 4 s, twice the shortest the app
+takes, so a loaded machine has time before the sweep could take it) with the
+stand-in's tokens lasting a second under the app's fifteen minutes
+(`GIT_TOKEN_REFRESH_SECONDS`), so every renewal brings a fresh token: once two
+were minted for the session, the sandbox's token file holds the newest, and
+every one of them is among what may never show ("No real credential"). A case
+names what it changes with `itOn` (the lease, the tokens' lifetime, what the
+first runner's sandboxes run and where they are), which `beforeEach` reads by
+the case's name; every other case runs on the app's defaults, GitHub's hour and
+`simple` in sandboxes of the runner's own.
+
+**A session outlives its runner** ("Cloud · Design: Shared runner pools",
+"Leases and takeover",
+https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38).
+Three cases run on a short lease (`RUNNER_LEASE_SECONDS=12`, twice the app's
+shortest, so a runner a loaded machine stalls for a few seconds keeps it), their
+first runner's sandboxes on a root of the machine's (`CONSOLA_TEST_SANDBOX_ROOT`:
+each `<root>/<id>/` with its record, `sandbox.json`, so another runner process
+attaches to it), replaying t3's `multi_turn` on the real host (two messages,
+each answered in a turn of its own, as `@consola/host`'s `session/bin.test.ts`
+takes a session over; `simple` has one), whose follow script runs the host's
+own `src/session/main.ts` (`CONSOLA_TEST_FOLLOW_HOST`). The page reaches the
+host straight (`via: 'host'`) and gets the first answer. Then the first runner
+goes away: SIGKILL, as a crash, or SIGTERM, as a deploy, on which it exits 0
+and leaves the session running (no end said, no seal, no release). Its lease
+runs out at the app, whose sweep (every 4 s) offers the session for takeover,
+and a second runner, started on the same root with a temporary folder of its
+own (`TMPDIR`: the host refuses a follow socket in a folder others may open),
+claims it, attaches to its sandbox and runs its follow script there, and holds
+the session once the host said `ready` to the follow: its log says so (the case
+waits for that line, since a person's stop before it ends the takeover with no
+end said, and the follow program takes seconds to load on a loaded machine),
+its follow runs, and the app holds the session `running` at the same address. Throughout, the page keeps the socket it opened, `server.probe`
+answers on it, and the session's host runs on: no runner is on the chat's way.
+A second message is answered; the person stops the session, and the second
+runner asks the host to finish, seals the record and stops the sandbox, the
+host the first runner started included. The record is `sealed` by the
+`runner`, whole (`cutOff` null), both turns in it, and folds to what the page
+followed live, as a page opened from the record alone does. In the third case
+the second runner's sandboxes are from a template made before the follow
+script (`CONSOLA_TEST_FOLLOW=missing`, which exits 127): it cannot take the
+session over and lets its lease go at once, so the app ends the session
+`failed`, `runner_lost`, and seals the record it holds `unfinished`, by
+`consola`: what the first runner had copied before it was killed, the first
+answer at least and nothing past what the page saw live (the page waits
+`COPY_CATCH_UP_MS` once its turn settled, since the runner sends what the host
+printed within a second, a margin that a loaded machine may outrun; where the
+copy is whole, it folds to what the page followed). Nothing stopped
+that sandbox, so its host runs on (on E2B, until its lifetime runs out), and
+the test ends it. The other cases that start another runner do so before any
+session runs, so the runner they stop leaves nothing to take over.
 
 A pass from the app lives five minutes (`PASS_LIFETIME_SECONDS`), and the
 client renews one 30 seconds before it runs out, so no case runs long enough
@@ -112,7 +198,7 @@ thread as its live stream would be. It is whole because the runner asks the
 host to finish before it stops the sandbox (the template's finish script, which
 a local sandbox has too: SIGTERM, on which the stand-in prints its last word),
 as it does on E2B, whose stop destroys the sandbox at once
-(`packages/runner/AGENTS.md`, "A ready host finishes first").
+(`apps/runner/AGENTS.md`, "A ready host finishes first").
 
 The MCP app's case (42.46, CON-214) starts the runner again with its
 sandboxes replaying t3's `claude_mcp_tool_presentation` fixture on the real
@@ -138,11 +224,11 @@ and the web app's origin as the one ancestor), and nothing without its grant.
 The gateway's case runs a session through the session gateway
 (`apps/session-gateway`, built: its `dist/main.js`). The app starts again on
 its port with `GATEWAY_SECRET` and `SESSION_GATEWAY_URL`
-(`http://{session}.sessions.localhost:<port>`), so the runner dials it again,
-and the gateway starts beside it with the same secret, the app's address and
-the public half of the pass key alone. The session's answers and its pass
-name its gateway address (`<id>-<tag>`), never the sandbox's, and the pass
-says so (`via: 'gateway'`); the app gives the gateway, and only it, the
+(`http://{session}.sessions.localhost:<port>`), where the runner's next call
+reaches it, and the gateway starts beside it with the same secret, the app's
+address and the public half of the pass key alone. The session's answers and
+its pass name its gateway address (`<id>-<tag>`), never the sandbox's, and the
+pass says so (`via: 'gateway'`); the app gives the gateway, and only it, the
 sandbox's route; a refused pass reads at the gateway exactly as the host
 words it; the client takes the address as the gateway's for that session
 (`readHostAddress` with `gatewaySessionId`) and would refuse the sandbox's
@@ -185,22 +271,35 @@ it no more. Like the gateway's case, it needs `*.localhost` to resolve.
   `src/testing/machine.ts`). After each case, every fake CLI's recorded call
   must have seen that machine's home and no config folder.
 - **No real credential.** Every secret is made by the test or is a stand-in,
-  and none may show in what the app (each of its three runs), the gateway or
-  the runner printed, nor in any entry logged where the conversation client
-  runs (the client's fibers and the test's, each entry kept whole as JSON:
-  its message parts, its cause and its annotations): the runner's secret, the
-  auth secret, the pass key, the session secrets key, the session's token and
-  every pass, the client's included. The processes it
-  starts get none of the runner's secret variables (`RUNNER_SECRET_VARIABLES`,
-  which the runner's `localProvider.ts` hands on: an E2B key, a git token, an
-  API key) and
-  no `CONSOLA_` setting from the developer's shell, only the test's stand-ins.
+  and none may show in what the app (each of its runs), the gateway or any
+  runner printed (one a case stopped or killed, and the one that took its
+  session over), nor in any entry logged where the conversation client runs
+  (the client's fibers and the test's, each entry kept whole as JSON: its
+  message parts, its cause and its annotations): the pool's token, the
+  workspace's model key, every token the stand-in GitHub minted (a renewal's
+  rotated ones too), the auth
+  secret, the gateway's secret, the pass key, the session secrets key, the
+  connection secrets key, the GitHub App's client secret and private key, the
+  person's session token and every pass, the client's included. None but the
+  person's session token and passes may show in what the app answered the
+  person either (every body `askApp` read: a session, its record, its
+  options, the model key's view): the model key and the git tokens reach the
+  runner's claim alone. The processes it starts get none of the runner's
+  secret variables (`RUNNER_SECRET_VARIABLES`: its token, an E2B key), none of
+  the variables it no longer reads (`NO_LONGER_READ`: a git token, an API
+  key), both of which the runner's `localProvider.ts` hands on, and no
+  `CONSOLA_` setting from the developer's shell, only the test's stand-ins.
   Fixtures use Acme, Sprocket and the `sprocket` org.
-- **Nothing is left running.** A case ends its sandboxes, the runner and the
-  app, and the teardown kills whatever a failed case left.
+- **Nothing is left running.** A case ends its sandboxes, every runner, the
+  app and the stand-in GitHub, and the teardown kills whatever a failed case
+  left: every runner it started, the processes below them, and every process
+  group the sandboxes on the root recorded (`sandbox.json`'s `pids` and
+  `hostPid`: a sandbox's commands outlive the runner that started them). The
+  test reads only those numbers and ids from a sandbox's record, which holds
+  its variables, the model key among them.
 - **It uses the host's and the runner's testing rings by path**, as
   `@consola/conversation-ui`'s browser tests use the host's; `packages/host/AGENTS.md`
-  ("The rings") and `packages/runner/AGENTS.md` ("Tests") list what it
+  ("The rings") and `apps/runner/AGENTS.md` ("Tests") list what it
   reaches, so a change there runs this test too.
 
 ## Running it

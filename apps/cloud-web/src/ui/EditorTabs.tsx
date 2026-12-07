@@ -3,8 +3,9 @@ import type { FactoryTabs } from '../domain/factoryTabs';
 import { isMarkdownPath } from '../domain/markdownView';
 
 /**
- * The files open on a factory's definition, as tabs over the editor. A tab names its file (a
- * skill's file by its skill too, as `release/SKILL.md`), shows a dot once the file is changed and
+ * The files open on a factory's definition, as tabs over the editor. A tab names its file (one in
+ * a folder of its folder by that folder too, as `review/agent.md` or `release/SKILL.md`, since
+ * every agent's file is an `agent.md`), shows a dot once the file is changed and
  * a count while it has problems; its × closes it, and keeps its changes. The dot gives way to the
  * × under the pointer, as editors do.
  */
@@ -72,9 +73,9 @@ export function EditorTabs({
   );
 }
 
-/** A tab's name: the file's own, with its skill's for a file inside one. */
+/** A tab's name: the file's own, with its folder's (an agent's, an automation's, a skill's) for one inside one. */
 function tabName(path: string): string {
   const parts = path.split('/');
-  if (parts[0] === 'skills' && parts.length > 2) return parts.slice(1).join('/');
+  if (parts.length > 2) return parts.slice(1).join('/');
   return parts.at(-1) ?? path;
 }

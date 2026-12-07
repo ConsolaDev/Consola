@@ -9,6 +9,7 @@ import type {
   PassAnswer,
   SessionAnswer,
   StopAnswer,
+  WaitingReason,
 } from './cloudSession';
 import { clockTime } from './runWords';
 import type { RecordCutOff } from './sessionChat';
@@ -29,8 +30,8 @@ export const SESSION_STATUS_WORDS: Readonly<Record<CloudSessionStatus, string>> 
   failed: 'Failed',
 };
 
-/** The API's `no_runner`: no runner is configured or connected for the workspace. */
-export const NO_RUNNER_WORDS = 'No runner is connected for this workspace.';
+/** The API's `no_runner`: no runner of Consola's pool is online. */
+export const NO_RUNNER_WORDS = 'No runner of Consola’s pool is online.';
 
 /**
  * What a session with no repository says where its repository would be: an agent run of a factory
@@ -43,6 +44,16 @@ export const NO_REPOSITORY_TITLE =
   'No repository: it works in an empty folder, with no git credentials, so it pushes nowhere.';
 
 export const STARTING_WORDS = 'Starting the sandbox…';
+
+/**
+ * What a starting session says in place of `STARTING_WORDS` while its start waits in the shared
+ * pool's line, by why: a reason the API gains fails the typecheck until it is worded.
+ */
+export const WAITING_WORDS: Readonly<Record<WaitingReason, string>> = {
+  workspace_cap:
+    'This workspace runs as many sessions at once as Consola’s pool allows. This one starts when one of them ends.',
+  runner_room: 'Waiting for a runner with room…',
+};
 
 /** Above a running session's chat: the sandbox is all there is. */
 export const UNPUSHED_CHANGES_WARNING =
@@ -134,24 +145,31 @@ export const AGENT_MODEL_WORDS =
 type Failed = Pick<CloudSession, 'error' | 'errorCode' | 'repository' | 'harness'>;
 
 /**
- * A failure the API decided itself, by its code. The last five are an agent run's that the API
+ * A failure the API decided itself, by its code. The agent run's codes are for a run the API
  * could not hand to a runner when the pull request's event arrived: it was recorded failed, and
- * nothing ran.
+ * nothing ran. The last five are the shared pool's.
  */
 const FAILURE_CODE_WORDS: Readonly<Record<CellFailureCode, (session: Failed) => string>> = {
   runner_restarted: () => 'The runner restarted.',
   runner_unreachable: () => 'The runner couldn’t be reached to start this session.',
   runner_failed: () => 'The runner stopped this session without saying why.',
   runner_unavailable: () =>
-    'No runner was connected when the pull request’s event arrived, so this run never started.',
+    'No runner was online when the pull request’s event arrived, so this run never started.',
   repository_not_offered: ({ repository }) =>
-    `The connected runner doesn’t offer ${repository ?? 'its repository'}, so this run never started.`,
+    `Consola can’t work on ${repository ?? 'its repository'}: this workspace’s GitHub connection doesn’t cover it.`,
   harness_not_offered: ({ harness }) =>
-    `The connected runner has no API key for ${HARNESS_NAMES[harness] ?? harness}, so this run never started.`,
+    `No runner ran ${HARNESS_NAMES[harness] ?? harness} at the time, so this never started.`,
   agent_run_invalid: () =>
     'Consola Cloud couldn’t put this run together from the factory’s files, so it never started.',
   connections_unresolved: () =>
     'An agent of this run names an MCP server that doesn’t resolve, so it never started.',
+  runner_lost: () => 'The runner running this session went away, and no other could take it over.',
+  start_waited_too_long: () => 'No runner had room for this session in time, so it never started.',
+  no_model_key: ({ harness }) =>
+    `This workspace has no ${HARNESS_NAMES[harness] ?? harness} key (Settings › Model keys), so this never started.`,
+  github_unavailable: () => 'GitHub didn’t answer when this started, so it never started.',
+  claim_unreadable: () =>
+    'Consola’s runner couldn’t read this session’s start from Consola’s API, so it never started. The fault is Consola’s, not the session’s.',
 };
 
 /**

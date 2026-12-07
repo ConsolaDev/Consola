@@ -6,20 +6,22 @@ import type {
   InstallationStore,
   WebhookSignatures,
 } from '../../application/gitHubPorts.js';
-import type { AgentRunPorts } from '../../application/ports.js';
+import type { AgentRunPorts, Log, LogFields } from '../../application/ports.js';
 import { receiveGitHubWebhook } from '../../application/webhooks.js';
 import type { WebhookOutcome } from '../../application/webhooks.js';
 import { GITHUB_PAYLOAD_MAX_BYTES } from '../../domain/webhooks.js';
 import { postGitHubWebhook } from './gitHubContract.js';
 
-/** Where the webhook route logs: ids, names and statuses, never a body, a signature or a key. */
-export type WebhookLog = Pick<Console, 'info' | 'warn'>;
-
 /**
- * The line logged for an outcome, and how loud. A delivery's id and event name are logged only
- * once its signature has checked: before that they are anyone's words.
+ * The line logged for an outcome, how loud, and its fields: the workspace, and a failure's cause
+ * as `err`. A delivery's id and event name are logged only once its signature has checked: before
+ * that they are anyone's words. Nothing logged holds a body, a signature or a key.
  */
-export function webhookLine(outcome: WebhookOutcome): { level: 'info' | 'warn'; line: string } {
+export function webhookLine(outcome: WebhookOutcome): {
+  level: 'info' | 'warn' | 'error';
+  line: string;
+  fields?: LogFields;
+} {
   const named =
     'delivery' in outcome
       ? `GitHub delivery ${outcome.delivery.deliveryId} (${outcome.delivery.event})`
@@ -52,13 +54,22 @@ export function webhookLine(outcome: WebhookOutcome): { level: 'info' | 'warn'; 
       };
     case 'unavailable':
       return {
-        level: 'warn',
-        line: `Could not record ${named}: the database did not answer (${outcome.reason}).`,
+        level: 'error',
+        line: `Could not record ${named}: the database did not answer.`,
+        fields: { err: outcome.error },
       };
     case 'duplicate':
-      return { level: 'info', line: `Refused ${named}: ${forWorkspace} had it already.` };
+      return {
+        level: 'info',
+        line: `Refused ${named}: ${forWorkspace} had it already.`,
+        fields: { workspaceId: outcome.holding.workspaceId },
+      };
     case 'recorded':
-      return { level: 'info', line: `Recorded ${named} for ${forWorkspace}.` };
+      return {
+        level: 'info',
+        line: `Recorded ${named} for ${forWorkspace}.`,
+        fields: { workspaceId: outcome.holding.workspaceId },
+      };
   }
 }
 
@@ -72,7 +83,7 @@ export type WebhookRouteDeps = {
   agentRuns?: AgentRunPorts;
   /** The GitHub App, which forgets an installation GitHub says changed; null when not configured. */
   github?: Pick<GitHubApp, 'forgetInstallation'> | null;
-  log: WebhookLog;
+  log: Log;
 };
 
 /**
@@ -104,8 +115,8 @@ export function webhookRoutes(app: OpenAPIHono, deps: WebhookRouteDeps): void {
         deliveryId: c.req.header('x-github-delivery'),
       },
     );
-    const { level, line } = webhookLine(outcome);
-    log[level](line);
+    const { level, line, fields } = webhookLine(outcome);
+    log[level](line, fields);
 
     switch (outcome.kind) {
       case 'recorded':

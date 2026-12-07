@@ -22,7 +22,9 @@ import {
 } from '@consola/conversation';
 import { AttachmentReadRpcGroup } from '@consola/conversation/attachmentRead';
 import { AttachmentUploadRpcGroup } from '@consola/conversation/attachmentUpload';
+import { RunningRpcGroup } from '@consola/conversation/running';
 import { SideChatsRpcGroup } from '@consola/conversation/sideChats';
+import { TurnItemImageRpcGroup } from '@consola/conversation/turnItemImage';
 import { WorktreesRpcGroup } from '@consola/conversation/worktrees';
 import { ProviderSetupError, ServerProvider } from '@consola/harness-core';
 import * as Schema from 'effect/Schema';
@@ -40,14 +42,19 @@ export const HOST_WS_METHODS = {
  * What a host offers beyond the thread: t3's `ExecutionEnvironmentCapabilities`, as far as a
  * conversation reads them. `freshContext`: a message sent with `freshContext: true` starts a new
  * provider session in the same thread (the composer's `/clear`). `sideChats`: the host forks the
- * session's thread into side chats and serves them (`/side` and `/btw`, CON-262). `worktrees`: the
- * host makes a worktree for the session's thread when its first message asks for one, and serves
- * the setup's progress and actions (`@consola/conversation/worktrees`; the desktop's machine host,
- * started with a worktrees folder).
+ * session's thread into side chats and serves them (`/side` and `/btw`, CON-262).
+ * `subagentThreads`: the host lets the threads of the session's subagents be followed and read, not
+ * written. `commandOutputStreaming`: the host streams a command's output
+ * (`subscribeCommandOutput`). `worktrees`: the host makes a worktree for the session's thread when
+ * its first message asks for one, and serves the setup's progress and actions
+ * (`@consola/conversation/worktrees`; the desktop's machine host, started with a worktrees folder).
+ * An older host says none of them.
  */
 export const HostEnvironmentCapabilities = Schema.Struct({
   freshContext: Schema.optionalKey(Schema.Boolean),
   sideChats: Schema.optionalKey(Schema.Boolean),
+  subagentThreads: Schema.optionalKey(Schema.Boolean),
+  commandOutputStreaming: Schema.optionalKey(Schema.Boolean),
   worktrees: Schema.optionalKey(Schema.Boolean),
 });
 export type HostEnvironmentCapabilities = typeof HostEnvironmentCapabilities.Type;
@@ -189,9 +196,11 @@ export const WsProjectsSearchEntriesRpc = Rpc.make(HOST_WS_METHODS.projectsSearc
 /**
  * Every method the client calls: the thread's, the session's two, the composer's two, an
  * attachment's upload (`@consola/conversation/attachmentUpload`), an attached image's read
- * (`@consola/conversation/attachmentRead`), the session's side chats
- * (`@consola/conversation/sideChats`) and a worktree's setup (`@consola/conversation/worktrees`),
- * the last four Consola's own: a host without one refuses it.
+ * (`@consola/conversation/attachmentRead`), an item's images
+ * (`@consola/conversation/turnItemImage`), the session's side chats
+ * (`@consola/conversation/sideChats`), what its agent has running
+ * (`@consola/conversation/running`) and a worktree's setup (`@consola/conversation/worktrees`),
+ * the last six Consola's own: a host without one refuses it.
  */
 export const ConversationRpcGroup = WsThreadRpcGroup.add(
   WsServerProbeRpc,
@@ -201,7 +210,9 @@ export const ConversationRpcGroup = WsThreadRpcGroup.add(
 )
   .merge(AttachmentUploadRpcGroup)
   .merge(AttachmentReadRpcGroup)
+  .merge(TurnItemImageRpcGroup)
   .merge(SideChatsRpcGroup)
+  .merge(RunningRpcGroup)
   .merge(WorktreesRpcGroup);
 
 /** t3's `AuthWebSocketTicketUse`: the socket's ticket is asked for the RPC socket. */

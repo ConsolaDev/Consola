@@ -50,6 +50,14 @@
       "types": "./src/orchestrationV2Timeline.ts",
       "import": "./src/orchestrationV2Timeline.ts"
     },
+    "./running": {
+      "types": "./src/running.ts",
+      "import": "./src/running.ts"
+    },
+    "./runningCommands": {
+      "types": "./src/runningCommands.ts",
+      "import": "./src/runningCommands.ts"
+    },
     "./sandboxLink": {
       "types": "./src/sandboxLink.ts",
       "import": "./src/sandboxLink.ts"
@@ -65,6 +73,10 @@
     "./worktrees": {
       "types": "./src/worktrees.ts",
       "import": "./src/worktrees.ts"
+    },
+    "./turnItemImage": {
+      "types": "./src/turnItemImage.ts",
+      "import": "./src/turnItemImage.ts"
     }
   },
   "scripts": {

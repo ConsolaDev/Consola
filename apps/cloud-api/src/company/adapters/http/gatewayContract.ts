@@ -5,9 +5,9 @@ import { GATEWAY_SOCKET_CHECKS_MAX } from '../../domain/sessionGateway.js';
  * The session gateway's routes (`apps/session-gateway`), which `gateway.ts` implements. The
  * gateway is no person: it presents `GATEWAY_SECRET` as a bearer token, compared as SHA-256 hashes
  * in constant time, and takes no session or `x-consola-workspace`, so the routes sit beside the
- * runner's socket, in the company suite's `OPEN_ROUTES`, and the check's POST outside the origin
- * check (`ORIGIN_EXEMPT`). Every answer is `Cache-Control: no-store`: a route names a sandbox's
- * credential. Answers are strict objects.
+ * shared pool's runners', in the company suite's `OPEN_ROUTES`, and the check's POST outside the
+ * origin check (`ORIGIN_EXEMPT`). Every answer is `Cache-Control: no-store`: a route names a
+ * sandbox's credential. Answers are strict objects.
  */
 
 /** Where the gateway's routes are. The check is a POST, so `ORIGIN_EXEMPT` names its path. */

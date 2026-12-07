@@ -14,6 +14,9 @@ import type {
 } from '@consola/conversation';
 import { createOrchestrationV2TurnItemVisibility } from '@consola/conversation/orchestrationV2Timeline';
 
+import { deriveThreadQueueSteering } from '@consola/conversation-client/state/thread-queue';
+import type { QueuedSendNow } from '@consola/conversation-client/state/thread-queue';
+
 import type { ItemOf } from '../items/messages.tsx';
 
 /**
@@ -66,6 +69,8 @@ export interface QueuedMessage {
    * fenced), which the host refuses to remove or start (its `decideQueuedRun`).
    */
   readonly own: boolean;
+  /** What Send now does with it, or null where it is not offered (never on the host's own). */
+  readonly sendNow: QueuedSendNow;
 }
 
 /**
@@ -74,12 +79,22 @@ export interface QueuedMessage {
  */
 export const HOST_MESSAGE_PREFIX = 'consola-host:';
 
+/**
+ * The host's words for a message into a turn that takes no more (its `TURN_TAKES_NO_MESSAGE`,
+ * which `facts.test.ts` holds this to): the host did not take it.
+ */
+export const TURN_TAKES_NO_MESSAGE = 'The current turn can take no more messages.';
+
 /** What a queued message reads as when the projection does not hold its message. */
 export const QUEUED_WITHOUT_TEXT = 'A queued message';
 
 export interface ComposerFacts {
   /** A turn is under way (preparing, starting, running, or waiting on the person). */
   readonly running: boolean;
+  /** The run whose turn is under way: what Send now names. */
+  readonly activeRunId: RunId | null;
+  /** A message being written may join the turn under way (⌘Enter); else it queues. */
+  readonly canSteer: boolean;
   /** The person's messages waiting for the running turn to end, in the order they will run. */
   readonly queued: readonly QueuedMessage[];
   /**
@@ -96,6 +111,8 @@ export interface ComposerFacts {
 
 const NO_FACTS: ComposerFacts = {
   running: false,
+  activeRunId: null,
+  canSteer: false,
   queued: [],
   queueHeld: false,
   requests: [],
@@ -112,7 +129,9 @@ const WAITING_ITEM = new Set(['pending', 'waiting', 'running']);
  * person's message. A queued message has no turn item until its turn starts: it is a run and a
  * message.
  */
-function queuedMessages(projection: OrchestrationV2ThreadProjection): QueuedMessage[] {
+function queuedRuns(
+  projection: OrchestrationV2ThreadProjection,
+): Array<OrchestrationV2ThreadProjection['runs'][number]> {
   const messages = new Map(projection.messages.map((message) => [message.id, message]));
   return projection.runs
     .filter((run) => {
@@ -124,14 +143,7 @@ function queuedMessages(projection: OrchestrationV2ThreadProjection): QueuedMess
       (left, right) =>
         (left.queuePosition ?? left.ordinal) - (right.queuePosition ?? right.ordinal) ||
         left.ordinal - right.ordinal,
-    )
-    .map((run) => ({
-      runId: run.id,
-      messageId: run.userMessageId,
-      text: messages.get(run.userMessageId)?.text ?? QUEUED_WITHOUT_TEXT,
-      held: run.queueHeld === true,
-      own: !run.userMessageId.startsWith(HOST_MESSAGE_PREFIX),
-    }));
+    );
 }
 
 const answerableBy = (request: OrchestrationV2RuntimeRequest | undefined): Answerable => {
@@ -186,9 +198,27 @@ export function composerFacts(projection: OrchestrationV2ThreadProjection | null
       });
     }
   }
-  const queued = queuedMessages(projection);
+  const inOrder = queuedRuns(projection);
+  const steering = deriveThreadQueueSteering(projection, {
+    waitsOnPerson: requests.some((request) => request.answerable.by === 'live'),
+    queuedInOrder: inOrder,
+  });
+  const messages = new Map(projection.messages.map((message) => [message.id, message]));
+  const queued = inOrder.map((run): QueuedMessage => {
+    const own = !run.userMessageId.startsWith(HOST_MESSAGE_PREFIX);
+    return {
+      runId: run.id,
+      messageId: run.userMessageId,
+      text: messages.get(run.userMessageId)?.text ?? QUEUED_WITHOUT_TEXT,
+      held: run.queueHeld === true,
+      own,
+      sendNow: own ? (steering.sendNow.get(run.id) ?? null) : null,
+    };
+  });
   return {
     running: projection.runs.some((run) => ACTIVE_RUN.has(run.status)),
+    activeRunId: steering.activeRunId,
+    canSteer: steering.canSteer,
     queued,
     queueHeld: queued.some((message) => message.held),
     requests,

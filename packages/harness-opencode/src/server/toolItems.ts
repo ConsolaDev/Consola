@@ -3,6 +3,7 @@ import { parseGrepOutput } from '@consola/harness-core/shared/grepOutput';
 import { HTML_RENDER_TOOL_NAME } from '@consola/harness-core/shared/htmlRender';
 import { resolveConsolaMcpToolId } from '@consola/harness-core/shared/consolaMcpToolPresentation';
 import {
+  commandDescription,
   formatReadToolLabel,
   formatSearchToolLabel,
 } from '@consola/harness-core/shared/toolActivity';
@@ -287,6 +288,8 @@ export function openCodeToolTurnItem(
       const exitCode = recordNumber(tool.completedMetadata, 'exit', 'exitCode');
       return {
         ...base,
+        // OpenCode names a call only once it runs or ended; its input says what it is for at once.
+        title: commandDescription(input) ?? base.title,
         type: 'command_execution',
         input: recordString(input, 'command', 'cmd') ?? stableJson(input),
         ...(output === undefined ? {} : { output }),

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import { createCloudSessionStore } from '../adapters/persistence/cloudSessions.js';
 import { createConnectionStore } from '../adapters/persistence/connections.js';
 import { mcpCalls, relayTokens } from '../adapters/persistence/connectionTables.js';
@@ -36,7 +38,7 @@ let close: () => Promise<void>;
 let store: ConnectionStore;
 let sessions: CloudSessionStore;
 let sealer: BoundSealer;
-let reported: string[];
+let reported: MemoryLog;
 let support: Factory;
 let deploys: Factory;
 
@@ -64,7 +66,7 @@ const connections = () =>
     clock: { nowSeconds: () => NOW },
     ids: { newId: () => `conn-${Math.random().toString(36).slice(2)}` },
     loopback: false,
-    report: (line) => reported.push(line),
+    log: reported.log,
   });
 
 /** Tokens a test can read: `token-<n>`, hashed as `hash(token-<n>)`. */
@@ -93,7 +95,7 @@ function runsWith(overrides: Partial<RelayRunPorts> = {}) {
     sealer,
     clock: { nowSeconds: () => NOW },
     ids: { newId: () => `call-${++calls}` },
-    report: (line) => reported.push(line),
+    log: reported.log,
     ...overrides,
   });
 }
@@ -123,7 +125,7 @@ beforeEach(async () => {
   sessions = createCloudSessionStore(db);
   sealer = createBoundSealer(KEY);
   tokens = testTokens();
-  reported = [];
+  reported = memoryLog();
   next = LISTED;
   const membership = fakeMembership();
   await makeTestWorkspace(db, membership, W, [
@@ -218,7 +220,7 @@ describe('resolve', () => {
         until: UNTIL,
       },
     });
-    expect(reported.join('\n')).not.toContain(API_KEY);
+    expect(reported.text()).not.toContain(API_KEY);
   });
 
   it('answers a run whose session is still starting: it has not ended', async () => {
@@ -384,8 +386,8 @@ describe('resolve', () => {
     );
     expect(answer).toEqual({ kind: 'unavailable' });
     expect((await store.findMcp(W, connectionId))?.health).toBe('needs_reconnect');
-    expect(reported).toEqual([expect.stringContaining(connectionId)]);
-    expect(reported.join('\n')).not.toMatch(/token-1|lin_api/);
+    expect(reported.messages()).toEqual([expect.stringContaining(connectionId)]);
+    expect(reported.text()).not.toMatch(/token-1|lin_api/);
   });
 
   it('answers unavailable without CONNECTION_SECRETS_KEY, and changes nothing', async () => {
@@ -409,7 +411,7 @@ describe('resolve across workspaces', () => {
       servers: [{ name: 'linear', connectionId, tools: ['list_issues'], bare: false }],
     });
     expect(await resolve(token)).toEqual({ kind: 'ended' });
-    expect(reported).toEqual([]);
+    expect(reported.messages()).toEqual([]);
   });
 });
 
@@ -579,12 +581,12 @@ describe('recordCalls', () => {
     expect(rows.map((r) => r.connectionId)).toEqual([kept]);
     // A dropped call's live list is not noted either.
     expect((await store.toolLists(W)).get(notGiven)?.liveHash).toBeNull();
-    expect(reported).toEqual([expect.stringMatching(/^Dropped 4 of 5 calls/)]);
+    expect(reported.messages()).toEqual([expect.stringMatching(/^Dropped 4 of 5 calls/)]);
   });
 
   it('records nothing for an empty report', async () => {
     await runsWith().recordCalls([]);
     expect(await db.select().from(mcpCalls)).toEqual([]);
-    expect(reported).toEqual([]);
+    expect(reported.messages()).toEqual([]);
   });
 });

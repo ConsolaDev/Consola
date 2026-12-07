@@ -40,26 +40,3 @@ export function noRunsWords(workspaceName: string): string {
 /** Runs there are, but none the filters let through. */
 export const NO_MATCH_TITLE = 'No runs match these filters';
 export const NO_MATCH_WORDS = 'Try fewer filters, or clear them to see every run.';
-
-/** A request's conversation, which this build cannot show yet. */
-export const CONVERSATION_LATER_TITLE = 'The orchestrator’s conversation shows here';
-export const CONVERSATION_LATER_WORDS =
-  'Once requests run in Consola Cloud, its replies, the automations it starts and your follow-ups appear under the request, and you can answer it from here.';
-
-/** An agent step's conversation, which this build cannot show yet. */
-export const AGENT_CONVERSATION_LATER_WORDS =
-  'The agent’s conversation shows here once steps run in Consola Cloud.';
-
-/** A request whose orchestrator asked something, with no way to read or answer it here yet. */
-export function questionOpenWords(until: string): string {
-  return `The orchestrator asked a question. It waits for an answer until ${clockTime(until)}; the question and your answer will show here once its conversation does.`;
-}
-
-/** An automation that started no steps yet. */
-export const NO_STEPS_WORDS = 'No steps have started yet.';
-
-/** A request's Automations tab, before its orchestrator started any. */
-export const NO_AUTOMATIONS_STARTED = 'The orchestrator hasn’t started any automations yet.';
-
-/** A request that started no automations yet. */
-export const NO_CHILDREN_WORDS = 'None started yet.';

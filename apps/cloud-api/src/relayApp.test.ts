@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import type { ZodType } from 'zod';
 import { systemClock } from './company/adapters/clock/systemClock.js';
 import {
@@ -57,7 +58,12 @@ function captureLogs(): () => string {
   const spies = (['log', 'error', 'warn', 'info', 'debug'] as const).map((level) =>
     vi.spyOn(console, level).mockImplementation(() => {}),
   );
-  return () => spies.flatMap((spy) => spy.mock.calls.flat().map(String)).join('\n');
+  // What the app logs from now on, and all a harness started after this logs.
+  const from = harness;
+  const fresh = harness.logged.since();
+  const appLogged = () => fresh.text() + (harness === from ? '' : harness.logged.text());
+  return () =>
+    [appLogged(), ...spies.flatMap((spy) => spy.mock.calls.flat().map(String))].join('\n');
 }
 
 let harness: Harness;
@@ -179,7 +185,7 @@ async function aRunningRun(): Promise<Running> {
     sealer: createBoundSealer(SECRETS_KEY),
     clock: systemClock,
     ids: randomIds,
-    report: () => {},
+    log: memoryLog().log,
   });
   const { token } = await runs.mint({
     workspaceId: owner.workspaceId,

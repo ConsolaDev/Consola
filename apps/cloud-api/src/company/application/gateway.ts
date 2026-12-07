@@ -65,8 +65,7 @@ export async function gatewayAppDocument(
  * Where the gateway forwards a session's traffic: its host's address and the headers its sandbox
  * needs (a locked sandbox's credential, opened from the seal). `not_found` for a session that
  * does not run, has no address yet, or whose address the deployment does not call; `unavailable`
- * when its headers cannot be opened (sealed under a key the app no longer has), which its runner
- * reports again after its next `hello`.
+ * when its headers cannot be opened (sealed under a key the app no longer has).
  */
 export type GatewayRouteAnswer =
   | { kind: 'ok'; hostUrl: string; headers: HostHeaders }
@@ -78,7 +77,7 @@ export type GatewayRouteAnswer =
  * it: the gateway checks each request's pass for the session itself, and the pass was signed for
  * a person who saw the session at most five minutes before (`issuePass`). The address is held to
  * what the app itself would call (`hostAddressAllowed`), so a runner cannot point the gateway at
- * an address the deployment does not reach; one it does not is reported by session id alone.
+ * an address the deployment does not reach; one it does not is logged by session id alone.
  */
 export async function gatewayRoute(
   ports: GatewayPorts,
@@ -89,8 +88,9 @@ export async function gatewayRoute(
   const { session, hostHeaders } = found;
   if (session.status !== 'running' || session.hostUrl === null) return { kind: 'not_found' };
   if (!hostAddressAllowed(session.hostUrl, ports.addresses)) {
-    ports.report(
+    ports.log.warn(
       `Session ${session.id}: its host's address is not one this deployment calls (SANDBOX_HOST_SUFFIXES, LOCAL_SANDBOXES), so the gateway was given no route to it.`,
+      { sessionId: session.id },
     );
     return { kind: 'not_found' };
   }

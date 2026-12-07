@@ -110,7 +110,9 @@ export function routeBook(
         return answer;
       case 'unavailable':
         if (held === null) return answer;
-        ports.log(`session ${sessionId}: the API did not answer; its route held is kept`);
+        ports.log.warn(`session ${sessionId}: the API did not answer; its route held is kept`, {
+          sessionId,
+        });
         return { kind: 'route', route: held };
     }
   }
@@ -158,6 +160,13 @@ export function routeBook(
     /** How many routes and unknown ids are held. */
     size(): number {
       return entries.size;
+    },
+
+    /** Every sandbox header value of the routes held: credentials, while they are held. */
+    credentials(): string[] {
+      return [...entries.values()].flatMap((entry) =>
+        entry.kind === 'route' ? Object.values(entry.route.headers) : [],
+      );
     },
   };
 }

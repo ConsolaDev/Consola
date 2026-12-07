@@ -1,22 +1,21 @@
 import { CODE_REVIEW_TEAM_FILES, SLACK_NO_REPLY } from '@consola/factory-spec';
-import type { FollowUp } from '@consola/runner-protocol';
+import type { AgentRun, FollowUp } from '@consola/runner-protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import type { Database } from '../adapters/persistence/database.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import { createSlackStores } from '../adapters/persistence/slackStores.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
+import type { CloudSession } from '../domain/cloudSession.js';
 import type { ServerProblem } from '../domain/mcpConnections.js';
 import type { Factory, FactoryFile } from '../domain/factory.js';
 import type { InstalledSlackApp, SlackEventCallback } from '../domain/slackEvents.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
-import type {
-  HostFollowUpAnswer,
-  Offer,
-  PassSigner,
-  RunnerChannel,
-  SessionStartRequest,
-} from './ports.js';
+import type { HostFollowUpAnswer, PassSigner } from './ports.js';
+import { fakePool, REFUSED_BY } from './sessionPool.test-helpers.js';
+import type { FakeFacts } from './sessionPool.test-helpers.js';
 import type { LinkTokens } from './slackPorts.js';
 import {
   countingTokens,
@@ -45,9 +44,10 @@ let factory: Factory;
 let hidden: Factory;
 let app: InstalledSlackApp;
 let slack: FakeSlack;
-let lines: string[];
-let starts: Array<[string, SessionStartRequest]>;
-let runnerStops: string[];
+let lines: MemoryLog;
+/** What the pool was handed to queue, and the ids it was told to stop. */
+let queued: Array<{ session: CloudSession; agentRun: AgentRun | null }>;
+let stops: string[];
 let tokens: LinkTokens;
 let sessionIds: number;
 /** What `serversForRun` finds wrong, by agent name: nothing, unless a test says so. */
@@ -66,21 +66,15 @@ let passes: PassSigner | null;
 /** Signs nothing: a pass here is its claims, as JSON, so a test can read what was signed. */
 const passSigner: PassSigner = { sign: async (claims) => `pass:${JSON.stringify(claims)}` };
 
-const offer: Offer = {
-  runnerId: 'runner-1',
-  repositories: ['sprocket/catalog-portal'],
-  harnesses: ['claude'],
-};
-
 beforeEach(async () => {
   ({ db, close } = await openTestDatabase());
   membership = fakeMembership();
   ({ factory, hidden } = await holdSprocket(db, membership));
   app = await installSlackApp(db, factory);
   slack = fakeSlackApi();
-  lines = [];
-  starts = [];
-  runnerStops = [];
+  lines = memoryLog();
+  queued = [];
+  stops = [];
   tokens = countingTokens();
   sessionIds = 0;
   clockNow = NOW;
@@ -96,22 +90,20 @@ afterEach(async () => {
   await close();
 });
 
-function ports(connected: Offer | null = offer): SlackRequestPorts {
+function ports(facts: Partial<FakeFacts> = {}): SlackRequestPorts {
   const stores = createDrizzleStores(db);
   const slackStores = createSlackStores(db);
-  const runners: RunnerChannel = {
-    connected: () => connected,
-    startSession: async (runnerId, request) => {
-      if (unreachable) throw new Error('The socket is closed.');
-      starts.push([runnerId, request]);
-    },
-    stopSession: async (_runnerId, sessionId) => {
-      runnerStops.push(sessionId);
-    },
-  };
+  const held = fakePool(facts);
+  held.pool.queue.mockImplementation(async (session, agentRun) => {
+    if (unreachable) throw new Error('The pool is closed.');
+    queued.push({ session, agentRun });
+  });
+  held.pool.stop.mockImplementation(async (session) => {
+    stops.push(session.id);
+  });
   return {
     sessions: stores.cloudSessions,
-    runners,
+    pool: held.pool,
     ids: { newId: () => `session-${++sessionIds}` },
     clock: { nowSeconds: () => clockNow },
     factories: stores.factories,
@@ -145,9 +137,7 @@ function ports(connected: Offer | null = offer): SlackRequestPorts {
     sealer: markingSealer,
     publicUrl: PUBLIC_URL,
     statusMemory,
-    report: (line) => {
-      lines.push(line);
-    },
+    log: lines.log,
   };
 }
 
@@ -172,8 +162,8 @@ const mention = (over: Record<string, unknown> = {}) =>
     ...over,
   });
 
-const handle = (callback: SlackEventCallback, connected?: Offer | null) =>
-  handleSlackEvent(ports(connected), app, callback);
+const handle = (callback: SlackEventCallback, facts?: Partial<FakeFacts>) =>
+  handleSlackEvent(ports(facts), app, callback);
 
 /** The one reply only the author saw, and nothing posted for everyone. */
 function whispered() {
@@ -337,7 +327,7 @@ describe("a factory's bot", () => {
       reason: 'a message in a channel, with no mention of the bot',
     });
     expect(slack.calls).toEqual([]);
-    expect(lines.at(-1)).toMatch(
+    expect(lines.messages().at(-1)).toMatch(
       /^Dropped Slack event Ev0\d+ \(message\) for factory .+: a message in a channel/,
     );
   });
@@ -363,7 +353,7 @@ describe("a factory's bot", () => {
     expect(await handle(mention())).toEqual({ kind: 'link-sent' });
     const marked = await createSlackStores(db).apps.get('sprocket', factory.id);
     expect(marked?.needsReinstall).toBe(true);
-    expect(lines.some((line) => line.includes('token_revoked'))).toBe(true);
+    expect(lines.messages().some((line) => line.includes('token_revoked'))).toBe(true);
   });
 
   it('logs any other refusal with ids, and never what anyone wrote or a token', async () => {
@@ -372,10 +362,10 @@ describe("a factory's bot", () => {
     expect((await createSlackStores(db).apps.get('sprocket', factory.id))?.needsReinstall).toBe(
       false,
     );
-    for (const line of lines) {
+    for (const line of lines.messages()) {
       expect(line).not.toMatch(/price the catalog|xoxb|token-1/);
     }
-    expect(lines).toContain(
+    expect(lines.messages()).toContain(
       `Slack refused chat.postEphemeral for factory ${factory.id}: channel_not_found.`,
     );
   });
@@ -424,7 +414,7 @@ describe('starting a request from Slack', () => {
       hostUrl: null,
       error: null,
       errorCode: null,
-      runnerId: 'runner-1',
+      runnerId: null,
       createdAt: NOW,
       endedAt: null,
       origin: {
@@ -472,7 +462,6 @@ describe('starting a request from Slack', () => {
     );
     if (read.kind !== 'found') throw new Error(read.kind);
     expect(read.run).toMatchObject({
-      kind: 'request',
       title: 'price the catalog in euros',
       status: 'queued',
       trigger: 'event',
@@ -488,15 +477,14 @@ describe('starting a request from Slack', () => {
     });
     expect(read).toMatchObject({ conversation: 'session-1' });
 
-    const [[runnerId, start] = []] = starts;
-    expect(runnerId).toBe('runner-1');
-    expect(start).toMatchObject({
-      sessionId: 'session-1',
+    const [start] = queued;
+    expect(start?.session).toMatchObject({
+      id: 'session-1',
       workspaceId: 'sprocket',
       repository: 'sprocket/catalog-portal',
       harness: 'claude',
-      agentRun: { agent: 'orchestrator' },
     });
+    expect(start?.agentRun).toMatchObject({ agent: 'orchestrator' });
     expect(start?.agentRun).not.toHaveProperty('checkout');
     expect(start?.agentRun?.prompt).toContain('# Request from Slack');
     expect(start?.agentRun?.prompt).toContain('```text\nprice the catalog in euros\nSee #42.\n```');
@@ -563,15 +551,15 @@ describe('starting a request from Slack', () => {
       ['C0CATALOG', '1795000000.000100', words],
       ['C0CATALOG', '1795000000.000100', words],
     ]);
-    expect(starts).toEqual([]);
+    expect(queued).toEqual([]);
     expect(await createDrizzleStores(db).cloudSessions.find('session-1')).toBeNull();
   });
 
   it('starts a request for a factory listing no repository, with none, and checks only the harness', async () => {
     await saveFiles(CODE_REVIEW_TEAM_FILES);
-    // The runner offers no repository this factory could name: none is asked for.
-    const noRepositoryOffered = { ...offer, repositories: ['sprocket/catalog-api'] };
-    const outcome = await handle(mention(), noRepositoryOffered);
+    // The pool lists no repository this factory could name: none is asked for.
+    const noRepositoryListed = { repositories: ['sprocket/catalog-api'] };
+    const outcome = await handle(mention(), noRepositoryListed);
     expect(outcome).toMatchObject({
       kind: 'started',
       session: { id: 'session-1', repository: null, status: 'starting', personId: null },
@@ -581,8 +569,8 @@ describe('starting a request from Slack', () => {
       origin: { kind: 'slack', factoryId: factory.id },
     });
 
-    const [[, start] = []] = starts;
-    expect(start).toMatchObject({ sessionId: 'session-1', repository: null, harness: 'claude' });
+    const [start] = queued;
+    expect(start?.session).toMatchObject({ id: 'session-1', repository: null, harness: 'claude' });
     expect(start?.agentRun).not.toHaveProperty('checkout');
     expect(start?.agentRun?.prompt).toContain(
       'No repository is checked out: your working folder, `/workspace/repo`, is empty.',
@@ -601,7 +589,6 @@ describe('starting a request from Slack', () => {
     );
     if (read.kind !== 'found') throw new Error(read.kind);
     expect(read.run).toMatchObject({
-      kind: 'request',
       triggerDetail: 'slack_mention',
       item: { kind: 'slack', repo: null, number: null },
     });
@@ -614,27 +601,29 @@ describe('starting a request from Slack', () => {
     ]);
 
     // The harness is still checked.
-    expect(
-      await handle(mention({ ts: '1795000070.000100' }), { ...offer, harnesses: ['codex'] }),
-    ).toEqual({ kind: 'harness_not_offered' });
-    expect(starts).toHaveLength(1);
+    expect(await handle(mention({ ts: '1795000070.000100' }), REFUSED_BY.harness_not_run)).toEqual({
+      kind: 'harness_not_offered',
+    });
+    expect(queued).toHaveLength(1);
   });
 
   it("says in the thread why the runner cannot take it, in the words an automation's run gets", async () => {
     await saveFiles(TEAM_FILES);
-    expect(await handle(mention(), null)).toEqual({ kind: 'runner_unavailable' });
-    expect(await handle(mention(), { ...offer, repositories: ['sprocket/catalog-api'] })).toEqual({
+    expect(await handle(mention(), REFUSED_BY.runners_offline)).toEqual({
+      kind: 'runner_unavailable',
+    });
+    expect(await handle(mention(), REFUSED_BY.repository_not_covered)).toEqual({
       kind: 'repository_not_offered',
     });
-    expect(await handle(mention(), { ...offer, harnesses: ['codex'] })).toEqual({
+    expect(await handle(mention(), REFUSED_BY.harness_not_run)).toEqual({
       kind: 'harness_not_offered',
     });
     expect(postedInThreads().map(([, , text]) => text)).toEqual([
-      'No runner was connected for this workspace, so nothing ran.',
-      'The runner does not offer this repository, so nothing ran.',
-      "The runner does not offer the first agent's harness, so nothing ran.",
+      "No runner of Consola's pool was online, so nothing ran.",
+      "Consola cannot work on this repository: the workspace's GitHub connection does not cover it.",
+      "No runner ran the first agent's harness at the time, so nothing ran.",
     ]);
-    expect(starts).toEqual([]);
+    expect(queued).toEqual([]);
   });
 
   it("answers in the thread with the first problem when an agent's server does not resolve, and starts nothing", async () => {
@@ -655,7 +644,7 @@ describe('starting a request from Slack', () => {
     expect(postedInThreads().map(([, , text]) => text)).toEqual([
       'Cloud runs cannot reach `linear` yet.',
     ]);
-    expect(starts).toEqual([]);
+    expect(queued).toEqual([]);
     expect(await createDrizzleStores(db).cloudSessions.find('session-1')).toBeNull();
   });
 
@@ -666,7 +655,7 @@ describe('starting a request from Slack', () => {
     expect(postedInThreads().map(([, , text]) => text)).toEqual([
       "I couldn't read this message's link from Slack, so nothing started. Try again in a moment.",
     ]);
-    expect(starts).toEqual([]);
+    expect(queued).toEqual([]);
   });
 
   it('starts nothing when the plan cannot be read, and logs why', async () => {
@@ -677,7 +666,9 @@ describe('starting a request from Slack', () => {
     expect(postedInThreads().map(([, , text]) => text)).toEqual([
       'The run could not be planned from its factory files, so nothing ran.',
     ]);
-    expect(lines.some((line) => line.includes('the protocol refuses the start'))).toBe(true);
+    expect(lines.messages().some((line) => line.includes('the protocol refuses the start'))).toBe(
+      true,
+    );
     expect(await createDrizzleStores(db).cloudSessions.find('session-1')).toBeNull();
   });
 
@@ -695,8 +686,8 @@ describe('starting a request from Slack', () => {
     await saveFiles(TEAM_FILES);
     await handle(mention());
     await handle(mention({ ts: '1795000050.000100', thread_ts: '1795000000.000100' }));
-    for (const line of lines) expect(line).not.toMatch(/price the catalog|xoxb/);
-    expect(lines).toContain(
+    for (const line of lines.messages()) expect(line).not.toMatch(/price the catalog|xoxb/);
+    expect(lines.messages()).toContain(
       `Started the request of Slack user U0FAY to factory ${factory.id} as run session-1.`,
     );
   });
@@ -777,7 +768,7 @@ describe('a reply in the thread of an open request', () => {
       },
     ]);
     // Nothing more started.
-    expect(starts).toHaveLength(1);
+    expect(queued).toHaveLength(1);
     expect(await createDrizzleStores(db).cloudSessions.find('session-2')).toBeNull();
   });
 
@@ -874,7 +865,7 @@ describe('a reply in the thread of an open request', () => {
     expect(slack.calls).toEqual([]);
     expect(hostSent).toEqual([]);
     expect(await createSlackStores(db).links.findRequest('hash:token-1')).toBeNull();
-    expect(lines).toContain(
+    expect(lines.messages()).toContain(
       `Did not take the reply of Slack user U0BOB of factory ${factory.id}: not-linked.`,
     );
   });
@@ -899,7 +890,7 @@ describe('a reply in the thread of an open request', () => {
       reason: 'a reply in a thread that holds no request of this factory',
     });
     expect(slack.calls).toEqual([]);
-    expect(starts).toHaveLength(1);
+    expect(queued).toHaveLength(1);
   });
 
   it('delivers the same message once, however often Slack sends it, and says nothing again', async () => {
@@ -926,7 +917,7 @@ describe('a reply in the thread of an open request', () => {
     });
     expect(hostSent).toEqual([]);
     expect(slack.calls).toEqual([]);
-    expect(starts).toHaveLength(1);
+    expect(queued).toHaveLength(1);
   });
 
   it('tells only the author when the run is still starting, and to send it again', async () => {
@@ -976,14 +967,14 @@ describe('a reply in the thread of an open request', () => {
     expect(slack.of('chat.postEphemeral')).toEqual([]);
     // Told what the thread said, and no second "On it": the thread's first post linked a run.
     expect(slack.of('conversations.replies')).toHaveLength(1);
-    expect(starts[1]?.[1].agentRun?.prompt).toContain(
+    expect(queued[1]?.agentRun?.prompt).toContain(
       "<@U0BOT> (this factory's bot):\nPriced it in euros.",
     );
     expect(slack.of('chat.postMessage')).toEqual([]);
     expect(slack.of('reactions.add').map((call) => call.args.timestamp)).toEqual([
       '1795000050.000100',
     ]);
-    expect(lines).toContain(
+    expect(lines.messages()).toContain(
       `Followed up run session-1 with the message of Slack user U0FAY to factory ${factory.id}: not_running.`,
     );
   });
@@ -1026,8 +1017,12 @@ describe('a reply in the thread of an open request', () => {
       answer: 'failed',
     });
     expect(whispered()?.args.text).toBe(UNREACHABLE);
-    expect(lines).toContain(
-      `Could not follow up run session-1 with the message of Slack user U0FAY to factory ${factory.id}: The pass key cannot sign.`,
+    expect(lines.lines()).toContainEqual(
+      expect.objectContaining({
+        level: 'error',
+        msg: `Could not follow up run session-1 with the message of Slack user U0FAY to factory ${factory.id}.`,
+        err: expect.objectContaining({ message: 'The pass key cannot sign' }),
+      }),
     );
   });
 
@@ -1037,7 +1032,7 @@ describe('a reply in the thread of an open request', () => {
     serverProblems.set('review', [
       { server: 'linear', code: 'not_in_cloud_runs_yet', message: 'Cloud runs cannot reach it.' },
     ]);
-    expect(await handle(replyInThread(), null)).toEqual({
+    expect(await handle(replyInThread(), REFUSED_BY.runners_offline)).toEqual({
       kind: 'follow-up',
       sessionId: 'session-1',
       answer: 'delivered',
@@ -1066,7 +1061,7 @@ describe('a reply in the thread of an open request', () => {
       posted: 'done',
       taken: ['1795000000.000100', '1795000050.000100:reply'],
     });
-    expect(starts).toHaveLength(1);
+    expect(queued).toHaveLength(1);
   });
 
   it('joins a message the run takes before its turn was answered to that turn', async () => {
@@ -1118,7 +1113,7 @@ describe('a reply in the thread of an open request', () => {
     expect(slack.of('conversations.replies').map((call) => call.args)).toEqual([
       { channel: 'C0CATALOG', ts: '1795000000.000100', latest: '1795000050.000100', limit: 200 },
     ]);
-    const prompt = starts[1]?.[1].agentRun?.prompt ?? '';
+    const prompt = queued[1]?.agentRun?.prompt ?? '';
     expect(prompt).toContain(
       "A person asked for this run by writing in a Slack thread where the factory's bot answered before.",
     );
@@ -1148,7 +1143,7 @@ describe('a reply in the thread of an open request', () => {
 
   it('lets only a plain reply stay quiet: a mention is never offered the marker', async () => {
     // The request a mention started, and a mention that follows it up, offer no marker.
-    expect(starts[0]?.[1].agentRun?.prompt).not.toContain(SLACK_NO_REPLY);
+    expect(queued[0]?.agentRun?.prompt).not.toContain(SLACK_NO_REPLY);
     await hostUp();
     expect(await handle(replyInThread())).toMatchObject({ answer: 'delivered' });
     expect(hostSent.at(-1)?.followUp.authorLabel).toBe('a teammate in Slack');
@@ -1161,7 +1156,7 @@ describe('a reply in the thread of an open request', () => {
       kind: 'started',
       session: { id: 'session-2' },
     });
-    expect(starts[1]?.[1].agentRun?.prompt).toContain(
+    expect(queued[1]?.agentRun?.prompt).toContain(
       `end your turn with exactly \`${SLACK_NO_REPLY}\` as your whole final message`,
     );
     expect((await createSlackStores(db).requests.ofSession('session-2'))?.taken).toEqual([
@@ -1179,8 +1174,8 @@ describe('a reply in the thread of an open request', () => {
       kind: 'started',
       session: { id: 'session-2' },
     });
-    expect(starts[1]?.[1].agentRun?.prompt).not.toContain('earlier messages');
-    expect(lines).toContain(
+    expect(queued[1]?.agentRun?.prompt).not.toContain('earlier messages');
+    expect(lines.messages()).toContain(
       `Read no thread for the request of Slack user U0FAY to factory ${factory.id}: missing_scope. It starts without it.`,
     );
   });
@@ -1219,8 +1214,8 @@ describe('a reply in the thread of an open request', () => {
   it('logs ids and what became of it alone, never what the person wrote', async () => {
     await hostUp();
     await handle(replyInThread());
-    for (const line of lines) expect(line).not.toMatch(/cart page|xoxb|pass:/);
-    expect(lines).toContain(
+    for (const line of lines.messages()) expect(line).not.toMatch(/cart page|xoxb|pass:/);
+    expect(lines.messages()).toContain(
       `Followed up run session-1 with the message of Slack user U0FAY to factory ${factory.id}: delivered.`,
     );
   });
@@ -1265,7 +1260,7 @@ describe('a request in a thread of its own people', () => {
       thread_ts: '1794999000.000100',
     });
     expect(await handle(asked)).toMatchObject({ kind: 'started', session: { id: 'session-1' } });
-    const prompt = starts[0]?.[1].agentRun?.prompt ?? '';
+    const prompt = queued[0]?.agentRun?.prompt ?? '';
     expect(prompt).toContain(
       [
         '```text',
@@ -1278,7 +1273,9 @@ describe('a request in a thread of its own people', () => {
       ].join('\n'),
     );
     expect(prompt).not.toContain('another organisation');
-    for (const line of lines) expect(line).not.toMatch(/cart is slow|Since Monday|U0BOB|U0EVE/);
+    for (const line of lines.messages()) {
+      expect(line).not.toMatch(/cart is slow|Since Monday|U0BOB|U0EVE/);
+    }
     expect(postedInThreads()).toEqual([
       [
         'C0CATALOG',
@@ -1308,7 +1305,7 @@ describe('a request in a thread of its own people', () => {
       sharedChannel: true,
     };
     expect(await handle(asked)).toMatchObject({ kind: 'started' });
-    const prompt = starts[0]?.[1].agentRun?.prompt ?? '';
+    const prompt = queued[0]?.agentRun?.prompt ?? '';
     expect(prompt).toContain('Placed in ours.');
     expect(prompt).not.toContain('Unplaced.');
   });
@@ -1419,7 +1416,7 @@ describe('when something fails once Slack has its answer', () => {
         startedBy: 'person-fay',
       },
     });
-    expect(starts).toEqual([]);
+    expect(queued).toEqual([]);
     expect(postedInThreads()).toEqual([
       [
         'C0CATALOG',
@@ -1427,8 +1424,12 @@ describe('when something fails once Slack has its answer', () => {
         'Something went wrong starting this request. Please try again.',
       ],
     ]);
-    expect(lines).toContain(
-      `Could not start the request of Slack user U0FAY to factory ${factory.id} as run session-1: Connection terminated unexpectedly.`,
+    expect(lines.lines()).toContainEqual(
+      expect.objectContaining({
+        level: 'error',
+        msg: `Could not start the request of Slack user U0FAY to factory ${factory.id} as run session-1.`,
+        err: expect.objectContaining({ message: 'Connection terminated unexpectedly' }),
+      }),
     );
   });
 
@@ -1490,10 +1491,10 @@ describe("Slack's Stop button", () => {
     await hostUp();
     expect(await handle(stopPressed())).toEqual({ kind: 'stopped', sessionId: 'session-1' });
     expect(await sessionOf('session-1')).toMatchObject({ status: 'stopped', endedAt: NOW });
-    expect(runnerStops).toEqual(['session-1']);
+    expect(stops).toEqual(['session-1']);
     // The session's follower says that the run stopped, and moves the status: nothing here does.
     expect(slack.calls).toEqual([]);
-    expect(lines).toContain(
+    expect(lines.messages()).toContain(
       `Stopped run session-1 for Slack user U0FAY of factory ${factory.id}: ok.`,
     );
   });
@@ -1524,7 +1525,7 @@ describe("Slack's Stop button", () => {
       kind: 'slack-connect',
     });
     expect(await sessionOf('session-1')).toMatchObject({ status: 'starting' });
-    expect(runnerStops).toEqual([]);
+    expect(stops).toEqual([]);
     expect(statuses()).toEqual([]);
   });
 
@@ -1538,7 +1539,7 @@ describe("Slack's Stop button", () => {
       { channel: 'C0CATALOG', threadTs: '1795000000.000100', status: 'active' },
     ]);
     expect(await sessionOf('session-1')).toMatchObject({ status: 'failed' });
-    expect(runnerStops).toEqual([]);
+    expect(stops).toEqual([]);
   });
 
   it('only moves the status back to active in a thread with no request of the factory', async () => {
@@ -1549,7 +1550,7 @@ describe("Slack's Stop button", () => {
       { channel: 'C0CATALOG', threadTs: '1795000500.000100', status: 'active' },
     ]);
     expect(await sessionOf('session-1')).toMatchObject({ status: 'starting' });
-    expect(lines).toContain(
+    expect(lines.messages()).toContain(
       `Stopped nothing for Slack user U0FAY of factory ${factory.id}: no run of the factory starts or runs in the thread.`,
     );
   });

@@ -1,12 +1,6 @@
 import type { WorkspaceRole } from '../../shared/workspaceRole.js';
-import {
-  hasAgentTeam,
-  MAX_FACTORY_TEXT_BYTES,
-  parseAgentTeam,
-  parseFactory,
-  storedFactoryFiles,
-} from '@consola/factory-spec';
-import type { Automation, FactoryNotice, FactorySpecIssue } from '@consola/factory-spec';
+import { checkAgentTeamFiles, MAX_FACTORY_TEXT_BYTES } from '@consola/factory-spec';
+import type { FactorySpecIssue } from '@consola/factory-spec';
 import { teamsSeenBy } from './team.js';
 import type { Team } from './team.js';
 
@@ -16,12 +10,12 @@ import type { Team } from './team.js';
  * from 1, and every earlier version stays readable. A factory is made blank: its first version
  * holds no files.
  *
- * The files are the factory folder's, in the format `packages/factory-spec` defines
- * (`factory.yml`, `automations/<name>.yaml`, `agents/<name>.md`, `skills/<name>/…`), each a path
- * inside the folder and its text. A factory may also hold an agent team, in its own layout
- * (`agents/<name>/agent.md`, `automations/<name>/automation.md`, `skills/<name>/…`), which
- * factory-spec reads apart (`parseAgentTeam`). A set is stored only when factory-spec's parsers
- * find no issue in it, so the app holds no version a runner would refuse to load.
+ * The files are an agent team's, in the layout `packages/factory-spec` reads (`parseAgentTeam`):
+ * `factory.yml` (its repositories), `agents/<name>/agent.md`, `automations/<name>/automation.md`
+ * and `skills/<name>/…`, each a path inside the factory's folder and its text. The steps design's
+ * files are not a factory's any more (dropped 2026-11-28). A set is stored only when factory-spec's
+ * `checkAgentTeamFiles` finds no issue in it, so the app holds no version an agent run would
+ * refuse to read.
  *
  * Who sees a factory follows its team (decided 2026-11-21): a person sees the factories of the
  * teams they see (`teamsSeenBy`), so owners and admins see every factory and a member the
@@ -46,6 +40,17 @@ export type Factory = {
   readonly updatedAt: string;
 };
 
+/** A factory as one person reads it: with when they starred it, or null for not starred. */
+export type StarredFactory = Factory & { readonly starredAt: string | null };
+
+/**
+ * `factory` as the person whose stars `stars` holds reads it (`FactoryStarStore.starredBy`: when
+ * they starred each factory, by its id).
+ */
+export function withStar(factory: Factory, stars: ReadonlyMap<string, string>): StarredFactory {
+  return { ...factory, starredAt: stars.get(factory.id) ?? null };
+}
+
 /** One file of a factory: its path inside the factory's folder, and its text. */
 export type FactoryFile = { readonly path: string; readonly content: string };
 
@@ -63,8 +68,6 @@ export type FactoryVersion = {
 
 /** A problem with a set of files, in factory-spec's shape: `file` names the file it is in. */
 export type FactoryIssue = FactorySpecIssue;
-
-export type { FactoryNotice };
 
 /** The longest a factory's name may be, in characters, once trimmed. */
 export const FACTORY_NAME_MAX = 64;
@@ -142,7 +145,7 @@ function setIssues(files: readonly FactoryFile[]): FactoryIssue[] {
       issues.push(
         fileIssue(
           path,
-          `\`${path}\` is not a path inside a factory: name it like \`agents/reviewer.md\`, with no empty, \`.\` or \`..\` part.`,
+          `\`${path}\` is not a path inside a factory: name it like \`agents/reviewer/agent.md\`, with no empty, \`.\` or \`..\` part.`,
         ),
       );
       continue;
@@ -169,50 +172,28 @@ function setIssues(files: readonly FactoryFile[]): FactoryIssue[] {
   return issues;
 }
 
-/**
- * Whether a path is in an agent team's own trees, `agents/<name>/…` or `automations/<name>/…`,
- * which the steps design's parser would take for strays: its own files there are
- * `agents/<name>.md` and `automations/<name>.yaml`. `skills/<name>/` is shared by both designs.
- */
-function isTeamTreePath(path: string): boolean {
-  const parts = path.split('/');
-  return parts.length >= 3 && (parts[0] === 'agents' || parts[0] === 'automations');
-}
-
-/**
- * The files the steps design's parser reads: for a set that holds an agent team, every file but
- * those in the team's own trees; for any other, every file, so a stray there is refused as before.
- */
-const stepsFilesOf = (files: readonly FactoryFile[]): readonly FactoryFile[] =>
-  hasAgentTeam(files) ? files.filter((file) => !isTeamTreePath(file.path)) : files;
-
 /** What checking a set of files found. */
 export type FilesCheck =
-  /** The set may be stored. `notices` are what factory-spec tells about it that refuses nothing. */
-  | { ok: true; notices: FactoryNotice[] }
+  /** The set may be stored. */
+  | { ok: true }
   /** It may not: every issue found, each naming its file where it has one. */
   | { ok: false; issues: FactoryIssue[] };
 
 /**
  * Whether a set of files may be stored as a version of a factory. The set itself is checked
- * first (`setIssues`); only a set with no problem of its own is parsed, with factory-spec's
- * `parseFactory`, which checks every file and the references across them (a step's agent, an
- * agent's skills, a name defined twice). The files in an agent team's own trees are left out of
- * that parse, and when the set holds a team (`hasAgentTeam`) factory-spec's `parseAgentTeam`
- * checks it too, each of its issues naming its file. Any issue refuses the set. No files at all
- * is a set too: a blank factory.
+ * first (`setIssues`); only a set with no problem of its own is read as an agent team, with
+ * factory-spec's `checkAgentTeamFiles`: `factory.yml` for its version and repositories, every
+ * agent, automation and skill and the references across them, and any other path (a steps file
+ * among them, `automations/<name>.yaml`, `agents/<name>.md`) refused with the words of where it
+ * goes now. The web app checks a set being edited with the same function. Any issue refuses the
+ * set. No files at all, or `factory.yml` alone, is a set too: a factory with no team yet, which
+ * takes no session until it has an orchestrator.
  */
 export function checkFactoryFiles(files: readonly FactoryFile[]): FilesCheck {
   const issues = setIssues(files);
   if (issues.length > 0) return { ok: false, issues };
-  const parsed = parseFactory(storedFactoryFiles(stepsFilesOf(files)));
-  const teamIssues = hasAgentTeam(files)
-    ? parseAgentTeam(files).issues.map((issue) => fileIssue(issue.file, issue.message))
-    : [];
-  if (parsed.issues.length > 0 || teamIssues.length > 0) {
-    return { ok: false, issues: [...parsed.issues, ...teamIssues] };
-  }
-  return { ok: true, notices: parsed.notices };
+  const found = checkAgentTeamFiles(files);
+  return found.length > 0 ? { ok: false, issues: found } : { ok: true };
 }
 
 /**
@@ -247,13 +228,4 @@ export function judgeFactoryChange(
   if (!seen.has(factory.teamId)) return 'not-found';
   if (change.teamId !== undefined && !seen.has(change.teamId)) return 'team-not-found';
   return 'allowed';
-}
-
-/**
- * The automations a stored version's files define, wherever each is written (`factory.yml` or
- * `automations/<name>.yaml`, named in its `file`), as factory-spec's parser reads the folder.
- * A version was stored only once it parsed clean, so this finds what was checked then.
- */
-export function automationsOf(files: readonly FactoryFile[]): Automation[] {
-  return parseFactory(storedFactoryFiles(stepsFilesOf(files))).automations;
 }

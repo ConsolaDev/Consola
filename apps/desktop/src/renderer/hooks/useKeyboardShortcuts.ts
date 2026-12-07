@@ -1,4 +1,4 @@
-import { isShellShortcut } from '../utils/shellShortcut';
+import { isNewShellShortcut, isShellShortcut } from '../utils/shellShortcut';
 import { useWorkspaceStore } from '../stores/workspaceStore';
 import { useEffect } from 'react';
 import { useNavigationStore } from '../stores/navigationStore';
@@ -10,11 +10,18 @@ import { requestBrowserPanelFocus } from '../stores/browserPanelFocusStore';
 import { closeTarget, isCloseShortcut } from '../utils/closeShortcut';
 import type { KeyboardPlace } from '../utils/closeShortcut';
 import {
-  kindOnScreen,
+  currentTabFacts,
+  openNewTabOnScreen,
   pressShortcutOnScreen,
   toggleInfoPanelOnScreen,
   toggleSidePanelOnScreen,
 } from '../utils/sidePanelActions';
+import { visibleGroups } from '../sidePanel/layout';
+import { layoutOf, useSidePanelStore } from '../stores/sidePanelStore';
+import { closeQuestionShown } from '../stores/terminalCloseStore';
+import { closeSidePanelTabs } from '../components/SidePanel/closeTabs';
+import { keyboardAfterClose, keyboardInTab } from '../components/SidePanel/keyboardAfterClose';
+import { pressedGroupOf } from '../components/SidePanel/pressedGroup';
 import { isInfoPanelShortcut } from '../utils/infoPanelShortcut';
 import { openFolderOnScreen } from '../utils/openInActions';
 import { isOpenInShortcut } from '../utils/openInShortcut';
@@ -106,14 +113,14 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
       // under the Inbox or Automations.
       if (isBrowserShortcut(event)) {
         event.preventDefault();
-        if (!event.repeat) pressShortcutOnScreen('browser');
+        if (!event.repeat && !sidePanelHeld()) pressShortcutOnScreen('browser');
         return;
       }
 
       // Shows or hides the side panel beside the session on screen.
       if (isSidePanelShortcut(event)) {
         event.preventDefault();
-        if (!event.repeat) toggleSidePanelOnScreen();
+        if (!event.repeat && !sidePanelHeld()) toggleSidePanelOnScreen();
         return;
       }
 
@@ -131,10 +138,21 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
         return;
       }
 
-      // Ctrl+` : the Terminal tab, as its header button does. Held, it acts
-      // once, rather than showing and hiding the side panel on every repeat.
+      // Ctrl+` : the Terminal tab, as its header button does: the session's
+      // last used terminal, else a new one. Held, it acts once, rather than
+      // showing and hiding the side panel on every repeat.
       if (isShellShortcut(event)) {
-        if (event.repeat || pressShortcutOnScreen('terminal')) event.preventDefault();
+        if (event.repeat || sidePanelHeld() || pressShortcutOnScreen('terminal')) {
+          event.preventDefault();
+        }
+        return;
+      }
+
+      // Ctrl+Shift+` : a new terminal, beside the last used. Held, one.
+      if (isNewShellShortcut(event)) {
+        if (event.repeat || sidePanelHeld() || openNewTabOnScreen('terminal')) {
+          event.preventDefault();
+        }
         return;
       }
 
@@ -189,7 +207,7 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
       // With Shift held, `key` is the capital.
       if (isMod && event.shiftKey && event.key.toLowerCase() === 'e') {
         event.preventDefault();
-        if (!event.repeat) pressShortcutOnScreen('files');
+        if (!event.repeat && !sidePanelHeld()) pressShortcutOnScreen('files');
         return;
       }
     };
@@ -215,13 +233,16 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
           toggleSidebar();
           return;
         case 'terminal':
-          pressShortcutOnScreen('terminal');
+          if (!sidePanelHeld()) pressShortcutOnScreen('terminal');
+          return;
+        case 'new-terminal':
+          if (!sidePanelHeld()) openNewTabOnScreen('terminal');
           return;
         case 'browser':
-          pressShortcutOnScreen('browser');
+          if (!sidePanelHeld()) pressShortcutOnScreen('browser');
           return;
         case 'side-panel':
-          toggleSidePanelOnScreen();
+          if (!sidePanelHeld()) toggleSidePanelOnScreen();
           return;
         case 'info-panel':
           toggleInfoPanelOnScreen();
@@ -254,6 +275,16 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
 }
 
 /**
+ * Whether the side panel's chords (its toggle, Terminal, a new terminal,
+ * Files, Browser) do nothing, though their keys are still taken: while a
+ * terminal's close question is up, a tab they made, showed or hid could slip
+ * into the close it asks about, or out of it.
+ */
+function sidePanelHeld(): boolean {
+  return closeQuestionShown();
+}
+
+/**
  * The browser's own controls: the panel (toolbar, tab strip, find bar), what
  * is drawn over a page (a sign-in, an error), and the toolbar's menu, which is
  * portalled out of the panel and marked instead. A page's own keys never
@@ -261,27 +292,62 @@ export function useKeyboardShortcuts(options: UseKeyboardShortcutsOptions = {}) 
  */
 const BROWSER_CONTROLS = '.browser-panel, .browser-host, [data-browser-control]';
 
-/** Where the keyboard is, for a ⌘W this document heard itself. */
+/**
+ * Where the keyboard is, for a ⌘W this document heard itself: the browser's
+ * controls, a group of the side panel (and whether its Files tab, where
+ * previews show), or anywhere else.
+ */
 function keyboardPlaceOf(focused: Element | null): KeyboardPlace {
-  return focused?.closest(BROWSER_CONTROLS) ? { in: 'browser-panel' } : { in: 'elsewhere' };
+  if (focused?.closest(BROWSER_CONTROLS)) return { in: 'browser-panel' };
+  const groupId = focused?.closest<HTMLElement>('.side-panel-group[data-group-id]')?.dataset
+    .groupId;
+  if (focused && groupId) {
+    return { in: 'side-panel', groupId, filesTab: !!focused.closest('[data-tab-kind="files"]') };
+  }
+  return { in: 'elsewhere' };
 }
 
-/** Close whatever `closeTarget` names, if anything. */
+/**
+ * A dialog open over the window: Radix marks each one's content while it is
+ * open (Settings, the palette, New session, every confirmation, the image
+ * viewer, a terminal's close question), and a popover's too, which holds the
+ * keyboard while open. An app's own question drawn in the conversation is
+ * an `alertdialog` with no such mark, and is no dialog over the window.
+ */
+const OPEN_DIALOG = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]';
+
+function dialogOpen(): boolean {
+  return document.querySelector(OPEN_DIALOG) !== null;
+}
+
+/**
+ * Close whatever `closeTarget` names, if anything. Nothing while a terminal's
+ * close question is up: that question is the person's to answer first.
+ */
 function closeNearest(keyboard: KeyboardPlace): void {
+  if (closeQuestionShown()) return;
   const navigation = useNavigationStore.getState();
   const preview = usePreviewTabStore.getState();
   const shownBrowserTabId = visibleTabId(
     useBrowserSlotStore.getState().sessionId,
     useBrowserStore.getState().snapshots,
   );
+  const sessionId = navigation.overlay === null ? navigation.activeSessionId : null;
   const target = closeTarget({
     overlay: navigation.overlay,
     activeSessionId: navigation.activeSessionId,
     activePreviewTabId: preview.activeTabId,
-    filesTabOnScreen: kindOnScreen('files'),
     shownBrowserTabId,
+    sidePanelGroups:
+      sessionId === null ? [] : visibleGroups(layoutOf(useSidePanelStore.getState(), sessionId)),
+    pressedGroupId: sessionId === null ? null : pressedGroupOf(sessionId),
+    modalOpen: dialogOpen(),
     keyboard,
   });
+  if (target !== null && typeof target === 'object') {
+    closeSidePanelTabOnScreen(target.groupId, target.sidePanelTab);
+    return;
+  }
   // Leaving the overlay returns to the session it lay over, exactly as
   // clicking that session's row does.
   if (target === 'overlay') navigation.setActiveSession(navigation.activeSessionId);
@@ -293,4 +359,27 @@ function closeNearest(keyboard: KeyboardPlace): void {
       .close(shownBrowserTabId)
       .catch((error: unknown) => console.warn('In-app browser action failed:', error));
   } else if (target === 'preview-tab' && preview.activeTabId) preview.closeTab(preview.activeTabId);
+}
+
+/**
+ * ⌘W's close of a side panel tab, the way its ✕ closes it: a terminal's asks
+ * first when something runs. The keyboard stays where it was, unless it was
+ * in the tab that closes, when it goes to the tab now in front, else to the
+ * conversation (`keyboardAfterClose`).
+ */
+function closeSidePanelTabOnScreen(groupId: string, tab: string): void {
+  const facts = currentTabFacts();
+  if (!facts) return;
+  const trigger = document.querySelector<HTMLElement>(
+    `.side-panel-group[data-group-id="${CSS.escape(groupId)}"] .side-panel-tab-trigger[data-tab="${CSS.escape(tab)}"]`,
+  );
+  void closeSidePanelTabs({
+    facts,
+    groupId,
+    tabs: tab,
+    keyboard: {
+      handOn: trigger && keyboardInTab(trigger) ? keyboardAfterClose(trigger) : null,
+      before: document.activeElement,
+    },
+  });
 }

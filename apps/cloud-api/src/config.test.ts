@@ -5,9 +5,11 @@ import {
   DEFAULT_HOST,
   hostInUrl,
   loadConfig,
+  secretsOf,
   seedProbeHosts,
   seedRefusal,
 } from './config.js';
+import type { CloudConfig } from './config.js';
 
 const valid = {
   DATABASE_URL: 'pglite:memory',
@@ -40,6 +42,7 @@ describe('loadConfig', () => {
       google: { clientId: 'id.apps.googleusercontent.com', clientSecret: 's' },
       githubSignIn: null,
       github: null,
+      githubApiUrl: null,
       githubWebhookSecret: null,
       runner: null,
       gateway: null,
@@ -95,6 +98,62 @@ describe('loadConfig', () => {
       expect(failureOf({ ...valid, LOCAL_SANDBOXES: 'yes' }).problems).toEqual([
         'LOCAL_SANDBOXES: must be true or false',
       ]);
+    });
+  });
+
+  describe("GitHub's API address", () => {
+    it('is null when unset or empty', () => {
+      expect(loadConfig(valid).githubApiUrl).toBeNull();
+      expect(loadConfig({ ...valid, GITHUB_API_URL: '' }).githubApiUrl).toBeNull();
+    });
+
+    it('is refused without LOCAL_SANDBOXES=true, whatever its scheme', () => {
+      for (const GITHUB_API_URL of ['https://ghe.sprocket.example', 'http://127.0.0.1:4010']) {
+        const { problems } = failureOf({ ...valid, GITHUB_API_URL });
+        expect(problems).toHaveLength(1);
+        expect(problems[0]).toMatch(/^GITHUB_API_URL: .*tests/);
+        expect(problems[0]).not.toContain(GITHUB_API_URL);
+      }
+    });
+
+    it('takes an https origin with LOCAL_SANDBOXES=true, and keeps only the origin', () => {
+      const local = { ...valid, LOCAL_SANDBOXES: 'true' };
+      expect(
+        loadConfig({ ...local, GITHUB_API_URL: 'https://ghe.sprocket.example' }).githubApiUrl,
+      ).toBe('https://ghe.sprocket.example');
+      expect(
+        loadConfig({ ...local, GITHUB_API_URL: 'https://ghe.sprocket.example:8443/' }).githubApiUrl,
+      ).toBe('https://ghe.sprocket.example:8443');
+    });
+
+    it('takes http on loopback with LOCAL_SANDBOXES=true', () => {
+      for (const url of ['http://127.0.0.1:4010', 'http://localhost:4010', 'http://[::1]:4010']) {
+        expect(
+          loadConfig({ ...valid, GITHUB_API_URL: url, LOCAL_SANDBOXES: 'true' }).githubApiUrl,
+        ).toBe(url);
+      }
+    });
+
+    it.each([
+      ['another scheme', 'ftp://x.example'],
+      ['http off loopback', 'http://ghe.sprocket.example'],
+      ['no URL', 'not a url'],
+      ['a path', 'https://ghe.sprocket.example/api/v3'],
+      ['a query', 'https://ghe.sprocket.example/?a=1'],
+      ['a hash', 'https://ghe.sprocket.example/#a'],
+      ['a username', 'https://sprocket-user@ghe.sprocket.example'],
+      ['a password', 'https://sprocket-user:sprocket-pass@ghe.sprocket.example'],
+    ])('refuse %s, never quoting the value', (_, value) => {
+      const { problems } = failureOf({
+        ...valid,
+        GITHUB_API_URL: value,
+        LOCAL_SANDBOXES: 'true',
+      });
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toMatch(/^GITHUB_API_URL: /);
+      expect(problems[0]).not.toContain('sprocket-pass');
+      expect(problems[0]).not.toContain('sprocket-user');
+      expect(problems[0]).not.toContain(value);
     });
   });
 
@@ -442,15 +501,18 @@ describe('loadConfig', () => {
 const SECRET = 'sprocket-runner-secret-0123456789abcdef';
 const JWK = { kty: 'OKP', crv: 'Ed25519', x: 'x-of-the-key', d: 'd-of-the-key' };
 const SESSION_KEY = 'c3Byb2NrZXQtc2Vzc2lvbi1zZWNyZXRzLWtleS0wMTI=';
+const CONNECTION_KEY = 'c3Byb2NrZXQtY29ubmVjdGlvbi1zZWNyZXRzLWtleSE=';
+const PREVIOUS = 'sprocket-runner-previous-0123456789abcdef';
+// The runner's three settings, and the key that opens each claim's sealed model key.
 const runner = {
   RUNNER_SECRET: SECRET,
-  RUNNER_WORKSPACE_ID: 'acme',
   PASS_PRIVATE_KEY: JSON.stringify(JWK),
   SESSION_SECRETS_KEY: SESSION_KEY,
+  CONNECTION_SECRETS_KEY: CONNECTION_KEY,
 };
 
 describe('loadConfig, the runner and its passes', () => {
-  it('has no runner when none of its four settings is set, or each is empty', () => {
+  it('has no runner when none of its three settings is set, or each is empty', () => {
     expect(loadConfig(valid).runner).toBeNull();
     expect(
       loadConfig({
@@ -463,35 +525,129 @@ describe('loadConfig, the runner and its passes', () => {
     ).toBeNull();
   });
 
-  it('reads all four together, the key as the JSON object it holds', () => {
-    expect(loadConfig({ ...valid, ...runner }).runner).toEqual({
-      secret: SECRET,
-      workspaceId: 'acme',
+  it("reads the shared pool's runner, the key as the JSON object it holds, with the pool defaults", () => {
+    const expected = {
+      secrets: [SECRET],
       passPrivateKey: JWK,
       sessionSecretsKey: SESSION_KEY,
-    });
+      pool: { maxSessionsPerWorkspace: 5, startWaitSeconds: 900, leaseSeconds: 90 },
+    };
+    expect(loadConfig({ ...valid, ...runner }).runner).toEqual(expected);
+    // An empty RUNNER_WORKSPACE_ID, as an older `.env` leaves it, is unset.
+    expect(loadConfig({ ...valid, ...runner, RUNNER_WORKSPACE_ID: '' }).runner).toEqual(expected);
   });
 
   it.each([
-    ['RUNNER_SECRET'],
-    ['RUNNER_WORKSPACE_ID'],
-    ['PASS_PRIVATE_KEY'],
-    ['SESSION_SECRETS_KEY'],
-  ] as const)('refuses the other three without %s, so no session starts without a key', (left) => {
-    for (const unset of [undefined, '']) {
-      const failure = failureOf({ ...valid, ...runner, [left]: unset });
-      expect(failure.problems).toEqual([expect.stringMatching(new RegExp(`^${left}: `))]);
-      expect(failure.message).not.toContain(SECRET);
-      expect(failure.message).not.toContain('d-of-the-key');
-      expect(failure.message).not.toContain(SESSION_KEY);
-    }
+    ['beside the runner', runner],
+    ['alone', {}],
+  ])('refuses a leftover RUNNER_WORKSPACE_ID %s, naming it', (_what, settings) => {
+    const failure = failureOf({ ...valid, ...settings, RUNNER_WORKSPACE_ID: 'acme' });
+    expect(failure.problems).toEqual([
+      'RUNNER_WORKSPACE_ID: no longer read: the shared pool serves every workspace (remove it)',
+    ]);
   });
 
-  it('refuses one of the four alone, naming the three it needs', () => {
+  it("reads the pool's settings, the wait in seconds, and both secrets in order", () => {
+    const { runner: read } = loadConfig({
+      ...valid,
+      ...runner,
+      RUNNER_SECRET_PREVIOUS: PREVIOUS,
+      SHARED_POOL_MAX_SESSIONS: '100',
+      SHARED_POOL_START_WAIT_MINUTES: '120',
+      RUNNER_LEASE_SECONDS: '6',
+    });
+    expect(read?.secrets).toEqual([SECRET, PREVIOUS]);
+    expect(read?.pool).toEqual({
+      maxSessionsPerWorkspace: 100,
+      startWaitSeconds: 7200,
+      leaseSeconds: 6,
+    });
+  });
+
+  it('refuses the runner without CONNECTION_SECRETS_KEY, naming it', () => {
+    const failure = failureOf({ ...valid, ...runner, CONNECTION_SECRETS_KEY: undefined });
+    expect(failure.problems).toEqual([expect.stringMatching(/^CONNECTION_SECRETS_KEY: /)]);
+  });
+
+  it.each([
+    ['SHARED_POOL_MAX_SESSIONS', '0'],
+    ['SHARED_POOL_MAX_SESSIONS', '101'],
+    ['SHARED_POOL_MAX_SESSIONS', '2.5'],
+    ['SHARED_POOL_START_WAIT_MINUTES', '0'],
+    ['SHARED_POOL_START_WAIT_MINUTES', '121'],
+    ['RUNNER_LEASE_SECONDS', '5'],
+    ['RUNNER_LEASE_SECONDS', '601'],
+    ['RUNNER_LEASE_SECONDS', 'soon'],
+  ])('refuses %s=%s', (name, value) => {
+    const failure = failureOf({ ...valid, ...runner, [name]: value });
+    expect(failure.problems).toEqual([expect.stringMatching(new RegExp(`^${name}: `))]);
+  });
+
+  it.each([
+    ['equal to RUNNER_SECRET', { RUNNER_SECRET_PREVIOUS: SECRET }, 'RUNNER_SECRET'],
+    [
+      'equal to GATEWAY_SECRET',
+      {
+        RUNNER_SECRET_PREVIOUS: PREVIOUS,
+        GATEWAY_SECRET: PREVIOUS,
+        SESSION_GATEWAY_URL: 'https://{session}.sessions.sprocket.test',
+      },
+      'GATEWAY_SECRET',
+    ],
+    [
+      'equal to RELAY_SECRET',
+      {
+        RUNNER_SECRET_PREVIOUS: PREVIOUS,
+        RELAY_SECRET: PREVIOUS,
+        RELAY_URL: 'https://relay.sprocket.test',
+        RELAY_INTERNAL_URL: 'https://relay.internal.sprocket.test',
+      },
+      'RELAY_SECRET',
+    ],
+  ])('refuses a RUNNER_SECRET_PREVIOUS %s, never quoting it', (_what, extra, other) => {
+    const failure = failureOf({ ...valid, ...runner, ...extra });
+    expect(failure.problems).toContainEqual(
+      expect.stringMatching(
+        new RegExp(`^RUNNER_SECRET_PREVIOUS: must not be the same value as ${other}`),
+      ),
+    );
+    expect(failure.message).not.toContain(PREVIOUS);
+    expect(failure.message).not.toContain(SECRET);
+  });
+
+  it('refuses a RUNNER_SECRET_PREVIOUS that is not a header-safe secret, never quoting it', () => {
+    const failure = failureOf({
+      ...valid,
+      ...runner,
+      RUNNER_SECRET_PREVIOUS: 'sprocket previous secret 0123456789abcdef',
+    });
+    expect(failure.problems).toEqual([expect.stringMatching(/^RUNNER_SECRET_PREVIOUS: /)]);
+    expect(failure.message).not.toContain('sprocket previous secret');
+  });
+
+  it('refuses a RUNNER_SECRET_PREVIOUS with no RUNNER_SECRET', () => {
+    const failure = failureOf({ ...valid, RUNNER_SECRET_PREVIOUS: PREVIOUS });
+    expect(failure.problems).toContainEqual(expect.stringMatching(/^RUNNER_SECRET_PREVIOUS: /));
+    expect(failure.message).not.toContain(PREVIOUS);
+  });
+
+  it.each([['RUNNER_SECRET'], ['PASS_PRIVATE_KEY'], ['SESSION_SECRETS_KEY']] as const)(
+    'refuses the other two without %s, so no session starts without a key',
+    (left) => {
+      for (const unset of [undefined, '']) {
+        const failure = failureOf({ ...valid, ...runner, [left]: unset });
+        expect(failure.problems).toEqual([expect.stringMatching(new RegExp(`^${left}: `))]);
+        expect(failure.message).not.toContain(SECRET);
+        expect(failure.message).not.toContain('d-of-the-key');
+        expect(failure.message).not.toContain(SESSION_KEY);
+      }
+    },
+  );
+
+  it('refuses one of the three alone, naming the two it needs', () => {
     const failure = failureOf({ ...valid, RUNNER_SECRET: SECRET });
     expect(failure.problems).toEqual([
-      expect.stringMatching(/^RUNNER_WORKSPACE_ID: .*all four/),
-      expect.stringMatching(/^PASS_PRIVATE_KEY: /),
+      expect.stringMatching(/^PASS_PRIVATE_KEY: .*all three/),
       expect.stringMatching(/^SESSION_SECRETS_KEY: /),
     ]);
     expect(failure.message).not.toContain(SECRET);
@@ -531,7 +687,6 @@ describe('loadConfig, the runner and its passes', () => {
     const failure = failureOf({ ...valid, BETTER_AUTH_SECRET: 'short', RUNNER_SECRET: SECRET });
     expect(failure.problems).toEqual([
       expect.stringMatching(/^BETTER_AUTH_SECRET: /),
-      expect.stringMatching(/^RUNNER_WORKSPACE_ID: /),
       expect.stringMatching(/^PASS_PRIVATE_KEY: /),
       expect.stringMatching(/^SESSION_SECRETS_KEY: /),
     ]);
@@ -938,5 +1093,100 @@ describe('loadConfig, email', () => {
     expect(failureOf({ ...valid, EMAIL_FROM }).problems).toEqual([
       expect.stringMatching(/^RESEND_API_KEY: is required when EMAIL_FROM is set/),
     ]);
+  });
+});
+
+describe('secretsOf', () => {
+  /** Every setting set, each secret a stand-in of its own. */
+  const FULL: CloudConfig = {
+    databaseUrl: 'postgres://consola:s3cret%2Fsprocket@db.sprocket.test:5432/consola_cloud',
+    authSecret: 'sprocket-auth-secret-that-is-long-enough-to-sign-with',
+    publicUrl: 'http://localhost:5175',
+    host: DEFAULT_HOST,
+    port: 3100,
+    trustedProxies: ['10.0.0.0/8'],
+    region: 'eu',
+    google: { clientId: 'sprocket-google-client-id', clientSecret: 'sprocket-google-secret' },
+    githubSignIn: { clientId: 'Ov23liSprocket', clientSecret: 'sprocket-sign-in-secret' },
+    github: {
+      clientId: 'Iv23liSprocket',
+      clientSecret: 'sprocket-github-app-secret',
+      slug: 'consola-dev',
+      privateKeyPath: '/keys/github-app.pem',
+    },
+    githubWebhookSecret: 'sprocket-webhook-secret-0123456789',
+    githubApiUrl: null,
+    runner: {
+      secrets: ['sprocket-runner-secret-0123456789', 'sprocket-runner-previous-0123456789'],
+      pool: { maxSessionsPerWorkspace: 5, startWaitSeconds: 900, leaseSeconds: 90 },
+      passPrivateKey: { kty: 'OKP', crv: 'Ed25519', x: 'public-part', d: 'sprocket-private-d' },
+      sessionSecretsKey: 'c3Byb2NrZXQtc2Vzc2lvbi1zZWNyZXRzLWtleS0wMTI=',
+    },
+    gateway: {
+      secret: 'sprocket-gateway-secret-0123456789',
+      addressTemplate: 'https://{session}.sessions.sprocket.test',
+      appDocumentsTemplate: 'https://{session}.apps.sprocket.test',
+      sandboxLinksTemplate: 'https://{link}.sprocket-links.test',
+    },
+    relay: {
+      secret: 'sprocket-relay-secret-0123456789',
+      url: 'https://relay.sprocket.test',
+      internalUrl: 'http://127.0.0.1:3301',
+    },
+    email: { resendApiKey: 're_sprocket_0123456789', from: 'invites@sprocket.test' },
+    connectionSecretsKey: 'c3Byb2NrZXQtY29ubmVjdGlvbi1zZWNyZXRzLWtleSE=',
+    slackPublicUrl: 'http://localhost:5175',
+    sandboxHosts: { suffixes: ['e2b.app'], local: false },
+    relayLoopback: false,
+  };
+
+  /** A setting's name that looks like a secret's. */
+  const LOOKS_SECRET = /secret|key|token|password|credential/i;
+
+  /** The settings whose names look secret and are not, each with why. */
+  const NOT_SECRET: Record<string, string> = {
+    privateKeyPath:
+      "where the GitHub App's key is, not the key: compose adds the key it reads to the logger's secrets",
+    passPrivateKey:
+      'a JWK, an object: its private part `d` is listed (below), and the rest (`kty`, `crv`, `x`) is public',
+  };
+
+  /** Each setting whose name looks secret, by its path, with what it holds. */
+  function namedSecret(value: unknown, path: string[] = []): Array<[string, unknown]> {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return [];
+    return Object.entries(value).flatMap(
+      ([name, held]): Array<[string, unknown]> => [
+        ...(LOOKS_SECRET.test(name) && !(name in NOT_SECRET)
+          ? [[[...path, name].join('.'), held] as [string, unknown]]
+          : []),
+        ...namedSecret(held, [...path, name]),
+      ],
+    );
+  }
+
+  it('lists every setting whose name looks secret, but those named with why', () => {
+    const listed = secretsOf(FULL);
+    const unlisted = namedSecret(FULL).filter(([, held]) => {
+      const values: unknown[] = Array.isArray(held) ? held : [held];
+      return values.some((value) => typeof value !== 'string' || !listed.includes(value));
+    });
+    expect(unlisted.map(([path]) => path)).toEqual([]);
+    expect(namedSecret(FULL).length).toBeGreaterThanOrEqual(11);
+  });
+
+  it("lists the database's address, its password as written and decoded, and the pass key's private part", () => {
+    expect(secretsOf(FULL)).toEqual(
+      expect.arrayContaining([
+        FULL.databaseUrl,
+        's3cret%2Fsprocket',
+        's3cret/sprocket',
+        'sprocket-private-d',
+      ]),
+    );
+  });
+
+  it('lists only what is set, longest first', () => {
+    const bare = loadConfig(valid);
+    expect(secretsOf(bare)).toEqual([bare.authSecret, 'pglite:memory', 's']);
   });
 });

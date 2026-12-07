@@ -78,6 +78,7 @@ import type * as EffectAcpProtocol from '@consola/acp-protocol/protocol';
 import type * as EffectAcpSchema from '@consola/acp-protocol/compat';
 
 import {
+  commandDescription,
   formatReadToolLabel,
   formatSearchToolLabel,
   searchToolLabelParts,
@@ -2344,6 +2345,8 @@ function buildAcpStandardToolTurnItem(input: {
       const exitCode = acpProjectedCommandExitCode(status, rawOutput);
       return {
         ...base,
+        // Some agents say what a command is for (Claude's, over ACP, sends its tool's input whole).
+        title: commandDescription(rawInputRecord) ?? title,
         type: 'command_execution',
         input: toolCall.command ?? monitorCommand ?? '',
         ...(textFromUnknown(rawOutput) === undefined ? {} : { output: textFromUnknown(rawOutput) }),
@@ -2386,6 +2389,7 @@ function buildAcpStandardToolTurnItem(input: {
         const exitCode = acpProjectedCommandExitCode(status, rawOutput);
         return {
           ...base,
+          title: commandDescription(rawInputRecord) ?? title,
           type: 'command_execution',
           input: toolCall.command ?? monitorCommand ?? '',
           ...(textFromUnknown(rawOutput) === undefined

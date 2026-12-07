@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { HarnessUpdates } from '../../shared/harness';
-import type { Label, WorkspaceUpdates } from '../../shared/workspace';
+import type { WorkspaceUpdates } from '../../shared/workspace';
 import {
   allowedGroupUpdates,
   allowedHarnessUpdates,
-  allowedLabelRecord,
-  allowedLabelUpdates,
   allowedScopeUpdates,
   allowedSessionUpdates,
   allowedWorkspaceUpdates,
@@ -212,26 +210,6 @@ describe('allowedGroupUpdates', () => {
   });
 });
 
-describe('allowedLabelRecord', () => {
-  it('rebuilds the label and keeps nothing else the memento carried', () => {
-    const payload = {
-      id: 'l1',
-      name: 'Flaky',
-      emoji: '🐛',
-      archivedAt: 1,
-      conductorSessionId: 'c',
-    } as unknown as Label;
-
-    expect(allowedLabelRecord(payload)).toEqual({ id: 'l1', name: 'Flaky', emoji: '🐛' });
-  });
-
-  it('drops an emoji or colour that is not a string', () => {
-    const payload = { id: 'l1', name: 'Flaky', emoji: 5, color: {} } as unknown as Label;
-
-    expect(allowedLabelRecord(payload)).toEqual({ id: 'l1', name: 'Flaky' });
-  });
-});
-
 describe('worktree cleanup fields', () => {
   it('takes a workspace override rebuilt from known keys, and undefined as Inherit', () => {
     expect(allowedWorkspaceUpdates({ worktreeCleanup: { mode: 'off' } })).toEqual({
@@ -280,16 +258,16 @@ describe('worktree cleanup fields', () => {
 });
 
 describe('allowedSessionUpdates', () => {
-  it('accepts labelIds and autoSettle', () => {
-    const result = allowedSessionUpdates({ labelIds: ['a', 'b'], autoSettle: 'never' });
+  it('accepts autoSettle', () => {
+    const result = allowedSessionUpdates({ autoSettle: 'never' });
 
-    expect(result).toEqual({ labelIds: ['a', 'b'], autoSettle: 'never' });
+    expect(result).toEqual({ autoSettle: 'never' });
   });
 
-  it('passes an explicitly-undefined labelIds or autoSettle through as a clear', () => {
-    const result = allowedSessionUpdates({ labelIds: undefined, autoSettle: undefined });
+  it('passes an explicitly-undefined autoSettle through as a clear', () => {
+    const result = allowedSessionUpdates({ autoSettle: undefined });
 
-    expect(Object.keys(result).sort()).toEqual(['autoSettle', 'labelIds']);
+    expect(Object.keys(result)).toEqual(['autoSettle']);
   });
 
   it('rejects a parentSessionId that names a session: re-parenting stays impossible', () => {
@@ -311,9 +289,7 @@ describe('allowedSessionUpdates', () => {
     expect(result.parentSessionId).toBeUndefined();
   });
 
-  it('refuses a malformed label list or auto-settle value', () => {
-    expect(() => allowedSessionUpdates({ labelIds: 'x' } as unknown as SessionUpdates)).toThrow();
-    expect(() => allowedSessionUpdates({ labelIds: [1] } as unknown as SessionUpdates)).toThrow();
+  it('refuses a malformed auto-settle value', () => {
     expect(() =>
       allowedSessionUpdates({ autoSettle: 'always' } as unknown as SessionUpdates),
     ).toThrow();
@@ -479,19 +455,5 @@ describe('group emoji updates', () => {
     expect(allowedGroupUpdates({ emoji: '🇸🇪' })).toEqual({ emoji: '🇸🇪' });
     expect(allowedGroupUpdates({ name: 'Nordics' })).not.toHaveProperty('emoji');
     expect(allowedGroupUpdates({ emoji: undefined })).toHaveProperty('emoji', undefined);
-  });
-});
-
-describe('allowedLabelUpdates', () => {
-  it('passes name, emoji and colour and drops everything else, the id included', () => {
-    const payload = { id: 'x', name: 'Bug', emoji: '🐛', color: '#f00' } as unknown as Parameters<
-      typeof allowedLabelUpdates
-    >[0];
-
-    expect(allowedLabelUpdates(payload)).toEqual({ name: 'Bug', emoji: '🐛', color: '#f00' });
-  });
-
-  it('keeps an explicitly-undefined emoji as a clear', () => {
-    expect(Object.keys(allowedLabelUpdates({ emoji: undefined }))).toEqual(['emoji']);
   });
 });

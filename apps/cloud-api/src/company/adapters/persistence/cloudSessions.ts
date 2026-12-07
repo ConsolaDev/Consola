@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import type { CloudSessionChanges, CloudSessionStore, Ids } from '../../application/ports.js';
-import { LIVE_STATUSES } from '../../domain/cloudSession.js';
 import type { CloudSession } from '../../domain/cloudSession.js';
 import type { Database } from './database.js';
 import { createRunStore } from './runs.js';
@@ -17,8 +16,9 @@ const writeJson = (value: unknown): string | null =>
   value === null ? null : JSON.stringify(value);
 
 // The columns are text; only this adapter wrote them, and only values the domain names. A host's
-// headers never ride with a session: only `findWithHost` reads them, sealed.
-const toSession = ({ hostHeaders: _sealed, ...row }: Row): CloudSession => ({
+// headers never ride with a session: only `findWithHost` reads them, sealed. The lease store reads
+// its sessions with it too.
+export const toSession = ({ hostHeaders: _sealed, ...row }: Row): CloudSession => ({
   ...row,
   repository: row.repository,
   harness: row.harness as CloudSession['harness'],
@@ -94,19 +94,6 @@ export function createCloudSessionStore(db: Database): CloudSessionStore {
         .from(cloudSessions)
         .where(ownedBy(workspaceId, personId))
         .orderBy(desc(cloudSessions.createdAt), desc(cloudSessions.id));
-      return rows.map(toSession);
-    },
-    async listLive({ workspaceId, runnerId }) {
-      const rows = await db
-        .select()
-        .from(cloudSessions)
-        .where(
-          and(
-            eq(cloudSessions.workspaceId, workspaceId),
-            eq(cloudSessions.runnerId, runnerId),
-            inArray(cloudSessions.status, [...LIVE_STATUSES]),
-          ),
-        );
       return rows.map(toSession);
     },
     async findWithHost(sessionId) {

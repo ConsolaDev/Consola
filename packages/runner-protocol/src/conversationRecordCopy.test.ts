@@ -6,17 +6,19 @@ import {
   sealConversationRecord,
 } from './conversationRecord.js';
 import {
-  CONVERSATION_RECORD_GIVE_UP_MS,
   CONVERSATION_RECORD_LINE_MAX_BYTES,
   CONVERSATION_RECORD_MAX_BYTES,
   CONVERSATION_RECORD_RESENDS_MAX,
   CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES,
   cutOffForHostCopy,
   EMPTY_CONVERSATION_RECORD_COPY,
+  EMPTY_RECORD_COPY_POINT,
   judgeConversationRecordMessage,
+  pointAfter,
+  readRecordCopyPoint,
   sealConversationRecordParts,
 } from './conversationRecordCopy.js';
-import type { ConversationRecordCopy } from './conversationRecordCopy.js';
+import type { ConversationRecordCopy, RecordCopyPoint } from './conversationRecordCopy.js';
 import { readHostLine } from './hostLine.js';
 import type { HostLine, HostRecordDone } from './hostLine.js';
 import {
@@ -416,12 +418,17 @@ describe('the caps and the bound', () => {
     ).toBeGreaterThan(utf8Length(line));
   });
 
+  it('leaves 64 KiB of a batch for the rest of its message beside the longest line', () => {
+    expect(CONVERSATION_RECORD_LINE_MAX_BYTES).toBe(
+      CONVERSATION_RECORD_BATCH_MAX_BYTES - 64 * 1024,
+    );
+  });
+
   it('holds a record of several full batches, and bounds what a runner keeps of its copies', () => {
     expect(CONVERSATION_RECORD_MAX_BYTES).toBeGreaterThanOrEqual(
       8 * CONVERSATION_RECORD_BATCH_MAX_BYTES,
     );
-    // A stalled copy is given up after an hour connected, or after its oldest message's 60th send.
-    expect(CONVERSATION_RECORD_GIVE_UP_MS).toBe(60 * 60 * 1000);
+    // A stalled copy is given up after its oldest message's 60th send.
     expect(CONVERSATION_RECORD_RESENDS_MAX).toBe(60);
     // What a runner holds of all its copies: room for eight whole records, never less than one.
     expect(CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES).toBe(8 * CONVERSATION_RECORD_MAX_BYTES);
@@ -528,5 +535,72 @@ describe('a record copied from a host to the cell', () => {
         droppedAppDocuments: [],
       },
     });
+  });
+});
+
+describe('where a copy stands', () => {
+  const first = batch(0, { head, events: [event(1), event(2)], appDocuments: [] });
+
+  it('starts empty, and moves by each batch the cell keeps', () => {
+    expect(EMPTY_RECORD_COPY_POINT).toEqual({ held: 0, bytes: 0, events: 0, appDocuments: 0 });
+    const one = pointAfter(EMPTY_RECORD_COPY_POINT, first);
+    expect(one).toEqual({
+      held: 1,
+      bytes: conversationRecordBatchBytes(first),
+      events: 2,
+      appDocuments: 0,
+    });
+    const second = batch(1, { events: [event(5)], appDocuments: [document(1)] });
+    const two = pointAfter(one, second);
+    expect(two.held).toBe(2);
+    expect(two.events).toBe(3);
+    expect(two.appDocuments).toBe(1);
+    expect(two.bytes).toBe(one.bytes + conversationRecordBatchBytes(second));
+    expect(one).toEqual(pointAfter(EMPTY_RECORD_COPY_POINT, first));
+  });
+
+  it('moves as the judge of the cell keeps the same batches', () => {
+    let copy = EMPTY_CONVERSATION_RECORD_COPY;
+    let point: RecordCopyPoint = EMPTY_RECORD_COPY_POINT;
+    for (const next of [first, batch1, batch2]) {
+      const step = judgeConversationRecordMessage(copy, next, null);
+      if (step.kind !== 'keep') throw new Error(JSON.stringify(step));
+      copy = step.copy;
+      point = pointAfter(point, next);
+      expect(copy.held).toBe(point.held);
+      expect(copy.bytes).toBe(point.bytes);
+    }
+    expect(point.held).toBe(3);
+  });
+
+  it('reads a point', () => {
+    const point = { held: 2, bytes: 100, events: 3, appDocuments: 1 };
+    expect(readRecordCopyPoint(wire(point))).toEqual({ ok: true, value: point });
+    expect(readRecordCopyPoint(wire(EMPTY_RECORD_COPY_POINT)).ok).toBe(true);
+    const atCap = { ...point, bytes: CONVERSATION_RECORD_MAX_BYTES };
+    expect(readRecordCopyPoint(wire(atCap)).ok).toBe(true);
+  });
+
+  it.each([
+    ['nothing held with an event', { held: 0, bytes: 0, events: 1, appDocuments: 0 }],
+    ['nothing held with bytes', { held: 0, bytes: 1, events: 0, appDocuments: 0 }],
+    ['batches held that take no bytes', { held: 1, bytes: 0, events: 0, appDocuments: 0 }],
+    ['nothing held with a document', { held: 0, bytes: 0, events: 0, appDocuments: 1 }],
+    [
+      'bytes past the cap',
+      { held: 1, bytes: CONVERSATION_RECORD_MAX_BYTES + 1, events: 0, appDocuments: 0 },
+    ],
+    ['a negative count', { held: 1, bytes: 0, events: -1, appDocuments: 0 }],
+    ['a fractional count', { held: 1.5, bytes: 0, events: 0, appDocuments: 0 }],
+    ['a string count', { held: 1, bytes: '0', events: 0, appDocuments: 0 }],
+    ['a missing field', { held: 1, bytes: 0, events: 0 }],
+    ['an extra field', { held: 1, bytes: 0, events: 0, appDocuments: 0, sealed: false }],
+  ])('refuses %s', (_name, value) => {
+    expect(readRecordCopyPoint(wire(value)).ok).toBe(false);
+  });
+
+  it('refuses what is no object', () => {
+    expect(readRecordCopyPoint(null).ok).toBe(false);
+    expect(readRecordCopyPoint([]).ok).toBe(false);
   });
 });

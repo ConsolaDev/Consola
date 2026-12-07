@@ -15,7 +15,7 @@ import { isSelectableHarness, useHarnessStore } from '../../stores/harnessStore'
 import { useNavigationStore } from '../../stores/navigationStore';
 import { loadOpenInTargets, useOpenInFavourite, useOpenInStore } from '../../stores/openInStore';
 import { useSettingsStore } from '../../stores/settingsStore';
-import { useSidePanelStore } from '../../stores/sidePanelStore';
+import { layoutOf, useSidePanelStore } from '../../stores/sidePanelStore';
 import { useTerminalStore } from '../../stores/terminalStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { useSettings } from '../../contexts/SettingsContext';
@@ -108,8 +108,9 @@ export function usePaletteContext(open: boolean): PaletteContext {
   const gitStatusRootPath = useGitStatusStore((state) => state.rootPath);
   const commitMessage = useGitReviewStore((state) => state.commitMessage);
   const terminalFontSize = useSettingsStore((state) => state.terminalFontSize);
-  const isSidePanelVisible = useSidePanelStore((state) => state.layout.visible);
-  const isInfoPanelVisible = useInfoPanelShown();
+  // Beside the active session: each session has its own side panel.
+  const isSidePanelVisible = useSidePanelStore((state) => layoutOf(state, activeSessionId).visible);
+  const isInfoPanelVisible = useInfoPanelShown(activeSessionId);
   const { openSettings } = useSettings();
   const localServers = useLocalServers(open, activeSessionId ?? undefined);
   const { targets: openInTargets, favouriteId: openInFavouriteId } = useOpenInTargets(

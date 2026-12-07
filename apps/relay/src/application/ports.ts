@@ -99,11 +99,27 @@ export type Clock = {
 };
 
 /**
- * Where the relay says what it did: a session's id, a server's or a tool's name, an outcome, a
- * count, or an error's name or code. Never a token, a header, an argument or a result, and never
- * an error's message, which can quote what a server sent.
+ * What holds run tokens or credentials for a while. `held` lists the ones it holds now, which the
+ * logger scrubs from every line (`relaySecrets` in `compose.ts`), so each is scrubbed for as long
+ * as it is held.
  */
-export type Log = (line: string) => void;
+export type Holder = { held(): string[] };
+
+/** Ids, kinds and counts; `err` is a failure's cause. */
+export type LogFields = Readonly<Record<string, unknown>>;
+
+/**
+ * Where the relay says what it did: a server's or a tool's name, an outcome or a count in the
+ * message, ids and kinds as fields, and a failure's cause as `err`, which the logger scrubs of
+ * every secret the relay holds. Never a token, a header, an address, an argument or a result.
+ */
+export type Log = {
+  debug(message: string, fields?: LogFields): void;
+  info(message: string, fields?: LogFields): void;
+  warn(message: string, fields?: LogFields): void;
+  error(message: string, fields?: LogFields): void;
+  child(fields: LogFields): Log;
+};
 
 /**
  * What a run's token reaches on one server, as the API answered it (`RelayResolve` in its

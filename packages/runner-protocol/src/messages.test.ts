@@ -11,23 +11,15 @@ import {
   isHostUrl,
   isRepository,
   RECORD_REFUSAL_REASON_MAX,
-  RUNNER_SOCKET_FRAME_LIMIT_BYTES,
   readCellMessage,
   readRunnerMessage,
+  SESSION_UPDATE_MAX_BYTES,
 } from './messages.js';
 import type { RecordBatch } from './messages.js';
 
 /** What the other side really sends: the value after `JSON.stringify` and `JSON.parse`. */
 const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
-const hello = {
-  type: 'hello',
-  runnerId: 'runner-1',
-  repositories: ['sprocket/catalog-portal'],
-  harnesses: ['claude', 'codex'],
-  runningSessionIds: ['s-1'],
-  endedSessions: [{ sessionId: 's-2', status: 'failed', error: 'The sandbox stopped.' }],
-};
 const update = { type: 'session.update', sessionId: 's-1', status: 'running' };
 const start = {
   type: 'session.start',
@@ -37,7 +29,6 @@ const start = {
   harness: 'claude',
   passPublicKeyPem: '-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----\n',
 };
-const stop = { type: 'session.stop', sessionId: 's-1' };
 const agentRun = {
   agent: 'orchestrator',
   prompt: 'Review pull request 7.',
@@ -103,33 +94,18 @@ describe('isHostUrl', () => {
 });
 
 describe('readRunnerMessage', () => {
-  it('reads hello', () => {
-    expect(readRunnerMessage(wire(hello))).toEqual({ ok: true, value: hello });
-  });
-  it('reads a hello with nothing running and nothing ended', () => {
-    const empty = { ...hello, repositories: [], runningSessionIds: [], endedSessions: [] };
-    expect(readRunnerMessage(wire(empty))).toEqual({ ok: true, value: empty });
-  });
-  it('reads an ended session without an error', () => {
-    const value = { ...hello, endedSessions: [{ sessionId: 's-2', status: 'stopped' }] };
-    expect(readRunnerMessage(wire(value)).ok).toBe(true);
-  });
-  it('reads a hello that names the records it is still copying, and one that names none', () => {
-    const value = { ...hello, copyingSessionIds: ['s-1', 's-2'] };
-    expect(readRunnerMessage(wire(value))).toEqual({ ok: true, value });
-    const none = { ...hello, copyingSessionIds: [] };
-    expect(readRunnerMessage(wire(none))).toEqual({ ok: true, value: none });
-    // A runner that copies no records leaves it out, and reads as one that left it out.
-    expect(readRunnerMessage(wire(hello))).toEqual({ ok: true, value: hello });
-  });
-  it.each([
-    ['not a list', 's-1'],
-    ['an empty id', ['']],
-    ['an id that is not text', [7]],
-    ['null', null],
-  ])('refuses a hello whose copyingSessionIds is %s, naming the field', (_name, ids) => {
-    const read = readRunnerMessage(wire({ ...hello, copyingSessionIds: ids }));
-    expect(read).toEqual({ ok: false, reason: expect.stringContaining('copyingSessionIds') });
+  it('refuses a hello as it refuses any type it does not know', () => {
+    const hello = {
+      type: 'hello',
+      runnerId: 'runner-1',
+      repositories: ['sprocket/catalog-portal'],
+      harnesses: ['claude'],
+      runningSessionIds: [],
+      endedSessions: [],
+    };
+    const read = readRunnerMessage(wire(hello));
+    expect(read).toEqual(readRunnerMessage(wire({ ...hello, type: 'session.pause' })));
+    expect(read).toEqual({ ok: false, reason: '`type` is not a runner message' });
   });
   it('reads session.update, with each optional field', () => {
     expect(readRunnerMessage(wire(update)).ok).toBe(true);
@@ -185,35 +161,22 @@ describe('readRunnerMessage', () => {
     const value = { ...update, agentRun: agentRunReport };
     expect(readRunnerMessage(wire(value))).toEqual({ ok: true, value });
   });
+  it("gives an update call's body 4 MiB, room for an agent run's report", () => {
+    expect(SESSION_UPDATE_MAX_BYTES).toBe(4 * 1024 * 1024);
+  });
   it('refuses session.update with a report it cannot read, naming the field', () => {
     const read = readRunnerMessage(wire({ ...update, agentRun: { state: 'paused' } }));
     expect(read).toEqual({ ok: false, reason: expect.stringContaining('agentRun') });
   });
 
   it.each([
-    ['not an object', 'hello'],
+    ['not an object', 'session.update'],
     ['null', null],
     ['an array', []],
-    ['no type', { runnerId: 'r' }],
-    ['an unknown type', { ...stop, type: 'session.pause' }],
+    ['no type', { sessionId: 's-1' }],
+    ['an unknown type', { ...update, type: 'session.pause' }],
     ['a cell message', start],
-    ['an extra field on hello', { ...hello, token: 'x' }],
     ['an extra field on session.update', { ...update, secret: 'x' }],
-    ['a hello without a runnerId', { ...hello, runnerId: undefined }],
-    ['an empty runnerId', { ...hello, runnerId: '' }],
-    ['a hello without endedSessions', { ...hello, endedSessions: undefined }],
-    ['a bad repository', { ...hello, repositories: ['../etc'] }],
-    ['an unknown harness', { ...hello, harnesses: ['cursor'] }],
-    ['repositories not an array', { ...hello, repositories: 'sprocket/a' }],
-    ['a bad running id', { ...hello, runningSessionIds: [''] }],
-    [
-      'an ended session still running',
-      { ...hello, endedSessions: [{ sessionId: 's', status: 'running' }] },
-    ],
-    [
-      'an ended session with an extra field',
-      { ...hello, endedSessions: [{ sessionId: 's', status: 'failed', x: 1 }] },
-    ],
     ['an update without a sessionId', { type: 'session.update', status: 'running' }],
     ['an update with an unknown status', { ...update, status: 'paused' }],
     ['an update with a plain http host', { ...update, hostUrl: 'http://sprocket.test' }],
@@ -233,15 +196,21 @@ describe('readRunnerMessage', () => {
     const read = readRunnerMessage(wire({ ...update, hostUrl: 'http://hunter2-secret.test' }));
     expect(read).toEqual({ ok: false, reason: expect.stringContaining('hostUrl') });
     expect(JSON.stringify(read)).not.toContain('hunter2');
-    const extra = readRunnerMessage(wire({ ...hello, repositories: ['hunter2-secret'] }));
+    const extra = readRunnerMessage(wire({ ...update, status: 'hunter2-secret' }));
     expect(JSON.stringify(extra)).not.toContain('hunter2');
   });
 });
 
 describe('readCellMessage', () => {
-  it('reads session.start and session.stop', () => {
+  it('refuses a session.stop as it refuses any type it does not know', () => {
+    const stop = { type: 'session.stop', sessionId: start.sessionId };
+    const read = readCellMessage(wire(stop));
+    expect(read).toEqual(readCellMessage(wire({ ...stop, type: 'session.kill' })));
+    expect(read.ok).toBe(false);
+  });
+
+  it('reads session.start', () => {
     expect(readCellMessage(wire(start))).toEqual({ ok: true, value: start });
-    expect(readCellMessage(wire(stop))).toEqual({ ok: true, value: stop });
   });
 
   it('reads session.start as an agent run', () => {
@@ -286,17 +255,15 @@ describe('readCellMessage', () => {
   );
 
   it.each([
-    ['an unknown type', { ...stop, type: 'session.kill' }],
+    ['an unknown type', { ...start, type: 'session.kill' }],
     ['a runner message', update],
     ['an extra field', { ...start, gitToken: 'x' }],
-    ['an extra field on stop', { ...stop, force: true }],
     ['no workspaceId', { ...start, workspaceId: undefined }],
     ['a null repository', { ...start, repository: null }],
     ['an empty repository', { ...start, repository: '' }],
     ['an unknown harness', { ...start, harness: 'cursor' }],
     ['no key', { ...start, passPublicKeyPem: undefined }],
     ['an empty key', { ...start, passPublicKeyPem: '' }],
-    ['a stop without a sessionId', { type: 'session.stop' }],
     ['not an object', 4],
   ])('refuses %s', (_name, value) => {
     expect(readCellMessage(wire(value)).ok).toBe(false);
@@ -308,7 +275,7 @@ describe("a record's batches, its seal and their answers", () => {
   const SESSION = 'session-sprocket-catalog-portal';
   const head = conversationRecordHead({ threadId: SESSION, startedAt: '2026-11-28T10:00:00.000Z' });
   const end = conversationRecordEnd({ endedAt: '2026-11-28T10:15:00.000Z', cutOff: null });
-  /** Events as the socket sees them: JSON values it never opens. */
+  /** Events as a batch carries them: JSON values neither side opens. */
   const events = [
     { sequence: 2, commandId: 'command:create', event: { type: 'thread.created' } },
     { sequence: 5, commandId: null, event: { type: 'a-kind-no-reader-here-names', deep: [[1]] } },
@@ -497,16 +464,16 @@ describe("a record's batches, its seal and their answers", () => {
     }
   });
 
-  it('counts a batch as the socket carries it: its JSON, in UTF-8', () => {
+  it('counts a batch as a call carries it: its JSON, in UTF-8', () => {
     const batch = {
       ...later,
       part: { events: [{ text: 'café, 東京 and 🚀' }], appDocuments: [] },
     } as RecordBatch;
     expect(conversationRecordBatchBytes(batch)).toBe(Buffer.byteLength(JSON.stringify(batch)));
-    expect(CONVERSATION_RECORD_BATCH_MAX_BYTES).toBe(RUNNER_SOCKET_FRAME_LIMIT_BYTES);
+    expect(CONVERSATION_RECORD_BATCH_MAX_BYTES).toBe(4 * 1024 * 1024);
   });
 
-  it('refuses a batch that would not fit in one frame of the socket', () => {
+  it('refuses a batch larger than a batch may be', () => {
     const room =
       CONVERSATION_RECORD_BATCH_MAX_BYTES -
       conversationRecordBatchBytes({

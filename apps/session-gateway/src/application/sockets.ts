@@ -69,12 +69,16 @@ export function socketWatch(
       let verdicts: readonly SocketVerdict[];
       try {
         verdicts = await ports.api.checkSockets(asked);
-      } catch {
-        if (!failing) ports.log('the API did not answer the sockets check; every socket is kept');
+      } catch (error) {
+        if (!failing) {
+          ports.log.warn('the API did not answer the sockets check; every socket is kept', {
+            err: error,
+          });
+        }
         failing = true;
         return;
       }
-      if (failing) ports.log('the API answers the sockets check again');
+      if (failing) ports.log.info('the API answers the sockets check again');
       failing = false;
       const askedKeys = new Set(asked.map(keyOf));
       for (const verdict of verdicts) {
@@ -90,8 +94,9 @@ export function socketWatch(
           closed += 1;
         }
         if (closed > 0) {
-          ports.log(
+          ports.log.info(
             `session ${verdict.sessionId}: closed ${closed} socket(s) the API no longer lets stay open`,
+            { sessionId: verdict.sessionId, closed },
           );
         }
       }

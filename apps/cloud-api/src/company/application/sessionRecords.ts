@@ -3,9 +3,11 @@ import {
   appDocumentGrantClaims,
   appDocumentUrl,
   EMPTY_CONVERSATION_RECORD_COPY,
+  EMPTY_RECORD_COPY_POINT,
   gatherAppDocumentTexts,
   judgeConversationRecordMessage,
   keepAppDocuments,
+  pointAfter,
   sealConversationRecordParts,
 } from '@consola/runner-protocol';
 import type {
@@ -16,10 +18,8 @@ import type {
   RecordRefusal,
   RecordResend,
   RecordSeal,
-  RunnerHello,
 } from '@consola/runner-protocol';
 import type { Caller } from '../domain/caller.js';
-import { belongsToRunner } from '../domain/cloudSession.js';
 import { consolaEnd, refusalReason, sealedRecordTag } from '../domain/sessionRecord.js';
 import type {
   HeldCopy,
@@ -28,12 +28,7 @@ import type {
   SealedRecordFacts,
   SessionRecord,
 } from '../domain/sessionRecord.js';
-import type {
-  AppDocumentAddressPorts,
-  RecordCopyPorts,
-  RunnerIdentity,
-  SessionRecordPorts,
-} from './ports.js';
+import type { AppDocumentAddressPorts, RecordCopyPorts, SessionRecordPorts } from './ports.js';
 
 /** How many of the documents a seal left out its report names; it counts the rest. */
 const DROPPED_NAMED_MAX = 10;
@@ -41,8 +36,16 @@ const DROPPED_NAMED_MAX = 10;
 /** What the app answers a record's numbered message with. */
 export type RecordAnswer = RecordAck | RecordResend | RecordRefusal;
 
-/** Why the app refuses a record's message for a session that is not the runner's own. */
-export const NOT_THE_RUNNERS_SESSION = "`sessionId` is not a session of this runner's";
+/** Why the app refuses a record's message for a session it does not hold. */
+export const NO_SUCH_SESSION = '`sessionId` is not a session the app holds';
+
+/**
+ * Who writes a session's record: the number of the lease its runner holds, which each write
+ * checks in its own transaction, or null for a write no lease guards. Which session a runner may
+ * write is its call's to say: the path names it, the protocol's reader holds the message to it,
+ * and the lease is checked first (`receiveLeasedRecord`).
+ */
+export type RecordWriter = { lease: number | null };
 
 const refusalOf = (message: RecordBatch | RecordSeal, reason: string): RecordRefusal => ({
   type: 'record.refused',
@@ -65,6 +68,10 @@ const refusalOf = (message: RecordBatch | RecordSeal, reason: string): RecordRef
  * distinct documents a record keeps, is left out of the record and named in
  * `droppedAppDocuments`, so its tool shows as a plain row; the record seals all the same. The
  * bytes are opaque: nothing here reads the HTML.
+ *
+ * Under a lease (`lease`, its number), the seal is kept only while the lease is still held at
+ * that number, checked in the seal's own transaction: `lease-lost` when it is not, and nothing
+ * changed. Every seal goes through here.
  */
 async function sealCopy(
   ports: RecordCopyPorts,
@@ -72,7 +79,8 @@ async function sealCopy(
   to: ConversationRecordCopy,
   end: ConversationRecordEnd,
   how: { sealedBy: RecordSealer; refusal: string | null },
-): Promise<SealedOutcome | null> {
+  lease: number | null,
+): Promise<SealedOutcome | 'lease-lost' | null> {
   const parts = await ports.records.partsOf(held.sessionId);
   const encoder = new TextEncoder();
   const keeper = keepAppDocuments(gatherAppDocumentTexts(parts), (text) =>
@@ -90,10 +98,13 @@ async function sealCopy(
         })),
       }
     : { kind: 'unreadable', reason: sealed.reason };
-  if (!(await ports.records.seal(held, to, { ...how, outcome }))) return null;
+  const kept = await ports.records.seal(held, to, { ...how, outcome }, lease);
+  if (kept === 'lease-lost') return kept;
+  if (kept === 'moved') return null;
   if (outcome.kind === 'unreadable') {
-    ports.report(
+    ports.log.warn(
       `The cell could not put session ${held.sessionId}'s record together: ${outcome.reason}`,
+      { sessionId: held.sessionId },
     );
   } else if (outcome.droppedAppDocuments.length > 0) {
     // An agent can print many entries: the line names the first few and counts the rest.
@@ -102,21 +113,42 @@ async function sealCopy(
       .slice(0, DROPPED_NAMED_MAX)
       .map(({ index, reason }) => `#${index}: ${reason}`);
     const more = droppedAppDocuments.length - named.length;
-    ports.report(
+    ports.log.warn(
       `The cell left ${droppedAppDocuments.length} app document(s) out of session ${held.sessionId}'s record: ${named.join('; ')}${more > 0 ? `; and ${more} more` : ''}`,
+      { sessionId: held.sessionId },
     );
   }
   return outcome;
 }
 
 /**
- * What the app does with a record's numbered message from `runner`, and what it answers: the
+ * Seals, `unfinished`, what the app holds of a record no runner will seal, with its own end
+ * (`consolaEnd`: when the session ended, or now while it runs) and under no lease, through
+ * `sealCopy` like every seal: once the session's lease is gone (its runner let go of it, or the
+ * pool's sweep ended it). Answers what the seal made, or null when the copy moved meanwhile and
+ * nothing changed.
+ */
+export async function sealUnfinished(
+  ports: RecordCopyPorts,
+  held: HeldCopy,
+  sessionEndedAt: number | null,
+): Promise<SealedOutcome | null> {
+  const end = consolaEnd(sessionEndedAt, ports.clock.nowSeconds(), 'unfinished');
+  const sealed = { ...held.copy, sealed: true };
+  const how = { sealedBy: 'consola' as const, refusal: null };
+  const outcome = await sealCopy(ports, held, sealed, end, how, null);
+  // A write under no lease reads none, so it is never lost.
+  return outcome === 'lease-lost' ? null : outcome;
+}
+
+/**
+ * What the app does with a record's numbered message from `writer`, and what it answers: the
  * cell's side of copying a record out (`packages/runner-protocol/AGENTS.md`, "Copying a record
- * out"). A message for a session the app does not hold as this runner's, in its workspace, is
- * refused, and no copy is touched: a runner can only ever add to its own sessions' records.
+ * out"). A message for a session the app does not hold is refused, and no copy is touched.
  * Otherwise `judgeConversationRecordMessage` decides, against the copy the app holds:
  *
- * - `keep`: the batch and the copy that holds it are kept in one transaction; the seal is kept
+ * - `keep`: the batch and the copy that holds it are kept in one transaction, with the events and
+ *   app documents the batch carries added to where the copy stands (`pointAfter`); the seal is kept
  *   with the record it makes, put together here (`sealConversationRecordParts`), and the batches
  *   are dropped. Then the ack. A seal whose parts cannot be put together is kept `unreadable`,
  *   and refused: the app could never keep that record;
@@ -126,19 +158,23 @@ async function sealCopy(
  *
  * Null answers nothing: a copy that moved between its read and its write keeps nothing, and the
  * runner sends the message again. A store that fails throws, and nothing is answered either.
+ * `lease-lost` answers nothing too: the writer's lease was no longer held at its number when a
+ * write (a batch, a seal, or a refusal's seal) came to be kept, so nothing was kept: a takeover
+ * cut its runner off ("Cloud · Design: Shared runner pools",
+ * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38).
  */
 export async function receiveRecordMessage(
   ports: RecordCopyPorts,
-  runner: RunnerIdentity,
+  writer: RecordWriter,
   message: RecordBatch | RecordSeal,
-): Promise<RecordAnswer | null> {
+): Promise<RecordAnswer | 'lease-lost' | null> {
   const session = await ports.sessions.find(message.sessionId);
-  if (!session || !belongsToRunner(session, runner)) {
+  if (!session) {
     // The id is the runner's to name, so it is quoted: it cannot pose as a line of its own.
-    ports.report(
-      `The cell refused a runner's ${message.type} for a session that is not its own: ${JSON.stringify(message.sessionId)}`,
+    ports.log.warn(
+      `The cell refused a runner's ${message.type} for a session it does not hold: ${JSON.stringify(message.sessionId)}`,
     );
-    return refusalOf(message, NOT_THE_RUNNERS_SESSION);
+    return refusalOf(message, NO_SUCH_SESSION);
   }
   const found = await ports.records.copyOf(session.id);
   const held: HeldCopy = found ?? {
@@ -159,14 +195,28 @@ export async function receiveRecordMessage(
       return step.answer;
     case 'keep': {
       if (message.type === 'record.batch') {
-        const kept = await ports.records.keepBatch(held.workspaceId, message, copy, step.copy);
-        return kept ? step.answer : null;
+        // What the batch itself adds to where the copy stands, by the protocol's rule.
+        const { events, appDocuments } = pointAfter(EMPTY_RECORD_COPY_POINT, message);
+        const kept = await ports.records.keepBatch(
+          held.workspaceId,
+          message,
+          copy,
+          step.copy,
+          { events, appDocuments },
+          writer.lease,
+        );
+        if (kept === 'lease-lost') return kept;
+        return kept === 'kept' ? step.answer : null;
       }
-      const outcome = await sealCopy(ports, held, step.copy, message.end, {
-        sealedBy: 'runner',
-        refusal: null,
-      });
-      if (outcome === null) return null;
+      const outcome = await sealCopy(
+        ports,
+        held,
+        step.copy,
+        message.end,
+        { sealedBy: 'runner', refusal: null },
+        writer.lease,
+      );
+      if (outcome === null || outcome === 'lease-lost') return outcome;
       if (outcome.kind === 'unreadable') {
         return refusalOf(
           message,
@@ -176,48 +226,17 @@ export async function receiveRecordMessage(
       return step.answer;
     }
     case 'refuse': {
-      ports.report(
-        `The cell refused session ${session.id}'s record at ${message.sequence}: ${step.reason}`,
-      );
       if (step.sealWith !== null) {
         const end = consolaEnd(session.endedAt, ports.clock.nowSeconds(), step.sealWith);
         const sealing = { sealedBy: 'consola' as const, refusal: refusalReason(step.reason) };
-        if ((await sealCopy(ports, held, step.copy, end, sealing)) === null) return null;
+        const sealed = await sealCopy(ports, held, step.copy, end, sealing, writer.lease);
+        if (sealed === null || sealed === 'lease-lost') return sealed;
       }
-      return step.answer;
-    }
-  }
-}
-
-/**
- * As a runner's `hello` is judged, and only then: seals, `unfinished`, every record the app holds
- * unsealed of that runner's sessions, in its workspace, that the `hello` lists in neither
- * `runningSessionIds` nor `copyingSessionIds`. No runner will seal it (its runner restarted and
- * lost it, or gave it up), so the app seals what it holds, with its own end. Never at another
- * moment: a session's end is not one, since its runner may still be copying its record, and a
- * record sealed then would refuse the runner's own seal.
- *
- * A record that cannot be sealed now is logged and left for the next `hello`, so one record never
- * keeps the runner from being judged; a list that cannot be read throws, as the judgement does.
- */
-export async function sealUnclaimedRecords(
-  ports: RecordCopyPorts,
-  runner: RunnerIdentity,
-  hello: RunnerHello,
-): Promise<void> {
-  const claimed = new Set([...hello.runningSessionIds, ...(hello.copyingSessionIds ?? [])]);
-  for (const held of await ports.records.listUnsealed(runner)) {
-    if (claimed.has(held.sessionId)) continue;
-    try {
-      const session = await ports.sessions.find(held.sessionId);
-      if (!session || !belongsToRunner(session, runner)) continue;
-      const end = consolaEnd(session.endedAt, ports.clock.nowSeconds(), 'unfinished');
-      const sealed = { ...held.copy, sealed: true };
-      await sealCopy(ports, held, sealed, end, { sealedBy: 'consola', refusal: null });
-    } catch {
-      ports.report(
-        `The cell could not seal session ${held.sessionId}'s record, which no runner will: it tries again at the next hello.`,
+      ports.log.warn(
+        `The cell refused session ${session.id}'s record at ${message.sequence}: ${step.reason}`,
+        { sessionId: session.id },
       );
+      return step.answer;
     }
   }
 }

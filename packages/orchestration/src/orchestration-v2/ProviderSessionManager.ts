@@ -3082,6 +3082,7 @@ export const layerWithOptions = (
         let stoppedByProvider = false;
         let lastSessionStatus = entry.runtime.providerSession.status;
         const retryStalls = makeRetryStallWatch(entry);
+        const backgroundOutputs = new Map<string, CommandOutputHub.CommandOutputTarget>();
         return entry.runtime.events.pipe(
           // Several adapters never end their event stream, and a parked pump retains the whole session.
           Stream.interruptWhen(Deferred.await(sessionClosed)),
@@ -3090,6 +3091,21 @@ export const layerWithOptions = (
             // Live output bypasses persistence and subscribers so floods cannot delay domain events.
             if (nativeEvent.type === 'command_output.delta') {
               return commandOutput.append(nativeEvent);
+            }
+            if (nativeEvent.type === 'command_output.background') {
+              const target = { threadId: nativeEvent.threadId, itemId: nativeEvent.itemId };
+              const key = `${target.threadId}\u0000${target.itemId}`;
+              if (nativeEvent.live) backgroundOutputs.set(key, target);
+              else backgroundOutputs.delete(key);
+              return commandOutput.background(
+                nativeEvent.live
+                  ? {
+                      ...target,
+                      live: true,
+                      output: entry.runtime.commandOutput?.(target) ?? Stream.empty,
+                    }
+                  : { ...target, live: false },
+              );
             }
             // A query process can exit under a live session, after the run's last event.
             if (nativeEvent.type === 'background_work.lost') {
@@ -3229,6 +3245,16 @@ export const layerWithOptions = (
               ),
             );
           }),
+          // A command goes with the session that ran it, whatever ended that.
+          Effect.ensuring(
+            Effect.suspend(() =>
+              Effect.forEach(
+                [...backgroundOutputs.values()],
+                (target) => commandOutput.background({ ...target, live: false }),
+                { discard: true },
+              ),
+            ),
+          ),
           Effect.exit,
           Effect.flatMap((exit) =>
             Effect.gen(function* () {

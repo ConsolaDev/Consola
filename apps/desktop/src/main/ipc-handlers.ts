@@ -3,6 +3,7 @@ import { BranchPullRequestFinder } from './providers/BranchPullRequestFinder';
 import { createWorkItemAssetCache } from './providers/workItemAssets';
 import { WORK_ITEM_ASSET_SCHEME } from '../shared/workItemAssets';
 import { ShellManager } from './ShellManager';
+import { isShownCommands, isTerminalId } from '../shared/shell';
 import type { ShellOptions } from '../shared/shell';
 import { checkoutPathForSession, scopeForSession } from '../shared/workspace';
 import type { Session, WorkspaceUpdates } from '../shared/workspace';
@@ -208,19 +209,14 @@ import type { HarnessStateFile } from './state/HarnessService';
 import {
   allowedGroupUpdates,
   allowedHarnessUpdates,
-  allowedLabelRecord,
-  allowedLabelUpdates,
   allowedScopeUpdates,
   allowedSessionUpdates,
   allowedWorkspaceUpdates,
 } from './state/updateFilters';
 import type { SessionUpdates } from './state/updateFilters';
 import type {
-  DeletedLabel,
   Group,
-  Label,
   NewGroupFields,
-  NewLabelFields,
   NewScopeFields,
   NewSessionFields,
   Scope,
@@ -921,63 +917,6 @@ export function setupIpcHandlers(): boolean {
   );
 
   ipcMain.handle(
-    IPC_CHANNELS.WORKSPACE_LABEL_CREATE,
-    (_event, workspaceId: string, fields: NewLabelFields) =>
-      workspaces.createLabel(workspaceId, {
-        name: fields.name,
-        ...(fields.emoji !== undefined ? { emoji: fields.emoji } : {}),
-        ...(fields.color !== undefined ? { color: fields.color } : {}),
-      }),
-  );
-
-  ipcMain.handle(
-    IPC_CHANNELS.WORKSPACE_LABEL_UPDATE,
-    (
-      _event,
-      workspaceId: string,
-      labelId: string,
-      updates: Partial<Pick<Label, 'name' | 'emoji' | 'color'>>,
-    ) => workspaces.updateLabel(workspaceId, labelId, allowedLabelUpdates(updates)),
-  );
-
-  ipcMain.handle(
-    IPC_CHANNELS.WORKSPACE_LABEL_DELETE,
-    (_event, workspaceId: string, labelId: string) => workspaces.deleteLabel(workspaceId, labelId),
-  );
-
-  // Undo of the above, from the toast it raises. It takes the memento the
-  // delete handed back rather than a label and a list of sessions composed
-  // in a renderer: only what was actually removed can be put back.
-  ipcMain.handle(
-    IPC_CHANNELS.WORKSPACE_LABEL_RESTORE,
-    (_event, workspaceId: string, removed: DeletedLabel) => {
-      const label = removed?.label;
-      if (!label || typeof label.id !== 'string' || typeof label.name !== 'string') {
-        throw new Error('Nothing to restore.');
-      }
-      workspaces.restoreLabel(workspaceId, {
-        label: allowedLabelRecord(label),
-        index: Number.isInteger(removed.index) && removed.index >= 0 ? removed.index : 0,
-        sessionIds: Array.isArray(removed.sessionIds)
-          ? removed.sessionIds.filter((id): id is string => typeof id === 'string')
-          : [],
-      });
-    },
-  );
-
-  ipcMain.handle(
-    IPC_CHANNELS.WORKSPACE_SESSION_LABEL_ASSIGN,
-    (_event, workspaceId: string, sessionId: string, labelId: string) =>
-      workspaces.assignLabel(workspaceId, sessionId, labelId),
-  );
-
-  ipcMain.handle(
-    IPC_CHANNELS.WORKSPACE_SESSION_LABEL_UNASSIGN,
-    (_event, workspaceId: string, sessionId: string, labelId: string) =>
-      workspaces.unassignLabel(workspaceId, sessionId, labelId),
-  );
-
-  ipcMain.handle(
     IPC_CHANNELS.WORKSPACE_GROUP_ARCHIVE,
     (_event, workspaceId: string, groupId: string) => workspaces.archiveGroup(workspaceId, groupId),
   );
@@ -1346,15 +1285,31 @@ export function setupIpcHandlers(): boolean {
   const manager = terminalManager;
   shellManager = new ShellManager();
   const shells = shellManager;
-  const shellCwd = async (instanceId: string): Promise<string> => {
-    let located = findSessionByInstanceId(workspaces.getAll(), instanceId);
-    if (!located) throw new Error('Session no longer exists.');
+  // Whether the asking window holds the workspace, as a window the workspace
+  // moved to does before it has shown the session's terminal.
+  const windowHolds = (sender: Electron.WebContents, workspaceId: string): boolean => {
+    const window = BrowserWindow.fromWebContents(sender);
+    return !!window && getWorkspaceFor(window) === workspaceId;
+  };
+  // Attaching or restarting makes the window the shell's owner, the one
+  // whose input it takes and to which it sends its output, so only a window
+  // that holds the session's workspace may: never another, by instance id.
+  // Checked before a removed worktree is rebuilt, and again after.
+  const shellCwd = async (sender: Electron.WebContents, instanceId: string): Promise<string> => {
+    const held = () => {
+      const found = findSessionByInstanceId(workspaces.getAll(), instanceId);
+      if (!found) throw new Error('Session no longer exists.');
+      if (!windowHolds(sender, found.workspace.id)) {
+        throw new Error('This window does not show that session.');
+      }
+      return found;
+    };
+    let located = held();
     // A shell opened beside a session whose worktree was removed puts it
     // back first, as opening the session does.
     if (located.session.removedWorktree) {
       await rebuilder.ensureCheckout(located.workspace, located.session);
-      located = findSessionByInstanceId(workspaces.getAll(), instanceId);
-      if (!located) throw new Error('Session no longer exists.');
+      located = held();
     }
     // Nothing starts in a run's own checkout whose git folder changed (slice 3-B, review NB1).
     const refused = runCheckoutSpawnRefusal(located.session, worktrees.worktreeRoot);
@@ -1365,17 +1320,48 @@ export function setupIpcHandlers(): boolean {
     if (!cwd) throw new Error('Session has no working directory.');
     return cwd;
   };
-  ipcMain.handle(IPC_CHANNELS.SHELL_ATTACH, async (event, options: ShellOptions) =>
-    shells.attach(options, await shellCwd(options.instanceId), event.sender),
+  // Every terminal of a session is resolved as its first always was: the
+  // session by its instance id, its folder and a removed worktree's rebuild
+  // by `shellCwd`, so a second terminal starts exactly where the first would.
+  const shellOptions = (options: ShellOptions): ShellOptions => {
+    if (!isTerminalId(options?.terminalId)) throw new Error('Invalid terminal id.');
+    return options;
+  };
+  // Listing what runs in a shell and closing it are taken from a window that
+  // holds the session's workspace, or from the shell's owner (`ShellManager`).
+  const holdsSession = (sender: Electron.WebContents, instanceId: string): boolean => {
+    const located = findSessionByInstanceId(workspaces.getAll(), instanceId);
+    return !!located && windowHolds(sender, located.workspace.id);
+  };
+  ipcMain.handle(IPC_CHANNELS.SHELL_ATTACH, async (event, options: ShellOptions) => {
+    const checked = shellOptions(options);
+    return shells.attach(checked, await shellCwd(event.sender, checked.instanceId), event.sender);
+  });
+  ipcMain.handle(IPC_CHANNELS.SHELL_RESTART, async (event, options: ShellOptions) => {
+    const checked = shellOptions(options);
+    return shells.restart(checked, await shellCwd(event.sender, checked.instanceId), event.sender);
+  });
+  ipcMain.on(IPC_CHANNELS.SHELL_INPUT, (event, id: string, terminalId: string, data: string) =>
+    shells.input(id, terminalId, data, event.sender),
   );
-  ipcMain.handle(IPC_CHANNELS.SHELL_RESTART, async (event, options: ShellOptions) =>
-    shells.restart(options, await shellCwd(options.instanceId), event.sender),
+  ipcMain.on(
+    IPC_CHANNELS.SHELL_RESIZE,
+    (event, id: string, terminalId: string, cols: number, rows: number) =>
+      shells.resize(id, terminalId, cols, rows, event.sender),
   );
-  ipcMain.on(IPC_CHANNELS.SHELL_INPUT, (event, id: string, data: string) =>
-    shells.input(id, data, event.sender),
+  ipcMain.handle(IPC_CHANNELS.SHELL_PROCESSES, (event, id: string, terminalId: string) =>
+    shells.processes(id, terminalId, event.sender, holdsSession(event.sender, id)),
   );
-  ipcMain.on(IPC_CHANNELS.SHELL_RESIZE, (event, id: string, cols: number, rows: number) =>
-    shells.resize(id, cols, rows, event.sender),
+  ipcMain.handle(
+    IPC_CHANNELS.SHELL_CLOSE,
+    (event, id: string, terminalId: string, expected: unknown) => {
+      // The commands the person was shown (`commandOf`), or null for a close
+      // that ends whatever runs: a list too long, or not a list of strings
+      // each short enough, is refused before main reads anything.
+      const shown = expected === null ? null : isShownCommands(expected) ? expected : undefined;
+      if (shown === undefined) throw new Error('Invalid process list.');
+      return shells.close(id, terminalId, shown, event.sender, holdsSession(event.sender, id));
+    },
   );
 
   // With no windows open on macOS the app is still alive and sessions are
@@ -2059,9 +2045,8 @@ export function setupIpcHandlers(): boolean {
       const shellPids = new Set<number>();
       for (const session of sessions) {
         const agent = manager.get(session.instanceId)?.pid();
-        const shell = shells.pid(session.instanceId);
         if (agent !== undefined) agents.add(agent);
-        if (shell !== undefined) shellPids.add(shell);
+        for (const shell of shells.pids(session.instanceId)) shellPids.add(shell);
       }
       return { agents, shells: shellPids };
     },
@@ -2475,9 +2460,8 @@ export function setupIpcHandlers(): boolean {
       for (const session of allSessions()) {
         const agent = manager.get(session.instanceId);
         const pid = agent && !agent.hasClaudeExited() ? agent.pid() : undefined;
-        const shell = shells.pid(session.instanceId);
         if (pid !== undefined) agents.push(pid);
-        if (shell !== undefined) shellPids.push(shell);
+        shellPids.push(...shells.pids(session.instanceId));
       }
       return { agents, shells: shellPids };
     },
@@ -2995,8 +2979,6 @@ export function setupIpcHandlers(): boolean {
         getWorkspace: (id) => workspaces.getAll().find((workspace) => workspace.id === id),
         scaffold,
         createGroup: (workspaceId, fields) => workspaces.createGroup(workspaceId, fields),
-        createLabel: (workspaceId, fields) => workspaces.createLabel(workspaceId, fields),
-        deleteLabel: (workspaceId, labelId) => workspaces.deleteLabel(workspaceId, labelId),
         updateGroup: (workspaceId, groupId, updates) =>
           workspaces.updateGroup(workspaceId, groupId, updates),
         launchSession: (workspaceId, fields) => launcher.launchSession(workspaceId, fields),
@@ -3713,12 +3695,6 @@ export function cleanupIpcHandlers(): void {
   ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_GROUP_UPDATE);
   ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_GROUP_ARCHIVE);
   ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_GROUP_RESTORE);
-  ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_LABEL_CREATE);
-  ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_LABEL_UPDATE);
-  ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_LABEL_DELETE);
-  ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_LABEL_RESTORE);
-  ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_SESSION_LABEL_ASSIGN);
-  ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_SESSION_LABEL_UNASSIGN);
 
   ipcMain.removeHandler(IPC_CHANNELS.HARNESS_GET_SNAPSHOT);
   ipcMain.removeHandler(IPC_CHANNELS.HARNESS_IMPORT);
@@ -3787,6 +3763,8 @@ export function cleanupIpcHandlers(): void {
   ipcMain.removeHandler(IPC_CHANNELS.SHELL_RESTART);
   ipcMain.removeAllListeners(IPC_CHANNELS.SHELL_INPUT);
   ipcMain.removeAllListeners(IPC_CHANNELS.SHELL_RESIZE);
+  ipcMain.removeHandler(IPC_CHANNELS.SHELL_PROCESSES);
+  ipcMain.removeHandler(IPC_CHANNELS.SHELL_CLOSE);
   shellManager?.destroyAll();
   shellManager = null;
   browserHandlers?.remove();

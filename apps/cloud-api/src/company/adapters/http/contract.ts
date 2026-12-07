@@ -1,4 +1,3 @@
-import { AUTOMATION_MODES } from '@consola/factory-spec';
 import { AGENT_RUN_STATES, DISPATCHED_AGENT_STATUSES, HARNESSES } from '@consola/runner-protocol';
 import { createRoute, z } from '@hono/zod-openapi';
 import { CELL_FAILURE_CODES, CLOUD_SESSION_STATUSES } from '../../domain/cloudSession.js';
@@ -8,20 +7,8 @@ import {
   FACTORY_NAME_MAX,
   FACTORY_NAME_PROBLEMS,
 } from '../../domain/factory.js';
-import {
-  APPLIES_TO_KINDS,
-  ITEM_KINDS,
-  OUTPUT_TAIL_MAX,
-  PHASES,
-  RUN_KINDS,
-  RUN_STATUSES,
-  RUN_TRIGGERS,
-  STEP_KINDS,
-  STEP_STATUSES,
-  TITLE_MAX,
-  WAITING_ON,
-} from '../../domain/run.js';
-import { APPROVAL_DECISIONS } from '../../domain/runApproval.js';
+import { ITEM_KINDS, PHASES, RUN_STATUSES, RUN_TRIGGERS, TITLE_MAX } from '../../domain/run.js';
+import { WAITING_REASONS } from '../../domain/runnerLease.js';
 import { HOST_VIAS } from '../../domain/sessionGateway.js';
 import { RECORD_SEALERS } from '../../domain/sessionRecord.js';
 import { TEAM_NAME_MAX, TEAM_PROBLEMS } from '../../domain/team.js';
@@ -283,6 +270,10 @@ export const Factory = z
     updatedAt: z
       .string()
       .openapi({ description: 'When its latest version was saved, as an ISO 8601 time.' }),
+    starredAt: z.string().nullable().openapi({
+      description:
+        'When the caller starred it, as an ISO 8601 time, or null when they have not: stars are each person’s own.',
+    }),
   })
   .openapi('Factory');
 
@@ -295,7 +286,7 @@ export const FactoryFile = z
   .strictObject({
     path: z.string().openapi({
       description:
-        "Its path inside the factory's folder: `factory.yml`, `automations/<name>.yaml`, `agents/<name>.md`, `skills/<name>/…`.",
+        "Its path inside the factory's folder, an agent team's: `factory.yml`, `agents/<name>/agent.md`, `automations/<name>/automation.md`, `skills/<name>/…`.",
     }),
     content: z.string().openapi({ description: 'Its text.' }),
   })
@@ -325,7 +316,7 @@ const FactoryIssue = z
     }),
     path: z.string().openapi({
       description:
-        'Where in the file, as a dotted path into its document (`automations[0].mode`); empty for the whole file.',
+        "Where in the file, as a dotted path into its document (`repos[1]` in `factory.yml`); empty for the whole file or where the file's place has no path.",
     }),
     line: z.number().int().optional().openapi({ description: 'The line, from 1, when known.' }),
     automation: z
@@ -334,27 +325,17 @@ const FactoryIssue = z
       .openapi({ description: 'The automation the problem belongs to, when it has a name.' }),
     cause: z.string().optional().openapi({
       description:
-        "The file (or skill's folder) whose own problems this one only shows through: a step's agent, an agent's skill.",
+        "The file (or skill's folder) whose own problems this one only shows through, where it names one: the problem is counted there.",
     }),
   })
   .openapi('FactoryIssue', {
-    description: 'A problem with the files, as the factory schema words it.',
-  });
-
-const FactoryNotice = z
-  .strictObject({
-    message: z.string(),
-    file: z.string().optional(),
-    line: z.number().int().optional(),
-  })
-  .openapi('FactoryNotice', {
     description:
-      'Something the factory schema says about the files that refuses nothing, such as a folder a later slice reads.',
+      "A problem with the files, as factory-spec's agent team check (`checkAgentTeamFiles`) words it.",
   });
 
 export const SavedFactoryVersion = z
-  .strictObject({ version: FactoryVersion, notices: z.array(FactoryNotice) })
-  .openapi('SavedFactoryVersion', { description: 'The version saved, and what to know about it.' });
+  .strictObject({ version: FactoryVersion })
+  .openapi('SavedFactoryVersion', { description: 'The version saved.' });
 
 const InvalidFactory = z
   .strictObject({
@@ -367,7 +348,7 @@ const InvalidFiles = z
   .strictObject({ error: z.literal('invalid_files'), issues: z.array(FactoryIssue) })
   .openapi('InvalidFiles', {
     description:
-      'Files that fail the factory schema: every problem, each naming its file. Nothing is saved.',
+      'Files that are not an agent team factory-spec reads with no problem: every problem, each naming its file. Nothing is saved.',
   });
 
 export const NewFactory = z.object({ name: z.string(), teamId: z.string() }).openapi('NewFactory', {
@@ -487,6 +468,33 @@ export const patchFactory = createRoute({
   },
 });
 
+export const putFactoryStar = createRoute({
+  method: 'put',
+  path: '/api/factories/{factoryId}/star',
+  summary: 'Star a factory, for the caller alone',
+  description:
+    'A factory starred already keeps when it was first starred. Every answer about a factory says when the caller starred it (`starredAt`).',
+  request: { params: factoryParams },
+  responses: {
+    ...changeFailures,
+    204: { description: 'The factory is starred.' },
+    404: factoryNotFound,
+  },
+});
+
+export const deleteFactoryStar = createRoute({
+  method: 'delete',
+  path: '/api/factories/{factoryId}/star',
+  summary: "Take the caller's star off a factory",
+  description: 'A factory the caller has not starred changes nothing.',
+  request: { params: factoryParams },
+  responses: {
+    ...changeFailures,
+    204: { description: 'The factory is not starred.' },
+    404: factoryNotFound,
+  },
+});
+
 export const getFactoryVersion = createRoute({
   method: 'get',
   path: '/api/factories/{factoryId}/versions/{version}',
@@ -513,14 +521,14 @@ export const postFactoryVersion = createRoute({
   path: '/api/factories/{factoryId}/versions',
   summary: "Save a factory's files as its next version",
   description:
-    'The files must keep the factory schema (`packages/factory-spec`), and `baseVersion` must still be the latest version. Whoever sees the factory may save it.',
+    "The files must be an agent team factory-spec's `checkAgentTeamFiles` finds no problem in (`factory.yml`, `agents/<name>/agent.md`, `automations/<name>/automation.md`, `skills/<name>/…`; a file of the old steps format is refused), and `baseVersion` must still be the latest version. Whoever sees the factory may save it.",
   request: { params: factoryParams, ...body(NewFactoryVersion) },
   responses: {
     ...changeFailures,
     201: json(SavedFactoryVersion, 'The version saved.'),
     400: badRequest(
       z.union([InvalidFiles, failure('invalid_request')]),
-      'The files fail the factory schema (`invalid_files`), or the body is not what the route takes.',
+      'The files are refused, each problem naming its file (`invalid_files`), or the body is not what the route takes.',
     ),
     404: factoryNotFound,
     409: conflict(
@@ -563,34 +571,25 @@ export const listFactoryTemplates = createRoute({
   },
 });
 
-// Runs: what each factory's runners ran, a request and the automation runs it started among them
-// (`domain/run.ts`). Read only: a runner records runs through the store, never over HTTP.
+// Runs: the agent runs of each factory, each a request handed to an agent of its team, whose
+// conversation is a cloud session (`domain/run.ts`). Read only: the app records runs itself, never
+// over HTTP.
 
 const iso = (what: string) => z.string().openapi({ description: `${what}, as an ISO 8601 time.` });
 
 export const Phase = z.enum(PHASES).openapi('Phase', {
   description:
-    "Consola's grouping of a run's status, which the list filters and counts by: `active` (queued, running, waiting on a run), `needs-you` (needs approval, waiting on a person, or a request at work one of whose runs needs someone), `completed`, `failed` (failed, expired) and `stopped` (cancelled, rejected).",
+    "Consola's grouping of a run's status, which the list filters and counts by: `active` (queued, running), `needs-you` (waiting for a person's answer), `completed`, `failed` and `stopped` (cancelled).",
 });
 
 export const RunStatus = z.enum(RUN_STATUSES).openapi('RunStatus', {
-  description: "A run's status. The set only grows.",
+  description:
+    "A run's status: `queued` while its session starts, `running`, `waiting` for a person's answer, `completed`, `failed`, or `cancelled` (its session stopped before its agent said it was done).",
 });
 
 export const RunTrigger = z.enum(RUN_TRIGGERS).openapi('RunTrigger', {
   description:
-    'How a run was started: a schedule (`cron`), an event, a poll, or someone’s act (`manual`). A run a request started is `manual`.',
-});
-
-export const RunKind = z.enum(RUN_KINDS).openapi('RunKind', {
-  description:
-    'A `request`, whose one step is its factory’s orchestrator, or an `automation` run, with steps.',
-});
-
-export const StepKind = z.enum(STEP_KINDS).openapi('StepKind');
-
-export const StepStatus = z.enum(STEP_STATUSES).openapi('StepStatus', {
-  description: "A step's status. The set only grows.",
+    'How a run was started: on an event (a pull request’s, a Slack message), or by a person’s act in Consola (`manual`).',
 });
 
 export const RunItem = z
@@ -604,14 +603,13 @@ export const RunItem = z
     }),
     kind: z.enum(ITEM_KINDS).nullable().openapi({
       description:
-        '`pr`, `issue`, or `slack`: the Slack message a request came from, with no `repo` or `number`.',
+        '`pr`, or `slack`: the Slack message a request came from, with no `repo` or `number`.',
     }),
     repo: z.string().nullable().openapi({ description: '`owner/name`, when known.' }),
     number: z.number().int().nullable(),
   })
   .openapi('RunItem', {
-    description:
-      'The pull request or issue a run is about, or the Slack message a request came from.',
+    description: 'The pull request a run is about, or the Slack message a request came from.',
   });
 
 export const PhaseCounts = z
@@ -626,33 +624,20 @@ export const PhaseCounts = z
 
 export const RunSummary = z
   .strictObject({
-    id: z.string(),
-    kind: RunKind,
+    id: z.string().openapi({ description: 'Its id, which is its session’s.' }),
     title: z.string().openapi({
-      description: `A request: its item's title, else its text's first line; an automation run: its item's title, else its automation's name. At most ${TITLE_MAX} characters, on one line.`,
+      description: `Its item's title, else its request's first line; for a request from the web app, the first line of the person's message. At most ${TITLE_MAX} characters, on one line.`,
     }),
     status: RunStatus,
     phase: Phase,
-    waitingOn: z
-      .enum(WAITING_ON)
-      .nullable()
-      .openapi({ description: 'What a waiting run waits on; set exactly while it is `waiting`.' }),
     factory: z
       .strictObject({ id: z.string(), name: z.string(), version: z.number().int() })
-      .openapi({ description: 'Its factory, and the version of it the run executed.' }),
+      .openapi({ description: 'Its factory, and the version of it the run started from.' }),
     teamId: z.string().openapi({ description: "The team that owns the run's factory now." }),
-    automation: z
-      .string()
-      .nullable()
-      .openapi({ description: "The automation's name; null exactly for a request." }),
-    parentId: z
-      .string()
-      .nullable()
-      .openapi({ description: 'The request that started it, on an automation run one did.' }),
     trigger: RunTrigger,
     triggerDetail: z.string().nullable().openapi({
       description:
-        "What the trigger was: the event's name (`pull_request.opened`; for a request from Slack, `slack_mention`, `slack_dm` or `slack_reply`), the cron schedule, or the poll's check.",
+        'What the trigger was: the event (`pull_request`), how a request from Slack came (`slack_mention`, `slack_dm` or `slack_reply`), or `web`, a request a person made in Consola, which only they see.',
     }),
     startedBy: z.string().nullable().openapi({
       description:
@@ -660,179 +645,17 @@ export const RunSummary = z
     }),
     item: z.union([RunItem, z.null()]),
     runner: z.string().openapi({ description: 'Which runner ran it: `cloud` for now.' }),
-    progress: z
-      .strictObject({
-        total: z.number().int(),
-        done: z.number().int().openapi({ description: 'Steps that have ended.' }),
-        current: z
-          .string()
-          .nullable()
-          .openapi({ description: 'The id of the first step running or waiting.' }),
-      })
-      .nullable()
-      .openapi({ description: "An automation run's steps; null for a request." }),
-    children: z
-      .strictObject({
-        total: z.number().int(),
-        active: z.number().int(),
-        needsYou: z.number().int(),
-        failed: z.number().int(),
-      })
-      .nullable()
-      .openapi({ description: 'The automation runs a request started, by phase; null otherwise.' }),
     summary: z.string().nullable().openapi({ description: 'One sentence once it ends.' }),
     error: z.string().nullable(),
     costUsd: z.number().nullable().openapi({
-      description:
-        "The CLI's estimate, in dollars; a request's counts its runs too. Null while none was reported.",
+      description: "The CLI's estimate, in dollars. Null while none was reported.",
     }),
     createdAt: iso('When it was made'),
     startedAt: iso('When it started working').nullable(),
     finishedAt: iso('When it ended').nullable(),
-    updatedAt: iso('When its runner last recorded it'),
+    updatedAt: iso('When it last changed'),
   })
   .openapi('RunSummary');
-
-export const LineRange = z
-  .strictObject({ start: z.number().int(), end: z.number().int() })
-  .openapi('LineRange', { description: 'Lines of a file, from 1, both ends included.' });
-
-export const StepDefinition = z
-  .strictObject({
-    kind: z.enum(['agent', 'run']),
-    prompt: z
-      .string()
-      .nullable()
-      .openapi({ description: 'The prompt as written: a template, never rendered.' }),
-    action: z.string().nullable(),
-    agent: z
-      .string()
-      .nullable()
-      .openapi({ description: 'The agent it runs as (`agents/<name>.md`).' }),
-    run: z.string().nullable().openapi({ description: 'The command, as written.' }),
-    env: z
-      .array(z.strictObject({ name: z.string(), value: z.string() }))
-      .openapi({ description: "The command's environment, as written (templates)." }),
-    if: z.string().nullable().openapi({ description: 'Its condition, as written.' }),
-    outputs: z
-      .array(z.strictObject({ name: z.string(), type: z.string() }))
-      .openapi({ description: 'The outputs it declares, each type in words (`one of: a, b`).' }),
-    artifacts: z.array(z.string()).openapi({ description: 'The artifacts it declares.' }),
-    maxTurns: z.number().int().nullable(),
-    timeoutMs: z.number().int().nullable().openapi({ description: "A command's time limit." }),
-    file: z.string().openapi({ description: 'The file it is written in, in the factory.' }),
-    version: z.number().int().openapi({ description: 'The factory version it was read from.' }),
-    range: z.union([LineRange, z.null()]).openapi({
-      description: "The step's lines in its run's `source.text`; null when they are not known.",
-    }),
-  })
-  .openapi('StepDefinition', {
-    description:
-      "What a step was asked, as its automation's file says at the factory version the run executed.",
-  });
-
-export const StepSummary = z
-  .strictObject({
-    id: z.string().openapi({ description: "The step's id in its automation, or `orchestrator`." }),
-    kind: StepKind,
-    status: StepStatus,
-    attempt: z.number().int().openapi({ description: 'From 1: the nth time it ran in this run.' }),
-    agent: z
-      .string()
-      .nullable()
-      .openapi({ description: 'The agent file it names (`agents/<name>.md`), if any.' }),
-    model: z.string().nullable(),
-    startedAt: z.string().nullable(),
-    finishedAt: z.string().nullable(),
-    costUsd: z.number().nullable(),
-    error: z.string().nullable(),
-    skipped: z.string().nullable().openapi({ description: 'Why it was skipped.' }),
-    outputs: z
-      .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
-      .nullable()
-      .openapi({ description: "The latest execution's outputs, checked against their types." }),
-    artifacts: z
-      .array(z.strictObject({ name: z.string(), bytes: z.number().int() }))
-      .openapi({ description: 'The documents it wrote; empty when none.' }),
-    turn: z
-      .strictObject({
-        turns: z.number().int().nullable().openapi({ description: 'The turns it took.' }),
-        maxTurns: z.number().int().nullable().openapi({ description: 'Its own cap, if any.' }),
-        deniedTools: z
-          .array(z.string())
-          .openapi({ description: 'Tools a turn was refused, each once, in first-seen order.' }),
-      })
-      .nullable()
-      .openapi({ description: "An agent step's turns, summed over its latest attempt." }),
-    command: z
-      .strictObject({
-        exitCode: z.number().int().nullable(),
-        signal: z.string().nullable(),
-        stdoutBytes: z.number().int().nullable(),
-        stderrBytes: z.number().int().nullable(),
-        truncated: z.boolean().openapi({ description: 'Whether its output was cut.' }),
-      })
-      .nullable()
-      .openapi({
-        description: "A command step's result; null for an agent step, or before it ran.",
-      }),
-    previous: z
-      .array(
-        z.strictObject({
-          attempt: z.number().int(),
-          status: StepStatus,
-          error: z.string().nullable(),
-          finishedAt: z.string().nullable(),
-          costUsd: z.number().nullable(),
-          turns: z.number().int().nullable(),
-        }),
-      )
-      .openapi({ description: 'Its earlier attempts in this run, oldest first; empty when none.' }),
-    reminded: z
-      .boolean()
-      .openapi({ description: 'Whether Consola reminded the agent to finish its step.' }),
-    output: z
-      .strictObject({
-        stdout: z.string(),
-        stderr: z.string(),
-        truncated: z.boolean().openapi({ description: 'Whether more came before what is kept.' }),
-      })
-      .nullable()
-      .openapi({
-        description: `The end of what its latest attempt printed, as its runner last sent it: at most ${OUTPUT_TAIL_MAX / 1024} KiB of each. Untrusted: show it as plain text.`,
-      }),
-    definition: z.union([StepDefinition, z.null()]),
-  })
-  .openapi('StepSummary');
-
-const Spend = z.strictObject({ usd: z.number(), runs: z.number().int() });
-
-export const RunSource = z
-  .strictObject({
-    path: z.string().openapi({
-      description:
-        'The file the automation is written in: `automations/<name>.yaml`, or `factory.yml`.',
-    }),
-    version: z.number().int().openapi({ description: 'The factory version the run executed.' }),
-    latestVersion: z.number().int().openapi({ description: "The factory's latest version now." }),
-    text: z.string().openapi({ description: 'The whole file, at that version.' }),
-    // The automation's own lines in it: the whole file for `automations/<name>.yaml`.
-    range: LineRange,
-    trigger: z.strictObject({
-      kind: RunTrigger,
-      detail: z.string().nullable().openapi({
-        description: "The cron schedule, the event(s), or the poll's check, as written.",
-      }),
-    }),
-    mode: z.enum(AUTOMATION_MODES),
-    appliesTo: z
-      .array(z.enum(APPLIES_TO_KINDS))
-      .openapi({ description: 'Which items a run on demand takes; empty when none.' }),
-  })
-  .openapi('RunSource', {
-    description:
-      "The file behind an automation run, at the factory version it executed, and the automation's own lines in it (`range`: the whole file for `automations/<name>.yaml`). Null for a request (its orchestrator has no file in Consola yet), and when that version does not define the automation.",
-  });
 
 export const RunAgent = z
   .strictObject({
@@ -845,89 +668,31 @@ export const RunAgent = z
   })
   .openapi('RunAgent', {
     description:
-      'An agent of the team that takes an agent run, as its file says at the factory version the run executed.',
-  });
-
-export const RunApproval = z
-  .strictObject({
-    version: z
-      .number()
-      .int()
-      .openapi({ description: "The version an answer applies to: the run's factory version." }),
-    reason: z.string().openapi({ description: 'Why it asks, in one plain sentence.' }),
-    team: z
-      .strictObject({ id: z.string(), name: z.string() })
-      .openapi({ description: "Who may answer: anyone on the factory's owning team." }),
-    mayAnswer: z.boolean().openapi({ description: 'Whether the caller is on that team.' }),
-    will: z
-      .strictObject({
-        commands: z.array(z.strictObject({ step: z.string(), command: z.string() })),
-        agents: z.array(
-          z.strictObject({
-            step: z.string(),
-            agent: z.string().nullable(),
-            prompt: z.string().nullable(),
-          }),
-        ),
-      })
-      .openapi({
-        description:
-          'What approving lets run, as the definition writes it: each command and each agent step. Empty for a request.',
-      }),
-    answer: z
-      .strictObject({
-        decision: z.enum(APPROVAL_DECISIONS),
-        by: z.string().openapi({ description: 'The id of the person who answered.' }),
-        at: z.string().openapi({ description: 'When, as an ISO 8601 time.' }),
-      })
-      .nullable()
-      .openapi({ description: 'The answer for this version: the first one given.' }),
-  })
-  .openapi('RunApproval', {
-    description:
-      "A run's request to be approved: present while the run needs approval, and once answered. Consola records the answer; the run's runner acts on it.",
+      'An agent of the team that takes a run, as its file says at the factory version the run started from.',
   });
 
 export const RunDetail = z
   .strictObject({
     run: RunSummary,
-    parent: z
-      .strictObject({ id: z.string(), title: z.string() })
-      .nullable()
-      .openapi({ description: 'The request that started it, which whoever sees the run sees.' }),
-    steps: z.array(StepSummary).openapi({
-      description: "An automation run's steps, in file order; a request's one `orchestrator` step.",
+    agent: z.string().openapi({
+      description:
+        'The agent of the factory’s team that takes the first turn, by name: by default the orchestrator.',
     }),
     request: z
       .strictObject({
         text: z.string().openapi({
           description:
-            'The request as the person gave it. Untrusted (it may be a pasted ticket): show it as plain text only.',
-        }),
-        budget: Spend.nullable(),
-        spent: Spend.openapi({
-          description: 'Its turns and its runs, as the engine sums them; runs it started.',
-        }),
-        question: z.strictObject({ at: z.string(), until: z.string() }).nullable().openapi({
-          description:
-            "The orchestrator's open question: when it was asked, and its deadline. Its text is not in Consola.",
+            'What that agent was sent: Consola’s prompt, with the event or the person’s message. Untrusted (it may quote a pull request or a pasted ticket): show it as plain text only.',
         }),
       })
-      .nullable()
-      .openapi({ description: "A request's own facts; null for an automation run." }),
-    children: z.array(RunSummary).openapi({
-      description: 'The automation runs a request started, in the order it started them.',
+      .openapi({ description: 'The request the run was handed.' }),
+    conversation: z.strictObject({ sessionId: z.string() }).openapi({
+      description: 'The cloud session holding its conversation.',
     }),
-    conversation: z.strictObject({ sessionId: z.string() }).nullable().openapi({
-      description:
-        "The cloud session holding a request's conversation with its orchestrator, once there is one: an agent run's. Null for an automation run.",
-    }),
-    source: z.union([RunSource, z.null()]),
     agents: z.array(RunAgent).openapi({
       description:
-        "The agents of the factory's team, for an agent run (a request with a `conversation`): the one that takes the first turn and those it may dispatch, among others. Empty for any other run.",
+        "The agents of the factory's team: the one that takes the first turn and those it may dispatch, among others. Empty when the version the run started from holds no team.",
     }),
-    approval: z.union([RunApproval, z.null()]),
   })
   .openapi('RunDetail');
 
@@ -951,16 +716,15 @@ export const RunList = z
           }),
         ),
         teams: z.array(z.strictObject({ id: z.string(), name: z.string() })),
-        automations: z.array(z.strictObject({ factoryId: z.string(), name: z.string() })),
       })
       .openapi({
         description:
-          "What the filters offer, whatever the query's filters: the factories and teams the caller sees, by name, and the automations their runs ran, children's included.",
+          "What the filters offer, whatever the query's filters: the factories and teams the caller sees, by name.",
       }),
   })
   .openapi('RunList', {
     description:
-      'Top-level runs (none a request started) the caller sees, newest first: every run for owners and admins, the runs of their teams’ factories for a member.',
+      'The runs the caller sees, newest first: every run for owners and admins, the runs of their teams’ factories for a member, and a private run for its person alone.',
   });
 
 /** A query parameter that may be given several times; once, it is a string, which is one value. */
@@ -975,10 +739,6 @@ const RunsQuery = z.object({
   phase: several(Phase)
     .optional()
     .openapi({ description: 'Only runs in one of these phases. Repeat it for several.' }),
-  trigger: several(RunTrigger).optional().openapi({
-    description:
-      'Only runs started one of these ways; "background runs" are `cron`, `event` and `poll`.',
-  }),
   factoryId: z.string().optional().openapi({
     description: "Only this factory's runs; one the caller does not see gives an empty page.",
   }),
@@ -986,10 +746,6 @@ const RunsQuery = z.object({
     .string()
     .optional()
     .openapi({ description: 'Only runs of the factories this team owns now.' }),
-  automation: z.string().optional().openapi({
-    description:
-      'Only runs of this automation, and requests that started one, in every factory unless `factoryId` narrows it.',
-  }),
   mine: z
     .enum(['true', 'false'])
     .optional()
@@ -998,7 +754,7 @@ const RunsQuery = z.object({
     .string()
     .max(RUNS_Q_MAX)
     .optional()
-    .openapi({ description: "Text the title or the automation's name holds, in any case." }),
+    .openapi({ description: 'Text the title holds, in any case.' }),
   cursor: z.string().optional().openapi({ description: "The page before's `nextCursor`." }),
   limit: z.coerce.number().int().min(1).max(RUNS_LIMIT_MAX).default(RUNS_LIMIT_DEFAULT),
 });
@@ -1008,16 +764,15 @@ const RunId = z.string().openapi({ param: { name: 'runId', in: 'path' } });
 export const listRuns = createRoute({
   method: 'get',
   path: '/api/runs',
-  summary: 'The top-level runs the caller sees, newest first',
-  description:
-    'A request is one run; the automation runs it started are not listed here but in its own answer. Filters combine; the values of one filter are alternatives.',
+  summary: 'The runs the caller sees, newest first',
+  description: 'Filters combine; the values of one filter are alternatives.',
   request: { query: RunsQuery },
   responses: {
     ...callerFailures,
     200: json(RunList, 'A page of runs, the counts and what the filters offer.'),
     400: badRequest(
       failure('invalid_request'),
-      'A phase or trigger Consola does not know, a cursor it did not give, a `limit` out of range or a `q` too long.',
+      'A phase Consola does not know, a cursor it did not give, a `limit` out of range or a `q` too long.',
     ),
   },
 });
@@ -1025,56 +780,20 @@ export const listRuns = createRoute({
 export const getRun = createRoute({
   method: 'get',
   path: '/api/runs/{runId}',
-  summary: 'One run: its steps, and a request’s facts and the runs it started',
+  summary: 'One run: its first agent, its request, its conversation and its team’s agents',
   request: { params: z.object({ runId: RunId }) },
   responses: {
     ...callerFailures,
     200: json(RunDetail, 'The run.'),
     404: json(
       failure('run_not_found'),
-      'The workspace has no run with that id that the caller sees: none, or one of a factory of a team a member is not in.',
+      'The workspace has no run with that id that the caller sees: none, one of a factory of a team a member is not in, or another person’s private run.',
     ),
   },
 });
 
-export const ApprovalAnswer = z
-  .object({ decision: z.enum(['approve', 'dismiss']), version: z.number().int() })
-  .openapi('ApprovalAnswer', {
-    description:
-      "Approve or dismiss a run waiting for approval, at the version the caller was shown: the run's factory version.",
-  });
-
-export const postRunApproval = createRoute({
-  method: 'post',
-  path: '/api/runs/{runId}/approval',
-  summary: 'Approve or dismiss a run that waits for approval',
-  description:
-    "Anyone on the run's factory's owning team may answer, whatever their workspace role, and the first answer for a version is the one kept. Consola records it and does not change the run: its runner acts on it.",
-  request: { params: z.object({ runId: RunId }), ...body(ApprovalAnswer) },
-  responses: {
-    ...changeFailures,
-    201: json(RunApproval, 'The answer is recorded.'),
-    400: badRequest(failure('invalid_request'), 'The body is not what the route takes.'),
-    403: forbidden(
-      failure('not_allowed'),
-      "The caller sees the run, but is not on its factory's owning team (`not_allowed`).",
-    ),
-    404: json(
-      failure('run_not_found'),
-      'The workspace has no run with that id that the caller sees.',
-    ),
-    409: conflict(
-      "The run is not waiting for approval (`not_waiting`), this version was answered already (`already_answered`: the first answer stands), or the version is not the run's (`version_moved`).",
-      failure('not_waiting'),
-      failure('already_answered'),
-      failure('version_moved'),
-    ),
-    415: unsupportedMediaType,
-  },
-});
-
-// Cloud sessions: a person's sandboxes, and the agent runs automations start, run by the
-// workspace's runner (`domain/cloudSession.ts`).
+// Cloud sessions: a person's sandboxes, and the agent runs automations start, run by the shared
+// pool's runners (`domain/cloudSession.ts`).
 
 const sessionNotFound = json(
   failure('not_found'),
@@ -1082,7 +801,17 @@ const sessionNotFound = json(
 );
 
 /** A route's 503: no runner to reach. */
-const noRunner = (description: string) => json(failure('no_runner'), description);
+const runnerMissing = (description: string) => json(failure('no_runner'), description);
+
+/** A start's 503: no runner online, or GitHub not answering when the repository needs it. */
+const cannotStart = (description: string) =>
+  json(z.union([failure('no_runner'), failure('github_unavailable')]), description);
+
+/** A start's 409 of its own: the workspace has no model key for the harness, which it names. */
+const NoModelKey = z.strictObject({
+  error: z.literal('no_model_key'),
+  harness: z.enum(HARNESSES).openapi({ description: 'The harness the workspace has no key for.' }),
+});
 
 const SessionId = z.string().openapi({ param: { name: 'sessionId', in: 'path' } });
 const sessionParams = z.object({ sessionId: SessionId });
@@ -1216,11 +945,11 @@ export const CloudSession = z
     }),
     errorCode: z.enum(CELL_FAILURE_CODES).nullable().openapi({
       description:
-        'A failure Consola decided itself, which the web app words: the runner restarted, could not be reached, or failed without a message; for an agent run, also no runner connected (`runner_unavailable`), its repository or harness not offered, or a start Consola could not compose (`agent_run_invalid`).',
+        'A failure Consola decided itself, which the web app words and never shows as a code: `runner_restarted` (the runner restarted, and the sandbox is gone), `runner_unreachable` (Consola could not hand the start on, or no runner ever held it) or `runner_failed` (the runner reported a failure with no message of its own); for an agent run that never started, also `runner_unavailable` (no runner online), `repository_not_offered`, `harness_not_offered`, `agent_run_invalid` (a start Consola could not compose from the factory’s files) and `connections_unresolved` (an agent’s MCP server does not resolve); and the shared pool’s `runner_lost` (the runner holding the session went away, and no other took it over), `start_waited_too_long` (no runner took the start in time), `no_model_key` (the workspace had no model key for the harness), `github_unavailable` (GitHub did not answer when the start needed it) and `claim_unreadable` (the runner could not read the session’s start from the API, a fault in Consola), which an agent run that never started can carry too.',
     }),
     runnerId: z.string().nullable().openapi({
       description:
-        'The runner the start was handed to; null for an agent run no runner took, which ended as it was recorded.',
+        "Null: the runner that claims the session's lease runs it, and none is named here. A session of an older deployment may name the runner its start went to.",
     }),
     createdAt: z.number().int().openapi({ description: 'When it was started, in epoch seconds.' }),
     endedAt: z
@@ -1235,26 +964,33 @@ export const CloudSession = z
     agentRun: z.union([AgentRunReport, z.null()]).openapi({
       description: "The runner's last report of an agent run; null until it sent one.",
     }),
+    waiting: z.enum(WAITING_REASONS).nullable().openapi({
+      description:
+        'Why a `starting` session’s start still waits in the shared pool’s line: `workspace_cap`, the workspace runs as many sessions at once as the pool allows it, and this one starts when one of them ends; `runner_room`, no runner has had room for it yet. Null for any other session.',
+    }),
   })
   .openapi('CloudSession', {
     description:
-      "A cloud session: a sandbox the workspace's runner runs for a person, or an agent run an automation started, which nobody types into.",
+      "A cloud session: a sandbox a runner of Consola's pool runs for a person, or an agent run an automation started, which nobody types into.",
   });
 
 export const CloudSessionOptions = z
   .strictObject({
     repositories: z.array(z.string()).openapi({ description: 'Each as `owner/name`.' }),
-    harnesses: z.array(Harness),
+    harnesses: z.array(Harness).openapi({
+      description: 'Those a runner online runs that the workspace has a model key for.',
+    }),
   })
   .openapi('CloudSessionOptions', {
     description:
-      "What the workspace's connected runner offers: where a session can start, and with what.",
+      "Where a new session in the workspace can start, and with what: the repositories the workspace's GitHub installations cover, and the harnesses a runner of the shared pool runs.",
   });
 
 export const NewCloudSession = z
   .strictObject({
     repository: z.string().openapi({
-      description: 'One the runner offers, as `owner/name`; its name may not start with a dot.',
+      description:
+        "One the options list, as `owner/name`, in any case: one the workspace's GitHub installations cover. Its name may not start with a dot.",
     }),
     harness: Harness,
   })
@@ -1344,35 +1080,41 @@ const noStore = {
 export const getCloudSessionOptions = createRoute({
   method: 'get',
   path: '/api/cloud-sessions/options',
-  summary: "What the workspace's runner offers a new session",
+  summary: 'What a new session in the workspace can start on',
   responses: {
     ...callerFailures,
-    200: json(CloudSessionOptions, 'What the connected runner offers.'),
-    503: noRunner('No runner is configured or connected for the workspace (`no_runner`).'),
+    200: json(CloudSessionOptions, 'Where a session can start, and with what.'),
+    503: cannotStart(
+      'No runner is configured or online for the workspace (`no_runner`), or GitHub did not answer, so the repositories could not be read (`github_unavailable`).',
+    ),
   },
 });
 
 export const postCloudSession = createRoute({
   method: 'post',
   path: '/api/cloud-sessions',
-  summary: 'Start a cloud session on the workspace’s runner',
+  summary: 'Start a cloud session on a runner: the workspace’s own, or one of the shared pool',
   description:
-    'Nothing is recorded or sent unless the connected runner offers both the repository and the harness. The session starts as `starting`; the runner moves it on.',
+    'Nothing is recorded or sent unless a runner is online, the repository is one a session may start on, the workspace has a model key for the harness, and a runner runs it. The session starts as `starting`, and says why it still waits (`waiting`); its runner moves it on.',
   request: body(NewCloudSession),
   responses: {
     ...changeFailures,
-    201: json(CloudSession, 'The session, recorded and handed to the runner.'),
+    201: json(CloudSession, 'The session, recorded and handed on.'),
     400: badRequest(
       z.union([
         failure('repository_not_offered'),
         failure('harness_not_offered'),
         failure('invalid_request'),
       ]),
-      'The runner does not offer the repository (`repository_not_offered`) or the harness (`harness_not_offered`), or the body is not exactly `{ repository, harness }`, each valid (`invalid_request`).',
+      'The repository is not one a session may start on (`repository_not_offered`), no runner runs the harness (`harness_not_offered`), or the body is not exactly `{ repository, harness }`, each valid (`invalid_request`).',
+    ),
+    409: conflict(
+      'The workspace has no model key for the harness (`no_model_key`, naming it): nothing was recorded.',
+      NoModelKey,
     ),
     415: unsupportedMediaType,
-    503: noRunner(
-      'No runner is configured or connected for the workspace (`no_runner`): nothing was recorded.',
+    503: cannotStart(
+      'No runner is configured or online for the workspace (`no_runner`), or GitHub did not answer when the repository had to be checked (`github_unavailable`): nothing was recorded.',
     ),
   },
 });
@@ -1441,7 +1183,7 @@ export const postCloudSessionStop = createRoute({
   path: '/api/cloud-sessions/{sessionId}/stop',
   summary: 'Stop one of the caller’s own cloud sessions, or one of the workspace’s agent runs',
   description:
-    'The session ends at once, whether or not its runner is connected; the runner is told when it is. Stopping an ended session changes nothing.',
+    'The session ends at once, whether or not a runner holds it or can be told. The runner that holds it is told on its next poll or renewal; a start still in line leaves the line. Stopping an ended session changes nothing.',
   request: { params: sessionParams },
   responses: {
     ...changeFailures,
@@ -1468,7 +1210,7 @@ export const postCloudSessionPass = createRoute({
       ),
       headers: noStore,
     },
-    503: noRunner('Consola has no pass key here, and so no runner (`no_runner`).'),
+    503: runnerMissing('Consola has no pass key here, and so no runner (`no_runner`).'),
   },
 });
 
@@ -1664,11 +1406,11 @@ export const postFactorySession = createRoute({
   path: '/api/factories/{factoryId}/sessions',
   summary: 'Start a session with a factory, for its orchestrator, private to the caller',
   description:
-    "Every check comes before anything is recorded or sent: the message, the factory seen, the factory's team and orchestrator, its servers, and the runner's offer of its repository and harness. The session and its run are the caller's alone, and saved together before the runner hears of them: when they cannot be saved, nothing starts (`not_saved`). A start the runner could not be told of is still 201, with the session `failed` (`runner_unreachable`).",
+    "Every check comes before anything is recorded or sent: the message, the factory seen, the factory's team and orchestrator, its servers, and whether its repository and its orchestrator's harness can start: a runner online, the repository one a session may start on, a model key for the harness and a runner that runs it. The session and its run are the caller's alone, and saved together before a runner hears of them: when they cannot be saved, nothing starts (`not_saved`). A start that could not be handed on is still 201, with the session `failed` (`runner_unreachable`).",
   request: { params: factoryParams, ...body(NewFactorySession) },
   responses: {
     ...changeFailures,
-    201: json(CloudSession, 'The session, recorded and handed to the runner.'),
+    201: json(CloudSession, 'The session, recorded and handed on, with why it still waits.'),
     400: badRequest(
       z.union([
         z.strictObject({
@@ -1679,19 +1421,20 @@ export const postFactorySession = createRoute({
         failure('harness_not_offered'),
         failure('invalid_request'),
       ]),
-      "The message is refused (`invalid_text`: `empty`, `too_long` or `invalid`), the runner does not offer the factory's repository (`repository_not_offered`) or its orchestrator's harness (`harness_not_offered`), or the body is not `{ text }`.",
+      "The message is refused (`invalid_text`: `empty`, `too_long` or `invalid`), the factory's repository is not one a session may start on (`repository_not_offered`), no runner runs its orchestrator's harness (`harness_not_offered`), or the body is not `{ text }`.",
     ),
     404: factoryNotFound,
     409: conflict(
-      "The factory's latest files hold no agent team with no issues and an orchestrator (`no_orchestrator`), a server one of its agents names does not resolve (`connections_unresolved`, the first problem in `message`), or Consola could not compose a start the runner reads from its files (`agent_run_invalid`). Nothing was recorded.",
+      "The factory's latest files hold no agent team with no issues and an orchestrator (`no_orchestrator`), a server one of its agents names does not resolve (`connections_unresolved`, the first problem in `message`), Consola could not compose a start the runner reads from its files (`agent_run_invalid`), or the workspace has no model key for its orchestrator's harness (`no_model_key`, naming it). Nothing was recorded.",
       failure('no_orchestrator'),
       z.strictObject({ error: z.literal('connections_unresolved'), message: z.string() }),
       failure('agent_run_invalid'),
+      NoModelKey,
     ),
     415: unsupportedMediaType,
     503: json(
-      z.union([failure('no_runner'), failure('not_saved')]),
-      'No runner is configured or connected for the workspace (`no_runner`), or the session and its run could not be saved (`not_saved`): nothing was recorded, and nothing was sent.',
+      z.union([failure('no_runner'), failure('github_unavailable'), failure('not_saved')]),
+      'No runner is configured or online for the workspace (`no_runner`), GitHub did not answer when the repository had to be checked (`github_unavailable`), or the session and its run could not be saved (`not_saved`): nothing was recorded, and nothing was sent.',
     ),
   },
 });

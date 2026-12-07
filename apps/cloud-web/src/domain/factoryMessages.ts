@@ -11,6 +11,7 @@ import type { BroughtIn, ChangeSummary } from './factoryDraft';
 import { kindOfPath, PATH_MAX } from './factoryKinds';
 import type { NameCheck, NamingTarget, NewKind } from './factoryKinds';
 import type { FactoryPageId } from './factoryNav';
+import type { StarAnswer } from './factoryStars';
 import { messageForTeamsState } from './teamMessages';
 
 /** What the Factories section says, for each rule and each answer. */
@@ -22,7 +23,7 @@ export const FACTORIES_INTRO =
 export const FACTORIES_ACCESS_NOTE =
   'Owners and admins see every factory. Everyone else sees their teams’ factories.';
 
-/** Said under the sidebar's Factories heading when the person sees none. */
+/** Said in the panel's Factory group when the person sees none. */
 export const NO_FACTORIES = 'No factories yet';
 
 /** Said where a factory would be made, to someone the API lists in no team. */
@@ -134,19 +135,56 @@ export function messagesForFactoryChange(change: FactoryChange): FactoryFormMess
   }
 }
 
-/** Each page of a factory, as the sidebar lists it and the page's title names it. */
+/** Each page of a factory, as the panel lists it and the breadcrumb bar names it. */
 export const FACTORY_PAGE_LABELS: Record<FactoryPageId, string> = {
   session: 'New session',
   definition: 'Factory definition',
   settings: 'Settings',
 };
 
-/** The chevron that shows or hides a factory's sections (its pages) in the sidebar. */
-export function foldLabel(factoryName: string, unfolded: boolean): string {
-  return unfolded ? `Hide ${factoryName}’s sections` : `Show ${factoryName}’s sections`;
+/** The current factory's runs, as the panel lists them under the picker. */
+export const FACTORY_RUNS_LABEL = 'Runs';
+
+/** What opens the picker, beside the factory's name in the panel and in the bar. */
+export const SWITCH_FACTORY = 'Switch factory';
+
+/** The picker's trigger in the panel, named for a screen reader: the factory, then what it does. */
+export function pickerTriggerLabel(factoryName: string): string {
+  return `${factoryName}, ${SWITCH_FACTORY.toLowerCase()}`;
 }
 
-/** The sidebar's one line for factories it could not list, short beside the page's sentences. */
+/** The picker's search field: where the keyboard lands as it opens. */
+export const PICKER_PLACEHOLDER = 'Switch to…';
+export const PICKER_SEARCH_LABEL = 'Find a factory';
+
+/** The picker's foot, and the Factories page's button. */
+export const ALL_FACTORIES = 'All factories';
+export const NEW_FACTORY = 'New factory';
+
+/** What the picker and the Factories page offer when nothing matches what was typed. */
+export function newFactoryNamed(name: string): string {
+  return `New factory named “${name}”`;
+}
+
+/** Said where the picker's or the Factories page's search matches no factory. */
+export function noFactoryMatches(query: string): string {
+  return `No factory matches “${query.trim()}”.`;
+}
+
+/** The Factories page's search. */
+export const SEARCH_FACTORIES = 'Search factories…';
+
+/** The Factories page with no factory to list: what fills it. */
+export const NO_FACTORIES_TITLE = 'No factories yet';
+export const NO_FACTORIES_WORDS =
+  'A factory holds the automations, agents and skills a team runs. Make the first one, and its team can start sessions with it.';
+
+/** A factory's latest version, as the Factories page lists it. */
+export function versionWords(version: number): string {
+  return `Version ${version}`;
+}
+
+/** The panel's one line for factories it could not list, short beside the page's sentences. */
 export function sidebarLineForFactoriesState(
   state: Exclude<FactoriesState, { kind: 'listed' }>,
 ): string {
@@ -162,15 +200,47 @@ export function sidebarLineForFactoriesState(
 
 export const LOADING_FACTORIES = 'Loading…';
 
+/** The panel's group of the factories the person starred. */
+export const STARRED = 'Starred';
+
+/** A star's button, named for its factory: whether it is starred is its pressed state. */
+export function starLabel(factoryName: string): string {
+  return `Star ${factoryName}`;
+}
+
+/** What pressing a star does, as its tip says. */
+export function starTip(starred: boolean): string {
+  return starred ? 'Unstar' : 'Star';
+}
+
+/** Why a press of a factory's star did not hold, in one line. */
+export function starFailureLine(
+  factoryName: string,
+  starred: boolean,
+  answer: Exclude<StarAnswer, { kind: 'done' }>,
+): string {
+  const tried = `Couldn’t ${starred ? 'star' : 'unstar'} ${factoryName}`;
+  switch (answer.kind) {
+    case 'not-found':
+      return `${tried}: it was deleted, or moved to a team you’re not in.`;
+    case 'unavailable':
+      return `${tried}. Consola Cloud isn’t answering.`;
+    case 'switched':
+      return `${tried}: another workspace is open now. Reload.`;
+    case 'signed-out':
+      return `${tried}: you’ve been signed out. Reload to sign in.`;
+  }
+}
+
 /** Said where a factory's definition has no files yet, and what fills it. */
 export const NO_FILES = 'No files yet.';
 export const NO_FILES_HINT =
-  'Start with an automation, an agent or factory.yml. Nothing is kept until you save.';
+  'Start with an agent: the first one leads the factory, and its automations hand it their events. Nothing is kept until you save.';
 
 /** What the New menu and each folder's + offer. */
 export const NEW_LABELS: Record<NewKind, string> = {
-  automation: 'New automation',
   agent: 'New agent',
+  automation: 'New automation',
   skill: 'New skill',
 };
 
@@ -224,6 +294,13 @@ export function namingLabel(target: NamingTarget): string {
 export const NAME_HINT = 'Lowercase letters, numbers and dashes.';
 export const SKILL_FILE_HINT = 'A path inside the skill, such as refs/queries.md.';
 
+/** What a folder is, by its tree, said where a new name would take it: `agents/x/` is an agent. */
+function folderKind(folder: string): string {
+  if (folder.startsWith('agents/')) return 'an agent';
+  if (folder.startsWith('automations/')) return 'an automation';
+  return 'a skill';
+}
+
 /**
  * The one sentence under a naming field: what a name needs, or why the one typed cannot be made.
  * A refused name's sentence differs from the hint, so a screen reader hears it change.
@@ -242,7 +319,7 @@ export function nameSentence(
   switch (check.problem) {
     case 'rule':
       return refused(
-        'Use only lowercase letters, numbers and dashes, starting with a letter or number, up to 64 characters.',
+        'Use only lowercase letters, numbers and dashes, starting with a letter or number, up to 63 characters.',
       );
     case 'path':
       return refused(
@@ -253,15 +330,11 @@ export function nameSentence(
     case 'taken':
       return refused(
         path.endsWith('/')
-          ? `There’s already a skill at ${path}.`
+          ? `There’s already ${folderKind(path)} at ${path}.`
           : `There’s already a file at ${path}.`,
       );
     case 'removed':
       return refused(`${path} is under Removed on save. Restore it, or choose another name.`);
-    case 'defined': {
-      const name = path.replace(/^automations\//, '').replace(/\.yaml$/, '');
-      return refused(`factory.yml already defines an automation named ${name}.`);
-    }
   }
 }
 
@@ -275,7 +348,7 @@ export function changeLine(summary: ChangeSummary): string {
   return parts.join(' · ');
 }
 
-/** What the sidebar's dot on a factory's definition means. */
+/** What the panel's dot on a factory's definition means. */
 export const UNSAVED_EDITS = 'Unsaved changes';
 
 /** Said where a factory's definition would be, when the page's code could not be loaded. */

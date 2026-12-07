@@ -4,20 +4,27 @@ import type {
   OrchestrationV2ThreadStreamItem,
 } from '@consola/conversation';
 import { projectThreadProjectionForWire } from '@consola/orchestration/orchestration-v2/WireProjection.ts';
+import * as Clock from 'effect/Clock';
 import * as DateTime from 'effect/DateTime';
+import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
+import * as Option from 'effect/Option';
 import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
+import type { RecordLimits } from '../core/recordCopy.ts';
 import type { SessionSpec } from '../../core/sessionSpec.ts';
 import * as ThreadRuntime from '../../runtime/threadRuntime.ts';
 import {
   foldThreadStream,
   printedRecord,
+  printPoints,
   projectionJson,
   quietSequence,
   sealedPrintedRecord,
+  sealedPrintedRecordTwice,
 } from '../../testing/conversationRecord.ts';
 import { isolateMachine } from '../../testing/machine.ts';
 import {
@@ -37,7 +44,9 @@ import {
   withState,
 } from '../../testing/replay.ts';
 import { mcpAppFromToolItem } from '@consola/harness-core/shared/toolOutput';
-import { appDocumentChunks, printRecord } from './stdoutRecord.ts';
+import type { RecordCopyPoint } from '@consola/runner-protocol';
+import { HOST_END_WRITE_WAIT } from './hostOutput.ts';
+import { appDocumentChunks, followRecord, printRecord } from './stdoutRecord.ts';
 
 /** Every test runs on a machine of its own, with fake CLIs (`../../testing/machine.ts`). */
 isolateMachine();
@@ -191,6 +200,63 @@ const storedThrough = (handle: ThreadRuntime.ThreadHandle, through: number) =>
     Stream.runCollect,
     Effect.map((events): OrchestrationV2StoredEvent[] => Array.from(events)),
   );
+
+/** A whole print of the thread, as a collector holds it, and the print again from `from`. */
+const printed = (
+  session: { readonly spec: SessionSpec; readonly handle: ThreadRuntime.ThreadHandle },
+  from?: RecordCopyPoint,
+  limits?: RecordLimits,
+) =>
+  Effect.gen(function* () {
+    const out = collector();
+    const record = yield* printRecord({
+      handle: session.handle,
+      sessionId: session.spec.sessionId,
+      write: out.write,
+      ...(from === undefined ? {} : { from }),
+      ...(limits === undefined ? {} : { limits }),
+    });
+    yield* record.done;
+    return out.texts;
+  });
+
+/** What the seal makes of a record, to compare two as data. */
+const sealedFacts = (sealed: ReturnType<typeof sealedPrintedRecord>) => ({
+  cutOff: sealed.cutOff,
+  projection: projectionJson(sealed.projection),
+  appDocuments: sealed.appDocuments,
+  dropped: sealed.droppedAppDocuments,
+  documents: [...sealed.documents],
+});
+
+/**
+ * Prints the whole record, then again from each point a runner's batches could end at: the first
+ * print's lines up to the point, joined with the second, seal to the whole record.
+ */
+const sealsWholeFromEveryPoint = (session: {
+  readonly spec: SessionSpec;
+  readonly handle: ThreadRuntime.ThreadHandle;
+}) =>
+  Effect.gen(function* () {
+    const whole = yield* printed(session);
+    const wholeCopy = copiedFrom(whole);
+    const wholeSealed = sealedPrintedRecord(wholeCopy);
+    const points = printPoints(whole);
+    expect(points.length).toBeGreaterThan(2);
+    for (const { lines, point } of points) {
+      const again = yield* printed(session, point);
+      const joined = sealedPrintedRecordTwice(whole, lines, again);
+      expect(sealedFacts(joined)).toEqual(sealedFacts(wholeSealed));
+      expect(joined.cutOff).toBeNull();
+      const second = printedRecord(again);
+      expect(second.done).toEqual(wholeCopy.done);
+      // Nothing the point holds is printed again.
+      expect(second.head).toBeNull();
+      expect(second.events).toHaveLength(wholeCopy.events.length - point.events);
+      expect(second.appDocuments).toHaveLength(wholeCopy.appDocuments.length - point.appDocuments);
+    }
+    return { whole, wholeCopy, points };
+  });
 
 describe('printRecord', () => {
   it(
@@ -421,6 +487,172 @@ describe('printRecord', () => {
   );
 });
 
+/** The catch-up the copy's end gets in the tests of a reader that takes nothing: short, so they are quick. */
+const SHORT_CATCH_UP_MS = 100;
+
+/** `HOST_END_WRITE_WAIT`, in milliseconds. */
+const END_WRITE_WAIT_MS = Duration.toMillis(HOST_END_WRITE_WAIT);
+
+/** Whether a printed line is `record-done`. */
+const isRecordDone = (text: string) => text.startsWith('{"type":"record-done"');
+
+/**
+ * A reader the test holds, as the host's output hands lines to one: it takes the head and holds
+ * the next line, the printer's line in hand, until `free` runs (a reader that is slow, but there)
+ * or, when `letGoFrees`, until it is let go: then that line resumes, and every later line is
+ * dropped, never handed to it, as `HostOutput.letGo` does. A `letGo` that does not free it frees
+ * nothing. `holding` waits until the printer has a line in hand. Each test frees it before the
+ * printer's scope closes (`free`, ensured), which waits for the line in hand, so a copy's end that
+ * goes wrong fails the test rather than hold it up.
+ */
+const heldReader = (letGoFrees: boolean) =>
+  Effect.gen(function* () {
+    const handed: string[] = [];
+    const inHand = yield* Deferred.make<void>();
+    const freed = yield* Deferred.make<void>();
+    let letGos = 0;
+    let open = true;
+    return {
+      handed,
+      letGos: () => letGos,
+      holding: Deferred.await(inHand),
+      free: Deferred.succeed(freed, undefined),
+      write: (text: string) =>
+        Effect.gen(function* () {
+          if (!open) return;
+          handed.push(text);
+          if (handed.length === 1) return;
+          yield* Deferred.succeed(inHand, undefined);
+          yield* Deferred.await(freed);
+        }),
+      letGo: Effect.gen(function* () {
+        letGos += 1;
+        if (!letGoFrees) return;
+        open = false;
+        yield* Deferred.succeed(freed, undefined);
+      }),
+    };
+  });
+
+/**
+ * The replay's thread as a printer reads it, whose stop answers at once that the thread stored
+ * through `through`: the copy's end is the printer's and the reader's alone.
+ */
+const stoppedAt = (handle: ThreadRuntime.ThreadHandle, through: number) => ({
+  stop: Effect.succeed(through),
+  appDocument: handle.appDocument,
+  events: () => handle.events(),
+});
+
+describe("the copy's end, over a reader that takes nothing", () => {
+  it(
+    'a reader that takes its line in hand after the catch-up, within HOST_END_WRITE_WAIT, still gets record-done, and is never let go',
+    () =>
+      withReplay(({ spec, handle, runTurn }) =>
+        Effect.gen(function* () {
+          const through = yield* runTurn;
+          const reader = yield* heldReader(true);
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const record = yield* printRecord({
+                handle: stoppedAt(handle, through),
+                sessionId: spec.sessionId,
+                write: reader.write,
+                letGo: reader.letGo,
+                catchUp: Duration.millis(SHORT_CATCH_UP_MS),
+              });
+              yield* reader.holding;
+              const ending = yield* record.done.pipe(Effect.forkChild);
+              // Past the catch-up, and well within the wait the line in hand is let finish.
+              yield* Effect.sleep(Duration.millis(SHORT_CATCH_UP_MS + 400));
+              yield* reader.free;
+              yield* Fiber.join(ending);
+            }).pipe(Effect.ensuring(reader.free)),
+          );
+          expect(reader.letGos()).toBe(0);
+          const copied = copiedFrom(reader.handed);
+          // The catch-up gave up with the line in hand: the copy stopped short of the thread's
+          // end, and says so to the reader, which took every line it was handed.
+          expect(copied.done?.copy).toBe('fell-behind');
+          expect(copied.done?.events).toBe(copied.events.length);
+          expect(copied.events.length).toBeGreaterThan(0);
+          expect(reader.handed.at(-1)).toSatisfy(isRecordDone);
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'a reader that never takes its line in hand is let go after HOST_END_WRITE_WAIT, and the end comes in time with no record-done',
+    () =>
+      withReplay(({ spec, handle, runTurn }) =>
+        Effect.gen(function* () {
+          const through = yield* runTurn;
+          const reader = yield* heldReader(true);
+          const tookMs = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const record = yield* printRecord({
+                handle: stoppedAt(handle, through),
+                sessionId: spec.sessionId,
+                write: reader.write,
+                letGo: reader.letGo,
+                catchUp: Duration.millis(SHORT_CATCH_UP_MS),
+              });
+              yield* reader.holding;
+              const startedAt = yield* Clock.currentTimeMillis;
+              yield* record.done;
+              return (yield* Clock.currentTimeMillis) - startedAt;
+            }).pipe(Effect.ensuring(reader.free)),
+          );
+          // Let finish for HOST_END_WRITE_WAIT first, then let go: its line resumed, the printer
+          // ended, and record-done was dropped, never handed to it.
+          expect(reader.letGos()).toBe(1);
+          expect(reader.handed.some(isRecordDone)).toBe(false);
+          expect(tookMs).toBeGreaterThanOrEqual(END_WRITE_WAIT_MS);
+          expect(tookMs).toBeLessThan(SHORT_CATCH_UP_MS + 2 * END_WRITE_WAIT_MS + 2000);
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+
+  it(
+    'a let-go that frees nothing ends the copy with no record-done, in time',
+    () =>
+      withReplay(({ spec, handle, runTurn }) =>
+        Effect.gen(function* () {
+          const through = yield* runTurn;
+          const reader = yield* heldReader(false);
+          const { tookMs, handedByTheEnd } = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const record = yield* printRecord({
+                handle: stoppedAt(handle, through),
+                sessionId: spec.sessionId,
+                write: reader.write,
+                letGo: reader.letGo,
+                catchUp: Duration.millis(SHORT_CATCH_UP_MS),
+              });
+              yield* reader.holding;
+              const startedAt = yield* Clock.currentTimeMillis;
+              yield* record.done;
+              return {
+                tookMs: (yield* Clock.currentTimeMillis) - startedAt,
+                handedByTheEnd: [...reader.handed],
+              };
+            }).pipe(Effect.ensuring(reader.free)),
+          );
+          // Never record-done while a line of the record may still come after it, nor after.
+          expect(handedByTheEnd.some(isRecordDone)).toBe(false);
+          expect(reader.handed.some(isRecordDone)).toBe(false);
+          expect(reader.letGos()).toBe(1);
+          // HOST_END_WRITE_WAIT for the line in hand, the let-go, and as long again for it.
+          expect(tookMs).toBeGreaterThanOrEqual(2 * END_WRITE_WAIT_MS);
+          expect(tookMs).toBeLessThan(SHORT_CATCH_UP_MS + 2 * END_WRITE_WAIT_MS + 2000);
+        }),
+      ),
+    REPLAY_TIMEOUT_MS,
+  );
+});
+
 describe("the record's app documents", () => {
   it("cuts a document's text into chunks where characters start, and refuses bytes that are not UTF-8", () => {
     const text = `${'a'.repeat(5)}é€😀${'b'.repeat(3)}`;
@@ -561,5 +793,163 @@ describe("the record's app documents", () => {
           }),
       ),
     REPLAY_TIMEOUT_MS,
+  );
+});
+
+describe('printRecord from a point', () => {
+  it(
+    'printed again from any point, the two prints seal whole',
+    () =>
+      withReplay((session) =>
+        Effect.gen(function* () {
+          yield* session.runTurn;
+          const { wholeCopy } = yield* sealsWholeFromEveryPoint(session);
+          expect(wholeCopy.done).toMatchObject({ copy: 'whole', appDocuments: 0 });
+        }),
+      ),
+    REPLAY_TIMEOUT_MS * 3,
+  );
+
+  it(
+    'prints the head from the empty point, and counts what the caps count, though it prints less',
+    () =>
+      withReplay((session) =>
+        Effect.gen(function* () {
+          yield* session.runTurn;
+          const whole = yield* printed(session);
+          const again = yield* printed(session, { held: 0, bytes: 0, events: 0, appDocuments: 0 });
+          // Every line the same, record-done included.
+          expect(again).toEqual(whole);
+          // A point past the cap's room still counts the lines it holds: the cap stops it where the
+          // first print stopped.
+          const limits = {
+            lineMaxBytes: 4 * 1024 * 1024,
+            recordMaxBytes: 4000,
+            appDocumentsMaxBytes: 2000,
+          };
+          const capped = copiedFrom(yield* printed(session, undefined, limits));
+          const [head] = printPoints(whole);
+          const second = printedRecord(
+            yield* printed(session, { ...head!.point, events: 1 }, limits),
+          );
+          expect(second.done?.copy).toBe('too-large');
+          expect(second.done).toEqual(capped.done);
+          expect(second.events).toEqual(capped.events.slice(1));
+        }),
+      ),
+    REPLAY_TIMEOUT_MS * 2,
+  );
+
+  it(
+    'with a document, printed again from any point whole, a document is never printed again, and the rest is whole',
+    () =>
+      withAppReplay(
+        `<!doctype html><html><body>${'Sprocket é€😀 '.repeat(60_000)}</body></html>`,
+        (session) =>
+          Effect.gen(function* () {
+            const { whole, wholeCopy, points } = yield* sealsWholeFromEveryPoint(session);
+            expect(wholeCopy.appDocuments).toHaveLength(1);
+            expect(wholeCopy.appDocumentChunks.length).toBeGreaterThanOrEqual(2);
+            // From a point past the document's entry, no chunk is printed again.
+            const past = points.filter(({ point }) => point.appDocuments === 1);
+            expect(past.length).toBeGreaterThan(0);
+            for (const { point } of past) {
+              const second = printedRecord(yield* printed(session, point));
+              expect(second.appDocumentChunks).toEqual([]);
+            }
+
+            // A point that cut the document's chunks: it is left out and named, the rest is whole.
+            const cuts = printPoints(whole, { cutMidDocument: true }).filter(
+              ({ lines }) => !points.some((each) => each.lines === lines),
+            );
+            expect(cuts).toHaveLength(1);
+            const cut = cuts[0]!;
+            const again = yield* printed(session, cut.point);
+            const second = printedRecord(again);
+            expect(second.appDocuments).toEqual([]);
+            expect(second.appDocumentChunks).toEqual([]);
+            expect(second.done).toEqual(wholeCopy.done);
+            const joined = sealedPrintedRecordTwice(whole, cut.lines, again);
+            const sealedWhole = sealedPrintedRecord(wholeCopy);
+            expect(joined.cutOff).toBeNull();
+            expect(joined.appDocuments).toEqual([]);
+            expect(joined.droppedAppDocuments).toEqual([
+              { index: 0, reason: '`appDocuments[0]` has no bytes beside the record' },
+            ]);
+            expect(projectionJson(joined.projection)).toEqual(
+              projectionJson(sealedWhole.projection),
+            );
+            expect(drawnApps(joined.projection)).toHaveLength(1);
+          }),
+      ),
+    REPLAY_TIMEOUT_MS * 4,
+  );
+});
+
+describe('followRecord', () => {
+  it(
+    'a takeover hands the copy over: the printer before stops nothing and ends nothing, the next prints from the point, and the end reaches it',
+    () =>
+      withReplay((session) =>
+        Effect.gen(function* () {
+          const through = yield* session.runTurn;
+          // Where each line goes now: the first reader, then the one that takes it over.
+          const first = collector();
+          const second = collector();
+          let reader = first;
+          const record = yield* followRecord({
+            handle: session.handle,
+            sessionId: session.spec.sessionId,
+            write: (text) => reader.write(text),
+          });
+          const stored = yield* storedThrough(session.handle, through);
+          yield* Effect.gen(function* () {
+            while (printedRecord(first.texts).events.length < stored.length) {
+              yield* Effect.sleep(Duration.millis(10));
+            }
+          }).pipe(Effect.timeout(Duration.seconds(30)), Effect.orDie);
+          const points = printPoints(first.texts);
+          const at = points[Math.floor(points.length / 2)]!;
+
+          const took = yield* record.followFrom(
+            at.point,
+            Effect.sync(() => {
+              reader = second;
+            }),
+          );
+          expect(took).toBe(true);
+          // The printer before ended nothing: no record-done, and the thread still takes commands.
+          expect(first.texts.some((text) => text.startsWith('{"type":"record-done"'))).toBe(false);
+          expect(
+            Option.isNone(yield* Effect.timeoutOption(session.handle.closed, '50 millis')),
+          ).toBe(true);
+          const firstAtTakeover = first.texts.length;
+
+          // The session's end reaches the printer printing now.
+          yield* record.done;
+          expect(first.texts).toHaveLength(firstAtTakeover);
+          const followed = printedRecord(second.texts);
+          expect(followed.head).toBeNull();
+          expect(followed.done).toMatchObject({ copy: 'whole', appDocuments: 0 });
+          const whole = copiedFrom(yield* printed(session));
+          expect(followed.done).toEqual(whole.done);
+          const joined = sealedPrintedRecordTwice(first.texts, at.lines, second.texts);
+          expect(sealedFacts(joined)).toEqual(sealedFacts(sealedPrintedRecord(whole)));
+
+          // After the end, nothing more: a takeover does nothing, and the end again neither.
+          const afterwards = yield* record.followFrom(
+            at.point,
+            Effect.sync(() => {
+              reader = first;
+            }),
+          );
+          expect(afterwards).toBe(false);
+          expect(reader).toBe(second);
+          const secondAtEnd = second.texts.length;
+          yield* record.done;
+          expect(second.texts).toHaveLength(secondAtEnd);
+        }),
+      ),
+    REPLAY_TIMEOUT_MS * 2,
   );
 });

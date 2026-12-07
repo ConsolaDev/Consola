@@ -81,14 +81,19 @@ There is no root export; import the narrowest subpath, as in t3.
   `ConversationRecordAnswer`), its errors (`ConversationRecordReadError`,
   `ConversationEndedError`), `foldConversationRecord` and the switch's rule
   (`withSealedRecord`).
+- `./state/thread-queue`: what may join the turn under way (`deriveThreadQueueSteering`, t3's
+  `threadWorkflows.ts`): a message being written, and what Send now does for each queued one. One
+  rule is Consola's: nothing joins a turn that waits on the person, where t3's composer declined
+  the approval.
 - `./operations`: the thread's commands (`startThreadTurn`,
   `interruptThreadTurn`, approvals and user input, the queue, checkpoints),
   `resendAfterSocketLoss`, an attachment's upload (`uploadAttachment`,
   `uploadMessageAttachments`, "Attachments" below); and a composer's commands
   as data (`ComposerCommand`: a message, a stop, an approval's answer, a
   question's answers, letting the queue a stop held go, `resume-queue`
-  (`queue.resume`, or `queued-run.start` with a `runId`), removing a
-  queued message, `remove-queued-message` (`queued-run.cancel`), and changing
+  (`queue.resume`, or `queued-run.start` with a `runId`), sending a
+  queued message into the turn under way, `send-queued-now`
+  (`queued-message.promote-to-steer`), removing a queued message, `remove-queued-message` (`queued-run.cancel`), and changing
   the thread's access mode, `set-runtime-mode` (`thread.runtime-mode.set`,
   which only the desktop's machine host offers)), which
   `@consola/conversation-ui`'s composer names by type alone
@@ -127,7 +132,36 @@ There is no root export; import the narrowest subpath, as in t3.
   `@consola/conversation/sideChats`), followed on every session: t3's client
   found them in its shell, which a session's host no longer serves. A side
   chat's thread is followed as the session's is, `followThread(threadId)`
+  over the same connection. So is a subagent's (its `childThreadId`), on a host
+  that says `subagentThreads`, which lets it be read and refuses every command
+  to it. It has no runs: `./state/thread-execution`'s
+  `deriveProviderSubagentStatus` says how it stands. Claude says one ended a
+  moment before its answer reaches its thread.
   over the same connection.
+- `./state/running`: what the session's agent has running. `runningServers`
+  follows its local servers (the host reads the machine only meanwhile),
+  `stopRunningServer` and `stopRunningCommand` stop one, and
+  `runningCommandsOf` is `@consola/conversation/runningCommands`'.
+- `./state/item-source`: what a row reads once the person opens it, and not
+  before. `readTurnItem` reads the item whole. `followCommandOutput` follows a
+  command's output as it runs and ends with its final output; on a new
+  connection the host sends what it holds again. `readTurnItemImage` reads one
+  image of an item, or undefined when there is none to show. A host too old for
+  a method is said in words, or is no image. `makeItemSource` puts the three
+  together as promises over the app's conversation and runtime. Its shape is
+  `@consola/conversation-ui`'s `ConversationItemSource`, which the app hands to
+  the view:
+
+  ```ts
+  makeItemSource(
+    { conversation, run: (effect, options) => runtime.runPromise(effect, options) },
+    { commandOutput: capabilities?.commandOutputStreaming === true },
+  );
+  ```
+
+  A follow stops when the view calls what it was answered, when the app closes
+  its runtime, and when the session ends (it then says so, in the
+  conversation's words).
 - `./state/worktree-setup`: `followWorktreeSetup(threadId, projections)`,
   the worktree a first message's run waits on as its host reports it
   (`worktrees.subscribeSetup`, Consola's own,
@@ -152,12 +186,19 @@ There is no root export; import the narrowest subpath, as in t3.
 - `./work-log/*`, `./state/turn-item-presentation`,
   `./state/pending-user-input`, `./state/thread-execution` (a turn's
   execution rows, its status and its limits), `./state/subagent-display`,
-  `./state/subagent-runtime`, `./state/command-output` (a command's output
+  `./state/subagent-runtime`, `./state/thread-subagents` (a thread's
+  subagents as a list draws them: one per thread, the newest turn's first),
+  `./state/command-output` (a command's output
   folded as a terminal shows it), `./user-message` (a sent message's file
   cards and context chips, and who it is drawn as from: an MCP app's message,
   `context.app`, as its app's, never the person's), `./state/models` (the thread structure and run
   summary types), `./consolaToolSummary`: the presentation helpers a view draws a
-  timeline with.
+  timeline with. Of the work log's: `./work-log/entry` (an item as a log entry
+  and what its row says; `isCommandDescription`, the one rule for whether a
+  command's title is the agent's description of it), `./work-log/command-summary`
+  (a command without its leading `cd`, and short paths), `./work-log/turn` (the
+  turn under way and how long a run took), `./shared/terminal-output` (a
+  terminal's text as coloured spans) and `./shared/duration`.
 - `./state/composer-dispatch` (what a composer's text asks for: a message,
   `/clear`, a side chat, usage limits, Codex feedback) and
   `./composer-model-mentions` (`@` model mentions, ranked as t3's model
@@ -339,14 +380,17 @@ connects again. It speaks `ConversationRpcGroup`:
 `@consola/conversation`'s `WsThreadRpcGroup`, two of t3's session methods
 (`subscribeServerConfig`, `server.probe`) and the two the composer's menus read
 (`server.refreshProviders` for the session folder's snapshot,
-`projects.searchEntries` for its files: CON-262), with Consola's own upload and
-the session's side chats (`sideChats.subscribe`, CON-262) and a worktree's
-setup (`worktrees.subscribeSetup`, `worktrees.setupAction`) merged beside
-them, declared in `rpc/hostWire.ts` with
+`projects.searchEntries` for its files: CON-262), with Consola's own upload, its
+reads of an attached image (`attachments.read`) and of an item's image
+(`turnItems.readImage`), the session's side chats (`sideChats.subscribe`,
+CON-262), what its agent has running (`running.*`) and a worktree's setup
+(`worktrees.subscribeSetup`, `worktrees.setupAction`) merged beside them,
+declared in `rpc/hostWire.ts` with
 t3's tags, payloads and errors and read as far as a conversation reads them
 (the host's environment and the capabilities a view reads of it, `freshContext`,
-`sideChats` and `worktrees`, its folder, its providers, its clock: Effect's
-structs ignore the rest of t3's `ServerConfig`).
+`commandOutputStreaming`, `sideChats`, `subagentThreads` and `worktrees`, its
+folder, its providers, its clock: Effect's structs ignore the rest of t3's
+`ServerConfig`).
 
 `followThread(threadId)` subscribes to `orchestration.subscribeThread` with
 `afterSequence` once it holds a projection (a snapshot first), applies each
@@ -420,9 +464,9 @@ and `followAgain`.
   supervisor disconnects (there is no host left: no attempt is made, so no
   pass is asked for), and the record is read at once, then every `interval`
   (5 s, `RECORD_READ_INTERVAL`) while it answers `none` or `copying`, until
-  `grace` (5 minutes, `RECORD_READ_GRACE`) after the end. Either can stay so
-  for good (no batch was ever kept, or the runner never said `hello` again),
-  so past the grace the reads stop and the record is `never-kept`; a read that
+  `grace` (5 minutes, `RECORD_READ_GRACE`) after the end. Either can outlast
+  it (no batch was ever kept, or the copy was not sealed in time), so past
+  the grace the reads stop and the record is `never-kept`; a read that
   keeps failing then is `unavailable`. A read that takes longer than
   `readTimeout` (30 s, `RECORD_READ_TIMEOUT`) fails, so a stalled request
   holds neither the reads past the grace nor a person's Retry
@@ -520,20 +564,30 @@ fork drops or what a browser bundle may not hold:
   `state/threads.ts`' `followThread`), `state/conversation.ts` (a live
   session, then its record; Consola's own, 42.27),
   `work-log/changeRequestLabel.ts` (a pull request tool's label, keyed
-  without t3's source-control registry),
+  without t3's source-control registry), `work-log/entry.ts` (t3's web app's
+  `projectedWorkEntry` and row labels, with Consola's label for a command, a
+  thought and an edit), `work-log/commandSummary.ts` and `work-log/turn.ts`
+  (Consola's),
   `mcpApps/documentLink.ts` (42.42: t3's web app's `mcpAppDocumentLink.ts`,
   the page's origin handed in so it names no global),
   `i18n.ts`, `operations/sideChat.ts` and `state/sideChats.ts` (CON-262,
   Consola's: t3's `useSideChat` without its atoms, and the host's list of a
-  session's side chats), `operations/worktreeSetup.ts` and
+  session's side chats), `state/itemSource.ts` (what an opened row reads),
+  `state/threadSubagents.ts` (a thread's subagents, Consola's, over t3's
+  `selectLatestSubagentsByChildThread`), `operations/worktreeSetup.ts` and
   `state/worktreeSetup.ts` (Consola's: a conversation's own worktree, its
-  setup card's actions and its setup followed), and the tests:
-  `state/worktreeSetup.test.ts` (the setup followed while a run prepares and
-  held to its end, nothing asked of a host or a session with no worktrees,
-  followed again on the next session, and the card's actions), `conversation.test.ts` (the client against a
+  setup card's actions and its setup followed), and
+  the tests: `itemSource.test.ts` (a command followed on a replay host while it
+  runs, then read whole), `state/itemSource.test.ts` (each read, and each way a
+  follow stops), `state/worktreeSetup.test.ts` (the setup followed while a run
+  prepares and held to its end, nothing asked of a host or a session with no
+  worktrees, followed again on the next session, and the card's actions),
+  `conversation.test.ts` (the client against a
   host's replay session, below), `sideChat.test.ts` (a side chat started on a
   replay host with its message and listed, one start at a time, a failed start's
-  empty side chat removed, a fork of another thread refused), `conversationPort.test.ts` (the same over a
+  empty side chat removed, a fork of another thread refused), `subagentThread.test.ts` (a
+  subagent's thread followed on a replay host from its task to its answer, read and never
+  written), `conversationPort.test.ts` (the same over a
   relayed port, with `testing/portRelay.ts`), `state/conversation.test.ts` (a
   stored record's every state, on the test clock), `state/thread.test.ts`
   (`followThread`'s `retain`), `gateway.test.ts` (through

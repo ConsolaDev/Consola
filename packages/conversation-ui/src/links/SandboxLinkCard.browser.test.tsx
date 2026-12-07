@@ -243,14 +243,14 @@ describe("the sandbox link tool's card", () => {
     const { host } = linksOf([facts()]);
     const { container } = await draw(linkTool(CLAUDE_NAME, 5173, 'failed'), host);
     expect(card(container)).toBeNull();
-    expect(container.textContent).toContain(CLAUDE_NAME);
+    expect(container.textContent).toContain('consola_sandbox_link');
   });
 
   it('draws the plain row without the app, for another tool, and for a port no link takes', async () => {
     const { host } = linksOf([facts()]);
     const without = await draw(linkTool(CLAUDE_NAME), undefined);
     expect(card(without.container)).toBeNull();
-    expect(without.container.textContent).toContain(CLAUDE_NAME);
+    expect(without.container.textContent).toContain('consola_sandbox_link');
 
     const other = await draw(ITEM_FIXTURES.dynamic_tool, host);
     expect(card(other.container)).toBeNull();

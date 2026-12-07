@@ -1,7 +1,7 @@
 import { activityOf } from '../../shared/attention';
 import type { AttentionState } from '../../shared/attention';
 import type { RunListEntry } from '../../shared/automations';
-import type { Label, Session } from '../../shared/workspace';
+import type { Session } from '../../shared/workspace';
 import { attentionOf } from '../stores/attentionStore';
 import { FACET_KEYS, facetValuesOf } from '../utils/sessionFilters';
 import type { SessionFilters } from '../utils/sessionFilters';
@@ -24,22 +24,19 @@ export const idOfKey = (key: EntryKey): string => key.slice(key.indexOf(':') + 1
  * up by id — so a new source (slice 6's runs) is another provider and a
  * registry line, with nothing here or in bucketing to edit.
  *
- * Facets are the auto-derived ones (`harness`, `model`, `automation`, `repo`,
- * `readOnly`) plus `scope`. They use `FacetKey` spellings so that a selection
+ * Facets are the auto-derived ones (`model`, `automation`, `repo`, `readOnly`)
+ * plus `scope`. They use `FacetKey` spellings so that a selection
  * from the filter bar is a selection over entries with no renaming.
  */
 export function sessionEntries(
   sessions: readonly Session[],
   snapshot: Pick<AttentionState, 'records' | 'attention'> &
     Partial<Pick<AttentionState, 'snoozes'>>,
-  labels: readonly Label[],
 ): Entry[] {
-  const liveLabels = new Set(labels.map((label) => label.id));
   return sessions.map((session) => {
     const record = snapshot.records[session.id];
     const facets: Record<string, string> = { scope: session.scopeId };
     for (const key of FACET_KEYS) {
-      if (key === 'label') continue;
       const [value] = facetValuesOf(session, key);
       if (value !== undefined) facets[key] = value;
     }
@@ -60,7 +57,6 @@ export function sessionEntries(
       ...(record?.wokeAt !== undefined ? { wokeAt: record.wokeAt } : {}),
       ...(snooze?.wokeAt !== undefined ? { wakeMark: snooze.wakeCause ?? 'time' } : {}),
       ...(session.parentSessionId ? { parent: sessionKey(session.parentSessionId) } : {}),
-      labels: (session.labelIds ?? []).filter((id) => liveLabels.has(id)),
       facets,
       facetDomain: SESSION_FACET_DOMAIN,
     };
@@ -69,17 +65,16 @@ export function sessionEntries(
 
 /**
  * The selection `applyFilter` takes, from the two places the choices live:
- * the scope (`homeStore`) and the facets and labels (`sessionFilterStore`).
+ * the scope (`homeStore`) and the facets (`sessionFilterStore`).
  */
 export function filterSelection(
   scopeId: string | undefined,
   facets: SessionFilters,
 ): FilterSelection {
-  const { label, ...rest } = facets;
   const chosen: Record<string, string[]> = {};
-  for (const [key, values] of Object.entries(rest)) if (values?.length) chosen[key] = values;
+  for (const [key, values] of Object.entries(facets)) if (values?.length) chosen[key] = values;
   if (scopeId) chosen.scope = [scopeId];
-  return { labels: label ?? [], facets: chosen };
+  return { facets: chosen };
 }
 
 /**
@@ -103,7 +98,6 @@ export function runEntries(
       attention,
       createdAt: Date.parse(run.createdAt),
       activityAt: Date.parse(run.updatedAt),
-      labels: [],
       facets: { automation: run.automationId },
       // Not the session's scope where it has one: a run that has not started
       // has no session, and an approval must not be the one kind of row a

@@ -10,6 +10,7 @@ import type {
   TemplatesAnswer,
 } from '../domain/factories';
 import type { FactoryIssue } from '../domain/factoryProblems';
+import type { StarAnswer } from '../domain/factoryStars';
 import type { Api, ApiOptions } from './api';
 import { codeOf, UNAVAILABLE, workspaceCalls } from './workspaceCalls';
 import type { Refusal } from './workspaceCalls';
@@ -111,6 +112,11 @@ export type FactoriesService = {
   ): Promise<FactorySave>;
   /** The ready-made files a person can add to a factory (the same for every workspace). */
   loadTemplates(workspace: { id: string }): Promise<TemplatesAnswer>;
+  /**
+   * Stars the factory for the person, or takes their star off it. Either is safe to send again:
+   * a second star keeps when it was first starred.
+   */
+  setStar(workspace: { id: string }, factoryId: string, starred: boolean): Promise<StarAnswer>;
 };
 
 /** What a change's answer comes to, for the statuses every change shares. */
@@ -246,6 +252,26 @@ export function createFactoriesService(options: ApiOptions = {}): FactoriesServi
         }
         if (status === 404 && code === 'factory_not_found') return { kind: 'not-found' };
         if (status === 413) return { kind: 'too-large' };
+        return UNAVAILABLE;
+      } catch {
+        return UNAVAILABLE;
+      }
+    },
+
+    async setStar(workspace, factoryId, starred) {
+      try {
+        const where = { params: { path: { factoryId } } };
+        const answer = await onWorkspace(workspace.id, (api) =>
+          starred
+            ? api.PUT('/api/factories/{factoryId}/star', where)
+            : api.DELETE('/api/factories/{factoryId}/star', where),
+        );
+        if ('kind' in answer) return answer;
+        const { error, response } = answer;
+        if (response.status === 204) return { kind: 'done' };
+        if (response.status === 404 && codeOf(error) === 'factory_not_found') {
+          return { kind: 'not-found' };
+        }
         return UNAVAILABLE;
       } catch {
         return UNAVAILABLE;

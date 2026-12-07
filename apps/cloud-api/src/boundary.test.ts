@@ -19,7 +19,8 @@ import { describe, expect, it } from 'vitest';
  *   `application` and `shared` reach no global that touches the machine (`process`, `fetch`,
  *   timers).
  * - **Workspace packages.** Only `@consola/runner-protocol` and `@consola/factory-spec`, by their
- *   entry points, and only from `company` (and the ring's tests, which drive it).
+ *   entry points, and only from `company` (and the ring's tests, which drive it); and the logger,
+ *   `@consola/logging`, in the ring and the adapters, with its `testing` entry in test code alone.
  * - **Tests** are exempt from the layer rules, since they wire real pieces together the way the
  *   ring does, except that a part's files, tests or not, leave their part only for what both parts
  *   share (`PART_MAY_REACH`: `shared/` and `config.ts`): never the other part, and never the ring
@@ -229,9 +230,10 @@ const LAYERS: Layer[] = [
     ...AUTH_LIBRARIES,
     ...TOKEN_LIBRARIES,
   ]),
-  // The runners' channel and their socket, a route of its own (`hono`, `@hono/node-ws`): no
-  // database, and no token library, since the pass is signed in `adapters/token`.
+  // The shared pool's `SessionPool`, over its use cases: no HTTP framework, no database, and no
+  // token library, since the pass is signed in `adapters/token`.
   adapter('company', 'company/adapters/runner', [
+    ...HTTP_LIBRARIES,
     ...DATABASE_LIBRARIES,
     ...AUTH_LIBRARIES,
     ...TOKEN_LIBRARIES,
@@ -304,8 +306,28 @@ const FACTORY_SPEC = '@consola/factory-spec';
 const SHARED_PACKAGES = new Set([RUNNER_PROTOCOL, FACTORY_SPEC]);
 
 /**
+ * The cloud services' logger (`@consola/logging`), by two entry points. Its main one makes the
+ * one logger and holds a request's id (`createLog`, `inRequest`, `requestIdFrom`): the ring and
+ * the adapters may import it, never `domain`, `application`, `shared` or `config`, which keep
+ * their part's own `Log` port. Its `testing` entry, the logger that writes into memory, is for test
+ * code and `testing/` alone. Nothing imports `instrument`, which `node --import` loads.
+ */
+const LOGGING = '@consola/logging';
+const LOGGING_TESTING = '@consola/logging/testing';
+const LOGGING_LAYERS = new Set([...RING, 'testing', ...ACCOUNTS_ADAPTERS, ...COMPANY_ADAPTERS]);
+
+/** Whether `file` may import `specifier`, one of `@consola/logging`'s. */
+function mayImportLogging(file: string, specifier: string): boolean {
+  const path = file.replace(SOURCE_EXTENSION, '');
+  if (specifier === LOGGING_TESTING) return isTestFile(file) || path.startsWith('testing/');
+  const layer = layerOf(path);
+  return specifier === LOGGING && layer !== null && LOGGING_LAYERS.has(layer.at);
+}
+
+/**
  * What every file, tests included, may never import: another app or a workspace package but the
- * shared ones (`consola` is the desktop app's name), and t3's own packages (`@t3tools/*`, and
+ * shared ones and the logger where it may go (`consola` is the desktop app's name), and t3's own
+ * packages (`@t3tools/*`, and
  * `t3`, its server).
  */
 const NEVER = ['@consola/*', 'consola', '@t3tools/*', 't3'];
@@ -514,6 +536,7 @@ function violationsOf(file: string, source: string): string[] {
       return !reached || !own?.reaches.includes(reached.at);
     }
     if (SHARED_PACKAGES.has(specifier)) return !(part === 'company' || (test && part === null));
+    if (packageName(specifier) === LOGGING) return !mayImportLogging(file, specifier);
     if (NEVER.some((pattern) => matches(pattern, specifier))) return true;
     // Company holds no accounts: not even its tests bring Better Auth in.
     if (part === 'company' && AUTH_LIBRARIES.some((pattern) => matches(pattern, specifier))) {
@@ -800,12 +823,11 @@ describe('the dependency rule', () => {
     ['company/adapters/persistence/x.ts', '../../../config.js', true],
     ['company/adapters/persistence/x.ts', 'hono', false],
     ['company/adapters/persistence/x.ts', '@hono/node-server', false],
-    ['company/adapters/persistence/x.ts', '@hono/node-ws', false],
     ['company/adapters/persistence/x.ts', '../http/app.js', false],
     ['company/adapters/persistence/x.ts', '../../../startupError.js', false],
     ['company/adapters/persistence/x.ts', 'jose', false],
     ['company/adapters/http/x.ts', 'hono', true],
-    ['company/adapters/http/x.ts', '@hono/node-ws', true],
+    ['company/adapters/http/x.ts', '@hono/zod-openapi', true],
     ['company/adapters/http/x.ts', '../../domain/caller.js', true],
     ['company/adapters/http/x.ts', 'drizzle-orm', false],
     ['company/adapters/http/x.ts', '@electric-sql/pglite', false],
@@ -814,8 +836,7 @@ describe('the dependency rule', () => {
     ['company/adapters/http/x.ts', '../../../main.js', false],
     ['company/adapters/http/x.ts', 'jose', false],
     ['company/adapters/http/x.ts', '../token/passSigner.js', false],
-    ['company/adapters/http/x.ts', '../runner/runnerSocket.js', false],
-    ['company/adapters/http/x.ts', '../runner/noRunner.js', false],
+    ['company/adapters/http/x.ts', '../runner/leasedPool.js', false],
     ['company/adapters/github/x.ts', 'node:crypto', true],
     ['company/adapters/github/x.ts', '../../../config.js', true],
     ['company/adapters/github/x.ts', '../../application/gitHubPorts.js', true],
@@ -828,18 +849,17 @@ describe('the dependency rule', () => {
     ['company/adapters/token/x.ts', '../../../config.js', true],
     ['company/adapters/token/x.ts', 'hono', false],
     ['company/adapters/token/x.ts', 'drizzle-orm', false],
-    ['company/adapters/token/x.ts', '@hono/node-ws', false],
     ['company/adapters/token/x.ts', '../http/app.js', false],
-    ['company/adapters/token/x.ts', '../runner/runnerSocket.js', false],
+    ['company/adapters/token/x.ts', '../runner/leasedPool.js', false],
     ['company/adapters/token/x.ts', '../../../compose.js', false],
     ['company/adapters/clock/x.ts', '../../application/ports.js', true],
     ['company/adapters/clock/x.ts', 'jose', false],
     ['company/adapters/clock/x.ts', 'node:perf_hooks', false],
     ['company/adapters/clock/x.ts', '../token/passSigner.js', false],
     ['company/adapters/runner/x.ts', '../../application/ports.js', true],
-    ['company/adapters/runner/x.ts', 'hono', true],
-    ['company/adapters/runner/x.ts', 'hono/ws', true],
-    ['company/adapters/runner/x.ts', '@hono/node-ws', true],
+    ['company/adapters/runner/x.ts', '../../application/runnerPool.js', true],
+    ['company/adapters/runner/x.ts', 'hono', false],
+    ['company/adapters/runner/x.ts', '@hono/zod-openapi', false],
     ['company/adapters/runner/x.ts', '../../../config.js', true],
     ['company/adapters/runner/x.ts', 'node:crypto', true],
     ['company/adapters/runner/x.ts', 'drizzle-orm', false],
@@ -857,7 +877,7 @@ describe('the dependency rule', () => {
     ['config.ts', './accounts/domain/person.js', false],
     ['config.ts', './compose.js', false],
     ['compose.ts', './company/adapters/token/passSigner.js', true],
-    ['compose.ts', './company/adapters/runner/runnerSocket.js', true],
+    ['compose.ts', './company/adapters/runner/leasedPool.js', true],
     ['compose.ts', './company/adapters/clock/systemClock.js', true],
     ['compose.ts', './accounts/adapters/auth/betterAuth.js', true],
     ['compose.ts', './http/frontDoor.js', true],
@@ -889,8 +909,8 @@ describe('the dependency rule', () => {
     ['company/adapters/persistence/x.ts', 'drizzle-kit/api', false],
     ['accounts/adapters/persistence/x.ts', 'drizzle-kit', false],
     ['compose.ts', 'vitest', false],
-    ['main.ts', 'ws', false],
-    ['x.test.ts', 'ws', true],
+    ['main.ts', 'drizzle-kit', false],
+    ['x.test.ts', 'drizzle-kit', true],
     ['testing/x.ts', 'vitest', true],
     ['company/domain/x.ts', '../../../desktop/src/x.js', false],
     ['x.test.ts', '../../desktop/src/x.js', false],
@@ -950,10 +970,44 @@ describe('the dependency rule', () => {
       'x.test.ts',
       'company/domain/x.test.ts',
     ]) {
-      for (const name of packages.filter((p) => !SHARED_PACKAGES.has(p))) {
+      for (const name of packages.filter((p) => !SHARED_PACKAGES.has(p) && p !== LOGGING)) {
         expect(violationsOf(file, `import x from '${name}';`)).toEqual([`${file} imports ${name}`]);
       }
     }
+    expect(packages).toContain(LOGGING);
+  });
+
+  // The logger: its main entry in the ring and the adapters, its memory logger in test code.
+  it.each([
+    ['compose.ts', LOGGING, true],
+    ['main.ts', LOGGING, true],
+    ['seed.ts', LOGGING, true],
+    ['http/frontDoor.ts', LOGGING, true],
+    ['persistence/database.ts', LOGGING, true],
+    ['testing/harness.ts', LOGGING, true],
+    ['company/adapters/http/x.ts', LOGGING, true],
+    ['accounts/adapters/auth/x.ts', LOGGING, true],
+    ['company/adapters/http/x.test.ts', LOGGING, true],
+    ['company/domain/x.ts', LOGGING, false],
+    ['company/application/x.ts', LOGGING, false],
+    ['company/application/x.test.ts', LOGGING, false],
+    ['accounts/application/x.ts', LOGGING, false],
+    ['shared/x.ts', LOGGING, false],
+    ['config.ts', LOGGING, false],
+    ['x.test.ts', LOGGING_TESTING, true],
+    ['company/application/x.test.ts', LOGGING_TESTING, true],
+    ['accounts/adapters/auth/x.test.ts', LOGGING_TESTING, true],
+    ['testing/harness.ts', LOGGING_TESTING, true],
+    ['compose.ts', LOGGING_TESTING, false],
+    ['company/adapters/http/x.ts', LOGGING_TESTING, false],
+    ['compose.ts', '@consola/logging/instrument', false],
+    ['x.test.ts', '@consola/logging/instrument', false],
+    ['compose.ts', '@consola/logging/dist/log.js', false],
+    ['compose.ts', '@consola/loggings', false],
+  ])('%s importing %s is allowed: %s', (file, specifier, allowed) => {
+    expect(violationsOf(file, `import x from '${specifier}';`)).toEqual(
+      allowed ? [] : [`${file} imports ${specifier}`],
+    );
   });
 
   it('the checker reports a global that reaches the machine', () => {

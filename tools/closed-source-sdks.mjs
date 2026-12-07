@@ -29,7 +29,7 @@
 // - Source: only the SDK's own harness imports it. Every other harness's boundary test refuses
 //   both SDKs (`packages/harness-*/src/boundary.test.ts`), and so do the orchestration's, along
 //   every chain (`packages/orchestration/src/boundary.test.ts`), the runner's, with the modules
-//   it loads (`packages/runner/src/boundary.test.ts`), and cloud-api's
+//   it loads (`apps/runner/src/boundary.test.ts`), and cloud-api's
 //   (`apps/cloud-api/src/boundary.test.ts`): the runner and cloud-api never load agent code.
 // - The desktop installer: the Claude Agent SDK's JavaScript, beside the machine host's bundle
 //   (`Contents/Resources/machine-host/node_modules`), never its own Claude Code executables

@@ -1,6 +1,7 @@
 import { createQuickSession, openNewSessionDialog } from '../../utils/sessionActions';
 import { NewSessionDialog } from '../Dialogs/NewSessionDialog';
 import { NewWorkspaceDialog } from '../Dialogs/NewWorkspaceDialog';
+import { CloseTerminalDialog } from '../Dialogs/CloseTerminalDialog';
 import { useNewSessionDialogStore } from '../../stores/newSessionDialogStore';
 import {
   openNewWorkspaceDialog,
@@ -106,6 +107,7 @@ export function Layout() {
     >
       <NewSessionDialog />
       <NewWorkspaceDialog />
+      <CloseTerminalDialog />
       <AutoSettleExplanation />
       <Toaster />
       <QuitHint />

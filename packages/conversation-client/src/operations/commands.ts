@@ -792,8 +792,9 @@ export const editQueuedRun = Effect.fn('EnvironmentCommands.editQueuedRun')(func
  *
  * Besides a message, a stop and the answers to what a turn waits on, it lets the queue behind a
  * turn go (`resume-queue`: the queue a stop held, `queue.resume`, or with `runId` one run of it,
- * `queued-run.start`), removes a queued message (`remove-queued-message`, `queued-run.cancel`) and
- * changes the thread's access mode (`set-runtime-mode`, `thread.runtime-mode.set`), which only the
+ * `queued-run.start`), sends a queued message into the turn under way (`send-queued-now`,
+ * `queued-message.promote-to-steer`), removes one (`remove-queued-message`, `queued-run.cancel`)
+ * and changes the thread's access mode (`set-runtime-mode`, `thread.runtime-mode.set`), which only the
  * desktop's machine host offers.
  */
 export type ComposerCommand =
@@ -802,6 +803,7 @@ export type ComposerCommand =
   | { readonly type: 'answer-approval'; readonly input: RespondToThreadApprovalInput }
   | { readonly type: 'answer-questions'; readonly input: RespondToThreadUserInputInput }
   | { readonly type: 'resume-queue'; readonly input: ResumeThreadQueueInput }
+  | { readonly type: 'send-queued-now'; readonly input: PromoteQueuedRunInput }
   | { readonly type: 'remove-queued-message'; readonly input: CancelQueuedRunInput }
   | { readonly type: 'set-runtime-mode'; readonly input: SetThreadRuntimeModeInput };
 
@@ -820,6 +822,8 @@ export const composerCommand = Effect.fn('EnvironmentCommands.composerCommand')(
       return yield* respondToThreadUserInput(command.input);
     case 'resume-queue':
       return yield* resumeThreadQueue(command.input);
+    case 'send-queued-now':
+      return yield* promoteQueuedRun(command.input);
     case 'remove-queued-message':
       return yield* cancelQueuedRun(command.input);
     case 'set-runtime-mode':

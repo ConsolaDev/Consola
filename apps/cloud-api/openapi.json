@@ -268,6 +268,37 @@
         ],
         "description": "An icon from the desktop app’s set, or null to take the icon off."
       },
+      "Preferences": {
+        "type": "object",
+        "properties": {
+          "theme": {
+            "type": "string",
+            "enum": [
+              "system",
+              "light",
+              "dark"
+            ],
+            "description": "How Consola’s pages look to the person: `system` follows their computer, `light` and `dark` hold whatever it asks for. The desktop app’s ids."
+          }
+        },
+        "required": [
+          "theme"
+        ],
+        "additionalProperties": false,
+        "description": "A person’s own settings, kept on their account: the same in every workspace and every browser they sign in on."
+      },
+      "ThemeChange": {
+        "type": "object",
+        "properties": {
+          "theme": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "theme"
+        ],
+        "description": "One of the themes (`system`, `light` or `dark`)."
+      },
       "MembersList": {
         "type": "object",
         "properties": {
@@ -1033,6 +1064,13 @@
           "updatedAt": {
             "type": "string",
             "description": "When its latest version was saved, as an ISO 8601 time."
+          },
+          "starredAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the caller starred it, as an ISO 8601 time, or null when they have not: stars are each person’s own."
           }
         },
         "required": [
@@ -1041,7 +1079,8 @@
           "teamId",
           "source",
           "latestVersion",
-          "updatedAt"
+          "updatedAt",
+          "starredAt"
         ],
         "additionalProperties": false
       },
@@ -1162,7 +1201,7 @@
         "properties": {
           "path": {
             "type": "string",
-            "description": "Its path inside the factory's folder: `factory.yml`, `automations/<name>.yaml`, `agents/<name>.md`, `skills/<name>/…`."
+            "description": "Its path inside the factory's folder, an agent team's: `factory.yml`, `agents/<name>/agent.md`, `automations/<name>/automation.md`, `skills/<name>/…`."
           },
           "content": {
             "type": "string",
@@ -1195,39 +1234,13 @@
         "properties": {
           "version": {
             "$ref": "#/components/schemas/FactoryVersion"
-          },
-          "notices": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FactoryNotice"
-            }
           }
         },
         "required": [
-          "version",
-          "notices"
+          "version"
         ],
         "additionalProperties": false,
-        "description": "The version saved, and what to know about it."
-      },
-      "FactoryNotice": {
-        "type": "object",
-        "properties": {
-          "message": {
-            "type": "string"
-          },
-          "file": {
-            "type": "string"
-          },
-          "line": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "message"
-        ],
-        "additionalProperties": false,
-        "description": "Something the factory schema says about the files that refuses nothing, such as a folder a later slice reads."
+        "description": "The version saved."
       },
       "InvalidFiles": {
         "type": "object",
@@ -1250,7 +1263,7 @@
           "issues"
         ],
         "additionalProperties": false,
-        "description": "Files that fail the factory schema: every problem, each naming its file. Nothing is saved."
+        "description": "Files that are not an agent team factory-spec reads with no problem: every problem, each naming its file. Nothing is saved."
       },
       "FactoryIssue": {
         "type": "object",
@@ -1264,7 +1277,7 @@
           },
           "path": {
             "type": "string",
-            "description": "Where in the file, as a dotted path into its document (`automations[0].mode`); empty for the whole file."
+            "description": "Where in the file, as a dotted path into its document (`repos[1]` in `factory.yml`); empty for the whole file or where the file's place has no path."
           },
           "line": {
             "type": "integer",
@@ -1276,7 +1289,7 @@
           },
           "cause": {
             "type": "string",
-            "description": "The file (or skill's folder) whose own problems this one only shows through: a step's agent, an agent's skill."
+            "description": "The file (or skill's folder) whose own problems this one only shows through, where it names one: the problem is counted there."
           }
         },
         "required": [
@@ -1284,7 +1297,7 @@
           "path"
         ],
         "additionalProperties": false,
-        "description": "A problem with the files, as the factory schema words it."
+        "description": "A problem with the files, as factory-spec's agent team check (`checkAgentTeamFiles`) words it."
       },
       "VersionMoved": {
         "type": "object",
@@ -1435,34 +1448,14 @@
                   ],
                   "additionalProperties": false
                 }
-              },
-              "automations": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "factoryId": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "factoryId",
-                    "name"
-                  ],
-                  "additionalProperties": false
-                }
               }
             },
             "required": [
               "factories",
-              "teams",
-              "automations"
+              "teams"
             ],
             "additionalProperties": false,
-            "description": "What the filters offer, whatever the query's filters: the factories and teams the caller sees, by name, and the automations their runs ran, children's included."
+            "description": "What the filters offer, whatever the query's filters: the factories and teams the caller sees, by name."
           }
         },
         "required": [
@@ -1472,38 +1465,24 @@
           "facets"
         ],
         "additionalProperties": false,
-        "description": "Top-level runs (none a request started) the caller sees, newest first: every run for owners and admins, the runs of their teams’ factories for a member."
+        "description": "The runs the caller sees, newest first: every run for owners and admins, the runs of their teams’ factories for a member, and a private run for its person alone."
       },
       "RunSummary": {
         "type": "object",
         "properties": {
           "id": {
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/RunKind"
+            "type": "string",
+            "description": "Its id, which is its session’s."
           },
           "title": {
             "type": "string",
-            "description": "A request: its item's title, else its text's first line; an automation run: its item's title, else its automation's name. At most 120 characters, on one line."
+            "description": "Its item's title, else its request's first line; for a request from the web app, the first line of the person's message. At most 120 characters, on one line."
           },
           "status": {
             "$ref": "#/components/schemas/RunStatus"
           },
           "phase": {
             "$ref": "#/components/schemas/Phase"
-          },
-          "waitingOn": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "run",
-              "person",
-              null
-            ],
-            "description": "What a waiting run waits on; set exactly while it is `waiting`."
           },
           "factory": {
             "type": "object",
@@ -1524,25 +1503,11 @@
               "version"
             ],
             "additionalProperties": false,
-            "description": "Its factory, and the version of it the run executed."
+            "description": "Its factory, and the version of it the run started from."
           },
           "teamId": {
             "type": "string",
             "description": "The team that owns the run's factory now."
-          },
-          "automation": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The automation's name; null exactly for a request."
-          },
-          "parentId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The request that started it, on an automation run one did."
           },
           "trigger": {
             "$ref": "#/components/schemas/RunTrigger"
@@ -1552,7 +1517,7 @@
               "string",
               "null"
             ],
-            "description": "What the trigger was: the event's name (`pull_request.opened`; for a request from Slack, `slack_mention`, `slack_dm` or `slack_reply`), the cron schedule, or the poll's check."
+            "description": "What the trigger was: the event (`pull_request`), how a request from Slack came (`slack_mention`, `slack_dm` or `slack_reply`), or `web`, a request a person made in Consola, which only they see."
           },
           "startedBy": {
             "type": [
@@ -1575,63 +1540,6 @@
             "type": "string",
             "description": "Which runner ran it: `cloud` for now."
           },
-          "progress": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "total": {
-                "type": "integer"
-              },
-              "done": {
-                "type": "integer",
-                "description": "Steps that have ended."
-              },
-              "current": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "The id of the first step running or waiting."
-              }
-            },
-            "required": [
-              "total",
-              "done",
-              "current"
-            ],
-            "additionalProperties": false,
-            "description": "An automation run's steps; null for a request."
-          },
-          "children": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "total": {
-                "type": "integer"
-              },
-              "active": {
-                "type": "integer"
-              },
-              "needsYou": {
-                "type": "integer"
-              },
-              "failed": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "total",
-              "active",
-              "needsYou",
-              "failed"
-            ],
-            "additionalProperties": false,
-            "description": "The automation runs a request started, by phase; null otherwise."
-          },
           "summary": {
             "type": [
               "string",
@@ -1650,7 +1558,7 @@
               "number",
               "null"
             ],
-            "description": "The CLI's estimate, in dollars; a request's counts its runs too. Null while none was reported."
+            "description": "The CLI's estimate, in dollars. Null while none was reported."
           },
           "createdAt": {
             "type": "string",
@@ -1672,27 +1580,21 @@
           },
           "updatedAt": {
             "type": "string",
-            "description": "When its runner last recorded it, as an ISO 8601 time."
+            "description": "When it last changed, as an ISO 8601 time."
           }
         },
         "required": [
           "id",
-          "kind",
           "title",
           "status",
           "phase",
-          "waitingOn",
           "factory",
           "teamId",
-          "automation",
-          "parentId",
           "trigger",
           "triggerDetail",
           "startedBy",
           "item",
           "runner",
-          "progress",
-          "children",
           "summary",
           "error",
           "costUsd",
@@ -1703,28 +1605,17 @@
         ],
         "additionalProperties": false
       },
-      "RunKind": {
-        "type": "string",
-        "enum": [
-          "request",
-          "automation"
-        ],
-        "description": "A `request`, whose one step is its factory’s orchestrator, or an `automation` run, with steps."
-      },
       "RunStatus": {
         "type": "string",
         "enum": [
           "queued",
           "running",
-          "needs-approval",
+          "waiting",
           "completed",
           "failed",
-          "rejected",
-          "waiting",
-          "expired",
           "cancelled"
         ],
-        "description": "A run's status. The set only grows."
+        "description": "A run's status: `queued` while its session starts, `running`, `waiting` for a person's answer, `completed`, `failed`, or `cancelled` (its session stopped before its agent said it was done)."
       },
       "Phase": {
         "type": "string",
@@ -1735,17 +1626,15 @@
           "failed",
           "stopped"
         ],
-        "description": "Consola's grouping of a run's status, which the list filters and counts by: `active` (queued, running, waiting on a run), `needs-you` (needs approval, waiting on a person, or a request at work one of whose runs needs someone), `completed`, `failed` (failed, expired) and `stopped` (cancelled, rejected)."
+        "description": "Consola's grouping of a run's status, which the list filters and counts by: `active` (queued, running), `needs-you` (waiting for a person's answer), `completed`, `failed` and `stopped` (cancelled)."
       },
       "RunTrigger": {
         "type": "string",
         "enum": [
-          "cron",
           "event",
-          "poll",
           "manual"
         ],
-        "description": "How a run was started: a schedule (`cron`), an event, a poll, or someone’s act (`manual`). A run a request started is `manual`."
+        "description": "How a run was started: on an event (a pull request’s, a Slack message), or by a person’s act in Consola (`manual`)."
       },
       "RunItem": {
         "type": "object",
@@ -1765,11 +1654,10 @@
             ],
             "enum": [
               "pr",
-              "issue",
               "slack",
               null
             ],
-            "description": "`pr`, `issue`, or `slack`: the Slack message a request came from, with no `repo` or `number`."
+            "description": "`pr`, or `slack`: the Slack message a request came from, with no `repo` or `number`."
           },
           "repo": {
             "type": [
@@ -1793,7 +1681,7 @@
           "number"
         ],
         "additionalProperties": false,
-        "description": "The pull request or issue a run is about, or the Slack message a request came from."
+        "description": "The pull request a run is about, or the Slack message a request came from."
       },
       "PhaseCounts": {
         "type": "object",
@@ -1824,280 +1712,32 @@
         "additionalProperties": false,
         "description": "How many runs are in each phase."
       },
-      "RunApproval": {
-        "type": "object",
-        "properties": {
-          "version": {
-            "type": "integer",
-            "description": "The version an answer applies to: the run's factory version."
-          },
-          "reason": {
-            "type": "string",
-            "description": "Why it asks, in one plain sentence."
-          },
-          "team": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "name"
-            ],
-            "additionalProperties": false,
-            "description": "Who may answer: anyone on the factory's owning team."
-          },
-          "mayAnswer": {
-            "type": "boolean",
-            "description": "Whether the caller is on that team."
-          },
-          "will": {
-            "type": "object",
-            "properties": {
-              "commands": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "step": {
-                      "type": "string"
-                    },
-                    "command": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "step",
-                    "command"
-                  ],
-                  "additionalProperties": false
-                }
-              },
-              "agents": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "step": {
-                      "type": "string"
-                    },
-                    "agent": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "prompt": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "step",
-                    "agent",
-                    "prompt"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            },
-            "required": [
-              "commands",
-              "agents"
-            ],
-            "additionalProperties": false,
-            "description": "What approving lets run, as the definition writes it: each command and each agent step. Empty for a request."
-          },
-          "answer": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "decision": {
-                "type": "string",
-                "enum": [
-                  "approved",
-                  "dismissed"
-                ]
-              },
-              "by": {
-                "type": "string",
-                "description": "The id of the person who answered."
-              },
-              "at": {
-                "type": "string",
-                "description": "When, as an ISO 8601 time."
-              }
-            },
-            "required": [
-              "decision",
-              "by",
-              "at"
-            ],
-            "additionalProperties": false,
-            "description": "The answer for this version: the first one given."
-          }
-        },
-        "required": [
-          "version",
-          "reason",
-          "team",
-          "mayAnswer",
-          "will",
-          "answer"
-        ],
-        "additionalProperties": false,
-        "description": "A run's request to be approved: present while the run needs approval, and once answered. Consola records the answer; the run's runner acts on it."
-      },
-      "ApprovalAnswer": {
-        "type": "object",
-        "properties": {
-          "decision": {
-            "type": "string",
-            "enum": [
-              "approve",
-              "dismiss"
-            ]
-          },
-          "version": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "decision",
-          "version"
-        ],
-        "description": "Approve or dismiss a run waiting for approval, at the version the caller was shown: the run's factory version."
-      },
       "RunDetail": {
         "type": "object",
         "properties": {
           "run": {
             "$ref": "#/components/schemas/RunSummary"
           },
-          "parent": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "title": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "title"
-            ],
-            "additionalProperties": false,
-            "description": "The request that started it, which whoever sees the run sees."
-          },
-          "steps": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/StepSummary"
-            },
-            "description": "An automation run's steps, in file order; a request's one `orchestrator` step."
+          "agent": {
+            "type": "string",
+            "description": "The agent of the factory’s team that takes the first turn, by name: by default the orchestrator."
           },
           "request": {
-            "type": [
-              "object",
-              "null"
-            ],
+            "type": "object",
             "properties": {
               "text": {
                 "type": "string",
-                "description": "The request as the person gave it. Untrusted (it may be a pasted ticket): show it as plain text only."
-              },
-              "budget": {
-                "type": [
-                  "object",
-                  "null"
-                ],
-                "properties": {
-                  "usd": {
-                    "type": "number"
-                  },
-                  "runs": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "usd",
-                  "runs"
-                ],
-                "additionalProperties": false
-              },
-              "spent": {
-                "type": "object",
-                "properties": {
-                  "usd": {
-                    "type": "number"
-                  },
-                  "runs": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "usd",
-                  "runs"
-                ],
-                "additionalProperties": false,
-                "description": "Its turns and its runs, as the engine sums them; runs it started."
-              },
-              "question": {
-                "type": [
-                  "object",
-                  "null"
-                ],
-                "properties": {
-                  "at": {
-                    "type": "string"
-                  },
-                  "until": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "at",
-                  "until"
-                ],
-                "additionalProperties": false,
-                "description": "The orchestrator's open question: when it was asked, and its deadline. Its text is not in Consola."
+                "description": "What that agent was sent: Consola’s prompt, with the event or the person’s message. Untrusted (it may quote a pull request or a pasted ticket): show it as plain text only."
               }
             },
             "required": [
-              "text",
-              "budget",
-              "spent",
-              "question"
+              "text"
             ],
             "additionalProperties": false,
-            "description": "A request's own facts; null for an automation run."
-          },
-          "children": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RunSummary"
-            },
-            "description": "The automation runs a request started, in the order it started them."
+            "description": "The request the run was handed."
           },
           "conversation": {
-            "type": [
-              "object",
-              "null"
-            ],
+            "type": "object",
             "properties": {
               "sessionId": {
                 "type": "string"
@@ -2107,599 +1747,24 @@
               "sessionId"
             ],
             "additionalProperties": false,
-            "description": "The cloud session holding a request's conversation with its orchestrator, once there is one: an agent run's. Null for an automation run."
-          },
-          "source": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RunSource"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "description": "The cloud session holding its conversation."
           },
           "agents": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RunAgent"
             },
-            "description": "The agents of the factory's team, for an agent run (a request with a `conversation`): the one that takes the first turn and those it may dispatch, among others. Empty for any other run."
-          },
-          "approval": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RunApproval"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "description": "The agents of the factory's team: the one that takes the first turn and those it may dispatch, among others. Empty when the version the run started from holds no team."
           }
         },
         "required": [
           "run",
-          "parent",
-          "steps",
+          "agent",
           "request",
-          "children",
           "conversation",
-          "source",
-          "agents",
-          "approval"
+          "agents"
         ],
         "additionalProperties": false
-      },
-      "StepSummary": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "The step's id in its automation, or `orchestrator`."
-          },
-          "kind": {
-            "$ref": "#/components/schemas/StepKind"
-          },
-          "status": {
-            "$ref": "#/components/schemas/StepStatus"
-          },
-          "attempt": {
-            "type": "integer",
-            "description": "From 1: the nth time it ran in this run."
-          },
-          "agent": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The agent file it names (`agents/<name>.md`), if any."
-          },
-          "model": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "startedAt": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "finishedAt": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "costUsd": {
-            "type": [
-              "number",
-              "null"
-            ]
-          },
-          "error": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "skipped": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Why it was skipped."
-          },
-          "outputs": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "additionalProperties": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "boolean"
-                }
-              ]
-            },
-            "description": "The latest execution's outputs, checked against their types."
-          },
-          "artifacts": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "bytes": {
-                  "type": "integer"
-                }
-              },
-              "required": [
-                "name",
-                "bytes"
-              ],
-              "additionalProperties": false
-            },
-            "description": "The documents it wrote; empty when none."
-          },
-          "turn": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "turns": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "description": "The turns it took."
-              },
-              "maxTurns": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "description": "Its own cap, if any."
-              },
-              "deniedTools": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "Tools a turn was refused, each once, in first-seen order."
-              }
-            },
-            "required": [
-              "turns",
-              "maxTurns",
-              "deniedTools"
-            ],
-            "additionalProperties": false,
-            "description": "An agent step's turns, summed over its latest attempt."
-          },
-          "command": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "exitCode": {
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "signal": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "stdoutBytes": {
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "stderrBytes": {
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "truncated": {
-                "type": "boolean",
-                "description": "Whether its output was cut."
-              }
-            },
-            "required": [
-              "exitCode",
-              "signal",
-              "stdoutBytes",
-              "stderrBytes",
-              "truncated"
-            ],
-            "additionalProperties": false,
-            "description": "A command step's result; null for an agent step, or before it ran."
-          },
-          "previous": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "attempt": {
-                  "type": "integer"
-                },
-                "status": {
-                  "$ref": "#/components/schemas/StepStatus"
-                },
-                "error": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "finishedAt": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "costUsd": {
-                  "type": [
-                    "number",
-                    "null"
-                  ]
-                },
-                "turns": {
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                }
-              },
-              "required": [
-                "attempt",
-                "status",
-                "error",
-                "finishedAt",
-                "costUsd",
-                "turns"
-              ],
-              "additionalProperties": false
-            },
-            "description": "Its earlier attempts in this run, oldest first; empty when none."
-          },
-          "reminded": {
-            "type": "boolean",
-            "description": "Whether Consola reminded the agent to finish its step."
-          },
-          "output": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "stdout": {
-                "type": "string"
-              },
-              "stderr": {
-                "type": "string"
-              },
-              "truncated": {
-                "type": "boolean",
-                "description": "Whether more came before what is kept."
-              }
-            },
-            "required": [
-              "stdout",
-              "stderr",
-              "truncated"
-            ],
-            "additionalProperties": false,
-            "description": "The end of what its latest attempt printed, as its runner last sent it: at most 16 KiB of each. Untrusted: show it as plain text."
-          },
-          "definition": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/StepDefinition"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "status",
-          "attempt",
-          "agent",
-          "model",
-          "startedAt",
-          "finishedAt",
-          "costUsd",
-          "error",
-          "skipped",
-          "outputs",
-          "artifacts",
-          "turn",
-          "command",
-          "previous",
-          "reminded",
-          "output",
-          "definition"
-        ],
-        "additionalProperties": false
-      },
-      "StepKind": {
-        "type": "string",
-        "enum": [
-          "agent",
-          "run",
-          "orchestrator"
-        ]
-      },
-      "StepStatus": {
-        "type": "string",
-        "enum": [
-          "pending",
-          "queued",
-          "running",
-          "completed",
-          "failed",
-          "skipped",
-          "reported",
-          "not-run",
-          "waiting"
-        ],
-        "description": "A step's status. The set only grows."
-      },
-      "StepDefinition": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": [
-              "agent",
-              "run"
-            ]
-          },
-          "prompt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The prompt as written: a template, never rendered."
-          },
-          "action": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "agent": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The agent it runs as (`agents/<name>.md`)."
-          },
-          "run": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The command, as written."
-          },
-          "env": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "value": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name",
-                "value"
-              ],
-              "additionalProperties": false
-            },
-            "description": "The command's environment, as written (templates)."
-          },
-          "if": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Its condition, as written."
-          },
-          "outputs": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "type": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name",
-                "type"
-              ],
-              "additionalProperties": false
-            },
-            "description": "The outputs it declares, each type in words (`one of: a, b`)."
-          },
-          "artifacts": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The artifacts it declares."
-          },
-          "maxTurns": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "timeoutMs": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "A command's time limit."
-          },
-          "file": {
-            "type": "string",
-            "description": "The file it is written in, in the factory."
-          },
-          "version": {
-            "type": "integer",
-            "description": "The factory version it was read from."
-          },
-          "range": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/LineRange"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The step's lines in its run's `source.text`; null when they are not known."
-          }
-        },
-        "required": [
-          "kind",
-          "prompt",
-          "action",
-          "agent",
-          "run",
-          "env",
-          "if",
-          "outputs",
-          "artifacts",
-          "maxTurns",
-          "timeoutMs",
-          "file",
-          "version",
-          "range"
-        ],
-        "additionalProperties": false,
-        "description": "What a step was asked, as its automation's file says at the factory version the run executed."
-      },
-      "LineRange": {
-        "type": "object",
-        "properties": {
-          "start": {
-            "type": "integer"
-          },
-          "end": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "start",
-          "end"
-        ],
-        "additionalProperties": false,
-        "description": "Lines of a file, from 1, both ends included."
-      },
-      "RunSource": {
-        "type": "object",
-        "properties": {
-          "path": {
-            "type": "string",
-            "description": "The file the automation is written in: `automations/<name>.yaml`, or `factory.yml`."
-          },
-          "version": {
-            "type": "integer",
-            "description": "The factory version the run executed."
-          },
-          "latestVersion": {
-            "type": "integer",
-            "description": "The factory's latest version now."
-          },
-          "text": {
-            "type": "string",
-            "description": "The whole file, at that version."
-          },
-          "range": {
-            "$ref": "#/components/schemas/LineRange"
-          },
-          "trigger": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "$ref": "#/components/schemas/RunTrigger"
-              },
-              "detail": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "description": "The cron schedule, the event(s), or the poll's check, as written."
-              }
-            },
-            "required": [
-              "kind",
-              "detail"
-            ],
-            "additionalProperties": false
-          },
-          "mode": {
-            "type": "string",
-            "enum": [
-              "auto",
-              "confirm",
-              "notify"
-            ]
-          },
-          "appliesTo": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "pr",
-                "issue"
-              ]
-            },
-            "description": "Which items a run on demand takes; empty when none."
-          }
-        },
-        "required": [
-          "path",
-          "version",
-          "latestVersion",
-          "text",
-          "range",
-          "trigger",
-          "mode",
-          "appliesTo"
-        ],
-        "additionalProperties": false,
-        "description": "The file behind an automation run, at the factory version it executed, and the automation's own lines in it (`range`: the whole file for `automations/<name>.yaml`). Null for a request (its orchestrator has no file in Consola yet), and when that version does not define the automation."
       },
       "RunAgent": {
         "type": "object",
@@ -2726,7 +1791,7 @@
           "model"
         ],
         "additionalProperties": false,
-        "description": "An agent of the team that takes an agent run, as its file says at the factory version the run executed."
+        "description": "An agent of the team that takes a run, as its file says at the factory version the run started from."
       },
       "CloudSessionOptions": {
         "type": "object",
@@ -2747,7 +1812,8 @@
                 "codex"
               ],
               "description": "The agent CLI the session runs."
-            }
+            },
+            "description": "Those a runner online runs that the workspace has a model key for."
           }
         },
         "required": [
@@ -2755,7 +1821,7 @@
           "harnesses"
         ],
         "additionalProperties": false,
-        "description": "What the workspace's connected runner offers: where a session can start, and with what."
+        "description": "Where a new session in the workspace can start, and with what: the repositories the workspace's GitHub installations cover, and the harnesses a runner of the shared pool runs."
       },
       "CloudSession": {
         "type": "object",
@@ -2833,16 +1899,21 @@
               "harness_not_offered",
               "agent_run_invalid",
               "connections_unresolved",
+              "runner_lost",
+              "start_waited_too_long",
+              "no_model_key",
+              "github_unavailable",
+              "claim_unreadable",
               null
             ],
-            "description": "A failure Consola decided itself, which the web app words: the runner restarted, could not be reached, or failed without a message; for an agent run, also no runner connected (`runner_unavailable`), its repository or harness not offered, or a start Consola could not compose (`agent_run_invalid`)."
+            "description": "A failure Consola decided itself, which the web app words and never shows as a code: `runner_restarted` (the runner restarted, and the sandbox is gone), `runner_unreachable` (Consola could not hand the start on, or no runner ever held it) or `runner_failed` (the runner reported a failure with no message of its own); for an agent run that never started, also `runner_unavailable` (no runner online), `repository_not_offered`, `harness_not_offered`, `agent_run_invalid` (a start Consola could not compose from the factory’s files) and `connections_unresolved` (an agent’s MCP server does not resolve); and the shared pool’s `runner_lost` (the runner holding the session went away, and no other took it over), `start_waited_too_long` (no runner took the start in time), `no_model_key` (the workspace had no model key for the harness), `github_unavailable` (GitHub did not answer when the start needed it) and `claim_unreadable` (the runner could not read the session’s start from the API, a fault in Consola), which an agent run that never started can carry too."
           },
           "runnerId": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The runner the start was handed to; null for an agent run no runner took, which ended as it was recorded."
+            "description": "Null: the runner that claims the session's lease runs it, and none is named here. A session of an older deployment may name the runner its start went to."
           },
           "createdAt": {
             "type": "integer",
@@ -2882,6 +1953,18 @@
               }
             ],
             "description": "The runner's last report of an agent run; null until it sent one."
+          },
+          "waiting": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "workspace_cap",
+              "runner_room",
+              null
+            ],
+            "description": "Why a `starting` session’s start still waits in the shared pool’s line: `workspace_cap`, the workspace runs as many sessions at once as the pool allows it, and this one starts when one of them ends; `runner_room`, no runner has had room for it yet. Null for any other session."
           }
         },
         "required": [
@@ -2899,10 +1982,11 @@
           "createdAt",
           "endedAt",
           "origin",
-          "agentRun"
+          "agentRun",
+          "waiting"
         ],
         "additionalProperties": false,
-        "description": "A cloud session: a sandbox the workspace's runner runs for a person, or an agent run an automation started, which nobody types into."
+        "description": "A cloud session: a sandbox a runner of Consola's pool runs for a person, or an agent run an automation started, which nobody types into."
       },
       "CloudSessionOrigin": {
         "type": "object",
@@ -3152,7 +2236,7 @@
         "properties": {
           "repository": {
             "type": "string",
-            "description": "One the runner offers, as `owner/name`; its name may not start with a dot."
+            "description": "One the options list, as `owner/name`, in any case: one the workspace's GitHub installations cover. Its name may not start with a dot."
           },
           "harness": {
             "type": "string",
@@ -3502,6 +2586,15 @@
           },
           "repositories": {
             "$ref": "#/components/schemas/GitHubRepositories"
+          },
+          "workflows": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "pending",
+              "unknown"
+            ],
+            "description": "Whether the owner of its account accepted Consola’s Workflows permission on GitHub: `accepted`, so a session’s token may change workflow files; `pending`, not accepted yet, so session tokens are minted without it; `unknown` when GitHub did not say (it did not answer, no longer has the installation, or the app is not configured here). Asked of GitHub, and kept a minute."
           }
         },
         "required": [
@@ -3509,7 +2602,8 @@
           "account",
           "connectedAt",
           "settingsUrl",
-          "repositories"
+          "repositories",
+          "workflows"
         ],
         "additionalProperties": false,
         "description": "A GitHub App installation the workspace holds."
@@ -4995,6 +4089,107 @@
         "additionalProperties": false,
         "description": "What keeps an agent from a server it names."
       },
+      "ModelKeys": {
+        "type": "object",
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "description": "Whether this server can keep a key (`CONNECTION_SECRETS_KEY` is set)."
+          },
+          "canManage": {
+            "type": "boolean",
+            "description": "The caller may set and remove keys."
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelKey"
+            },
+            "description": "One per harness."
+          }
+        },
+        "required": [
+          "configured",
+          "canManage",
+          "keys"
+        ],
+        "additionalProperties": false,
+        "description": "A workspace’s model keys. No answer holds a key."
+      },
+      "ModelKey": {
+        "type": "object",
+        "properties": {
+          "harness": {
+            "type": "string",
+            "enum": [
+              "claude",
+              "codex"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "set",
+              "not_set",
+              "needs_entering"
+            ],
+            "description": "`set`: a key is kept and opens. `not_set`: none. `needs_entering`: one is kept that no longer opens (the server’s secrets key changed), so it is entered again."
+          },
+          "setAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "When the key was entered, in epoch seconds, or null when none is kept."
+          }
+        },
+        "required": [
+          "harness",
+          "state",
+          "setAt"
+        ],
+        "additionalProperties": false,
+        "description": "Whether a harness has a key, and when it was entered. Never the key."
+      },
+      "InvalidModelKey": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "invalid_key"
+            ]
+          },
+          "problem": {
+            "type": "string",
+            "enum": [
+              "empty",
+              "too_short",
+              "too_long",
+              "not_text"
+            ],
+            "description": "`empty`; `too_short` or `too_long` (8 to 512 characters); `not_text` (not visible ASCII with no space)."
+          }
+        },
+        "required": [
+          "error",
+          "problem"
+        ],
+        "additionalProperties": false
+      },
+      "SetModelKey": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "description": "The key to keep for the harness, as entered."
+      },
       "GatewayRoute": {
         "type": "object",
         "properties": {
@@ -5338,6 +4533,471 @@
         ],
         "additionalProperties": false,
         "description": "Calls agents made through the relay, never their arguments or results."
+      },
+      "RunnerWork": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "start"
+                ]
+              },
+              "sessionId": {
+                "type": "string",
+                "description": "The session."
+              },
+              "lease": {
+                "type": "integer",
+                "description": "The lease's number: it moves on with every claim and every offer for takeover, so a call at a number the lease left changes nothing."
+              },
+              "takeover": {
+                "type": "boolean",
+                "description": "Whether it takes over a session whose runner went away, in the sandbox it runs in."
+              }
+            },
+            "required": [
+              "kind",
+              "sessionId",
+              "lease",
+              "takeover"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "stop"
+                ]
+              },
+              "sessionId": {
+                "type": "string",
+                "description": "The session."
+              },
+              "lease": {
+                "type": "integer",
+                "description": "The lease's number: it moves on with every claim and every offer for takeover, so a call at a number the lease left changes nothing."
+              }
+            },
+            "required": [
+              "kind",
+              "sessionId",
+              "lease"
+            ],
+            "additionalProperties": false
+          }
+        ],
+        "description": "The runner's next work, the protocol's `RunnerWork`: a start to claim (a session's start, or a takeover), offered to this runner alone for 10 seconds, or a stop for a session it holds."
+      },
+      "RunnerSessionClaim": {
+        "type": "object",
+        "properties": {
+          "lease": {
+            "type": "integer",
+            "description": "The lease's number: it moves on with every claim and every offer for takeover, so a call at a number the lease left changes nothing."
+          },
+          "leaseExpiresAt": {
+            "type": "integer",
+            "description": "When the lease runs out unless it is renewed."
+          },
+          "start": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "session.start"
+                ]
+              },
+              "sessionId": {
+                "type": "string",
+                "description": "The session."
+              },
+              "workspaceId": {
+                "type": "string"
+              },
+              "repository": {
+                "type": "string",
+                "description": "As `owner/name`; left out for a session with none, which gets no git token."
+              },
+              "harness": {
+                "type": "string",
+                "enum": [
+                  "claude",
+                  "codex"
+                ],
+                "description": "The agent CLI the session runs."
+              },
+              "passPublicKeyPem": {
+                "type": "string",
+                "description": "The public key the session's host checks passes with: never a secret."
+              },
+              "agentRun": {
+                "type": "object",
+                "additionalProperties": {},
+                "description": "For an agent run, the protocol's `AgentRun` it was queued with: its first agent, prompt, agents, files and checkout."
+              }
+            },
+            "required": [
+              "type",
+              "sessionId",
+              "workspaceId",
+              "harness",
+              "passPublicKeyPem"
+            ],
+            "additionalProperties": false,
+            "description": "The session's start, the protocol's `session.start`."
+          },
+          "modelKey": {
+            "type": "string",
+            "description": "The workspace's model key for the session's harness. A secret: handed to the harness's CLI in the sandbox alone, never logged."
+          },
+          "gitToken": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunnerGitToken"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exactly when `start` names a repository."
+          },
+          "takeover": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "sandboxId": {
+                    "type": "string"
+                  },
+                  "startedAt": {
+                    "type": "integer",
+                    "description": "When the session started."
+                  },
+                  "copy": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "held": {
+                            "type": "integer",
+                            "description": "The numbered messages the app holds."
+                          },
+                          "bytes": {
+                            "type": "integer"
+                          },
+                          "events": {
+                            "type": "integer"
+                          },
+                          "appDocuments": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "held",
+                          "bytes",
+                          "events",
+                          "appDocuments"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Where the app's copy of the record stands, the protocol's `RecordCopyPoint`; null when it is sealed already."
+                  }
+                },
+                "required": [
+                  "sandboxId",
+                  "startedAt",
+                  "copy"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a takeover, the session the runner takes over in its sandbox; else null."
+          }
+        },
+        "required": [
+          "lease",
+          "leaseExpiresAt",
+          "start",
+          "modelKey",
+          "gitToken",
+          "takeover"
+        ],
+        "additionalProperties": false,
+        "description": "All a runner needs to run a session it claimed, the protocol's `SessionClaim`."
+      },
+      "RunnerGitToken": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "A secret: kept in the sandbox alone, never logged. Opaque visible ASCII, the protocol's `isGitToken`: GitHub's stateless installation tokens are about 520 characters."
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "In whole seconds since the epoch."
+          }
+        },
+        "required": [
+          "token",
+          "expiresAt"
+        ],
+        "additionalProperties": false,
+        "description": "A short-lived GitHub token for the session's one repository, with when it runs out."
+      },
+      "RunnerLeaseCall": {
+        "type": "object",
+        "properties": {
+          "runnerId": {
+            "type": "string",
+            "description": "The runner, as it names itself in every call: a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`."
+          },
+          "lease": {
+            "type": "integer",
+            "description": "The lease's number: it moves on with every claim and every offer for takeover, so a call at a number the lease left changes nothing."
+          }
+        },
+        "required": [
+          "runnerId",
+          "lease"
+        ],
+        "additionalProperties": {},
+        "description": "What every call about a session carries: the runner, and the lease's number it holds (for a claim, the number it was offered)."
+      },
+      "RunnerRenewal": {
+        "type": "object",
+        "properties": {
+          "leaseExpiresAt": {
+            "type": "integer",
+            "description": "When the lease now runs out."
+          },
+          "stop": {
+            "type": "boolean",
+            "description": "Whether to stop the session: a person stopped it, or it ended."
+          },
+          "gitToken": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RunnerGitToken"
+              },
+              {
+                "description": "A fresh token, when the last one runs low; left out when none is due."
+              }
+            ]
+          }
+        },
+        "required": [
+          "leaseExpiresAt",
+          "stop"
+        ],
+        "additionalProperties": false,
+        "description": "A lease's renewal, the protocol's `Renewal`."
+      },
+      "RunnerUpdateCall": {
+        "type": "object",
+        "properties": {
+          "runnerId": {
+            "type": "string",
+            "description": "The runner, as it names itself in every call: a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`."
+          },
+          "lease": {
+            "type": "integer",
+            "description": "The lease's number: it moves on with every claim and every offer for takeover, so a call at a number the lease left changes nothing."
+          },
+          "sandboxId": {
+            "type": "string",
+            "description": "The sandbox the session runs in, once the runner has made it."
+          },
+          "update": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "A `session.update`, as the protocol's reader reads one."
+          }
+        },
+        "required": [
+          "runnerId",
+          "lease",
+          "update"
+        ],
+        "additionalProperties": {},
+        "description": "The runner's report of a session it holds."
+      },
+      "RunnerRecordAnswer": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "record.ack"
+                ]
+              },
+              "sessionId": {
+                "type": "string",
+                "description": "The session."
+              },
+              "sequence": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "type",
+              "sessionId",
+              "sequence"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "record.resend"
+                ]
+              },
+              "sessionId": {
+                "type": "string",
+                "description": "The session."
+              },
+              "sequence": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "type",
+              "sessionId",
+              "sequence"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "record.refused"
+                ]
+              },
+              "sessionId": {
+                "type": "string",
+                "description": "The session."
+              },
+              "sequence": {
+                "type": "integer"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "sessionId",
+              "sequence",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        ],
+        "description": "What the app answers a batch or a seal, the protocol's `RecordAnswer`: `record.ack` (held up to `sequence`), `record.resend` (send again from `sequence`) or `record.refused` (the app keeps no more of the record)."
+      },
+      "RunnerBatchCall": {
+        "type": "object",
+        "properties": {
+          "runnerId": {
+            "type": "string",
+            "description": "The runner, as it names itself in every call: a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`."
+          },
+          "lease": {
+            "type": "integer",
+            "description": "The lease's number: it moves on with every claim and every offer for takeover, so a call at a number the lease left changes nothing."
+          },
+          "batch": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "A `record.batch`, as the protocol's reader reads one: its `part` is read as the record's reader reads it."
+          }
+        },
+        "required": [
+          "runnerId",
+          "lease",
+          "batch"
+        ],
+        "additionalProperties": {},
+        "description": "A numbered batch of a session's record."
+      },
+      "RunnerSealCall": {
+        "type": "object",
+        "properties": {
+          "runnerId": {
+            "type": "string",
+            "description": "The runner, as it names itself in every call: a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`."
+          },
+          "lease": {
+            "type": "integer",
+            "description": "The lease's number: it moves on with every claim and every offer for takeover, so a call at a number the lease left changes nothing."
+          },
+          "seal": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "A `record.seal`, as the protocol's reader reads one: its `end` says how the record ends."
+          }
+        },
+        "required": [
+          "runnerId",
+          "lease",
+          "seal"
+        ],
+        "additionalProperties": {},
+        "description": "A session's record's seal."
+      },
+      "RunnerGiveUpCall": {
+        "type": "object",
+        "properties": {
+          "runnerId": {
+            "type": "string",
+            "description": "The runner, as it names itself in every call: a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`."
+          },
+          "lease": {
+            "type": "integer",
+            "description": "The number the runner claimed at (the one it was offered), as its claim named it: it could not read the lease the claim was answered with."
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "claim_unreadable"
+            ],
+            "description": "`claim_unreadable`: the app answered the claim, and the runner's reader refused the answer, as it would every time."
+          },
+          "field": {
+            "type": "string",
+            "description": "The field the runner's reader refused (`gitToken.token`), when its reason named one: a field's path, never its value."
+          }
+        },
+        "required": [
+          "runnerId",
+          "lease",
+          "reason"
+        ],
+        "additionalProperties": {},
+        "description": "A runner gives up a session's claim it could not read."
       }
     },
     "parameters": {}
@@ -5717,6 +5377,181 @@
                       "additionalProperties": false
                     }
                   ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/preferences": {
+      "get": {
+        "summary": "My own settings",
+        "description": "They are the person’s, not a workspace’s, so a session with no workspace open has them too. Someone who never chose has the defaults.",
+        "responses": {
+          "200": {
+            "description": "The person’s settings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/preferences/theme": {
+      "put": {
+        "summary": "Choose how Consola’s pages look to me",
+        "description": "It changes the theme alone, on the asker’s own account. It names no workspace, so it takes no `x-consola-workspace`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThemeChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The person’s settings, wearing the theme they chose.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The theme is not one of the three, or the body is not what the route takes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "theme_unknown"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "invalid_request"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is signed in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The change did not come from the web app.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "bad_origin"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -10123,6 +9958,342 @@
         }
       }
     },
+    "/api/factories/{factoryId}/star": {
+      "put": {
+        "summary": "Star a factory, for the caller alone",
+        "description": "A factory starred already keeps when it was first starred. Every answer about a factory says when the caller starred it (`starredAt`).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "factoryId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The factory is starred."
+          },
+          "400": {
+            "description": "No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace has no factory with that id that the caller sees: none, or one of a team a member is not in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "factory_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Take the caller's star off a factory",
+        "description": "A factory the caller has not starred changes nothing.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "factoryId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The factory is not starred."
+          },
+          "400": {
+            "description": "No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The workspace has no factory with that id that the caller sees: none, or one of a team a member is not in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "factory_not_found"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/factories/{factoryId}/versions/{version}": {
       "get": {
         "summary": "One version of a factory's files, an earlier one or the latest",
@@ -10312,7 +10483,7 @@
     "/api/factories/{factoryId}/versions": {
       "post": {
         "summary": "Save a factory's files as its next version",
-        "description": "The files must keep the factory schema (`packages/factory-spec`), and `baseVersion` must still be the latest version. Whoever sees the factory may save it.",
+        "description": "The files must be an agent team factory-spec's `checkAgentTeamFiles` finds no problem in (`factory.yml`, `agents/<name>/agent.md`, `automations/<name>/automation.md`, `skills/<name>/…`; a file of the old steps format is refused), and `baseVersion` must still be the latest version. Whoever sees the factory may save it.",
         "parameters": [
           {
             "schema": {
@@ -10345,7 +10516,7 @@
             }
           },
           "400": {
-            "description": "The files fail the factory schema (`invalid_files`), or the body is not what the route takes. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "description": "The files are refused, each problem naming its file (`invalid_files`), or the body is not what the route takes. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10679,8 +10850,8 @@
     },
     "/api/runs": {
       "get": {
-        "summary": "The top-level runs the caller sees, newest first",
-        "description": "A request is one run; the automation runs it started are not listed here but in its own answer. Filters combine; the values of one filter are alternatives.",
+        "summary": "The runs the caller sees, newest first",
+        "description": "Filters combine; the values of one filter are alternatives.",
         "parameters": [
           {
             "schema": {
@@ -10693,19 +10864,6 @@
             "required": false,
             "description": "Only runs in one of these phases. Repeat it for several.",
             "name": "phase",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "array",
-              "items": {
-                "$ref": "#/components/schemas/RunTrigger"
-              },
-              "description": "Only runs started one of these ways; \"background runs\" are `cron`, `event` and `poll`."
-            },
-            "required": false,
-            "description": "Only runs started one of these ways; \"background runs\" are `cron`, `event` and `poll`.",
-            "name": "trigger",
             "in": "query"
           },
           {
@@ -10731,16 +10889,6 @@
           {
             "schema": {
               "type": "string",
-              "description": "Only runs of this automation, and requests that started one, in every factory unless `factoryId` narrows it."
-            },
-            "required": false,
-            "description": "Only runs of this automation, and requests that started one, in every factory unless `factoryId` narrows it.",
-            "name": "automation",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
               "enum": [
                 "true",
                 "false"
@@ -10756,10 +10904,10 @@
             "schema": {
               "type": "string",
               "maxLength": 200,
-              "description": "Text the title or the automation's name holds, in any case."
+              "description": "Text the title holds, in any case."
             },
             "required": false,
-            "description": "Text the title or the automation's name holds, in any case.",
+            "description": "Text the title holds, in any case.",
             "name": "q",
             "in": "query"
           },
@@ -10797,7 +10945,7 @@
             }
           },
           "400": {
-            "description": "A phase or trigger Consola does not know, a cursor it did not give, a `limit` out of range or a `q` too long. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "description": "A phase Consola does not know, a cursor it did not give, a `limit` out of range or a `q` too long. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10906,277 +11054,9 @@
         }
       }
     },
-    "/api/runs/{runId}/approval": {
-      "post": {
-        "summary": "Approve or dismiss a run that waits for approval",
-        "description": "Anyone on the run's factory's owning team may answer, whatever their workspace role, and the first answer for a version is the one kept. Consola records it and does not change the run: its runner acts on it.",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "runId",
-            "in": "path"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ApprovalAnswer"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "The answer is recorded.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RunApproval"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The body is not what the route takes. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "invalid_request"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No session: the person is signed out.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "signed_out"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The caller sees the run, but is not on its factory's owning team (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string",
-                          "enum": [
-                            "not_allowed"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string",
-                          "enum": [
-                            "not_a_member"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string",
-                          "enum": [
-                            "bad_origin"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The workspace has no run with that id that the caller sees.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "run_not_found"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The run is not waiting for approval (`not_waiting`), this version was answered already (`already_answered`: the first answer stands), or the version is not the run's (`version_moved`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string",
-                          "enum": [
-                            "not_waiting"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string",
-                          "enum": [
-                            "already_answered"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string",
-                          "enum": [
-                            "version_moved"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string",
-                          "enum": [
-                            "no_active_workspace"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "error": {
-                          "type": "string",
-                          "enum": [
-                            "workspace_switched"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "error"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "The body is not JSON (`Content-Type: application/json`).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "unsupported_media_type"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/runs/{runId}": {
       "get": {
-        "summary": "One run: its steps, and a request’s facts and the runs it started",
+        "summary": "One run: its first agent, its request, its conversation and its team’s agents",
         "parameters": [
           {
             "schema": {
@@ -11265,7 +11145,7 @@
             }
           },
           "404": {
-            "description": "The workspace has no run with that id that the caller sees: none, or one of a factory of a team a member is not in.",
+            "description": "The workspace has no run with that id that the caller sees: none, one of a factory of a team a member is not in, or another person’s private run.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11332,10 +11212,10 @@
     },
     "/api/cloud-sessions/options": {
       "get": {
-        "summary": "What the workspace's runner offers a new session",
+        "summary": "What a new session in the workspace can start on",
         "responses": {
           "200": {
-            "description": "What the connected runner offers.",
+            "description": "Where a session can start, and with what.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11452,23 +11332,42 @@
             }
           },
           "503": {
-            "description": "No runner is configured or connected for the workspace (`no_runner`).",
+            "description": "No runner is configured or online for the workspace (`no_runner`), or GitHub did not answer, so the repositories could not be read (`github_unavailable`).",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "no_runner"
-                      ]
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_runner"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "github_unavailable"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
                     }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               }
             }
@@ -11478,8 +11377,8 @@
     },
     "/api/cloud-sessions": {
       "post": {
-        "summary": "Start a cloud session on the workspace’s runner",
-        "description": "Nothing is recorded or sent unless the connected runner offers both the repository and the harness. The session starts as `starting`; the runner moves it on.",
+        "summary": "Start a cloud session on a runner: the workspace’s own, or one of the shared pool",
+        "description": "Nothing is recorded or sent unless a runner is online, the repository is one a session may start on, the workspace has a model key for the harness, and a runner runs it. The session starts as `starting`, and says why it still waits (`waiting`); its runner moves it on.",
         "requestBody": {
           "required": true,
           "content": {
@@ -11492,7 +11391,7 @@
         },
         "responses": {
           "201": {
-            "description": "The session, recorded and handed to the runner.",
+            "description": "The session, recorded and handed on.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11502,7 +11401,7 @@
             }
           },
           "400": {
-            "description": "The runner does not offer the repository (`repository_not_offered`) or the harness (`harness_not_offered`), or the body is not exactly `{ repository, harness }`, each valid (`invalid_request`). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "description": "The repository is not one a session may start on (`repository_not_offered`), no runner runs the harness (`harness_not_offered`), or the body is not exactly `{ repository, harness }`, each valid (`invalid_request`). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11621,11 +11520,35 @@
             }
           },
           "409": {
-            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "description": "The workspace has no model key for the harness (`no_model_key`, naming it): nothing was recorded. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
             "content": {
               "application/json": {
                 "schema": {
                   "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_model_key"
+                          ]
+                        },
+                        "harness": {
+                          "type": "string",
+                          "enum": [
+                            "claude",
+                            "codex"
+                          ],
+                          "description": "The harness the workspace has no key for."
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "harness"
+                      ],
+                      "additionalProperties": false
+                    },
                     {
                       "type": "object",
                       "properties": {
@@ -11684,23 +11607,42 @@
             }
           },
           "503": {
-            "description": "No runner is configured or connected for the workspace (`no_runner`): nothing was recorded.",
+            "description": "No runner is configured or online for the workspace (`no_runner`), or GitHub did not answer when the repository had to be checked (`github_unavailable`): nothing was recorded.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "error": {
-                      "type": "string",
-                      "enum": [
-                        "no_runner"
-                      ]
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_runner"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "github_unavailable"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
                     }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "additionalProperties": false
+                  ]
                 }
               }
             }
@@ -12187,7 +12129,7 @@
     "/api/cloud-sessions/{sessionId}/stop": {
       "post": {
         "summary": "Stop one of the caller’s own cloud sessions, or one of the workspace’s agent runs",
-        "description": "The session ends at once, whether or not its runner is connected; the runner is told when it is. Stopping an ended session changes nothing.",
+        "description": "The session ends at once, whether or not a runner holds it or can be told. The runner that holds it is told on its next poll or renewal; a start still in line leaves the line. Stopping an ended session changes nothing.",
         "parameters": [
           {
             "schema": {
@@ -13563,7 +13505,7 @@
     "/api/factories/{factoryId}/sessions": {
       "post": {
         "summary": "Start a session with a factory, for its orchestrator, private to the caller",
-        "description": "Every check comes before anything is recorded or sent: the message, the factory seen, the factory's team and orchestrator, its servers, and the runner's offer of its repository and harness. The session and its run are the caller's alone, and saved together before the runner hears of them: when they cannot be saved, nothing starts (`not_saved`). A start the runner could not be told of is still 201, with the session `failed` (`runner_unreachable`).",
+        "description": "Every check comes before anything is recorded or sent: the message, the factory seen, the factory's team and orchestrator, its servers, and whether its repository and its orchestrator's harness can start: a runner online, the repository one a session may start on, a model key for the harness and a runner that runs it. The session and its run are the caller's alone, and saved together before a runner hears of them: when they cannot be saved, nothing starts (`not_saved`). A start that could not be handed on is still 201, with the session `failed` (`runner_unreachable`).",
         "parameters": [
           {
             "schema": {
@@ -13586,7 +13528,7 @@
         },
         "responses": {
           "201": {
-            "description": "The session, recorded and handed to the runner.",
+            "description": "The session, recorded and handed on, with why it still waits.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13596,7 +13538,7 @@
             }
           },
           "400": {
-            "description": "The message is refused (`invalid_text`: `empty`, `too_long` or `invalid`), the runner does not offer the factory's repository (`repository_not_offered`) or its orchestrator's harness (`harness_not_offered`), or the body is not `{ text }`. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "description": "The message is refused (`invalid_text`: `empty`, `too_long` or `invalid`), the factory's repository is not one a session may start on (`repository_not_offered`), no runner runs its orchestrator's harness (`harness_not_offered`), or the body is not `{ text }`. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13761,7 +13703,7 @@
             }
           },
           "409": {
-            "description": "The factory's latest files hold no agent team with no issues and an orchestrator (`no_orchestrator`), a server one of its agents names does not resolve (`connections_unresolved`, the first problem in `message`), or Consola could not compose a start the runner reads from its files (`agent_run_invalid`). Nothing was recorded. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "description": "The factory's latest files hold no agent team with no issues and an orchestrator (`no_orchestrator`), a server one of its agents names does not resolve (`connections_unresolved`, the first problem in `message`), Consola could not compose a start the runner reads from its files (`agent_run_invalid`), or the workspace has no model key for its orchestrator's harness (`no_model_key`, naming it). Nothing was recorded. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13812,6 +13754,30 @@
                       },
                       "required": [
                         "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_model_key"
+                          ]
+                        },
+                        "harness": {
+                          "type": "string",
+                          "enum": [
+                            "claude",
+                            "codex"
+                          ],
+                          "description": "The harness the workspace has no key for."
+                        }
+                      },
+                      "required": [
+                        "error",
+                        "harness"
                       ],
                       "additionalProperties": false
                     },
@@ -13873,7 +13839,7 @@
             }
           },
           "503": {
-            "description": "No runner is configured or connected for the workspace (`no_runner`), or the session and its run could not be saved (`not_saved`): nothing was recorded, and nothing was sent.",
+            "description": "No runner is configured or online for the workspace (`no_runner`), GitHub did not answer when the repository had to be checked (`github_unavailable`), or the session and its run could not be saved (`not_saved`): nothing was recorded, and nothing was sent.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13885,6 +13851,21 @@
                           "type": "string",
                           "enum": [
                             "no_runner"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "github_unavailable"
                           ]
                         }
                       },
@@ -18490,6 +18471,551 @@
         }
       }
     },
+    "/api/model-keys": {
+      "get": {
+        "summary": "The workspace’s model keys",
+        "description": "Whether each harness has a key, and when it was entered; never the key. Any member may read it.",
+        "responses": {
+          "200": {
+            "description": "One entry per harness.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelKeys"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No `x-consola-workspace` header: the request does not say which workspace its page shows.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The person is not a member of the workspace their session has active, or no longer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not_a_member"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/model-keys/{harness}": {
+      "put": {
+        "summary": "Set a harness’s model key",
+        "description": "Seals the key for the workspace and the harness and keeps it, replacing any. Only an owner or admin may.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex"
+              ]
+            },
+            "required": true,
+            "name": "harness",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetModelKey"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The key is kept.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelKey"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The key is not acceptable (`invalid_key`). Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the harness is not one, or the body is not `{ key }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvalidModelKey"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "invalid_request"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Model keys are off on this server: it has no `CONNECTION_SECRETS_KEY` to seal a key with.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "keys_not_configured"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove a harness’s model key",
+        "description": "Forgets the key, if one is kept. Only an owner or admin may.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "claude",
+                "codex"
+              ]
+            },
+            "required": true,
+            "name": "harness",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed, or there was none."
+          },
+          "400": {
+            "description": "No `x-consola-workspace` header: the request does not say which workspace its page shows. Or the harness is not one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session: the person is signed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "signed_out"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only an owner or admin of the workspace may (`not_allowed`). Or: The person is not a member of the workspace their session has active, or no longer (`not_a_member`), or the change did not come from the web app (`bad_origin`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_allowed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "not_a_member"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "bad_origin"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "no_active_workspace"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string",
+                          "enum": [
+                            "workspace_switched"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "error"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Model keys are off on this server: it has no `CONNECTION_SECRETS_KEY` to seal a key with.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "keys_not_configured"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/gateway/sessions/{sessionId}/route": {
       "get": {
         "summary": "Where a running session's host is, for the session gateway",
@@ -19647,6 +20173,1955 @@
           },
           "503": {
             "description": "The database does not answer. The relay reports them again.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runner/work": {
+      "get": {
+        "summary": "A runner's long poll for work",
+        "description": "Notes that the runner asked (what it runs, its free slots, whether it takes over sessions), so the pool reads online, then answers its next work: a stop it was not told yet, a takeover if it takes them, or the oldest start it can run within its workspace's cap. With none, the call is held and looked at again on every change this copy of the app makes, and at least every second, for up to 25 seconds, then answered 204. A runner that went away stops it. A look that fails is 503, whenever it fails.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The runner, as it names itself in every call: a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`."
+            },
+            "required": true,
+            "description": "The runner, as it names itself in every call: a letter or digit, then up to 63 of letters, digits, `.`, `_` and `-`.",
+            "name": "runnerId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "How many more sessions the runner can run now, a whole number from 0 to 1000."
+            },
+            "required": true,
+            "description": "How many more sessions the runner can run now, a whole number from 0 to 1000.",
+            "name": "slots",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The harnesses it runs, comma-separated, each once.",
+              "example": "claude,codex"
+            },
+            "required": true,
+            "description": "The harnesses it runs, comma-separated, each once.",
+            "name": "harnesses",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "`1` when it takes over sessions; left out when not."
+            },
+            "required": false,
+            "description": "`1` when it takes over sessions; left out when not.",
+            "name": "takeovers",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Work for the runner.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerWork"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No work within 25 seconds: the runner asks again. Answered at once, with `Connection: close`, while this copy of the app shuts down.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              },
+              "Connection": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "close"
+                  ]
+                },
+                "description": "Sent only while this copy of the app shuts down: the connection ends with the answer, and the runner asks again on a new one."
+              }
+            }
+          },
+          "400": {
+            "description": "A query or a body the protocol's reader refuses: a field it does not name or of another shape, or a message about another session than the path names. Why is logged, never what was sent.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "runner_refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database does not answer. The runner calls again.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runner/sessions/{sessionId}/claim": {
+      "post": {
+        "summary": "A runner claims the session it was offered",
+        "description": "At the number it was offered. The answer holds the session's start, the workspace's model key and, for a session with a repository, a git token for it. The same runner's claim made again (its answer lost on the wire) is answered the same lease, with the same token while it has a quarter of an hour left (the app keeps it on the lease, sealed): no token is minted for an answer that was lost. A start whose credentials are missing or refused ends at its claim (`session_ended`): no model key ends it `no_model_key`, a repository the workspace's installations no longer cover `repository_not_offered`; GitHub not answering is `unavailable` until half a lease term (45 seconds by default) passed since the claim, then it ends `github_unavailable`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The session the call is about; a message the call carries may speak of no other."
+            },
+            "required": true,
+            "description": "The session the call is about; a message the call carries may speak of no other.",
+            "name": "sessionId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerLeaseCall"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The runner holds the lease, and runs the session.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerSessionClaim"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query or a body the protocol's reader refuses: a field it does not name or of another shape, or a message about another session than the path names. Why is logged, never what was sent.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "runner_refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another runner claimed it first, the number moved on, or its workspace has no free slot: the runner asks for work again.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "lease_taken"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The session ended, at its claim or before (a person stopped it), or the app holds none: the runner drops it.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "session_ended"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A body over what the app reads.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "too_large"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or GitHub does not answer: the runner claims again, at the same number.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runner/sessions/{sessionId}/renew": {
+      "post": {
+        "summary": "A runner renews the lease it holds",
+        "description": "For a lease term (90 seconds by default) from now. `stop` says to stop the session. A fresh git token comes once the last one runs low; a token GitHub refuses because the repository is no longer the workspace's ends the session `repository_not_offered`, with `stop`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The session the call is about; a message the call carries may speak of no other."
+            },
+            "required": true,
+            "description": "The session the call is about; a message the call carries may speak of no other.",
+            "name": "sessionId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerLeaseCall"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The lease is renewed.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerRenewal"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query or a body the protocol's reader refuses: a field it does not name or of another shape, or a message about another session than the path names. Why is logged, never what was sent.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "runner_refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The runner does not hold the lease at that number: another runner took the session over, or the lease was let go. Nothing changed: the runner drops the session.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "lease_lost"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A body over what the app reads.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "too_large"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database does not answer. The runner calls again.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runner/sessions/{sessionId}/update": {
+      "post": {
+        "summary": "A runner reports a session it holds",
+        "description": "The runner's `session.update`, applied for the session the path names alone, with the sandbox it runs in kept on its lease when the call names one.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The session the call is about; a message the call carries may speak of no other."
+            },
+            "required": true,
+            "description": "The session the call is about; a message the call carries may speak of no other.",
+            "name": "sessionId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerUpdateCall"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Applied.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            }
+          },
+          "400": {
+            "description": "A query or a body the protocol's reader refuses: a field it does not name or of another shape, or a message about another session than the path names. Why is logged, never what was sent.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "runner_refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The runner does not hold the lease at that number: another runner took the session over, or the lease was let go. Nothing changed: the runner drops the session.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "lease_lost"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A body over what the app reads.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "too_large"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database does not answer. The runner calls again.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runner/sessions/{sessionId}/record/batches": {
+      "post": {
+        "summary": "A runner copies out a numbered batch of a session's record",
+        "description": "Kept under the lease, which is checked again in the write: a runner the session was taken from never lands one.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The session the call is about; a message the call carries may speak of no other."
+            },
+            "required": true,
+            "description": "The session the call is about; a message the call carries may speak of no other.",
+            "name": "sessionId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerBatchCall"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The app's answer.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerRecordAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query or a body the protocol's reader refuses: a field it does not name or of another shape, or a message about another session than the path names. Why is logged, never what was sent.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "runner_refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The runner does not hold the lease at that number: another runner took the session over, or the lease was let go. Nothing changed: the runner drops the session.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "lease_lost"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A body over what the app reads.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "too_large"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database does not answer, or the copy moved meanwhile: nothing was kept, and the runner sends it again.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runner/sessions/{sessionId}/record/seal": {
+      "post": {
+        "summary": "A runner seals a session's record",
+        "description": "Kept as a batch is, under the lease.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The session the call is about; a message the call carries may speak of no other."
+            },
+            "required": true,
+            "description": "The session the call is about; a message the call carries may speak of no other.",
+            "name": "sessionId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerSealCall"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The app's answer.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunnerRecordAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query or a body the protocol's reader refuses: a field it does not name or of another shape, or a message about another session than the path names. Why is logged, never what was sent.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "runner_refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The runner does not hold the lease at that number: another runner took the session over, or the lease was let go. Nothing changed: the runner drops the session.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "lease_lost"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A body over what the app reads.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "too_large"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database does not answer, or the copy moved meanwhile: nothing was kept, and the runner sends it again.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runner/sessions/{sessionId}/release": {
+      "post": {
+        "summary": "A runner lets go of the lease it holds",
+        "description": "Once it is done with the session. A session still live then ends `runner_lost`, since its runner gave it up without saying how it ended, and a record the app holds unsealed is sealed `unfinished`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The session the call is about; a message the call carries may speak of no other."
+            },
+            "required": true,
+            "description": "The session the call is about; a message the call carries may speak of no other.",
+            "name": "sessionId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerLeaseCall"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Let go.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            }
+          },
+          "400": {
+            "description": "A query or a body the protocol's reader refuses: a field it does not name or of another shape, or a message about another session than the path names. Why is logged, never what was sent.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "runner_refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The runner does not hold the lease at that number: another runner took the session over, or the lease was let go. Nothing changed: the runner drops the session.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "lease_lost"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A body over what the app reads.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "too_large"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database does not answer. The runner calls again.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unavailable"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runner/sessions/{sessionId}/give-up": {
+      "post": {
+        "summary": "A runner gives up a claim it could not read",
+        "description": "For a claim the app answered whose answer the runner's reader refused (`claim_unreadable`): the same claim would be answered the same, so the session cannot run. When that runner holds the lease the claim was answered with, the session ends `claim_unreadable` (a fault in Consola, worded as one, never as a runner that went away), the lease is let go, and a record the app holds unsealed is sealed `unfinished`. The field it names is logged; nothing else of the answer reaches the app. A takeover's claim is never given up (its session ran before it): 400 `invalid_request`, and its lease runs out instead.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The session the call is about; a message the call carries may speak of no other."
+            },
+            "required": true,
+            "description": "The session the call is about; a message the call carries may speak of no other.",
+            "name": "sessionId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunnerGiveUpCall"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Given up, and the session ended.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            }
+          },
+          "400": {
+            "description": "A query or a body the protocol's reader refuses: a field it does not name or of another shape, or a message about another session than the path names. Why is logged, never what was sent.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "invalid_request"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "runner_refused"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The runner does not hold the lease at that number: another runner took the session over, or the lease was let go. Nothing changed: the runner drops the session.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "lease_lost"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A body over what the app reads.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "too_large"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (`Content-Type: application/json`).",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "description": "Never kept by a cache."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "unsupported_media_type"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database does not answer. The runner calls again.",
             "headers": {
               "Cache-Control": {
                 "schema": {

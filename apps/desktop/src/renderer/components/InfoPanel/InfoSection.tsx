@@ -7,6 +7,8 @@ import { isInfoSectionOpen, useSettingsStore } from '../../stores/settingsStore'
 interface InfoSectionProps {
   id: InfoSectionId;
   title: string;
+  /** A short fact after the title, such as how many run. */
+  note?: string;
   /** Controls beside the heading, drawn only while the section is open. */
   actions?: ReactNode;
   children: ReactNode;
@@ -20,7 +22,7 @@ interface InfoSectionProps {
  * they read or watch never starts while it is folded: give a section's rows
  * as a component, whose hooks then run only while it is open.
  */
-export function InfoSection({ id, title, actions, children }: InfoSectionProps) {
+export function InfoSection({ id, title, note, actions, children }: InfoSectionProps) {
   const open = useSettingsStore((state) => isInfoSectionOpen(state.infoSectionOpen, id));
   const toggleInfoSection = useSettingsStore((state) => state.toggleInfoSection);
   const headingId = useId();
@@ -41,6 +43,7 @@ export function InfoSection({ id, title, actions, children }: InfoSectionProps) 
           >
             <ChevronRight size={12} className="info-section-chevron" aria-hidden="true" />
             {title}
+            {note && <span className="info-section-note">· {note}</span>}
           </button>
         </h2>
         {open && actions && <div className="info-section-actions">{actions}</div>}

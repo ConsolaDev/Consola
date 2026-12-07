@@ -4,14 +4,15 @@ import type { AgentRun, Harness } from '@consola/runner-protocol';
 import { agentRunRecord, FAILURE_WORDS } from '../domain/agentRun.js';
 import type { AgentRunFacts } from '../domain/agentRun.js';
 import { CELL_FAILURE_CODES, transition } from '../domain/cloudSession.js';
-import type { CellFailureCode, CloudSession, SessionOrigin } from '../domain/cloudSession.js';
+import type { CloudSession, SessionOrigin } from '../domain/cloudSession.js';
 import type { Factory } from '../domain/factory.js';
 import { checkRun, isoOfSeconds } from '../domain/run.js';
+import { coveredSpelling, REFUSAL_CODES, startRefusal } from '../domain/runnerLease.js';
+import type { RefusalCode } from '../domain/runnerLease.js';
 import { recordAgentRun } from './agentRuns.js';
 import type { RunKeeping } from './agentRuns.js';
-import { handToRunner } from './cloudSessions.js';
-import type { AgentRunPorts, CloudSessionPorts, Offer } from './ports.js';
-import { whatFailed } from './slackEvents.js';
+import { queueOnPool } from './cloudSessions.js';
+import type { AgentRunPorts, CloudSessionPorts } from './ports.js';
 
 /*
  * What every request for a factory's orchestrator checks before it starts, whoever made it: a
@@ -29,31 +30,28 @@ export type OrchestratorStart = {
   /** Its orchestrator, which takes the request. */
   orchestrator: TeamAgent;
   /**
-   * The repository the request works in, as the runner offers it: the first `factory.yml`'s
-   * `repos:` lists, or null when it lists none (an empty folder, with no git token).
+   * The repository the request works in, as the pool's facts spell it (GitHub's listing): the
+   * first `factory.yml`'s `repos:` lists, or null when it lists none (an empty folder, with no git
+   * token).
    */
   repository: string | null;
   /** The orchestrator's harness, `claude` when it names none. */
   harness: Harness;
-  /** What the workspace's connected runner offers: the start is handed to it. */
-  offer: Offer;
 };
 
 /**
  * Why a request for a factory's orchestrator cannot start: its latest files hold no agent team
  * with no issues and an orchestrator (`no-orchestrator`); a server its agents name does not
- * resolve (`connections`, with the first problem's sentence); no runner is connected
- * (`runner_unavailable`); or the runner does not offer the repository or the harness.
+ * resolve (`connections`, with the first problem's sentence); or the pool's facts refuse it
+ * (`startRefusal`, in its code, `REFUSAL_CODES`): no runner online (`runner_unavailable`), GitHub
+ * not answering (`github_unavailable`), the repository not offered, no model key for the
+ * orchestrator's harness (`no_model_key`, naming it), or the harness not run.
  */
 export type OrchestratorRefusal =
   | { kind: 'no-orchestrator' }
   | { kind: 'connections'; message: string }
-  | {
-      kind: Extract<
-        CellFailureCode,
-        'runner_unavailable' | 'repository_not_offered' | 'harness_not_offered'
-      >;
-    };
+  | { kind: Exclude<RefusalCode, 'no_model_key'> }
+  | { kind: 'no_model_key'; harness: Harness };
 
 /**
  * The checks every request for a factory's orchestrator passes before anything is recorded or
@@ -64,12 +62,12 @@ export type OrchestratorRefusal =
  *    is what the person hears;
  * 3. the request works in the first repository the factory lists (`factory.yml`'s `repos:`), or
  *    in none when it lists none;
- * 4. a runner is connected for the workspace, and offers that repository, if there is one (in any
- *    case, answered as the runner spells it), and the orchestrator's harness (`claude` when it
- *    names none).
+ * 4. the pool's facts take it (`startRefusal`): a runner online, that repository covered, if
+ *    there is one (in any case, answered as the facts spell it), a model key for the
+ *    orchestrator's harness (`claude` when it names none), and a runner that runs it.
  */
 export async function prepareOrchestratorStart(
-  ports: Pick<AgentRunPorts, 'factories' | 'serversForRun' | 'runners'>,
+  ports: Pick<AgentRunPorts, 'factories' | 'serversForRun' | 'pool'>,
   workspaceId: string,
   factory: Factory,
 ): Promise<{ ok: true; value: OrchestratorStart } | { ok: false; refusal: OrchestratorRefusal }> {
@@ -94,18 +92,12 @@ export async function prepareOrchestratorStart(
   // A factory that lists no repository works in none: nothing to clone, and no git token.
   const wanted = team.repositories.at(0) ?? null;
   const harness = orchestrator.harness ?? 'claude';
-  const offer = ports.runners.connected(workspaceId);
-  if (!offer) return refuse({ kind: CELL_FAILURE_CODES.runnerUnavailable });
-  let repository: string | null = null;
-  if (wanted !== null) {
-    const offered = offer.repositories.find((each) => each.toLowerCase() === wanted.toLowerCase());
-    if (offered === undefined) return refuse({ kind: CELL_FAILURE_CODES.repositoryNotOffered });
-    repository = offered;
-  }
-  if (!offer.harnesses.includes(harness)) {
-    return refuse({ kind: CELL_FAILURE_CODES.harnessNotOffered });
-  }
-  return { ok: true, value: { team, orchestrator, repository, harness, offer } };
+  const facts = await ports.pool.startFacts(workspaceId);
+  const refusal = startRefusal(facts, { repository: wanted, harness });
+  if (refusal === 'no_model_key') return refuse({ kind: REFUSAL_CODES.no_model_key, harness });
+  if (refusal !== null) return refuse({ kind: REFUSAL_CODES[refusal] });
+  const repository = wanted === null ? null : (coveredSpelling(facts, wanted) ?? wanted);
+  return { ok: true, value: { team, orchestrator, repository, harness } };
 }
 
 /** What a session whose start failed ends with: `failed`, and the app's `runner_unreachable`. */
@@ -132,9 +124,10 @@ export async function failStart(
     await recordAgentRun(ports, held, facts);
     return held;
   } catch (error) {
-    ports.report(
-      `Run ${session.id} could not be ended after its start failed: ${whatFailed(error)}.`,
-    );
+    ports.log.error(`Run ${session.id} could not be ended after its start failed.`, {
+      sessionId: session.id,
+      err: error,
+    });
     return { ...session, ...changes };
   }
 }
@@ -149,7 +142,7 @@ export type OrchestratorSessionStart = {
   about: string;
   workspaceId: string;
   factory: Factory;
-  /** What the checks found (`prepareOrchestratorStart`): the repository, harness and runner. */
+  /** What the checks found (`prepareOrchestratorStart`): the repository, harness and runner, if any. */
   prepared: OrchestratorStart;
   /** The person the session is, or null for one no person owns (a request from Slack's). */
   personId: string | null;
@@ -162,8 +155,8 @@ export type OrchestratorSessionStart = {
 };
 
 /**
- * What became of a start that was recorded: `started`, handed to the runner (or ended `failed`
- * because the runner could not be told, which `handToRunner` answers), or `start-failed`, ended
+ * What became of a start that was recorded: `started`, handed to the pool (or ended `failed`
+ * because the pool could not take it, which `queueOnPool` answers), or `start-failed`, ended
  * `failed` with `runner_unreachable` because what followed the record threw (`failStart`).
  */
 export type OrchestratorSessionOutcome =
@@ -173,7 +166,7 @@ export type OrchestratorSessionOutcome =
 /** What a start records: its session, and what its run says that the session does not. */
 type StartRecord = { session: CloudSession; facts: AgentRunFacts };
 
-/** What a start records: a session `starting` on the runner the checks found, and its run's facts. */
+/** What a start records: a session `starting` on the runner the pool assigned, and its run's facts. */
 function recordOf(start: OrchestratorSessionStart): StartRecord {
   const { id, now, workspaceId, factory, prepared } = start;
   return {
@@ -188,7 +181,7 @@ function recordOf(start: OrchestratorSessionStart): StartRecord {
       hostUrl: null,
       error: null,
       errorCode: null,
-      runnerId: prepared.offer.runnerId,
+      runnerId: null,
       createdAt: now,
       endedAt: null,
       origin: start.origin,
@@ -204,7 +197,7 @@ function recordOf(start: OrchestratorSessionStart): StartRecord {
 }
 
 /**
- * Hands a recorded session's start to its runner (`handToRunner`), after `first`. A failure of
+ * Hands a recorded session's start to the pool (`queueOnPool`), after `first`. A failure of
  * either ends the session `failed` (`failStart`), so it is never left `starting`. The log hears
  * ids and the outcome alone.
  */
@@ -214,20 +207,22 @@ async function handStart(
   { session, facts }: StartRecord,
   first?: () => Promise<void>,
 ): Promise<OrchestratorSessionOutcome> {
-  const { id, about, prepared } = start;
+  const { id, about } = start;
   let held: CloudSession;
   try {
     await first?.();
-    held = await handToRunner(ports, session, prepared.offer.runnerId, {
-      agentRun: start.agentRun,
-    });
+    held = await queueOnPool(ports, session, start.agentRun);
   } catch (error) {
-    ports.report(`Could not start ${about} as run ${id}: ${whatFailed(error)}.`);
+    ports.log.error(`Could not start ${about} as run ${id}.`, { sessionId: id, err: error });
     return { kind: 'start-failed', session: await failStart(ports, session, facts) };
   }
-  ports.report(
-    `Started ${about} as run ${id}${held.status === 'failed' ? ', which its runner could not be told of' : ''}.`,
-  );
+  if (held.status === 'failed') {
+    ports.log.warn(`Started ${about} as run ${id}, which the pool could not take.`, {
+      sessionId: id,
+    });
+  } else {
+    ports.log.info(`Started ${about} as run ${id}.`, { sessionId: id });
+  }
   return { kind: 'started', session: held };
 }
 
@@ -236,7 +231,7 @@ async function handStart(
  * then what the caller records with it (`afterInsert`: a request from Slack's thread, whose
  * foreign key needs the session's row; a throw fails the start), then its run (a request its
  * person started, `recordAgentRun`, which logs a run it cannot record and goes on), and hands the
- * start to the runner (`handStart`).
+ * start to the pool (`handStart`).
  */
 export async function startOrchestratorSession(
   ports: AgentRunPorts,
@@ -252,8 +247,8 @@ export async function startOrchestratorSession(
 
 /**
  * Starts a request whose session is reached only through its run (one from the web app): saves
- * the two together (`saveWithRun`), and only then hands the start to the runner (`handStart`).
- * `not-saved` when they could not be saved: no session and no run is held, and the runner heard
+ * the two together (`saveWithRun`), and only then hands the start to the pool (`handStart`).
+ * `not-saved` when they could not be saved: no session and no run is held, and the pool heard
  * nothing.
  */
 export async function startOrchestratorSessionWithRun(
@@ -263,7 +258,10 @@ export async function startOrchestratorSessionWithRun(
   const recorded = recordOf(start);
   const problem = await saveWithRun(ports, recorded.session, recorded.facts);
   if (problem !== null) {
-    ports.report(`Did not start ${start.about} as run ${start.id}: not saved, ${problem}.`);
+    const line = `Did not start ${start.about} as run ${start.id}: not saved, ${problem.why}.`;
+    const fields = { sessionId: start.id, err: problem.err };
+    if (problem.err === undefined) ports.log.warn(line, fields);
+    else ports.log.error(line, fields);
     return { kind: 'not-saved' };
   }
   return handStart(ports, start, recorded);
@@ -272,23 +270,23 @@ export async function startOrchestratorSessionWithRun(
 /**
  * Saves a session and its run, both or neither (`insertWithRun`). Null once they are saved, else
  * why not, for the log alone: what the run's check refused (its fields), the store's refusal, or
- * what failed. Never throws.
+ * that the store failed, with what it threw as `err`. Never throws.
  */
 async function saveWithRun(
   ports: AgentRunPorts,
   session: CloudSession,
   facts: AgentRunFacts,
-): Promise<string | null> {
+): Promise<{ why: string; err?: unknown } | null> {
   const record = agentRunRecord(session, facts, isoOfSeconds(ports.clock.nowSeconds()));
-  if (record === null) return 'not an agent run';
+  if (record === null) return { why: 'not an agent run' };
   const checked = checkRun(record);
-  if (!checked.ok) return checked.problems.map((problem) => problem.field).join(', ');
+  if (!checked.ok) return { why: checked.problems.map((problem) => problem.field).join(', ') };
   try {
     const recording = await ports.sessions.insertWithRun(session, checked.run);
-    return recording === 'recorded' ? null : recording;
+    return recording === 'recorded' ? null : { why: recording };
   } catch (error) {
     await endIfSaved(ports, session);
-    return whatFailed(error);
+    return { why: 'the store failed', err: error };
   }
 }
 
@@ -296,17 +294,20 @@ async function saveWithRun(
  * Ends a session whose save threw, in case the database kept it and only its answer was lost: no
  * runner will hear of it, so it must not read as starting. With no row, as nearly always, it
  * changes nothing. Its run follows it (`keepingRunsInStep`). Never throws: while the database
- * still does not answer, a row it kept is ended by the runner's next `hello`
- * (`runner_restarted`).
+ * still does not answer, a row it kept is ended by the pool's sweep, which ends a start no lease
+ * holds (`runner_unreachable`).
  */
 async function endIfSaved(
-  ports: Pick<AgentRunPorts, 'sessions' | 'clock' | 'report'>,
+  ports: Pick<AgentRunPorts, 'sessions' | 'clock' | 'log'>,
   session: CloudSession,
 ): Promise<void> {
   try {
     const failure = startFailure(session, ports.clock.nowSeconds());
     await ports.sessions.update(session.id, 'starting', failure);
   } catch (error) {
-    ports.report(`Run ${session.id} could not be ended after its save: ${whatFailed(error)}.`);
+    ports.log.error(`Run ${session.id} could not be ended after its save.`, {
+      sessionId: session.id,
+      err: error,
+    });
   }
 }

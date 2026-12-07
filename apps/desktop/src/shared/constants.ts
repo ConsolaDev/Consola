@@ -10,6 +10,8 @@ export const IPC_CHANNELS = {
   SHELL_RESIZE: 'shell:resize',
   SHELL_DATA: 'shell:data',
   SHELL_EXIT: 'shell:exit',
+  SHELL_PROCESSES: 'shell:processes', // What runs in a shell besides itself
+  SHELL_CLOSE: 'shell:close', // End a shell as its tab closes, unless it runs a command not shown
   TERMINAL_CREATE: 'terminal:create', // Start/attach a session terminal
   TERMINAL_INPUT: 'terminal:input', // User input -> PTY
   TERMINAL_PASTE: 'terminal:paste', // Bracketed-paste a block of text
@@ -56,12 +58,6 @@ export const IPC_CHANNELS = {
   WORKSPACE_GROUP_UPDATE: 'workspace:group-update',
   WORKSPACE_GROUP_ARCHIVE: 'workspace:group-archive',
   WORKSPACE_GROUP_RESTORE: 'workspace:group-restore',
-  WORKSPACE_LABEL_CREATE: 'workspace:label-create',
-  WORKSPACE_LABEL_UPDATE: 'workspace:label-update',
-  WORKSPACE_LABEL_DELETE: 'workspace:label-delete',
-  WORKSPACE_LABEL_RESTORE: 'workspace:label-restore',
-  WORKSPACE_SESSION_LABEL_ASSIGN: 'workspace:session-label-assign',
-  WORKSPACE_SESSION_LABEL_UNASSIGN: 'workspace:session-label-unassign',
 
   // Conductor orchestration (renderer -> main; main scaffolds, groups, launches)
   CONDUCTOR_CREATE: 'conductor:create',

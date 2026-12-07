@@ -4,16 +4,20 @@ import { sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ZodType } from 'zod';
+import { memoryLog } from '@consola/logging/testing';
 import { keepingRunsInStep } from '../../application/agentRuns.js';
 import { checkGatewaySockets } from '../../application/gateway.js';
 import { fakeMembership } from '../../application/membership.test-helpers.js';
 import type { FakeMembership } from '../../application/membership.test-helpers.js';
-import type { Offer, PassSigner, RunnerChannel } from '../../application/ports.js';
+import type { PassSigner } from '../../application/ports.js';
+import { fakePool, REFUSED_BY } from '../../application/sessionPool.test-helpers.js';
+import type { FakeFacts } from '../../application/sessionPool.test-helpers.js';
 import { holdSprocket } from '../../application/slack.test-helpers.js';
 import type { WebSessionPorts } from '../../application/webSessions.js';
 import type { SignedInPerson } from '../../domain/caller.js';
 import type { Factory } from '../../domain/factory.js';
 import type { ServerProblem } from '../../domain/mcpConnections.js';
+import type { StartRefusal, Waiting } from '../../domain/runnerLease.js';
 import type { Database } from '../persistence/database.js';
 import { openTestDatabase } from '../persistence/database.test-helpers.js';
 import { createDrizzleStores } from '../persistence/stores.js';
@@ -30,7 +34,6 @@ import {
   postCloudSessionPass,
   postCloudSessionStop,
   postFactorySession,
-  postRunApproval,
 } from './contract.js';
 import { runRoutes } from './runs.js';
 import { webSessionRoutes } from './webSessions.js';
@@ -94,28 +97,20 @@ function frontDoor(): OpenAPIHono {
   return app;
 }
 
-const offer: Offer = {
-  runnerId: 'runner-1',
-  repositories: ['sprocket/catalog-portal'],
-  harnesses: ['claude'],
-};
-
 const passes: PassSigner = { sign: async (claims) => `pass-for-${claims.sid}` };
 
-function build(connected: Offer | null = offer) {
+/** The routes over a fake pool that answers `facts`, and says `waiting` of its ids. */
+function build(facts: Partial<FakeFacts> = {}, waiting = new Map<string, Waiting>()) {
   let next = 0;
   const stores = createDrizzleStores(db);
   const clock = { nowSeconds: () => NOW };
-  const report = () => {};
-  const runners: RunnerChannel = {
-    connected: () => connected,
-    startSession: async () => {},
-    stopSession: async () => {},
-  };
-  const sessions = keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, report });
+  const log = memoryLog().log;
+  const held = fakePool(facts, waiting);
+  const { pool } = held;
+  const sessions = keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, log });
   const ports: WebSessionPorts = {
     sessions,
-    runners,
+    pool,
     ids: { newId: () => `session-${++next}` },
     clock,
     factories: stores.factories,
@@ -123,7 +118,7 @@ function build(connected: Offer | null = offer) {
     serversForRun: async () => ({ problems: serverProblems }),
     teams: stores.teams,
     gateway: null,
-    report,
+    log,
   };
   let who: SignedInPerson = {
     personId: 'person-fay',
@@ -136,13 +131,14 @@ function build(connected: Offer | null = offer) {
     caller,
     ports: {
       sessions,
-      runners,
+      pool,
       ids: ports.ids,
       clock,
       passes,
       hosts: { sendFollowUp: async () => 'failed' },
       sessionSecrets: null,
       gateway: null,
+      log,
     },
     records: stores.conversationRecords,
     appDocuments: null,
@@ -165,6 +161,7 @@ function build(connected: Offer | null = offer) {
     return router.request(path, { ...init, headers });
   };
   return {
+    ...held,
     stores,
     sessions,
     as(personId: string) {
@@ -215,12 +212,12 @@ describe('POST /api/factories/{factoryId}/sessions', () => {
       expect(await answerOf(postFactorySession, response)).toEqual(error);
     };
     await answered('/api/factories/nothing/sessions', 404, { error: 'factory_not_found' });
-    await answered(startPath(), 503, { error: 'no_runner' }, build(null));
+    await answered(startPath(), 503, { error: 'no_runner' }, build(REFUSED_BY.runners_offline));
     await answered(
       startPath(),
       400,
       { error: 'repository_not_offered' },
-      build({ ...offer, repositories: [] }),
+      build({ repositories: [] }),
     );
     serverProblems.set('orchestrator', [
       { server: 'linear', code: 'not_connected', message: 'Linear is not connected.' },
@@ -308,7 +305,7 @@ describe('a session with a factory, seen by anyone else', () => {
       // Nor in their list.
       expect(await answerOf(listCloudSessions, await app.get('/api/cloud-sessions'))).toEqual([]);
 
-      // Its run is not listed, counted or offered, and its page and approval are not found.
+      // Its run is not listed or counted, and its page is not found.
       for (const query of ['', `?factoryId=${factory.id}`, `?teamId=${factory.teamId}`]) {
         const listed = (await answerOf(listRuns, await app.get(`/api/runs${query}`))) as {
           runs: unknown[];
@@ -319,11 +316,6 @@ describe('a session with a factory, seen by anyone else', () => {
       }
       response = await app.get(`/api/runs/${id}`);
       expect([response.status, await answerOf(getRun, response)]).toEqual([
-        404,
-        { error: 'run_not_found' },
-      ]);
-      response = await app.post(`/api/runs/${id}/approval`, { decision: 'approve', version: 1 });
-      expect([response.status, await answerOf(postRunApproval, response)]).toEqual([
         404,
         { error: 'run_not_found' },
       ]);
@@ -352,4 +344,35 @@ describe('a session with a factory, seen by anyone else', () => {
       expect(await answerOf(listCloudSessions, await app.get('/api/cloud-sessions'))).toEqual([]);
     },
   );
+});
+
+describe('POST /api/factories/{factoryId}/sessions, through the session pool', () => {
+  const refused: Array<[StartRefusal, number, unknown]> = [
+    ['runners_offline', 503, { error: 'no_runner' }],
+    ['github_unavailable', 503, { error: 'github_unavailable' }],
+    ['repository_not_covered', 400, { error: 'repository_not_offered' }],
+    ['no_model_key', 409, { error: 'no_model_key', harness: 'claude' }],
+    ['harness_not_run', 400, { error: 'harness_not_offered' }],
+  ];
+  it.each(refused)('answers %s with %i %o, leaving no row', async (refusal, status, body) => {
+    const app = build(REFUSED_BY[refusal]);
+    const { queued } = app;
+    const response = await app.post(startPath(), { text: 'Price the catalog.' });
+    expect(response.status).toBe(status);
+    expect(await answerOf(postFactorySession, response)).toEqual(body);
+    expect(queued).toEqual([]);
+    expect(await app.stores.cloudSessions.find('session-1')).toBeNull();
+  });
+
+  it('answers the session with why it waits', async () => {
+    const response = await build({}, new Map([['session-1', 'runner_room']])).post(startPath(), {
+      text: 'Price the catalog.',
+    });
+    expect(response.status).toBe(201);
+    expect(await answerOf(postFactorySession, response)).toMatchObject({
+      status: 'starting',
+      runnerId: null,
+      waiting: 'runner_room',
+    });
+  });
 });

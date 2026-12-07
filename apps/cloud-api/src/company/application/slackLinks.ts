@@ -16,6 +16,7 @@ import type {
   SlackAppStore,
   SlackLinkStore,
 } from './slackPorts.js';
+import type { Log } from './ports.js';
 
 /*
  * Linking a person's Slack account to their Consola account (CON-144). When someone who is not
@@ -85,7 +86,7 @@ export type SlackLinkPorts = {
   slack: SlackApi;
   clock: Clock;
   /** Hears what failed on Slack's side, by ids alone, one line each. */
-  report: (line: string) => void;
+  log: Log;
 };
 
 /** A one-time link, as its page shows it before the person confirms. */
@@ -186,7 +187,7 @@ export async function confirmSlackLink(
 
 /** Tells the person in Slack that they are linked, as far as Slack answers. Never throws. */
 async function sayLinked(
-  ports: Pick<SlackLinkPorts, 'apps' | 'sealer' | 'slack' | 'report'>,
+  ports: Pick<SlackLinkPorts, 'apps' | 'sealer' | 'slack' | 'log'>,
   request: { workspaceId: string; factoryId: string; slackUserId: string; channelId: string },
 ): Promise<void> {
   const what = `factory ${request.factoryId} (workspace ${request.workspaceId})`;
@@ -205,8 +206,9 @@ async function sayLinked(
         });
     if (answer.ok) return;
     const { error } = answer;
-    ports.report(
+    ports.log.warn(
       `Could not tell Slack user ${request.slackUserId} they are linked, for ${what}: ${error.kind === 'refused' ? error.code : error.reason}.`,
+      { workspaceId: request.workspaceId, factoryId: request.factoryId },
     );
     if (error.kind === 'refused' && isDeadTokenError(error.code)) {
       await ports.apps.markNeedsReinstall({
@@ -215,9 +217,10 @@ async function sayLinked(
         appId: app.install.appId,
       });
     }
-  } catch {
-    ports.report(
+  } catch (error) {
+    ports.log.error(
       `Could not tell a Slack user they are linked, for ${what}: the database did not answer.`,
+      { workspaceId: request.workspaceId, factoryId: request.factoryId, err: error },
     );
   }
 }

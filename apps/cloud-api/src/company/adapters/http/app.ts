@@ -3,6 +3,7 @@ import type {
   AppDocumentAddressPorts,
   CloudSessionPorts,
   ConversationRecordStore,
+  FactoryStarStore,
   FactoryStore,
   MembershipReader,
   RunStore,
@@ -15,6 +16,7 @@ import { requireCaller } from './caller.js';
 import type { WhoIsAsking } from './caller.js';
 import { cloudSessionRoutes } from './cloudSessions.js';
 import {
+  deleteFactoryStar,
   deleteTeam,
   deleteTeamMember,
   getCloudSession,
@@ -39,9 +41,9 @@ import {
   postFactory,
   postFactorySession,
   postFactoryVersion,
-  postRunApproval,
   postTeam,
   putCloudSessionLinkScope,
+  putFactoryStar,
   putTeamMember,
 } from './contract.js';
 import { factoryRoutes } from './factories.js';
@@ -63,10 +65,11 @@ export const COMPANY_ROUTES = [
   patchFactory,
   getFactoryVersion,
   postFactoryVersion,
+  putFactoryStar,
+  deleteFactoryStar,
   listFactoryTemplates,
   listRuns,
   getRun,
-  postRunApproval,
   getCloudSessionOptions,
   postCloudSession,
   listCloudSessions,
@@ -89,6 +92,8 @@ export type CompanyRouteDeps = {
   membership: MembershipReader;
   teams: TeamStore;
   factories: FactoryStore;
+  /** The factories each person starred. */
+  factoryStars: FactoryStarStore;
   runs: RunStore;
   cloudSessions: CloudSessionPorts;
   /** Each cloud session's record, as its runner copied it out. */
@@ -124,9 +129,8 @@ export type CompanyRouteDeps = {
  * is the app's to answer (404), whoever asks.
  *
  * What answers before a route (a body of the wrong shape, one that is not JSON, the origin check)
- * is the app's front door, and so are the health check, over every part's probe, and the
- * runner's socket (`adapters/runner`), which the composition mounts. A body is checked for its
- * shape after the caller, and before the route's use case.
+ * is the app's front door, and so is the health check, over every part's probe. A body is checked
+ * for its shape after the caller, and before the route's use case.
  */
 export function registerCompanyRoutes(app: OpenAPIHono, deps: CompanyRouteDeps): void {
   const { whoIsAsking, membership, teams, factories, runs, cloudSessions, records, appDocuments } =
@@ -135,7 +139,7 @@ export function registerCompanyRoutes(app: OpenAPIHono, deps: CompanyRouteDeps):
   const caller = requireCaller({ whoIsAsking, membership });
 
   teamRoutes(app, { caller, teams, membership });
-  factoryRoutes(app, { caller, teams, factories });
+  factoryRoutes(app, { caller, teams, factories, stars: deps.factoryStars });
   runRoutes(app, { caller, teams, factories, runs });
   cloudSessionRoutes(app, {
     caller,

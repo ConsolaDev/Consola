@@ -666,11 +666,8 @@
   color: var(--color-text-secondary);
 }
 
-/* The line under a row's name that says where it runs and how it is filed:
-   its worktree and its labels. They share the line when both fit whole and
-   wrap onto two when they don't, so neither is ever cut to a stub. Told
-   apart by hue and the folder glyph rather than a separator, which would
-   dangle at the start of a wrapped line. */
+/* The line under a row's name that says where it runs: its worktree, told
+   apart by hue and the folder glyph. */
 .session-nav-item-meta {
   display: flex;
   flex-wrap: wrap;
@@ -1349,11 +1346,6 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-}
-
-.session-row-mark--labels {
-  font-size: 12px;
-  line-height: 1;
 }
 
 /* The worktree mark wears the worktree hue, like the detailed row's line and
@@ -2450,16 +2442,6 @@ button.shelf-header[data-empty="true"]:hover {
   background: color-mix(in srgb, var(--color-accent) 22%, transparent);
 }
 
-.session-nav-item-label {
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--color-bg-hover);
-  color: var(--color-text-tertiary);
-  font-size: 10px;
-  line-height: 14px;
-  white-space: nowrap;
-}
-
 .sidebar-scope-menu {
   min-width: 220px;
   max-width: min(320px, calc(100vw - 24px));
@@ -2634,21 +2616,12 @@ button.shelf-header[data-empty="true"]:hover {
   transition: none !important;
 }
 
-/* --- Moving a session in and out of a group ----------------------------- */
+/* --- Dragging a snoozed session back to the list ------------------------ */
 
-/* The row being dragged stays legible but recedes, so the header it is headed
+/* The row being dragged stays legible but recedes, so the list it is headed
    for is the loudest thing on screen rather than the row leaving. */
 .session-nav-item.dragging {
   opacity: 0.45;
-}
-
-/* A label chip ready to receive a session row. Outlined rather than filled: the
-   chip already uses its background for hover, and a drop target that looked
-   like a hover would say nothing about a drag being in progress. */
-.sidebar-filter-chip.drop-target {
-  background: var(--color-bg-hover);
-  outline: 1px solid var(--color-accent);
-  outline-offset: -1px;
 }
 
 /* Home uses the app's compact row rhythm and theme colours. */

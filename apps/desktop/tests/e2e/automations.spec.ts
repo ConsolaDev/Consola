@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { launchElectron } from './helpers/electron';
+import { untilRowSettles } from './helpers/sidebarRows';
 
 /**
  * Personal automations, end to end: a workspace's own factory.yml with a
@@ -522,6 +523,9 @@ automations:
     await expect(reviewRows).toHaveCount(2);
     const lockedRow = reviewRows.filter({ has: again.page.locator('.session-nav-item-read-only') });
     await expect(lockedRow).toHaveCount(1);
+    // The relaunched list is still settling (each session's state arriving moves rows between
+    // sections), and a press on a row that just moved is dropped by design.
+    await untilRowSettles(lockedRow);
     await lockedRow.click();
     const resumed = new RegExp(
       ` :: --resume ${review.claudeSessionId} .*--permission-mode dontAsk .*--restricted`,

@@ -153,7 +153,7 @@ describe('refusedImport and refusedFile', () => {
     expect(refusedFile('/r/packages/orchestration/src/serverSettings.ts')).toBe(true);
     expect(refusedFile('/r/packages/host/src/testing/replay.ts')).toBe(true);
     expect(refusedFile('/r/node_modules/@cursor/sdk-darwin-arm64/index.js')).toBe(true);
-    expect(refusedFile('/r/packages/runner/src/bin.ts')).toBe(true);
+    expect(refusedFile('/r/apps/runner/src/bin.ts')).toBe(true);
     expect(refusedFile('/r/packages/harness-codex/src/client.ts')).toBe(false);
   });
 });

@@ -40,6 +40,7 @@ allowBuilds:
   electron-winstaller: false
   esbuild: true
   node-pty: true
+  protobufjs: false
 
 overrides:
   '@hono/node-server@>=2.0.0 <2.1.6': 2.1.8
@@ -84,6 +85,10 @@ overrides:
   # newest one depends on @opentelemetry/api, which would move the peers of
   # Consola's own packages.
   '@anthropic-ai/claude-agent-sdk>@anthropic-ai/sdk': 0.93.0
+  # @consola/logging pins versions out for at least 14 days; these two ranges of
+  # its OpenTelemetry packages resolved to releases only days old.
+  '@opentelemetry/instrumentation-undici>@opentelemetry/core': 3.1.1
+  '@opentelemetry/instrumentation>import-in-the-middle': 3.6.0
 
 # Vite+ runs Vitest 5 on its own build of Vite, which carries Vite+'s version
 # number, so Vitest's peer range never matches it. The forks test with Vite+, and so

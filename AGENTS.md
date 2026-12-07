@@ -58,7 +58,8 @@ when the code the app loads actually changes: compiled tests (`*.test.js`) and
 rebuilds that emit identical output (`pnpm build`, which `test:e2e` runs first)
 leave the running app alone, because every restart pulls its window to the
 front. E2E runs themselves are already hidden and unfocusable
-(`src/main/test-mode.ts`); set `CONSOLA_E2E_HEADED=1` to watch them.
+(`src/main/test-mode.ts`); set `CONSOLA_E2E_HEADED=1` to watch them. They run
+as many apps side by side as half the cores, or `CONSOLA_E2E_WORKERS`.
 
 No desktop unit test can find or start your own agent CLI: vitest's
 `setupFiles` (`src/main/drivers/realCliIsolation.setup.ts`, which needs
@@ -68,17 +69,23 @@ installed in `/opt/homebrew/bin` or `/usr/local/bin`, or sits on the login
 shell's PATH (`/etc/paths`, `/etc/paths.d`, `/etc/profile`), no home or PATH
 hides it, so the suite refuses to run and names the file to move.
 
+Before writing or moving a desktop test, read `apps/desktop/AGENTS.md`
+("Testing"): which layer a test belongs in, and how the renderer's browser
+tests (`*.browser.test.tsx`, in Chromium over a fake bridge) run.
+
 All commands above run from the repository root. The pnpm workspace contains
 `apps/desktop` (`consola`), `apps/website` (`@consola/website`),
 `apps/cloud-api` (`@consola/cloud-api`), `apps/cloud-web`
 (`@consola/cloud-web`), `apps/session-gateway` (`@consola/session-gateway`,
 AGPL, between the browser and every cloud session's host), `apps/relay`
 (`@consola/relay`, AGPL, between cloud sessions and the MCP servers their
-factories connect),
+factories connect), `apps/runner` (`@consola/runner`, AGPL, a runner of the
+shared pool, which starts every cloud session's sandbox),
 `packages/factory-spec` (`@consola/factory-spec`,
 MIT), `packages/automation-engine` (`@consola/automation-engine`),
 `packages/sandbox` (`@consola/sandbox`), `packages/runner-protocol`
-(`@consola/runner-protocol`, MIT), `packages/conversation`
+(`@consola/runner-protocol`, MIT), `packages/logging` (`@consola/logging`,
+how the cloud services log and trace), `packages/conversation`
 (`@consola/conversation`, MIT, a conversation's wire, forked out of t3's
 copy), `packages/conversation-client` (`@consola/conversation-client`, MIT, a
 conversation's headless client, forked out of t3's `client-runtime`),
@@ -105,9 +112,8 @@ forked out of t3's lifted server),
 `packages/harness-claude` (`@consola/harness-claude`, MIT, Claude as a harness,
 forked out of t3's lifted server), `packages/orchestration`
 (`@consola/orchestration`, MIT, t3's orchestration, what was left of its lifted
-server, naming no harness), `packages/runner` (`@consola/runner`, AGPL, a
-workspace's runner, which starts every cloud session's sandbox), `packages/host`
-(`@consola/host`, AGPL), `packages/cloud-session-e2e`
+server, naming no harness),
+`packages/host` (`@consola/host`, AGPL), `packages/cloud-session-e2e`
 (`@consola/cloud-session-e2e`, a cloud session end to end: the built cloud
 app, the session gateway, the runner on local sandboxes and
 `conversation-client`, with no credential), and the two protocol clients
@@ -145,14 +151,15 @@ CI (`.github/workflows/ci.yml`) runs a pull request's checks only where its
 change can fail them. `.github/scripts/ci-scope.mjs` asks Turborepo which
 packages the change affects (`turbo ls --affected`: the changed packages and
 every package that depends on them), and each job runs for those alone, so
-a change to one cloud app never starts the desktop's macOS jobs. A new
+a change to one cloud app never starts the desktop's macOS job. A new
 workspace package gets its own job without the workflow naming it. A
 package's job runs its typecheck, tests and build, and its `generate:check`
 when it has one (the protocol clients, whose code is checked against the
 release it is generated from, over the network, with the run's token), and
 first installs Chromium when its package
-has a `setup:browser` script (`@consola/conversation-ui`'s browser tests),
-and after its build runs its `check:browser-bundle` when it has one
+has a `setup:browser` script (`@consola/conversation-ui`'s browser tests;
+the desktop's job does the same for the renderer's, its browser folder
+cached), and after its build runs its `check:browser-bundle` when it has one
 (cloud-web's: no closed-source agent SDK in what the build wrote; the
 desktop's and the website's jobs run theirs too).
 The script also holds four rules the package graph cannot see:
@@ -175,12 +182,11 @@ relayed port), so the desktop lists `@consola/host`,
 devDependencies, and depends on `@consola/runner-protocol`. Turborepo counts
 those: a change to the host, any harness it registers, `harness-core`, the
 orchestration, `conversation` or `runner-protocol` runs the desktop's macOS
-jobs, both Desktop E2E shards, and the website, which follows the desktop.
+job and the website, which follows the desktop.
 
 `CI`, the workflow's last job, is the one status check the main branch's
 ruleset requires. It passes when every job it waits on passed or was
-skipped. Desktop E2E runs but does not block a merge yet, because main has
-known failures. CodeQL (`codeql.yml`) and a dependency review run on every
+skipped. CodeQL (`codeql.yml`) and a dependency review run on every
 pull request, and the lint job checks every installed dependency's licence
 (`.github/scripts/check-licenses.mjs`), that no package lists one made for
 tests (`@consola/harness-testing`) outside `devDependencies`
@@ -189,6 +195,28 @@ agent SDK is a dependency of its own harness alone
 (`.github/scripts/check-closed-source-sdks.mjs`). Its tests of the
 repository's scripts include `tools/closed-source-sdks.test.mjs`, which
 builds fixtures through each browser app's own Vite config.
+
+The desktop's Playwright E2E suite runs in a workflow of its own
+(`.github/workflows/desktop-e2e.yml`), because it holds macOS runners for
+many minutes: on every push to main, by hand, and on a pull request only
+while it carries the `e2e` label. Adding the label starts a run, and every
+push after it another; a pull request without it starts no macOS runner,
+and adding any other label starts or cancels nothing. A newer run on the
+same pull request, or on main, cancels the one before it. It does not block
+a merge: `CI` does not wait on it, because main has known failures.
+
+It runs on four shards with two workers each. Playwright splits shards by
+test count but keeps a file's tests together unless they may run in
+parallel, so `fullyParallel` is on: every test is its own unit, and the
+shards hold about as many tests each. The workflow sets the workers
+(`CONSOLA_E2E_WORKERS`), since Playwright's default, half the cores, is one
+on the runner's three. So two apps run side by side, and no test may share
+anything with another: each launches its own app on a profile of its own,
+and `launchElectron` gives that profile its own worktree and factory
+folders unless the spec names others. A describe whose tests share one app
+(launched in `beforeAll`) keeps them in one worker with
+`test.describe.configure({ mode: 'default' })`, or `'serial'` when each
+test builds on the one before.
 
 ## Architecture Overview
 
@@ -232,8 +260,9 @@ of its own), invisible to users. Code holds `Sandboxes` from
 `sandboxesFrom(provider)`, which checks every request before a provider sees
 it, and checks a capability (`pausing`, `snapshots`, `keepAlive`) by its
 member, never by which provider it has. A sandbox's lifetime is a hard
-maximum and the only thing that stops one whose runner died, so long work
-renews it (`keepAlive`) rather than setting a long one. Its core does no
+maximum and the only thing that stops one whose runner died, unless another
+runner takes it over (it can renew it and stop it), so long work renews it
+(`keepAlive`) rather than setting a long one. Its core does no
 I/O, which its `boundary.test.ts` proves; every provider passes its contract
 (`src/contract.test.ts`, against real E2B when `E2B_API_KEY` is set in
 `packages/sandbox/.env`), and its in-memory `FakeProvider` is what other
@@ -285,8 +314,10 @@ data move, not a rewrite, and two rules keep it so, each a failing test
 (`src/rules.test.ts`, with the boundary test):
 
 - **Every company table carries its workspace id**, a not-null
-  `workspace_id`. Only the accounts tables do not, each named in the test
-  with its reason: `user`, `account`, `session`, `verification`,
+  `workspace_id`, but one: `pool_runner`, a runner of the shared pool, which
+  serves every workspace (`WORKSPACE_FREE_TABLES`, with its reason, exempt
+  from this rule alone). The accounts tables have none either, each named in
+  the test with its reason: `user`, `account`, `session`, `verification`,
   `organization` (the workspace registry, whose id is the workspace id),
   `member` and `invitation`.
 - **Company data refers to people only by id.** No company table has a
@@ -308,23 +339,25 @@ changes are authorised by the cookie, so they sit behind the origin check
 (403 `bad_origin`) like accounts' changes; only Better Auth's own routes
 (`/api/auth/`), which check their own origins, and GitHub's webhooks are
 outside it. Two callers are no person. GitHub's webhooks
-(`POST /api/github/webhooks`) are signed with `GITHUB_WEBHOOK_SECRET`. The
-runner's socket (`GET /api/runner`) is, for the POC until runners are
-enrolled, a shared secret (`RUNNER_SECRET`), compared in constant time, that
-admits one runner for one workspace and no person. The app signs each
-session's pass with a key of its own (`PASS_PRIVATE_KEY`), and only
-`company/adapters/token` imports `jose`; the runner's socket
-(`company/adapters/runner`) may use `hono` and `@hono/node-ws`.
+(`POST /api/github/webhooks`) are signed with `GITHUB_WEBHOOK_SECRET`. A
+runner is admitted, for the POC until runners are enrolled, by a shared secret
+(`RUNNER_SECRET`, and `RUNNER_SECRET_PREVIOUS` while it is rotated out),
+compared in constant time, that admits a runner and no person, on the shared
+pool's runner routes (`/api/runner/…`), which every runner calls for every
+workspace. The app signs each session's pass with a key of its own
+(`PASS_PRIVATE_KEY`), and only `company/adapters/token` imports `jose`.
 Slack is a third (CON-144): each factory has a Slack app of its own. Slack's
 redirect after "Add to Slack" (`GET /api/slack/oauth/callback`) needs no
 cookie, since its state is signed for the workspace, the factory and the
 person, and Slack's events (`POST /api/slack/events/{factoryId}`) are signed
 with the app's signing secret and sit outside the origin check. The secrets
 the app keeps for a connection (a Slack app's client and signing secrets and
-bot token, and an MCP connection's API key) are sealed with AES-256-GCM under
-`CONNECTION_SECRETS_KEY`, by `company/adapters/sealing` alone; without the
-key Slack and MCP connections are off, and rotating it makes every MCP
-connection read `needs_reconnect` until its key is entered again.
+bot token, an MCP connection's API key and a workspace's model keys) are
+sealed with AES-256-GCM under `CONNECTION_SECRETS_KEY`, by
+`company/adapters/sealing` alone; without the key Slack, MCP connections and
+Settings › Model keys (which cannot save a key) are off, and rotating it makes
+every MCP connection read `needs_reconnect` and every model key read
+`needs_entering` until its key is entered again.
 `SLACK_PUBLIC_URL` (a tunnel in development) is where Slack reaches the API,
 else `PUBLIC_URL`.
 
@@ -363,8 +396,9 @@ checks the grant offline, the document against its hash, and answers it with
 web app's origin, alone). Its core uses web-standard
 `Request`, `Response` and WebCrypto alone (its `boundary.test.ts`), so it can
 move to a Cloudflare Worker; it imports no workspace package but
-`@consola/runner-protocol` and, in its `application` alone,
-`@consola/conversation/mcpApp` (one pure module). With no gateway configured, a pass names the
+`@consola/runner-protocol`, in its `application` alone
+`@consola/conversation/mcpApp` (one pure module), and in its Node adapters and
+composition ring alone `@consola/logging`. With no gateway configured, a pass names the
 sandbox's own address, which no browser can reach. A pass says which it names
 (`via`: `gateway` or `host`), and the web app takes the gateway's at its word:
 an address the pass says is the gateway's that does not name the session is
@@ -412,19 +446,21 @@ the address checked the address connected, no redirect, a size and a time).
 An MCP app goes through it as its agent does: it reads only the `ui://`
 document of a tool the run was given, from that tool's server, holds the
 app's calls to the run's grant, and refuses a tool only an app may call
-(`apps/relay/AGENTS.md`, "MCP apps"). It imports no workspace package.
+(`apps/relay/AGENTS.md`, "MCP apps"). It imports no workspace package but
+`@consola/logging`, in its adapters and composition ring alone.
 
 Nothing in `apps/desktop` depends on the cloud apps, and neither imports from
 the desktop, the website, the other app or `packages/*`, with four
 exceptions. `cloud-api`'s `company` part, and only it (with the ring's own
 tests, which drive it as a runner would), imports
 `packages/runner-protocol` (`@consola/runner-protocol`, MIT), what the app
-and its runners say to each other: the runner socket's messages, the readers
-of a repository and a harness, the session pass's claims, the lines a session
-host prints for its runner, a follow-up the app sends an agent run's host, and
-the frame of an ended session's record, which the app keeps without opening
-its items and serves back (`GET /api/cloud-sessions/{sessionId}/record`), with
-the numbered batches, acks and seal that copy it out of the sandbox. The
+and its runners say to each other: the shared pool's requests and answers,
+the readers of a repository and a harness, the session pass's claims, the
+lines a session host prints for its runner, a follow-up the app sends an
+agent run's host, and the frame of an ended session's record, which the app
+keeps without opening its items and serves back
+(`GET /api/cloud-sessions/{sessionId}/record`), with the numbered batches,
+acks and seal that copy it out of the sandbox. The
 protocol does no I/O, so any layer of `company` may import it; before
 changing it, read `packages/runner-protocol/AGENTS.md`. No file of the app
 imports a conversation package (`@consola/conversation`, `harness-*`…: its
@@ -475,10 +511,10 @@ in every cloud app, a new app included:
   `fetch` in its services.
 - The package graph cannot see a file read across apps, so
   `.github/scripts/ci-scope.mjs` checks the client with every change to the
-  API (`cloud-api` → `cloud-web`, `cloud-api` → `session-gateway` and
-  `cloud-api` → `relay`, whose clients of the gateway's and the relay's
-  routes are typed the same way: `src/adapters/api/apiContract.ts`), and a
-  new pair is added there.
+  API (`cloud-api` → `cloud-web`, `cloud-api` → `session-gateway`,
+  `cloud-api` → `relay` and `cloud-api` → `runner`, whose clients of the
+  gateway's, the relay's and the runner's routes are typed the same way:
+  `src/adapters/api/apiContract.ts`), and a new pair is added there.
 
 `apps/cloud-api/AGENTS.md` ("The contract") holds the details and the
 library's traps.
@@ -489,7 +525,7 @@ owns sign-in and sessions, and its tables are generated
 (`pnpm --filter @consola/cloud-api auth:generate`), never hand-edited.
 Workspaces are Consola's own routes (`/api/workspaces`), with every route of
 Better Auth's organisation plugin closed. A workspace is Better Auth's
-`organization` row, whose id is the `workspace_id` every company table
+`organization` row, whose id is the `workspace_id` a company table
 carries, and a person is in it through `member`. A workspace is born whole:
 its row, its owner's `member` row, its first team and the owner's place in
 that team are written in one transaction.
@@ -502,11 +538,66 @@ sign-in (sessions already open when the rule changes are not ended this
 round). The web app links to the source of the commit it runs (AGPL §13),
 at the foot of Settings → General and of the sign-in page.
 
+### Logging
+
+The cloud services (cloud-api, the session gateway, the relay and the runner)
+log through `packages/logging` (`@consola/logging`): one JSON line per event,
+written by pino, on stdout (the runner's on stderr, since its stdout stays
+empty). Each service makes one logger with `createLog` in
+its composition ring, naming itself and, where it holds secrets, a function
+that returns them (`secrets`, read for every line, so a set that changes, such
+as the runner's session secrets, counts). Its cores keep their own `Log` port,
+which that logger fills, and never import pino. A line carries its level
+(`LOG_LEVEL`, `info` when unset), time, service and message, the request's id
+inside `inRequest` (`requestIdFrom` keeps a caller's `x-request-id` when it is
+a plain token, else makes one), and the active span's `trace_id` and
+`span_id`. A failure's cause is logged as `err`: its class, the first line of
+its message, its code and its stack's frames, and its chain of causes; never
+its other properties or the rest of its message (an SDK's error can carry the
+request it sent, headers and all, and a query's error the values it was
+given).
+
+No line names a secret, and two layers in the package hold that, each tested:
+redact paths (`REDACT_PATHS`) replace credential keys (`authorization`,
+`cookie`, `headers`, `token`, `secret`, `password`, `apiKey`, `pass`,
+`grant`…) at the top level and one and two levels deep, and a scrub over each
+written line replaces every `secrets` value (raw, URL-encoded and
+JSON-escaped), a URL's query string, a credential query parameter on a bare
+path, URL user info, a `Bearer` or `Basic` credential, and a credential of a
+shape Consola handles, by its literal prefix, which no `secrets` need hold
+(a JWT, GitHub's tokens, Anthropic's and OpenAI's keys, Slack's tokens and
+E2B's keys: a runtime error can quote one before any logger holds it). So a
+cause is never dropped for what it might hold. Pass ids, kinds and counts as fields, never a
+header, a body, a token or a URL. A test reads what was logged with
+`@consola/logging/testing`'s `memoryLog`, which runs the same redaction and
+scrub.
+
+Tracing is OpenTelemetry, loaded before the service with
+`node --import @consola/logging/instrument` (each app's `start`, the runner's
+`start` and its dev start in `tools/dev-runner.mjs`). It starts only when
+`OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set
+and `OTEL_SDK_DISABLED` is not `true`; otherwise it loads no SDK module. It
+traces incoming and outgoing HTTP (`http`, and `undici`, which `fetch` runs
+on; never `/healthz` or `/api/health`), exported over OTLP HTTP as
+`OTEL_SERVICE_NAME`, else the package's name without `@consola/`. Every span is
+scrubbed as it ends, before it is exported: no query string, URL user info,
+header, parameter or `secrets` value, and no command line in its resource. A
+service that stops with `process.exit` (the gateway, the relay, the runner)
+awaits `flushTelemetry()` first, inside its forced-exit bound: `process.exit`
+emits no `beforeExit`, so the last batch would be dropped, and the flush
+takes 1.5 s at most. With `OTEL_LOG_LEVEL` set, the SDK's own diagnostics are
+JSON lines on stderr (`<service>-tracing`), scrubbed of every value of
+`OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_EXPORTER_OTLP_TRACES_HEADERS`, never
+the console's unscrubbed lines on stdout.
+
 ### Agent teams (an experiment)
 
-Beside the steps design, the cloud runs an experiment: a software factory led by
-one agent, which deliberately breaks the north star's rule that the file decides the
-route. A factory may hold an agent team (`agents/<name>/agent.md`,
+The cloud runs an experiment: a software factory led by one agent, which
+deliberately breaks the north star's rule that the file decides the route. Since the
+steps engine was dropped (2026-11-28) it is all the cloud runs: every run in its Runs
+is an agent run, and the cloud keeps nothing of the steps engine's runs (no steps,
+approvals or automation runs; the desktop's own steps engine is apart). A factory may
+hold an agent team (`agents/<name>/agent.md`,
 `automations/<name>/automation.md`, `skills/<name>/…`, factory-spec's
 `parseAgentTeam`), whose automations hand a pull request's event to one agent, the
 orchestrator, which dispatches the others and posts the result itself. The cloud app starts
@@ -521,12 +612,15 @@ the bot, whose replies need no mention (`apps/cloud-api/AGENTS.md`, "Requests
 from Slack"). A factory needs no repository: one whose `factory.yml` lists none (or
 that has no `factory.yml`) has its request from Slack start in a sandbox whose
 working folder is empty and that holds no git token, so its agents can push
-nowhere (`session.start` leaves `repository` out; `packages/runner/AGENTS.md`,
-"A session with no repository"). Nothing
-in the steps design depends on it. Known gap: the sandbox holds the runner's own
-git token and loads the pull request's own `.claude` settings, whoever opened it,
-so a runner serves agent runs only on repositories whose contributors are
-trusted.
+nowhere (`session.start` leaves `repository` out; `apps/runner/AGENTS.md`,
+"A session with no repository"). A person's New session from a factory in the web
+app starts its orchestrator too, a request only they see (`apps/cloud-api/AGENTS.md`,
+"Requests from the web"). Known gap: the sandbox holds the session's git
+token (narrowed to its one repository, with write to its contents and pull
+requests, and to its workflows where the installation accepted that, for an
+hour and renewed while it runs) and loads the pull
+request's own `.claude` settings, whoever opened it, so a runner serves agent
+runs only on repositories whose contributors are trusted.
 
 ### The packages forked out of t3code
 
@@ -699,12 +793,27 @@ view (`packages/agent-ui`) and the `client-runtime` it ran on were removed in
 42.55 (CON-223), once `cloud-web` and the desktop drew conversations with
 `conversation-ui`.
 
-`packages/runner` (`@consola/runner`, AGPL, the `consola-runner` bin) is a
-workspace's runner: it dials the cloud app's runner socket and starts each
-session in a sandbox through `@consola/sandbox` (on E2B, from the
+A thread's wire leaves out what a tool printed, changed or returned, so a row
+reads it only once the person opens it. Both programs serve three reads, for
+the session's own thread and its side chats alone: an item whole
+(`orchestration.getTurnItem`), a command's output as it runs
+(`orchestration.subscribeCommandOutput`, offered as the capability
+`commandOutputStreaming`), and one image of an item (`turnItems.readImage`,
+Consola's own). A client names an item, never a path: the host takes an image's
+path from the item's own record, and answers only PNG, JPEG, GIF and WebP, read
+from the bytes, up to 10 MiB (`packages/host/AGENTS.md`, "An item's images").
+`@consola/conversation-client/state/item-source` is the client's side of all
+three. A command's title is the agent's own description of it, where its CLI
+gives one; an approval always shows the command itself.
+
+`apps/runner` (`@consola/runner`, AGPL, the `consola-runner` bin) is a
+pool runner: it long-polls the cloud app's shared pool over HTTPS
+(`apps/cloud-api/AGENTS.md`, "The runner pool") and starts each session it
+claims in a sandbox through `@consola/sandbox` (on E2B, from the
 `consola-session` template in `packages/host/sandbox-template/`, which runs the
 session host from its bundle, never published), speaking
-`@consola/runner-protocol` (the only two Consola packages it imports). It
+`@consola/runner-protocol` and logging through `@consola/logging` (the only
+three Consola packages it imports). It
 loads no agent code: no t3 code, agent SDK, orchestration, harness,
 conversation package or host, which its boundary test and a test of the
 modules it loads keep true. Read each one's `AGENTS.md` before changing it.
@@ -810,6 +919,7 @@ const result = await window.dialogAPI.selectFolder();
 
 Bridge services are in `src/renderer/services/`:
 - `terminalBridge.ts` - Session terminals
+- `shellBridge.ts` - A session's shells, one per Terminal tab: attach, input, what runs in one, and closing it
 - `harnessBridge.ts` - Harness health probes and capabilities
 - `dialogBridge.ts` - Native dialogs
 - `fileBridge.ts` - File system reads
@@ -823,20 +933,30 @@ whole bridge (`apps/website/demo/mock.ts`, typed by `DemoBridge` to hold every
 `window.*API` the app declares, less the few in `Unprovided` that the renderer
 checks for before using). A new API, or a new member of one, must land there
 too, or the site breaks: its Vercel build does not typecheck, so CI's
-`pnpm --filter @consola/website typecheck` is what notices. Vercel builds
+`pnpm --filter @consola/website typecheck` is what notices. It must land in
+the renderer's browser tests' fake as well
+(`apps/desktop/src/renderer/testing/fakeBridge.ts`): both are typed by
+`Bridge` (`renderer/types/bridge.ts`), and both draw the in-app browser from
+one stand-in (`renderer/testing/browserStandIn.ts`). Vercel builds
 the site from the files `.vercelignore` uploads alone, so a workspace package
 the renderer starts to bundle (or a file such a package's build reads) is
 uploaded there too; CI's Website job builds the site from that upload
-(`tools/vercel-upload.mjs`), so it fails until it is.
+(`tools/vercel-upload.mjs`), so it fails until it is. Vercel deletes the files
+`.vercelignore` leaves out but keeps their folders, and pnpm 12 refuses a
+frozen install while a workspace folder has no `package.json`, so Vercel's
+install first removes those folders (`tools/vercel-prune.mjs`). CI's copy of
+the upload keeps the folders as Vercel does, and runs vercel.json's own
+commands.
 
 The demo has no machine host, so its conversation sessions draw recorded
 threads. Its Vite config (`demoConversations`) resolves every import of the
 renderer's `services/sessionConversation.ts` to a stand-in
 (`apps/website/demo/conversation/`) that hands the renderer's own pane a
 projection held in the page's memory: no port, no socket, no client
-connection. A message is answered with a line saying no agent runs there, and
-an approval's answer finishes its turn. No demo thread carries an MCP app, so
-the stand-in serves no app document and runs no app command. The stand-in is
+connection. Its rows hold no output and no change, as a host's do, and an
+opened row reads them from that record (`itemSourceOf`). A message is answered
+with a line saying no agent runs there, and an approval's answer finishes its
+turn. No demo thread carries an MCP app, so the stand-in serves no app document and runs no app command. The stand-in is
 typed by the live module, so a change to what that module exports breaks the
 website's typecheck or build, and a bundle that holds the pane with no import
 replaced fails. The build also fails on any page that holds an agent SDK, a
@@ -877,6 +997,16 @@ keeps running so background work continues. Only closing a session destroys it.
 A conversation on the machine host outlives its pane the same way: the window
 keeps its client connected, and the conversation runs on in the host ("Conversations
 Run on the Machine Host").
+
+A session's shells (the side panel's Terminal tabs) are PTYs of main's too,
+one per tab, keyed by `instanceId` and the tab's terminal id, its number
+(`ShellManager`, `terminal:2` is `'2'`). They outlive their views the same
+way: hiding the side panel, switching sessions, Maximize, moving or dragging
+a tab, and a window closing tear down only the view. Unlike the agent's PTY,
+a shell also ends with its tab: closing the tab ends it (`shell:close`,
+"The Side Panel Holds Tabs"), and deleting the session ends all of them. A
+shell does not survive quitting: a remembered layout brings its Terminal
+tabs back, and each starts a fresh shell when it is first shown.
 
 Remounting repaints from `ScreenModel.snapshot()`, escape sequences that
 reconstruct the current screen exactly. Do not try to reason about a TUI from
@@ -976,7 +1106,10 @@ socket is running any binary as the person, so:
 - **A port reaches one session.** Each port is one end of a
   `MessageChannelMain` whose other end main joins to the host's socket for
   that session alone (`GET /ws?session=<id>`, `relay.ts`), frame for frame,
-  unchanged. Main's cap is the memory guard: a frame over
+  unchanged. Over it the host serves the session's own thread, its side chats,
+  and its subagents' threads, the last read-only: each is asked of the host's
+  record every time, and no command, upload or app request reaches a subagent's
+  (`packages/host/AGENTS.md`, "The handle"). Main's cap is the memory guard: a frame over
   `SOCKET_FRAME_MAX_BYTES` either way closes the relay (the renderer copies a
   message before it can measure it). Either end closing closes the other; the
   session runs on until its record goes (`prune`, which also closes a
@@ -1052,7 +1185,8 @@ socket is running any binary as the person, so:
   `MessagePortConnection` over `conversationBridge.openPort`, a target that
   is the session's thread on the host, its `claudeSessionId`, and `local`).
   Images load from no origin (`CONVERSATION_IMAGE_ORIGINS`, and the page's
-  `img-src`, which adds only `blob:` for the pictures the person attached);
+  `img-src`, which adds only `blob:` for the pictures the person attached, a
+  step's images read from the host, and the images the window reads);
   attachments are on (the host stores uploads), and a sent message's images are
   drawn from the bytes the window reads back over the same port
   (`attachments.read`, kept by `services/attachmentImages.ts`); an MCP
@@ -1069,6 +1203,28 @@ socket is running any binary as the person, so:
   before it is known to be in one of those folders or on the way to one, so no
   path reaches a server through a network mount. The view draws it from a
   `blob:` URL (`loadLocalImage`), so `img-src` is unchanged.
+- **An agent's steps are a work log** (`conversation-ui`'s "The work log"),
+  which the pane and the Side chats tab fill the same way:
+  - What an opened row shows is read over the conversation's own port
+    (`SessionConversationView.itemSource`, `conversation-client`'s
+    `makeItemSource`), by the row's thread and item, so a side chat's rows read
+    through it too. A command's output is followed as it runs only once the
+    host's config says it streams one (`commandOutputStreaming`). Letting the
+    conversation go ends every read and follow, and refuses the next
+    (`CLOSED_WORDS`). `machineConversation.test.ts` runs it on the real host.
+  - Paths are shortened against the session's checkout (`useSessionFolder`,
+    from the tab facts, so `checkoutPathForSession`), never the scope's path.
+  - An edit's row offers Open in Changes while that tab applies to the session
+    (`openFileInChanges`). The path is the agent's text, so it is only compared:
+    it must be inside the checkout, and git, asked at the press, must list it as
+    changed. Then the Changes tab opens on that file, whose header is held at the
+    top of the list while the diffs load, until the person moves the list
+    (`GitReviewDiffList`, for every asker). For any other path a toast says why
+    and nothing opens. It takes no keyboard; a press in a side chat the
+    Changes tab then covers hands the keyboard to that tab.
+  - Settings › Appearance › Tool steps in conversations
+    (`settingsStore.toolCallVisibility`, Show all by default) says which steps
+    are listed, in every open conversation at once.
 - **An MCP app's document is main's to serve (42.43, CON-211).** It is
   untrusted HTML, which the machine host saved for the session's thread
   (`userdata/attachments` in its state folder, shared by every session), and
@@ -1164,6 +1320,24 @@ socket is running any binary as the person, so:
   runs it in the real app on the real host over a replay: `/side` offered,
   the side chat started with its message in the Side chats tab, the
   conversation unchanged and the keyboard still in its composer.
+- **Subagents.** A subagent's row opens its own thread in the conversation's
+  place (`OpenSubagent.tsx`, conversation-ui's `SubagentView`), on a host whose
+  config says `subagentThreads`; on any other, rows open in place. The thread
+  is followed over the conversation's own port, and nothing is ever written to
+  it. Which ones are open is the held conversation's
+  (`services/conversationSubagents.ts`), so a tab switch keeps them open, and
+  letting the conversation go ends every follow. It follows what is open and
+  the last `SUBAGENTS_KEPT_FOLLOWED` left. The header and the info panel read
+  it through the registry (`useHeldSubagents`), which never opens a
+  conversation. The composer is away meanwhile: its draft and a half-filled
+  answer to a question are held (`composerDrafts.ts`), and text pasted for it
+  brings the conversation back. Going back puts the keyboard on the subagent's
+  row; a pane shown again with a subagent open puts it on that one's list. One
+  press is one step: a held key's repeats and a double-click's second press do
+  nothing to what took the first one's place. While the conversation waits for an approval or an
+  answer, a strip in the subagent's view says so and goes there. A side chat's
+  subagents open in place. `subagents.spec.ts` runs it in the real app on the
+  real host over a replay; the website's demo holds recorded ones.
 - **A conversation's own worktree.** Main starts the host with
   `--worktrees-dir` (`WorktreeService.worktreeRoot`, made first, left out
   when it cannot be made), and only a host started with it makes worktrees
@@ -1341,8 +1515,11 @@ socket is running any binary as the person, so:
   while the turn runs and finished after it, the session named from its
   thread, its row's menu with no Switch harness or Regenerate title, and a
   settle that shelves the conversation rather than delete it as empty;
-  then a refusal that Try again, or the pane shown again, asks again, and a
+  then a finished turn that folds to its answer and unfolds, its command's row
+  opened to its output (the `command_output_streaming` fixture); a refusal that Try again, or the pane shown again, asks again, and a
   host that cannot start, after which new sessions are terminals.
+  `open-in-changes.spec.ts` opens an edit's file in Changes there, over a
+  replay whose Claude makes the edits it names (`CONSOLA_TEST_TOOL_CALLS`).
   `mcp-app.spec.ts` runs the same host over its MCP app replay
   (`CONSOLA_E2E_REPLAY`, `CONSOLA_TEST_MCP_APP`), whose app's document is a
   probe: drawn from main's scheme at an opaque origin, it reads no cookie,
@@ -1425,10 +1602,13 @@ leave a macOS guest blank for good. DevTools open in a window of their own
   with its tab, and the window's own counts when focus is in the panel, over
   a page or in the toolbar's menu (`keyboardPlaceOf`). After a close the
   keyboard stays in the panel (`browserPanelFocusStore.ts`), so the next ⌘W
-  closes the next tab, and with no tab left it closes nothing. A new
-  window-level shortcut must join the forwarded set, or be attached to pages
-  and popups, or it is dead in a page. A key taken for the app is still the
-  person's input on the tab.
+  closes the next tab, and with no tab left it closes nothing, not the
+  side panel's Browser tab either. With the keyboard anywhere else, ⌘W
+  closes no page: it closes the side panel's front tab ("The Side Panel
+  Holds Tabs"), which may be the Browser tab, and its pages stay. Under a
+  modal dialog it closes neither. A new window-level shortcut must join the
+  forwarded set, or be attached to pages and popups, or it is dead in a
+  page. A key taken for the app is still the person's input on the tab.
 
 ### Agents Use Pages Without Taking Them
 
@@ -1532,11 +1712,25 @@ a harness switch leaves them alone.
 Beside each session's conversation sits its side panel: one group of tabs,
 or two, stacked or side by side. It is not the Automations overlay's own
 side panel (`components/Automations/SidePanel.tsx`,
-`.automations-side-panel`). Each tab is a kind (Changes, Files, Terminal,
-Browser, Pull request, Side chats) or the "+" list's placeholder (`NEW_TAB`). It is
-view state, kept in the renderer, never on a `Workspace` or `Session`
-record.
+`.automations-side-panel`). Each tab is a tab of a kind (Changes, Files,
+Terminal, Browser, Pull request, Side chats) or the "+" list's placeholder
+(`NEW_TAB`). It is view state, kept in the renderer, never on a `Workspace`
+or `Session` record.
 
+- **Each session has its own side panel.** `sidePanelStore` keeps one
+  layout per session (`layouts`, read with `layoutOf`): whether it shows,
+  its tabs and groups, which tab is in front, what is maximized. Hiding,
+  opening, closing, splitting or maximizing in one session leaves every
+  other session's panel as it was. Every action that reads or changes a
+  layout takes the session's id first, and the caller names the session it
+  acts for. The store has no "current session": a caller that awaits (a
+  side chat started from the composer, a page opened from the palette)
+  still opens the tab in the session it was started from, even if the
+  person has moved to another meanwhile. A session nothing was arranged in
+  reads one frozen default (hidden, one empty group), the same object every
+  time, so selectors over it stay stable. What stays shared by the whole
+  window: the use counts, the header's shortcuts, the remember setting,
+  whether the info panel shows, and all saved sizes.
 - **`sidePanel/tabKinds.ts` is the only list of kinds** (`TAB_KINDS`), and its
   order is canonical: the header's shortcuts, the "+" list and the palette
   iterate it, and a stored layout is repaired against it, so none of them
@@ -1548,6 +1742,26 @@ record.
   its own `availability`, read from `TabFacts`, whose `checkoutPath` is
   `checkoutPathForSession`'s: Changes, Files and Terminal are unavailable
   while the worktree is removed, and say why in their tab.
+- **A kind holds one tab or many** (`TabKind.tabs`). A one-tab kind's tab
+  is named by the kind's id (`files`). A numbered kind (Terminal, so far)
+  holds any number, each `<kind>:<n>` (`sidePanel/tabIds.ts`), titled by its
+  number after the first (Terminal, Terminal 2), and a new one takes the
+  lowest number its session's layout does not use. Code reads a tab's kind
+  with `tabKindOf` and its title with `titleOfTab`. A one-tab kind's tab is
+  named by its kind's id, so asking for it by that id is right
+  (`isInFront(layout, 'pull-request')`); a numbered kind's tab never is, so
+  nothing compares one to its kind's id. Browser and Side chats hold one
+  tab each until they become kinds of many tabs of their own; that is a new
+  value of `tabs`, not a new place to look. Use counts, the header's
+  shortcuts and `TAB_MARKS` stay per kind: a second terminal counts as
+  Terminal. Opening a numbered kind
+  (`openKind`: its chord, header button, palette row) fronts the tab of it
+  the person last used (`lastTabOf`: last brought in front, or last given
+  the keyboard, `noteUsed`), else makes one; its chord hides the side panel
+  while any tab of the kind is in front on screen (`isKindInFront`).
+  `openNewTab` (Ctrl+Shift+backtick for Terminal, from the window, a shell,
+  the conversation's terminal or a page) always makes one, beside the last
+  used, in its group; the "+" list's choice makes one where the "+" was.
 - **Every arrangement change goes through `sidePanel/layout.ts`.** Its
   functions are pure and return their input when an action does not apply;
   the store wraps each function that changes the layout in an action of the
@@ -1556,8 +1770,10 @@ record.
   splits is a change of rule, not of format: `canSplit` is the one place a
   change checks the two-group cap (`MAX_GROUPS`). A stored layout from
   another build goes through `repairLayout`, which applies the cap to what
-  storage holds, drops what it cannot keep (an unknown kind, a kind twice, a
-  third group) and never throws.
+  storage holds, drops what it cannot keep (an unknown kind, a tab twice, a
+  malformed id, a third group) and never throws. `SidePanelLayout` is
+  version 2, which names a numbered kind's tabs; version 1 is read too, its
+  one `terminal` as `terminal:1`.
 - **The conversation's panel stays the unconditional first child of
   `ContentView`'s `Group`**, with the same key and no wrapper that differs
   between layouts. Opening, closing, splitting, maximizing or dragging in the
@@ -1566,28 +1782,86 @@ record.
   conversation on the machine host is drawn in that panel in the terminal's
   place, by the same rule.
   Each group's panel is keyed by its group's id, so a group that survives a
-  split or unsplit is not remounted either.
+  split or unsplit is not remounted either. Inside the side panel's box,
+  the groups and their drag context are keyed by the session
+  (`SidePanel`'s `SessionGroups`). Two sessions can have groups with the
+  same ids but different tabs and splits, and a `Group` left mounted
+  across a switch would carry one session's split into the other and save
+  it. The box itself stays, so the new session's groups mount at once at
+  its size. A drag still under way when the session changes (a
+  notification can switch it) drops nowhere: its context is gone, and its
+  handlers do nothing once their session is off screen.
 - **A shell mounts only through `bodyFor`**: in front, in a visible group
   (`isInFront`, `visibleGroups`), and available. A kind with `mount: 'front'`
   renders nothing anywhere else, and Terminal is one, because its view
-  attaching spawns the shell and main rebuilds a removed worktree first: a
-  tab behind another, in a group Maximize hides, in a hidden side panel or
-  for a removed worktree starts nothing. A shell takes the keyboard only on
-  the person's own request (`takeFocusRequest`). `openKind`, `pressShortcut`,
-  `bringToFront` and `choosePlaceholder` set a request only when the kind was
-  not in front on screen before and is after; a launch, a session switch or
-  a return from an overlay sets no request by itself, so keys meant for
-  Claude never land in a shell. The "+" list takes the keyboard by the same
-  rule. Under the Inbox or Automations the side panel's chords do nothing,
+  attaching spawns its tab's shell and main rebuilds a removed worktree
+  first: a tab behind another, in a group Maximize hides, in a hidden side
+  panel or for a removed worktree starts nothing. Every terminal of a
+  session attaches through the same `shell:attach`, which resolves the
+  session, its folder and a removed worktree's rebuild in main, never from
+  the renderer. Attaching makes the window the shell's owner, which alone
+  types into it and gets its output, so `shell:attach` and `shell:restart`
+  are taken only from a window that holds the session's workspace. A shell
+  takes the keyboard only on the person's own request (`takeFocusRequest`).
+  `openKind`, `openNewTab`, `pressShortcut`, `bringToFront` and
+  `choosePlaceholder` set a request only when the tab was not in front in
+  that session's panel before and is after; a launch, a session switch or a
+  return from an overlay sets no request by itself, so keys meant for
+  Claude never land in a shell. A request names its session
+  and its tab, and only that tab's view in that session takes it: a shell in
+  front in another session never takes the keyboard after a switch. The "+" list takes the
+  keyboard by the same rule. Under the Inbox or Automations the side panel's chords do nothing,
   and the palette leaves out the side panel's rows, so the two agree; a row
   the person runs there (the browser's, as on main) is their own action.
+- **Every close of a side panel tab goes through `closeSidePanelTabs`**
+  (`components/SidePanel/closeTabs.ts`): the tab's ✕ and Delete, its menu's
+  Close, Close group, a view's own close, the "+" list's Escape and ⌘W.
+  Closing a terminal's tab ends its shell, and the tab goes once main has
+  ended it: a close main could not finish (it could not read what runs, or
+  the window does not hold the session) keeps the tab and its shell, a
+  toast says why, and nothing tries again by itself. While "Ask before
+  closing a terminal with running processes" is on (Settings › Sessions,
+  `settingsStore.askBeforeClosingTerminal`, on by default), a terminal with
+  something running besides its shell, in the foreground or the background,
+  asks first (`CloseTerminalDialog`, drawn from `terminalCloseStore`); an
+  idle one closes at once. A close that takes several busy terminals (Close
+  group) asks once, listing them all, and closes only the tabs it took as
+  it began: the side panel's chords do nothing while a close question is
+  up, and a tab that joins the group anyway stays. Main reads what runs
+  from the shell's process tree (`shellProcesses.ts`: every descendant of
+  its pid, from `/bin/ps`, run by its path with an argument list) on
+  `shell:processes`, and `shell:close` takes the commands the person was
+  shown (`commandOf`; never pids, since a loop's `sleep 1` comes back under
+  a new pid every second) and ends the shell only while nothing else runs
+  in it; what ended since does not count. Otherwise it answers what runs
+  now, the question comes once more, listing it, and that question's Close
+  ends whatever runs (`null`): a close asks at most twice. Both are taken
+  only from the shell's owner or a window that holds its session's
+  workspace. "Don't ask again" counts only with Close, and from the next
+  close: the one it is ticked in still ends only what the person was shown,
+  and asks once more should something new have started. Cancel and Escape
+  close nothing they asked about and give the keyboard back to where it
+  was (the terminal, for ⌘W from it). Hiding the side panel, switching
+  sessions, Maximize and dragging never come here: they only hide a
+  terminal's view.
+- **⌘W closes the nearest thing** (`closeTarget`, macOS only), front to
+  back: the Inbox or Automations; with the keyboard in a page or the browser
+  panel's controls, the web page tab showing ("Pages Live in One Place");
+  with the keyboard in the Files tab and a preview open, the preview; with
+  the session's side panel open, the front tab of the group the keyboard is
+  in, else of the group last pressed in (`pressedGroup.ts`, kept for the
+  run and never stored), else of the first group on screen; otherwise
+  nothing. While a modal dialog is open (Settings, the palette, a
+  confirmation, a terminal's close question), it closes nothing behind it
+  but the Inbox or Automations (`closeTarget`'s `modalOpen`), a page's
+  forwarded ⌘W included.
 - **The side panel's own closes, and the chords that hide it, never drop
   the keyboard to the body** (`keyboardAfterClose.ts`). The palette's
   "Hide side panel" row is not one of them: run with the keyboard in a
   shell or a page, it leaves the keyboard on the body, and that is
-  accepted. A close from the tab bar, with the keyboard on
-  the tab or in what it shows, hands it to the tab now in front, else to the
-  conversation (`keyboardAfterClose`). A tab closed from inside its own view
+  accepted. A close from the tab bar or by ⌘W, with the keyboard
+  on the tab or in what it shows, hands it to the tab now in front, else to
+  the conversation (`keyboardAfterClose`), once the close is done. A tab closed from inside its own view
   (Changes' Escape, a view's own close button) or with the keyboard in its
   page, and a chord that hides the side panel with the keyboard in it or in
   a page, send it to the conversation's terminal (`keyboardToConversation`).
@@ -1604,10 +1878,33 @@ record.
   toggle (`markPlaces`). `.side-panel-tab` is one of `BrowserHost`'s drag
   handles, so a tab dragged across a shown page does not stall. The drop
   target and the tab menu draw above the page's layer (`--z-browser-page`).
-- **Layout, use counts and the setting live in `sidePanelStore`**, on
-  localStorage (`consola-side-panel`), never in `Preferences`. The layout is
-  written and read only while "Remember the side panel's layout" is on;
-  otherwise the panel starts as one hidden group at every launch. The
+- **Layouts, use counts and the setting live in `sidePanelStore`**, on
+  localStorage, never in `Preferences` (`sidePanel/sidePanelStorage.ts` is
+  the only code that touches those keys). Each session's layout has a key of
+  its own (`consola-side-panel-layout:<session id>`). One key per session,
+  not one map of all of them, because every window shares localStorage and
+  each window shows another workspace's sessions. For the same reason a
+  window writes a session's layout only for a session of the workspace it
+  shows (`writeLayoutsOnlyFor`, given `sessionShownHere` by
+  `hydrateWorkspaceStore`): when that session's layout changes, and when
+  remembering is turned on, by this window or another, which writes the
+  layouts of the sessions it shows and never every layout it holds. A copy
+  of another window's session, perhaps one read at launch, written from
+  here would change that window's panel with nothing done there. A layout
+  is written at version 2 (`SidePanelLayout`), under the same key. The
+  window's own preferences (uses, the setting, the info panel) stay under
+  `consola-side-panel`, and the last window to write them wins. A window
+  follows other windows' writes of layouts and of the setting (a `storage`
+  listener, `followStorage`) without writing them back, so a workspace that
+  moves to another window keeps its sessions' panels. Layouts are written
+  and read only while "Remember the side panel's layout" is on; turning it
+  off removes every stored layout and keeps what is on screen, and every
+  session then starts as one hidden group at the next launch. A
+  session's layout goes with the session (`forgetSessionLocally`), and at
+  launch, once main's first snapshot is in, stored layouts of sessions in no
+  workspace are dropped (`keepOnlySessionsOf`); never from the empty list the
+  store holds before that snapshot. The one layout for every session that
+  earlier builds stored is not read: each session starts hidden once. The
   header's three shortcuts are the most used kinds, ranked once per run
   (`shortcutKinds`), so nothing moves under the pointer. Sizes live apart,
   in `useDefaultLayout`'s keys (the session pane, each orientation's groups,
@@ -1624,8 +1921,13 @@ Between the conversation and the side panel sits the info panel
 runs, its branch and its pull request, said at a glance. Like the side
 panel it is view state, kept in the renderer.
 
-- **It is a glance.** Three sections in a fixed order (`INFO_SECTION_IDS`),
-  where a later section joins. A row with more behind it opens a tab
+- **It is a glance.** Five sections in a fixed order (`INFO_SECTION_IDS`),
+  where a later section joins: Environment, Branch, Pull request, Lineage,
+  Background. Lineage, the conversation's subagents (t3's word for who started
+  whom), is there only while the session's conversation has any: a row each,
+  which opens it in the conversation's place, or, inside one, its parent first,
+  which goes back. It reads what the window holds (`useHeldSubagents`), and asks
+  the host nothing. A row with more behind it opens a tab
   (`openKind`, or `reveal` for a place inside the tab's view, such as the
   pane's merge card, which the view acts on once per `revealRequest.seq`);
   the Folder row copies its path, and its card, on hover or focus, explains
@@ -1649,7 +1951,14 @@ panel it is view state, kept in the renderer.
   `PANEL_SEPARATOR_PX`), the panel steps aside
   (`infoPanelShown`, `infoPanel/stepAside.ts`) without writing `infoVisible`,
   everything that asks whether it shows reads that answer, and its toggle
-  shows it anyway until the side panel hides or the pane has room. While all
+  shows it anyway until the side panel hides or the pane has room. That
+  keep is per session (`infoPanelRoomStore.keptIn`, in memory only), like
+  the side panel it sits beside: each keep ends when its own session's side
+  panel hides, so hiding another session's side panel, or switching to a
+  session whose side panel is hidden, leaves it as it was. The pane is one,
+  so it growing past the room ends every keep; and whether the person wants
+  the panel is one setting, so hiding it, from any session, ends every keep
+  too. A keep goes with its session. While all
   three show on a pane with that room, the conversation's `minSize` is those
   60 columns (`CONVERSATION_ROOM_PX`, `conversationKeepsRoom`), else 20%: the
   panels give way before it, and a split saved while the person kept the
@@ -1660,6 +1969,35 @@ panel it is view state, kept in the renderer.
   renders neither its rows nor its heading's actions (`InfoSection`), so
   whatever they read never starts. Showing, hiding or resizing the panel
   only resizes the conversation, which stays `ContentView`'s first child.
+- **Background is what the agent left running**, for a conversation on the
+  machine host alone, and only while there is something. The section's id
+  stays `running`. Its commands come with the thread the window follows anyway
+  (`runningCommandsOf`, `@consola/conversation/runningCommands`, the one rule,
+  which the host checks a stop by and ties servers to commands with), and the
+  desktop's view lists some of them (`listedCommands`, applied in
+  `conversationRunning.ts`): the ones left running, monitors among them, and
+  one a turn still waits on only while it runs a server the section lists, so
+  that server stays drawn under it; never subagents. Any other command a turn
+  waits on is the chat's to show, however long it runs: it joins once its turn
+  ends with it still running, as the thread then says, with no timer, and
+  leaves when it ends. Its servers are the host's to find: a held
+  conversation follows them (`conversationRunning.ts`) while the section is open
+  and the window on screen. Folded, it looks once as it appears and then every
+  30 s, so a section with only servers can still be opened. A server one of the
+  listed commands runs is drawn under that command, with no Stop of its own:
+  the command's Stop ends both, and the agent is told. Any other server has a row
+  of its own (`runningGroups`). The heading counts commands and those rows. A
+  command's row opens in place on the whole command and what it prints (a
+  subagent's on the command alone, since the host serves no thread of its); a
+  server's opens it in the Browser tab, or with ⌘ in the person's own browser.
+  Stop shows on hover and keyboard focus: a command's only once the agent no
+  longer waits on it, where its harness can stop one alone
+  (`supportsBackgroundStop`: Claude and Codex), and a server's where the host
+  says it can end alone (`canStop`). A refusal is said in the row. A command
+  keeps one row from waited on to left running. A row that leaves with the
+  keyboard on it hands that to the conversation.
+  Attention reads none of this: a dev server left running still reads as
+  finished. `running.spec.ts` runs it in the real app.
 - **One budget per pull request.** `workItemDetailsStore` is the only way to
   an item's details. The Inbox's pane, the Pull request tab and the info
   panel share its entries (`detailsKey`: workspace, account, item). It reads
@@ -2691,6 +3029,7 @@ only through the host.
 
 All channel names are defined in `src/shared/constants.ts`. Key patterns:
 - `terminal:*` - Session terminal lifecycle and events
+- `shell:*` - A session's shells, one per Terminal tab: attach, input, resize, what runs in one (`shell:processes`), and ending it as its tab closes (`shell:close`)
 - `attention:*` - Derived attention, settle, snooze and wake (batches are one write, one memento)
 - `usage-limits:*` - Which sessions stopped on a usage limit, pushed whole
 - `harness:*` - Harness health probes and capabilities, dispatched by driver

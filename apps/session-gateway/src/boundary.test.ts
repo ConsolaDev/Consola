@@ -18,13 +18,16 @@ import { describe, expect, it } from 'vitest';
  *   Node global (`NODE_GLOBALS`). `adapters/node` is the one place that is Node's: its HTTP server
  *   and `ws`.
  * - The ring: `config.ts`, a pure parser; `compose.ts`, the one place adapters are built; `main.ts`,
- *   the Node entry.
+ *   the Node entry, which makes the one logger.
  * - `testing/` is the tests' own (stand-ins for a host and the API), reached only by a test.
  * - No file imports another app, or a workspace package but `@consola/runner-protocol`, and, in
  *   `application` alone (and tests), `@consola/conversation/mcpApp` by that entry point
  *   (`MCP_APP`): the one answer every server of saved MCP app documents gives
  *   (`mcpAppDocumentResponse`, 42.45, CON-213), whose own imports are held to `MCP_APP_IMPORTS`
  *   below, so the core stays web-standard.
+ * - `@consola/logging` (pino, the request's id in `node:async_hooks`) only in `adapters/node`,
+ *   `compose.ts` and `main.ts` (`LOGGING`), and `@consola/logging/testing` only in tests
+ *   (`LOGGING_TESTING`): the core logs through its own `Log` port.
  */
 
 const SRC = import.meta.dirname;
@@ -86,6 +89,10 @@ const MCP_APP = '@consola/conversation/mcpApp';
 /** What that module itself imports: one pure module of `effect`, and nothing that does I/O. */
 const MCP_APP_IMPORTS = ['effect/Predicate'];
 const NODE = 'node:*';
+/** How the cloud services log: the ring makes the logger, the Node adapter keeps request ids. */
+const LOGGING = '@consola/logging';
+/** A logger that writes into memory through the same redaction, for tests alone. */
+const LOGGING_TESTING = '@consola/logging/testing';
 
 const LAYERS: Layer[] = [
   { at: 'domain', reaches: ['domain'], allows: [PROTOCOL], noGlobals: MACHINE_GLOBALS },
@@ -130,20 +137,20 @@ const LAYERS: Layer[] = [
   {
     at: 'adapters/node',
     reaches: ['domain', 'application', 'adapters/node'],
-    allows: [NODE, 'ws'],
+    allows: [NODE, 'ws', LOGGING],
     noGlobals: [],
   },
   { at: 'config', reaches: ['domain'], allows: [], noGlobals: MACHINE_GLOBALS },
   {
     at: 'compose',
     reaches: ['domain', 'application', 'adapters', 'config'],
-    allows: [],
+    allows: [LOGGING],
     noGlobals: [],
   },
   {
     at: 'main',
     reaches: ['compose', 'config', 'adapters/pass'],
-    allows: [NODE],
+    allows: [NODE, LOGGING],
     noGlobals: [],
   },
   {
@@ -271,6 +278,8 @@ function violationsOf(file: string, source: string): string[] {
     // No other app, and of the workspace's packages only the protocol, by its entry point alone,
     // and the MCP app documents' answer where a layer allows it, by its own.
     if (specifier === MCP_APP) return !test && !(own?.allows.includes(MCP_APP) ?? false);
+    if (specifier === LOGGING_TESTING) return !test;
+    if (specifier === LOGGING) return test || !(own?.allows.includes(LOGGING) ?? false);
     if ((specifier.startsWith('@consola/') || specifier === 'consola') && specifier !== PROTOCOL) {
       return true;
     }
@@ -321,6 +330,18 @@ describe('the rings', () => {
     ['compose.ts', "import { x } from '@consola/host';", 'imports @consola/host'],
     ['compose.ts', "import { x } from './testing/fakeHost.js';", 'imports'],
     ['domain/x.test.ts', "import { x } from '@consola/cloud-api';", 'imports @consola/cloud-api'],
+    [
+      'application/x.ts',
+      "import { createLog } from '@consola/logging';",
+      'imports @consola/logging',
+    ],
+    ['domain/x.ts', "import type { Log } from '@consola/logging';", 'imports @consola/logging'],
+    ['adapters/api/x.ts', "import { inRequest } from '@consola/logging';", 'imports'],
+    ['application/x.ts', "import pino from 'pino';", 'imports pino'],
+    ['application/x.ts', "import { AsyncLocalStorage } from 'node:async_hooks';", 'imports node:'],
+    ['compose.ts', "import { memoryLog } from '@consola/logging/testing';", 'imports'],
+    ['x.test.ts', "import { createLog } from '@consola/logging';", 'imports @consola/logging'],
+    ['adapters/node/x.ts', "import '@consola/logging/instrument';", 'imports'],
     ['elsewhere.ts', 'export {};', 'is in no layer'],
   ])('refuse %s with %s', (file, source, problem) => {
     expect(violationsOf(file, source)).toEqual(
@@ -362,6 +383,12 @@ describe('the rings', () => {
       [],
     );
     expect(violationsOf('x.test.ts', "import { createServer } from 'node:http';")).toEqual([]);
+    for (const file of ['adapters/node/x.ts', 'compose.ts', 'main.ts']) {
+      expect(violationsOf(file, "import { inRequest } from '@consola/logging';")).toEqual([]);
+    }
+    expect(
+      violationsOf('x.test.ts', "import { memoryLog } from '@consola/logging/testing';"),
+    ).toEqual([]);
   });
 
   it('cover every layer the source has, and the build leaves test code out', () => {

@@ -38,6 +38,7 @@ import type { TestProject } from 'vite-plus/test/node';
 
 import { MCP_APP_REPLAY_FIXTURE } from '@consola/host/src/testing/mcpAppReplay.ts';
 import { holdAppDocumentRegistry } from './appDocumentRegistry.ts';
+import { holdAppMessageSender } from './appMessage.ts';
 import { startAppDocumentServer } from './appDocuments.ts';
 import type { AppDocumentServer } from './appDocuments.ts';
 import { REPLAY_APP } from './replayApp.ts';
@@ -240,8 +241,19 @@ export default async function setup(project: TestProject): Promise<() => Promise
   // The fixture's first message, sent as t3's chat sends it, before any page follows the thread.
   const port = new URL(timelineHost.httpBaseUrl).port;
   await runSender(env, [port, timelineHost.pass, timelineHost.sessionId]);
+  // The app host's message waits for its test (`appMessage.ts`), sent once: the replay plays it
+  // only once.
   const appPort = new URL(appHost.httpBaseUrl).port;
-  await runSender(env, [appPort, appHost.pass, appHost.sessionId, MCP_APP_REPLAY_FIXTURE]);
+  let appMessage: Promise<void> | undefined;
+  holdAppMessageSender(() => {
+    appMessage ??= runSender(env, [
+      appPort,
+      appHost.pass,
+      appHost.sessionId,
+      MCP_APP_REPLAY_FIXTURE,
+    ]).then(() => undefined);
+    return appMessage;
+  });
 
   const provide = project.provide as (key: string, value: unknown) => void;
   provide(HOST_SESSION_KEY, timelineHost);
@@ -253,6 +265,7 @@ export default async function setup(project: TestProject): Promise<() => Promise
 
   return async () => {
     holdAppDocumentRegistry(undefined);
+    holdAppMessageSender(undefined);
     await appDocuments?.close();
     await Promise.all(
       hosts.map(async (running) => {

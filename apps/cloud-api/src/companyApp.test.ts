@@ -1,21 +1,16 @@
 import { createHmac, generateKeyPairSync, randomBytes } from 'node:crypto';
-import type { AddressInfo } from 'node:net';
 import { CODE_REVIEW_TEAM_FILES } from '@consola/factory-spec';
 import {
   PASS_AUDIENCE,
   PASS_MAX_LIFETIME_SECONDS,
   PASS_TYPE,
-  readCellMessage,
   readPassClaims,
 } from '@consola/runner-protocol';
-import type { CellMessage } from '@consola/runner-protocol';
-import { serve } from '@hono/node-server';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import { asc, eq, sql } from 'drizzle-orm';
 import { pgTable, text } from 'drizzle-orm/pg-core';
 import { Hono } from 'hono';
 import { compactVerify, importJWK } from 'jose';
-import WebSocket from 'ws';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZodType } from 'zod';
 import { whoIsAskingOf } from './accounts/adapters/auth/betterAuth.js';
@@ -25,11 +20,11 @@ import { schema as accounts } from './accounts/adapters/persistence/schema.js';
 import { requireCaller, WORKSPACE_HEADER } from './company/adapters/http/caller.js';
 import type { CompanyEnv } from './company/adapters/http/caller.js';
 import {
+  deleteFactoryStar,
   deleteTeam,
   deleteTeamMember,
   getCloudSession,
   getCloudSessionOptions,
-  getCloudSessionRecord,
   getFactory,
   getFactoryVersion,
   getRun,
@@ -45,12 +40,13 @@ import {
   postCloudSessionStop,
   postFactory,
   postFactoryVersion,
-  postRunApproval,
   postTeam,
+  putFactoryStar,
   putTeamMember,
 } from './company/adapters/http/contract.js';
 import { GATEWAY_SOCKET_CHECK_PATH } from './company/adapters/http/gatewayContract.js';
 import { RELAY_CALLS_PATH, RELAY_RESOLVE_PATH } from './company/adapters/http/relayContract.js';
+import { RUNNER_PATH_PREFIX } from './company/adapters/http/runnerContract.js';
 import { GITHUB_WEBHOOK_PATH, postGitHubWebhook } from './company/adapters/http/gitHubContract.js';
 import { createGitHubStores } from './company/adapters/persistence/gitHubStores.js';
 import { createDrizzleStores } from './company/adapters/persistence/stores.js';
@@ -62,8 +58,7 @@ import {
   teams,
 } from './company/adapters/persistence/tables.js';
 import { recordRun } from './company/application/runs.js';
-import { NO_STEP_DETAIL } from './company/domain/run.js';
-import type { RunWrite, StepRecord } from './company/domain/run.js';
+import type { RunWrite } from './company/domain/run.js';
 import { SLACK_EVENTS_PATH_PREFIX } from './company/domain/slack.js';
 import { FIRST_TEAM_NAME } from './company/domain/team.js';
 import { ROUTES } from './compose.js';
@@ -364,10 +359,10 @@ describe('the caller check', () => {
  * here, each is refused before it is read); GitHub's callback, a redirect that reads the session
  * itself and says in the redirect that there is none; Slack's OAuth callback, a redirect whose
  * signed state says who started it; a factory's Slack events, signed instead (with Slack off, as
- * here, each is refused); the runner's socket, behind the runner's secret instead, which a bare
- * request does not carry; and an invite link's preview, which shows what the invite is to whoever
- * holds the link (no invite has the token here). Nothing else is open, but Better Auth's own
- * routes (`/api/auth/*`), where signing in happens.
+ * here, each is refused); the session gateway's, the relay's and the shared pool's runners' routes,
+ * each behind its own secret (none is configured here); and an invite link's preview, which shows
+ * what the invite is to whoever holds the link (no invite has the token here). Nothing else is
+ * open, but Better Auth's own routes (`/api/auth/*`), where signing in happens.
  */
 const OPEN_ROUTES: Record<string, number> = {
   'GET /api/health': 200,
@@ -379,7 +374,6 @@ const OPEN_ROUTES: Record<string, number> = {
   'GET /api/github/callback': 302,
   'GET /api/slack/oauth/callback': 302,
   [`POST ${SLACK_EVENTS_PATH_PREFIX}:factoryId`]: 503,
-  'GET /api/runner': 401,
   // The session gateway's, behind its own secret: none is configured here, so none is admitted.
   'GET /api/gateway/sessions/:sessionId/route': 401,
   'GET /api/gateway/sessions/:sessionId/app-documents/:attachmentId': 401,
@@ -388,6 +382,15 @@ const OPEN_ROUTES: Record<string, number> = {
   // The relay's, behind its own secret: none is configured here, so none is admitted.
   [`POST ${RELAY_RESOLVE_PATH}`]: 401,
   [`POST ${RELAY_CALLS_PATH}`]: 401,
+  // The shared pool's runners', behind the pool's tokens: no runner is configured here.
+  'GET /api/runner/work': 401,
+  'POST /api/runner/sessions/:sessionId/claim': 401,
+  'POST /api/runner/sessions/:sessionId/renew': 401,
+  'POST /api/runner/sessions/:sessionId/update': 401,
+  'POST /api/runner/sessions/:sessionId/record/batches': 401,
+  'POST /api/runner/sessions/:sessionId/record/seal': 401,
+  'POST /api/runner/sessions/:sessionId/release': 401,
+  'POST /api/runner/sessions/:sessionId/give-up': 401,
 };
 
 /** The methods that change something, which the front door lets through only from the web app. */
@@ -412,7 +415,7 @@ function appRoutes(app: OpenAPIHono) {
   return [...new Map(listed.map((route) => [`${route.method} ${route.path}`, route])).values()];
 }
 
-/** Company's routes among them: all but accounts', so GitHub's, the health check and the socket. */
+/** Company's routes among them: all but accounts', so GitHub's and the health check too. */
 const companyRoutes = (app: OpenAPIHono) =>
   appRoutes(app).filter(({ method, path }) => !ACCOUNTS_ROUTES.has(`${method} ${path}`));
 
@@ -460,7 +463,8 @@ describe('every route', () => {
         path !== GATEWAY_SOCKET_CHECK_PATH &&
         path !== RELAY_RESOLVE_PATH &&
         path !== RELAY_CALLS_PATH &&
-        !path.startsWith(SLACK_EVENTS_PATH_PREFIX),
+        !path.startsWith(SLACK_EVENTS_PATH_PREFIX) &&
+        !path.startsWith(RUNNER_PATH_PREFIX),
     );
     expect(changes.length).toBeGreaterThan(10);
     for (const origin of ['https://sprocket.example', 'http://localhost:5176', null]) {
@@ -794,6 +798,7 @@ type FactoryBody = {
   source: { kind: 'stored' };
   latestVersion: number;
   updatedAt: string;
+  starredAt: string | null;
 };
 type FileBody = { path: string; content: string };
 
@@ -817,8 +822,8 @@ const saveFiles = (
 
 const REVIEWER = '---\ndescription: Reviews pull requests.\n---\nYou review pull requests.\n';
 const FILES: FileBody[] = [
-  { path: 'factory.yml', content: 'version: 1\nautomations:\n' },
-  { path: 'agents/reviewer.md', content: REVIEWER },
+  { path: 'factory.yml', content: 'version: 1\nrepos: [sprocket/catalog-portal]\n' },
+  { path: 'agents/reviewer/agent.md', content: REVIEWER },
 ];
 
 describe('factories', () => {
@@ -836,6 +841,7 @@ describe('factories', () => {
       source: { kind: 'stored' },
       latestVersion: 1,
       updatedAt: expect.any(String),
+      starredAt: null,
     });
     expect(await ask(getFactory, `/api/factories/${deploys.id}`, member)).toEqual({
       status: 200,
@@ -867,7 +873,6 @@ describe('factories', () => {
           savedBy: member.personId,
           files: [FILES[1], FILES[0]],
         },
-        notices: [],
       },
     });
 
@@ -896,14 +901,15 @@ describe('factories', () => {
     }
   });
 
-  it('refuse files that fail the factory schema, with the errors, and save nothing', async () => {
+  it('refuse files an agent team does not hold, with the errors, and save nothing', async () => {
     const { owner, general } = await acmeWithMembers();
     const deploys = await makeFactory(owner, 'Deploys', general.id);
     const answer = await saveFiles(deploys.id, owner, {
       baseVersion: 1,
       files: [
-        { path: 'factory.yml', content: 'version: 1\nautomations:\n  - name: x\n    bogus: 1\n' },
-        { path: 'agents/reviewer.md', content: '---\ncolour: blue\n---\nYou review.\n' },
+        { path: 'factory.yml', content: 'version: 1\nrepos: []\nbogus: 1\n' },
+        { path: 'agents/reviewer/agent.md', content: '---\ncolour: blue\n---\nYou review.\n' },
+        { path: 'automations/nightly.yaml', content: 'on: manual\n' },
         { path: 'notes.txt', content: 'Remember the milk.' },
       ],
     });
@@ -916,15 +922,20 @@ describe('factories', () => {
     expect(issues).toContainEqual(
       expect.objectContaining({
         file: 'factory.yml',
-        line: 4,
-        message: 'Unrecognized key: "bogus"',
+        line: 3,
+        message: 'Unknown key `bogus` in factory.yml: it takes `version` and `repos`.',
       }),
     );
     expect(issues).toContainEqual(
       expect.objectContaining({
-        file: 'agents/reviewer.md',
-        line: 2,
-        message: 'Unrecognized key in an agent file: `colour`.',
+        file: 'agents/reviewer/agent.md',
+        message: expect.stringContaining('Unknown key `colour`'),
+      }),
+    );
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        file: 'automations/nightly.yaml',
+        message: expect.stringContaining('the old steps format'),
       }),
     );
     expect(issues).toContainEqual(expect.objectContaining({ file: 'notes.txt' }));
@@ -953,6 +964,74 @@ describe('factories', () => {
     // Once in Platform, the member sees its factory.
     await ask(putTeamMember, `/api/teams/${platform.id}/members/${member.personId}`, owner);
     expect(await factoriesSeenBy(member)).toEqual(['Deploys', 'Reviews']);
+  });
+
+  it('are starred by each person for themselves, and say when in every answer', async () => {
+    const { owner, member, general } = await acmeWithMembers();
+    const deploys = await makeFactory(owner, 'Deploys', general.id);
+    const reviews = await makeFactory(owner, 'Reviews', general.id);
+    const star = (who: Member, id: string) => ask(putFactoryStar, `/api/factories/${id}/star`, who);
+    const unstar = (who: Member, id: string) =>
+      ask(deleteFactoryStar, `/api/factories/${id}/star`, who);
+    const starsOf = async (who: Member) => {
+      const answer = await ask(listFactories, '/api/factories', who);
+      return Object.fromEntries(
+        (answer.body as { factories: FactoryBody[] }).factories.map((f) => [f.name, f.starredAt]),
+      );
+    };
+
+    expect(await star(member, reviews.id)).toEqual({ status: 204, body: undefined });
+    const listed = await starsOf(member);
+    expect(listed).toEqual({ Deploys: null, Reviews: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) });
+    // Each person's own: the owner starred nothing.
+    expect(await starsOf(owner)).toEqual({ Deploys: null, Reviews: null });
+
+    // Starring again keeps the first time; every answer about the factory carries it.
+    expect(await star(member, reviews.id)).toEqual({ status: 204, body: undefined });
+    expect(await starsOf(member)).toEqual(listed);
+    expect((await ask(getFactory, `/api/factories/${reviews.id}`, member)).body).toMatchObject({
+      factory: { starredAt: listed.Reviews },
+    });
+    const renamed = await ask(patchFactory, `/api/factories/${reviews.id}`, member, {
+      body: { name: 'Code reviews' },
+    });
+    expect(renamed).toMatchObject({ status: 200, body: { starredAt: listed.Reviews } });
+
+    expect(await unstar(member, reviews.id)).toEqual({ status: 204, body: undefined });
+    expect(await unstar(member, reviews.id)).toEqual({ status: 204, body: undefined });
+    expect(await unstar(member, deploys.id)).toEqual({ status: 204, body: undefined });
+    expect(await starsOf(member)).toEqual({ 'Code reviews': null, Deploys: null });
+  });
+
+  it('are starred only where the caller sees them, and a star outlives losing sight', async () => {
+    const { owner, admin, member } = await acmeWithMembers();
+    const platform = await makeTeam(owner, 'Platform');
+    const deploys = await makeFactory(owner, 'Deploys', platform.id);
+    const path = `/api/factories/${deploys.id}/star`;
+    const notFound = { status: 404, body: { error: 'factory_not_found' } };
+
+    // The member is not in Platform, so the factory is not there for them.
+    expect(await ask(putFactoryStar, path, member)).toEqual(notFound);
+    expect(await ask(deleteFactoryStar, path, member)).toEqual(notFound);
+    expect(await ask(putFactoryStar, '/api/factories/no-such-factory/star', admin)).toEqual(
+      notFound,
+    );
+
+    // Another workspace's factory is not there either.
+    const elsewhereOwner = await harness.member('owner');
+    expect(await ask(putFactoryStar, path, elsewhereOwner)).toEqual(notFound);
+
+    // Starred while in Platform, kept unseen once out of it, and shown again once back.
+    const membership = `/api/teams/${platform.id}/members/${member.personId}`;
+    await ask(putTeamMember, membership, owner);
+    expect(await ask(putFactoryStar, path, member)).toEqual({ status: 204, body: undefined });
+    await ask(deleteTeamMember, membership, owner);
+    expect(await factoriesSeenBy(member)).not.toContain('Deploys');
+    await ask(putTeamMember, membership, owner);
+    const [shown] = (
+      (await ask(listFactories, '/api/factories', member)).body as { factories: FactoryBody[] }
+    ).factories.filter((f) => f.id === deploys.id);
+    expect(shown?.starredAt).toEqual(expect.any(String));
   });
 
   it('are made only for a team the caller sees, with a name unique in the workspace', async () => {
@@ -1148,44 +1227,33 @@ describe('factories', () => {
   });
 });
 
-// Runs: recorded through the store, as a runner will, and read over HTTP.
-
-const runStep = (id: string, kind: StepRecord['kind'] = 'agent'): StepRecord => ({
-  id,
-  kind,
-  status: 'running',
-  attempt: 1,
-  agent: kind === 'agent' ? 'reviewer' : null,
-  model: null,
-  startedAt: null,
-  finishedAt: null,
-  costUsd: null,
-  error: null,
-  skipped: null,
-  ...NO_STEP_DETAIL,
-});
+// Runs: recorded through the store, as the app records an agent run's, and read over HTTP.
 
 const minute = (n: number) => new Date(Date.UTC(2026, 10, 20, 10, n)).toISOString();
 
-const cronRun = (id: string, factoryId: string, overrides: Partial<RunWrite> = {}): RunWrite => ({
+/** An agent run on a pull request's event, finished, its session its conversation. */
+const prRun = (id: string, factoryId: string, overrides: Partial<RunWrite> = {}): RunWrite => ({
   id,
   factoryId,
   factoryVersion: 1,
-  parent: null,
-  automation: 'nightly',
+  agent: 'orchestrator',
   status: 'completed',
-  waitingOn: null,
-  trigger: 'cron',
-  triggerDetail: '0 3 * * *',
+  trigger: 'event',
+  triggerDetail: 'pull_request',
   startedBy: null,
-  item: null,
+  item: {
+    url: 'https://github.com/sprocket/catalog-portal/pull/7',
+    title: 'Price the nightly catalog',
+    kind: 'pr',
+    repo: 'sprocket/catalog-portal',
+    number: 7,
+  },
   runner: 'cloud',
-  steps: [runStep('build')],
-  request: null,
-  conversation: null,
-  summary: 'Built.',
+  request: { text: 'A pull request needs a review.' },
+  conversation: id,
+  summary: 'Reviewed.',
   error: null,
-  costUsd: 0.1,
+  costUsd: null,
   createdAt: minute(0),
   startedAt: minute(0),
   finishedAt: minute(1),
@@ -1193,34 +1261,25 @@ const cronRun = (id: string, factoryId: string, overrides: Partial<RunWrite> = {
   ...overrides,
 });
 
-/** A request `startedBy` made of `factoryId`'s orchestrator, waiting on the run it started. */
+/** A request `startedBy` made of `factoryId`'s orchestrator in Slack, waiting on their answer. */
 const personsRequest = (
   id: string,
   factoryId: string,
   startedBy: string,
   overrides: Partial<RunWrite> = {},
 ) =>
-  cronRun(id, factoryId, {
-    automation: null,
+  prRun(id, factoryId, {
     status: 'waiting',
-    waitingOn: 'run',
-    trigger: 'manual',
-    triggerDetail: null,
+    triggerDetail: 'slack_mention',
     startedBy,
-    steps: [runStep('orchestrator', 'orchestrator')],
-    request: {
-      text: '<b>Ship</b> the billing page\nby Friday.',
-      budget: { usd: 20, runs: 8 },
-      spent: { usd: 2.5, runs: 1 },
-      question: null,
-    },
+    item: null,
+    request: { text: '<b>Ship</b> the billing page\nby Friday.' },
     summary: null,
-    costUsd: 2.5,
     finishedAt: null,
     ...overrides,
   });
 
-/** Records each run in the workspace through the store, as a runner will. */
+/** Records each run in the workspace through the store, as the app records an agent run's. */
 async function recordRuns(workspaceId: string, ...runs: RunWrite[]) {
   const store = createDrizzleStores(harness.db.company).runs;
   for (const run of runs) {
@@ -1230,14 +1289,10 @@ async function recordRuns(workspaceId: string, ...runs: RunWrite[]) {
 }
 
 type RunListBody = {
-  runs: Array<{ id: string; phase: string; children: unknown; title: string }>;
+  runs: Array<{ id: string; phase: string; title: string }>;
   nextCursor: string | null;
   counts: Record<string, number>;
-  facets: {
-    factories: Array<{ id: string }>;
-    teams: Array<{ id: string }>;
-    automations: unknown[];
-  };
+  facets: { factories: Array<{ id: string }>; teams: Array<{ id: string }> };
 };
 
 async function runsSeenBy(who: Member, search = '') {
@@ -1260,27 +1315,18 @@ describe('runs', () => {
     const { owner, member, general, platform, reviews, deploys } = await acmeWithFactories();
     await recordRuns(
       owner.workspaceId,
-      cronRun('reviews-nightly', reviews.id),
+      prRun('reviews-pr', reviews.id),
       personsRequest('ship', reviews.id, member.personId, { createdAt: minute(5) }),
-      cronRun('ship-review', reviews.id, {
-        parent: { runId: 'ship', move: 1 },
-        trigger: 'manual',
-        triggerDetail: null,
-        automation: 'review',
-        status: 'needs-approval',
-        createdAt: minute(6),
-      }),
-      cronRun('deploys-nightly', deploys.id, { createdAt: minute(2), status: 'failed' }),
+      prRun('deploys-pr', deploys.id, { createdAt: minute(2), status: 'failed' }),
     );
 
     const forOwner = await runsSeenBy(owner);
     expect(forOwner.runs.map((run) => [run.id, run.phase])).toEqual([
       ['ship', 'needs-you'],
-      ['deploys-nightly', 'failed'],
-      ['reviews-nightly', 'completed'],
+      ['deploys-pr', 'failed'],
+      ['reviews-pr', 'completed'],
     ]);
     expect(forOwner.runs[0]?.title).toBe('<b>Ship</b> the billing page');
-    expect(forOwner.runs[0]?.children).toEqual({ total: 1, active: 0, needsYou: 1, failed: 0 });
     expect(forOwner.counts).toEqual({
       active: 0,
       'needs-you': 1,
@@ -1298,128 +1344,49 @@ describe('runs', () => {
         { id: general.id, name: FIRST_TEAM_NAME },
         { id: platform.id, name: 'Platform' },
       ],
-      // By name, then by factory id.
-      automations: [
-        ...[deploys.id, reviews.id].sort().map((factoryId) => ({ factoryId, name: 'nightly' })),
-        { factoryId: reviews.id, name: 'review' },
-      ],
     });
 
     const forMember = await runsSeenBy(member);
-    expect(forMember.runs.map((run) => run.id)).toEqual(['ship', 'reviews-nightly']);
+    expect(forMember.runs.map((run) => run.id)).toEqual(['ship', 'reviews-pr']);
     expect(forMember.facets.factories.map((factory) => factory.id)).toEqual([reviews.id]);
     expect(forMember.facets.teams.map((team) => team.id)).toEqual([general.id]);
   });
 
-  it('read a request with its facts and runs, and a run with the request that started it', async () => {
+  it('read a run with its first agent, its request and its conversation', async () => {
     const { owner, member, reviews } = await acmeWithFactories();
-    await recordRuns(
-      owner.workspaceId,
-      personsRequest('ship', reviews.id, member.personId),
-      cronRun('ship-review', reviews.id, {
-        parent: { runId: 'ship', move: 1 },
-        trigger: 'manual',
-        triggerDetail: null,
-        automation: 'review',
-        status: 'running',
-        finishedAt: null,
-      }),
-    );
+    await recordRuns(owner.workspaceId, personsRequest('ship', reviews.id, member.personId));
     const ship = await ask(getRun, '/api/runs/ship', member);
-    expect(ship.status).toBe(200);
-    expect(ship.body).toMatchObject({
-      run: {
-        id: 'ship',
-        kind: 'request',
-        progress: null,
-        costUsd: 2.5,
-        startedBy: member.personId,
+    expect(ship).toEqual({
+      status: 200,
+      body: {
+        run: expect.objectContaining({
+          id: 'ship',
+          status: 'waiting',
+          phase: 'needs-you',
+          startedBy: member.personId,
+          triggerDetail: 'slack_mention',
+        }),
+        agent: 'orchestrator',
+        request: { text: '<b>Ship</b> the billing page\nby Friday.' },
+        conversation: { sessionId: 'ship' },
+        // Version 1 of a factory holds no files, so no team.
+        agents: [],
       },
-      parent: null,
-      steps: [{ id: 'orchestrator', kind: 'orchestrator' }],
-      request: {
-        text: '<b>Ship</b> the billing page\nby Friday.',
-        budget: { usd: 20, runs: 8 },
-        spent: { usd: 2.5, runs: 1 },
-        question: null,
-      },
-      children: [{ id: 'ship-review', parentId: 'ship', trigger: 'manual', startedBy: null }],
-      conversation: null,
-      agents: [],
     });
-
-    const child = await ask(getRun, '/api/runs/ship-review', member);
-    expect(child.body).toMatchObject({
-      run: { kind: 'automation', progress: { total: 1, done: 0, current: 'build' } },
-      parent: { id: 'ship', title: '<b>Ship</b> the billing page' },
-      request: null,
-      children: [],
-    });
-  });
-
-  it('show what each step was asked, did, printed and produced', async () => {
-    const { owner, member, reviews } = await acmeWithFactories();
-    const saved = await saveFiles(reviews.id, owner, {
-      baseVersion: 1,
-      files: [
-        { path: 'factory.yml', content: 'version: 1\n' },
-        {
-          path: 'automations/nightly.yaml',
-          content:
-            'on: { cron: "0 3 * * *" }\nscope: storefront\nsteps:\n  - id: build\n    run: pnpm build\n    env: { TARGET: storefront }\n',
-        },
-      ],
-    });
-    expect(saved.status).toBe(201);
-    const build: StepRecord = {
-      ...runStep('build', 'run'),
-      status: 'completed',
-      artifacts: [{ name: 'output', bytes: 912 }],
-      command: { exitCode: 0, signal: null, stdoutBytes: 900, stderrBytes: 12, truncated: false },
-      output: { stdout: '<b>✓ built</b>\n', stderr: 'warn\n', truncated: false },
-    };
-    await recordRuns(
-      owner.workspaceId,
-      cronRun('nightly-v2', reviews.id, { factoryVersion: 2, steps: [build] }),
-    );
-
-    const answer = await ask(getRun, '/api/runs/nightly-v2', member);
-    expect(answer.status).toBe(200);
-    expect((answer.body as { steps: unknown[] }).steps).toEqual([
-      {
-        ...build,
-        definition: {
-          kind: 'run',
-          prompt: null,
-          action: null,
-          agent: null,
-          run: 'pnpm build',
-          env: [{ name: 'TARGET', value: 'storefront' }],
-          if: null,
-          outputs: [],
-          artifacts: [],
-          maxTurns: null,
-          timeoutMs: 600_000,
-          file: 'automations/nightly.yaml',
-          version: 2,
-          range: { start: 4, end: 6 },
-        },
-      },
-    ]);
   });
 
   it('are not found for a member outside the team, an unknown id, or another workspace', async () => {
     const { owner, admin, member, deploys } = await acmeWithFactories();
-    await recordRuns(owner.workspaceId, cronRun('deploys-nightly', deploys.id));
+    await recordRuns(owner.workspaceId, prRun('deploys-pr', deploys.id));
     const notFound = { status: 404, body: { error: 'run_not_found' } };
-    expect(await ask(getRun, '/api/runs/deploys-nightly', member)).toEqual(notFound);
+    expect(await ask(getRun, '/api/runs/deploys-pr', member)).toEqual(notFound);
     expect(await ask(getRun, '/api/runs/nothing', owner)).toEqual(notFound);
-    expect((await ask(getRun, '/api/runs/deploys-nightly', admin)).status).toBe(200);
+    expect((await ask(getRun, '/api/runs/deploys-pr', admin)).status).toBe(200);
     expect((await runsSeenBy(member, `?factoryId=${deploys.id}`)).runs).toEqual([]);
 
     // Sprocket, which Dana owns too, open in her session.
     const stranger = await makesWorkspace(owner, 'Sprocket');
-    expect(await ask(getRun, '/api/runs/deploys-nightly', stranger)).toEqual(notFound);
+    expect(await ask(getRun, '/api/runs/deploys-pr', stranger)).toEqual(notFound);
     expect((await runsSeenBy(stranger)).runs).toEqual([]);
     expect((await runsSeenBy(stranger, `?factoryId=${deploys.id}`)).runs).toEqual([]);
   });
@@ -1428,31 +1395,29 @@ describe('runs', () => {
     const { owner, member, reviews } = await acmeWithFactories();
     await recordRuns(
       owner.workspaceId,
-      cronRun('a', reviews.id, { createdAt: minute(1), status: 'failed' }),
-      cronRun('b', reviews.id, {
-        createdAt: minute(2),
-        trigger: 'poll',
-        triggerDetail: 'gh pr list',
-      }),
-      cronRun('c', reviews.id, {
+      prRun('a', reviews.id, { createdAt: minute(1), status: 'failed' }),
+      prRun('b', reviews.id, { createdAt: minute(2), status: 'cancelled' }),
+      personsRequest('c', reviews.id, member.personId, {
         createdAt: minute(3),
-        trigger: 'manual',
-        triggerDetail: null,
-        startedBy: member.personId,
+        status: 'completed',
       }),
     );
     const ids = async (search: string) =>
       (await runsSeenBy(member, search)).runs.map((run) => run.id);
     expect(await ids('?phase=failed')).toEqual(['a']);
-    expect(await ids('?phase=failed&phase=completed')).toEqual(['c', 'b', 'a']);
-    expect(await ids('?trigger=cron&trigger=poll')).toEqual(['b', 'a']);
+    expect(await ids('?phase=failed&phase=completed')).toEqual(['c', 'a']);
     expect(await ids('?mine=true')).toEqual(['c']);
-    expect(await ids('?mine=false&colour=blue')).toEqual(['c', 'b', 'a']);
-    expect(await ids('?q=NIGHT')).toEqual(['c', 'b', 'a']);
+    // A filter the API no longer takes (the steps engine's) is ignored as any unknown one.
+    expect(await ids('?mine=false&colour=blue&trigger=cron&automation=nightly')).toEqual([
+      'c',
+      'b',
+      'a',
+    ]);
+    expect(await ids('?q=NIGHTLY')).toEqual(['b', 'a']);
 
     const first = await runsSeenBy(member, '?limit=2');
     expect(first.runs.map((run) => run.id)).toEqual(['c', 'b']);
-    expect(first.counts).toMatchObject({ completed: 2, failed: 1 });
+    expect(first.counts).toMatchObject({ completed: 1, failed: 1, stopped: 1 });
     const second = await runsSeenBy(member, `?limit=2&cursor=${first.nextCursor}`);
     expect(second.runs.map((run) => run.id)).toEqual(['a']);
     expect(second.nextCursor).toBeNull();
@@ -1464,7 +1429,6 @@ describe('runs', () => {
     for (const search of [
       '?phase=sleeping',
       '?phase=active&phase=sleeping',
-      '?trigger=webhook',
       '?limit=0',
       '?limit=101',
       '?limit=ten',
@@ -1479,125 +1443,15 @@ describe('runs', () => {
     }
   });
 
-  describe('waiting for approval', () => {
-    const answerAs = (who: Member, runId: string, body: unknown) =>
-      ask(postRunApproval, `/api/runs/${runId}/approval`, who, { body });
-    const waiting = { status: 'needs-approval', startedAt: null, finishedAt: null } as const;
-
-    /** A run of Reviews (General: everyone) and one of Deploys (Platform: nobody yet), waiting. */
-    async function acmeWaiting() {
-      const made = await acmeWithFactories();
-      const saved = await saveFiles(made.reviews.id, made.owner, {
-        baseVersion: 1,
-        files: [
-          { path: 'factory.yml', content: 'version: 1\n' },
-          {
-            path: 'automations/nightly.yaml',
-            content:
-              'on: { cron: "0 3 * * *" }\nscope: storefront\nmode: confirm\nsteps:\n  - id: build\n    run: pnpm build\n',
-          },
-        ],
-      });
-      expect(saved.status).toBe(201);
-      await recordRuns(
-        made.owner.workspaceId,
-        cronRun('reviews-wait', made.reviews.id, { ...waiting, factoryVersion: 2 }),
-        cronRun('deploys-wait', made.deploys.id, waiting),
-        cronRun('reviews-done', made.reviews.id, { factoryVersion: 2 }),
-      );
-      return made;
-    }
-
-    it('show the run its approval and the file behind it', async () => {
-      const { member, general } = await acmeWaiting();
-      const read = await ask(getRun, '/api/runs/reviews-wait', member);
-      expect(read.status).toBe(200);
-      expect(read.body).toMatchObject({
-        source: {
-          path: 'automations/nightly.yaml',
-          version: 2,
-          latestVersion: 2,
-          range: { start: 1, end: 6 },
-          trigger: { kind: 'cron', detail: '0 3 * * *' },
-          mode: 'confirm',
-          appliesTo: [],
-        },
-        steps: [{ id: 'build', definition: { range: { start: 5, end: 6 } } }],
-        approval: {
-          version: 2,
-          reason: 'nightly asks before every run.',
-          team: { id: general.id, name: FIRST_TEAM_NAME },
-          mayAnswer: true,
-          will: { commands: [{ step: 'build', command: 'pnpm build' }], agents: [] },
-          answer: null,
-        },
-      });
-      expect((await ask(getRun, '/api/runs/reviews-done', member)).body).toMatchObject({
-        approval: null,
-      });
+  it('take no answer to an approval: the steps engine’s route is gone', async () => {
+    const { owner, member, reviews } = await acmeWithFactories();
+    await recordRuns(owner.workspaceId, prRun('reviews-pr', reviews.id));
+    const response = await harness.app.request('/api/runs/reviews-pr/approval', {
+      method: 'POST',
+      headers: member.headers,
+      body: JSON.stringify({ decision: 'approve', version: 1 }),
     });
-
-    it('take an answer from anyone on the team, the first one, and leave the run waiting', async () => {
-      const { owner, admin, member } = await acmeWaiting();
-      const approved = await answerAs(member, 'reviews-wait', { decision: 'approve', version: 2 });
-      expect(approved).toMatchObject({
-        status: 201,
-        body: { answer: { decision: 'approved', by: member.personId, at: expect.any(String) } },
-      });
-      expect(await answerAs(admin, 'reviews-wait', { decision: 'dismiss', version: 2 })).toEqual({
-        status: 409,
-        body: { error: 'already_answered' },
-      });
-      const read = await ask(getRun, '/api/runs/reviews-wait', owner);
-      expect(read.body).toMatchObject({
-        run: { status: 'needs-approval' },
-        approval: { mayAnswer: true, answer: { decision: 'approved', by: member.personId } },
-      });
-    });
-
-    it('are not found by a member of another team, and refused to whoever sees the run but is not on its team', async () => {
-      const { owner, member, platform } = await acmeWaiting();
-      const body = { decision: 'dismiss', version: 1 };
-      expect(await answerAs(member, 'deploys-wait', body)).toEqual({
-        status: 404,
-        body: { error: 'run_not_found' },
-      });
-      expect(await answerAs(owner, 'deploys-wait', body)).toEqual({
-        status: 403,
-        body: { error: 'not_allowed' },
-      });
-      expect((await ask(getRun, '/api/runs/deploys-wait', owner)).body).toMatchObject({
-        approval: { mayAnswer: false },
-      });
-      // On the team, the owner may: whatever their role, the team decides.
-      await ask(putTeamMember, `/api/teams/${platform.id}/members/${owner.personId}`, owner);
-      expect(await answerAs(owner, 'deploys-wait', body)).toMatchObject({
-        status: 201,
-        body: { answer: { decision: 'dismissed', by: owner.personId } },
-      });
-    });
-
-    it('refuse a run that does not wait, a version that moved, and a body they cannot read', async () => {
-      const { member } = await acmeWaiting();
-      expect(await answerAs(member, 'reviews-done', { decision: 'approve', version: 2 })).toEqual({
-        status: 409,
-        body: { error: 'not_waiting' },
-      });
-      expect(await answerAs(member, 'reviews-wait', { decision: 'approve', version: 1 })).toEqual({
-        status: 409,
-        body: { error: 'version_moved' },
-      });
-      const invalid = { status: 400, body: { error: 'invalid_request' } };
-      for (const body of [{ decision: 'maybe', version: 2 }, { decision: 'approve' }, 'not json']) {
-        expect(await answerAs(member, 'reviews-wait', body)).toEqual(invalid);
-      }
-      expect(
-        await ask(postRunApproval, '/api/runs/reviews-wait/approval', member, {
-          body: 'decision=approve',
-          headers: { 'content-type': 'text/plain' },
-        }),
-      ).toEqual({ status: 415, body: { error: 'unsupported_media_type' } });
-    });
+    expect(response.status).toBe(404);
   });
 });
 
@@ -1672,7 +1526,12 @@ function captureLogs(): () => string {
   const spies = (['log', 'error', 'warn', 'info', 'debug'] as const).map((level) =>
     vi.spyOn(console, level).mockImplementation(() => {}),
   );
-  return () => spies.flatMap((spy) => spy.mock.calls.flat().map(String)).join('\n');
+  // What the app logs from now on, and all a harness started after this logs.
+  const from = harness;
+  const fresh = harness.logged.since();
+  const appLogged = () => fresh.text() + (harness === from ? '' : harness.logged.text());
+  return () =>
+    [appLogged(), ...spies.flatMap((spy) => spy.mock.calls.flat().map(String))].join('\n');
 }
 
 describe('agent teams', () => {
@@ -1692,12 +1551,12 @@ describe('agent teams', () => {
     });
   });
 
-  it("save beside the steps design's files with no issue, and refuse a team's problems by file", async () => {
+  it("save with another agent beside them with no issue, and refuse a team's problems by file", async () => {
     const { owner, member, general } = await acmeWithMembers();
     const factory = await makeFactory(owner, 'Reviews', general.id);
     const both = [...FILES, ...CODE_REVIEW_TEAM];
     const saved = await saveFiles(factory.id, member, { baseVersion: 1, files: both });
-    expect(saved).toMatchObject({ status: 201, body: { notices: [] } });
+    expect(saved).toMatchObject({ status: 201, body: { version: { version: 2 } } });
 
     const broken = [
       ...both,
@@ -1715,7 +1574,7 @@ describe('agent teams', () => {
     });
   });
 
-  it('start an agent run on an opened pull request, which every member sees in Runs, failed when no runner is connected', async () => {
+  it('start an agent run on an opened pull request, which every member sees in Runs, failed when no runner is online', async () => {
     const logs = captureLogs();
     const { owner, member, general } = await acmeWithMembers();
     const factory = await makeFactory(owner, 'Reviews', general.id);
@@ -1745,11 +1604,10 @@ describe('agent teams', () => {
     const runs = (listed.body as { runs: Array<{ id: string }> }).runs;
     expect(runs).toEqual([
       expect.objectContaining({
-        kind: 'request',
         status: 'failed',
         trigger: 'event',
         title: 'Price the catalog in euros',
-        error: 'No runner was connected for this workspace, so nothing ran.',
+        error: "No runner of Consola's pool was online, so nothing ran.",
         factory: expect.objectContaining({ id: factory.id }),
       }),
     ]);
@@ -1758,6 +1616,7 @@ describe('agent teams', () => {
     expect(read).toMatchObject({
       status: 200,
       body: {
+        agent: 'orchestrator',
         conversation: { sessionId: id },
         // What each agent's file asks for, at the version the run executed.
         agents: [
@@ -1793,7 +1652,7 @@ describe('agent teams', () => {
   });
 });
 
-describe('cloud sessions, with no runner configured (the channel when no runner socket is set up)', () => {
+describe('cloud sessions, with no runner configured', () => {
   const start = { repository: 'sprocket/catalog-portal', harness: 'claude' };
 
   it('answers 503 {"error":"no_runner"} to a start and records nothing', async () => {
@@ -1863,10 +1722,6 @@ describe('cloud sessions, with no runner configured (the channel when no runner 
   });
 });
 
-/** `vi.waitFor` with a timeout in line with the suite's own, so a loaded machine does not flake. */
-const waitFor = <T>(callback: () => T | Promise<T>) =>
-  vi.waitFor(callback, { timeout: 10_000, interval: 25 });
-
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
 describe('a runner and its passes', () => {
@@ -1876,16 +1731,15 @@ describe('a runner and its passes', () => {
     string,
     unknown
   >;
-  /** The runner's settings, for a runner that serves `workspaceId`. */
-  const SESSION_SECRETS_KEY = randomBytes(32).toString('base64');
-  const runnerFor = (workspaceId: string) => ({
+  /** The runner's settings, and the key that opens each claim's sealed model key. */
+  const RUNNER = {
     RUNNER_SECRET,
-    RUNNER_WORKSPACE_ID: workspaceId,
     PASS_PRIVATE_KEY: JSON.stringify(passJwk),
-    SESSION_SECRETS_KEY,
-  });
+    SESSION_SECRETS_KEY: randomBytes(32).toString('base64'),
+    CONNECTION_SECRETS_KEY: randomBytes(32).toString('base64'),
+  };
 
-  /** A session row as runner-1 holds it for `who`, in their workspace. */
+  /** A session row of `who`, in their workspace, as the shared pool records it. */
   const held = (
     id: string,
     status: 'starting' | 'running',
@@ -1901,7 +1755,7 @@ describe('a runner and its passes', () => {
     hostUrl: status === 'running' ? 'https://3000-sandbox.e2b.example' : null,
     error: null,
     errorCode: null,
-    runnerId: 'runner-1',
+    runnerId: null,
     createdAt: nowSeconds(),
     endedAt: null,
   });
@@ -1909,14 +1763,14 @@ describe('a runner and its passes', () => {
   it('refuses an app that has a runner but a pass key that is no Ed25519 key, at compose', async () => {
     const x25519 = generateKeyPairSync('x25519').privateKey.export({ format: 'jwk' });
     await expect(
-      harness.restart({ ...runnerFor('acme'), PASS_PRIVATE_KEY: JSON.stringify(x25519) }),
+      harness.restart({ ...RUNNER, PASS_PRIVATE_KEY: JSON.stringify(x25519) }),
     ).rejects.toThrow(/^The configuration is not valid:\n {2}- PASS_PRIVATE_KEY: /);
   });
 
   it("signs a pass for the caller's running session, which the derived key verifies", async () => {
     const logs = captureLogs();
     const person = await harness.member('member');
-    const runner = await harness.restart(runnerFor(person.workspaceId));
+    const runner = await harness.restart(RUNNER);
     await harness.db.company.insert(cloudSessions).values(held('session-1', 'running', person));
 
     const response = await runner.app.request('/api/cloud-sessions/session-1/pass', {
@@ -1964,7 +1818,7 @@ describe('a runner and its passes', () => {
     const logs = captureLogs();
     const person = await harness.member('member');
     const other = await harness.member('member', { workspace: person.workspaceId });
-    const runner = await harness.restart(runnerFor(person.workspaceId));
+    const runner = await harness.restart(RUNNER);
     await harness.db.company
       .insert(cloudSessions)
       .values([held('session-1', 'starting', person), held('session-2', 'running', other)]);
@@ -1991,226 +1845,6 @@ describe('a runner and its passes', () => {
     expect(response.status).toBe(503);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(await answerOf(postCloudSessionPass, response)).toEqual({ error: 'no_runner' });
-  });
-
-  it("starts a session on the runner's socket, wired as main.ts wires it", async () => {
-    const logs = captureLogs();
-    const person = await harness.member('member');
-    const runner = await harness.restart(runnerFor(person.workspaceId));
-    const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
-      const started = serve({ fetch: runner.app.fetch, hostname: '127.0.0.1', port: 0 }, () =>
-        resolve(started),
-      );
-      runner.api.injectWebSocket(started);
-    });
-    const port = (server.address() as AddressInfo).port;
-
-    // A bare upgrade, and ones with the person's session in place of the secret, are refused.
-    const cookie = person.headers.get('cookie') ?? '';
-    for (const headers of [
-      {},
-      { cookie },
-      { authorization: `Bearer ${cookieParts(cookie).token}` },
-    ]) {
-      const refused = new WebSocket(`ws://127.0.0.1:${port}/api/runner`, { headers });
-      // Ending a refused socket, still connecting, is an error the test expects.
-      refused.on('error', () => {});
-      const status = await new Promise<number>((resolve) =>
-        refused.once('unexpected-response', (_request, response) =>
-          resolve(response.statusCode ?? 0),
-        ),
-      );
-      expect(status).toBe(401);
-      refused.terminate();
-    }
-
-    const received: CellMessage[] = [];
-    const socket = new WebSocket(`ws://127.0.0.1:${port}/api/runner`, {
-      headers: { authorization: `Bearer ${RUNNER_SECRET}` },
-    });
-    socket.on('message', (data) => {
-      const read = readCellMessage(JSON.parse(String(data)));
-      if (read.ok) received.push(read.value);
-    });
-    await new Promise((resolve) => socket.once('open', resolve));
-    socket.send(
-      JSON.stringify({
-        type: 'hello',
-        runnerId: 'runner-1',
-        repositories: ['sprocket/catalog-portal'],
-        harnesses: ['claude'],
-        runningSessionIds: [],
-        endedSessions: [],
-      }),
-    );
-    await waitFor(async () => {
-      const options = await runner.app.request('/api/cloud-sessions/options', {
-        headers: person.headers,
-      });
-      expect(options.status).toBe(200);
-      expect(await answerOf(getCloudSessionOptions, options)).toEqual({
-        repositories: ['sprocket/catalog-portal'],
-        harnesses: ['claude'],
-      });
-    });
-
-    const started = await runner.app.request('/api/cloud-sessions', {
-      method: 'POST',
-      headers: person.headers,
-      body: JSON.stringify({ repository: 'sprocket/catalog-portal', harness: 'claude' }),
-    });
-    expect(started.status).toBe(201);
-    const session = (await answerOf(postCloudSession, started)) as { id: string; status: string };
-    expect(session.status).toBe('starting');
-    await waitFor(() => expect(received).toHaveLength(1));
-    expect(received[0]).toMatchObject({
-      type: 'session.start',
-      sessionId: session.id,
-      workspaceId: person.workspaceId,
-      passPublicKeyPem: expect.stringMatching(/^-----BEGIN PUBLIC KEY-----/),
-    });
-
-    // The runner reports the session running, and its person gets a pass for it.
-    socket.send(
-      JSON.stringify({
-        type: 'session.update',
-        sessionId: session.id,
-        status: 'running',
-        hostUrl: 'https://3000-sandbox.e2b.example',
-      }),
-    );
-    await waitFor(async () => {
-      const pass = await runner.app.request(`/api/cloud-sessions/${session.id}/pass`, {
-        method: 'POST',
-        headers: person.headers,
-      });
-      expect(pass.status).toBe(200);
-      expect(await answerOf(postCloudSessionPass, pass)).toMatchObject({
-        hostUrl: 'https://3000-sandbox.e2b.example',
-      });
-    });
-    const reread = await runner.app.request(`/api/cloud-sessions/${session.id}`, {
-      headers: person.headers,
-    });
-    expect(await answerOf(getCloudSession, reread)).toMatchObject({
-      id: session.id,
-      status: 'running',
-      hostUrl: 'https://3000-sandbox.e2b.example',
-      runnerId: 'runner-1',
-    });
-    // Its person lists it, and stops it, which the runner is told.
-    expect(
-      (await ask(listCloudSessions, '/api/cloud-sessions', person, { app: runner.app })).body,
-    ).toEqual([expect.objectContaining({ id: session.id, status: 'running' })]);
-    const stopped = await ask(
-      postCloudSessionStop,
-      `/api/cloud-sessions/${session.id}/stop`,
-      person,
-      { app: runner.app },
-    );
-    expect(stopped).toMatchObject({ status: 202, body: { id: session.id, status: 'stopped' } });
-    await waitFor(() => expect(received).toHaveLength(2));
-    expect(received[1]).toMatchObject({ type: 'session.stop', sessionId: session.id });
-
-    expect(logs()).not.toContain(RUNNER_SECRET);
-    expect(logs()).not.toContain(String(passJwk.d));
-    socket.terminate();
-    runner.api.closeRunnerSockets();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  });
-
-  it("keeps a session's record as its runner copies it out, and serves it to whoever sees the session", async () => {
-    const logs = captureLogs();
-    const person = await harness.member('member');
-    const other = await harness.member('member', { workspace: person.workspaceId });
-    const runner = await harness.restart(runnerFor(person.workspaceId));
-    await harness.db.company.insert(cloudSessions).values(held('session-1', 'running', person));
-    const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
-      const started = serve({ fetch: runner.app.fetch, hostname: '127.0.0.1', port: 0 }, () =>
-        resolve(started),
-      );
-      runner.api.injectWebSocket(started);
-    });
-    const port = (server.address() as AddressInfo).port;
-    const received: CellMessage[] = [];
-    const socket = new WebSocket(`ws://127.0.0.1:${port}/api/runner`, {
-      headers: { authorization: `Bearer ${RUNNER_SECRET}` },
-    });
-    socket.on('message', (data) => {
-      const read = readCellMessage(JSON.parse(String(data)));
-      if (read.ok) received.push(read.value);
-    });
-    await new Promise((resolve) => socket.once('open', resolve));
-    const send = (message: unknown) => socket.send(JSON.stringify(message));
-    send({
-      type: 'hello',
-      runnerId: 'runner-1',
-      repositories: ['sprocket/catalog-portal'],
-      harnesses: ['claude'],
-      runningSessionIds: ['session-1'],
-      endedSessions: [],
-    });
-    const record = async (who: Member) => {
-      const response = await runner.app.request('/api/cloud-sessions/session-1/record', {
-        headers: who.headers,
-      });
-      return { status: response.status, body: await answerOf(getCloudSessionRecord, response) };
-    };
-    await waitFor(async () =>
-      expect(await record(person)).toEqual({ status: 200, body: { state: 'none' } }),
-    );
-
-    const head = {
-      format: 'consola.conversation-record',
-      version: 1,
-      threadId: 'session-1',
-      startedAt: '2026-11-28T10:00:00.000Z',
-    };
-    const event = { type: 'message', text: 'what-the-conversation-said' };
-    send({
-      type: 'record.batch',
-      sessionId: 'session-1',
-      sequence: 0,
-      part: { head, events: [event], appDocuments: [] },
-    });
-    await waitFor(() =>
-      expect(received).toContainEqual({ type: 'record.ack', sessionId: 'session-1', sequence: 0 }),
-    );
-    expect(await record(person)).toEqual({ status: 200, body: { state: 'copying' } });
-    send({ type: 'session.update', sessionId: 'session-1', status: 'stopped' });
-    send({
-      type: 'record.seal',
-      sessionId: 'session-1',
-      sequence: 1,
-      end: { endedAt: '2026-11-28T10:15:00.000Z', cutOff: null },
-    });
-    await waitFor(() =>
-      expect(received).toContainEqual({ type: 'record.ack', sessionId: 'session-1', sequence: 1 }),
-    );
-    expect(await record(person)).toEqual({
-      status: 200,
-      body: {
-        state: 'sealed',
-        sealedBy: 'runner',
-        refusal: null,
-        record: {
-          ...head,
-          events: [event],
-          appDocuments: [],
-          endedAt: '2026-11-28T10:15:00.000Z',
-          cutOff: null,
-        },
-        droppedAppDocuments: [],
-      },
-    });
-    // Another person's session is no record of theirs, as it is no session of theirs.
-    expect(await record(other)).toEqual({ status: 404, body: { error: 'not_found' } });
-
-    expect(logs()).not.toContain('what-the-conversation-said');
-    expect(logs()).not.toContain(RUNNER_SECRET);
-    socket.terminate();
-    runner.api.closeRunnerSockets();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 });
 

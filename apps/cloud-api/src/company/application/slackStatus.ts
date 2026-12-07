@@ -4,6 +4,7 @@ import { ANSWERED_REACTION, readTaken, SEEN_REACTION } from '../domain/slackRequ
 import type { Clock } from './ports.js';
 import type { Bot } from './slackBot.js';
 import type { SlackAgentStatus } from './slackPorts.js';
+import type { Log } from './ports.js';
 
 /*
  * Showing in Slack that a factory's bot works on a request, in two layers. Reactions work for every
@@ -41,7 +42,7 @@ export function slackStatusMemory(): SlackStatusMemory {
 export type SlackStatusPorts = {
   clock: Clock;
   statusMemory: SlackStatusMemory;
-  report: (line: string) => void;
+  log: Log;
 };
 
 /** Where a request's status shows: its session, and its thread. */
@@ -89,8 +90,9 @@ export async function showStatus(
   }
   if (answer.code === 'unavailable' || answer.code === 'ratelimited') return;
   memory.refused.set(app.install.appId, answer.code);
-  ports.report(
+  ports.log.warn(
     `Slack's own status is off for the app of factory ${app.factoryId} until Consola restarts: Slack refused it (${answer.code}).`,
+    { factoryId: app.factoryId },
   );
 }
 

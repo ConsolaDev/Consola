@@ -199,9 +199,13 @@ describe('a replay host', () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
     // The turn ends: nothing to stop, and the next message would start a turn of its own.
     await expect
-      .poll(() => [...container.querySelectorAll('button')].map((button) => button.textContent), {
-        timeout: 30_000,
-      })
+      .poll(
+        () =>
+          [...container.querySelectorAll('button')]
+            .map((button) => button.textContent)
+            .filter((name) => name !== 'Copy message'),
+        { timeout: 30_000 },
+      )
       .toEqual(['Send']);
   });
 });

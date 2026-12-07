@@ -202,6 +202,17 @@ export const ProviderAdapterV2Event = Schema.Union([
     itemId: TurnItemId,
     chunk: Schema.String,
   }),
+  /**
+   * Unpersisted: the command goes on past its item, which settles while it still prints (`live`), or
+   * it has ended. What it prints in between is read on demand (`commandOutput`).
+   */
+  Schema.Struct({
+    type: Schema.Literal('command_output.background'),
+    driver: ProviderDriverKind,
+    threadId: ThreadId,
+    itemId: TurnItemId,
+    live: Schema.Boolean,
+  }),
   /** Unpersisted predicted next prompt; arrives after the run's root terminal. */
   Schema.Struct({
     type: Schema.Literal('prompt_suggestion.updated'),
@@ -855,6 +866,25 @@ export interface ProviderAdapterV2SessionRuntime {
     readonly providerThread: OrchestrationV2ProviderThread;
     readonly taskId: string;
   }) => Effect.Effect<void, ProviderAdapterV2Error>;
+  /**
+   * Stops one command the agent left running, as the person asked: nothing else of the turn or of
+   * the agent's background work. `taskId` is a pending background task's, or the native id of the
+   * command's item. It does nothing for one that is not running (any more), and fails for one it
+   * cannot stop alone.
+   * Absent where the provider cannot stop one by itself (`supportsBackgroundStop`).
+   */
+  readonly stopCommand?: (input: {
+    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly taskId: string;
+  }) => Effect.Effect<void, ProviderAdapterV2Error>;
+  /**
+   * What a command that goes on past its item prints (`command_output.background`): the last part
+   * of what it has printed, then the rest as it comes, until it ends. Read only while this runs.
+   */
+  readonly commandOutput?: (input: {
+    readonly threadId: ThreadId;
+    readonly itemId: TurnItemId;
+  }) => Stream.Stream<string>;
   /**
    * Marks or unmarks background tasks the agent will resume from, using the ids the agent saw.
    * Ids not running on this provider thread come back unmatched and change nothing.

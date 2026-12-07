@@ -63,11 +63,10 @@ function world(specs: Spec[]) {
     now: () => NOW,
   });
   const entriesNow = () =>
-    sessionEntries(
-      sessions,
-      { records: ledger.snapshot(), attention: Object.fromEntries(source.read()) },
-      [],
-    );
+    sessionEntries(sessions, {
+      records: ledger.snapshot(),
+      attention: Object.fromEntries(source.read()),
+    });
   const forest = (): TreeNode[] => buildForest(entriesNow());
   /**
    * Whether the row's *tree* has reached the shelf — the visible move, since a

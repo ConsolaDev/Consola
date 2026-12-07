@@ -27,6 +27,7 @@ import type {
   OrchestrationV2ThreadProjection,
   ProjectId,
 } from '@consola/conversation';
+import { latestExecutedRun } from '@consola/conversation/orchestrationV2ThreadError';
 import * as Clock from 'effect/Clock';
 import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
@@ -149,8 +150,24 @@ const threadFacts = (projection: OrchestrationV2ThreadProjection) => ({
 
 const byOrdinal = (a: OrchestrationV2Run, b: OrchestrationV2Run) => a.ordinal - b.ordinal;
 
+/**
+ * How the turn that ran last stands, which is not always the newest run's: a command moved to the
+ * front of the queue runs before older messages, and a queued message that was removed, or sent
+ * into the turn under way, leaves a run cancelled before it started. A thread whose every run was
+ * cancelled so reads as its newest.
+ */
+export const lastRunStatus = (
+  runs: OrchestrationV2ThreadProjection['runs'],
+): OrchestratorFacts['lastRunStatus'] =>
+  (
+    latestExecutedRun(runs) ??
+    runs
+      .filter((run) => run.status !== 'queued')
+      .toSorted(byOrdinal)
+      .at(-1)
+  )?.status ?? null;
+
 const orchestratorFacts = (projection: OrchestrationV2ThreadProjection): OrchestratorFacts => {
-  const ran = projection.runs.filter((run) => run.status !== 'queued').toSorted(byOrdinal);
   let lastMessage: OrchestratorFacts['lastMessage'] = null;
   for (const message of projection.messages) {
     if (message.role === 'assistant' && !message.streaming && message.text.trim() !== '') {
@@ -159,7 +176,7 @@ const orchestratorFacts = (projection: OrchestrationV2ThreadProjection): Orchest
   }
   return {
     ...threadFacts(projection),
-    lastRunStatus: ran.at(-1)?.status ?? null,
+    lastRunStatus: lastRunStatus(projection.runs),
     lastMessage,
   };
 };

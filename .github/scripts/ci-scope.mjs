@@ -32,6 +32,7 @@ const CLOUD_API = '@consola/cloud-api';
 const CLOUD_WEB = '@consola/cloud-web';
 const SESSION_GATEWAY = '@consola/session-gateway';
 const RELAY = '@consola/relay';
+const RUNNER = '@consola/runner';
 const CONVERSATION_UI = '@consola/conversation-ui';
 
 /**
@@ -45,10 +46,16 @@ export const SDK_RULES = ['tools/closed-source-sdks.mjs', 'tools/closed-source-s
 export const SDK_RULES_READERS = [CLOUD_WEB, DESKTOP, WEBSITE, CONVERSATION_UI];
 
 /**
- * Files only the website's deploy reads, and the Website job's copy of what it
- * uploads, which belong to no package.
+ * Files only the website's deploy reads (vercel-prune.mjs is the first half of
+ * its install), and the Website job's copy of what it uploads, which belong to
+ * no package.
  */
-const WEBSITE_DEPLOY = new Set(['vercel.json', '.vercelignore', 'tools/vercel-upload.mjs']);
+const WEBSITE_DEPLOY = new Set([
+  'vercel.json',
+  '.vercelignore',
+  'tools/vercel-prune.mjs',
+  'tools/vercel-upload.mjs',
+]);
 
 const matches = (file, pattern) =>
   pattern.endsWith('/') ? file.startsWith(pattern) : file === pattern;
@@ -76,13 +83,14 @@ export function scope({ event, changedFiles, affected, all }) {
   // package.json does not declare. A change to a package the renderer bundles
   // affects the desktop, so it checks the website too.
   if (packages.has(DESKTOP)) packages.add(WEBSITE);
-  // The web app's, the session gateway's and the relay's API types are generated from
-  // cloud-api's openapi.json, read as a file: no app imports another, so the graph cannot say
-  // they depend on the API.
+  // The web app's, the session gateway's, the relay's and the runner's API types are generated
+  // from cloud-api's openapi.json, read as a file: no app imports another, so the graph cannot
+  // say they depend on the API.
   if (packages.has(CLOUD_API)) {
     packages.add(CLOUD_WEB);
     packages.add(SESSION_GATEWAY);
     packages.add(RELAY);
+    packages.add(RUNNER);
   }
   if (changedFiles.some((file) => WEBSITE_DEPLOY.has(file))) packages.add(WEBSITE);
   return plan(
@@ -152,7 +160,7 @@ function main() {
         '',
         '| Job | |',
         '| --- | --- |',
-        `| Desktop and Desktop E2E | ${yesNo(result.desktop)} |`,
+        `| Desktop | ${yesNo(result.desktop)} |`,
         `| Website | ${yesNo(result.website)} |`,
         `| Packages | ${list} |`,
         '',

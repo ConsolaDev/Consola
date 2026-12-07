@@ -75,7 +75,6 @@ class Rig {
       defaultHarnessId: 'claude',
       scopes: [{ id: 'scope', name: 'app', path: this.clone, isGitRepo: true, createdAt: 0 }],
       groups: [],
-      labels: [],
       actions: [],
       sectionDefaults: {},
       sessions: [],

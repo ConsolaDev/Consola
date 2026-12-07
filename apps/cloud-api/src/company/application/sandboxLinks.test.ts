@@ -7,6 +7,7 @@ import {
   SANDBOX_LINKS_PER_SESSION_MAX,
 } from '@consola/runner-protocol';
 import type { SandboxLinkGrantClaims, SandboxLinkReport } from '@consola/runner-protocol';
+import { memoryLog } from '@consola/logging/testing';
 import { createCloudSessionStore } from '../adapters/persistence/cloudSessions.js';
 import { createConversationRecordStore } from '../adapters/persistence/conversationRecords.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
@@ -39,8 +40,9 @@ afterEach(async () => {
 const TOKEN = 'token-of-sbx-sprocket-1';
 const HEADERS = { 'e2b-traffic-access-token': TOKEN };
 const secrets = createSecretSealer(randomBytes(32).toString('base64'), 'SESSION_SECRETS_KEY');
-const RUNNER = { workspaceId: 'acme', runnerId: 'runner-1' };
 const SESSION = '0f6c2b1e-8d4a-4c11-9b3e-2a7d5e6f8a90';
+/** What the lease of `SESSION` holds: that session. */
+const OWN = (session: CloudSession) => session.id === SESSION;
 const TEMPLATE = 'https://{link}.links.sprocket.test';
 
 /** A person's session in `acme`, running on `runner-1`. */
@@ -77,7 +79,7 @@ function setup() {
   const membership = fakeMembership();
   membership.put('acme', 'person-1', 'member');
   membership.put('acme', 'person-2', 'member');
-  const reported: string[] = [];
+  const reported = memoryLog();
   let now = 2000;
   const clock = { nowSeconds: () => now };
   const reports: SandboxLinkReportPorts = {
@@ -85,7 +87,7 @@ function setup() {
     clock,
     sessionSecrets: secrets,
     links,
-    report: (line) => reported.push(line),
+    log: reported.log,
   };
   const signed: SandboxLinkGrantClaims[] = [];
   const pages: SandboxLinkPorts = {
@@ -107,7 +109,7 @@ function setup() {
     membership,
     sessionSecrets: secrets,
     addresses: { suffixes: ['e2b.app'], local: false },
-    report: (line) => reported.push(line),
+    log: reported.log,
     records: createConversationRecordStore(db),
     links,
   };
@@ -130,7 +132,7 @@ describe('keepSandboxLink', () => {
   it("keeps a running person's session's link, its headers sealed and never on the link", async () => {
     const { sessions, links, reports, gateway } = setup();
     await sessions.insert(session());
-    await keepSandboxLink(reports, RUNNER, SESSION, report(5173));
+    await keepSandboxLink(reports, OWN, SESSION, report(5173));
     expect(await links.list('acme', SESSION)).toEqual([
       {
         workspaceId: 'acme',
@@ -155,39 +157,38 @@ describe('keepSandboxLink', () => {
   });
 
   it.each([
-    ['another runner', { runnerId: 'runner-2' }, {}],
-    ["another workspace's runner", { workspaceId: 'globex' }, {}],
-    ['a session still starting', {}, { status: 'starting' as const }],
-    ['an ended session', {}, { status: 'stopped' as const, endedAt: 1500 }],
-  ])('keeps nothing from %s', async (_what, runnerOver, sessionOver) => {
+    ['a lease that does not hold the session', {}, (held: CloudSession) => held.id === 'other'],
+    ['a session still starting', { status: 'starting' as const }, OWN],
+    ['an ended session', { status: 'stopped' as const, endedAt: 1500 }, OWN],
+  ])('keeps nothing from %s', async (_what, sessionOver, holds) => {
     const { sessions, links, reports } = setup();
     await sessions.insert(session(sessionOver));
-    await keepSandboxLink(reports, { ...RUNNER, ...runnerOver }, SESSION, report(5173));
+    await keepSandboxLink(reports, holds, SESSION, report(5173));
     expect(await links.list('acme', SESSION)).toEqual([]);
   });
 
   it("keeps no agent run's link, and says so by the session's id alone", async () => {
     const { sessions, links, reports, reported } = setup();
     await sessions.insert(session({ personId: null }));
-    await keepSandboxLink(reports, RUNNER, SESSION, report(5173));
+    await keepSandboxLink(reports, OWN, SESSION, report(5173));
     expect(await links.list('acme', SESSION)).toEqual([]);
-    expect(reported).toEqual([expect.stringContaining(`Session ${SESSION}:`)]);
-    expect(reported.join('\n')).not.toContain(TOKEN);
-    expect(reported.join('\n')).not.toContain('e2b.app');
+    expect(reported.messages()).toEqual([expect.stringContaining(`Session ${SESSION}:`)]);
+    expect(reported.text()).not.toContain(TOKEN);
+    expect(reported.text()).not.toContain('e2b.app');
   });
 
   it('keeps at most the cap of ports a session, a port again past it included', async () => {
     const { sessions, links, reports, reported } = setup();
     await sessions.insert(session());
     const ports = Array.from({ length: SANDBOX_LINKS_PER_SESSION_MAX }, (_, at) => 3000 + at);
-    for (const port of ports) await keepSandboxLink(reports, RUNNER, SESSION, report(port));
-    await keepSandboxLink(reports, RUNNER, SESSION, report(9999));
+    for (const port of ports) await keepSandboxLink(reports, OWN, SESSION, report(port));
+    await keepSandboxLink(reports, OWN, SESSION, report(9999));
     expect((await links.list('acme', SESSION)).map((link) => link.port)).toEqual(ports);
-    expect(reported).toEqual([expect.stringContaining('already')]);
+    expect(reported.messages()).toEqual([expect.stringContaining('already')]);
     // A port it holds is reported again: kept, as its address and end are the runner's to say.
     await keepSandboxLink(
       reports,
-      RUNNER,
+      OWN,
       SESSION,
       report(3000, { url: 'https://3000-sbx-sprocket-2.e2b.app', endsBy: 31_000 }),
     );
@@ -200,9 +201,9 @@ describe('keepSandboxLink', () => {
   it('keeps who may open a link when its runner reports it again', async () => {
     const { sessions, links, reports, pages } = setup();
     await sessions.insert(session());
-    await keepSandboxLink(reports, RUNNER, SESSION, report(5173));
+    await keepSandboxLink(reports, OWN, SESSION, report(5173));
     await setSandboxLinkScope(pages, callerAs('person-1', 'member'), SESSION, 5173, 'workspace');
-    await keepSandboxLink(reports, RUNNER, SESSION, report(5173));
+    await keepSandboxLink(reports, OWN, SESSION, report(5173));
     expect(await links.find('acme', SESSION, 5173)).toMatchObject({
       scope: 'workspace',
       scopeChangedBy: 'person-1',
@@ -214,8 +215,8 @@ describe("a person's page", () => {
   it('lists the links at their gateway origins, the session person alone may share', async () => {
     const { sessions, reports, pages } = setup();
     await sessions.insert(session());
-    await keepSandboxLink(reports, RUNNER, SESSION, report(5173));
-    await keepSandboxLink(reports, RUNNER, SESSION, report(3000));
+    await keepSandboxLink(reports, OWN, SESSION, report(5173));
+    await keepSandboxLink(reports, OWN, SESSION, report(3000));
     expect(await listSandboxLinks(pages, callerAs('person-1', 'member'), SESSION)).toEqual({
       kind: 'ok',
       links: [3000, 5173].map((port) => ({
@@ -232,7 +233,7 @@ describe("a person's page", () => {
   it("lists nothing of another person's session, and says the links ended with the session", async () => {
     const { sessions, reports, pages } = setup();
     await sessions.insert(session());
-    await keepSandboxLink(reports, RUNNER, SESSION, report(5173));
+    await keepSandboxLink(reports, OWN, SESSION, report(5173));
     expect(await listSandboxLinks(pages, callerAs('person-2', 'member'), SESSION)).toEqual({
       kind: 'not_found',
     });
@@ -255,7 +256,7 @@ describe("a person's page", () => {
   it('lets the session person alone share, and never once the session ended', async () => {
     const { sessions, reports, pages } = setup();
     await sessions.insert(session());
-    await keepSandboxLink(reports, RUNNER, SESSION, report(5173));
+    await keepSandboxLink(reports, OWN, SESSION, report(5173));
     expect(
       await setSandboxLinkScope(pages, callerAs('person-2', 'admin'), SESSION, 5173, 'workspace'),
     ).toEqual({ kind: 'not_found' });
@@ -276,7 +277,7 @@ describe("a link's address and its route", () => {
   it("grants the session's person a minute's visit, and the gateway routes it for them", async () => {
     const { sessions, reports, pages, gateway, signed } = setup();
     await sessions.insert(session());
-    await keepSandboxLink(reports, RUNNER, SESSION, report(5173));
+    await keepSandboxLink(reports, OWN, SESSION, report(5173));
     const answer = await sandboxLinkAddress(pages, callerAs('person-1', 'member'), SESSION, 5173);
     expect(answer).toEqual({
       kind: 'ok',
@@ -303,7 +304,7 @@ describe("a link's address and its route", () => {
   it('opens to another member only once the person shared it, and never to another workspace', async () => {
     const { sessions, reports, pages, gateway } = setup();
     await sessions.insert(session());
-    await keepSandboxLink(reports, RUNNER, SESSION, report(5173));
+    await keepSandboxLink(reports, OWN, SESSION, report(5173));
     const teammate = callerAs('person-2', 'member');
     expect(await sandboxLinkAddress(pages, teammate, SESSION, 5173)).toEqual({ kind: 'not_found' });
     expect(await gatewaySandboxLink(gateway, SESSION, 5173, 'person-2')).toEqual({
@@ -326,7 +327,7 @@ describe("a link's address and its route", () => {
   it('closes to a person removed from the workspace, read live', async () => {
     const { sessions, reports, pages, gateway, membership } = setup();
     await sessions.insert(session());
-    await keepSandboxLink(reports, RUNNER, SESSION, report(5173));
+    await keepSandboxLink(reports, OWN, SESSION, report(5173));
     await setSandboxLinkScope(pages, callerAs('person-1', 'member'), SESSION, 5173, 'workspace');
     membership.remove('acme', 'person-2');
     expect(await gatewaySandboxLink(gateway, SESSION, 5173, 'person-2')).toEqual({
@@ -341,7 +342,7 @@ describe("a link's address and its route", () => {
   it('ends with its session, for everyone', async () => {
     const { sessions, reports, pages, gateway } = setup();
     await sessions.insert(session());
-    await keepSandboxLink(reports, RUNNER, SESSION, report(5173));
+    await keepSandboxLink(reports, OWN, SESSION, report(5173));
     await setSandboxLinkScope(pages, callerAs('person-1', 'member'), SESSION, 5173, 'workspace');
     await sessions.update(SESSION, 'running', { status: 'stopped', endedAt: 2100 });
     for (const person of ['person-1', 'person-2']) {
@@ -359,21 +360,21 @@ describe("a link's address and its route", () => {
     await sessions.insert(session());
     await keepSandboxLink(
       reports,
-      RUNNER,
+      OWN,
       SESSION,
       report(5173, { url: 'https://metadata.internal.sprocket.test' }),
     );
     expect(await gatewaySandboxLink(gateway, SESSION, 5173, 'person-1')).toEqual({
       kind: 'not_found',
     });
-    expect(reported).toEqual([expect.stringContaining(`Session ${SESSION}:`)]);
-    expect(reported.join('\n')).not.toContain('metadata.internal');
+    expect(reported.messages()).toEqual([expect.stringContaining(`Session ${SESSION}:`)]);
+    expect(reported.text()).not.toContain('metadata.internal');
   });
 
   it('is unavailable when its headers cannot be opened', async () => {
     const { sessions, reports, gateway } = setup();
     await sessions.insert(session());
-    await keepSandboxLink(reports, RUNNER, SESSION, report(5173));
+    await keepSandboxLink(reports, OWN, SESSION, report(5173));
     const otherKey = createSecretSealer(randomBytes(32).toString('base64'), 'SESSION_SECRETS_KEY');
     expect(
       await gatewaySandboxLink({ ...gateway, sessionSecrets: otherKey }, SESSION, 5173, 'person-1'),
@@ -383,7 +384,7 @@ describe("a link's address and its route", () => {
   it('is no headers for a port that needs none', async () => {
     const { sessions, reports, gateway } = setup();
     await sessions.insert(session());
-    await keepSandboxLink(reports, RUNNER, SESSION, report(5173, { headers: {} }));
+    await keepSandboxLink(reports, OWN, SESSION, report(5173, { headers: {} }));
     expect(await gatewaySandboxLink(gateway, SESSION, 5173, 'person-1')).toMatchObject({
       kind: 'ok',
       headers: {},
@@ -393,7 +394,7 @@ describe("a link's address and its route", () => {
   it('goes with its session', async () => {
     const { sessions, links, reports } = setup();
     await sessions.insert(session());
-    await keepSandboxLink(reports, RUNNER, SESSION, report(5173));
+    await keepSandboxLink(reports, OWN, SESSION, report(5173));
     await db.delete(cloudSessions).where(eq(cloudSessions.id, SESSION));
     expect(await links.findWithHeaders(SESSION, 5173)).toBeNull();
   });

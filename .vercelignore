@@ -6,6 +6,9 @@
 !.vercelignore
 !tools
 !tools/vercel-ignore.mjs
+# vercel.json's installCommand runs this first: it removes the workspace folders Vercel's checkout
+# keeps with no package.json, which pnpm would refuse to install.
+!tools/vercel-prune.mjs
 # The guard every browser build runs (apps/website/vite.config.mjs): no closed-source agent SDK in
 # the site's bundle.
 !tools/closed-source-sdks.mjs

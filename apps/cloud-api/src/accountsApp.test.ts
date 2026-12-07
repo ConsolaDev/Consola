@@ -169,11 +169,17 @@ function logged() {
   const spies = (['log', 'info', 'warn', 'error', 'debug', 'trace'] as const).map((method) =>
     vi.spyOn(console, method).mockImplementation(() => {}),
   );
+  // What the app logs from now on, and all a harness started after this logs.
+  const from = harness;
+  const fresh = harness.logged.since();
+  const appLogged = () => fresh.text() + (harness === from ? '' : harness.logged.text());
   return () =>
-    spies
-      .flatMap((spy) => spy.mock.calls)
-      .map((args) => args.map((arg) => inspect(arg, { depth: 10 })).join(' '))
-      .join('\n');
+    [
+      appLogged(),
+      ...spies
+        .flatMap((spy) => spy.mock.calls)
+        .map((args) => args.map((arg) => inspect(arg, { depth: 10 })).join(' ')),
+    ].join('\n');
 }
 
 type ContractResponse = {
@@ -926,8 +932,13 @@ describe('changing a role, removing someone, leaving', () => {
       body: { error: 'not_a_member' },
     });
     expect(log()).toContain('Ending the cloud sessions of someone who left a workspace failed.');
-    // The failure is logged in Consola's words alone, and answered nowhere.
-    expect(log()).not.toContain('cloud_session');
+    // The failure is logged with its cause, the database's answer, and answered nowhere.
+    const ending = harness.logged
+      .lines()
+      .find(
+        (line) => line.msg === 'Ending the cloud sessions of someone who left a workspace failed.',
+      );
+    expect(ending).toMatchObject({ level: 'error', err: { cause: { code: '42P01' } } });
     expect(JSON.stringify(answer.body)).not.toContain('cloud_session');
   });
 
@@ -2748,6 +2759,85 @@ describe('PUT /api/me/workspace/icon', () => {
   });
 });
 
+describe('a person’s preferences', () => {
+  const path = '/api/me/preferences';
+  const themePath = '/api/me/preferences/theme';
+
+  it('are 401 signed out, read or changed', async () => {
+    expect(await get(path)).toEqual({ status: 401, body: { error: 'signed_out' } });
+    expect(await send('PUT', themePath, { theme: 'dark' })).toEqual({
+      status: 401,
+      body: { error: 'signed_out' },
+    });
+  });
+
+  it('follow the computer until the person chooses, with no workspace open', async () => {
+    const dana = await signIn('dana@acme.test', 'Dana Ortiz');
+    expect(await get(path, dana.headers)).toEqual({ status: 200, body: { theme: 'system' } });
+  });
+
+  it('keep the theme chosen on the account, for every session of the person’s alone', async () => {
+    const dana = await signIn('dana@acme.test', 'Dana Ortiz');
+    const lee = await signIn('lee@sprocket.test', 'Lee Park');
+    expect(await send('PUT', themePath, { theme: 'dark' }, dana.headers)).toEqual({
+      status: 200,
+      body: { theme: 'dark' },
+    });
+    expect(await send('PUT', themePath, { theme: 'light' }, dana.headers)).toEqual({
+      status: 200,
+      body: { theme: 'light' },
+    });
+    // Another browser of hers follows; someone else's account does not.
+    expect((await get(path, await signInAgain(dana.personId))).body).toEqual({ theme: 'light' });
+    expect((await get(path, lee.headers)).body).toEqual({ theme: 'system' });
+  });
+
+  it('are the person’s in every workspace, and take no workspace header', async () => {
+    const dana = await signIn('dana@acme.test', 'Dana Ortiz');
+    const acmeWorkspace = await makeWorkspace(dana.headers);
+    await makeWorkspace(dana.headers, { name: 'Sprocket', slug: 'sprocket' });
+    // A page still showing Acme, which another tab switched away from, changes the theme alike.
+    expect(
+      await send('PUT', themePath, { theme: 'dark' }, shows(dana.headers, acmeWorkspace.id)),
+    ).toEqual({ status: 200, body: { theme: 'dark' } });
+    expect((await get(path, dana.headers)).body).toEqual({ theme: 'dark' });
+  });
+
+  it('refuse a theme outside the three, and a body of the wrong shape, keeping what was', async () => {
+    const dana = await signIn('dana@acme.test', 'Dana Ortiz');
+    await send('PUT', themePath, { theme: 'dark' }, dana.headers);
+    for (const theme of ['', 'Dark', 'sepia']) {
+      expect(await send('PUT', themePath, { theme }, dana.headers)).toEqual({
+        status: 400,
+        body: { error: 'theme_unknown' },
+      });
+    }
+    for (const body of [{}, { theme: 7 }, { theme: null }]) {
+      expect(await send('PUT', themePath, body, dana.headers)).toEqual({
+        status: 400,
+        body: { error: 'invalid_request' },
+      });
+    }
+    expect((await get(path, dana.headers)).body).toEqual({ theme: 'dark' });
+  });
+
+  it('refuse a change from anywhere but the web app', async () => {
+    const dana = await signIn('dana@acme.test', 'Dana Ortiz');
+    const headers = fromBrowser(dana.headers);
+    headers.set('origin', 'http://localhost:3000');
+    const response = await harness.app.request(themePath, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ theme: 'dark' }),
+    });
+    expect(await answerOf('PUT', themePath, response)).toEqual({
+      status: 403,
+      body: { error: 'bad_origin' },
+    });
+    expect((await get(path, dana.headers)).body).toEqual({ theme: 'system' });
+  });
+});
+
 describe('the front door', () => {
   it('answers 404 for a path no route serves, whoever asks', async () => {
     const dana = await signIn('dana@acme.test', 'Dana Ortiz');
@@ -2867,6 +2957,8 @@ describe('routes', () => {
       'GET /api/me',
       'PUT /api/me/workspace',
       'PUT /api/me/workspace/icon',
+      'GET /api/me/preferences',
+      'PUT /api/me/preferences/theme',
       'GET /api/me/workspace/members',
       'PATCH /api/me/workspace/members/:personId',
       'DELETE /api/me/workspace/members/:personId',
@@ -2894,11 +2986,12 @@ describe('routes', () => {
       'POST /api/factories',
       'GET /api/factories/:factoryId',
       'PATCH /api/factories/:factoryId',
+      'PUT /api/factories/:factoryId/star',
+      'DELETE /api/factories/:factoryId/star',
       'GET /api/factories/:factoryId/versions/:version',
       'POST /api/factories/:factoryId/versions',
       'GET /api/factory-templates',
       'GET /api/runs',
-      'POST /api/runs/:runId/approval',
       'GET /api/runs/:runId',
       'GET /api/cloud-sessions/options',
       'POST /api/cloud-sessions',
@@ -2936,14 +3029,24 @@ describe('routes', () => {
       'POST /api/mcp-connections/:connectionId/check',
       'DELETE /api/mcp-connections/:connectionId',
       'GET /api/factories/:factoryId/mcp-connections',
+      'GET /api/model-keys',
+      'PUT /api/model-keys/:harness',
+      'DELETE /api/model-keys/:harness',
       'GET /api/gateway/sessions/:sessionId/route',
       'GET /api/gateway/sessions/:sessionId/app-documents/:attachmentId',
       'GET /api/gateway/sessions/:sessionId/links/:port',
       'POST /api/gateway/sockets/check',
       'POST /api/relay/resolve',
       'POST /api/relay/calls',
+      'GET /api/runner/work',
+      'POST /api/runner/sessions/:sessionId/claim',
+      'POST /api/runner/sessions/:sessionId/renew',
+      'POST /api/runner/sessions/:sessionId/update',
+      'POST /api/runner/sessions/:sessionId/record/batches',
+      'POST /api/runner/sessions/:sessionId/record/seal',
+      'POST /api/runner/sessions/:sessionId/release',
+      'POST /api/runner/sessions/:sessionId/give-up',
       'GET /api/health',
-      'GET /api/runner',
     ]);
   });
 

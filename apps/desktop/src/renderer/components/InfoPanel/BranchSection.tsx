@@ -45,6 +45,7 @@ function BranchRows({ facts }: { facts: TabFacts }) {
   if (facts.checkoutPath === undefined) return null;
   return (
     <CheckoutRows
+      sessionId={facts.session.id}
       dir={facts.checkoutPath}
       label={label}
       onBranch={facts.checkout?.kind !== 'none' && !!facts.checkout?.branch}
@@ -57,11 +58,13 @@ function BranchRows({ facts }: { facts: TabFacts }) {
 }
 
 function CheckoutRows({
+  sessionId,
   dir,
   label,
   onBranch,
   pullRequest,
 }: {
+  sessionId: string;
   dir: string;
   label: string;
   /** On a branch, not a detached HEAD, which has nothing to push. */
@@ -77,7 +80,7 @@ function CheckoutRows({
   return (
     <>
       <BranchRow label={label} push={facts && pushValue(facts.upstream, onBranch)} />
-      <UncommittedRow dir={dir} />
+      <UncommittedRow sessionId={sessionId} dir={dir} />
       {base && (
         <InfoRow
           icon={<GitCompare size={ICON_SIZE} />}
@@ -119,12 +122,13 @@ function BranchRow({
 
 /**
  * What the working tree holds that is not committed, from the git status the
- * header keeps on this checkout. Opens Changes, where it can be reviewed.
+ * header keeps on this checkout. Opens Changes in the session's side panel,
+ * where it can be reviewed.
  * It never says `None` on git's behalf (`uncommittedFor`): with no value
  * while git reads this checkout for the first time, and not drawn where
  * nothing is read, or git said the folder is no repository's top.
  */
-function UncommittedRow({ dir }: { dir: string }) {
+function UncommittedRow({ sessionId, dir }: { sessionId: string; dir: string }) {
   const view = useGitStatusStore((state) => uncommittedFor(state, dir));
   const openKind = useSidePanelStore((state) => state.openKind);
   if (view === null) return null;
@@ -152,7 +156,7 @@ function UncommittedRow({ dir }: { dir: string }) {
         )
       }
       ariaLabel={spoken ? `Uncommitted, ${spoken}. Open Changes` : 'Uncommitted. Open Changes'}
-      onActivate={() => openKind('changes')}
+      onActivate={() => openKind(sessionId, 'changes')}
     />
   );
 }

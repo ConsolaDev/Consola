@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto';
+import type { KeyObject } from 'node:crypto';
+import { createLog } from '@consola/logging';
+import type { Log } from '@consola/logging';
 import type { BetterAuthPlugin } from 'better-auth';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import {
@@ -33,8 +37,16 @@ import {
   MCP_CONNECTION_ROUTES,
   registerMcpConnectionRoutes,
 } from './company/adapters/http/mcpConnections.js';
+import { MODEL_KEY_ROUTES, registerModelKeyRoutes } from './company/adapters/http/modelKeys.js';
 import { RELAY_ROUTES, registerRelayRoutes } from './company/adapters/http/relay.js';
 import { RELAY_CALLS_PATH, RELAY_RESOLVE_PATH } from './company/adapters/http/relayContract.js';
+import {
+  createPollWaits,
+  RUNNER_PATH_PREFIX,
+  RUNNER_ROUTES,
+  registerRunnerRoutes,
+} from './company/adapters/http/runner.js';
+import type { PollWaits } from './company/adapters/http/runner.js';
 import { registerSlackRoutes, SLACK_ROUTES } from './company/adapters/http/slack.js';
 import {
   registerSlackEventRoutes,
@@ -43,7 +55,7 @@ import {
 import { randomIds } from './company/adapters/persistence/cloudSessions.js';
 import { createGitHubStores } from './company/adapters/persistence/gitHubStores.js';
 import { createDrizzleStores as createCompanyStores } from './company/adapters/persistence/stores.js';
-import { createRunnerSocket } from './company/adapters/runner/runnerSocket.js';
+import { createLeasedPool } from './company/adapters/runner/leasedPool.js';
 import { createSlackStores } from './company/adapters/persistence/slackStores.js';
 import { createBoundSealer, createSecretSealer } from './company/adapters/sealing/secretSealer.js';
 import { createConnectionStore } from './company/adapters/persistence/connections.js';
@@ -53,10 +65,13 @@ import { createRelayTokens } from './company/adapters/relay/relayTokens.js';
 import { createSlackInstallStateSigner } from './company/adapters/slack/installStateSigner.js';
 import { linkTokens } from './company/adapters/slack/linkTokens.js';
 import { createSlackApi } from './company/adapters/slack/slackApi.js';
-import type { RunnerSocket } from './company/adapters/runner/runnerSocket.js';
 import { slackSignatures } from './company/adapters/slack/eventSignatures.js';
 import { createPassSigner } from './company/adapters/token/passSigner.js';
 import { createMcpConnections } from './company/application/mcpConnections.js';
+import { createModelKeys } from './company/application/modelKeys.js';
+import type { ClaimPorts } from './company/application/runnerClaims.js';
+import { createPoolSweeper } from './company/application/runnerPool.js';
+import { sessionGitTokens } from './company/application/sessionGitTokens.js';
 import { createRelayRuns } from './company/application/relayRuns.js';
 import { keepingRunsInStep } from './company/application/agentRuns.js';
 import { endSessionsOfFormerMember } from './company/application/cloudSessions.js';
@@ -65,7 +80,8 @@ import { answeringInSlack } from './company/application/slackAnswers.js';
 import { slackStatusMemory } from './company/application/slackStatus.js';
 import { handleSlackEvent } from './company/application/slackRequests.js';
 import { SLACK_EVENTS_PATH_PREFIX } from './company/domain/slack.js';
-import type { CloudSessionPorts } from './company/application/ports.js';
+import type { CloudSessionPorts, PoolPorts, SessionPool } from './company/application/ports.js';
+import { secretsOf } from './config.js';
 import type { CloudConfig } from './config.js';
 import { createFrontDoor } from './http/frontDoor.js';
 import { RING_ROUTES, registerHealthRoute } from './http/health.js';
@@ -74,8 +90,8 @@ import type { AppDatabase } from './persistence/database.js';
 
 /**
  * Every route the app serves through its contract, in the order `composeApi` registers them:
- * accounts', company's, GitHub's, Slack's, MCP connections', the session gateway's, the relay's and
- * the ring's health check.
+ * accounts', company's, GitHub's, Slack's, MCP connections', model keys', the session gateway's,
+ * the relay's, the shared pool's runners' and the ring's health check.
  * `openapi.test.ts` checks that the composed app serves these and nothing else but
  * `OUTSIDE_THE_CONTRACT`.
  */
@@ -86,8 +102,10 @@ export const ROUTES = [
   ...SLACK_ROUTES,
   ...SLACK_EVENT_ROUTES,
   ...MCP_CONNECTION_ROUTES,
+  ...MODEL_KEY_ROUTES,
   ...GATEWAY_ROUTES,
   ...RELAY_ROUTES,
+  ...RUNNER_ROUTES,
   ...RING_ROUTES,
 ];
 
@@ -96,9 +114,10 @@ export const ROUTES = [
  * Better Auth's `/api/auth/`, whose routes check their own trusted origins (`PUBLIC_URL`), as
  * they did before the apps merged; GitHub's webhook deliveries, exactly that path; every
  * factory's Slack events, under `SLACK_EVENTS_PATH_PREFIX`; the session gateway's check of its
- * sockets, exactly that path; and the relay's resolve and calls, exactly those paths. All but the
- * first carry no cookie and no Origin: GitHub's and Slack's are signed, and the gateway and the
- * relay present their secrets.
+ * sockets, exactly that path; the relay's resolve and calls, exactly those paths; and the shared
+ * pool's runners' calls, under `RUNNER_PATH_PREFIX`. All but the first carry no cookie and no
+ * Origin: GitHub's and Slack's are signed, and the gateway, the relay and a runner present their
+ * secrets.
  */
 export const ORIGIN_EXEMPT = [
   '/api/auth/',
@@ -107,35 +126,119 @@ export const ORIGIN_EXEMPT = [
   GATEWAY_SOCKET_CHECK_PATH,
   RELAY_RESOLVE_PATH,
   RELAY_CALLS_PATH,
+  RUNNER_PATH_PREFIX,
 ] as const;
 
 /**
  * Runs work once the answer that started it is sent: on the next turn of the event loop, so the
- * answer goes first. A task that throws is logged in one line, with nothing of what it held.
+ * answer goes first. A task that throws is logged as an error, its cause as `err`.
  */
 const afterTheAnswer =
-  (report: (line: string) => void) =>
+  (log: Log) =>
   (task: () => Promise<void>): void => {
     setImmediate(() => {
-      task().catch(() => {
-        report('Work after an answer failed, and said nothing of why.');
+      task().catch((error: unknown) => {
+        log.error('Work after an answer failed, and said nothing of why.', { err: error });
       });
     });
   };
 
+/** The GitHub App's private key as a `.pem` file holds it, in either encoding it may be saved in. */
+const pemsOf = (key: KeyObject | null): string[] =>
+  key
+    ? [
+        String(key.export({ type: 'pkcs1', format: 'pem' })),
+        String(key.export({ type: 'pkcs8', format: 'pem' })),
+      ]
+    : [];
+
+/** How the app makes its one logger: `createLog`, or a test's logger that writes into memory. */
+export type MakeLog = (options: { service: string; secrets: () => Iterable<string> }) => Log;
+
 /** The machine's clock, as accounts reads it. */
 const accountsClock: Clock = { now: () => new Date() };
+
+/**
+ * The session pool of an app with no runner configured: no runner is ever online, so every start
+ * answers `no_runner` before anything is recorded, and nothing is queued, stopped or waits.
+ */
+const NO_RUNNERS: SessionPool = {
+  startFacts: async () => ({
+    runners: 'offline',
+    harnessesRun: [],
+    harnessesWithKeys: [],
+    repositories: [],
+  }),
+  queue: () => Promise.reject(new Error('no runner is configured')),
+  stop: async () => {},
+  waiting: async () => new Map(),
+};
 
 /** The app, assembled. */
 export type Api = {
   app: OpenAPIHono;
   /** Better Auth, for a test that signs people in through its `testUtils`. */
   auth: CloudAuth;
-  /** Hands the server's WebSocket upgrades to the runner's socket. `main.ts` calls it once. */
-  injectWebSocket: RunnerSocket['injectWebSocket'];
-  /** Closes every runner's socket, so a server that is closing is not held open by one. */
-  closeRunnerSockets: () => void;
+  /** The shared pool's sweep and held polls; null with no runner configured. */
+  pool: PoolControl | null;
 };
+
+/** How often the shared pool's sweep runs, at most (seconds): `min(this, leaseSeconds / 3)`. */
+export const SWEEP_SECONDS = 5;
+
+/** What `main.ts` and the tests hold of the shared pool. */
+export type PoolControl = {
+  /** Starts the sweep's timer, which never holds the process open. Calling it again does nothing. */
+  startSweeping(): void;
+  /** One sweep now, through the sweeper and its grace; after `close()` it sweeps nothing. */
+  sweepNow(): Promise<void>;
+  /** Stops the timer, answers every held poll 204 and waits for a sweep in flight. Idempotent. */
+  close(): Promise<void>;
+};
+
+/**
+ * The shared pool's sweep on a timer, through one sweeper (which keeps the grace) and one sweep at
+ * a time: a tick that finds the last sweep still running skips. A failed sweep is logged as an
+ * error, its cause as `err`, and the next tick tries again.
+ */
+function createPoolControl(ports: PoolPorts, waits: PollWaits): PoolControl {
+  const sweeper = createPoolSweeper(ports);
+  const periodMs = Math.min(SWEEP_SECONDS, ports.settings.leaseSeconds / 3) * 1000;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let running: Promise<void> | null = null;
+  let closed = false;
+
+  const sweep = (): Promise<void> => {
+    if (closed) return Promise.resolve();
+    running ??= sweeper
+      .sweep(ports.clock.nowSeconds())
+      .then(
+        () => undefined,
+        (error: unknown) =>
+          ports.log.error("The pool's sweep failed: the next one tries again.", { err: error }),
+      )
+      .finally(() => {
+        running = null;
+      });
+    return running;
+  };
+
+  return {
+    startSweeping() {
+      if (timer !== null || closed) return;
+      timer = setInterval(() => void sweep(), periodMs);
+      timer.unref();
+    },
+    sweepNow: sweep,
+    async close() {
+      closed = true;
+      if (timer !== null) clearInterval(timer);
+      timer = null;
+      waits.closeAll();
+      await running;
+    },
+  };
+}
 
 /**
  * The app, assembled: the one place adapters are built and handed the ports they need, on the
@@ -143,29 +246,45 @@ export type Api = {
  * the wiring that runs.
  *
  * The one HTTP app is the front door's (`createFrontDoor`); then accounts' routes, company's,
- * GitHub's and the health check over both parts, then the runner's socket. Each part's stores are
- * built on its own view of the database; company's routes and GitHub's learn who is asking from
- * accounts' sessions (`whoIsAskingOf`) and their role from accounts' `member`
- * (`createMembershipReader`). A workspace is made with its first team in the same transaction
- * (`workspaceOpening`), and a person who leaves one is taken out of its teams and Slack links in
- * the transaction that takes them out of it (`membershipChanges`), then their cloud sessions
- * there end (`departures`). The ring's hooks are taken as the app is built.
+ * GitHub's, the other company areas' (the shared pool's runners' among them) and the health check
+ * over both parts. Each part's stores are built on its own view of the database; company's routes
+ * and GitHub's learn who is asking from accounts' sessions (`whoIsAskingOf`) and their role from
+ * accounts' `member` (`createMembershipReader`). A workspace is made with its first team in the
+ * same transaction (`workspaceOpening`), and a person who leaves one is taken out of its teams and
+ * Slack links in the transaction that takes them out of it (`membershipChanges`), then their
+ * cloud sessions there end (`departures`). The ring's hooks are taken as the app is built.
  *
  * Invite emails go through `mailer` when one is handed in (the HTTP suites' recording fake, or
  * null for none), else through Resend when email is configured (`RESEND_API_KEY`, `EMAIL_FROM`),
  * else nowhere: with no mailer, an invite is made and its link handed back, and nothing is sent.
  *
  * A GitHub App key that cannot be read or is not an RSA private key, and a pass key that is not
- * an Ed25519 private key, fail here, as a `ConfigError`. With a runner configured, the pass key's
- * public half goes to the runner's socket, which sends it in every `session.start`; with none, the
- * socket refuses every runner and no session starts.
+ * an Ed25519 private key, fail here, as a `ConfigError`. With a runner configured, the shared
+ * pool's leases run every start, its runners call the runner's routes, and the pass key's public
+ * half goes in each claim's `session.start`; with none, the routes refuse every runner and every
+ * start answers `no_runner`.
  */
 export async function composeApi(
-  deps: { db: AppDatabase; config: CloudConfig; mailer?: InvitationMailer | null },
+  deps: {
+    db: AppDatabase;
+    config: CloudConfig;
+    mailer?: InvitationMailer | null;
+    /** How the one logger is made: `createLog` unless a test hands its own. */
+    makeLog?: MakeLog;
+  },
   extraAuthPlugins: BetterAuthPlugin[] = [],
 ): Promise<Api> {
   const { db, config } = deps;
-  const report = (line: string) => console.error(line);
+  const gitHubKey = config.github ? await loadGitHubAppKey(config.github.privateKeyPath) : null;
+  // Every secret the app holds, read for every line: its configuration's, the GitHub App's key,
+  // and what an adapter keeps for a while (the GitHub App's installation tokens), so each is
+  // scrubbed for as long as it is held.
+  const configured = [...secretsOf(config), ...pemsOf(gitHubKey)];
+  const held: Array<() => Iterable<string>> = [];
+  const log = (deps.makeLog ?? createLog)({
+    service: 'cloud-api',
+    secrets: () => [...configured, ...held.flatMap((source) => [...source()])],
+  });
 
   // Company's side of a workspace's making, of a person's leaving it, and of an invite's making
   // and revoking, each run inside accounts' own transaction (`src/persistence/database.ts`).
@@ -185,7 +304,7 @@ export async function composeApi(
     ? createSecretSealer(config.connectionSecretsKey)
     : null;
   /** Runs work once the answer or the change that called for it is done. */
-  const later = afterTheAnswer(report);
+  const later = afterTheAnswer(log);
 
   const auth = createAuth(
     {
@@ -195,25 +314,29 @@ export async function composeApi(
       memberships: accounts.memberships,
       sessions: accounts.sessions,
       mailer,
-      report,
+      log,
     },
     extraAuthPlugins,
   );
   const whoIsAsking = whoIsAskingOf(auth);
 
-  const github = config.github
-    ? createGitHubApp({
-        config: config.github,
-        privateKey: await loadGitHubAppKey(config.github.privateKeyPath),
-      })
-    : null;
+  const github =
+    config.github && gitHubKey
+      ? createGitHubApp({
+          config: config.github,
+          privateKey: gitHubKey,
+          apiUrl: config.githubApiUrl ?? undefined,
+          log,
+        })
+      : null;
+  if (github) held.push(() => github.heldTokens());
 
   // Every writer of a cloud session moves an agent run's run with it (`keepingRunsInStep`), and,
   // with Slack on, says in a request's Slack thread where its run stands (`answeringInSlack`).
   const keptInStep = keepingRunsInStep(company.cloudSessions, {
     runs: company.runs,
     clock: systemClock,
-    report,
+    log,
   });
   // What showing Slack's own working status remembers in this process: the apps Slack refused it
   // for, and when each session last showed it. Starting a request and answering in its thread share it.
@@ -228,7 +351,7 @@ export async function composeApi(
         later,
         clock: systemClock,
         statusMemory: slackStatus,
-        report,
+        log,
       })
     : keptInStep;
   const passKey = config.runner ? await createPassSigner(config.runner.passPrivateKey) : null;
@@ -238,41 +361,83 @@ export async function composeApi(
     ? createSecretSealer(config.runner.sessionSecretsKey, 'SESSION_SECRETS_KEY')
     : null;
   const { gateway } = config;
-  const runner = createRunnerSocket({
-    settings:
-      config.runner && passKey
-        ? {
-            secret: config.runner.secret,
-            workspaceId: config.runner.workspaceId,
-            passPublicKeyPem: passKey.publicKeyPem,
-          }
-        : null,
-    ports: { sessions, clock: systemClock, sessionSecrets },
-    // Each session's record, kept as its runner copies it out, and served to whoever sees it.
-    records: company.conversationRecords,
-    // Each person's session's sandbox links, as its runner exposes their ports (42.49, CON-217).
-    links: company.sandboxLinks,
+  // A workspace's model keys, sealed under the connections' key, so none can be set without it:
+  // the one instance the Settings routes set and the shared pool's claims read.
+  const boundSealer = config.connectionSecretsKey
+    ? createBoundSealer(config.connectionSecretsKey)
+    : null;
+  const modelKeys = createModelKeys({
+    store: company.modelKeys,
+    sealer: boundSealer,
+    clock: systemClock,
   });
+
+  // A session's repository and its git token, on Consola's GitHub App: what the shared pool checks
+  // a start against and hands a runner with its claim.
+  const sessionTokens = sessionGitTokens({
+    installations: gitHubStores.installations,
+    mints: gitHubStores.mints,
+    github,
+    clock: systemClock,
+    log,
+  });
+  // The shared pool, with a runner configured: its leases, this copy's held polls, which every
+  // change this copy makes wakes, and what a claim hands a runner (the workspace's model key, a
+  // session's git token, the pass key's public half). Nothing is taken over or ended before the
+  // runners had a lease term to renew after this start (`sweepFrom`).
+  const sharedPool = ((): (ClaimPorts & { waits: PollWaits }) | null => {
+    if (!config.runner || !passKey) return null;
+    const settings = config.runner.pool;
+    const waits = createPollWaits();
+    const poolPorts: PoolPorts = {
+      leases: company.runnerLeases,
+      sessions,
+      records: company.conversationRecords,
+      links: company.sandboxLinks,
+      clock: systemClock,
+      settings: { ...settings, sweepFrom: systemClock.nowSeconds() + settings.leaseSeconds },
+      sessionSecrets,
+      log,
+      sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'),
+      wake: () => waits.wake(),
+    };
+    return {
+      ...poolPorts,
+      modelKeys,
+      gitTokens: sessionTokens,
+      passPublicKeyPem: passKey.publicKeyPem,
+      waits,
+    };
+  })();
+  // Every start, stop and option read goes through the session pool: the shared pool's leases, and
+  // with no runner configured none, where every start answers `no_runner`.
+  const sessionPool: SessionPool = sharedPool
+    ? createLeasedPool({ ...sharedPool, repositories: sessionTokens })
+    : NO_RUNNERS;
+
   const cloudSessions: CloudSessionPorts = {
     sessions,
-    runners: runner.channel,
+    pool: sessionPool,
     ids: randomIds,
     clock: systemClock,
     passes: passKey?.signer ?? null,
     // A running session's host, at the address its runner reported, if the deployment calls it:
     // a follow-up's way in.
-    hosts: createHostChannel({ addresses: config.sandboxHosts, report }),
+    hosts: createHostChannel({ addresses: config.sandboxHosts, log }),
     sessionSecrets,
     // With a gateway, the browser reaches a session's host at its gateway address alone.
     gateway: gateway ? gatewayAddresses(gateway.addressTemplate, gateway.secret) : null,
+    log,
   };
 
   // Once someone is out of a workspace (removed, or left), their cloud sessions there end. The
   // removal is written by then, so a failure here is logged and changes nothing of it.
   const departures: Departures = {
     left: (left) =>
-      endSessionsOfFormerMember(cloudSessions, left).catch(() => {
-        report('Ending the cloud sessions of someone who left a workspace failed.');
+      endSessionsOfFormerMember(cloudSessions, left).catch((error: unknown) => {
+        log.error('Ending the cloud sessions of someone who left a workspace failed.', {
+          err: error,
+        });
       }),
   };
 
@@ -280,25 +445,22 @@ export async function composeApi(
   // server's tools are read by the relay's internal door, the app's one call out for MCP, and
   // only with a relay configured; with none, a connection is saved `unchecked`.
   const connectionStore = createConnectionStore(db.company);
-  const boundSealer = config.connectionSecretsKey
-    ? createBoundSealer(config.connectionSecretsKey)
-    : null;
   const { relay } = config;
   const mcpConnections = createMcpConnections({
     store: connectionStore,
     sealer: boundSealer,
     probe: relay
-      ? createRelayProbe({ internalUrl: relay.internalUrl, secret: relay.secret, report })
+      ? createRelayProbe({ internalUrl: relay.internalUrl, secret: relay.secret, log })
       : null,
     teams: company.teams,
     factories: company.factories,
     clock: systemClock,
     ids: randomIds,
     loopback: config.relayLoopback,
-    report,
+    log,
   });
 
-  const app = createFrontDoor({ publicUrl: config.publicUrl, originExempt: ORIGIN_EXEMPT });
+  const app = createFrontDoor({ publicUrl: config.publicUrl, originExempt: ORIGIN_EXEMPT, log });
 
   registerAccountRoutes(app, {
     handleAuth: (request) => auth.handler(request),
@@ -312,6 +474,7 @@ export async function composeApi(
     membershipWrites: accounts.membershipWrites,
     sessions: accounts.sessions,
     people: accounts.people,
+    preferences: accounts.preferences,
     departures,
     region: config.region,
     invitations: accounts.invitations,
@@ -334,6 +497,7 @@ export async function composeApi(
     membership,
     teams: company.teams,
     factories: company.factories,
+    factoryStars: company.factoryStars,
     runs: company.runs,
     cloudSessions,
     records: company.conversationRecords,
@@ -358,7 +522,7 @@ export async function composeApi(
       serversForRun: (workspaceId, factoryId, team) =>
         mcpConnections.serversForRun(workspaceId, factoryId, team),
       teams: company.teams,
-      report,
+      log,
     },
   });
 
@@ -376,6 +540,7 @@ export async function composeApi(
         ? createWebhookSignatures(config.githubWebhookSecret)
         : null,
       events: gitHubStores.events,
+      log,
       // An event recorded for the first time starts the agent runs it fires, on the cloud
       // sessions' ports and the workspace's factories.
       agentRuns: {
@@ -384,7 +549,7 @@ export async function composeApi(
         runs: company.runs,
         serversForRun: (workspaceId, factoryId, team) =>
           mcpConnections.serversForRun(workspaceId, factoryId, team),
-        report,
+        log,
       },
     },
   });
@@ -404,7 +569,7 @@ export async function composeApi(
       api: createSlackApi(),
       tokens: linkTokens,
       clock: systemClock,
-      report,
+      log,
     },
   });
   // Each factory's Slack events: checked and recorded at once, and handled after the answer,
@@ -443,7 +608,7 @@ export async function composeApi(
                 tokens: linkTokens,
                 publicUrl: config.publicUrl,
                 statusMemory: slackStatus,
-                report,
+                log,
               },
               installed,
               callback,
@@ -451,12 +616,15 @@ export async function composeApi(
           },
         }
       : null,
-    log: console,
+    log,
   });
 
   // MCP connections. With no relay configured, a connection is saved `unchecked` and a check
   // answers 503 `relay_not_configured`.
   registerMcpConnectionRoutes(app, { whoIsAsking, membership, connections: mcpConnections });
+
+  // A workspace's model keys, which the shared pool's claims read too.
+  registerModelKeyRoutes(app, { whoIsAsking, membership, modelKeys });
 
   // The session gateway, which is no person and presents its secret: where a running session's
   // host is, and which of the sockets it holds may stay open.
@@ -467,7 +635,7 @@ export async function composeApi(
       membership,
       sessionSecrets,
       addresses: config.sandboxHosts,
-      report,
+      log,
       records: company.conversationRecords,
       links: company.sandboxLinks,
     },
@@ -487,10 +655,18 @@ export async function composeApi(
       sealer: boundSealer,
       clock: systemClock,
       ids: randomIds,
-      report,
+      log,
     }),
     hashOf: relayTokens.hashOf,
-    report,
+    log,
+  });
+
+  // The shared pool's runners, which are no person and present a pool token: a long poll for work,
+  // and their calls about a session while they hold its lease. With no runner configured every
+  // call is 401.
+  registerRunnerRoutes(app, {
+    secrets: sharedPool ? (config.runner?.secrets ?? null) : null,
+    pool: sharedPool,
   });
 
   registerHealthRoute(app, [
@@ -498,13 +674,9 @@ export async function composeApi(
     () => checkCompanyHealth(company.health),
   ]);
 
-  // No session: a runner is no person, and presents its secret instead.
-  app.route('/', runner.routes);
-
   return {
     app,
     auth,
-    injectWebSocket: runner.injectWebSocket,
-    closeRunnerSockets: runner.closeAll,
+    pool: sharedPool ? createPoolControl(sharedPool, sharedPool.waits) : null,
   };
 }

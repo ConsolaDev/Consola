@@ -49,7 +49,7 @@ const SessionChat = lazy(() =>
  * chat, the runner's last report of it stands under its words (`AgentRunReport`: the foreman's
  * result and the agents it dispatched).
  *
- * A run's Conversation tab shows its session this way, from `useCloudSession`.
+ * A run's page shows its session this way, in its main pane, from `useCloudSession`.
  */
 export function SessionConversation({
   session,

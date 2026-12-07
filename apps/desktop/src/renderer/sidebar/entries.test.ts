@@ -37,14 +37,10 @@ const none = { records: {}, attention: {} };
 
 describe('sessionEntries', () => {
   it('joins a record with its derived attention and the ledger, and carries no payload', () => {
-    const [entry] = sessionEntries(
-      [session('a')],
-      {
-        records: { a: { sessionId: 'a', workspaceId: 'w', lastActiveAt: 500, finishedAt: 400 } },
-        attention: { a: 'done' },
-      },
-      [],
-    );
+    const [entry] = sessionEntries([session('a')], {
+      records: { a: { sessionId: 'a', workspaceId: 'w', lastActiveAt: 500, finishedAt: 400 } },
+      attention: { a: 'done' },
+    });
 
     expect(entry).toMatchObject({
       key: 'session:a',
@@ -62,7 +58,6 @@ describe('sessionEntries', () => {
       'finishedAt',
       'key',
       'kind',
-      'labels',
     ]);
   });
 
@@ -73,7 +68,6 @@ describe('sessionEntries', () => {
         records: { b: { sessionId: 'b', workspaceId: 'w', lastActiveAt: 500, unsettledAt: 400 } },
         attention: {},
       },
-      [],
     );
     expect(plain.createdAt).toBe(50);
     expect('unsettledAt' in plain).toBe(false);
@@ -81,34 +75,26 @@ describe('sessionEntries', () => {
   });
 
   it('carries when the session went onto the Settled shelf', () => {
-    const [plain, shelved] = sessionEntries(
-      [session('a'), session('b')],
-      {
-        records: { b: { sessionId: 'b', workspaceId: 'w', lastActiveAt: 500, settledAt: 700 } },
-        attention: { b: 'settled' },
-      },
-      [],
-    );
+    const [plain, shelved] = sessionEntries([session('a'), session('b')], {
+      records: { b: { sessionId: 'b', workspaceId: 'w', lastActiveAt: 500, settledAt: 700 } },
+      attention: { b: 'settled' },
+    });
     expect('settledAt' in plain).toBe(false);
     expect(shelved).toMatchObject({ attention: 'settled', settledAt: 700 });
   });
 
   it('reads a session main said nothing about as ready, active at its creation seed', () => {
-    const [entry] = sessionEntries([session('a')], none, []);
+    const [entry] = sessionEntries([session('a')], none);
     expect(entry).toMatchObject({ attention: 'ready', activityAt: 100 });
   });
 
   it('takes its parent from parentSessionId, as a session key', () => {
-    const entries = sessionEntries(
-      [session('p'), session('c', { parentSessionId: 'p' })],
-      none,
-      [],
-    );
+    const entries = sessionEntries([session('p'), session('c', { parentSessionId: 'p' })], none);
     expect(entries[1].parent).toBe('session:p');
     expect(entries[0].parent).toBeUndefined();
   });
 
-  it('fills scope, harness, model, automation, repo and read-only facets, and only the ones a session has', () => {
+  it('fills scope, model, automation, repo and read-only facets, and only the ones a session has', () => {
     const [full, bare] = sessionEntries(
       [
         session('a', {
@@ -120,48 +106,37 @@ describe('sessionEntries', () => {
         session('b'),
       ],
       none,
-      [],
     );
     expect(full.facets).toEqual({
       scope: 'sc',
-      harness: 'claude',
       model: 'opus',
       automation: 'Review',
       repo: 'acme/api',
       readOnly: 'read-only',
     });
-    expect(bare.facets).toEqual({ scope: 'sc', harness: 'claude' });
+    expect(bare.facets).toEqual({ scope: 'sc' });
   });
 
   it('answers for every session facet, so one it has no value for still hides it', () => {
-    const [bare] = sessionEntries([session('b')], none, []);
+    const [bare] = sessionEntries([session('b')], none);
     expect([...bare.facetDomain].sort()).toEqual([
       'automation',
-      'harness',
       'model',
       'readOnly',
       'repo',
       'scope',
     ]);
   });
-
-  it('keeps only labels that still exist', () => {
-    const [entry] = sessionEntries([session('a', { labelIds: ['l1', 'gone'] })], none, [
-      { id: 'l1', name: 'x' },
-    ]);
-    expect(entry.labels).toEqual(['l1']);
-  });
 });
 
 describe('filterSelection', () => {
   const entries = sessionEntries(
     [
-      session('a', { model: 'opus', labelIds: ['l1'] }),
+      session('a', { model: 'opus' }),
       session('b', { scopeId: 'other', model: 'opus' }),
       session('c', { model: 'haiku' }),
     ],
     none,
-    [{ id: 'l1', name: 'x' }],
   );
 
   it('lets the scope and the facets narrow together, through the same filter', () => {
@@ -169,12 +144,7 @@ describe('filterSelection', () => {
     expect(applyFilter(entries, selection).entries.map((e) => idOfKey(e.key))).toEqual(['a']);
   });
 
-  it('reads a label choice as labels and an empty choice as no narrowing', () => {
-    expect(
-      applyFilter(entries, filterSelection(undefined, { label: ['l1'] })).entries.map((e) =>
-        idOfKey(e.key),
-      ),
-    ).toEqual(['a']);
+  it('reads an empty choice as no narrowing', () => {
     expect(applyFilter(entries, filterSelection(undefined, {})).entries).toHaveLength(3);
   });
 });

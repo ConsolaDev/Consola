@@ -15,7 +15,6 @@ import {
 import type { CloudSessionStore } from './ports.js';
 import { botOf } from './slackBot.js';
 import type { Bot, BotPorts } from './slackBot.js';
-import { whatFailed } from './slackEvents.js';
 import type { SlackAppStore, SlackRequestStore } from './slackPorts.js';
 import { markAnswered, showStatus } from './slackStatus.js';
 import type { SlackStatusPorts } from './slackStatus.js';
@@ -49,8 +48,9 @@ async function speakerOf(
 ): Promise<{ app: InstalledSlackApp; bot: Bot } | null> {
   const app = await ports.apps.get(thread.workspaceId, thread.factoryId);
   if (app === null || !isInstalled(app)) {
-    ports.report(
+    ports.log.warn(
       `Could not say in Slack that run ${thread.sessionId} ${what}: factory ${thread.factoryId} has no app in Slack now.`,
+      { sessionId: thread.sessionId, factoryId: thread.factoryId },
     );
     return null;
   }
@@ -98,7 +98,7 @@ export async function answerInThread(
     const state = slackStateOf(session);
     if (state === null) {
       // Nothing to post: only Slack's own status to keep, for an app that shows it, said quietly.
-      if (standingOf(session).status !== 'running') return null;
+      if (standingOf(session) !== 'running') return null;
       const app = await ports.apps.get(thread.workspaceId, thread.factoryId);
       const shows =
         app !== null && isInstalled(app) && !app.needsReinstall && hasNativeStatus(app.install);
@@ -118,8 +118,9 @@ export async function answerInThread(
       await markAnswered(bot, thread.channelId, thread.taken, 'quiet');
       await ports.requests.release(sessionId, thread.taken);
       await showStatus(ports, app, bot, place, 'active');
-      ports.report(
+      ports.log.info(
         `Said nothing in Slack for run ${sessionId}'s turn ${thread.turn}: it was not for the bot.`,
+        { sessionId },
       );
       return null;
     }
@@ -140,10 +141,15 @@ export async function answerInThread(
       await showStatus(ports, app, bot, place, 'active');
     }
     if (!posted) return null;
-    ports.report(`Said in Slack that run ${sessionId} is ${state}, for its turn ${thread.turn}.`);
+    ports.log.info(
+      `Said in Slack that run ${sessionId} is ${state}, for its turn ${thread.turn}.`,
+      {
+        sessionId,
+      },
+    );
     return state;
   } catch (error) {
-    ports.report(`Could not answer in Slack for run ${sessionId}: ${whatFailed(error)}.`);
+    ports.log.error(`Could not answer in Slack for run ${sessionId}.`, { sessionId, err: error });
     return null;
   }
 }

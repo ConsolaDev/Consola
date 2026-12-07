@@ -2,23 +2,23 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import { bodyLimit } from 'hono/body-limit';
 import { receiveSlackEvent } from '../../application/slackEvents.js';
 import type { SlackEventOutcome, SlackEventPorts } from '../../application/slackEvents.js';
+import type { Log, LogFields } from '../../application/ports.js';
 import { SLACK_EVENT_MAX_BYTES } from '../../domain/slackEvents.js';
 import { postSlackEvent } from './slackEventsContract.js';
 
 /** Every route `registerSlackEventRoutes` registers. */
 export const SLACK_EVENT_ROUTES = [postSlackEvent];
 
-/** Where the route logs: ids and outcomes, never a body, a signature or a secret. */
-export type SlackEventLog = Pick<Console, 'debug' | 'info' | 'warn'>;
-
 /**
- * The line logged for an outcome, and how loud. The factory is named only once it is known to
- * exist, and an event's id and type only once its signature has checked: before that they are
- * anyone's words. Never a challenge, a body, a signature or a secret.
+ * The line logged for an outcome, how loud, and its fields: the factory, and a failure's cause as
+ * `err`. The factory is named only once it is known to exist, and an event's id and type only once
+ * its signature has checked: before that they are anyone's words. Never a challenge, a body, a
+ * signature or a secret.
  */
 export function slackEventLine(outcome: SlackEventOutcome): {
-  level: 'debug' | 'info' | 'warn';
+  level: 'debug' | 'info' | 'warn' | 'error';
   line: string;
+  fields?: LogFields;
 } {
   switch (outcome.kind) {
     case 'unknown-factory':
@@ -76,8 +76,9 @@ export function slackEventLine(outcome: SlackEventOutcome): {
       };
     case 'unavailable':
       return {
-        level: 'warn',
+        level: outcome.error === undefined ? 'warn' : 'error',
         line: `Could not take a Slack event${outcome.factoryId === null ? '' : ` for factory ${outcome.factoryId}`}: ${outcome.reason}.`,
+        fields: { factoryId: outcome.factoryId ?? undefined, err: outcome.error },
       };
   }
 }
@@ -86,7 +87,7 @@ export function slackEventLine(outcome: SlackEventOutcome): {
 export type SlackEventRouteDeps = {
   /** Null when Slack is off (no `CONNECTION_SECRETS_KEY`): every event is refused. */
   slack: SlackEventPorts | null;
-  log: SlackEventLog;
+  log: Log;
 };
 
 /**
@@ -121,8 +122,8 @@ export function registerSlackEventRoutes(app: OpenAPIHono, deps: SlackEventRoute
       timestamp: c.req.header('x-slack-request-timestamp'),
       signature: c.req.header('x-slack-signature'),
     });
-    const { level, line } = slackEventLine(outcome);
-    log[level](line);
+    const { level, line, fields } = slackEventLine(outcome);
+    log[level](line, fields);
 
     switch (outcome.kind) {
       case 'challenge':

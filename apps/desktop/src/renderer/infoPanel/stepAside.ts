@@ -45,13 +45,15 @@ export const PANEL_SEPARATOR_PX = 8;
 export const INFO_PANEL_ROOM_PX =
   CONVERSATION_ROOM_PX + INFO_PANEL_DEFAULT_PX + SIDE_PANEL_MIN_PX + 2 * PANEL_SEPARATOR_PX;
 
+/** The room beside one session: its own side panel, and the pane they share. */
 export interface InfoPanelRoom {
   /** Whether the person wants the info panel: `sidePanelStore.infoVisible`. */
   infoVisible: boolean;
+  /** Whether this session's own side panel is open. */
   sidePanelVisible: boolean;
   /** The session pane's width in CSS pixels, or null before it is measured. */
   contentWidth: number | null;
-  /** The person showed the panel while it had stepped aside: held in memory only. */
+  /** The person showed the panel in this session while it had stepped aside: held in memory only. */
   keptByPerson: boolean;
 }
 

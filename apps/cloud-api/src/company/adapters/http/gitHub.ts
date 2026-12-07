@@ -16,7 +16,7 @@ import type {
   InstallStateSigner,
   WebhookSignatures,
 } from '../../application/gitHubPorts.js';
-import type { AgentRunPorts, Clock, MembershipReader } from '../../application/ports.js';
+import type { AgentRunPorts, Clock, Log, MembershipReader } from '../../application/ports.js';
 import { installationSettingsUrl, readGitHubId } from '../../domain/connections.js';
 import { requireCaller } from './caller.js';
 import type { WhoIsAsking } from './caller.js';
@@ -32,7 +32,6 @@ import {
 } from './gitHubContract.js';
 import type { GITHUB_CALLBACK_RESULTS } from './gitHubContract.js';
 import { webhookRoutes } from './webhooks.js';
-import type { WebhookLog } from './webhooks.js';
 
 /**
  * Where in the web app a Connect ends: its Settings, on the Connections page. The web app keeps
@@ -97,7 +96,8 @@ export type GitHubRouteDeps = {
     events: GitHubEventStore;
     /** What starting an event's agent runs needs; left out, an event starts none. */
     agentRuns?: AgentRunPorts;
-    log?: WebhookLog;
+    /** Where each delivery's outcome is logged. */
+    log: Log;
   };
 };
 
@@ -122,13 +122,16 @@ export function registerGitHubRoutes(app: OpenAPIHono, deps: GitHubRouteDeps): v
         canManage: answer.canManage,
         github: {
           configured: answer.github.configured,
-          installations: answer.github.installations.map(({ installation, repositories }) => ({
-            id: installation.id,
-            account: installation.account,
-            connectedAt: installation.connectedAt.toISOString(),
-            settingsUrl: installationSettingsUrl(installation),
-            repositories,
-          })),
+          installations: answer.github.installations.map(
+            ({ installation, repositories, workflows }) => ({
+              id: installation.id,
+              account: installation.account,
+              connectedAt: installation.connectedAt.toISOString(),
+              settingsUrl: installationSettingsUrl(installation),
+              repositories,
+              workflows,
+            }),
+          ),
         },
       },
       200,
@@ -271,6 +274,6 @@ export function registerGitHubRoutes(app: OpenAPIHono, deps: GitHubRouteDeps): v
     events: deps.webhooks.events,
     agentRuns: deps.webhooks.agentRuns,
     github,
-    log: deps.webhooks.log ?? console,
+    log: deps.webhooks.log,
   });
 }

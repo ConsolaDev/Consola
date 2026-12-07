@@ -30,9 +30,10 @@ function sameFiles(a: readonly FactoryFile[], b: readonly FactoryFile[]): boolea
 /**
  * Installs the code review team in a workspace, for the demo seed: a factory named after the
  * template (`Code review team`) on the workspace's first team, whose latest files are exactly the
- * template's, saved by the workspace's first member (its owner, as `membership` lists them). It is made when missing, and a new version is saved only when its
- * latest files differ, the way the `Demo · <team>` factories are refreshed. The files go through
- * `checkFactoryFiles` first, as any save does, so a template the app would refuse throws here.
+ * template's, saved by the workspace's first member (its owner, as `membership` lists them). It
+ * is made when missing, and a new version is saved only when its latest files differ. The files
+ * go through `checkFactoryFiles` first, as any save does, so a template the app would refuse
+ * throws here.
  */
 export async function seedCodeReviewTeam(
   ports: { teams: TeamStore; factories: FactoryStore; membership: MembershipReader },
@@ -126,7 +127,7 @@ export async function seedDemoAgentRun(
     hostUrl: null,
     error: null,
     errorCode: null,
-    runnerId: 'demo-runner',
+    runnerId: null,
     createdAt: startedAt,
     endedAt: startedAt + 14 * 60,
     origin: {

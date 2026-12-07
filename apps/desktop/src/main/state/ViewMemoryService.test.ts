@@ -49,7 +49,7 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
     createdAt: 1,
     updatedAt: 1,
     ...overrides,
-  } as Workspace;
+  };
 }
 
 /** The shape of a session, as far as resolution cares. */

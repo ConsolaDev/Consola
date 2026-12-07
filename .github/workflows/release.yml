@@ -50,9 +50,9 @@ jobs:
       # this one runner, and the machine host each one carries takes its
       # architecture's from this install (apps/desktop/scripts/machine-host-pack.mjs).
       - run: pnpm install --frozen-lockfile --cpu=arm64,x64
-      # The packages below whose tests run in a browser
-      # (`@consola/conversation-ui`, `@consola/session-gateway`) install it
-      # first with their `setup:browser` script, as CI's package job does.
+      # The packages below whose tests run in a browser (the desktop's
+      # renderer, `@consola/conversation-ui`, `@consola/session-gateway`)
+      # install it first with their `setup:browser` script, as CI's jobs do.
       # Packages without the script skip it.
       - name: Browsers for the tests
         run: pnpm --filter=consola... --filter=@consola/host run --if-present setup:browser

@@ -125,8 +125,8 @@ export interface FakeCommandRecord {
   readonly argv: readonly string[];
   readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;
-  /** `failed` when its program threw, or returned something that is no exit code. */
-  readonly state: 'running' | 'exited' | 'killed' | 'failed';
+  /** `failed` when its program threw, or returned something that is no exit code; `released` when its handle stopped listening and left it running. */
+  readonly state: 'running' | 'exited' | 'killed' | 'failed' | 'released';
   readonly exitCode: number | null;
   readonly stdout: string;
   readonly stderr: string;
@@ -328,11 +328,13 @@ export class FakeProvider implements SandboxProvider {
       env: record.env,
       files: sandbox.store.at(cwd),
       stdout: (text) => {
+        if (record.state === 'released') record.stdout += text;
         if (record.state !== 'running') return;
         record.stdout += text;
         command.onStdout?.(text);
       },
       stderr: (text) => {
+        if (record.state === 'released') record.stderr += text;
         if (record.state !== 'running') return;
         record.stderr += text;
         command.onStderr?.(text);
@@ -352,7 +354,10 @@ export class FakeProvider implements SandboxProvider {
     });
 
     const ended = new Promise<number | null>((resolve, reject) => {
-      void record.killed.then(() => resolve(null));
+      // A released command's handle never hears of its end, the sandbox's stop included.
+      void record.killed.then(() => {
+        if (record.state !== 'released') resolve(null);
+      });
       ran.then(
         (code) => {
           if (record.state !== 'running') return;
@@ -382,6 +387,7 @@ export class FakeProvider implements SandboxProvider {
     return {
       wait: () => ended,
       kill: async () => record.kill(),
+      release: async () => record.release(),
     };
   }
 }
@@ -455,7 +461,7 @@ class FakeSandbox implements FakeSandboxRecord {
 
   /** Kills every command still running, as stopping or pausing a real sandbox does. */
   endCommands(): void {
-    for (const command of this.commands) command.kill();
+    for (const command of this.commands) command.end();
   }
 }
 
@@ -492,5 +498,16 @@ class FakeCommand implements FakeCommandRecord {
     if (this.state !== 'running') return;
     this.state = 'killed';
     this.settleKilled();
+  }
+
+  /** Its handle stops listening; the program runs on, and only its sandbox's stop ends it. */
+  release(): void {
+    if (this.state === 'running') this.state = 'released';
+  }
+
+  /** The sandbox stopped or paused: the program is told to end, whoever listens. */
+  end(): void {
+    if (this.state === 'released') this.settleKilled();
+    else this.kill();
   }
 }

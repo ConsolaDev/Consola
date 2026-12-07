@@ -1931,6 +1931,27 @@ const openSessionWithRunningCommand = Effect.fn('openSessionWithRunningCommand')
 });
 
 describe('AntigravityAdapterV2 work after the prompt ends', () => {
+  // The shared ACP adapter's rule, seen here because this harness's tests run that adapter.
+  it.effect('titles a command with what its call says it is for', () =>
+    Effect.gen(function* () {
+      const { startTurn, throughTerminal } = yield* openSessionWithRunningCommand({
+        IsDaemon: true,
+        WaitMsBeforeAsync: 500,
+        description: 'Fetch the\nthroughput',
+      });
+      yield* startTurn(1, false);
+      const commands = (yield* throughTerminal).flatMap((event) =>
+        event.type === 'turn_item.updated' && event.turnItem.type === 'command_execution'
+          ? [{ title: event.turnItem.title, input: event.turnItem.input }]
+          : [],
+      );
+      assert.deepInclude(commands, {
+        title: 'Fetch the throughput',
+        input: 'node fetch_throughput.mjs',
+      });
+    }).pipe(Effect.provide(layerSession)),
+  );
+
   // agy sets `IsDaemon` on a command it does not wait for. When it exits, the agent replies
   // with no prompt open.
   it.effect('continues in one run when a finished daemon wakes the agent', () =>
