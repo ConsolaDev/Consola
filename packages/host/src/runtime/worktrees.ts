@@ -276,7 +276,6 @@ export const takeBackWorktree = <E1, E2>(input: {
  * The worktree host over a built composition (its orchestrator, git driver, text generation and
  * setup tracker), making every worktree directly in `worktreesDir`.
  */
-// oxlint-disable-next-line require-yield -- an Effect.fn body with nothing to wait for
 export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
   context: Composition,
   options: { readonly worktreesDir: string },
