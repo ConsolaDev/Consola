@@ -40,8 +40,7 @@ export const latestRun = (runs: readonly OrchestrationV2Run[]): OrchestrationV2R
 
 /**
  * When an idle Claude thread should compact, or null when it should not. The window ends when the
- * prompt cache of Claude's last request expires (1h on subscriptions, 5m on API keys); compacting
- * after that pays a full uncached read.
+ * prompt cache of Claude's last request expires; compacting after that pays a full uncached read.
  */
 export function idleCompactionWindow(
   {

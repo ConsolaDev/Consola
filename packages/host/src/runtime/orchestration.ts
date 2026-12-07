@@ -355,9 +355,6 @@ const makeOrchestration = <R>(
       Layer.provide(ProviderContinuationRequests.layer),
       Layer.provide(RuntimeLayer.layer),
     ),
-    // t3's idle compaction, which t3's `server.ts` starts as a worker layer and `startOrchestration`
-    // starts here: a Claude thread whose instance compacts before the cache expires sends
-    // `/compact` shortly before it does.
     IdleCompactionService.layer.pipe(
       Layer.provide(Layer.merge(RuntimeLayer.layer, ProjectionStore.layer)),
     ),
@@ -454,8 +451,8 @@ export const shutdownOrchestration = Effect.gen(function* () {
  * t3's startup and shutdown of the orchestration, in the order `serverRuntimeStartup.ts` runs
  * them (less keybindings, legacy imports and the HTTP server): start the settings runtime,
  * recover provider runtimes, recover delegated tasks, then fork the effect worker that starts
- * turns. Last, it starts idle compaction (`IdleCompactionService`), which t3's `server.ts` starts
- * as a worker layer (`layerIdleCompactionWorker`). Closing the scope runs `shutdownOrchestration`.
+ * turns. Last, it starts idle compaction (`IdleCompactionService`). Closing the scope runs
+ * `shutdownOrchestration`.
  */
 export const startOrchestration = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;

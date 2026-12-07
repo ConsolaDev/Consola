@@ -1,5 +1,3 @@
-// When an idle Claude thread compacts (t3's `IdleCompaction.ts`), and the service that sends its
-// `/compact` (t3's `IdleCompactionService.ts`), over a real projection store.
 import {
   EventId,
   MessageId,
@@ -37,15 +35,13 @@ import * as Orchestrator from './Orchestrator.ts';
 import * as ProjectionStore from './ProjectionStore.ts';
 
 const MINUTE = 60_000;
+const CACHE_TTL_MINUTES = 60;
+const CONTEXT_TOKENS = 250_000;
 const at = (minutes: number) => DateTime.makeUnsafe(minutes * MINUTE);
 const claude = ProviderDriverKind.make('claudeAgent');
 const work = ProviderInstanceId.make('claude_work');
 const personal = ProviderInstanceId.make('claude_personal');
 
-/**
- * A listed thread on a Claude instance whose run `ordinal` completed at `completedAt` minutes on
- * 250K tokens, its prompt cache expiring an hour later.
- */
 const idleThread = (input: {
   readonly name: string;
   readonly instanceId?: ProviderInstanceId;
@@ -153,9 +149,9 @@ const idleThread = (input: {
         startedAt: done,
         completedAt: done,
         tokenUsage: {
-          usedTokens: 250_000,
-          promptCacheTtlMs: 60 * MINUTE,
-          promptCacheExpiresAt: DateTime.formatIso(at(completedAt + 60)),
+          usedTokens: CONTEXT_TOKENS,
+          promptCacheTtlMs: CACHE_TTL_MINUTES * MINUTE,
+          promptCacheExpiresAt: DateTime.formatIso(at(completedAt + CACHE_TTL_MINUTES)),
           updatedAt: DateTime.formatIso(done),
         },
       },
@@ -292,10 +288,6 @@ const runEvents = ({ thread, runs, messages, providerTurns }: IdleCompactionReco
   })),
 ];
 
-/**
- * The service over a real projection store, with an orchestrator that streams the events the test
- * sends and records each dispatch with the time it arrived.
- */
 const withService = <A, E, R>(
   settings: Parameters<typeof ServerSettings.layerTest>[0],
   test: (io: {
@@ -352,8 +344,7 @@ const withService = <A, E, R>(
     }).pipe(Effect.provide(layer), Effect.scoped);
   });
 
-// A minute at a time, so the service's fibers run between steps as they would between real minutes.
-const elapse = Effect.fnUntraced(function* (minutes: number) {
+const elapseMinuteByMinute = Effect.fnUntraced(function* (minutes: number) {
   for (let minute = 0; minute < minutes; minute += 1) yield* TestClock.adjust('1 minute');
 });
 
@@ -393,7 +384,7 @@ describe('IdleCompactionService', () => {
               yield* record([...threadEvents(records), ...runEvents(records)]);
               yield* complete(records.runs[0]!);
             }
-            yield* elapse(120);
+            yield* elapseMinuteByMinute(120);
             expect(dispatched).toEqual([{ atMinute: 58, command: idleCompaction(compacting) }]);
           }),
       ),
@@ -407,11 +398,11 @@ describe('IdleCompactionService', () => {
           const first = idleThread({ name: 'work' });
           yield* record([...threadEvents(first), ...runEvents(first)]);
           yield* complete(first.runs[0]!);
-          yield* elapse(30);
+          yield* elapseMinuteByMinute(30);
           const second = idleThread({ name: 'work', ordinal: 2, completedAt: 30 });
           yield* record(runEvents(second));
           yield* complete(second.runs[0]!);
-          yield* elapse(120);
+          yield* elapseMinuteByMinute(120);
           expect(dispatched).toEqual([{ atMinute: 88, command: idleCompaction(second) }]);
         }),
     ),
