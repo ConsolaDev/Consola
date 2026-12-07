@@ -2,17 +2,25 @@
 # and /api handed to cloud-api on the same origin, as Vite's dev server does it (vite.config.ts).
 # One origin for both, so the session cookie is first-party and the API needs no CORS.
 #
-# Its settings are environment variables, each with its default:
-#   PORT             where it listens (8080)
-#   API_UPSTREAM     where cloud-api is (cloud-api:3100, the API's service in compose.yaml)
-#   TRUSTED_PROXIES  the proxies in front of this one, ranges separated by spaces, whose
-#                    X-Forwarded-For it keeps and adds to; by default this container's own
-#                    loopback alone (127.0.0.1/32), so every caller's is replaced
+# It is the front door of `docker compose` and of a cloud hosted on one machine. Consola's own
+# cloud serves the page from a Cloudflare Worker instead ("Cloud · Plan: Going live with Cloudflare
+# in front and GCP behind", in Linear), which must keep the rules build/frontDoor.test.ts holds this
+# file to.
 #
-# The API takes a client's address from X-Forwarded-For only from a proxy its own TRUSTED_PROXIES
-# names (apps/cloud-api/README.md, "Run"), so this one must be named there. It sets the header to
-# the address its caller connected from, and drops what a caller that is none of its own
-# TRUSTED_PROXIES wrote there.
+# Its settings are environment variables, each with its default:
+#   PORT               where it listens (8080)
+#   API_UPSTREAM       where cloud-api is (cloud-api:3100, the API's service in compose.yaml)
+#   TRUSTED_PROXIES    the proxies in front of this one, ranges separated by spaces, whose word
+#                      for the client's address it takes; by default this container's own
+#                      loopback alone (127.0.0.1/32), so every caller is its own client
+#   CLIENT_IP_HEADERS  the headers a trusted proxy names the client in, the first one present
+#                      counting (X-Forwarded-For; CF-Connecting-IP behind Cloudflare or its tunnel)
+#
+# It hands the API one address in X-Forwarded-For, the client's: the address its caller connected
+# from, or, from a trusted proxy, the one that proxy names (X-Forwarded-For read from its right,
+# past the trusted proxies, so nothing a client wrote at its left counts). The API takes it only
+# from a proxy its own TRUSTED_PROXIES names (apps/cloud-api/README.md, "Run"), so this one must
+# be named there, and only this one.
 #
 # It writes no access log, and its error log keeps no credential an address carries: an invite's
 # or a Slack link's token travels in a path, an OAuth callback's code and state in a query.
@@ -22,6 +30,8 @@
 	persist_config off
 	servers {
 		trusted_proxies static {$TRUSTED_PROXIES:127.0.0.1/32}
+		trusted_proxies_strict
+		client_ip_headers {$CLIENT_IP_HEADERS:X-Forwarded-For}
 	}
 	# Caddy logs each request it could not serve (a 502 while the API is down) with its address.
 	# The address keeps its path, with an invite's or a Slack link's token taken out, and no query.
@@ -39,7 +49,10 @@
 :{$PORT:8080} {
 	@api path /api /api/*
 	handle @api {
-		reverse_proxy {$API_UPSTREAM:cloud-api:3100}
+		reverse_proxy {$API_UPSTREAM:cloud-api:3100} {
+			# The client's address alone, as the servers' options resolved it, never a chain.
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 
 	# The page, with no fallback to index.html: its routes are in the hash (#/runs, #/settings…).

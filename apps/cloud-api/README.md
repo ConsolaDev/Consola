@@ -172,6 +172,26 @@ Then open `http://localhost:8080`.
   and every query out of the address it names. To move a port, change it in a
   `compose.override.yaml` beside `compose.yaml` (compose reads both), and the
   address in `.env` that names it (`PUBLIC_URL`, `SESSION_GATEWAY_URL`…).
+- **Behind a proxy, such as Cloudflare's tunnel.** People on other machines,
+  E2B's sandboxes (the relay's run door) and GitHub's and Slack's events need
+  a public address, and a tunnel (`cloudflared`) in front of this machine is
+  the simplest one: the same shape as Consola's own cloud, with Cloudflare in
+  front. The front door then sees the tunnel as every caller, so tell it whom
+  to believe about the client: the proxy's address in `TRUSTED_PROXIES`
+  (ranges separated by spaces) and the header it names the client in, in
+  `CLIENT_IP_HEADERS`. It takes them from that proxy alone, and still hands the
+  API one address, so the API's `TRUSTED_PROXIES` stays the front door's:
+
+  ```yaml
+  services:
+    cloud-web:
+      environment:
+        TRUSTED_PROXIES: 172.30.80.20/32 # the tunnel's container, on the edge network
+        CLIENT_IP_HEADERS: CF-Connecting-IP
+  ```
+
+  Without them, every request reads as the tunnel's, so every person shares
+  one sign-in limit and every session records the tunnel's address.
 - **Postgres** keeps its data in the `consola-cloud-postgres` volume, the one
   `compose.yaml` has always named. `docker compose up -d postgres` still
   starts it alone, with no `.env` ("A real Postgres", below).
@@ -202,6 +222,15 @@ Then open `http://localhost:8080`.
   production dependencies alone, and holds no `.env` or key (`.dockerignore`):
   every setting arrives as an environment variable when it runs. CI builds
   the image of every service a change affects, and pushes it nowhere.
+- **Consola's own cloud** runs the API's, the relay's and the runner's images
+  on Cloud Run, behind Cloudflare, and serves the page from a Cloudflare
+  Worker rather than this front door ("Cloud · Plan: Going live with
+  Cloudflare in front and GCP behind", in Linear). Where each image listens is
+  a setting: the API and the session gateway take `PORT`; the relay its two
+  doors' `RUN_PORT` and `INTERNAL_PORT`, with `INTERNAL_HOST=0.0.0.0` where
+  its internal door runs as a service of its own; the runner listens on
+  none. Each stops on SIGTERM, which Cloud Run sends before it stops an
+  instance.
 - **What an image is built from is pinned** (`tools/docker-images.test.mjs`
   holds each pin). Every base image and the Dockerfiles' frontend
   (`# syntax=`) name an exact tag and its digest, the same digest in every

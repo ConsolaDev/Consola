@@ -69,6 +69,17 @@ describe('the page as its container serves it', () => {
     expect(SITE).toMatch(/handle @api \{\n\t\treverse_proxy /);
   });
 
+  it("hands the API the client's address alone, taken from a proxy in front only if it is trusted", () => {
+    // Behind Cloudflare's tunnel, say, the caller is the tunnel: the client's address is then the
+    // one a trusted proxy names, and the API's peer is always this front door.
+    expect(GLOBAL).toMatch(/\n\t\ttrusted_proxies static \{\$TRUSTED_PROXIES:127\.0\.0\.1\/32\}\n/);
+    expect(GLOBAL).toMatch(/\n\t\ttrusted_proxies_strict\n/);
+    expect(GLOBAL).toMatch(/\n\t\tclient_ip_headers \{\$CLIENT_IP_HEADERS:X-Forwarded-For\}\n/);
+    expect(SITE).toMatch(
+      /reverse_proxy \{\$API_UPSTREAM:[^}]+\} \{\n(?:\t\t\t#.*\n)*\t\t\theader_up X-Forwarded-For \{client_ip\}\n\t\t\}/,
+    );
+  });
+
   it('keeps no access log and falls back to no page, since its routes are in the hash', () => {
     expect(SITE).toBeDefined();
     expect(SITE).not.toMatch(/^\s*log\b/m);
