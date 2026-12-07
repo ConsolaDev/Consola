@@ -22,5 +22,10 @@ Paths below are relative to `packages/logging`.
 - **Redact paths stop two levels deep.** A credential key deeper than that is
   replaced only when its value is a `secrets` value or has a URL, `Bearer` or
   `Basic` shape, so a call logs flat fields.
-- **An error's class is `err.type`**, as pino's `errWithCause` serializer
-  writes it, beside `message`, `stack` and `cause`.
+- **`err` says what failed and nothing it carries** (`safeError`): its class
+  as `type`, `message`, `stack`, `code`, its chain of `cause`s and an
+  `AggregateError`'s `errors`, each cut off past a few. No other property is
+  logged, since an SDK's error can carry the request it sent or the response
+  it got, headers and all.
+- **Every non-empty `secrets` value is scrubbed**, however short, as the
+  runner's own scrub did before it moved here.

@@ -548,8 +548,9 @@ which that logger fills, and never import pino. A line carries its level
 (`LOG_LEVEL`, `info` when unset), time, service and message, the request's id
 inside `inRequest` (`requestIdFrom` keeps a caller's `x-request-id` when it is
 a plain token, else makes one), and the active span's `trace_id` and
-`span_id`. A failure's cause is logged whole as `err`, its stack and chain of
-causes included.
+`span_id`. A failure's cause is logged as `err`: its class, message, code and
+stack, and its chain of causes, never its other properties (an SDK's error can
+carry the request it sent, headers and all).
 
 No line names a secret, and two layers in the package hold that, each tested:
 redact paths (`REDACT_PATHS`) replace credential keys (`authorization`,

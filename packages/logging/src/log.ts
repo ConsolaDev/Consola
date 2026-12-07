@@ -1,5 +1,6 @@
 import { isSpanContextValid, trace } from '@opentelemetry/api';
 import pino from 'pino';
+import { safeError } from './error.ts';
 import { currentRequestId } from './request.ts';
 import { REDACT_PATHS, REDACTED, rememberSecrets, scrub } from './scrub.ts';
 
@@ -60,7 +61,7 @@ export function createLog(options: LogOptions): Log {
       base: { service: options.service },
       timestamp: pino.stdTimeFunctions.isoTime,
       formatters: { level: (label) => ({ level: label }) },
-      serializers: { err: pino.stdSerializers.errWithCause },
+      serializers: { err: safeError },
       redact: { paths: [...REDACT_PATHS], censor: REDACTED },
       mixin: lineContext,
       hooks: { streamWrite: (line) => scrub(line, secrets()) },

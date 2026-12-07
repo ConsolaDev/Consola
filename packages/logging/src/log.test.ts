@@ -95,7 +95,44 @@ describe('err', () => {
     log.error('failed', { err: 'boom' });
     log.error('failed', { err: 42 });
     log.error('failed', { err: { code: 'E_PIPE' } });
-    expect(lines().map((line) => line.err)).toEqual(['boom', 42, { code: 'E_PIPE' }]);
+    expect(lines().map((line) => line.err)).toEqual([
+      'boom',
+      42,
+      { type: 'Object', code: 'E_PIPE' },
+    ]);
+  });
+
+  it('leaves out every property but its class, message, stack, code and causes', () => {
+    const { log, text, lines } = memoryLog();
+    const unknownToken = 'tok_unlisted_0000';
+    const deep = Object.assign(new Error('upstream said 401'), {
+      code: 'E_AUTH',
+      response: { request: { headers: { 'x-custom-auth': unknownToken } }, body: unknownToken },
+    });
+    log.error('call failed', { err: new AggregateError([deep], 'all failed', { cause: deep }) });
+
+    expect(text()).not.toContain(unknownToken);
+    expect(lines()[0]?.err).toMatchObject({
+      type: 'AggregateError',
+      message: 'all failed',
+      cause: { type: 'Error', message: 'upstream said 401', code: 'E_AUTH' },
+      errors: [{ type: 'Error', message: 'upstream said 401', code: 'E_AUTH' }],
+    });
+  });
+
+  it('cuts a chain of causes off past five', () => {
+    const { log, lines } = memoryLog();
+    let error = new Error('cause 0');
+    for (let i = 1; i <= 8; i++) error = new Error(`cause ${i}`, { cause: error });
+    log.error('deep', { err: error });
+
+    let depth = 0;
+    let at = lines()[0]?.err as { cause?: unknown } | undefined;
+    while (at?.cause !== undefined) {
+      depth++;
+      at = at.cause as { cause?: unknown };
+    }
+    expect(depth).toBe(5);
   });
 
   it('is scrubbed in its message, stack and cause', () => {
@@ -188,10 +225,10 @@ describe('scrubbing every line', () => {
     expect(text()).not.toContain('word with space');
   });
 
-  it('leaves a secret shorter than 8 characters alone', () => {
-    const { log, lines } = memoryLog({ service: 'test', secrets: () => ['short'] });
-    log.info('a short word');
-    expect(lines()[0]?.msg).toBe('a short word');
+  it('takes out a secret however short, but never an empty one', () => {
+    const { log, lines } = memoryLog({ service: 'test', secrets: () => ['pw1', ''] });
+    log.info('the password pw1 was refused');
+    expect(lines()[0]?.msg).toBe('the password [redacted] was refused');
   });
 
   it('honours a set of secrets that changes', () => {
@@ -220,6 +257,11 @@ describe('scrubbing every line', () => {
       'a credential parameter on a bare path',
       'GET /open?consola_link_grant=g1&x=1',
       'GET /open?consola_link_grant=[redacted]&x=1',
+    ],
+    [
+      "a socket's ticket or pass on a bare path",
+      'GET /ws?wsTicket=t1&pass=p1&ticket=t2',
+      'GET /ws?wsTicket=[redacted]&pass=[redacted]&ticket=[redacted]',
     ],
     [
       'every credential parameter',

@@ -47,11 +47,12 @@ export const REDACT_PATHS: readonly string[] = REDACT_KEYS.flatMap((key) => {
   return [step.replace(/^\./, ''), `*${step}`, `*.*${step}`];
 });
 
-const MIN_SECRET_LENGTH = 8;
-
 const CREDENTIAL_PARAMS = [
   'grant',
   'consola_link_grant',
+  'wsTicket',
+  'ticket',
+  'pass',
   'token',
   'access_token',
   'code',
@@ -78,7 +79,7 @@ const AUTH_SCHEME = /\b([Bb]earer|Basic)\s+[A-Za-z0-9._~+/-]+=*/g;
 function formsOf(secrets: Iterable<string>): string[] {
   const forms = new Set<string>();
   for (const secret of secrets) {
-    if (secret.length < MIN_SECRET_LENGTH) continue;
+    if (secret === '') continue;
     forms.add(secret);
     forms.add(encodeURIComponent(secret));
     forms.add(JSON.stringify(secret).slice(1, -1));
