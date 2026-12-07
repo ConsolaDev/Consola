@@ -24,6 +24,7 @@ import * as GitManager from '@consola/orchestration/git/GitManager.ts';
 import * as GitWorkflowService from '@consola/orchestration/git/GitWorkflowService.ts';
 import { CodexAdapterV2 } from '@consola/harness-codex/server';
 import * as EffectWorker from '@consola/orchestration/orchestration-v2/EffectWorker.ts';
+import * as IdleCompactionService from '@consola/orchestration/orchestration-v2/IdleCompactionService.ts';
 import * as Orchestrator from '@consola/orchestration/orchestration-v2/Orchestrator.ts';
 import * as ProjectionStore from '@consola/orchestration/orchestration-v2/ProjectionStore.ts';
 import * as ProjectStore from '@consola/orchestration/orchestration-v2/ProjectStore.ts';
@@ -335,10 +336,10 @@ const layerServerInfrastructure = (options: CompositionOptions) =>
   );
 
 /**
- * t3's orchestration core (`runtimeLayer.ts` `layer`) with its event infrastructure and t3's
- * provider-continuation worker, over the infrastructure t3's `server.ts` gives it, less the HTTP
- * server, with provider instances hydrated from `drivers`. Every service is t3's own but those in
- * `standIns.ts`.
+ * t3's orchestration core (`runtimeLayer.ts` `layer`) with its event infrastructure, t3's
+ * provider-continuation worker and t3's idle compaction, over the infrastructure t3's `server.ts`
+ * gives it, less the HTTP server, with provider instances hydrated from `drivers`. Every service is
+ * t3's own but those in `standIns.ts`.
  */
 const makeOrchestration = <R>(
   options: CompositionOptions,
@@ -353,6 +354,12 @@ const makeOrchestration = <R>(
     ProviderContinuationService.layer.pipe(
       Layer.provide(ProviderContinuationRequests.layer),
       Layer.provide(RuntimeLayer.layer),
+    ),
+    // t3's idle compaction, which t3's `server.ts` starts as a worker layer and `startOrchestration`
+    // starts here: a Claude thread whose instance compacts before the cache expires sends
+    // `/compact` shortly before it does.
+    IdleCompactionService.layer.pipe(
+      Layer.provide(Layer.merge(RuntimeLayer.layer, ProjectionStore.layer)),
     ),
   ).pipe(
     Layer.provideMerge(RuntimeLayer.layerProjectService),
@@ -447,16 +454,19 @@ export const shutdownOrchestration = Effect.gen(function* () {
  * t3's startup and shutdown of the orchestration, in the order `serverRuntimeStartup.ts` runs
  * them (less keybindings, legacy imports and the HTTP server): start the settings runtime,
  * recover provider runtimes, recover delegated tasks, then fork the effect worker that starts
- * turns. Closing the scope runs `shutdownOrchestration`.
+ * turns. Last, it starts idle compaction (`IdleCompactionService`), which t3's `server.ts` starts
+ * as a worker layer (`layerIdleCompactionWorker`). Closing the scope runs `shutdownOrchestration`.
  */
 export const startOrchestration = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const idleCompaction = yield* IdleCompactionService.IdleCompactionService;
 
   yield* Effect.addFinalizer(() => shutdownOrchestration);
   yield* settings.start;
   yield* recovery.recover;
   yield* orchestrator.recoverDelegatedTasks;
   yield* EffectWorker.runDaemon.pipe(Effect.forkScoped);
+  yield* idleCompaction.start();
 });
