@@ -32,7 +32,8 @@ import type {
 /** An agent's, an automation's or a skill's name: its folder's. */
 export const TEAM_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
-const AGENT_TYPES: readonly AgentType[] = [
+/** Every kind of agent, in the order `agentType`'s problem lists them. */
+export const AGENT_TYPES = [
   'CUSTOM',
   'ORCHESTRATOR',
   'TRIAGE',
@@ -40,7 +41,7 @@ const AGENT_TYPES: readonly AgentType[] = [
   'IMPLEMENT',
   'REVIEW',
   'VERIFY',
-];
+] as const satisfies readonly AgentType[];
 const AGENT_KEYS = [
   'description',
   'agentType',

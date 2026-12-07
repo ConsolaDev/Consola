@@ -1,6 +1,6 @@
 ---
 name: github
-description: The code forge's mechanics with the gh CLI - reading a pull request, posting one review with inline comments, replying to and resolving review threads, labels, and the attribution comment.
+description: The code forge's mechanics with git and the gh CLI - reading a pull request, pushing a branch, opening a pull request, posting one review with inline comments, replying to and resolving review threads, labels, and the attribution comment.
 ---
 # GitHub
 
@@ -29,6 +29,31 @@ gh api --paginate repos/<repo>/issues/<n>/comments --jq '.[] | {id, user: .user.
 
 The head commit (`headRefOid`) is the commit a review is posted against. The checkout in the
 sandbox is already at it; `git log -1 --format=%H` confirms.
+
+## Push a branch
+
+The checkout's `origin` is the repository on GitHub. Never push to its default branch: work on a
+branch of your own, made from the default branch as the remote has it.
+
+```sh
+git symbolic-ref --short refs/remotes/origin/HEAD   # the default branch, e.g. origin/main
+git fetch origin
+git switch -c <branch> origin/<default branch>
+git push -u origin <branch>                         # after each commit
+```
+
+Never force-push a branch someone may have read: add a commit instead.
+
+## Open a pull request
+
+Write the body to a file, then open it, ready for review:
+
+```sh
+gh pr create -R <repo> --base <default branch> --head <branch> --title "<title>" --body-file body.md
+```
+
+It prints the pull request's address. Never merge, close or approve a pull request the factory
+opened: a person decides.
 
 ## Post one review, with its inline comments, in one call
 

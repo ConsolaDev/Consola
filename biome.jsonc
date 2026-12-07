@@ -31,7 +31,7 @@
       "!apps/relay/src/adapters/api/apiContract.ts",
       "!apps/runner/src/adapters/api/apiContract.ts",
       // Embedded from packages/factory-spec/templates/ by its templates:embed script.
-      "!packages/factory-spec/src/team/codeReviewTeam.generated.ts"
+      "!packages/factory-spec/src/team/templates.generated.ts"
     ]
   },
   "formatter": {

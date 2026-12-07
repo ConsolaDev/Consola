@@ -231,8 +231,11 @@ export {
 // automations/<name>/automation.md, skills/<name>/), an alternative to the steps design and the
 // only kind of factory Consola Cloud keeps, whose files it checks with `checkAgentTeamFiles`.
 export {
+  AGENT_TYPES,
+  BUG_FIXER_FILES,
   checkAgentTeamFiles,
   CODE_REVIEW_TEAM_FILES,
+  CODEBASE_QA_FILES,
   hasAgentTeam,
   matchPullRequestAutomations,
   parseAgentTeam,
