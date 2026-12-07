@@ -187,6 +187,41 @@ test.describe('browser viewport', () => {
     expect(fixtures.hits('/a.html')).toBe(1);
   });
 
+  test('a zoomed sized page still lays out at its viewport, its element grown by the zoom, as t3’s', async () => {
+    const url = fixtures.url('/a.html');
+    await showBrowser(page);
+    await typeAddress(page, `${fixtures.host}/a.html`);
+    await expect.poll(() => pageSize(app, url)).not.toBeNull();
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Show device toolbar' }).click();
+    await preset(page).selectOption({ label: 'iPhone SE' });
+    await expect.poll(() => pageSize(app, url)).toEqual([375, 667]);
+
+    // The element's own width in the window's pixels, before it is scaled to fit.
+    const webview = page.locator('.browser-page[data-viewport="sized"] .browser-page-webview');
+    const elementWidth = () =>
+      webview.evaluate((element) => Number.parseFloat(getComputedStyle(element).width));
+    const windowZoom = await page.evaluate(() => window.browserAPI.windowZoomFactor());
+    await expect.poll(elementWidth).toBeCloseTo(375 / windowZoom, 1);
+
+    // 100% → 110% → 125% → 150%, the tab's own zoom.
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    const zoomIn = page.getByRole('menuitem', { name: 'Zoom in' });
+    await zoomIn.click();
+    await expect(page.getByTestId('browser-zoom-level')).toHaveText('110%');
+    await zoomIn.click();
+    await expect(page.getByTestId('browser-zoom-level')).toHaveText('125%');
+    await zoomIn.click();
+    await expect(page.getByTestId('browser-zoom-level')).toHaveText('150%');
+    await page.keyboard.press('Escape');
+
+    // The page still lays itself out at the device's size; its element is half
+    // as large again, so it does, and it is then scaled to fit as before.
+    await expect.poll(elementWidth).toBeCloseTo((375 * 1.5) / windowZoom, 1);
+    await expect.poll(() => pageSize(app, url)).toEqual([375, 667]);
+    expect(fixtures.hits('/a.html')).toBe(1);
+  });
+
   test('a default chosen in Settings sizes a new tab', async () => {
     await page.keyboard.press(settingsChord());
     const modal = page.getByRole('dialog', { name: 'Settings', exact: true });

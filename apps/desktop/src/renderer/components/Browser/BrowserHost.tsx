@@ -33,6 +33,7 @@ import {
   resolveBrowserViewportTransform,
 } from './browserViewportLayout';
 import type { Size } from './browserViewportLayout';
+import { useBrowserLayoutZoomFactor } from './useBrowserLayoutZoomFactor';
 import './styles.css';
 
 /**
@@ -198,8 +199,11 @@ function BrowserPage({ sessionId, tab, partition, presence, onRefused }: Browser
   const pageRef = useRef<HTMLDivElement>(null);
   const viewport = tab.viewport ?? FILL_VIEWPORT;
   const box = useBoxSize(pageRef, isSizedViewport(viewport));
+  // A zoomed page's element grows by its zoom over the window's, so the page
+  // still lays out at its viewport, as t3's does.
+  const layoutZoom = useBrowserLayoutZoomFactor(tab.zoom);
   // A page an agent reads keeps full detail while scaled, so its screenshots do too.
-  const sized = sizedPageStyle(box, viewport, mustKeepPainting(tab));
+  const sized = sizedPageStyle(box, viewport, layoutZoom, mustKeepPainting(tab));
 
   const retry = () => {
     if (!shownError) return;
@@ -259,19 +263,21 @@ type ViewportStyle = CSSProperties & Record<`--viewport-${string}`, string>;
  * The custom properties `styles.css` sizes, centres and scales a sized page
  * by, from its box (the slot it is drawn over); undefined while the page
  * fills the box. Before the box has a size the page is laid out at its own,
- * unscaled, so the page never takes the panel's size on the way.
+ * unscaled, so the page never takes the panel's size on the way. `layoutZoom`
+ * is the tab's zoom over the window's (`resolveBrowserLayoutZoomFactor`).
  */
 function sizedPageStyle(
   box: Size | null,
   viewport: BrowserViewport,
+  layoutZoom: number,
   fullDetail: boolean,
 ): ViewportStyle | undefined {
   if (!isSizedViewport(viewport)) return undefined;
   const room = box ?? {
-    width: viewport.width + BROWSER_VIEWPORT_GUTTER * 2,
-    height: viewport.height + BROWSER_VIEWPORT_GUTTER,
+    width: viewport.width * layoutZoom + BROWSER_VIEWPORT_GUTTER * 2,
+    height: viewport.height * layoutZoom + BROWSER_VIEWPORT_GUTTER,
   };
-  const layout = resolveBrowserViewportLayout(room, viewport);
+  const layout = resolveBrowserViewportLayout(room, viewport, layoutZoom);
   return {
     '--viewport-x': `${layout.x}px`,
     '--viewport-y': `${layout.y}px`,

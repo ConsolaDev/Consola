@@ -96,6 +96,11 @@ export const browserBridge = {
     return window.browserAPI.zoom(tabId, step);
   },
 
+  /** This window's own zoom factor (View › Zoom In; 1 is 100%), read at once. */
+  windowZoomFactor(): number {
+    return window.browserAPI.windowZoomFactor();
+  },
+
   openDevTools(tabId: string): Promise<void> {
     return window.browserAPI.openDevTools(tabId);
   },

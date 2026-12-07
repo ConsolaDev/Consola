@@ -47,9 +47,20 @@ const zoomOf = (zoomFactor: number): number =>
   Number.isFinite(zoomFactor) && zoomFactor > 0 ? zoomFactor : 1;
 
 /**
+ * How many of the window's CSS pixels one of a page's CSS pixels takes: the
+ * tab's own zoom over the window's (View › Zoom In). A page's zoom is its own,
+ * not relative to the window's, while its element is sized in the window's
+ * pixels, so a page at 150% in a window at 100% needs an element half as wide
+ * again to lay out at its viewport's width. t3's `resolveBrowserLayoutZoomFactor`.
+ */
+export function resolveBrowserLayoutZoomFactor(tabZoom: number, windowZoom: number): number {
+  return zoomOf(tabZoom) / zoomOf(windowZoom);
+}
+
+/**
  * The page's place in a box of `container`'s size. `zoomFactor` is the
- * page's zoom, which a zoomed page's element is grown by so that the page
- * still lays out at its viewport's size.
+ * layout zoom (`resolveBrowserLayoutZoomFactor`), which a zoomed page's
+ * element is grown by so that the page still lays out at its viewport's size.
  */
 export function resolveBrowserViewportLayout(
   container: Size,
@@ -150,13 +161,15 @@ const clampDimension = (value: number): number =>
 /**
  * The size a page takes when the person turns the device toolbar on with no
  * size of their own as the default: what the slot holds once the toolbar and
- * the margins are taken from it, within the limits. t3's
+ * the margins are taken from it, in the page's own pixels at its layout zoom
+ * (`resolveBrowserLayoutZoomFactor`), within the limits. t3's
  * `resolveResponsiveBrowserViewportSize`.
  */
-export function responsiveViewportSize(slot: Size): Size {
-  let width = clampDimension(Math.round(slot.width - BROWSER_VIEWPORT_GUTTER * 2));
+export function responsiveViewportSize(slot: Size, zoomFactor = 1): Size {
+  const zoom = zoomOf(zoomFactor);
+  let width = clampDimension(Math.round((slot.width - BROWSER_VIEWPORT_GUTTER * 2) / zoom));
   const height = clampDimension(
-    Math.round(slot.height - BROWSER_DEVICE_TOOLBAR_HEIGHT - BROWSER_VIEWPORT_GUTTER),
+    Math.round((slot.height - BROWSER_DEVICE_TOOLBAR_HEIGHT - BROWSER_VIEWPORT_GUTTER) / zoom),
   );
   // Past the largest area, the width gives way, as t3's does.
   if (width * height > BROWSER_VIEWPORT_MAX_AREA) {
@@ -172,12 +185,14 @@ export function responsiveViewportSize(slot: Size): Size {
  * What "Show device toolbar" sizes a page at: the person's default when it
  * is a size, else Responsive at what the slot holds (t3's
  * `browserResponsiveViewportForToggle`). With no slot measured, t3's 1024 × 768.
+ * `zoomFactor` is the tab's layout zoom, so a zoomed page fills the slot too.
  */
 export function viewportForDeviceToolbar(
   defaultViewport: BrowserViewport,
   slot: Size | null,
+  zoomFactor = 1,
 ): SizedBrowserViewport {
   if (defaultViewport.kind !== 'fill') return defaultViewport;
-  const size = slot ? responsiveViewportSize(slot) : { width: 1024, height: 768 };
+  const size = slot ? responsiveViewportSize(slot, zoomFactor) : { width: 1024, height: 768 };
   return { kind: 'freeform', ...size };
 }

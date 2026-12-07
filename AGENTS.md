@@ -1594,8 +1594,13 @@ leave a macOS guest blank for good. DevTools open in a window of their own
   the element it already has (`resolveBrowserViewportLayout`, custom
   properties on `.browser-page`, the `.browser-page-frame` every page has, fill
   or not), never by moving or remaking it, so the page's own `innerWidth` and
-  `innerHeight`, which agents read and capture, are the viewport's. A page an
-  agent reads keeps full detail while scaled (`resolveBrowserViewportTransform`).
+  `innerHeight`, which agents read and capture, are the viewport's. A zoomed
+  tab's element is grown by its own zoom over the window's, as t3's is
+  (`resolveBrowserLayoutZoomFactor`, `useBrowserLayoutZoomFactor`, the window's
+  read through `browserBridge.windowZoomFactor`), so at any zoom the page still
+  lays out at its viewport, and Responsive is sized in the page's pixels. A page
+  an agent reads keeps full detail while scaled
+  (`resolveBrowserViewportTransform`).
   The device toolbar (`BrowserDeviceToolbar`: a device, the size, the ratio
   lock, rotate, ×) shows above the slot while the tab has a size; More › Show
   device toolbar gives it the default size, or Responsive at what the slot

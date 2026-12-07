@@ -151,6 +151,8 @@ export function browserStandIn({
     stopFind: async () => {},
     // A tab's own zoom is main's; here every tab stays at 100%.
     zoom: async () => 1,
+    // No View › Zoom In here: the window is at 100%.
+    windowZoomFactor: () => 1,
     // Kept with the tab, as main keeps it: the device toolbar follows it.
     setViewport: async (tabId, viewport) => {
       const found = find(tabId);

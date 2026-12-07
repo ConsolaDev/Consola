@@ -128,6 +128,8 @@ contextBridge.exposeInMainWorld('browserAPI', {
     ipcRenderer.invoke(IPC_CHANNELS.BROWSER_FIND, tabId, text, options),
   stopFind: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_STOP_FIND, tabId),
   zoom: (tabId, step) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_ZOOM, tabId, step),
+  // The window's own frame, read here: nothing of main's is asked.
+  windowZoomFactor: () => webFrame.getZoomFactor(),
   setViewport: (tabId, viewport) =>
     ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SET_VIEWPORT, tabId, viewport),
   openDevTools: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_DEVTOOLS, tabId),

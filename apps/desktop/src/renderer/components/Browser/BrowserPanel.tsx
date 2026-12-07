@@ -14,6 +14,7 @@ import { isBlankUrl, nextToolbarMount } from './browserView';
 import { BrowserDeviceToolbar } from './BrowserDeviceToolbar';
 import { BrowserEmptyTab } from './BrowserEmptyTab';
 import { viewportForDeviceToolbar } from './browserViewportLayout';
+import { useBrowserLayoutZoomFactor } from './useBrowserLayoutZoomFactor';
 import { handleBrowserAction } from './handleBrowserAction';
 import { FindBar } from './FindBar';
 import { BrowserTabStrip } from './BrowserTabStrip';
@@ -52,6 +53,8 @@ export function BrowserPanel({ sessionId, instanceId, cwd }: BrowserPanelProps) 
 
   const findOpen = useBrowserFindStore((state) => state.open);
   const defaultViewport = usePreferencesStore((state) => state.browserDefaultViewport);
+  // The page showing's own zoom over the window's: a Responsive size is in the page's pixels.
+  const layoutZoom = useBrowserLayoutZoomFactor(tab?.zoom);
   const slotRef = useRef<HTMLDivElement>(null);
 
   // ⌘W closed the tab the keyboard was in: the keyboard stays in the browser,
@@ -94,6 +97,7 @@ export function BrowserPanel({ sessionId, instanceId, cwd }: BrowserPanelProps) 
       : viewportForDeviceToolbar(
           defaultViewport,
           rect ? { width: rect.width, height: rect.height } : null,
+          layoutZoom,
         );
     browserBridge
       .setViewport(tab.id, next)

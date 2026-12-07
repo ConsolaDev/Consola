@@ -242,6 +242,11 @@ export interface BrowserAPI {
   stopFind(tabId: string): Promise<void>;
   /** Steps, resets or reads (`get`) the tab's own zoom, resolving its factor (1 is 100%). */
   zoom(tabId: string, step: ZoomStep | 'get'): Promise<number>;
+  /**
+   * This window's own zoom factor (View › Zoom In; 1 is 100%), read at once: a sized page's
+   * element is drawn at its tab's zoom over this one, so the page lays out at its viewport.
+   */
+  windowZoomFactor(): number;
   /** Sizes the tab's page (the device toolbar). False when the viewport or the tab is refused. */
   setViewport(tabId: string, viewport: BrowserViewport): Promise<boolean>;
   openDevTools(tabId: string): Promise<void>;
