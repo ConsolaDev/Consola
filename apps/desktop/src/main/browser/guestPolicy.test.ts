@@ -78,8 +78,9 @@ describe('decideAttach', () => {
     expect(decision.webPreferences).not.toHaveProperty('preload');
     expect(decision.webPreferences).not.toHaveProperty('preloadURL');
     expect(decision.webPreferences).not.toHaveProperty('additionalArguments');
-    // Nothing else the renderer asked for survives.
-    expect(decision.webPreferences).not.toHaveProperty('zoomFactor');
+    // Nothing else the renderer asked for survives: the zoom is main's 100%,
+    // which only makes each new document keep a zoom of its own.
+    expect(decision.webPreferences.zoomFactor).toBe(1);
     expect(decision.webPreferences.partition).toBe(partition);
   });
 

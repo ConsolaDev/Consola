@@ -83,6 +83,25 @@ describe('normalizeSessionBrowser', () => {
     expect(s?.tabs[0].url).toBe('https://long.example.com/');
   });
 
+  it('keeps a tab’s zoom on a level and its appearance, and leaves out what it cannot read', () => {
+    const s = normalizeSessionBrowser({
+      tabs: [
+        tab('a', { zoom: 1.25, appearance: 'dark' }),
+        tab('b', { zoom: 1.24, appearance: 'sepia' }),
+        tab('c', { zoom: 'big' }),
+        tab('d'),
+      ],
+      activeTabId: 'a',
+    });
+    expect(s?.tabs.map(({ id, zoom, appearance }) => ({ id, zoom, appearance }))).toEqual([
+      { id: 'a', zoom: 1.25, appearance: 'dark' },
+      { id: 'b', zoom: 1.25, appearance: undefined },
+      { id: 'c', zoom: 1, appearance: undefined },
+      { id: 'd', zoom: undefined, appearance: undefined },
+    ]);
+    expect(s?.tabs[3]).not.toHaveProperty('zoom');
+  });
+
   it('falls a dangling activeTabId to the first tab', () => {
     expect(
       normalizeSessionBrowser({ tabs: [tab('a'), tab('b')], activeTabId: 'gone' })?.activeTabId,

@@ -282,7 +282,7 @@ packages' tests use. Before changing it, or adding a provider, read
 - `harnessSwitch/` - Moves a session onto another harness: plan, handoff documents, `HarnessSwitcher`
 - `sessionTitles/` - Names sessions automatically: `SessionNamer`, title text and prompts
 - `worktreeCleanup/` - Removes Consola's worktrees when their work is done, and rebuilds them: `policy.judge`, `WorktreeExecutor`, `WorktreeRebuilder`, the sweep
-- `browser/` - The in-app browser's tabs and pages, and the agent's tools on them: `BrowserService`, `guestPolicy`, `PageDriver` over `CdpRelay`, `browserTools`
+- `browser/` - The in-app browser's tabs and pages, and the agent's tools on them: `BrowserService`, `guestPolicy`, `PageDebuggers`, `PageDriver` over `CdpRelay`, `browserTools`
 - `machineHost/` - Starts the machine host and relays each window's port to one session's socket: `MachineHostProcess`, `ConversationService`, `relay`, `FolderAnswerStore`; and follows each conversation open there for main itself: `ConversationFollowers`, the bundled `follower/`
 
 ### Renderer Organization
@@ -1521,6 +1521,45 @@ leave a macOS guest blank for good. DevTools open in a window of their own
   the page runs on, and a `window.open` from it then takes main down. Only a
   guest refused as it attaches, still on its first load, is stopped and closed
   (`installGuestPolicy`).
+- **A tab keeps its own zoom and colour scheme** (t3code's model, not
+  Chrome's per-site zoom): `BrowserTab.zoom`, one of t3's seventeen levels
+  (`BROWSER_ZOOM_LEVELS`, 25% to 500%), and `BrowserTab.appearance`
+  (`system`, `light`, `dark`), both kept in `browser-state.json`. A new tab
+  takes the person's defaults (Settings › Browser, `Preferences.browserDefaultZoom`
+  and `browserDefaultAppearance`), and a change of default reaches only tabs
+  opened after it. Its zoom changes only by the More menu's zoom and the
+  browser's ⌘+, ⌘- and ⌘0 (`BrowserService.zoom`, `stepZoom`); no agent tool
+  zooms.
+  - **Zoom.** Electron 43 keys a page's zoom by its site within a partition, so
+    two tabs on one site would share one. A guest's new document gets a zoom
+    of its own frame instead only while the window showing it has one, and
+    only for a guest with a `zoomFactor`: the preload holds the window's zoom
+    on its own document (`webFrame.setZoomLevel`), and `decideAttach` gives
+    every guest `zoomFactor: 1`. Each new document then starts at the window's
+    zoom, set by Electron after the navigation's listeners, so main puts the
+    tab's zoom on it right after (`applyZoom`, on `did-navigate` via
+    `setImmediate`, and as the page binds). Electron 44's
+    `zoomMode: 'isolated'` web preference does this directly; on that upgrade,
+    use it and drop the preload's hold. Clearing browsing data leaves zoom
+    alone: it is the tab's, not the site's.
+  - **The window's zoom** reaches every page it shows, and Chromium no longer
+    shares it between windows or keeps it. So View › Zoom In, Zoom Out and
+    Actual Size are main's own (`appZoom.ts`), not Electron's roles: every
+    Consola window steps to one level, kept in `Preferences.appZoomLevel`
+    (each window starts at it, `--consola-zoom`), and every tab's zoom goes
+    back on its page after (`reapplyZoom`). A page with the keyboard steps its
+    tab's zoom instead; anything else (a popup, DevTools) steps alone.
+  - **Colour scheme.** No Electron API sets one per page (`nativeTheme` would
+    restyle the app), so main tells the page over CDP
+    (`Emulation.setEmulatedMedia`, `prefers-color-scheme`; `system` lifts it).
+    That lasts only while the session that set it does, so main holds one
+    attachment to each page's debugger for the page's whole life
+    (`PageDebuggers`), from the moment it attaches, before its first document
+    draws (with the scheme the tabs it may be agree on, `startingLookFor`),
+    then its tab's as it binds. The page keeps one scheme, whoever set it
+    last, so main sets it again after attaching again (Chromium ended the
+    attachment; at most `MAX_REATTACHES` a minute) and after the person's
+    DevTools close (while open, DevTools' own Rendering choice stands).
 - **Three Electron traps.** Never stop or load a page inside its own navigation
   event, which takes the app down (`guardNavigation` waits for it to return).
   Read a web contents' `id` once, as it is created: a destroyed one throws on
@@ -1575,9 +1614,20 @@ a harness switch leaves them alone.
   nothing past it (other targets, every site's cookies, where downloads go),
   no files for the page, no bringing it to front or closing it, no address
   but http or https. It also swallows Playwright's focus emulation (main's,
-  on only while an act runs) and hides a held dialog from it (it would
-  dismiss it at once). When Playwright needs a command, ask what it reaches
-  first; never widen the list just to make Playwright work.
+  on only while an act runs) and media emulation (the tab's colour scheme is
+  main's), and hides a held dialog from it (it would dismiss it at once).
+  When Playwright needs a command, ask what it reaches first; never widen the
+  list just to make Playwright work.
+- **The relay shares main's attachment.** The page's debugger is main's for
+  the page's whole life (`PageDebuggers`, which keeps the tab's colour scheme
+  through it). The relay never attaches or detaches it: it opens a session of
+  its own on the page through it (`Target.attachToTarget`, flattened), which
+  it presents to Playwright as the page's, and ends that session as it
+  closes, taking whatever Playwright set up with it and leaving main's.
+  Nothing of main's session reaches Playwright and nothing of Playwright's
+  goes to it; the allow-list holds every command on the agent's session and
+  its frames' sessions as before. Focus emulation is sent on the agent's
+  session, so it ends with it.
 - **A page cannot fill main's memory through an agent.** Page text main keeps
   (a console error, a dialog's message) is a copy (`cutCopy`), never a slice,
   which keeps the whole original alive. An agent's connection has a budget

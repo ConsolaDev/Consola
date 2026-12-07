@@ -54,7 +54,7 @@ beforeEach(() => {
     hardReload: vi.fn(),
     findText: vi.fn(),
     stopFind: vi.fn(),
-    zoom: vi.fn(() => 1),
+    zoom: vi.fn(() => 1.25),
     capturePage: vi.fn(async () => ({ sessionId: 's-mine', png: Buffer.from([1]) })),
     openDevTools: vi.fn(),
     historyFor: vi.fn(() => [{ url: 'https://a.com', title: 'A', at: 1 }]),
@@ -308,9 +308,9 @@ describe('sign-in answers and clearing data', () => {
 });
 
 describe('zoom and history', () => {
-  it('zoom answers the level for an owned tab and the default for a foreign one', () => {
-    expect(call(IPC_CHANNELS.BROWSER_ZOOM, 't-mine', 'get')).toBe(1);
-    expect(call(IPC_CHANNELS.BROWSER_ZOOM, 't-foreign', 'get')).toBe(0);
+  it("zoom answers an owned tab's own factor and 100% for a foreign one", () => {
+    expect(call(IPC_CHANNELS.BROWSER_ZOOM, 't-mine', 'get')).toBe(1.25);
+    expect(call(IPC_CHANNELS.BROWSER_ZOOM, 't-foreign', 'get')).toBe(1);
   });
 
   it('history is the sender workspace only, whatever the caller passes', () => {

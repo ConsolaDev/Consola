@@ -22,7 +22,7 @@ import type {
   WorktreeCleanupRules,
 } from '../shared/worktreeCleanup';
 import type { ShellAPI } from '../shared/shell';
-import type { BrowserAPI, LinkTarget } from '../shared/browser';
+import type { BrowserAPI, BrowserAppearance, LinkTarget } from '../shared/browser';
 import type { SessionCheckout, CheckoutContext, CheckoutInfo } from '../shared/sessionCheckout';
 import type { BranchFacts } from '../shared/branchFacts';
 import type { BranchPullRequestAnswer } from '../shared/branchPullRequest';
@@ -30,7 +30,7 @@ import type { OpenInAPI } from '../shared/openIn';
 import type { ConversationSignInChange } from '../shared/harnessSignIn';
 import { CONVERSATION_PORT_MESSAGE } from '../shared/machineConversation';
 import type { ConversationAPI } from '../shared/machineConversation';
-import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron';
 import type {
   TerminalCreateOptions,
   TerminalSnapshot,
@@ -575,6 +575,10 @@ contextBridge.exposeInMainWorld('preferencesAPI', {
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_WORKTREE_CLEANUP, rules),
   setLinkTarget: (target: LinkTarget): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_LINK_TARGET, target),
+  setBrowserDefaultZoom: (zoom: number): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_ZOOM, zoom),
+  setBrowserDefaultAppearance: (appearance: BrowserAppearance): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_APPEARANCE, appearance),
   setAutoSettleDays: (days: number): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_AUTO_SETTLE_DAYS, days),
   acknowledgeAutoSettle: (): Promise<void> =>
@@ -757,6 +761,30 @@ function readLabsArgument(): Labs {
 }
 
 contextBridge.exposeInMainWorld('labsAPI', readLabsArgument());
+
+/**
+ * Holds this window's zoom on its own document: at the level View › Zoom In
+ * keeps for every window (`--consola-zoom`, `appZoom.ts`), or else at the one
+ * Chromium kept for the page, so nothing on screen moves.
+ *
+ * It is what lets each browser tab keep its own zoom. On Electron 43 a
+ * `<webview>` page's new document gets a zoom of its own, rather than its
+ * site's, only while the window showing it has one (`BrowserService`'s
+ * `applyZoom`), and `webFrame.setZoomLevel` is the one way to give the window
+ * one. Electron 44's `zoomMode: 'isolated'` web preference does it directly.
+ */
+function holdWindowZoom(): void {
+  const prefix = '--consola-zoom=';
+  const kept = process.argv.find((value) => value.startsWith(prefix))?.slice(prefix.length);
+  const level = kept === undefined || kept === '' ? Number.NaN : Number(kept);
+  try {
+    webFrame.setZoomLevel(Number.isFinite(level) ? level : webFrame.getZoomLevel());
+  } catch (error) {
+    console.warn('Could not hold the window’s zoom:', error);
+  }
+}
+
+holdWindowZoom();
 
 contextBridge.exposeInMainWorld('openInAPI', {
   list: () => ipcRenderer.invoke(IPC_CHANNELS.OPEN_IN_LIST),

@@ -1,4 +1,9 @@
-import { MAX_HISTORY_PER_WORKSPACE, MAX_TABS_PER_SESSION } from '../../shared/browser';
+import {
+  isBrowserAppearance,
+  MAX_HISTORY_PER_WORKSPACE,
+  MAX_TABS_PER_SESSION,
+} from '../../shared/browser';
+import { normalizeZoom } from '../../shared/browserTools';
 import type {
   BrowserHistoryEntry,
   BrowserStateFile,
@@ -57,7 +62,12 @@ function normalizeTab(value: unknown): BrowserTab | null {
   // that an agent opened the page.
   if (openedBy !== 'person' && openedBy !== 'agent') return null;
   // A file written before the cap, or by hand, is repaired as it loads.
-  return { id, url: storableAddress(url), title, openedBy };
+  const tab: BrowserTab = { id, url: storableAddress(url), title, openedBy };
+  // A zoom off the levels lands on the nearest; an appearance that is none is
+  // left out, which reads as the computer's own.
+  if (value.zoom !== undefined) tab.zoom = normalizeZoom(value.zoom);
+  if (isBrowserAppearance(value.appearance)) tab.appearance = value.appearance;
+  return tab;
 }
 
 /**

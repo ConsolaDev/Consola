@@ -64,10 +64,13 @@ export function decideAttach(
   //
   // Dropping Electron's defaults is deliberate too: `disablePopups: true` goes,
   // so a popup now reaches `setWindowOpenHandler` (where `popupPolicy` decides
-  // it), and `zoomFactor` goes, so guests start at
-  // 100%.
+  // it). `zoomFactor` is set, not copied from the window: with it, Electron 43
+  // gives each new document of the guest a zoom of its own frame rather than
+  // its host's (`BrowserService`, "A tab keeps its own zoom"), and main then
+  // puts the tab's zoom on it.
   const webPreferences: WebPreferences = {
     partition: params.partition,
+    zoomFactor: 1,
     nodeIntegration: false,
     nodeIntegrationInSubFrames: false,
     contextIsolation: true,

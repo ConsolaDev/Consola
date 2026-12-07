@@ -1,3 +1,5 @@
+import { BrowserAppearanceOption } from './BrowserAppearanceOption';
+import { BrowserZoomOption } from './BrowserZoomOption';
 import { LinkTargetOption } from './LinkTargetOption';
 import './styles.css';
 
@@ -23,8 +25,8 @@ export function BrowserSection() {
 
       <h3 className="settings-modal-group-title">Advanced</h3>
       {/* Default browser viewport */}
-      {/* Default browser zoom */}
-      {/* Default browser appearance */}
+      <BrowserZoomOption />
+      <BrowserAppearanceOption />
     </div>
   );
 }

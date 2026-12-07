@@ -85,6 +85,8 @@ export const IPC_CHANNELS = {
   PREFERENCES_SET_WORKTREE_CLEANUP: 'preferences:set-worktree-cleanup',
   PREFERENCES_SET_LINK_TARGET: 'preferences:set-link-target', // where clicked links open: the default browser or Consola's
   PREFERENCES_SET_CONVERSATION_RUNTIME_MODE: 'preferences:set-conversation-runtime-mode', // the person's last choice in a conversation's permissions switcher
+  PREFERENCES_SET_BROWSER_DEFAULT_ZOOM: 'preferences:set-browser-default-zoom', // the zoom a new browser tab opens at
+  PREFERENCES_SET_BROWSER_DEFAULT_APPEARANCE: 'preferences:set-browser-default-appearance', // the colour scheme a new browser tab's pages prefer
   WORKTREE_CLEANUP_PREVIEW: 'worktree-cleanup:preview', // renderer -> main: what the rules would remove now, and why the rest stays
   WORKTREE_CLEANUP_RUN: 'worktree-cleanup:run', // renderer -> main: "Clean up now"; answers the report
   WORKTREE_CLEANUP_HISTORY: 'worktree-cleanup:history', // renderer -> main: what was removed and rebuilt, newest first
@@ -233,7 +235,7 @@ export const IPC_CHANNELS = {
   BROWSER_HARD_RELOAD: 'browser:hard-reload', // Reload a tab ignoring its cache
   BROWSER_FIND: 'browser:find', // Search a tab's page for text
   BROWSER_STOP_FIND: 'browser:stop-find', // Clear a tab's find highlights
-  BROWSER_ZOOM: 'browser:zoom', // Step, reset or read a tab's zoom level
+  BROWSER_ZOOM: 'browser:zoom', // Step, reset or read a tab's own zoom factor
   BROWSER_DEVTOOLS: 'browser:devtools', // Open a tab's DevTools in their own window
   BROWSER_HISTORY: 'browser:history', // The sender's workspace's visited pages, newest first
   BROWSER_CERTIFICATE_CONTINUE: 'browser:certificate-continue', // Trust a refused loopback certificate and reload

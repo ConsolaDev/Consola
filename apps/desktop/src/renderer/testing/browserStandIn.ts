@@ -149,8 +149,8 @@ export function browserStandIn({
     hardReload: async () => {},
     find: async () => {},
     stopFind: async () => {},
-    // 0 is 100%: there is no page to zoom.
-    zoom: async () => 0,
+    // A tab's own zoom is main's; here every tab stays at 100%.
+    zoom: async () => 1,
     openDevTools: async () => {},
     history: async () => structuredClone(history.get(windowWorkspace() || '') || []),
     // Nothing here starts a server.

@@ -22,13 +22,10 @@ class FakeGuest extends EventEmitter {
   findInPage = vi.fn();
   stopFindInPage = vi.fn();
   openDevTools = vi.fn();
-  zoomLevel = 0;
-  setZoomLevel = vi.fn((level: number) => {
-    this.zoomLevel = level;
+  zoomFactor = 1;
+  setZoomFactor = vi.fn((factor: number) => {
+    this.zoomFactor = factor;
   });
-  getZoomLevel() {
-    return this.zoomLevel;
-  }
   stop = vi.fn();
   close = vi.fn(() => {
     this.destroyed = true;
@@ -512,18 +509,80 @@ describe('page tools', () => {
     });
   });
 
-  it("steps zoom from the page's own level and reads it back", () => {
+  it("steps the tab's own zoom through the levels, keeps it, and puts it on the page", () => {
     const guest = bound();
-    expect(service.zoom('tab1', 'in')).toBe(0.5);
-    expect(service.zoom('tab1', 'in')).toBe(1);
-    expect(service.zoom('tab1', 'get')).toBe(1);
-    expect(guest.setZoomLevel).toHaveBeenCalledTimes(2);
-    expect(service.zoom('tab1', 'reset')).toBe(0);
+    // The tab's zoom went on its page as it bound.
+    expect(guest.setZoomFactor).toHaveBeenCalledWith(1);
+    expect(service.zoom('tab1', 'in')).toBe(1.1);
+    expect(service.zoom('tab1', 'in')).toBe(1.25);
+    expect(service.zoom('tab1', 'get')).toBe(1.25);
+    expect(guest.zoomFactor).toBe(1.25);
+    expect(store.getSession('s1')?.tabs[0].zoom).toBe(1.25);
+    expect(last().payload.snapshot.tabs[0].zoom).toBe(1.25);
+    expect(service.zoom('tab1', 'reset')).toBe(1);
+    expect(guest.zoomFactor).toBe(1);
   });
 
-  it('answers the default for a tab with no page', () => {
+  it('zooms one tab and never another, on the same site', () => {
+    const first = bound();
+    service.openTab('s1', 'https://a.com/other', 'person');
+    const second = new FakeGuest(12);
+    service.bindGuest('tab2', second.asWebContents(), winA);
+    service.zoom('tab1', 'out');
+    expect(first.zoomFactor).toBe(0.9);
+    expect(second.zoomFactor).toBe(1);
+    expect(service.zoom('tab2', 'get')).toBe(1);
+  });
+
+  it("keeps a tab's zoom when it has no page, for the page that mounts", () => {
     service.openTab('s1', 'https://a.com', 'person');
-    expect(service.zoom('tab1', 'in')).toBe(0);
+    expect(service.zoom('tab1', 'in')).toBe(1.1);
+    const guest = new FakeGuest(11);
+    service.bindGuest('tab1', guest.asWebContents(), winA);
+    expect(guest.zoomFactor).toBe(1.1);
+  });
+
+  it('answers 100% for a tab it does not know', () => {
+    expect(service.zoom('nope', 'in')).toBe(1);
+  });
+
+  it('puts the tab’s zoom on each new document once its navigation is over', () => {
+    const queued: Array<() => void> = [];
+    service = new BrowserService({
+      store,
+      workspaceIdForSession: (id) => sessionWorkspace[id],
+      findWindowForWorkspace: () => winA,
+      send: () => {},
+      clearPartition,
+      newId: () => `tab${++ids}`,
+      tabDefaults: () => ({ zoom: 1.5, appearance: 'dark' }),
+      later: (fn) => queued.push(fn),
+    });
+    const tab = service.openTab('s1', 'https://a.com', 'person');
+    expect(tab).toMatchObject({ zoom: 1.5, appearance: 'dark' });
+    const guest = new FakeGuest(11);
+    service.bindGuest('tab1', guest.asWebContents(), winA);
+    expect(guest.zoomFactor).toBe(1.5);
+    // Electron puts a new document at the window's zoom after the event.
+    guest.emit('did-navigate', {}, 'https://a.com/next');
+    guest.zoomFactor = 1;
+    expect(queued).toHaveLength(1);
+    queued.shift()?.();
+    expect(guest.zoomFactor).toBe(1.5);
+    // A page the tab let go of meanwhile is left alone.
+    guest.emit('did-navigate', {}, 'https://a.com/last');
+    service.unbindGuest('tab1');
+    guest.zoomFactor = 1;
+    queued.shift()?.();
+    expect(guest.zoomFactor).toBe(1);
+  });
+
+  it("puts every live tab's zoom back, after the window's zoom reached them", () => {
+    const first = bound();
+    service.zoom('tab1', 'in');
+    first.zoomFactor = 1.2;
+    service.reapplyZoom();
+    expect(first.zoomFactor).toBe(1.1);
   });
 
   it('opens DevTools detached', () => {
@@ -1442,7 +1501,7 @@ describe('certificates', () => {
 });
 
 describe('clearing browsing data', () => {
-  it('drops history and approvals, resets live zoom, and clears the partition', async () => {
+  it('drops history and approvals, keeps each tab’s zoom, and clears the partition', async () => {
     service.openTab('s1', 'https://a.com', 'person');
     service.openTab('s3', 'https://c.com', 'person');
     service.recordCommit('tab1', 'https://a.com/x', 'x');
@@ -1451,8 +1510,7 @@ describe('clearing browsing data', () => {
     service.certificates.approve('w2', '127.0.0.1', 'sha256/BBBB');
     const mine = new FakeGuest(31);
     const theirs = new FakeGuest(32);
-    mine.zoomLevel = 2;
-    theirs.zoomLevel = 2;
+    service.zoom('tab1', 'in');
     service.bindGuest('tab1', mine.asWebContents(), winA);
     service.bindGuest('tab2', theirs.asWebContents(), winB);
 
@@ -1462,8 +1520,8 @@ describe('clearing browsing data', () => {
     expect(store.getHistory('w2')).toHaveLength(1);
     expect(service.certificates.pinnedFor('w1', '127.0.0.1')).toBeUndefined();
     expect(service.certificates.pinnedFor('w2', '127.0.0.1')).toBeDefined();
-    expect(mine.zoomLevel).toBe(0);
-    expect(theirs.zoomLevel).toBe(2);
+    expect(mine.zoomFactor).toBe(1.1);
+    expect(service.zoom('tab1', 'get')).toBe(1.1);
     expect(clearPartition).toHaveBeenCalledWith('w1');
     expect(clearPartition).not.toHaveBeenCalledWith('w2');
     // Open pages stay open.

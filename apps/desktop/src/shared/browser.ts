@@ -34,6 +34,30 @@ export interface BrowserTab {
   title: string;
   /** Who opened the page: an agent's page is flagged until the person looks. */
   openedBy: 'person' | 'agent';
+  /**
+   * The tab's own zoom factor, one of `BROWSER_ZOOM_LEVELS`: the person's
+   * default when it opened, then whatever its zoom controls set. Absent on a
+   * tab from before tabs kept one, which is at 100%.
+   */
+  zoom?: number;
+  /**
+   * The colour scheme the tab's pages are told to prefer, the person's default
+   * when it opened. Absent on a tab from before tabs kept one: `system`.
+   */
+  appearance?: BrowserAppearance;
+}
+
+/**
+ * The colour scheme a tab's pages are told to prefer (`prefers-color-scheme`):
+ * the computer's own (`system`), or `light` or `dark` whatever it is set to.
+ */
+export type BrowserAppearance = 'system' | 'light' | 'dark';
+
+/** Every appearance, for validating what main reads or is sent. */
+export const BROWSER_APPEARANCES: readonly BrowserAppearance[] = ['system', 'light', 'dark'];
+
+export function isBrowserAppearance(value: unknown): value is BrowserAppearance {
+  return BROWSER_APPEARANCES.some((appearance) => appearance === value);
 }
 
 export interface SessionBrowser {
@@ -195,7 +219,7 @@ export interface BrowserAPI {
   /** Starts or continues a search of the page. `forward` false steps back; `next` continues the same text. */
   find(tabId: string, text: string, options: { forward: boolean; next: boolean }): Promise<void>;
   stopFind(tabId: string): Promise<void>;
-  /** Steps, resets or reads (`get`) the tab's zoom level, resolving the level now in force. */
+  /** Steps, resets or reads (`get`) the tab's own zoom, resolving its factor (1 is 100%). */
   zoom(tabId: string, step: ZoomStep | 'get'): Promise<number>;
   openDevTools(tabId: string): Promise<void>;
   /** Pages the sender's workspace visited, newest first. */

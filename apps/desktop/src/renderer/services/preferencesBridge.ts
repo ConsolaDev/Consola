@@ -1,5 +1,5 @@
 import type { RuntimeMode } from '@consola/conversation';
-import type { LinkTarget } from '../../shared/browser';
+import type { BrowserAppearance, LinkTarget } from '../../shared/browser';
 import { DEFAULT_PREFERENCES } from '../../shared/preferences';
 import type { Preferences } from '../../shared/preferences';
 import type { WorktreeCleanupRules } from '../../shared/worktreeCleanup';
@@ -32,6 +32,16 @@ export const preferencesBridge = {
   /** Where a link clicked in a conversation or a terminal opens. */
   setLinkTarget: async (target: LinkTarget): Promise<void> => {
     await getAPI()?.setLinkTarget(target);
+  },
+
+  /** The zoom a new browser tab opens at. */
+  setBrowserDefaultZoom: async (zoom: number): Promise<void> => {
+    await getAPI()?.setBrowserDefaultZoom(zoom);
+  },
+
+  /** The colour scheme a new browser tab's pages are told to prefer. */
+  setBrowserDefaultAppearance: async (appearance: BrowserAppearance): Promise<void> => {
+    await getAPI()?.setBrowserDefaultAppearance(appearance);
   },
 
   /** The person has read the one-time explanation, in whichever window. */

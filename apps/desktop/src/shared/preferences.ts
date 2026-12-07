@@ -1,5 +1,6 @@
 import type { AttentionRecord } from './attention';
-import type { LinkTarget } from './browser';
+import type { BrowserAppearance, LinkTarget } from './browser';
+import { DEFAULT_BROWSER_ZOOM } from './browserTools';
 import { DEFAULT_WORKTREE_CLEANUP_RULES } from './worktreeCleanup';
 import type { WorktreeCleanupRules } from './worktreeCleanup';
 import { DEFAULT_SNOOZE_PRESETS } from './snooze';
@@ -38,6 +39,21 @@ export interface Preferences {
    * with every open; a conversation the host already holds keeps its own.
    */
   conversationRuntimeMode: ConversationRuntimeMode;
+  /**
+   * The zoom a new browser tab opens at, one of `BROWSER_ZOOM_LEVELS` (1 is 100%). Each tab then
+   * keeps its own, so a change reaches only tabs opened after it.
+   */
+  browserDefaultZoom: number;
+  /**
+   * The colour scheme a new browser tab's pages are told to prefer. Each tab keeps the one it
+   * opened with, so a change reaches only tabs opened after it.
+   */
+  browserDefaultAppearance: BrowserAppearance;
+  /**
+   * The zoom level every Consola window is at (0 is 100%), as View › Zoom In last left them; null
+   * until it did, when each window starts at the level Chromium kept for it (`appZoom.ts`).
+   */
+  appZoomLevel: number | null;
 }
 
 /**
@@ -85,6 +101,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
   snoozeAtUsageLimit: false,
   linkTarget: 'system',
   conversationRuntimeMode: 'approval-required',
+  browserDefaultZoom: DEFAULT_BROWSER_ZOOM,
+  browserDefaultAppearance: 'system',
+  appZoomLevel: null,
 };
 
 /**

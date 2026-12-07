@@ -33,6 +33,9 @@ describe('PreferencesService', () => {
       snoozeAtUsageLimit: false,
       linkTarget: 'system',
       conversationRuntimeMode: 'approval-required',
+      browserDefaultZoom: 1,
+      browserDefaultAppearance: 'system',
+      appZoomLevel: null,
     });
   });
 
@@ -76,6 +79,9 @@ describe('PreferencesService', () => {
       snoozeAtUsageLimit: false,
       linkTarget: 'system',
       conversationRuntimeMode: 'approval-required',
+      browserDefaultZoom: 1,
+      browserDefaultAppearance: 'system',
+      appZoomLevel: null,
     });
   });
 
@@ -187,6 +193,65 @@ describe('PreferencesService', () => {
     fs.writeFileSync(file(), JSON.stringify({ conversationRuntimeMode: 'yolo' }));
     next.load();
     expect(next.get().conversationRuntimeMode).toBe('approval-required');
+  });
+
+  it("keeps new browser tabs' zoom and appearance, persists them, and ignores what is neither", () => {
+    const service = build();
+    service.load();
+    const listener = vi.fn();
+    service.onChange(listener);
+    service.setBrowserDefaultZoom(1.5);
+    // Not a level, not a number: both ignored.
+    service.setBrowserDefaultZoom(1.2);
+    service.setBrowserDefaultZoom('2');
+    service.setBrowserDefaultAppearance('dark');
+    service.setBrowserDefaultAppearance('sepia');
+    expect(service.get()).toMatchObject({
+      browserDefaultZoom: 1.5,
+      browserDefaultAppearance: 'dark',
+    });
+    expect(listener).toHaveBeenCalledTimes(2);
+    const next = build();
+    next.load();
+    expect(next.get()).toMatchObject({
+      browserDefaultZoom: 1.5,
+      browserDefaultAppearance: 'dark',
+    });
+  });
+
+  it('reads a stored browser zoom as the nearest level, and a broken one as the default', () => {
+    const read = (stored: Record<string, unknown>) => {
+      fs.writeFileSync(file(), JSON.stringify(stored));
+      const service = build();
+      service.load();
+      const { browserDefaultZoom, browserDefaultAppearance } = service.get();
+      return { browserDefaultZoom, browserDefaultAppearance };
+    };
+    expect(read({ browserDefaultZoom: 0.66, browserDefaultAppearance: 'light' })).toEqual({
+      browserDefaultZoom: 0.67,
+      browserDefaultAppearance: 'light',
+    });
+    expect(read({ browserDefaultZoom: 'huge', browserDefaultAppearance: 'Dark' })).toEqual({
+      browserDefaultZoom: 1,
+      browserDefaultAppearance: 'system',
+    });
+  });
+
+  it("keeps the windows' zoom level, persists it, and ignores what is no level", () => {
+    const service = build();
+    service.load();
+    expect(service.get().appZoomLevel).toBeNull();
+    service.setAppZoomLevel(1.5);
+    service.setAppZoomLevel(Number.NaN);
+    service.setAppZoomLevel(40);
+    service.setAppZoomLevel('2');
+    expect(service.get().appZoomLevel).toBe(1.5);
+    const next = build();
+    next.load();
+    expect(next.get().appZoomLevel).toBe(1.5);
+    fs.writeFileSync(file(), JSON.stringify({ appZoomLevel: 'big' }));
+    next.load();
+    expect(next.get().appZoomLevel).toBeNull();
   });
 
   it('persists a changed threshold, and 0 means off', () => {
