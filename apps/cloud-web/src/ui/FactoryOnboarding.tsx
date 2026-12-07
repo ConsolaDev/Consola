@@ -255,13 +255,20 @@ export function FactoryOnboarding({
     shownGoal(goalOptions(listedTemplates, goalQuery, DESCRIBED_WORDS), goalIdOf(draft.origin)) ===
       null;
 
+  // What had the keyboard as the dialog opened (read before it mounts), which gets it back as the
+  // dialog goes, however it is closed.
+  const [opener] = useState(() => document.activeElement);
+
   // A modal dialog, so the dashboard behind it is inert.
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
     if (!element.open) element.showModal();
-    return () => element.close();
-  }, []);
+    return () => {
+      element.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, [opener]);
 
   // A step with a field of its own puts the keyboard there as it mounts; any other gives it to
   // the step's main button, so it never falls to the page.

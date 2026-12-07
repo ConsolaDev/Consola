@@ -126,15 +126,15 @@ export function ModelStep({
         {keys !== null && keys.kind !== 'loaded' && <p className="fo-quiet">{KEYS_UNREAD}</p>}
         {help === 'off' && <p className="fo-note">{KEYS_OFF}</p>}
         {help === 'ask' && <p className="fo-note">{askForKeyWords(harness)}</p>}
-        {help === 'enter' && (
+        {/* A key saved here keeps its field, as Settings › Model keys does: the keyboard stays on
+            it after Save, and a second key typed there replaces the first. */}
+        {(help === 'enter' || (help === 'ready' && savedFor === harness)) && (
           <KeyField
             harness={harness}
             workspace={workspace}
             onSaved={async () => {
               setSavedFor(harness);
               await onKeysChanged();
-              // The field goes once the key reads as set: the keyboard stays on the harness.
-              chosen.current?.focus();
             }}
           />
         )}
@@ -159,8 +159,8 @@ export function ModelStep({
 /**
  * The key for the harness chosen, as Settings › Model keys takes one: a password field, cleared
  * as the request leaves whatever the answer, read-only (never disabled, which would drop the
- * keyboard) while it is on its way. Enter saves the key, not the factory. Once saved, the step
- * shows its check in the field's place.
+ * keyboard) while it is on its way, and given the keyboard back once it is answered. Enter saves
+ * the key, not the factory. Once saved, the step shows its check under the field.
  */
 function KeyField({
   harness,
