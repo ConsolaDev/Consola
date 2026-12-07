@@ -8,10 +8,9 @@
 
 # Secrets and local data. No image holds a .env: every setting arrives as an environment
 # variable when the container runs.
-.env
-.env.*
-**/.env
-**/.env.*
+# Every name that starts with .env (.env.local, .envrc, an editor's .env~), as .gitignore says.
+.env*
+**/.env*
 !**/.env.example
 **/.data
 *.pem

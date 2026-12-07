@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 
 # Consola Cloud's API (apps/cloud-api) as a container. Build it from the repository's root, naming
 # the commit it is built from:
@@ -15,8 +15,12 @@
 # they drift. README.md, "Run the whole cloud with Docker", runs it beside the rest of the cloud.
 
 # ── The workspace, pruned to the API and the workspace packages it needs ──────────────────────
-FROM node:26.13.1-trixie-slim AS prune
-RUN npm install --global --no-audit --no-fund turbo@2.11.3
+FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS prune
+# Turborepo and pnpm at the repository's pins, every tarball checked against its sha512 in
+# tools/image-tools/package-lock.json: npm ci refuses one that differs.
+COPY tools/image-tools/package.json tools/image-tools/package-lock.json /image-tools/
+RUN npm ci --prefix /image-tools --no-audit --no-fund --no-update-notifier
+ENV PATH=/image-tools/node_modules/.bin:$PATH
 # The commit goes into the image's labels, so a build that names none, or not a whole one, stops.
 ARG CONSOLA_COMMIT
 RUN case "$CONSOLA_COMMIT" in *[!0-9a-f]*|'') false ;; esac && [ "${#CONSOLA_COMMIT}" -eq 40 ] \
@@ -26,8 +30,12 @@ COPY . .
 RUN turbo prune @consola/cloud-api --docker --out-dir /pruned
 
 # ── Build it, then keep only the production dependencies ──────────────────────────────────────
-FROM node:26.13.1-trixie-slim AS build
-RUN npm install --global --no-audit --no-fund pnpm@12.21.0
+FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS build
+# Turborepo and pnpm at the repository's pins, every tarball checked against its sha512 in
+# tools/image-tools/package-lock.json: npm ci refuses one that differs.
+COPY tools/image-tools/package.json tools/image-tools/package-lock.json /image-tools/
+RUN npm ci --prefix /image-tools --no-audit --no-fund --no-update-notifier
+ENV PATH=/image-tools/node_modules/.bin:$PATH
 WORKDIR /repo
 # The manifests and the lockfile first, so a change to the source alone installs nothing again.
 COPY --from=prune /pruned/json/ ./
@@ -43,7 +51,7 @@ RUN --mount=type=cache,id=consola-pnpm-store,target=/pnpm-store \
       --filter '@consola/cloud-api...'
 
 # ── What runs ─────────────────────────────────────────────────────────────────────────────────
-FROM node:26.13.1-trixie-slim
+FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5
 # It runs one program and installs nothing.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 # dist/ with the migrations (drizzle/) beside it, where dist/persistence/database.js reads them.

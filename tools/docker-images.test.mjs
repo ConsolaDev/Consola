@@ -1,9 +1,10 @@
 // Holds the cloud's images to the repository's pins and to what every image promises: each
 // Dockerfile in a package's own folder (every one an app's today, apps/<app>/Dockerfile; one in
 // packages/<name>/ is held too, since CI builds it as well) builds on engines.node's Node with
-// packageManager's pnpm and the root's Turborepo, from exact base images, for its own package,
-// refuses to build without the commit it is of, names it in its labels, and runs as a user that
-// is not root. The other places that name Node or pnpm (CI's setup, the release build, Vercel's
+// packageManager's pnpm and the root's Turborepo, the two installed from tools/image-tools's
+// lockfile, each tarball checked against its sha512, from base images and a frontend pinned by
+// digest, for its own package, refuses to build without the commit it is of, names it in its
+// labels, and runs as a user that is not root. The other places that name Node or pnpm (CI's setup, the release build, Vercel's
 // commands) are held to the same pins (AGENTS.md, the Node pin).
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -18,6 +19,18 @@ const manifest = JSON.parse(read('package.json'));
 const NODE = manifest.engines.node;
 const PNPM = manifest.packageManager.replace(/^pnpm@/, '');
 const TURBO = manifest.devDependencies.turbo;
+
+/** The tools every image is built with, and the lockfile npm ci checks their tarballs against. */
+const TOOLS = JSON.parse(read('tools/image-tools/package.json'));
+const TOOLS_LOCK = JSON.parse(read('tools/image-tools/package-lock.json'));
+const TOOLS_INSTALL = [
+  'COPY tools/image-tools/package.json tools/image-tools/package-lock.json /image-tools/',
+  'RUN npm ci --prefix /image-tools --no-audit --no-fund --no-update-notifier',
+  'ENV PATH=/image-tools/node_modules/.bin:$PATH',
+].join('\n');
+
+/** How to move a pinned image to what its tag names now, for the messages below. */
+const BUMP = "docker buildx imagetools inspect <image>:<tag> --format '{{json .Manifest.Digest}}'";
 
 /** Every Dockerfile in a package's own folder, with that package's name. */
 const DOCKERFILES = ['apps', 'packages'].flatMap((group) =>
@@ -67,6 +80,54 @@ test("every Dockerfile's Node, pnpm and Turborepo are the repository's pins", ()
   }
 });
 
+test("the tools every image is built with are the repository's pins", () => {
+  assert.deepEqual(
+    TOOLS.dependencies,
+    { pnpm: PNPM, turbo: TURBO },
+    "tools/image-tools/package.json names packageManager's pnpm and the root's turbo",
+  );
+  assert.deepEqual(
+    TOOLS.allowScripts,
+    { [`pnpm@${PNPM}`]: true },
+    "tools/image-tools/package.json lets pnpm's install script run, for that version alone",
+  );
+  const root = TOOLS_LOCK.packages[''];
+  assert.deepEqual(
+    root.dependencies,
+    TOOLS.dependencies,
+    'tools/image-tools/package-lock.json is stale: run npm install --package-lock-only there',
+  );
+  assert.equal(TOOLS_LOCK.packages['node_modules/pnpm']?.version, PNPM);
+  assert.equal(TOOLS_LOCK.packages['node_modules/turbo']?.version, TURBO);
+});
+
+test('every tool an image is built with is checked against its sha512', () => {
+  const entries = Object.entries(TOOLS_LOCK.packages).filter(([key]) => key !== '');
+  assert.ok(entries.length > 0, 'tools/image-tools/package-lock.json locks the tools');
+  for (const [key, entry] of entries) {
+    assert.match(
+      entry.resolved ?? '',
+      /^https:\/\/registry\.npmjs\.org\//,
+      `${key} comes from npm`,
+    );
+    assert.match(entry.integrity ?? '', /^sha512-[A-Za-z0-9+/]+={0,2}$/, `${key} has its sha512`);
+  }
+  for (const { path, text } of DOCKERFILES) {
+    assert.doesNotMatch(
+      text,
+      /\bnpm (install|i|add)\b|(^|[\s;&|(])npx\s/m,
+      `${path} installs nothing unchecked`,
+    );
+    for (const stage of stagesOf(text)) {
+      if (!/\b(turbo|pnpm) /.test(stage.text.replaceAll(/^#.*$/gm, ''))) continue;
+      assert.ok(
+        stage.text.includes(TOOLS_INSTALL),
+        `${path}: the stage FROM ${stage.image} runs turbo or pnpm, so it installs them from tools/image-tools`,
+      );
+    }
+  }
+});
+
 test('the other places that name Node or pnpm name the pins', () => {
   for (const path of ['.github/actions/setup/action.yml', '.github/workflows/release.yml']) {
     const versions = [...read(path).matchAll(/node-version: (\S+)/g)].map((match) => match[1]);
@@ -84,16 +145,39 @@ test('the other places that name Node or pnpm name the pins', () => {
   }
 });
 
-test('every base image is an exact version', () => {
+test('every base image is an exact version, pinned by its digest', () => {
+  const digests = new Map();
   for (const { path, text } of DOCKERFILES) {
     for (const { image } of stagesOf(text)) {
       assert.match(
         image,
-        /^[a-z0-9./-]+:\d+\.\d+\.\d+(-[a-z0-9.-]+)?(@sha256:[0-9a-f]{64})?$/,
-        `${path}: FROM ${image}`,
+        /^[a-z0-9./-]+:\d+\.\d+\.\d+(-[a-z0-9.-]+)?@sha256:[0-9a-f]{64}$/,
+        `${path}: FROM ${image} names an exact tag and its digest (${BUMP})`,
       );
+      const [tag, digest] = image.split('@');
+      digests.set(tag, [...(digests.get(tag) ?? []), `${digest} (${path})`]);
     }
   }
+  for (const [tag, pins] of digests) {
+    assert.equal(
+      new Set(pins.map((pin) => pin.split(' ')[0])).size,
+      1,
+      `${tag} is pinned to one digest everywhere: ${pins.join(', ')}`,
+    );
+  }
+});
+
+test("every Dockerfile's frontend is one exact version, pinned by its digest", () => {
+  const frontends = DOCKERFILES.map(({ path, text }) => {
+    const first = text.split('\n')[0];
+    assert.match(
+      first,
+      /^# syntax=docker\/dockerfile:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/,
+      `${path}: its first line names an exact frontend and its digest (${BUMP})`,
+    );
+    return first;
+  });
+  assert.equal(new Set(frontends).size, 1, 'every Dockerfile names the same frontend');
 });
 
 test('every Dockerfile builds its own package', () => {
@@ -140,7 +224,11 @@ test('every image runs as a user that is not root', () => {
 
 test('no build reads a .env, a key or local data', () => {
   const ignored = read('.dockerignore').split('\n');
-  for (const pattern of ['**/.env', '**/.env.*', '!**/.env.example', '**/.data', '**/*.pem']) {
+  for (const pattern of ['.env*', '**/.env*', '!**/.env.example', '**/.data', '**/*.pem']) {
     assert.ok(ignored.includes(pattern), `.dockerignore lists ${pattern}`);
   }
+  assert.ok(
+    ignored.indexOf('!**/.env.example') > ignored.indexOf('**/.env*'),
+    '.dockerignore lets .env.example back in after it leaves every .env* out',
+  );
 });

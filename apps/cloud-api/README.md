@@ -167,7 +167,9 @@ Then open `http://localhost:8080`.
   door (Caddy, `apps/cloud-web/Caddyfile`) is the one proxy before it, at a
   fixed address on a network of its own, which is the API's
   `TRUSTED_PROXIES` ("Run", above), and it sets `X-Forwarded-For` to the
-  address its caller connected from. To move a port, change it in a
+  address its caller connected from. It writes no access log, and its error
+  log (a 502 while the API is down) takes an invite's or a Slack link's token
+  and every query out of the address it names. To move a port, change it in a
   `compose.override.yaml` beside `compose.yaml` (compose reads both), and the
   address in `.env` that names it (`PUBLIC_URL`, `SESSION_GATEWAY_URL`…).
 - **Postgres** keeps its data in the `consola-cloud-postgres` volume, the one
@@ -200,6 +202,17 @@ Then open `http://localhost:8080`.
   production dependencies alone, and holds no `.env` or key (`.dockerignore`):
   every setting arrives as an environment variable when it runs. CI builds
   the image of every service a change affects, and pushes it nowhere.
+- **What an image is built from is pinned** (`tools/docker-images.test.mjs`
+  holds each pin). Every base image and the Dockerfiles' frontend
+  (`# syntax=`) name an exact tag and its digest, the same digest in every
+  Dockerfile. To move one, read what its tag names now and put that digest in
+  every Dockerfile that uses it:
+  `docker buildx imagetools inspect node:26.13.1-trixie-slim --format '{{json .Manifest.Digest}}'`.
+  Turborepo and pnpm come from `tools/image-tools/`, installed with `npm ci`,
+  which refuses a tarball whose sha512 is not the lockfile's. To move one,
+  change its version there (pnpm's in `allowScripts` too, which lets its
+  install script link its binary), then run
+  `npm install --package-lock-only` in that folder.
 
 ## Connect GitHub
 

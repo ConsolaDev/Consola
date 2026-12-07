@@ -131,15 +131,19 @@ tools.
 Tooling runs on one exact Node version, named in places that move together:
 `engines.node` (which Vercel reads), CI's setup
 (`.github/actions/setup/action.yml`), the release build and the cloud's
-Dockerfiles (`node:<version>-trixie-slim`). Pin
+Dockerfiles (`node:<version>-trixie-slim@sha256:<digest>`). Pin
 an exact version, never a range: Vercel resolves a range to the newest major
 it offers, so a range can move the website onto a new Node unannounced.
 Node 26 ships without corepack, so `vercel.json`
-runs pnpm through `npx pnpm@<version>`, and each Dockerfile installs
-`pnpm@<version>`: keep that version equal to `packageManager`, and a
-Dockerfile's `turbo@<version>` equal to the root's. `tools/docker-images.test.mjs`
-(in CI's `lint` job) fails when any of them drifts. Electron bundles its own
-Node, so none of this changes the app's runtime.
+runs pnpm through `npx pnpm@<version>`: keep that version equal to
+`packageManager`. The Dockerfiles install pnpm and Turborepo from
+`tools/image-tools/` with `npm ci`, which checks every tarball against its
+sha512 in that folder's lockfile: keep its pnpm equal to `packageManager` and
+its turbo to the root's. Every base image, and the Dockerfiles' frontend
+(`# syntax=`), is pinned by digest as well as by exact tag, one digest per tag
+across the Dockerfiles. `tools/docker-images.test.mjs` (in CI's `lint` job)
+fails when any of them drifts. Electron bundles its own Node, so none of this
+changes the app's runtime.
 
 `.env` files are gitignored, so a new git worktree has none, and an app that
 needs one (`apps/cloud-api/.env`, say) will not start there. `pnpm install`
@@ -179,9 +183,9 @@ The script also holds five rules the package graph cannot see:
   reads it: cloud-web, the desktop, the website and
   `@consola/conversation-ui`, whose builds run its guard.
   `ci-scope.test.mjs` fails when another package reads it.
-- A change to `.dockerignore` (`IMAGE_INPUTS`), which every image's build
-  reads, checks every package with a `Dockerfile`, so each image is built
-  again. A package's own `Dockerfile` is in its folder, so the graph counts it.
+- A change to `.dockerignore` or to `tools/image-tools/` (the tools every
+  image is built with, `IMAGE_INPUTS`), which every image's build reads,
+  checks every package with a `Dockerfile`, so each image is built again. A package's own `Dockerfile` is in its folder, so the graph counts it.
 - A change to CI itself, the root `package.json`, `pnpm-workspace.yaml`,
   `turbo.json`, `tsconfig.base.json` or `patches/` checks everything.
 - A push to main checks everything.

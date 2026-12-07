@@ -60,10 +60,15 @@ const WEBSITE_DEPLOY = new Set([
 
 /**
  * Files outside every package that every image's build reads: `.dockerignore` says what each
- * Dockerfile's build may read. A change to one builds every package's image again (`images`). A
- * package's own Dockerfile is in its folder, so the graph counts it as the package's.
+ * Dockerfile's build may read, and `tools/image-tools/` holds the tools each one installs (turbo
+ * and pnpm, checked against their lockfile). A change to one builds every package's image again
+ * (`images`). A package's own Dockerfile is in its folder, so the graph counts it as the package's.
  */
-export const IMAGE_INPUTS = ['.dockerignore'];
+export const IMAGE_INPUTS = [
+  '.dockerignore',
+  'tools/image-tools/package.json',
+  'tools/image-tools/package-lock.json',
+];
 
 const matches = (file, pattern) =>
   pattern.endsWith('/') ? file.startsWith(pattern) : file === pattern;

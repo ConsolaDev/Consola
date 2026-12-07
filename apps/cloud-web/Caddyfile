@@ -6,18 +6,33 @@
 #   PORT             where it listens (8080)
 #   API_UPSTREAM     where cloud-api is (cloud-api:3100, the API's service in compose.yaml)
 #   TRUSTED_PROXIES  the proxies in front of this one, ranges separated by spaces, whose
-#                    X-Forwarded-For it keeps and adds to; none by default
+#                    X-Forwarded-For it keeps and adds to; by default this container's own
+#                    loopback alone (127.0.0.1/32), so every caller's is replaced
 #
 # The API takes a client's address from X-Forwarded-For only from a proxy its own TRUSTED_PROXIES
 # names (apps/cloud-api/README.md, "Run"), so this one must be named there. It sets the header to
 # the address its caller connected from, and drops what a caller that is none of its own
-# TRUSTED_PROXIES wrote there. It writes no access log: an invite's token travels in a path.
+# TRUSTED_PROXIES wrote there.
+#
+# It writes no access log, and its error log keeps no credential an address carries: an invite's
+# or a Slack link's token travels in a path, an OAuth callback's code and state in a query.
 {
 	admin off
 	auto_https off
 	persist_config off
 	servers {
 		trusted_proxies static {$TRUSTED_PROXIES:127.0.0.1/32}
+	}
+	# Caddy logs each request it could not serve (a 502 while the API is down) with its address.
+	# The address keeps its path, with an invite's or a Slack link's token taken out, and no query.
+	# build/frontDoor.test.ts holds the paths to the API's routes that take a token.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "(?i)^(/api/(?:invitations|slack/link-requests)/)[^/?]+|([?]).+" "${1}${2}REDACTED"
+			}
+		}
 	}
 }
 
@@ -38,10 +53,18 @@
 			X-Frame-Options "DENY"
 			X-Content-Type-Options "nosniff"
 		}
-		# What Vite names by its content is kept for good; everything else is asked about again.
-		@hashed path /assets/*
+		# What Vite names by its content is kept for good, once it is there; everything else, a
+		# missing asset's 404 included, is asked about again, so an asset a rolling deploy has not
+		# served yet is not held as missing by a cache for a year.
+		@hashed {
+			path /assets/*
+			file
+		}
 		header @hashed Cache-Control "public, max-age=31536000, immutable"
-		@named not path /assets/*
+		@named not {
+			path /assets/*
+			file
+		}
 		header @named Cache-Control "no-cache"
 		file_server
 	}
