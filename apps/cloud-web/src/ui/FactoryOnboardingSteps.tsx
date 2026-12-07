@@ -24,7 +24,13 @@ import {
   TEMPLATES_LOADING_WORDS,
   templatesUnreadWords,
 } from '../domain/factoryOnboardingMessages';
-import { goalIdOf, goalOptions, isListKey, movedTo } from '../domain/factoryOnboardingView';
+import {
+  goalIdOf,
+  goalOptions,
+  isListKey,
+  movedTo,
+  shownGoal,
+} from '../domain/factoryOnboardingView';
 import type { GoalOption } from '../domain/factoryOnboardingView';
 import type { NewFactoryProblem, TemplatesAnswer } from '../domain/factories';
 import type { Team } from '../domain/teams';
@@ -59,35 +65,46 @@ type OriginOption = Extract<GoalOption, { kind: 'origin' }>;
 /**
  * What the factory should do: a search over a listbox of origins, Start from scratch first, then
  * the API's templates, then the origin that comes later. The keyboard stays in the search: the
- * arrows, Home and End move the choice, and Enter goes on with it.
+ * arrows, Home and End move the choice, and Enter goes on with it. A search that hides the choice
+ * moves it to the first row it shows (`shownGoal`), so the picture always shows what Enter takes.
  */
 export function GoalStep({
   headingId,
   templates,
   chosen,
+  query,
   words,
   onChoose,
+  onQuery,
   onRetry,
 }: {
   headingId: string;
   templates: TemplatesAnswer | null;
   chosen: Origin | null;
+  /** The search, which the dialog keeps: with no row shown, nothing goes on. */
+  query: string;
   /** Why the step cannot be left yet, once the person tried. */
   words: string | null;
   onChoose: (origin: Origin) => void;
+  onQuery: (query: string) => void;
   onRetry: () => Promise<void>;
 }) {
   const listId = useId();
   const search = useRef<HTMLInputElement>(null);
-  const [query, setQuery] = useState('');
   const [retrying, setRetrying] = useState(false);
   const listed = templates?.kind === 'listed' ? templates.templates : [];
   const options = goalOptions(listed, query, DESCRIBED_WORDS);
   const chosenId = goalIdOf(chosen);
-  const shownId = options.some((option) => option.id === chosenId) ? chosenId : null;
+  const shown = shownGoal(options, chosenId);
+  const shownId = shown?.id ?? null;
   const optionId = (id: string) => `${listId}-${id}`;
 
   useEffect(() => search.current?.focus(), []);
+
+  // The choice follows the row shown, as the search or the templates' arrival hides it.
+  useEffect(() => {
+    if (shown !== null && shown.id !== chosenId) onChoose(shown.origin);
+  });
 
   useEffect(() => {
     if (shownId) document.getElementById(optionId(shownId))?.scrollIntoView({ block: 'nearest' });
@@ -101,7 +118,7 @@ export function GoalStep({
   }
 
   const row = (option: OriginOption) => {
-    const selected = option.id === chosenId;
+    const selected = option.id === shownId;
     const props = {
       id: optionId(option.id),
       role: 'option',
@@ -145,7 +162,7 @@ export function GoalStep({
           autoComplete="off"
           spellCheck={false}
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => onQuery(event.target.value)}
           onKeyDown={onKeyDown}
         />
       </div>

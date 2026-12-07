@@ -68,6 +68,18 @@ export function goalOptions(
   return described ? [...origins, { kind: 'coming', id: DESCRIBED_ID }] : origins;
 }
 
+/**
+ * The row the goal's list shows chosen: the chosen origin's while the search shows it, else the
+ * first origin the search shows (the choice follows it), else none, and then nothing goes on.
+ */
+export function shownGoal(
+  options: readonly GoalOption[],
+  chosenId: string | null,
+): OriginOption | null {
+  const picks = options.filter((option): option is OriginOption => option.kind === 'origin');
+  return picks.find((option) => option.id === chosenId) ?? picks[0] ?? null;
+}
+
 /** The id of an origin, as the goal's list names its row. */
 export function goalIdOf(origin: Origin | null): string | null {
   if (origin === null) return null;

@@ -42,6 +42,7 @@ import {
   ACTION_WORDS,
   continueRefusalWords,
   createRefusalWords,
+  DESCRIBED_WORDS,
   fillRefusalWords,
   INTRO_SLIDES,
   PROGRESS_LABEL,
@@ -49,10 +50,13 @@ import {
 } from '../domain/factoryOnboardingMessages';
 import {
   backStep,
+  goalIdOf,
+  goalOptions,
   keyStateOf,
   likelyHandle,
   nextStep,
   progressOf,
+  shownGoal,
   shownName,
 } from '../domain/factoryOnboardingView';
 import { isInstalled } from '../domain/slack';
@@ -219,6 +223,7 @@ export function FactoryOnboarding({
   // again) is dropped, and the only one left is chosen.
   const draft = withTeams(drafted, teams);
   const [step, setStep] = useState<StepId>(firstRun ? 'intro' : 'goal');
+  const [goalQuery, setGoalQuery] = useState('');
   const [direction, setDirection] = useState<'forward' | 'back'>('forward');
   // The step the person last tried to leave and could not: its words follow their answers.
   const [tried, setTried] = useState<StepId | null>(null);
@@ -243,6 +248,12 @@ export function FactoryOnboarding({
   const waiting =
     (step === 'github' && !gitHubConnected) ||
     (step === 'slack' && !(slackFound !== null && isInstalled(slackFound)));
+  // A search that shows no origin leaves nothing to go on with: Continue and Enter do nothing.
+  const listedTemplates = reads.templates?.kind === 'listed' ? reads.templates.templates : [];
+  const goalHidden =
+    step === 'goal' &&
+    shownGoal(goalOptions(listedTemplates, goalQuery, DESCRIBED_WORDS), goalIdOf(draft.origin)) ===
+      null;
 
   // A modal dialog, so the dashboard behind it is inert.
   useEffect(() => {
@@ -349,6 +360,7 @@ export function FactoryOnboarding({
         return;
       case 'goal':
       case 'details': {
+        if (goalHidden) return;
         const verdict = canContinue(step, draft, { teams });
         if (!verdict.ok) {
           setTried(step);
@@ -510,8 +522,10 @@ export function FactoryOnboarding({
               headingId={titleId}
               templates={reads.templates}
               chosen={draft.origin}
+              query={goalQuery}
               words={goalWords}
               onChoose={(origin) => change(withOrigin(draft, origin))}
+              onQuery={setGoalQuery}
               onRetry={reads.loadTemplates}
             />
           )}
@@ -582,7 +596,7 @@ export function FactoryOnboarding({
             ref={primary}
             type="button"
             className="button primary fo-next"
-            aria-disabled={busy || waiting || undefined}
+            aria-disabled={busy || waiting || goalHidden || undefined}
             data-busy={busy ? '' : undefined}
             onClick={forward}
           >

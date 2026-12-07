@@ -19,6 +19,7 @@ import {
   progressOf,
   repositoriesMatching,
   repositoriesOf,
+  shownGoal,
   shownName,
   toggledRepository,
 } from './factoryOnboardingView';
@@ -71,6 +72,21 @@ describe('the goal’s list', () => {
     expect(goalOptions([review, qa], 'agent', DESCRIBED_WORDS).map((o) => o.id)).toEqual([
       'described',
     ]);
+  });
+
+  it('keeps the chosen row while the search shows it, else shows the first one it does', () => {
+    const all = goalOptions([review, qa], '', DESCRIBED_WORDS);
+    expect(shownGoal(all, 'codebase-qa')?.id).toBe('codebase-qa');
+    const slack = goalOptions([review, qa], 'slack', DESCRIBED_WORDS);
+    expect(shownGoal(slack, 'code-review-team')?.id).toBe('codebase-qa');
+    expect(shownGoal(slack, null)?.id).toBe('codebase-qa');
+  });
+
+  it('shows no row chosen when the search shows no origin', () => {
+    expect(shownGoal(goalOptions([review, qa], 'nothing like it', DESCRIBED_WORDS), 'scratch')).toBe(
+      null,
+    );
+    expect(shownGoal(goalOptions([review, qa], 'agent', DESCRIBED_WORDS), 'scratch')).toBeNull();
   });
 
   it('names an origin’s row', () => {
