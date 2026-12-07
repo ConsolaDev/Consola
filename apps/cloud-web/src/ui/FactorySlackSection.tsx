@@ -1,5 +1,5 @@
 import { ArrowUpRight, Check, CircleAlert, Copy, TriangleAlert, X } from 'lucide-react';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { Factory } from '../domain/factories';
 import { messageForRefusal } from '../domain/refusal';
@@ -52,7 +52,9 @@ import {
 } from '../domain/slackMessages';
 import type { CredentialsMessages } from '../domain/slackMessages';
 import type { MyWorkspace } from '../domain/workspace';
+import { openInNewTab } from '../services/address';
 import { copyText } from '../services/clipboard';
+import { onPageVisibilityChange } from '../services/pageVisibility';
 import { slackService } from '../services/slack';
 import { goToSlack, takeSlackResult } from '../services/slackAddress';
 import './FactorySlack.css';
@@ -60,6 +62,14 @@ import { ServiceMark } from './serviceMarks';
 
 /** How long a copy's check stays before the button offers to copy again. */
 const COPIED_MS = 1600;
+
+/**
+ * Where Slack's authorise page opens: in place of the page, which Slack sends the person back to,
+ * or in a new tab, for a page that must stay (New factory's onboarding).
+ */
+type SlackOpens = 'here' | 'new-tab';
+
+const OpensSlack = createContext<SlackOpens>('here');
 
 /**
  * A factory's Slack app, in its Settings (CON-144): the factory's own bot in a Slack workspace,
@@ -75,9 +85,15 @@ const COPIED_MS = 1600;
 export function FactorySlackSection({
   factory,
   workspace,
+  slackOpens = 'here',
 }: {
   factory: Factory;
   workspace: MyWorkspace;
+  /**
+   * `new-tab` opens Slack's authorise page in a new tab and reads the app again, quietly, each
+   * time the page comes back into view, since that is where the person finishes it.
+   */
+  slackOpens?: SlackOpens;
 }) {
   const headingId = useId();
   const [arrival] = useState(() => takeSlackResult());
@@ -101,6 +117,22 @@ export function FactorySlackSection({
     };
   }, [load]);
 
+  // Opened in a new tab, Slack sends the person back there: this page reads the app again as it
+  // comes back into view. The read is quiet: an app on screen stays while Slack is not answering.
+  useEffect(() => {
+    if (slackOpens !== 'new-tab') return;
+    return onPageVisibilityChange((visible) => {
+      if (!visible) return;
+      const asked = ++latest.current;
+      void slackService.loadApp({ id: workspaceId }, factoryId).then((read) => {
+        if (asked !== latest.current) return;
+        setAnswer((shown) =>
+          read.kind === 'unavailable' && shown?.kind === 'found' ? shown : read,
+        );
+      });
+    });
+  }, [slackOpens, workspaceId, factoryId]);
+
   /** An app the API answered after a change: shown as it is, with no read in between. */
   const show = useCallback((app: SlackApp) => {
     latest.current++;
@@ -119,38 +151,45 @@ export function FactorySlackSection({
   }, [state]);
 
   return (
-    <section className="group" aria-labelledby={headingId}>
-      <h2 ref={heading} id={headingId} tabIndex={-1} className="group-label factory-slack-heading">
-        Slack
-      </h2>
-      {arrival !== null && noticeOpen && (
-        <Notice
-          result={arrival}
-          onDismiss={() => {
-            setNoticeOpen(false);
-            // The button goes with the notice, so the keyboard lands on the group's heading.
-            heading.current?.focus();
-          }}
-        />
-      )}
-      <div className="group-box factory-slack">
-        {answer === null ? (
-          <p className="factory-slack-body factory-slack-quiet" role="status">
-            Loading the Slack app…
-          </p>
-        ) : answer.kind === 'found' ? (
-          <SlackAppView
-            app={answer.app}
-            workspaceId={workspaceId}
-            factoryId={factoryId}
-            onApp={show}
-            onChanged={load}
+    <OpensSlack value={slackOpens}>
+      <section className="group" aria-labelledby={headingId}>
+        <h2
+          ref={heading}
+          id={headingId}
+          tabIndex={-1}
+          className="group-label factory-slack-heading"
+        >
+          Slack
+        </h2>
+        {arrival !== null && noticeOpen && (
+          <Notice
+            result={arrival}
+            onDismiss={() => {
+              setNoticeOpen(false);
+              // The button goes with the notice, so the keyboard lands on the group's heading.
+              heading.current?.focus();
+            }}
           />
-        ) : (
-          <Unread answer={answer} onRetry={load} />
         )}
-      </div>
-    </section>
+        <div className="group-box factory-slack">
+          {answer === null ? (
+            <p className="factory-slack-body factory-slack-quiet" role="status">
+              Loading the Slack app…
+            </p>
+          ) : answer.kind === 'found' ? (
+            <SlackAppView
+              app={answer.app}
+              workspaceId={workspaceId}
+              factoryId={factoryId}
+              onApp={show}
+              onChanged={load}
+            />
+          ) : (
+            <Unread answer={answer} onRetry={load} />
+          )}
+        </div>
+      </section>
+    </OpensSlack>
   );
 }
 
@@ -523,6 +562,7 @@ function InstallStep({
   /** What the step says above its button, while it can be pressed. */
   hint?: string;
 }) {
+  const opens = useContext(OpensSlack);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -531,6 +571,12 @@ function InstallStep({
     setFailure(null);
     const answer = await slackService.startInstall({ id: workspaceId }, factoryId);
     if (answer.kind === 'started') {
+      if (opens === 'new-tab') {
+        // Slack opens beside this page, which stays, and reads the app again on the way back.
+        openInNewTab(answer.url);
+        setPending(false);
+        return;
+      }
       // The page is left for Slack, which sends the person back here.
       goToSlack(answer.url);
       return;
