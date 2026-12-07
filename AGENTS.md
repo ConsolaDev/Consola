@@ -1223,9 +1223,14 @@ socket is running any binary as the person, so:
   away. Nothing in the
   renderer listens to the page's messages but `conversationBridge`, which
   checks `event.source`; any listener added must too, since an app can post
-  to the window. Apps open no link yet (`openLink` is not given).
+  to the window. A link an app asks to open (`ui/open-link`, http or https
+  alone) is put to the person over the frame, and once they let it, opens in
+  their own browser, as the conversation's own links do
+  (`components/Conversation/appHost.ts`'s `openLink`: `window.open` with the
+  address, which main's window-open handler refuses as a window and hands to
+  `shell.openExternal`).
   `mcp-app.spec.ts` draws one in the real app over the host's MCP app
-  replay.
+  replay, and opens its link.
 - **Consola's own tools draw apps (42.47, CON-215).** Every conversation's
   CLI gets Consola's MCP server, which the host serves (t3's `t3-code` name,
   `packages/host/AGENTS.md`, "Consola's MCP server and its apps"):

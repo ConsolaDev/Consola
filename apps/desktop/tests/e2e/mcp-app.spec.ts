@@ -16,9 +16,10 @@ import { createProfileDir, launchElectron, removeProfile } from './helpers/elect
  * on main's own scheme, and the probe reports what it can reach from its frame: no origin of its
  * own, no cookie, no storage, no page, no bridge to main, no popup and no move of the window. Main
  * serves it with the policy its tool declared, and the in-app browser's pages cannot load the
- * scheme at all. A link that takes the app off its document is blocked by the page's own
- * `frame-src consola-app:`, before any request reaches the web page it names; the view stops the
- * app, and nothing opens.
+ * scheme at all. A link the app asks its host to open (`ui/open-link`) opens in the person's own
+ * browser once they let it, and not before. A link that takes the app off its document is blocked
+ * by the page's own `frame-src consola-app:`, before any request reaches the web page it names;
+ * the view stops the app, and nothing more opens.
  */
 
 const REPLAY = path.resolve(__dirname, '../fixtures/machine-host-replay.cjs');
@@ -33,14 +34,54 @@ const MESSAGE = [
 const ANSWER = 'mcp presentation fixture complete';
 const SCHEME = 'consola-app';
 const ELSEWHERE = 'https://catalog-portal.sprocket.example/';
+/** The link the app asks its host to open, as an issue tracker's app opens its ticket. */
+const TICKET = 'https://tickets.sprocket.example/browse/CAT-57';
 
 /**
  * What the app's document reports of where it runs, once, as it loads, with a link to `away`, a
- * web page of the test's own, which counts the requests it gets.
+ * web page of the test's own, which counts the requests it gets, and a button that asks its host
+ * to open `TICKET` (`ui/open-link`, over the bridge, as a real app asks), saying how it was
+ * answered.
  */
 const probe = (
   away: string,
-) => `<!doctype html><html><body><pre id="probe">probing</pre><a id="away" href="${away}">Away</a><script>
+) => `<!doctype html><html><body><pre id="probe">probing</pre><a id="away" href="${away}">Away</a>
+<button id="ticket">Open the ticket</button><pre id="ticket-answer"></pre><script>
+(function () {
+  var pending = {};
+  var next = 1;
+  function send(method, params) {
+    return new Promise(function (resolve, reject) {
+      var id = next++;
+      pending[id] = { resolve: resolve, reject: reject };
+      parent.postMessage({ jsonrpc: '2.0', id: id, method: method, params: params }, '*');
+    });
+  }
+  addEventListener('message', function (event) {
+    var message = event.data;
+    if (!message || message.jsonrpc !== '2.0' || message.method !== undefined) return;
+    var waiting = pending[message.id];
+    if (!waiting) return;
+    delete pending[message.id];
+    if (message.error) waiting.reject(message.error);
+    else waiting.resolve(message.result);
+  });
+  var answer = document.getElementById('ticket-answer');
+  send('ui/initialize', {
+    protocolVersion: '2026-01-26',
+    appInfo: { name: 'probe', version: '1.0.0' },
+    appCapabilities: {},
+  }).then(function () {
+    parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*');
+    document.getElementById('ticket').addEventListener('click', function () {
+      send('ui/open-link', { url: ${JSON.stringify(TICKET)} }).then(
+        function () { answer.textContent = 'opened'; },
+        function (error) { answer.textContent = 'refused: ' + (error && error.message); },
+      );
+    });
+    answer.textContent = 'ready';
+  });
+})();
 (function () {
   var report = {};
   function attempt(name, run) {
@@ -124,7 +165,7 @@ test("an MCP app's saved document is drawn in its tool's place, served by main t
     },
   });
   try {
-    // Nothing the app does may open a link outside the app: record any that would.
+    // Only a link the person lets the app open may open outside the app: record any that does.
     await app.evaluate(({ shell }) => {
       const opened: string[] = [];
       (globalThis as { __openedExternally?: string[] }).__openedExternally = opened;
@@ -257,10 +298,37 @@ test("an MCP app's saved document is drawn in its tool's place, served by main t
     expect(seen.headers['access-control-allow-origin']).toBeUndefined();
     expect(seen.another).toBe(404);
 
+    // A link the app asks its host to open is put to the person first, over the frame; once they
+    // let it, it opens in their own browser (`shell.openExternal`), never in a window of the app's.
+    const answer = frame.locator('#ticket-answer');
+    await expect(answer).toHaveText('ready', { timeout: 30_000 });
+    await frame.locator('#ticket').click();
+    const ask = pane(page).getByRole('alertdialog', {
+      name: `Open ${new URL(TICKET).host} for the claude.ai Firecrawl app?`,
+    });
+    await expect(ask).toBeVisible();
+    await expect(ask).toContainText(TICKET);
+    expect(
+      await app.evaluate(
+        () => (globalThis as { __openedExternally?: string[] }).__openedExternally,
+      ),
+    ).toEqual([]);
+    const open = ask.getByRole('button', { name: 'Open', exact: true });
+    await expect(open).toHaveAttribute('data-armed', '');
+    await open.click();
+    await expect(answer).toHaveText('opened');
+    await expect
+      .poll(() =>
+        app.evaluate(() => (globalThis as { __openedExternally?: string[] }).__openedExternally),
+      )
+      .toEqual([TICKET]);
+    expect(page.url()).toBe(pageUrl);
+    expect(app.windows()).toHaveLength(1);
+
     // A link that takes the app off its document is blocked by the page's `frame-src
     // consola-app:` (`appDocuments.ts`), which Chromium checks on every navigation of the frame,
     // its own included: the page hears its policy refuse the web page, and the web page gets no
-    // request. The view stops the app and takes its frame away. Nothing opens outside the app.
+    // request. The view stops the app and takes its frame away. Nothing more opens outside the app.
     await page.evaluate(() => {
       const refused: Array<{ directive: string; blocked: string }> = [];
       (window as unknown as { __framesRefused?: typeof refused }).__framesRefused = refused;
@@ -290,7 +358,7 @@ test("an MCP app's saved document is drawn in its tool's place, served by main t
       await app.evaluate(
         () => (globalThis as { __openedExternally?: string[] }).__openedExternally,
       ),
-    ).toEqual([]);
+    ).toEqual([TICKET]);
   } finally {
     web.close();
     await app.close().catch(() => undefined);
