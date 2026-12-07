@@ -4,8 +4,8 @@
 //   node tools/compose-env.mjs                 writes .env beside compose.yaml
 //   node tools/compose-env.mjs --out <file>    writes it there instead
 //
-// It needs Node alone, no install (or `docker run --rm -v "$PWD:/repo" -w /repo node:26.13.1-slim
-// node tools/compose-env.mjs`). It never replaces a file that is there, writes it readable by its
+// It needs Node alone, no install (or Docker alone: `docker run --rm -v "$PWD:/repo" -w /repo
+// node:26.13.1-trixie-slim node tools/compose-env.mjs`). It never replaces a file that is there, writes it readable by its
 // owner alone, and prints no secret. What every line is for is written beside it in the file, and
 // apps/cloud-api/README.md, "Run the whole cloud with Docker", says the rest.
 import { generateKeyPairSync, randomBytes } from 'node:crypto';

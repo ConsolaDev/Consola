@@ -14,6 +14,9 @@ Consola is an Electron desktop application that provides a structured AI-assiste
 pnpm run dev              # Full dev environment (Vite HMR + tsc --watch + Electron auto-restart)
 pnpm run dev:cloud        # Consola Cloud: the API (3100) and the web app (5175)
 pnpm run dev:cloud:all    # All of it locally: API, web, session gateway, relay, runner and hooks tunnel (tools/dev-cloud.mjs)
+node tools/compose-env.mjs                                      # Once: the compose .env, with fresh local secrets
+CONSOLA_COMMIT=$(git rev-parse HEAD) docker compose up --build  # The whole cloud in containers, on localhost:8080
+docker compose up -d postgres                                   # Postgres alone, for pnpm dev:cloud
 pnpm run build            # Production build (all processes)
 pnpm start                # Run production build
 pnpm run test:e2e         # Run Playwright E2E tests
@@ -124,15 +127,18 @@ Paths below beginning with `src/`, `scripts/`, or `dist/` are relative to
 `apps/desktop`. Use `pnpm --filter consola exec <tool>` for app-specific
 tools.
 
-Tooling runs on one exact Node version, named in three places that move
-together: `engines.node` (which Vercel reads), CI's setup
-(`.github/actions/setup/action.yml`) and the release build. Pin
+Tooling runs on one exact Node version, named in places that move together:
+`engines.node` (which Vercel reads), CI's setup
+(`.github/actions/setup/action.yml`), the release build and the cloud's
+Dockerfiles (`node:<version>-trixie-slim`). Pin
 an exact version, never a range: Vercel resolves a range to the newest major
 it offers, so a range can move the website onto a new Node unannounced.
 Node 26 ships without corepack, so `vercel.json`
-runs pnpm through `npx pnpm@<version>`: keep that version equal to
-`packageManager`. Electron bundles its own Node, so none of this changes the
-app's runtime.
+runs pnpm through `npx pnpm@<version>`, and each Dockerfile installs
+`pnpm@<version>`: keep that version equal to `packageManager`, and a
+Dockerfile's `turbo@<version>` equal to the root's. `tools/docker-images.test.mjs`
+(in CI's `lint` job) fails when any of them drifts. Electron bundles its own
+Node, so none of this changes the app's runtime.
 
 `.env` files are gitignored, so a new git worktree has none, and an app that
 needs one (`apps/cloud-api/.env`, say) will not start there. `pnpm install`
@@ -160,8 +166,10 @@ has a `setup:browser` script (`@consola/conversation-ui`'s browser tests;
 the desktop's job does the same for the renderer's, its browser folder
 cached), and after its build runs its `check:browser-bundle` when it has one
 (cloud-web's: no closed-source agent SDK in what the build wrote; the
-desktop's and the website's jobs run theirs too).
-The script also holds four rules the package graph cannot see:
+desktop's and the website's jobs run theirs too), then builds its container
+image when its folder holds a `Dockerfile` (the cloud's services), from the
+repository's root with buildx and GitHub's cache, pushing it nowhere.
+The script also holds five rules the package graph cannot see:
 
 - A change to the desktop checks the website too, because the site's demo
   imports the desktop's renderer by path, not as a dependency.
@@ -170,6 +178,9 @@ The script also holds four rules the package graph cannot see:
   reads it: cloud-web, the desktop, the website and
   `@consola/conversation-ui`, whose builds run its guard.
   `ci-scope.test.mjs` fails when another package reads it.
+- A change to `.dockerignore` (`IMAGE_INPUTS`), which every image's build
+  reads, checks every package with a `Dockerfile`, so each image is built
+  again. A package's own `Dockerfile` is in its folder, so the graph counts it.
 - A change to CI itself, the root `package.json`, `pnpm-workspace.yaml`,
   `turbo.json`, `tsconfig.base.json` or `patches/` checks everything.
 - A push to main checks everything.
@@ -517,8 +528,10 @@ in every cloud app, a new app included:
 library's traps.
 
 The browser talks only to the web app's origin. Vite proxies `/api` to the API,
-so the session cookie is first-party and the API needs no CORS. Better Auth
-owns sign-in and sessions, and its tables are generated
+so the session cookie is first-party and the API needs no CORS; in a container,
+the web app's image does the same (Caddy, `apps/cloud-web/Caddyfile`, with the
+page's frame-refusal headers, which `build/frontDoor.test.ts` holds it to).
+Better Auth owns sign-in and sessions, and its tables are generated
 (`pnpm --filter @consola/cloud-api auth:generate`), never hand-edited.
 Workspaces are Consola's own routes (`/api/workspaces`), with every route of
 Better Auth's organisation plugin closed. A workspace is Better Auth's
@@ -526,6 +539,23 @@ Better Auth's organisation plugin closed. A workspace is Better Auth's
 carries, and a person is in it through `member`. A workspace is born whole:
 its row, its owner's `member` row, its first team and the owner's place in
 that team are written in one transaction.
+
+**Every cloud service builds as a container image** from public commits
+(`apps/cloud-api`, `apps/cloud-web`, `apps/session-gateway`, `apps/relay` and
+`apps/runner`, each a `Dockerfile` in its folder, built from the repository's
+root), so anyone can run the whole cloud with the root's
+`compose.yaml` (`apps/cloud-api/README.md`, "Run the whole cloud with
+Docker"), and a deploy can run the very images CI builds. Each image is the
+workspace pruned to its package (`turbo prune`), with production dependencies
+alone and laid out as the workspace is, never `pnpm deploy`ed, since the forks
+ship TypeScript that Node strips only outside `node_modules`. It runs as a user
+that is not root, holds no secret or `.env` (`.dockerignore`), takes every
+setting as an environment variable, and is built for the commit it names
+(`CONSOLA_COMMIT`, refused unless whole), in its labels and the web app's source
+link. compose's settings are one `.env` at the root that
+`tools/compose-env.mjs` writes, never the apps' own `.env` files. Production
+infrastructure (where the images run, a registry, a deploy) lives in no file
+here (CON-31).
 
 `mayJoin` (`apps/cloud-api/src/accounts/domain/joinRule.ts`) is checked before an account
 is created and before every new session. It is open for now (anyone with a

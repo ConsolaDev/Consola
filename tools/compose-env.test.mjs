@@ -16,8 +16,7 @@ const COMPOSE = readFileSync(new URL('../compose.yaml', import.meta.url), 'utf8'
 const composeReads = new Set([...COMPOSE.matchAll(/\$\{([A-Z0-9_]+)/g)].map((m) => m[1]));
 
 /** The variables a file names, set (`NAME=`) or left for the person to set (`# NAME=`). */
-const named = (text) =>
-  new Set([...text.matchAll(/^(?:# )?([A-Z0-9_]+)=/gm)].map((m) => m[1]).filter(Boolean));
+const named = (text) => new Set([...text.matchAll(/^(?:# )?([A-Z0-9_]+)=/gm)].map((m) => m[1]));
 
 const SECRETS = [
   'BETTER_AUTH_SECRET',
