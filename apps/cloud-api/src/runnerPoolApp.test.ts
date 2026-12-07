@@ -744,14 +744,11 @@ describe('the pool end to end over HTTP', () => {
     });
 
     // The answer lost on the wire: the runner claims again with the number it was offered, and
-    // gets the same lease with the same credentials, a token minted again.
+    // gets the same lease with the same credentials, the same token among them: GitHub is asked
+    // for none again, so no token minted for a lost answer is left live.
     const again = claimOf(await a.claim(id, 0), id);
-    const reminted = sessionMints()[1];
-    expect(again).toEqual({
-      ...claim,
-      gitToken: { token: reminted?.token, expiresAt: expect.any(Number) },
-    });
-    expect(reminted?.token).not.toBe(token?.token);
+    expect(again).toEqual(claim);
+    expect(sessionMints()).toHaveLength(1);
 
     // Another runner's claim at that number is too late.
     expect(await runner('runner-b').claim(id, 0)).toMatchObject({

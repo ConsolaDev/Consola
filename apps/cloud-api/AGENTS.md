@@ -1294,7 +1294,11 @@ each start: the git token").
   and refused (`not-as-asked`). GitHub refusing the
   scope (422: a permission the app lacks, or a repository it stopped
   covering) is `refused`. Each token is a new one: never kept, never reused,
-  never the one the repositories are listed with.
+  never the one the repositories are listed with. The one exception is a
+  session's token, once handed out: its lease keeps it sealed, so the same
+  runner's claim made again at the same lease number is answered it rather
+  than a token minted again ("The runner pool", "The claim"). The use case
+  itself still mints a new one each time it is asked.
 - **Every token handed out is recorded first** (`github_token_mint`): its
   `workspace_id`, the installation, the purpose, the repositories by their
   GitHub ids, the permissions, and when it was minted and expires; never the
@@ -2435,7 +2439,9 @@ number is, which the records' store shares.
   (`takeover`), its place in line (`queued_at`) and last offer
   (`offered_at`), a person's stop
   (`stop_asked`, and when its holder was told, `stop_told_at`), the sandbox it
-  runs in, its git pin, and the agent run it starts as JSON text
+  runs in, its git pin, the last git token it handed out, sealed under
+  `SESSION_SECRETS_KEY` (`git_token_sealed`, never the token), with the number
+  it was handed out at (`git_token_number`), and the agent run it starts as JSON text
   (`agent_run`), which only a claim reads: it holds the factory's files, which
   a renewal, an update, a batch or the sweep never need. `pool_runner`, a
   runner of a pool as its long poll last said: its harnesses as JSON text, its
@@ -2598,7 +2604,17 @@ number is, which the records' store shares.
   `SessionClaim`: the lease, when it runs out, the `session.start` (the
   repository only when there is one, the pass key's public half, and the agent
   run the start was queued with, never the row's), the key, the token (null
-  exactly when there is no repository) and the takeover. The token is opaque
+  exactly when there is no repository) and the takeover. A claim made again at
+  the same number (its answer lost on the wire, or a runner that claims again
+  while the app does not answer) is answered the same token, opened from the
+  lease (`keptAtClaim`), while it has `GIT_TOKEN_REFRESH_SECONDS` left, and
+  GitHub is asked nothing: each claim made again once minted a token of its
+  own, and every one before it was left live for its hour with nobody holding
+  it (24 in an hour's dev log). A token kept at another number (a takeover's
+  claim moves the number on), with less left, or that no sealer opens (a key
+  rotated meanwhile) is minted again, and the new one kept in its place, as a
+  renewal's fresh token is. With no sealer nothing is kept, and each claim
+  mints. The token is opaque
   to the app: it hands GitHub's on as GitHub gave it, and the protocol reads
   it as visible ASCII up to `GIT_TOKEN_MAX` (GitHub's stateless installation
   tokens are about 520 characters). A start whose credentials fail ends at its claim, `failed`,
@@ -2641,7 +2657,8 @@ number is, which the records' store shares.
   rate limit is never a gone installation, so it never ends a working session.
 - **The secrets.** The workspace's model key and every git token reach the
   claim's and the renewal's answers alone: never a log line, another answer, a
-  session's row or its record. `runnerPoolApp.test.ts` searches every answer
+  session's row or its record. The lease keeps the last token it handed out
+  sealed alone, and only a claim reads it. `runnerPoolApp.test.ts` searches every answer
   and every line logged for them.
 - **The sweep** (`sweepPool`), which the composition runs on a timer
   through `createPoolSweeper`, with a runner configured. Each item is on its

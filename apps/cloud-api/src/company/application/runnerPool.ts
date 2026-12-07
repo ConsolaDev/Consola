@@ -17,7 +17,7 @@ import { SHARED_POOL, sweepStep, unleasedEnd } from '../domain/runnerLease.js';
 import type { RunnerLease, StartFacts, SweepStep } from '../domain/runnerLease.js';
 import type { HeldCopy } from '../domain/sessionRecord.js';
 import { applyRunnerUpdate, UPDATE_ATTEMPTS } from './cloudSessions.js';
-import type { ModelKeyReader, PoolPorts, SessionRepositories } from './ports.js';
+import type { KeptGitToken, ModelKeyReader, PoolPorts, SessionRepositories } from './ports.js';
 import { keepSandboxLink } from './sandboxLinks.js';
 import { receiveRecordMessage, sealUnfinished } from './sessionRecords.js';
 
@@ -70,14 +70,16 @@ export async function lookForWork(ports: PoolPorts, query: WorkQuery): Promise<R
 }
 
 /**
- * A lease a runner claimed, the session it runs, for a takeover what it takes over, and the agent
- * run its start was queued with (null for a person's session), which only a claim reads.
+ * A lease a runner claimed, the session it runs, for a takeover what it takes over, the agent run
+ * its start was queued with (null for a person's session) and the git token the lease keeps,
+ * sealed (null for none), which only a claim reads.
  */
 export type Claimed = {
   lease: RunnerLease;
   session: CloudSession;
   takeover: Takeover | null;
   agentRun: AgentRun | null;
+  gitToken: KeptGitToken | null;
 };
 
 export type ClaimAnswer =
@@ -130,9 +132,9 @@ export async function claimLease(
   );
   if (result.kind === 'gone') return ENDED;
   if (result.kind === 'taken') return TAKEN;
-  const { lease, copy, agentRun } = result;
+  const { lease, copy, agentRun, gitToken } = result;
   if (!lease.takeover) {
-    return { kind: 'claimed', claimed: { lease, session, takeover: null, agentRun } };
+    return { kind: 'claimed', claimed: { lease, session, takeover: null, agentRun, gitToken } };
   }
   if (lease.sandboxId === null) {
     ports.report(
@@ -141,7 +143,7 @@ export async function claimLease(
     return TAKEN;
   }
   const takeover = { sandboxId: lease.sandboxId, startedAt: session.createdAt, copy };
-  return { kind: 'claimed', claimed: { lease, session, takeover, agentRun } };
+  return { kind: 'claimed', claimed: { lease, session, takeover, agentRun, gitToken } };
 }
 
 /**

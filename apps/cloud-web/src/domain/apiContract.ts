@@ -8753,7 +8753,7 @@ export interface paths {
         put?: never;
         /**
          * A runner claims the session it was offered
-         * @description At the number it was offered. The answer holds the session's start, the workspace's model key and, for a session with a repository, a git token for it. The same runner's claim made again (its answer lost on the wire) is answered the same lease, with a token minted again. A start whose credentials are missing or refused ends at its claim (`session_ended`): no model key ends it `no_model_key`, a repository the workspace's installations no longer cover `repository_not_offered`; GitHub not answering is `unavailable` until half a lease term (45 seconds by default) passed since the claim, then it ends `github_unavailable`.
+         * @description At the number it was offered. The answer holds the session's start, the workspace's model key and, for a session with a repository, a git token for it. The same runner's claim made again (its answer lost on the wire) is answered the same lease, with the same token while it has a quarter of an hour left (the app keeps it on the lease, sealed): no token is minted for an answer that was lost. A start whose credentials are missing or refused ends at its claim (`session_ended`): no model key ends it `no_model_key`, a repository the workspace's installations no longer cover `repository_not_offered`; GitHub not answering is `unavailable` until half a lease term (45 seconds by default) passed since the claim, then it ends `github_unavailable`.
          */
         post: {
             parameters: {

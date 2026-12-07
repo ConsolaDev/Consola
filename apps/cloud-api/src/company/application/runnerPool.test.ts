@@ -254,6 +254,7 @@ describe('claimLease', () => {
         session: session('s-1'),
         takeover: null,
         agentRun: null,
+        gitToken: null,
       },
     });
 
@@ -348,6 +349,7 @@ describe('claimLease', () => {
           copy: pointAfter(EMPTY_RECORD_COPY_POINT, batch('s-1', 0)),
         },
         agentRun: null,
+        gitToken: null,
       },
     });
     // Made again, the same answer.
