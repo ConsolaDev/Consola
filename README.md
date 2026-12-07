@@ -124,6 +124,8 @@ apps/
     └── public/assets/    # Shared README and website images
 ```
 
+Consola Cloud (`apps/cloud-api` and the services beside it) runs on one machine with Docker alone: see [Run the whole cloud with Docker](apps/cloud-api/README.md#run-the-whole-cloud-with-docker).
+
 Use `pnpm --filter consola <script>` or `pnpm --filter @consola/website <script>` to work on one app. Add dependencies to their owning workspace with `pnpm --filter <package> add <dependency>`.
 
 <details>

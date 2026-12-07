@@ -1125,6 +1125,13 @@ node --env-file=apps/runner/.env apps/runner/src/main.ts \
   --api-url http://127.0.0.1:3100   # from the repo root
 ```
 
+In a container: `Dockerfile` builds the runner's image from the
+repository's root (the pruned workspace, production dependencies alone, as the
+node user, `node src/main.ts` its entrypoint, so its flags follow the image's
+name), and the root's `compose.yaml` runs it behind its `runner` profile,
+sharing the API's network so `--api-url http://127.0.0.1:3100` reaches the API
+on loopback (`apps/cloud-api/README.md`, "Run the whole cloud with Docker").
+
 The runner loads `@consola/runner-protocol` and `@consola/sandbox` from their
 built `dist/`, which a fresh checkout does not have. Build them once first, and
 after changing either: `pnpm exec turbo run build --filter=@consola/runner^...`

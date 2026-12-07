@@ -127,8 +127,9 @@ The app is built in layers, and imports point inward only.
   `imageSourcePolicy`, which `vite.config.ts` writes into `index.html`) and its
   refusal to be framed (`FRAME_REFUSAL_HEADERS`: `frame-ancestors 'none'` and
   `X-Frame-Options: DENY`, which work only as headers, so Vite's dev server and
-  preview send them, `build/viteConfig.test.ts`, and so must whatever serves the
-  built page, whose configuration this repository does not hold: a sandbox
+  preview send them, `build/viteConfig.test.ts`, and so does the app's
+  container, Caddy serving the built page (`Caddyfile`, held to them by
+  `build/frontDoor.test.ts`), and so must whatever else serves it: a sandbox
   link's page, which an agent writes, must never draw the signed-in app under
   it and time a person's press on its "Share with your workspace"); where the
   running source is (`source.ts`); how the address names a dashboard
@@ -266,15 +267,28 @@ The app is built in layers, and imports point inward only.
   a session's links for its chat). A screen asks a
   service and shows what comes back. It does not fetch, touch the address or
   know Better Auth.
-- `build/` holds the build's own code (`thirdPartyNotices.ts` and
-  `themeBeforePaint.ts`, which `vite.config.ts` loads): it runs in Node as
-  the page is built, is in no layer and never in the page, but for the one
-  script `themeBeforePaint.ts` writes into `index.html` (see "Appearance").
+- `build/` holds the build's own code (`thirdPartyNotices.ts`,
+  `themeBeforePaint.ts` and `commit.ts`, which `vite.config.ts` loads): it
+  runs in Node as the page is built, is in no layer and never in the page,
+  but for the one script `themeBeforePaint.ts` writes into `index.html` (see
+  "Appearance").
 - The entry wires the page. `src/main.tsx` mounts `ui/App` inside
   `ui/AppTheme` (Radix's `Theme`, in the scheme the person's theme comes
-  to), and `src/env.d.ts` declares
-  the build constant (`__CONSOLA_COMMIT__`) that `vite.config.ts` defines.
+  to), and `src/env.d.ts` declares the build constant (`__CONSOLA_COMMIT__`)
+  that `vite.config.ts` defines: `CONSOLA_COMMIT` when the build is handed
+  one, a whole commit id or the build stops, as the app's `Dockerfile` hands
+  it (a Docker build has no `.git`), else git's HEAD (`build/commit.ts`).
   There is no version constant: the cloud runs a commit, not a release.
+- `Dockerfile` and `Caddyfile` are the app's container: the page built from
+  the repository's root, served by Caddy with `/api` handed to the API on the
+  same origin (`apps/cloud-api/README.md`, "Run the whole cloud with
+  Docker"), for `docker compose` and a cloud on one machine. Consola's own
+  cloud serves the page from a Cloudflare Worker instead ("Cloud · Plan:
+  Going live with Cloudflare in front and GCP behind", in Linear), which must
+  keep every rule `build/frontDoor.test.ts` holds the Caddyfile to: the
+  frame-refusal headers on every answer, `/api` alone to the API, the
+  client's one address in `X-Forwarded-For`, no token in a log, and an asset
+  kept for good only once it is there.
 
 ## The dependency rule
 

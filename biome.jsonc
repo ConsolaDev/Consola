@@ -30,6 +30,8 @@
       "!apps/session-gateway/src/adapters/api/apiContract.ts",
       "!apps/relay/src/adapters/api/apiContract.ts",
       "!apps/runner/src/adapters/api/apiContract.ts",
+      // Written by npm (`npm install --package-lock-only`), kept as npm writes it.
+      "!tools/image-tools/package-lock.json",
       // Embedded from packages/factory-spec/templates/ by its templates:embed script.
       "!packages/factory-spec/src/team/codeReviewTeam.generated.ts"
     ]
