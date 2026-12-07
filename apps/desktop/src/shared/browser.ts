@@ -118,6 +118,12 @@ export interface LocalServer {
 export interface BrowserSnapshotMessage {
   sessionId: string;
   snapshot: BrowserSessionSnapshot;
+  /**
+   * The tab an agent just opened with `consola_browser_open` and did not ask to keep behind
+   * (`open: false`), on the push that adds it and no other. The window brings the session's
+   * Browser tab forward on it while the person's setting allows (`Preferences.autoShowBrowser`).
+   */
+  reveal?: string;
 }
 
 /**

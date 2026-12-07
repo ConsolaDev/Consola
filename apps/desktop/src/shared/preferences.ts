@@ -33,6 +33,12 @@ export interface Preferences {
    */
   linkTarget: LinkTarget;
   /**
+   * A page an agent opens with `consola_browser_open` brings its session's Browser tab forward on
+   * it, unless the agent passes `open: false`; never with the keyboard. On by default, as t3code's
+   * auto-show floating preview. The window reads it as main's push arrives (`revealAgentTab`).
+   */
+  autoShowBrowser: boolean;
+  /**
    * The access mode a new conversation opens in on the machine host: the person's last choice in
    * a conversation's permissions switcher, `approval-required` until they make one. Main sends it
    * with every open; a conversation the host already holds keeps its own.
@@ -84,6 +90,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   snoozePresets: [...DEFAULT_SNOOZE_PRESETS],
   snoozeAtUsageLimit: false,
   linkTarget: 'system',
+  autoShowBrowser: true,
   conversationRuntimeMode: 'approval-required',
 };
 

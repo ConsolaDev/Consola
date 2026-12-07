@@ -575,6 +575,8 @@ contextBridge.exposeInMainWorld('preferencesAPI', {
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_WORKTREE_CLEANUP, rules),
   setLinkTarget: (target: LinkTarget): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_LINK_TARGET, target),
+  setAutoShowBrowser: (on: boolean): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_AUTO_SHOW_BROWSER, on),
   setAutoSettleDays: (days: number): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_AUTO_SETTLE_DAYS, days),
   acknowledgeAutoSettle: (): Promise<void> =>

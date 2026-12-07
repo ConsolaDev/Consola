@@ -39,6 +39,10 @@ export function normalizePreferences(value: unknown): Preferences {
     snoozePresets: normalizeSnoozePresets(row.snoozePresets),
     snoozeAtUsageLimit: row.snoozeAtUsageLimit === true,
     linkTarget: readLinkTarget(row.linkTarget, row.terminalLinks),
+    autoShowBrowser:
+      typeof row.autoShowBrowser === 'boolean'
+        ? row.autoShowBrowser
+        : DEFAULT_PREFERENCES.autoShowBrowser,
     conversationRuntimeMode: isConversationRuntimeMode(row.conversationRuntimeMode)
       ? row.conversationRuntimeMode
       : DEFAULT_PREFERENCES.conversationRuntimeMode,
@@ -100,6 +104,12 @@ export class PreferencesService {
   public setLinkTarget(target: unknown): void {
     if (!isLinkTarget(target)) return;
     this.update({ linkTarget: target });
+  }
+
+  /** Whether a page an agent opens brings its session's Browser tab forward. Only a boolean counts. */
+  public setAutoShowBrowser(on: unknown): void {
+    if (typeof on !== 'boolean') return;
+    this.update({ autoShowBrowser: on });
   }
 
   /**

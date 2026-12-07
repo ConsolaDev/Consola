@@ -64,7 +64,7 @@ class FakeGuest extends EventEmitter {
 interface Sent {
   window: string;
   channel: string;
-  payload: { sessionId: string; snapshot: BrowserSessionSnapshot };
+  payload: { sessionId: string; snapshot: BrowserSessionSnapshot; reveal?: string };
 }
 
 let store: BrowserStateStore;
@@ -218,6 +218,45 @@ describe('tabs', () => {
     });
     // Still pushed: the window lists the new tab.
     expect(last().payload.snapshot.tabs.map((tab) => tab.id)).toEqual(['tab1', 'tab2', 'tab3']);
+  });
+
+  it('asks the window holding the workspace to reveal a tab, on the push that adds it alone', () => {
+    service.openTab('s1', 'https://a.com', 'person');
+    const shown = service.openTab('s1', 'https://b.com', 'agent', {
+      keepActiveTab: true,
+      reveal: true,
+    });
+    // Behind, still: whether it comes forward is the window's to decide.
+    expect(service.snapshotFor('s1').activeTabId).toBe('tab1');
+    expect(last()).toMatchObject({
+      window: 'A',
+      channel: IPC_CHANNELS.BROWSER_SNAPSHOT,
+      payload: { sessionId: 's1', reveal: shown?.id },
+    });
+    expect(last().payload.snapshot.tabs.map((tab) => tab.id)).toEqual(['tab1', 'tab2']);
+
+    // A tab of another workspace's session goes to that workspace's window.
+    service.openTab('s3', 'https://c.com', 'agent', { keepActiveTab: true, reveal: true });
+    expect(last()).toMatchObject({ window: 'B', payload: { sessionId: 's3', reveal: 'tab3' } });
+
+    // No reveal asked, none sent; and a later push of the same tab carries none.
+    service.openTab('s1', 'https://d.com', 'agent', { keepActiveTab: true });
+    expect(last().payload).not.toHaveProperty('reveal');
+    service.activateTab('tab2');
+    expect(last().payload).not.toHaveProperty('reveal');
+    expect(sent.filter((each) => each.payload.reveal !== undefined)).toHaveLength(2);
+  });
+
+  it('reveals nothing when no window holds the workspace', () => {
+    service = new BrowserService({
+      store,
+      workspaceIdForSession: (id) => sessionWorkspace[id],
+      findWindowForWorkspace: () => undefined,
+      send: (_w, c, p) => sent.push({ window: '?', channel: c, payload: p }),
+      clearPartition,
+    });
+    service.openTab('s1', 'https://example.com/', 'agent', { keepActiveTab: true, reveal: true });
+    expect(sent).toHaveLength(0);
   });
 
   it('closes a tab, moves the active one to a neighbour and destroys its guest', () => {

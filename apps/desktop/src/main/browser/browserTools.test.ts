@@ -26,7 +26,7 @@ class FakeBrowser implements BrowserToolsBrowser {
   live: Record<string, Partial<BrowserSessionSnapshot['tabs'][number]>> = {};
   readonly navigated: Array<[string, string]> = [];
   readonly moves: Array<[string, 'back' | 'forward' | 'reload']> = [];
-  readonly openOptions: Array<{ keepActiveTab?: boolean } | undefined> = [];
+  readonly openOptions: Array<{ keepActiveTab?: boolean; reveal?: boolean } | undefined> = [];
   /** Marks, moves and releases, in the order they happened. */
   readonly log: string[] = [];
   /** The pages of tabs that have one. */
@@ -74,7 +74,7 @@ class FakeBrowser implements BrowserToolsBrowser {
     sessionId: string,
     url: string,
     openedBy: BrowserTab['openedBy'],
-    options?: { keepActiveTab?: boolean },
+    options?: { keepActiveTab?: boolean; reveal?: boolean },
   ): BrowserTab | null {
     this.openOptions.push(options);
     const tab: BrowserTab = { id: `opened-${++this.ids}`, url, title: '', openedBy };
@@ -424,15 +424,40 @@ describe('consola_browser_status', () => {
 });
 
 describe('consola_browser_open', () => {
-  it("opens the agent's tab behind the one showing, by the person's address rules", async () => {
+  it("opens the agent's tab behind the one showing, by the person's address rules, and asks to show it", async () => {
     const { text, isError } = await call('w-1', 'consola_browser_open', { url: 'localhost:5173' });
     expect(isError).toBe(false);
     expect(JSON.parse(text)).toMatchObject({ tabId: 'opened-1', url: 'http://localhost:5173/' });
-    expect(browser.openOptions).toEqual([{ keepActiveTab: true }]);
+    // Shown unless the agent says otherwise; whether it is, is the person's setting.
+    expect(browser.openOptions).toEqual([{ keepActiveTab: true, reveal: true }]);
     expect(browser.snapshotFor('w-1')).toMatchObject({
       activeTabId: 'mine-person',
       tabs: [{ id: 'mine-person' }, { id: 'mine-agent' }, { id: 'opened-1', openedBy: 'agent' }],
     });
+  });
+
+  it('keeps the tab behind, asking nothing, when the agent passes open: false', async () => {
+    const kept = await call('w-1', 'consola_browser_open', { url: 'localhost:5173', open: false });
+    expect(kept.isError).toBe(false);
+    const shown = await call('w-1', 'consola_browser_open', { url: 'localhost:5174', open: true });
+    expect(shown.isError).toBe(false);
+    expect(browser.openOptions).toEqual([
+      { keepActiveTab: true, reveal: false },
+      { keepActiveTab: true, reveal: true },
+    ]);
+    expect(browser.snapshotFor('w-1').activeTabId).toBe('mine-person');
+  });
+
+  it('tells the agent what open does', async () => {
+    const { tools } = await (await clientFor('w-1')).listTools();
+    const tool = tools.find((candidate) => candidate.name === 'consola_browser_open');
+    expect(tool?.description).toContain('Unless you pass open: false');
+    expect(tool?.description).toContain('never takes their keyboard');
+    expect(tool?.inputSchema.properties).toHaveProperty(
+      'open',
+      expect.objectContaining({ type: 'boolean' }),
+    );
+    expect(tool?.inputSchema.required).toEqual(['url']);
   });
 
   it("opens a tab in the agent's hands, so a download its page starts is cancelled until the person presses in it", async () => {

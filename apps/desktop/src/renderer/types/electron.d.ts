@@ -118,6 +118,8 @@ export interface PreferencesAPI {
   setWorktreeCleanup: (rules: WorktreeCleanupRules) => Promise<void>;
   /** Where clicked links open: the default browser or the session's Browser tab. */
   setLinkTarget: (target: LinkTarget) => Promise<void>;
+  /** Whether a page an agent opens brings its session's Browser tab forward. */
+  setAutoShowBrowser: (on: boolean) => Promise<void>;
   setAutoSettleDays: (days: number) => Promise<void>;
   acknowledgeAutoSettle: () => Promise<void>;
   setSnoozePresets: (presets: SnoozePresetSetting[]) => Promise<void>;

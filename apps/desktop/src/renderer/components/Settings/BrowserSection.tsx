@@ -1,3 +1,4 @@
+import { AutoShowBrowserOption } from './AutoShowBrowserOption';
 import { LinkTargetOption } from './LinkTargetOption';
 import './styles.css';
 
@@ -18,7 +19,7 @@ export function BrowserSection() {
       <h3 className="settings-modal-group-title">Browsing</h3>
       {/* Browser profiles */}
       <LinkTargetOption />
-      {/* Auto-show floating preview */}
+      <AutoShowBrowserOption />
       {/* Search engine */}
 
       <h3 className="settings-modal-group-title">Advanced</h3>
