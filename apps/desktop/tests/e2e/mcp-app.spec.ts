@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
-import type { Frame, Page } from '@playwright/test';
+import type { ElectronApplication, Frame, Page } from '@playwright/test';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { createProfileDir, launchElectron, removeProfile } from './helpers/electron';
+import { createProfileDir, launchElectron, removeProfile, settingsChord } from './helpers/electron';
 
 /**
  * An MCP app drawn in a conversation, in the real app (42.43, CON-211): main starts the real
@@ -16,9 +16,16 @@ import { createProfileDir, launchElectron, removeProfile } from './helpers/elect
  * on main's own scheme, and the probe reports what it can reach from its frame: no origin of its
  * own, no cookie, no storage, no page, no bridge to main, no popup and no move of the window. Main
  * serves it with the policy its tool declared, and the in-app browser's pages cannot load the
- * scheme at all. A link that takes the app off its document is blocked by the page's own
- * `frame-src consola-app:`, before any request reaches the web page it names; the view stops the
- * app, and nothing opens.
+ * scheme at all. A link the app asks its host to open (`ui/open-link`) opens in the person's
+ * default browser, with no question, only from a click in the app, as in t3's chat: one asked
+ * before any click is refused, one click opens one link, and one asked once the person clicked
+ * away from the app is refused though the page holds that click. A link that takes the app off its
+ * document is blocked by the page's own `frame-src consola-app:`, before any request reaches the
+ * web page it names; the view stops the app, and nothing more opens.
+ *
+ * The person's message, which holds `https://example.com`, also shows that a conversation's links
+ * follow Settings › Browser › "Open links in", as a terminal's do: the default browser by default,
+ * the session's Browser tab once the person chose Consola, and the default browser for a ⌘-click.
  */
 
 const REPLAY = path.resolve(__dirname, '../fixtures/machine-host-replay.cjs');
@@ -33,14 +40,72 @@ const MESSAGE = [
 const ANSWER = 'mcp presentation fixture complete';
 const SCHEME = 'consola-app';
 const ELSEWHERE = 'https://catalog-portal.sprocket.example/';
+/** The link the app asks its host to open, as an issue tracker's app opens its ticket. */
+const TICKET = 'https://tickets.sprocket.example/browse/CAT-57';
+/** The link the same click asks for second, which that click cannot open too. */
+const SECOND = 'https://tickets.sprocket.example/browse/CAT-58';
+/** The link the app asks for as it loads, before anyone clicked. */
+const EARLY = 'https://tickets.sprocket.example/browse/CAT-1';
+/** The link the app asks for once the person has clicked away from it. */
+const LATER = 'https://tickets.sprocket.example/browse/CAT-99';
+/** What the app is told when a link does not come from a click in it (t3's words). */
+const NEEDS_A_CLICK = 'refused: Links open only from a click in the app.';
+/** The link the person's message draws (GitHub-flavoured Markdown's autolink), as main gets it. */
+const MESSAGE_LINK = 'https://example.com/';
 
 /**
  * What the app's document reports of where it runs, once, as it loads, with a link to `away`, a
- * web page of the test's own, which counts the requests it gets.
+ * web page of the test's own, which counts the requests it gets. It asks its host to open links
+ * (`ui/open-link`, over the bridge, as a real app asks) and writes how each was answered: `EARLY`
+ * as soon as it is up, `TICKET` then `SECOND` from one press of its button, and any address the
+ * test hands `openLinkNow`, which asks with no click at all.
  */
-const probe = (
-  away: string,
-) => `<!doctype html><html><body><pre id="probe">probing</pre><a id="away" href="${away}">Away</a><script>
+const probe = (away: string) => `<!doctype html><html><body><pre id="probe">probing</pre>
+<a id="away" href="${away}">Away</a><button id="ticket">Open the ticket</button>
+<pre id="early-answer"></pre><pre id="ticket-answer"></pre><pre id="second-answer"></pre>
+<pre id="later-answer"></pre><script>
+(function () {
+  var pending = {};
+  var next = 1;
+  function send(method, params) {
+    return new Promise(function (resolve, reject) {
+      var id = next++;
+      pending[id] = { resolve: resolve, reject: reject };
+      parent.postMessage({ jsonrpc: '2.0', id: id, method: method, params: params }, '*');
+    });
+  }
+  addEventListener('message', function (event) {
+    var message = event.data;
+    if (!message || message.jsonrpc !== '2.0' || message.method !== undefined) return;
+    var waiting = pending[message.id];
+    if (!waiting) return;
+    delete pending[message.id];
+    if (message.error) waiting.reject(message.error);
+    else waiting.resolve(message.result);
+  });
+  function ask(url, into) {
+    return send('ui/open-link', { url: url }).then(
+      function () { document.getElementById(into).textContent = 'opened'; },
+      function (error) {
+        document.getElementById(into).textContent = 'refused: ' + (error && error.message);
+      },
+    );
+  }
+  send('ui/initialize', {
+    protocolVersion: '2026-01-26',
+    appInfo: { name: 'probe', version: '1.0.0' },
+    appCapabilities: {},
+  }).then(function () {
+    parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*');
+    ask(${JSON.stringify(EARLY)}, 'early-answer');
+    document.getElementById('ticket').addEventListener('click', function () {
+      ask(${JSON.stringify(TICKET)}, 'ticket-answer');
+      ask(${JSON.stringify(SECOND)}, 'second-answer');
+    });
+    window.openLinkNow = function (url) { return ask(url, 'later-answer'); };
+    document.getElementById('ticket-answer').textContent = 'ready';
+  });
+})();
 (function () {
   var report = {};
   function attempt(name, run) {
@@ -84,6 +149,11 @@ const pane = (page: Page) => page.locator('[data-conversation-pane]');
 /** An answer's own text (its Markdown), without the copy button and the time under it. */
 const answerText = (page: Page) => pane(page).locator('.cui-assistant-message > .cui-markdown');
 
+/** What main handed the person's default browser (`shell.openExternal`, replaced in the test). */
+function openedExternally(app: ElectronApplication): Promise<string[] | undefined> {
+  return app.evaluate(() => (globalThis as { __openedExternally?: string[] }).__openedExternally);
+}
+
 /** The app's frame, once it has loaded its document from main's scheme. */
 async function appFrame(page: Page): Promise<Frame> {
   await expect
@@ -96,8 +166,24 @@ async function appFrame(page: Page): Promise<Frame> {
   return frame;
 }
 
-test("an MCP app's saved document is drawn in its tool's place, served by main to the window", async () => {
-  test.setTimeout(240_000);
+interface Conversation {
+  app: ElectronApplication;
+  page: Page;
+  sessionId: string;
+  /** The window's own page, which nothing may move it from. */
+  pageUrl: string;
+  /** The test's web page, the probe's link out, and every request it got. */
+  away: string;
+  reached: string[];
+  close: () => Promise<void>;
+}
+
+/**
+ * The app on a fresh profile with the replay's conversation open and its turn answered: the
+ * folder question answered, the fixture's message sent, the default browser replaced with a
+ * recorder before anything could open in it.
+ */
+async function openTheConversation(): Promise<Conversation> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'consola-mcp-app-'));
   const folder = path.join(root, 'catalog-portal');
   fs.mkdirSync(folder);
@@ -123,8 +209,14 @@ test("an MCP app's saved document is drawn in its tool's place, served by main t
       CONSOLA_TEST_MCP_APP: server,
     },
   });
+  const close = async () => {
+    web.close();
+    await app.close().catch(() => undefined);
+    removeProfile(userDataDir);
+    fs.rmSync(root, { recursive: true, force: true });
+  };
   try {
-    // Nothing the app does may open a link outside the app: record any that would.
+    // Record every link that opens outside the app.
     await app.evaluate(({ shell }) => {
       const opened: string[] = [];
       (globalThis as { __openedExternally?: string[] }).__openedExternally = opened;
@@ -187,7 +279,17 @@ test("an MCP app's saved document is drawn in its tool's place, served by main t
     await composer.fill(MESSAGE);
     await composer.press('Enter');
     await expect(answerText(page).last()).toHaveText(ANSWER, { timeout: 90_000 });
+    return { app, page, sessionId: made.sessionId, pageUrl, away, reached, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
 
+test("an MCP app's saved document is drawn in its tool's place, served by main to the window", async () => {
+  test.setTimeout(240_000);
+  const { app, page, pageUrl, away, reached, close } = await openTheConversation();
+  try {
     // The scrape is drawn as its app, from main's scheme, in a sandboxed frame.
     const appRow = pane(page).locator('[data-mcp-app="claude.ai Firecrawl.firecrawl_scrape"]');
     await expect(appRow).toBeVisible({ timeout: 60_000 });
@@ -210,14 +312,12 @@ test("an MCP app's saved document is drawn in its tool's place, served by main t
       bridges: 'undefined,undefined,undefined,undefined',
       popup: 'null',
     });
-    // Its try at moving the window went nowhere, and nothing opened outside the app.
+    // Its try at moving the window went nowhere. The link it asked for as it loaded, before
+    // anyone clicked in it, was refused in t3's words: nothing opened outside the app.
+    await expect(frame.locator('#early-answer')).toHaveText(NEEDS_A_CLICK, { timeout: 30_000 });
     expect(page.url()).toBe(pageUrl);
     expect(app.windows()).toHaveLength(1);
-    expect(
-      await app.evaluate(
-        () => (globalThis as { __openedExternally?: string[] }).__openedExternally,
-      ),
-    ).toEqual([]);
+    expect(await openedExternally(app)).toEqual([]);
 
     // Main's side: the frame runs at an opaque origin, the scheme is the windows' session's
     // alone, and main serves exactly the host's answer: the frame's sandbox and the tool's policy.
@@ -257,10 +357,35 @@ test("an MCP app's saved document is drawn in its tool's place, served by main t
     expect(seen.headers['access-control-allow-origin']).toBeUndefined();
     expect(seen.another).toBe(404);
 
+    // A press of the app's button opens the link it asks for in the person's default browser
+    // (`shell.openExternal`), never in a window of the app's, and asks nothing. The same click
+    // asks for a second link, which it cannot open too: one click opens one link (the activation,
+    // and the app host's pause after each open, `LINK_COOLDOWN_MS`).
+    const answer = frame.locator('#ticket-answer');
+    await expect(answer).toHaveText('ready', { timeout: 30_000 });
+    await frame.locator('#ticket').click();
+    await expect(answer).toHaveText('opened');
+    await expect(frame.locator('#second-answer')).toHaveText(NEEDS_A_CLICK);
+    await expect.poll(() => openedExternally(app)).toEqual([TICKET]);
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    expect(page.url()).toBe(pageUrl);
+    expect(app.windows()).toHaveLength(1);
+
+    // Once the person clicked away from the app, a link it asks for is refused, though the page
+    // holds that click's activation: the frame no longer holds the page's focus.
+    await pane(page).locator('.cui-composer textarea').click();
+    await frame.evaluate(
+      (url) =>
+        (window as unknown as { openLinkNow: (url: string) => Promise<void> }).openLinkNow(url),
+      LATER,
+    );
+    await expect(frame.locator('#later-answer')).toHaveText(NEEDS_A_CLICK);
+    expect(await openedExternally(app)).toEqual([TICKET]);
+
     // A link that takes the app off its document is blocked by the page's `frame-src
     // consola-app:` (`appDocuments.ts`), which Chromium checks on every navigation of the frame,
     // its own included: the page hears its policy refuse the web page, and the web page gets no
-    // request. The view stops the app and takes its frame away. Nothing opens outside the app.
+    // request. The view stops the app and takes its frame away. Nothing more opens outside the app.
     await page.evaluate(() => {
       const refused: Array<{ directive: string; blocked: string }> = [];
       (window as unknown as { __framesRefused?: typeof refused }).__framesRefused = refused;
@@ -286,15 +411,62 @@ test("an MCP app's saved document is drawn in its tool's place, served by main t
     expect(reached).toEqual([]);
     expect(page.url()).toBe(pageUrl);
     expect(app.windows()).toHaveLength(1);
-    expect(
-      await app.evaluate(
-        () => (globalThis as { __openedExternally?: string[] }).__openedExternally,
-      ),
-    ).toEqual([]);
+    expect(await openedExternally(app)).toEqual([TICKET]);
   } finally {
-    web.close();
-    await app.close().catch(() => undefined);
-    removeProfile(userDataDir);
-    fs.rmSync(root, { recursive: true, force: true });
+    await close();
+  }
+});
+
+/** The addresses of the session's browser tabs, as main holds them. */
+async function tabUrls(page: Page, sessionId: string): Promise<string[]> {
+  const { tabs } = await page.evaluate((id) => window.browserAPI.get(id), sessionId);
+  return tabs.map((tab) => tab.url);
+}
+
+/** Choose "Consola" under Settings › Browser › Open links in, as the person does. */
+async function chooseConsolaForLinks(page: Page): Promise<void> {
+  await page.keyboard.press(settingsChord());
+  const modal = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await modal
+    .getByRole('group', { name: 'App', exact: true })
+    .getByRole('button', { name: 'Browser', exact: true })
+    .click();
+  const list = modal.getByRole('combobox', { name: 'Open links in' });
+  await expect(list).toHaveValue('system');
+  await list.selectOption({ label: 'Consola' });
+  await expect(list).toHaveValue('consola');
+  await modal.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(modal).toBeHidden();
+}
+
+test('a link in the conversation opens where "Open links in" says', async () => {
+  test.setTimeout(240_000);
+  const { app, page, sessionId, close } = await openTheConversation();
+  try {
+    // The person's message draws its address as a link (GitHub-flavoured Markdown's autolink).
+    const link = pane(page).locator('.cui-user-message a[href^="https://example.com"]').first();
+    await expect(link).toBeVisible();
+
+    // By default a click opens it in the person's default browser, and no Browser tab.
+    await link.click();
+    await expect.poll(() => openedExternally(app)).toEqual([MESSAGE_LINK]);
+    await expect(page.getByTestId('browser-panel')).toHaveCount(0);
+    expect(await tabUrls(page, sessionId)).toEqual([]);
+
+    // Once links open in Consola, a plain click opens it in the session's Browser tab, which
+    // comes forward in its side panel; nothing more goes to the default browser. The page may not
+    // load offline: its address is what counts.
+    await chooseConsolaForLinks(page);
+    await link.click();
+    await expect(page.getByTestId('browser-panel')).toBeVisible();
+    await expect.poll(() => tabUrls(page, sessionId)).toEqual([MESSAGE_LINK]);
+    expect(await openedExternally(app)).toEqual([MESSAGE_LINK]);
+
+    // ⌘ sends it to the default browser, for that click only.
+    await link.click({ modifiers: ['Meta'] });
+    await expect.poll(() => openedExternally(app)).toEqual([MESSAGE_LINK, MESSAGE_LINK]);
+    expect(await tabUrls(page, sessionId)).toEqual([MESSAGE_LINK]);
+  } finally {
+    await close();
   }
 });

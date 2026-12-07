@@ -42,6 +42,10 @@ beforeEach(() => {
   service = {
     // Tabs 't-mine' and sessions 's-mine' belong to w1; everything else is foreign.
     tabBelongsToWorkspace: vi.fn((tabId: string, ws: string) => tabId === 't-mine' && ws === 'w1'),
+    // The window's tab is in a profile whose partition is `partition`'s.
+    partitionForTab: vi.fn((tabId: string, ws: string) =>
+      tabId === 't-mine' && ws === 'w1' ? 'persist:consola-browser-w1-p-work' : undefined,
+    ),
     snapshotFor: vi.fn(() => ({ tabs: [], activeTabId: 'x' })),
     openTab: vi.fn(() => ({ id: 'new' })),
     closeTab: vi.fn(),
@@ -54,7 +58,8 @@ beforeEach(() => {
     hardReload: vi.fn(),
     findText: vi.fn(),
     stopFind: vi.fn(),
-    zoom: vi.fn(() => 1),
+    zoom: vi.fn(() => 1.25),
+    setViewport: vi.fn(() => true),
     capturePage: vi.fn(async () => ({ sessionId: 's-mine', png: Buffer.from([1]) })),
     openDevTools: vi.fn(),
     historyFor: vi.fn(() => [{ url: 'https://a.com', title: 'A', at: 1 }]),
@@ -82,7 +87,7 @@ beforeEach(() => {
     windowForSender: () => window as unknown as BrowserWindow | undefined,
     sessionInWorkspace: (sessionId, ws) => sessionId === 's-mine' && ws === 'w1',
     webContentsFromId: (id) => contents.get(id) as WebContents | undefined,
-    sessionForWorkspace: () => partition,
+    sessionForPartition: (name) => (name === 'persist:consola-browser-w1-p-work' ? partition : {}),
     saveCapture: async (sessionId) => `/captures/${sessionId}/x.png`,
     localServersFor: async () => [{ port: 5173, command: 'vite', url: 'http://localhost:5173' }],
     personNavigated,
@@ -97,6 +102,19 @@ describe('session-scoped handlers', () => {
     expect(service.openTab).toHaveBeenCalledWith('s-mine', 'https://a.com', 'person');
   });
 
+  it('open a tab in the profile the window names, for main to accept or refuse', () => {
+    expect(call(IPC_CHANNELS.BROWSER_OPEN, 's-mine', '', 'work')).toEqual({ id: 'new' });
+    expect(service.openTab).toHaveBeenCalledWith('s-mine', '', 'person', { profileId: 'work' });
+    expect(call(IPC_CHANNELS.BROWSER_OPEN, 's-mine', '', null)).toEqual({ id: 'new' });
+    expect(service.openTab).toHaveBeenLastCalledWith('s-mine', '', 'person');
+  });
+
+  it('refuse a profile that is not a name', () => {
+    expect(call(IPC_CHANNELS.BROWSER_OPEN, 's-mine', '', { id: 'work' })).toBeNull();
+    expect(call(IPC_CHANNELS.BROWSER_OPEN, 's-mine', '', 3)).toBeNull();
+    expect(service.openTab).not.toHaveBeenCalled();
+  });
+
   it('refuse a session of another workspace', () => {
     expect(call(IPC_CHANNELS.BROWSER_GET, 's-foreign')).toEqual({ tabs: [], activeTabId: null });
     expect(call(IPC_CHANNELS.BROWSER_OPEN, 's-foreign', 'https://a.com')).toBeNull();
@@ -109,6 +127,24 @@ describe('session-scoped handlers', () => {
     expect(call(IPC_CHANNELS.BROWSER_GET, 's-mine')).toEqual({ tabs: [], activeTabId: null });
     expect(call(IPC_CHANNELS.BROWSER_OPEN, 's-mine', '')).toBeNull();
     expect(service.openTab).not.toHaveBeenCalled();
+  });
+});
+
+describe('viewports', () => {
+  const se = { kind: 'preset', width: 375, height: 667, presetId: 'iphone-se' };
+
+  it('size a tab of the sender workspace, which is not the person moving it', () => {
+    expect(call(IPC_CHANNELS.BROWSER_SET_VIEWPORT, 't-mine', se)).toBe(true);
+    expect(service.setViewport).toHaveBeenCalledWith('t-mine', se);
+    // The page neither moves nor loads, so an agent's hands on it are not taken.
+    expect(personNavigated).not.toHaveBeenCalled();
+  });
+
+  it('refuse a tab of another workspace, and every tab for a window that holds none', () => {
+    expect(call(IPC_CHANNELS.BROWSER_SET_VIEWPORT, 't-foreign', se)).toBe(false);
+    workspace = undefined;
+    expect(call(IPC_CHANNELS.BROWSER_SET_VIEWPORT, 't-mine', se)).toBe(false);
+    expect(service.setViewport).not.toHaveBeenCalled();
   });
 });
 
@@ -308,9 +344,9 @@ describe('sign-in answers and clearing data', () => {
 });
 
 describe('zoom and history', () => {
-  it('zoom answers the level for an owned tab and the default for a foreign one', () => {
-    expect(call(IPC_CHANNELS.BROWSER_ZOOM, 't-mine', 'get')).toBe(1);
-    expect(call(IPC_CHANNELS.BROWSER_ZOOM, 't-foreign', 'get')).toBe(0);
+  it("zoom answers an owned tab's own factor and 100% for a foreign one", () => {
+    expect(call(IPC_CHANNELS.BROWSER_ZOOM, 't-mine', 'get')).toBe(1.25);
+    expect(call(IPC_CHANNELS.BROWSER_ZOOM, 't-foreign', 'get')).toBe(1);
   });
 
   it('history is the sender workspace only, whatever the caller passes', () => {
@@ -383,6 +419,20 @@ describe('attach', () => {
   it('refuses a foreign tab', () => {
     contents.set(7, guest());
     expect(call(IPC_CHANNELS.BROWSER_ATTACH, 't-foreign', 7)).toBe(false);
+    expect(service.bindGuest).not.toHaveBeenCalled();
+  });
+
+  it("refuses a page of this workspace that is not in its tab's profile's partition", () => {
+    // In the workspace's Default partition, say, while its tab is in another profile.
+    contents.set(7, guest({ session: { name: 'Default partition of w1' } }));
+    expect(call(IPC_CHANNELS.BROWSER_ATTACH, 't-mine', 7)).toBe(false);
+    expect(service.bindGuest).not.toHaveBeenCalled();
+  });
+
+  it('refuses a tab whose profile is gone, which has no partition', () => {
+    contents.set(7, guest());
+    service.partitionForTab.mockReturnValue(undefined);
+    expect(call(IPC_CHANNELS.BROWSER_ATTACH, 't-mine', 7)).toBe(false);
     expect(service.bindGuest).not.toHaveBeenCalled();
   });
 

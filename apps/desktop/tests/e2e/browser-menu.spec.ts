@@ -79,16 +79,15 @@ function guestUrls(app: ElectronApplication): Promise<string[]> {
   );
 }
 
-/** The zoom level of the guest at `urlPrefix`, from main. */
-function zoomLevelAt(app: ElectronApplication, urlPrefix: string): Promise<number | null> {
-  return app.evaluate(
-    ({ webContents }, prefix) =>
-      webContents
-        .getAllWebContents()
-        .find((c) => c.getType() === 'webview' && c.getURL().startsWith(prefix))
-        ?.getZoomLevel() ?? null,
-    urlPrefix,
-  );
+/** The zoom factor of the guest at `urlPrefix`, from main (1 is 100%). */
+function zoomAt(app: ElectronApplication, urlPrefix: string): Promise<number | null> {
+  return app.evaluate((electron, prefix) => {
+    const factor = electron.webContents
+      .getAllWebContents()
+      .find((c) => c.getType() === 'webview' && c.getURL().startsWith(prefix))
+      ?.getZoomFactor();
+    return factor === undefined ? null : Math.round(factor * 1000) / 1000;
+  }, urlPrefix);
 }
 
 test.describe('in-app browser menu', () => {
@@ -149,49 +148,50 @@ test.describe('in-app browser menu', () => {
     await expect(page.getByRole('textbox', { name: 'Find on page' })).toBeFocused();
   });
 
-  test('zoom changes the page and shows its level', async () => {
+  test('zoom steps the page through its levels and shows its percentage', async () => {
     await typeAddress(page, `${fixtures.host}/a.html`);
     await expect.poll(() => guestUrls(app)).toEqual([fixtures.url('/a.html')]);
-    await expect.poll(() => zoomLevelAt(app, fixtures.url('/a.html'))).toBe(0);
+    await expect.poll(() => zoomAt(app, fixtures.url('/a.html'))).toBe(1);
 
     await page.getByRole('button', { name: 'More', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Zoom in' }).click();
-    await expect.poll(() => zoomLevelAt(app, fixtures.url('/a.html'))).toBe(0.5);
+    await expect.poll(() => zoomAt(app, fixtures.url('/a.html'))).toBe(1.1);
     await expect(page.getByTestId('browser-zoom-level')).toHaveText('110%');
 
     await page.getByRole('menuitem', { name: 'Zoom out' }).click();
     await page.getByRole('menuitem', { name: 'Zoom out' }).click();
-    await expect.poll(() => zoomLevelAt(app, fixtures.url('/a.html'))).toBe(-0.5);
+    await expect.poll(() => zoomAt(app, fixtures.url('/a.html'))).toBe(0.9);
+    await expect(page.getByTestId('browser-zoom-level')).toHaveText('90%');
 
     await page.getByRole('menuitem', { name: 'Actual size' }).click();
-    await expect.poll(() => zoomLevelAt(app, fixtures.url('/a.html'))).toBe(0);
+    await expect.poll(() => zoomAt(app, fixtures.url('/a.html'))).toBe(1);
   });
 
-  test("zoom follows the page's host, as in Chrome, not the tab", async () => {
+  test('zoom is the tab’s own, not its site’s, and goes where the tab goes', async () => {
     const a = fixtures.url('/a.html');
     await typeAddress(page, `${fixtures.host}/a.html`);
     await expect.poll(() => guestUrls(app)).toEqual([a]);
     await page.getByRole('button', { name: 'More', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Zoom in' }).click();
-    await expect.poll(() => zoomLevelAt(app, a)).toBe(0.5);
+    await expect.poll(() => zoomAt(app, a)).toBe(1.1);
     await page.keyboard.press('Escape');
 
-    // A second tab on the same host starts at the level the host has.
+    // A second tab on the same site opens at 100%, and the first keeps its zoom.
     await panel(page).getByRole('button', { name: 'New tab', exact: true }).click();
     await typeAddress(page, `${fixtures.host}/b.html`);
     const b = fixtures.url('/b.html');
     await expect.poll(() => guestUrls(app)).toContain(b);
-    // Read until Chromium has applied the host's level to the new page.
-    await expect.poll(() => zoomLevelAt(app, b)).toBe(0.5);
+    await expect.poll(() => zoomAt(app, b)).toBe(1);
+    expect(await zoomAt(app, a)).toBe(1.1);
 
-    // Another host has its own level.
+    // On another site, and back, the second tab stays at its own.
     await typeAddress(page, `localhost:${fixtures.port}/a.html`);
     await expect.poll(() => guestUrls(app)).toContain(`http://localhost:${fixtures.port}/a.html`);
-    await expect.poll(() => zoomLevelAt(app, `http://localhost:${fixtures.port}/`)).toBe(0);
+    await expect.poll(() => zoomAt(app, `http://localhost:${fixtures.port}/`)).toBe(1);
     await typeAddress(page, `${fixtures.host}/c.html`);
     await expect.poll(() => guestUrls(app)).toContain(fixtures.url('/c.html'));
-    // And going back to the first host finds its level again.
-    await expect.poll(() => zoomLevelAt(app, fixtures.url('/c.html'))).toBe(0.5);
+    await expect.poll(() => zoomAt(app, fixtures.url('/c.html'))).toBe(1);
+    expect(await zoomAt(app, a)).toBe(1.1);
   });
 
   test('the zoom chord works from the address bar', async () => {
@@ -199,9 +199,9 @@ test.describe('in-app browser menu', () => {
     await expect.poll(() => guestUrls(app)).toEqual([fixtures.url('/a.html')]);
     await address(page).click();
     await page.keyboard.press('ControlOrMeta+=');
-    await expect.poll(() => zoomLevelAt(app, fixtures.url('/a.html'))).toBe(0.5);
+    await expect.poll(() => zoomAt(app, fixtures.url('/a.html'))).toBe(1.1);
     await page.keyboard.press('ControlOrMeta+0');
-    await expect.poll(() => zoomLevelAt(app, fixtures.url('/a.html'))).toBe(0);
+    await expect.poll(() => zoomAt(app, fixtures.url('/a.html'))).toBe(1);
   });
 
   test('hard reload fetches the page again', async () => {
@@ -233,7 +233,7 @@ test.describe('in-app browser menu', () => {
   });
 });
 
-test("a host's zoom level is kept across a relaunch", async () => {
+test("a tab's zoom is kept across a relaunch", async () => {
   test.setTimeout(90_000);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'consola-browser-menu-'));
   const first = await launchElectron();
@@ -245,7 +245,7 @@ test("a host's zoom level is kept across a relaunch", async () => {
       await expect.poll(() => guestUrls(first.app)).toEqual([fixtures.url('/a.html')]);
       await first.page.getByRole('button', { name: 'More', exact: true }).click();
       await first.page.getByRole('menuitem', { name: 'Zoom in' }).click();
-      await expect.poll(() => zoomLevelAt(first.app, fixtures.url('/a.html'))).toBe(0.5);
+      await expect.poll(() => zoomAt(first.app, fixtures.url('/a.html'))).toBe(1.1);
       await first.page.keyboard.press('Escape');
       const userData = await first.app.evaluate(({ app }) => app.getPath('userData'));
       const stateFile = path.join(userData, 'browser-state.json');
@@ -253,7 +253,8 @@ test("a host's zoom level is kept across a relaunch", async () => {
         .poll(() => (fs.existsSync(stateFile) ? fs.readFileSync(stateFile, 'utf8') : ''), {
           timeout: 10_000,
         })
-        .toContain(fixtures.url('/a.html'));
+        .toMatch(/"zoom":\s*1\.1/);
+      expect(fs.readFileSync(stateFile, 'utf8')).toContain(fixtures.url('/a.html'));
     } finally {
       await first.app.close();
     }
@@ -267,8 +268,8 @@ test("a host's zoom level is kept across a relaunch", async () => {
       await second.page.locator('.session-nav-item').filter({ hasText: 'Menu session' }).click();
       await showBrowser(second.page);
       await expect.poll(() => guestUrls(second.app)).toEqual([fixtures.url('/a.html')]);
-      // Chromium keeps a host's zoom in the workspace's persistent partition.
-      await expect.poll(() => zoomLevelAt(second.app, fixtures.url('/a.html'))).toBe(0.5);
+      // The tab keeps its own zoom in `browser-state.json`.
+      await expect.poll(() => zoomAt(second.app, fixtures.url('/a.html'))).toBe(1.1);
     } finally {
       await second.app.close();
     }

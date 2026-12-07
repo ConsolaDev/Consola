@@ -56,7 +56,10 @@ import type { UsageLog } from '../sidePanel/usage';
  *   shell in front in another session never takes the keyboard after a
  *   switch. Restoring layouts at launch, switching sessions and following
  *   another window's write call no action, so a view they mount counts
- *   nothing and finds no request.
+ *   nothing and finds no request. Nor does `showKind`, which fronts a kind
+ *   for something other than the person (a page an agent opened,
+ *   `revealAgentTab`): it counts no use and asks for no focus, so the
+ *   keyboard stays where the person left it.
  * - **The "+" list asks for focus by the same rule, and counts nothing.**
  *   The placeholder is not a kind, so no use is recorded for it, but when
  *   the person's own action brings it on screen in front where it was not
@@ -153,6 +156,12 @@ export interface SidePanelState {
   openNewTab(sessionId: string, kind: TabKindId): void;
   /** openKind(sessionId, kind), then, with a target, a new request the kind's view acts on once. */
   reveal(sessionId: string, kind: TabKindId, target?: string): void;
+  /**
+   * Fronts the kind's tab and shows the panel as `openKind` does, for
+   * something other than the person: no use is counted and no focus asked
+   * for, so nothing takes the keyboard. Only this session's panel changes.
+   */
+  showKind(sessionId: string, kind: TabKindId): void;
   pressShortcut(sessionId: string, kind: TabKindId): void;
   bringToFront(sessionId: string, groupId: GroupId, tab: TabId): void;
   closeTab(sessionId: string, groupId: GroupId, tab: TabId): void;
@@ -319,6 +328,7 @@ export const useSidePanelStore = create<SidePanelState>()((set, get) => {
         revealRequest: { kind, sessionId, target, seq: (state.revealRequest?.seq ?? 0) + 1 },
       }));
     },
+    showKind: (sessionId, kind) => arrange(sessionId, Layout.openKind(layout(sessionId), kind)),
     pressShortcut: (sessionId, kind) => {
       const current = layout(sessionId);
       open(sessionId, Layout.pressShortcut(current, kind), Layout.tabToOpen(current, kind));

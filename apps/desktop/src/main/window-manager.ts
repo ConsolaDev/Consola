@@ -7,6 +7,7 @@ import { JsonStateFile } from './state/JsonStateFile';
 import { IPC_CHANNELS } from '../shared/constants';
 import { isBackgroundTest } from './test-mode';
 import { labs } from './labs';
+import { keptAppZoom } from './appZoom';
 import { decideAppNavigation, installGuestPolicy } from './browser/guestPolicy';
 import { configurePartition } from './browser/sessionPolicy';
 import {
@@ -73,6 +74,7 @@ export function createWindow(
 ): BrowserWindow {
   const isDev = process.env.NODE_ENV === 'development';
   const isTest = process.env.NODE_ENV === 'test';
+  const keptZoom = keptAppZoom();
 
   const window = new BrowserWindow({
     title: 'Consola',
@@ -108,8 +110,19 @@ export function createWindow(
       additionalArguments: [
         `--consola-window=${JSON.stringify(context)}`,
         `--consola-labs=${JSON.stringify(labs())}`,
+        // The level every window is at, held by the preload from its first frame.
+        ...(keptZoom === null ? [] : [`--consola-zoom=${keptZoom}`]),
       ],
     },
+  });
+
+  // A window that reloads starts again at the level it was made with; the
+  // windows may have moved on since (View › Zoom In), and it joins them.
+  window.webContents.on('did-finish-load', () => {
+    const level = keptAppZoom();
+    if (level !== null && window.webContents.getZoomLevel() !== level) {
+      window.webContents.setZoomLevel(level);
+    }
   });
 
   // "Open on GitHub" and every other external link leaves the app: the OS

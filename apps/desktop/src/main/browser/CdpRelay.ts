@@ -13,24 +13,23 @@ export type RelayGuest = Pick<
 export const DEVTOOLS_OPEN_MESSAGE =
   'DevTools is open on this tab; close it to let the agent use the page.';
 
+/** What the relay answers when main does not hold the page's debugger, so there is none to share. */
+export const NOT_HELD_MESSAGE = 'Could not attach to the page: Consola does not hold its debugger.';
+
 export interface CdpRelayOptions {
   /** Called once, when the relay closes for any reason, `close()` included. */
   onClose?: (reason: string) => void;
   /** Tests lower it; the default is `MAX_COMMANDS_IN_FLIGHT`. */
   maxCommandsInFlight?: number;
+  /**
+   * Makes sure main holds the page's debugger before the relay shares it,
+   * attaching again if Chromium let go of it (`PageDebuggers.attachAgain`).
+   */
+  ensureAttached?: () => void;
 }
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function detachQuietly(pageDebugger: Debugger): void {
-  try {
-    if (pageDebugger.isAttached()) pageDebugger.detach();
-  } catch (error) {
-    // A page destroyed under the relay has nothing left to detach.
-    console.warn('Could not detach from the page:', messageOf(error));
-  }
 }
 
 /**
@@ -48,17 +47,25 @@ function detachQuietly(pageDebugger: Debugger): void {
  * answer them for every target in the app, Consola's windows included, and
  * for the disk.
  *
- * The relay holds the page's debugger attachment from `open` to `close`, and
- * a relay carries one Playwright connection: once closed it stays closed, and
- * a new connection needs a new relay, so nothing one connection set up on the
- * page carries into the next.
+ * The page's debugger attachment is main's (`PageDebuggers`), which holds it
+ * for as long as the page lives and keeps the tab's colour scheme on the page
+ * through it. The relay shares it: from `open` to `close` it has a session of
+ * its own on the page, opened through that attachment
+ * (`Target.attachToTarget`, flattened), which it presents to Playwright as
+ * the page's own. Ending that session as the relay closes ends whatever
+ * Playwright set up on the page (its scripts, its domains, its frames'
+ * sessions) and leaves main's session and what it set alone. Main's session
+ * is never the agent's: none of its events reaches Playwright, and no command
+ * of Playwright's goes to it. A relay carries one Playwright connection: once
+ * closed it stays closed, and a new connection needs a new relay, so nothing
+ * one connection set up on the page carries into the next.
  *
- * The person comes first. Electron 43 lets DevTools and this attachment share
+ * The person comes first. Electron 43 lets DevTools and the attachment share
  * a `<webview>` guest (despite its docs, opening DevTools does not end the
  * attachment), so the relay steps aside itself: it will not open while
  * DevTools is open on the page, and it closes when DevTools opens. Electron's
- * own `detach` (the page closing, its renderer going away) closes it too,
- * and so does the page being destroyed.
+ * own `detach` (the page closing, its renderer going away), Chromium ending
+ * the relay's session, and the page being destroyed close it too.
  *
  * A destroyed web contents throws on everything read from it, and inside an
  * event handler that throw is swallowed, leaving the close half done (the
@@ -80,27 +87,27 @@ export class CdpRelay implements ConnectOverCDPTransport {
 
   private readonly connection: RelayConnection;
   private closed = false;
-  /** Chromium ended the attachment itself, so there is nothing left to detach. */
+  /** Chromium ended the relay's session (or main's attachment, and it with it): nothing left to end. */
   private dropped = false;
   /** The page was destroyed: nothing more is read off it, and the attachment went with it. */
   private guestGone = false;
+  /** The relay's own session on the page, opened through main's attachment. */
+  private readonly session: Promise<string>;
+  /** Its id once Chromium has answered; null until then. */
+  private sessionId: string | null = null;
 
   /**
-   * Attaches to the page's debugger. Throws, leaving nothing attached, if the
+   * Shares main's attachment to the page's debugger, and opens a session of
+   * the relay's own on the page through it. Throws, starting nothing, if the
    * page cannot be debugged: DevTools is open on it (`DEVTOOLS_OPEN_MESSAGE`),
-   * another client already holds its debugger, or the page is gone.
+   * main does not hold its debugger (`NOT_HELD_MESSAGE`), or the page is gone.
+   * A session that cannot be opened closes the relay, with the reason.
    */
   public static open(guest: RelayGuest, options: CdpRelayOptions = {}): CdpRelay {
     if (guest.isDevToolsOpened()) throw new Error(DEVTOOLS_OPEN_MESSAGE);
+    options.ensureAttached?.();
     const pageDebugger = guest.debugger;
-    if (pageDebugger.isAttached()) {
-      throw new Error('Could not attach to the page: its debugger is already in use.');
-    }
-    try {
-      pageDebugger.attach('1.3');
-    } catch (error) {
-      throw new Error(`Could not attach to the page: ${messageOf(error)}`);
-    }
+    if (!pageDebugger.isAttached()) throw new Error(NOT_HELD_MESSAGE);
     return new CdpRelay(guest, pageDebugger, options);
   }
 
@@ -125,6 +132,10 @@ export class CdpRelay implements ConnectOverCDPTransport {
     pageDebugger.on('detach', this.onDebuggerDetach);
     guest.on('devtools-opened', this.onDevToolsOpened);
     guest.on('destroyed', this.onGuestDestroyed);
+    this.session = this.openSession();
+    this.session.catch((error: unknown) =>
+      this.close(`Could not attach to the page: ${messageOf(error)}`),
+    );
   }
 
   public get isClosed(): boolean {
@@ -147,14 +158,15 @@ export class CdpRelay implements ConnectOverCDPTransport {
     // Asked, not read: `isDestroyed` is the one call a destroyed page answers.
     // A page-gone watcher can close the relay before its own listener hears.
     if (!this.guestGone && this.guest.isDestroyed()) this.guestGone = true;
-    // The listeners come off first, so this detach never reads as Chromium's own.
+    // The listeners come off first, so this session's end never reads as Chromium's own.
     this.pageDebugger.removeListener('message', this.onDebuggerMessage);
     this.pageDebugger.removeListener('detach', this.onDebuggerDetach);
     if (!this.guestGone) {
       this.guest.removeListener('devtools-opened', this.onDevToolsOpened);
       this.guest.removeListener('destroyed', this.onGuestDestroyed);
     }
-    if (!this.dropped && !this.guestGone) detachQuietly(this.pageDebugger);
+    // The relay's session ends; main's attachment stays, with what it set.
+    this.endSession();
     // Main first, so it knows why before Playwright reports the disconnect;
     // each on its own, so one that throws cannot keep the other from hearing.
     for (const notify of [this.options.onClose, this.onclose]) {
@@ -181,16 +193,51 @@ export class CdpRelay implements ConnectOverCDPTransport {
    */
   public async setFocusEmulation(enabled: boolean): Promise<void> {
     if (this.closed) throw new Error('The relay is closed.');
-    await this.pageDebugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled });
+    // On the relay's own session, so it ends with it whatever happens.
+    const own = await this.session;
+    await this.pageDebugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled }, own);
+  }
+
+  /** Asks Chromium for a session of the relay's own on this page. */
+  private async openSession(): Promise<string> {
+    const { targetId } = await this.page().targetInfo();
+    const answer = (await this.pageDebugger.sendCommand('Target.attachToTarget', {
+      targetId,
+      flatten: true,
+    })) as { sessionId?: unknown } | undefined;
+    if (typeof answer?.sessionId !== 'string') {
+      throw new Error('The page gave no session to attach to.');
+    }
+    this.sessionId = answer.sessionId;
+    // Closed while it was opening: it ends as it arrives.
+    if (this.closed) this.endSession();
+    return answer.sessionId;
+  }
+
+  /**
+   * Ends the relay's session, never main's attachment. Nothing to end once
+   * Chromium ended it or the page went; one still opening ends as it arrives.
+   */
+  private endSession(): void {
+    const sessionId = this.sessionId;
+    if (sessionId === null || this.dropped || this.guestGone) return;
+    try {
+      this.pageDebugger.sendCommand('Target.detachFromTarget', { sessionId }).catch(() => {});
+    } catch (error) {
+      // A page destroyed under the relay has nothing left to end.
+      console.warn("Could not end the agent's session on the page:", messageOf(error));
+    }
   }
 
   private page(): RelayPage {
     const { pageDebugger } = this;
     const chrome = process.versions.chrome;
     return {
+      // The page's own commands go to the relay's session; a frame's or a
+      // worker's to the session Chromium announced for it on that one.
       send: (method, params, sessionId) =>
         sessionId === undefined
-          ? pageDebugger.sendCommand(method, params)
+          ? this.session.then((own) => pageDebugger.sendCommand(method, params, own))
           : pageDebugger.sendCommand(method, params, sessionId),
       targetInfo: async () => {
         const answer = (await pageDebugger.sendCommand('Target.getTargetInfo')) as
@@ -218,7 +265,22 @@ export class CdpRelay implements ConnectOverCDPTransport {
     params: unknown,
     sessionId: string,
   ): void => {
-    this.connection.event(method, params, sessionId);
+    // Main's own session: none of it is the agent's, but the end of the relay's.
+    if (!sessionId) {
+      const ended = (params as { sessionId?: unknown } | null)?.sessionId;
+      if (
+        method === 'Target.detachedFromTarget' &&
+        this.sessionId !== null &&
+        ended === this.sessionId
+      ) {
+        this.dropped = true;
+        this.close("The agent's session on the page ended.");
+      }
+      return;
+    }
+    // The relay's session is the page's own to Playwright; any other is a
+    // frame's or a worker's, which the protocol holds to what the page announced.
+    this.connection.event(method, params, sessionId === this.sessionId ? '' : sessionId);
   };
 
   private readonly onDebuggerDetach = (_event: unknown, reason: string): void => {

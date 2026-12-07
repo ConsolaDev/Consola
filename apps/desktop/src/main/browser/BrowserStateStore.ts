@@ -1,4 +1,11 @@
-import { MAX_HISTORY_PER_WORKSPACE, MAX_TABS_PER_SESSION } from '../../shared/browser';
+import {
+  isBrowserAppearance,
+  MAX_HISTORY_PER_WORKSPACE,
+  MAX_TABS_PER_SESSION,
+} from '../../shared/browser';
+import { INCOGNITO_BROWSER_PROFILE_ID, isUserProfileId } from '../../shared/browserProfiles';
+import { normalizeZoom } from '../../shared/browserTools';
+import { isSizedViewport, readBrowserViewport } from '../../shared/browserViewport';
 import type {
   BrowserHistoryEntry,
   BrowserStateFile,
@@ -48,16 +55,33 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** An Incognito tab is never written, and never brought back: its pages were in memory only. */
+function isIncognitoTab(tab: BrowserTab): boolean {
+  return tab.profileId === INCOGNITO_BROWSER_PROFILE_ID;
+}
+
 function normalizeTab(value: unknown): BrowserTab | null {
   if (!isRecord(value)) return null;
-  const { id, url, title, openedBy } = value;
+  const { id, url, title, openedBy, profileId } = value;
   if (typeof id !== 'string' || id === '') return null;
   if (typeof url !== 'string' || typeof title !== 'string') return null;
   // An unknown origin is dropped rather than guessed: "person" would hide
   // that an agent opened the page.
   if (openedBy !== 'person' && openedBy !== 'agent') return null;
+  if (profileId === INCOGNITO_BROWSER_PROFILE_ID) return null;
+  // No profile, or one that is no profile id, is Default, as every tab was
+  // before profiles. A profile that no longer exists is main's to close.
+  const profile = isUserProfileId(profileId) ? { profileId } : {};
   // A file written before the cap, or by hand, is repaired as it loads.
-  return { id, url: storableAddress(url), title, openedBy };
+  const tab: BrowserTab = { id, url: storableAddress(url), title, openedBy, ...profile };
+  // A size out of bounds costs only itself: the tab comes back filling the panel.
+  const viewport = readBrowserViewport(value.viewport) ?? undefined;
+  if (isSizedViewport(viewport)) tab.viewport = viewport;
+  // A zoom off the levels lands on the nearest; an appearance that is none is
+  // left out, which reads as the computer's own.
+  if (value.zoom !== undefined) tab.zoom = normalizeZoom(value.zoom);
+  if (isBrowserAppearance(value.appearance)) tab.appearance = value.appearance;
+  return tab;
 }
 
 /**
@@ -130,6 +154,9 @@ export function normalizeBrowserState(value: unknown): BrowserStateFile {
  * `flush` runs at shutdown. A failed write keeps the in-memory state, which
  * every read goes through; the file only has to be right at the next launch.
  * History is newest first.
+ *
+ * Incognito tabs are kept in memory only: never written, so a relaunch
+ * brings none back.
  *
  * Addresses are capped at its boundary (`MAX_STORED_ADDRESS_CHARS`): a visit
  * to a longer one, a same-document move included, is not kept at all, and a
@@ -247,16 +274,14 @@ export class BrowserStateStore {
 
   private write(): void {
     try {
-      const sessions = [...this.sessions].map(
-        ([sessionId, session]) =>
-          [
-            sessionId,
-            {
-              ...session,
-              tabs: session.tabs.map((tab) => ({ ...tab, url: storableAddress(tab.url) })),
-            },
-          ] as const,
-      );
+      const sessions = [...this.sessions].flatMap(([sessionId, session]) => {
+        const tabs = session.tabs
+          .filter((tab) => !isIncognitoTab(tab))
+          .map((tab) => ({ ...tab, url: storableAddress(tab.url) }));
+        // A session with only Incognito tabs has none to bring back. One whose
+        // Incognito tab was showing comes back on its first tab (`normalizeSessionBrowser`).
+        return tabs.length === 0 ? [] : [[sessionId, { ...session, tabs }] as const];
+      });
       this.file.write({
         sessions: Object.fromEntries(sessions),
         history: Object.fromEntries(this.history),

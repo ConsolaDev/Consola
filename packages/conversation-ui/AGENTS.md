@@ -46,6 +46,7 @@ import '@consola/conversation-ui/styles.css';
       itemSource={itemSource}  // optional: reads an opened row's output, change and images ("The work log")
       onOpenFileChange={showChange}  // optional: shows an edited file in the app's own view
       workspaceRoot={folder}  // optional: the session's folder, which paths are shortened against
+      onOpenLink={openLink}  // optional: takes a click on a web link, true when it opened it ("Links say where they go")
       onOpenSubagent={openSubagent}  // optional: opens a subagent's own thread ("Subagents")
       providers={providers}  // optional: the host's providers, which name a subagent's model
       toolCallVisibility="showAll"  // optional: which steps are drawn
@@ -128,8 +129,9 @@ composer in the same context the timeline makes.
 - The app's page should also set a content security policy with an `img-src`
   of the same origins, as a wall behind the view's own image policy (below).
 - `ConversationViewContext` carries the image policy, the attachment
-  preview, the app host, the sandbox links, the skills and how the host's
-  messages read to every row; `Markdown` and `TurnItemView` read it, so a view
+  preview, the app host, the sandbox links, the skills, how the host's
+  messages read and the app's way to open links to every row; `Markdown` and
+  `TurnItemView` read it, so a view
   drawing them alone (a story, a test) provides it or gets the defaults.
 - `ConversationDropArea` is the element the app lays the conversation out in
   (a column, `className` the app's own), so files dropped anywhere on it
@@ -543,6 +545,17 @@ An agent's text, a tool's output and a file's content can carry anything.
   that host (`markdown/linkHost.ts`: never a search of the text, so
   `[https://github.com/?evil.test](https://evil.test)` names `evil.test`). Any
   other link (relative, or one a page reads against its own address) is text.
+- **The app may take a click on a web link** (`onOpenLink`, `links/linkClick.ts`),
+  as t3's "Open links in" setting does: a message's link, a refused image's
+  link and a search result's (`items/ExternalLink.tsx`), when its address is
+  http or https (`webAddress`), never an email. It is asked with the address and
+  the click's keys and button (`LinkClick`); answering true, it opened the link
+  itself and the view stops the page's own opening (`preventDefault`); false
+  leaves the link to open apart. The view reads no setting: the app decides
+  what a plain click does, and a click with ⌘, Ctrl, Shift or Alt is its to
+  send to the default browser. A middle-click fires no `click`, so it keeps the
+  link's own way. Without `onOpenLink` (cloud-web) the links and their markup
+  are as they were.
 - **Fragments never reach the address.** The desktop's renderer routes on the
   hash (`createHashRouter`, one route), and a fragment fires no
   `will-navigate`, so a `#…` link would replace the window with the router's
@@ -1295,7 +1308,10 @@ Consola's window, and it can show text someone else wrote.
     documentUrl: (app) => appDocumentAddressOf(sessionId, app.attachmentId),
     run: (command) => runtime.runPromise(conversation.command(mcpAppCommand(command))),
     pageOrigin: window.location.origin,
-    openLink: (url) => openApart(url),  // optional: without it, apps open no link
+    openLink: (url) => {  // optional: without it, apps open no link
+      if (!navigator.userActivation.isActive) throw new Error('Links open only from a click in the app.');
+      window.open(url, '_blank', 'noopener,noreferrer');
+    },
   }}
 />
 ```
@@ -1350,10 +1366,22 @@ Consola's window, and it can show text someone else wrote.
   command), which the model reads after a line naming the app, fenced in an
   `<mcp_app_message>` block and quoted (`withMessageSenderNote`,
   `quoteMcpAppText`), so the app's words can neither end the block nor pose as
-  Consola's note or the person's; so does a link (`openLink`). What the app
+  Consola's note or the person's. What the app
   tells the model as context runs unasked: the host keeps it as the app's, and
   every provider gets it after a line naming the app, quoted
   (`mcpAppModelContextText`), inside the tag it wraps an app's context in.
+- **A link opens only from a click in the app**, as t3's chat has it, and asks
+  the person nothing (`ui/open-link`, an http or https address, which the
+  bridge checks). The view hands it to the app host's `openLink` only while
+  the app's frame holds the page's focus (`ownerDocument.activeElement`), so
+  only right after the person clicked in it; otherwise it refuses in t3's
+  words, "Links open only from a click in the app." (`LINK_NEEDS_A_CLICK`). The
+  view may not read `navigator`, so the other half of t3's check is the app
+  host's: it opens the link apart from the page only while the page holds the
+  transient user activation that click gave (`navigator.userActivation.isActive`,
+  which a click in the frame gives the page too), and throws otherwise; the
+  app is refused in the thrown error's words. Without `openLink`, "Links
+  cannot be opened here."
 - **A question cannot be answered by a press the app timed** (clickjacking):
   it is drawn over the frame, covering it whole, and the frame neither moves nor
   resizes while it is open (a height the app asks for meanwhile is applied
@@ -1729,6 +1757,12 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   draw; links open apart and name the host they go to, a `#…`, relative or
   half-written link is text, and a footnote jumps to its note and back inside
   the item with the address unchanged; a refused image inside a link is text;
+  a click on a web link goes to the app's `onOpenLink` (`links/linkClick.browser.test.tsx`:
+  a plain click with the address and no keys, the page's own opening stopped
+  when it answers true and left to the link when false, read from
+  `defaultPrevented` after the view's handler; ⌘ said; never for an email;
+  the same for a refused image's link, a search result's `ExternalLink` and
+  through the timeline; and without it, nothing stopped and the same markup);
   an image on another origin, or one not written out in full, is never
   requested (Playwright's record of every request the page makes,
   `watchRequests`), from Markdown, raw `<img>`, `<picture>` or a `srcset`
@@ -1754,7 +1788,12 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   before the question was armed, never answers it, and the frame does not move
   when the question opens, nor resize while it is open (the height the app
   asked for comes once it is answered); a message is sent as the app's and
-  drawn as the app's; a question sooner than the cool-down is refused; a
+  drawn as the app's; a question sooner than the cool-down is refused; a link
+  it asks to open after the person clicked its button goes to `openLink` with
+  no question, while the page holds the click's activation, and one asked with
+  no click, or once the person clicked away from the app, is refused with
+  "Links open only from a click in the app.", an `openLink` that throws refuses
+  it in its words, and with no `openLink` it cannot be opened; a
   message over the bridge's cap is refused; an app that leaves its page is
   stopped, after a second load, as it leaves (its document and the next both
   holding their loads open, so only its notice can stop it), and with no

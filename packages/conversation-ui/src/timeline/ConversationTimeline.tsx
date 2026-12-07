@@ -34,6 +34,7 @@ import type { ReactNode, UIEvent } from 'react';
 import { ConversationViewContext } from '../context.ts';
 import type { ConversationViewSettings } from '../context.ts';
 import type { ConversationAppHost } from '../apps/appHost.ts';
+import type { LinkClick } from '../links/linkClick.ts';
 import type { ConversationSandboxLinks } from '../links/sandboxLinks.ts';
 import type { InlineSkill } from '@consola/conversation-client/shared/inline-skills';
 import { currentFailure as currentFailureOf } from '../items/failure.ts';
@@ -139,6 +140,12 @@ export interface ConversationTimelineProps {
   readonly onOpenFileChange?: ((change: OpenFileChange) => void) | undefined;
   /** The folder the session works in, which the paths in a row's label are shortened against. */
   readonly workspaceRoot?: string | undefined;
+  /**
+   * Is asked on a click of a web link the view draws, with the keys held and the button pressed
+   * (`LinkClick`), so the app can open it where its own setting says. True: the app opened it, and
+   * the page's own opening is stopped. False, or left out: the link opens apart from the page.
+   */
+  readonly onOpenLink?: ((url: string, click: LinkClick) => boolean) | undefined;
   /** Which steps are drawn (t3's setting): every one by default. */
   readonly toolCallVisibility?: ToolCallVisibility | undefined;
   /**
@@ -243,6 +250,7 @@ export function ConversationTimeline({
   itemSource,
   onOpenFileChange,
   workspaceRoot,
+  onOpenLink,
   toolCallVisibility,
   onOpenSubagent,
   providers,
@@ -339,6 +347,7 @@ export function ConversationTimeline({
       itemSource,
       onOpenFileChange,
       workspaceRoot,
+      onOpenLink,
     }),
     [
       imagePolicy,
@@ -357,6 +366,7 @@ export function ConversationTimeline({
       itemSource,
       onOpenFileChange,
       workspaceRoot,
+      onOpenLink,
     ],
   );
   const { context: subagents, opensAt } = useSubagentsOf({

@@ -170,6 +170,7 @@ export {
 } from './composer/facts.ts';
 export { DEFAULT_APPROVAL_OPTIONS } from './composer/RequestCards.tsx';
 export type { ConversationAppHost, McpAppCommandRunner } from './apps/appHost.ts';
+export type { LinkClick } from './links/linkClick.ts';
 export {
   type ConversationSandboxLinks,
   openHrefAllowed,

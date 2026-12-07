@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
+  agentBrowserAccessFor,
+  BROWSER_SEARCH_ENGINES,
+  BROWSER_SEARCH_URL_TEMPLATES,
   browserPartitionFor,
+  fillSearchUrlTemplate,
   isAllowedPageUrl,
+  isBrowserSearchEngine,
+  isValidSearchUrlTemplate,
   isLoopbackHost,
+  linkTargetFor,
   resolveAddressInput,
-  routeTerminalLink,
+  searchUrlTemplateFor,
 } from './browser';
+import type { BrowserSearchEngine } from './browser';
 
 describe('browserPartitionFor', () => {
   it('names one persistent partition per workspace', () => {
@@ -51,75 +59,79 @@ describe('isAllowedPageUrl', () => {
 });
 
 describe('resolveAddressInput', () => {
+  /** With the default engine, DuckDuckGo. */
+  const resolve = (input: string) =>
+    resolveAddressInput(input, BROWSER_SEARCH_URL_TEMPLATES.duckduckgo);
+
   it('opens localhost over http, as typed', () => {
-    expect(resolveAddressInput('localhost:3000')).toEqual({
+    expect(resolve('localhost:3000')).toEqual({
       kind: 'url',
       url: 'http://localhost:3000/',
     });
   });
 
   it('defaults a dotted host to https', () => {
-    expect(resolveAddressInput('example.com')).toEqual({
+    expect(resolve('example.com')).toEqual({
       kind: 'url',
       url: 'https://example.com/',
     });
   });
 
   it('opens an IP with a port and path over http', () => {
-    expect(resolveAddressInput('127.0.0.1:8080/x')).toEqual({
+    expect(resolve('127.0.0.1:8080/x')).toEqual({
       kind: 'url',
       url: 'http://127.0.0.1:8080/x',
     });
   });
 
   it('opens a bracketed IPv6 loopback with a port', () => {
-    expect(resolveAddressInput('[::1]:5173')).toEqual({
+    expect(resolve('[::1]:5173')).toEqual({
       kind: 'url',
       url: 'http://[::1]:5173/',
     });
   });
 
   it('opens a non-loopback host:port over https', () => {
-    expect(resolveAddressInput('myhost:8443')).toEqual({
+    expect(resolve('myhost:8443')).toEqual({
       kind: 'url',
       url: 'https://myhost:8443/',
     });
   });
 
   it('keeps an explicit scheme, whatever its case', () => {
-    expect(resolveAddressInput('HTTPS://Example.com')).toEqual({
+    expect(resolve('HTTPS://Example.com')).toEqual({
       kind: 'url',
       url: 'https://example.com/',
     });
-    expect(resolveAddressInput('http://example.com/a?b=1')).toEqual({
+    expect(resolve('http://example.com/a?b=1')).toEqual({
       kind: 'url',
       url: 'http://example.com/a?b=1',
     });
   });
 
   it('trims the input', () => {
-    expect(resolveAddressInput('  example.com  ')).toEqual({
+    expect(resolve('  example.com  ')).toEqual({
       kind: 'url',
       url: 'https://example.com/',
     });
   });
 
   it('searches DuckDuckGo for words with a space', () => {
-    expect(resolveAddressInput('foo bar')).toEqual({
+    expect(resolve('foo bar')).toEqual({
       kind: 'search',
       url: 'https://duckduckgo.com/?q=foo%20bar',
     });
   });
 
   it('searches for a single word with no dot and no colon', () => {
-    expect(resolveAddressInput('foo')).toEqual({
+    expect(resolve('foo')).toEqual({
       kind: 'search',
       url: 'https://duckduckgo.com/?q=foo',
     });
   });
 
   it('searches for text that merely contains an address', () => {
-    expect(resolveAddressInput('what is example.com')).toMatchObject({
+    expect(resolve('what is example.com')).toMatchObject({
       kind: 'search',
     });
   });
@@ -135,50 +147,163 @@ describe('resolveAddressInput', () => {
       'ftp://example.com',
       'mailto:a@b.c',
     ]) {
-      expect(resolveAddressInput(input)).toMatchObject({ kind: 'rejected' });
+      expect(resolve(input)).toMatchObject({ kind: 'rejected' });
     }
   });
 
   it('rejects empty input', () => {
-    expect(resolveAddressInput('')).toMatchObject({ kind: 'rejected' });
-    expect(resolveAddressInput('   ')).toMatchObject({ kind: 'rejected' });
+    expect(resolve('')).toMatchObject({ kind: 'rejected' });
+    expect(resolve('   ')).toMatchObject({ kind: 'rejected' });
   });
 });
 
-describe('routeTerminalLink', () => {
+describe('search engines', () => {
+  it("knows t3code's engines, DuckDuckGo first", () => {
+    expect(BROWSER_SEARCH_ENGINES).toEqual([
+      'duckduckgo',
+      'google',
+      'bing',
+      'brave',
+      'kagi',
+      'ecosia',
+      'custom',
+    ]);
+    expect(isBrowserSearchEngine('kagi')).toBe(true);
+    expect(isBrowserSearchEngine('yahoo')).toBe(false);
+    expect(isBrowserSearchEngine(undefined)).toBe(false);
+  });
+
+  it.each([
+    ['duckduckgo', 'https://duckduckgo.com/?q=vite%20config'],
+    ['google', 'https://www.google.com/search?q=vite%20config'],
+    ['bing', 'https://www.bing.com/search?q=vite%20config'],
+    ['brave', 'https://search.brave.com/search?q=vite%20config'],
+    ['kagi', 'https://kagi.com/search?q=vite%20config'],
+    ['ecosia', 'https://www.ecosia.org/search?q=vite%20config'],
+  ] as const)('searches %s with its own URL', (engine, url) => {
+    const template = searchUrlTemplateFor({
+      browserSearchEngine: engine,
+      browserCustomSearchUrl: 'https://search.sprocket.test/?q=%s',
+    });
+    expect(fillSearchUrlTemplate(template, 'vite config')).toBe(url);
+    expect(resolveAddressInput('vite config', template)).toEqual({ kind: 'search', url });
+  });
+
+  it('puts the encoded terms in every %s', () => {
+    expect(fillSearchUrlTemplate('https://search.sprocket.test/?q=%s&again=%s', 'a&b c')).toBe(
+      'https://search.sprocket.test/?q=a%26b%20c&again=a%26b%20c',
+    );
+  });
+
+  it('searches with a valid custom URL, trimmed', () => {
+    const template = searchUrlTemplateFor({
+      browserSearchEngine: 'custom',
+      browserCustomSearchUrl: '  https://search.sprocket.test/find?terms=%s  ',
+    });
+    expect(template).toBe('https://search.sprocket.test/find?terms=%s');
+    expect(resolveAddressInput('catalog portal', template)).toEqual({
+      kind: 'search',
+      url: 'https://search.sprocket.test/find?terms=catalog%20portal',
+    });
+    // An address is still an address.
+    expect(resolveAddressInput('localhost:3000', template)).toEqual({
+      kind: 'url',
+      url: 'http://localhost:3000/',
+    });
+  });
+
+  it.each([
+    ['', 'empty'],
+    ['https://search.sprocket.test/?q=', 'no %s'],
+    ['ftp://search.sprocket.test/?q=%s', 'not http or https'],
+    ['javascript:alert("%s")', 'a script'],
+    ['search.sprocket.test/?q=%s', 'no scheme'],
+    ['https://%s.sprocket.test/', '%s in the host'],
+    ['https://search.sprocket.test:%s/', '%s in the port'],
+    ['https://%s@search.sprocket.test/', '%s in the user'],
+    ['https://ada:%s@search.sprocket.test/', '%s in the password'],
+  ])('falls back to DuckDuckGo for %j (%s)', (custom) => {
+    expect(isValidSearchUrlTemplate(custom)).toBe(false);
+    const template = searchUrlTemplateFor({
+      browserSearchEngine: 'custom',
+      browserCustomSearchUrl: custom,
+    });
+    expect(template).toBe(BROWSER_SEARCH_URL_TEMPLATES.duckduckgo);
+    expect(resolveAddressInput('foo bar', template)).toEqual({
+      kind: 'search',
+      url: 'https://duckduckgo.com/?q=foo%20bar',
+    });
+  });
+
+  it.each([
+    'https://search.sprocket.test/?q=%s',
+    'http://localhost:8080/search/%s',
+    'https://search.sprocket.test/#q=%s',
+    'https://ada@search.sprocket.test/?q=%s',
+  ])('takes %j as a custom URL', (custom) => {
+    expect(isValidSearchUrlTemplate(custom)).toBe(true);
+  });
+
+  it('keeps every engine but Custom away from the custom URL', () => {
+    const engines: BrowserSearchEngine[] = BROWSER_SEARCH_ENGINES.filter(
+      (engine) => engine !== 'custom',
+    );
+    for (const engine of engines) {
+      expect(
+        searchUrlTemplateFor({
+          browserSearchEngine: engine,
+          browserCustomSearchUrl: 'https://search.sprocket.test/?q=%s',
+        }),
+      ).not.toContain('sprocket');
+    }
+  });
+});
+
+describe('agentBrowserAccessFor', () => {
+  it.each([
+    [true, undefined, true],
+    [false, undefined, false],
+    [true, 'on', true],
+    [false, 'on', true],
+    [true, 'off', false],
+    [false, 'off', false],
+  ] as const)('with the app %s and the workspace %s, allows: %s', (app, workspace, allowed) => {
+    expect(agentBrowserAccessFor(app, workspace)).toBe(allowed);
+  });
+});
+
+describe('linkTargetFor', () => {
   const local = 'http://localhost:3000/';
   const remote = 'https://example.com/';
 
-  it('local: loopback goes to Consola, the rest to the system', () => {
-    expect(routeTerminalLink(local, 'local', false)).toBe('consola');
-    expect(routeTerminalLink(remote, 'local', false)).toBe('system');
+  it('opens a web link in Consola when the person chose Consola, local or not', () => {
+    expect(linkTargetFor(local, 'consola', {})).toBe('consola');
+    expect(linkTargetFor(remote, 'consola', {})).toBe('consola');
+    expect(linkTargetFor(remote, 'consola', { button: 0 })).toBe('consola');
   });
 
-  it('all: every web link goes to Consola', () => {
-    expect(routeTerminalLink(local, 'all', false)).toBe('consola');
-    expect(routeTerminalLink(remote, 'all', false)).toBe('consola');
+  it('opens every link in the default browser when the person chose it', () => {
+    expect(linkTargetFor(local, 'system', {})).toBe('system');
+    expect(linkTargetFor(remote, 'system', { button: 0 })).toBe('system');
   });
 
-  it('never: everything goes to the system', () => {
-    expect(routeTerminalLink(local, 'never', false)).toBe('system');
-    expect(routeTerminalLink(remote, 'never', false)).toBe('system');
+  it.each(['metaKey', 'ctrlKey', 'shiftKey', 'altKey'] as const)(
+    'sends a link to the default browser while %s is held, whatever the choice',
+    (held) => {
+      expect(linkTargetFor(local, 'consola', { [held]: true })).toBe('system');
+      expect(linkTargetFor(remote, 'consola', { [held]: true, button: 0 })).toBe('system');
+      expect(linkTargetFor(remote, 'system', { [held]: true })).toBe('system');
+    },
+  );
+
+  it('sends a middle-clicked link to the default browser', () => {
+    expect(linkTargetFor(local, 'consola', { button: 1 })).toBe('system');
+    expect(linkTargetFor(remote, 'consola', { button: 1 })).toBe('system');
   });
 
-  it('Shift inverts the result once', () => {
-    expect(routeTerminalLink(local, 'local', true)).toBe('system');
-    expect(routeTerminalLink(remote, 'local', true)).toBe('consola');
-    expect(routeTerminalLink(local, 'all', true)).toBe('system');
-    expect(routeTerminalLink(remote, 'all', true)).toBe('system');
-    expect(routeTerminalLink(local, 'never', true)).toBe('consola');
-    expect(routeTerminalLink(remote, 'never', true)).toBe('consola');
-  });
-
-  it('never sends a non-web link into a page', () => {
-    for (const rule of ['local', 'all', 'never'] as const) {
-      for (const shift of [false, true]) {
-        expect(routeTerminalLink('file:///etc/passwd', rule, shift)).toBe('system');
-        expect(routeTerminalLink('not a url', rule, shift)).toBe('system');
-      }
-    }
+  it('never sends a link that is not a web page into a page', () => {
+    expect(linkTargetFor('file:///etc/passwd', 'consola', {})).toBe('system');
+    expect(linkTargetFor('mailto:someone@example.com', 'consola', {})).toBe('system');
+    expect(linkTargetFor('not a url', 'consola', {})).toBe('system');
   });
 });
