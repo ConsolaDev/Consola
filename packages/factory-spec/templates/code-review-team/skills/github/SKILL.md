@@ -33,12 +33,14 @@ sandbox is already at it; `git log -1 --format=%H` confirms.
 ## Push a branch
 
 The checkout's `origin` is the repository on GitHub. Never push to its default branch: work on a
-branch of your own, made from the default branch as the remote has it.
+branch of your own, made from the default branch as the remote has it. Below, `<default branch>`
+is the branch's name alone (`main`), never the remote-tracking name the first command prints
+(`origin/main`).
 
 ```sh
-git symbolic-ref --short refs/remotes/origin/HEAD   # the default branch, e.g. origin/main
+git symbolic-ref --short refs/remotes/origin/HEAD   # prints origin/main: the default branch is main
 git fetch origin
-git switch -c <branch> origin/<default branch>
+git switch -c <branch> origin/<default branch>      # e.g. git switch -c <branch> origin/main
 git push -u origin <branch>                         # after each commit
 ```
 
