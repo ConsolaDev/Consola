@@ -1,3 +1,5 @@
+import * as Collapsible from '@radix-ui/react-collapsible';
+import { ChevronRight } from 'lucide-react';
 import { BrowserViewportOption } from './BrowserViewportOption';
 import { BrowserProfilesOption } from './BrowserProfilesOption';
 import { AutoShowBrowserOption } from './AutoShowBrowserOption';
@@ -10,9 +12,10 @@ import './styles.css';
 
 /**
  * Settings › Browser, laid out as t3code's Browser settings are: who may use the browser, how
- * browsing works, then what a new tab starts with. Each row is a component of its own beside this
- * one, and each holds a preference main keeps for every window. The workspace's own Browser page
- * (`WorkspaceSettings/BrowserSettingsPanel.tsx`) holds what is the workspace's.
+ * browsing works, then what a new tab starts with, folded under Advanced (closed as the page
+ * opens, as the workspace's Advanced in its Sessions page is). Each row is a component of its own
+ * beside this one, and each holds a preference main keeps for every window. The workspace's own
+ * Browser page (`WorkspaceSettings/BrowserSettingsPanel.tsx`) holds what is the workspace's.
  */
 export function BrowserSection() {
   return (
@@ -28,10 +31,17 @@ export function BrowserSection() {
       <AutoShowBrowserOption />
       <SearchEngineOption />
 
-      <h3 className="settings-modal-group-title">Advanced</h3>
-      <BrowserViewportOption />
-      <BrowserZoomOption />
-      <BrowserAppearanceOption />
+      <Collapsible.Root className="settings-advanced">
+        <Collapsible.Trigger className="settings-advanced-trigger">
+          <ChevronRight size={14} className="settings-advanced-chevron" aria-hidden />
+          <span>Advanced</span>
+        </Collapsible.Trigger>
+        <Collapsible.Content className="settings-advanced-content">
+          <BrowserViewportOption />
+          <BrowserZoomOption />
+          <BrowserAppearanceOption />
+        </Collapsible.Content>
+      </Collapsible.Root>
     </div>
   );
 }

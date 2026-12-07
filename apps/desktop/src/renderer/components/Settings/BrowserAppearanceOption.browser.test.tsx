@@ -9,12 +9,17 @@ import { page, userEvent } from 'vitest/browser';
 import { fake } from '../../testing/bridge';
 import { renderSettings } from '../../testing/mount';
 
+/** Settings › Browser folds what a new tab starts with under Advanced. */
+const openAdvanced = () =>
+  userEvent.click(page.getByRole('button', { name: 'Advanced', exact: true }));
+
 const list = () => page.getByRole('combobox', { name: 'Default browser appearance' });
 const reset = () =>
   page.getByRole('button', { name: 'Reset default browser appearance to default' });
 
 it('tells new tabs’ pages the computer’s scheme until the person picks one, and resets to it', async () => {
   await renderSettings({ section: 'appBrowser' });
+  await openAdvanced();
   await expect.element(list()).toHaveDisplayValue('System');
   await expect
     .element(list())
@@ -43,6 +48,7 @@ it('tells new tabs’ pages the computer’s scheme until the person picks one, 
 it('shows a stored appearance with its reset', async () => {
   const preferences = { ...fake.world.preferences, browserDefaultAppearance: 'dark' as const };
   await renderSettings({ section: 'appBrowser', world: { preferences } });
+  await openAdvanced();
   await expect.element(list()).toHaveDisplayValue('Dark');
   await expect.element(reset()).toBeVisible();
 });

@@ -229,6 +229,8 @@ test.describe('browser viewport', () => {
       .getByRole('group', { name: 'App', exact: true })
       .getByRole('button', { name: 'Browser', exact: true })
       .click();
+    // What a new tab starts with is folded under Advanced.
+    await modal.getByRole('button', { name: 'Advanced', exact: true }).click();
     const list = modal.getByRole('combobox', { name: 'Default browser viewport' });
     await expect(list.locator('option:checked')).toHaveText('Fill panel');
     await list.selectOption({ label: 'Pixel 7' });

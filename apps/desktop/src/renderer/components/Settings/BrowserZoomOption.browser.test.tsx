@@ -9,11 +9,16 @@ import { page, userEvent } from 'vitest/browser';
 import { fake } from '../../testing/bridge';
 import { renderSettings } from '../../testing/mount';
 
+/** Settings › Browser folds what a new tab starts with under Advanced. */
+const openAdvanced = () =>
+  userEvent.click(page.getByRole('button', { name: 'Advanced', exact: true }));
+
 const list = () => page.getByRole('combobox', { name: 'Default browser zoom' });
 const reset = () => page.getByRole('button', { name: 'Reset default browser zoom to default' });
 
 it('opens new tabs at 100% until the person picks another level, and resets to it', async () => {
   await renderSettings({ section: 'appBrowser' });
+  await openAdvanced();
   await expect.element(list()).toHaveDisplayValue('100%');
   await expect
     .element(list())
@@ -58,6 +63,7 @@ it('opens new tabs at 100% until the person picks another level, and resets to i
 it('shows a stored zoom with its reset', async () => {
   const preferences = { ...fake.world.preferences, browserDefaultZoom: 0.67 };
   await renderSettings({ section: 'appBrowser', world: { preferences } });
+  await openAdvanced();
   await expect.element(list()).toHaveDisplayValue('67%');
   await expect.element(reset()).toBeVisible();
 });

@@ -640,3 +640,46 @@
   width: 24px;
   height: 24px;
 }
+
+/* --- Settings → Browser → Advanced --------------------------------------------
+
+   What a new tab starts with, folded under one line as t3code's Browser page
+   folds it, drawn as the workspace's Advanced in its Sessions page
+   (`.ws-card-advanced-trigger`), level with the rows above it. */
+.settings-advanced-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.settings-advanced-trigger:hover {
+  color: var(--color-text-primary);
+}
+
+.settings-advanced-chevron {
+  transition: transform 120ms ease;
+}
+
+.settings-advanced-trigger[data-state="open"] .settings-advanced-chevron {
+  transform: rotate(90deg);
+}
+
+.settings-advanced-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding-top: var(--space-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-advanced-chevron {
+    transition: none;
+  }
+}

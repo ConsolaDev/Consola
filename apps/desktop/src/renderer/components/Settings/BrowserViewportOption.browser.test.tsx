@@ -10,6 +10,10 @@ import { page, userEvent } from 'vitest/browser';
 import { fake } from '../../testing/bridge';
 import { renderSettings } from '../../testing/mount';
 
+/** Settings › Browser folds what a new tab starts with under Advanced. */
+const openAdvanced = () =>
+  userEvent.click(page.getByRole('button', { name: 'Advanced', exact: true }));
+
 const list = () => page.getByRole('combobox', { name: 'Default browser viewport' });
 const reset = () => page.getByRole('button', { name: 'Reset default browser viewport to default' });
 const width = () => page.getByRole('spinbutton', { name: 'Default viewport width' });
@@ -19,6 +23,7 @@ const saved = () =>
 
 it('fills the panel until the person picks a device, and resets to it', async () => {
   await renderSettings({ section: 'appBrowser' });
+  await openAdvanced();
   await expect.element(list()).toHaveDisplayValue('Fill panel');
   await expect
     .element(list())
@@ -44,6 +49,7 @@ it('fills the panel until the person picks a device, and resets to it', async ()
 
 it('starts Responsive at 1280 × 800, keeps a typed side as the keyboard leaves it, and rotates', async () => {
   await renderSettings({ section: 'appBrowser' });
+  await openAdvanced();
   await userEvent.selectOptions(list(), 'Responsive');
   expect(saved()).toEqual([{ kind: 'freeform', width: 1280, height: 800 }]);
   await expect.element(width()).toHaveValue(1280);
@@ -78,6 +84,7 @@ it('shows a stored device, turned on its side, with its reset', async () => {
     },
   };
   await renderSettings({ section: 'appBrowser', world: { preferences } });
+  await openAdvanced();
   await expect.element(list()).toHaveDisplayValue('Pixel 7');
   await expect.element(width()).toHaveValue(915);
   await expect.element(height()).toHaveValue(412);

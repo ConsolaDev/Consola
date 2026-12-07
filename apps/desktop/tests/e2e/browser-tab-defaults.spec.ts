@@ -105,6 +105,8 @@ async function chooseInSettings(page: Page, list: string, label: string): Promis
     .getByRole('group', { name: 'App', exact: true })
     .getByRole('button', { name: 'Browser', exact: true })
     .click();
+  // What a new tab starts with is folded under Advanced.
+  await modal.getByRole('button', { name: 'Advanced', exact: true }).click();
   const select = modal.getByRole('combobox', { name: list });
   await select.selectOption({ label });
   await expect(select.locator('option:checked')).toHaveText(label);
