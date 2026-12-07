@@ -23,7 +23,6 @@
   --text: rgba(17, 17, 17, 0.9);
   --text-2: rgba(17, 17, 17, 0.6);
   --text-3: rgba(17, 17, 17, 0.45);
-  --dot: rgba(17, 17, 17, 0.18);
   /* Cyan as a fill (a dot, a ring), and as text, which needs the darker one on white. */
   --cyan: #00c2ff;
   --cyan-text: #067b9f;
@@ -34,7 +33,6 @@
   /* The keyboard's outline: cyan scores only 2.1:1 on white, its text colour 4.8:1. */
   --focus-ring: var(--cyan-text);
   --cyan-muted: rgba(0, 194, 255, 0.25);
-  --cyan-glow: rgba(0, 194, 255, 0.45);
   --danger: #d44c47;
   /* The desktop's status colours: done, and waiting for a person (the only yellow). */
   --success: rgb(68, 131, 97);
@@ -90,13 +88,11 @@
     --text: rgba(255, 255, 255, 0.9);
     --text-2: rgba(255, 255, 255, 0.6);
     --text-3: rgba(255, 255, 255, 0.4);
-    --dot: rgba(255, 255, 255, 0.16);
     --cyan: #19aad8;
     --cyan-text: #19aad8;
     --on-cyan: #050505;
     --cyan-hover: rgb(117, 204, 231);
     --cyan-muted: rgba(25, 170, 216, 0.25);
-    --cyan-glow: rgba(25, 170, 216, 0.55);
     --danger: #eb5757;
     --success: rgb(77, 171, 117);
     --warning: rgb(223, 171, 77);
