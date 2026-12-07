@@ -32,7 +32,9 @@ The app is built in layers, and imports point inward only.
   `MODEL_KEY_STATE_WORDS`, `MODEL_KEY_PROBLEM_WORDS`);
   connections (`connections.ts`: the answers of `/api/connections`, a
   Connect's results and what the callback sent the page back with,
-  `readGitHubReturn`, the choice of an installation and its answers), the
+  `readGitHubReturn`, the choice of an installation and its answers, and a
+  link's address read before its press, `ADDRESS_AHEAD_REFRESH_MS` and
+  `addressAfterRead`), the
   catalogue of them (`connectionsCatalogue.ts`: `CONNECTION_CATALOGUE`, a
   service's page in the address, `connectionPageOfHash` and
   `hashOfConnectionPage`, where a Connect that came back belongs,
@@ -74,10 +76,12 @@ The app is built in layers, and imports point inward only.
   `newFactoryNameOf`, and the one last picked as this browser keeps it,
   `readPickedText`) and their sentences (`factoryMessages.ts`); New factory's
   onboarding (`factoryOnboarding.ts`: the steps, `stepsFor` and `STEP_PHASE`, the
-  draft with `newOnboardingDraft` and its `with…` changes, `canContinue`, the
-  files it makes, `filesFor`, the create-then-fill `Creation` machine,
-  `entryPointsOf` and `readiness`; what its screens read, `factoryOnboardingView.ts`:
-  the goal's rows and keys, `goalOptions` and `movedTo`, the repositories,
+  draft with `newOnboardingDraft` and its `with…` changes (`withTeams` over the
+  teams listed now), `canContinue`, the files it makes, `filesFor`, the
+  create-then-fill `Creation` machine with `mayCreate`, `mayRetry` and
+  `startsSession`, `entryPointsOf` and `readiness`; what its screens read,
+  `factoryOnboardingView.ts`: the goal's rows and keys, `goalOptions`,
+  `shownGoal` and `movedTo`, the repositories,
   `repositoriesOf`, a harness's key, `keyStateOf` and `keyHelpOf`, each agent's
   model, `agentModelsOf`, `backStep`, `progressOf` and `finishAddress`; and every
   sentence of it, `factoryOnboardingMessages.ts`; see "Factories"); the factories
@@ -275,7 +279,8 @@ The app is built in layers, and imports point inward only.
   `TeamCard.tsx` and `TeamNameForm.tsx`), the pieces they share (`Avatar`,
   `WorkspaceIcon`, `BrandMark` on the sign-in screen) and `styles.css`. A hook
   goes beside them (`usePoll.ts`: `usePoll`, `useNow`; `useSandboxLinks.ts`,
-  a session's links for its chat). A screen asks a
+  a session's links for its chat; `useAddressAhead.ts`, the address a link
+  opens in a new tab, read before its press). A screen asks a
   service and shows what comes back. It does not fetch, touch the address or
   know Better Auth.
 - `build/` holds the build's own code (`thirdPartyNotices.ts` and
@@ -784,7 +789,11 @@ Factories page lists them all.
   segments for the steps), opened from the group's +, the picker's foot, the
   Factories page, or a name typed that no factory has (filled in and kept as
   the person's). It takes a person from what the factory should do to a working
-  one. Every rule is the domain's (`factoryOnboarding.ts`,
+  one. The step scrolls under its actions, which stay put on the dialog's
+  surface, with a hairline over them only while content is scrolled under.
+  Closing it, any way, hands the keyboard back to what had it as it opened,
+  and the dashboard keeps it open, with the teams last listed, while a read
+  of the list fails. Every rule is the domain's (`factoryOnboarding.ts`,
   `factoryOnboardingView.ts`) and every sentence too
   (`factoryOnboardingMessages.ts`); the steps are `stepsFor`'s:
   - **Intro**, only while the workspace had no factory as the dialog opened:
@@ -796,41 +805,58 @@ Factories page lists them all.
     as the dialog opens), then `GET /api/factory-templates`' templates (each its
     icon on a tile its id colours, its name and summary), then "Describe it to
     an agent", which comes later. The arrows, Home and End move the choice with
-    the keyboard in the search, and Enter goes on. The picture shows the
+    the keyboard in the search, and Enter goes on. A search that hides the
+    choice moves it to the first row it shows (`shownGoal`); with none, Enter and
+    Continue do nothing. The picture shows the
     template chosen: what it is, how work reaches its orchestrator and from it
-    each other agent (`entryPointsOf`, the lines drawing in), and what it needs.
+    each other agent (`entryPointsOf`, a provider's pull request events in one
+    sentence, the lines drawing in), and what it needs, each box ending in an
+    ellipsis where the pane is narrower, its full text its title.
     Templates that do not load say so with Try again; scratch still works.
   - **GitHub**, unless the origin never uses it: connected, the repositories
     its installations cover as boxes to tick (`withRepositories`, the first
     being where a request from Slack works, marked); not yet, for an owner or
-    admin (`canManage`), who installs the app: they do (`startGitHubConnect`'s
-    `url`, opened in a new tab, never in place) or someone else (its
-    `installUrl` copied for an owner of their GitHub organization, then
-    Connect here); anyone else is told to ask. Connections are read again,
+    admin (`canManage`), who installs the app: they do (Connect GitHub, inside
+    the chosen card) or someone else (its `installUrl` copied for an owner of
+    their GitHub organization, then Connect here); anyone else is told to ask.
+    Connect GitHub is a link to `startGitHubConnect`'s `url` in a new tab, never
+    in place, read as the step shows, again as the page comes back into view,
+    after each use and every four minutes (`useAddressAhead`), since Safari
+    blocks a tab opened after an awaited answer; until it lands it is drawn
+    waiting. Connections are read again,
     quietly, as the page comes back into view (`refreshesOnShow`,
     `afterQuietRead`).
   - **Name and team**: the name follows the template until the person types
     one; the team is a choice only when they are in more than one, else the
     step says which owns it, and someone in no team is told to ask to be added.
+    A team the API stops listing (after a refused create) is dropped from the
+    draft, and the only one left is chosen (`withTeams`).
     The picture is the tile, its initial swapping in as the name changes.
   - **Harness**: Claude Code or Codex, each with its key's state. With no key
     Consola can read for the one chosen (`keyHelpOf`), an owner or admin enters
-    it here as Settings › Model keys takes one (`modelKeysService.set`); anyone
+    it here as Settings › Model keys takes one (`modelKeysService.set`), the
+    field staying, with the keyboard on it, once the key is saved; anyone
     else is told who to ask and may still create. On Codex every agent runs
     Codex's default model. Create factory makes it: created empty, then filled
     with the origin's files (`Creation`, `saveOf`); a refused create goes back
     to the step it is about (`CREATE_REFUSAL_STEP`) with the API's words under
     the field, and a failed save offers Try again only where it could mend it
     (`FILL_RETRYABLE`), else says the factory is made and its files can be
-    added from its definition. Nothing closes it while it is being made.
+    added from its definition. Nothing closes it while it is being made, and a
+    second press of Create or Try again while one is on its way sends nothing
+    (`mayCreate`, `mayRetry`, read from where the making stood before it).
   - **Slack**, unless the origin never uses it, once the factory is made: the
     person sets up its app (`FactorySlackSection` with `slackOpens="new-tab"`,
-    so Add to Slack opens beside the dialog and the app is read again as the
+    inside the chosen card, so Add to Slack is a link read ahead, as Connect
+    GitHub is, that opens beside the dialog, and the app is read again as the
     page comes back into view), or copies a link to its Settings for someone
-    who can.
+    who can. Someone who may not set it up (the app's `canManage`) gets no
+    choice: they are told to ask an owner or admin, with that link to send.
   - **Ready**: its real tile pops in over `readiness()`'s checklist, each line
     done, skipped with where to finish it (`finishAddress`), or missing in the
-    warning colour; Start a session and Open its definition.
+    warning colour (`--warning-text`); Start a session and Open its
+    definition, or Open its definition alone when its files were not saved
+    (`startsSession`), since a session would find no orchestrator.
 
   A connection step can be skipped (Skip for now); its Continue waits for the
   connection. Once the factory is made the dashboard reads its list again, so
@@ -2140,8 +2166,10 @@ plainly (`not-configured`).
   password fields and never kept after the save; and **Add to Slack**, which
   waits for the credentials and sends the person to Slack's authorise page
   (`goToSlack`, only on Slack's address; with `slackOpens="new-tab"`, New
-  factory's, in a new tab instead, and the app is read again, quietly, as the
-  page comes back into view). Once installed: `/invite @handle`
+  factory's, a link to it in a new tab instead, its address read before the
+  press by `useAddressAhead` and kept fresh, since Safari blocks a tab opened
+  after an awaited answer, and the app is read again, quietly, as the page
+  comes back into view). Once installed: `/invite @handle`
   with Copy, and Disconnect, which asks first, in place, and links the app's
   page in Slack, where it is deleted. An app Slack no longer accepts
   (`needs_reinstall`) says so, with Add to Slack again. An app Slack did not
