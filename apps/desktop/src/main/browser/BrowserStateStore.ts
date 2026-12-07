@@ -1,5 +1,10 @@
-import { MAX_HISTORY_PER_WORKSPACE, MAX_TABS_PER_SESSION } from '../../shared/browser';
+import {
+  isBrowserAppearance,
+  MAX_HISTORY_PER_WORKSPACE,
+  MAX_TABS_PER_SESSION,
+} from '../../shared/browser';
 import { INCOGNITO_BROWSER_PROFILE_ID, isUserProfileId } from '../../shared/browserProfiles';
+import { normalizeZoom } from '../../shared/browserTools';
 import { isSizedViewport, readBrowserViewport } from '../../shared/browserViewport';
 import type {
   BrowserHistoryEntry,
@@ -72,6 +77,10 @@ function normalizeTab(value: unknown): BrowserTab | null {
   // A size out of bounds costs only itself: the tab comes back filling the panel.
   const viewport = readBrowserViewport(value.viewport) ?? undefined;
   if (isSizedViewport(viewport)) tab.viewport = viewport;
+  // A zoom off the levels lands on the nearest; an appearance that is none is
+  // left out, which reads as the computer's own.
+  if (value.zoom !== undefined) tab.zoom = normalizeZoom(value.zoom);
+  if (isBrowserAppearance(value.appearance)) tab.appearance = value.appearance;
   return tab;
 }
 

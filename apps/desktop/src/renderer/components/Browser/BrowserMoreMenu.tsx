@@ -10,7 +10,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { zoomPercent } from '../../../shared/browserTools';
+import { DEFAULT_BROWSER_ZOOM, zoomPercent } from '../../../shared/browserTools';
 import type { ZoomStep } from '../../../shared/browserTools';
 import { browserBridge } from '../../services/browserBridge';
 import { requestFind } from '../../stores/browserFindStore';
@@ -32,16 +32,16 @@ const HARD_RELOAD_KEYS = isMac ? '⇧⌘R' : 'Ctrl+Shift+R';
 /**
  * The toolbar's "more" menu: find, zoom, the device toolbar, hard reload, DevTools and clearing the workspace's browsing data (confirmed first). Every item
  * goes to main by tab id, like the toolbar's buttons. Zoom keeps the menu open
- * so a few steps are a few clicks. Chromium zooms per host (as Chrome does),
- * so the level belongs to the page's site, not the tab: it is read from the
- * page each time the menu opens and after every step, never remembered here.
+ * so a few steps are a few clicks. The zoom is the tab's own, kept by main
+ * (t3code's levels, `stepZoom`): it is read from main each time the menu opens
+ * and after every step, never remembered here.
  */
 export function BrowserMoreMenu({
   tabId,
   deviceToolbarShown,
   onToggleDeviceToolbar,
 }: BrowserMoreMenuProps) {
-  const [level, setLevel] = useState(0);
+  const [zoomFactor, setZoomFactor] = useState(DEFAULT_BROWSER_ZOOM);
   const [clearing, setClearing] = useState(false);
   // Set when the menu closes to open the find bar, which takes the focus.
   const findOpening = useRef(false);
@@ -50,7 +50,7 @@ export function BrowserMoreMenu({
     if (!tabId) return;
     browserBridge
       .zoom(tabId, step)
-      .then(setLevel)
+      .then(setZoomFactor)
       .catch((error: unknown) => console.warn('In-app browser action failed:', error));
   };
   const run = (action: (tab: string) => Promise<void>) => {
@@ -133,7 +133,7 @@ export function BrowserMoreMenu({
               <span className="browser-menu-icon-gap" />
               <span>Actual size</span>
               <span className="browser-menu-keys" data-testid="browser-zoom-level">
-                {zoomPercent(level)}%
+                {zoomPercent(zoomFactor)}%
               </span>
             </DropdownMenu.Item>
             <DropdownMenu.Separator className="dropdown-separator" />

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { BrowserWindow, WebContents } from 'electron';
 import { isAllowedPageUrl, isBlankPageUrl, MAX_TABS_PER_SESSION } from '../../shared/browser';
 import type {
+  BrowserAppearance,
   BrowserHistoryEntry,
   BrowserSessionSnapshot,
   BrowserSnapshotMessage,
@@ -19,6 +20,7 @@ import {
   tabProfileId,
 } from '../../shared/browserProfiles';
 import type { BrowserProfileSettings } from '../../shared/browserProfiles';
+import { DEFAULT_BROWSER_ZOOM, stepZoom } from '../../shared/browserTools';
 import type { ZoomStep } from '../../shared/browserTools';
 import { isSizedViewport, readBrowserViewport } from '../../shared/browserViewport';
 import type { BrowserViewport } from '../../shared/browserViewport';
@@ -59,6 +61,30 @@ export interface BrowserServiceDeps {
   newId?(): string;
   /** Calls `fn` every `ms` until the returned function is called. Defaults to an unref'd interval. */
   every?(ms: number, fn: () => void): () => void;
+  /**
+   * What a new tab starts with: the person's default zoom and appearance
+   * (`Preferences`). 100% and the computer's own scheme unless given.
+   */
+  tabDefaults?(): TabLook;
+  /**
+   * Runs `fn` once the event being handled is over. Electron sets a page's
+   * zoom for a new document after its navigation's listeners have run, so the
+   * tab's own zoom goes on after that. `setImmediate` unless given.
+   */
+  later?(fn: () => void): void;
+}
+
+/** A tab's own look: its zoom factor and the colour scheme its pages prefer. */
+export interface TabLook {
+  zoom: number;
+  appearance: BrowserAppearance;
+}
+
+const DEFAULT_LOOK: TabLook = { zoom: DEFAULT_BROWSER_ZOOM, appearance: 'system' };
+
+/** A tab's look, reading one from before tabs kept it as 100% and the computer's own scheme. */
+export function lookOf(tab: BrowserTab): TabLook {
+  return { zoom: tab.zoom ?? DEFAULT_BROWSER_ZOOM, appearance: tab.appearance ?? 'system' };
 }
 
 /** How often the live-page rule is applied when nothing else prompts it. */
@@ -163,6 +189,8 @@ export class BrowserService {
   });
   private readonly now: () => number;
   private readonly newId: () => string;
+  private readonly tabDefaults: () => TabLook;
+  private readonly later: (fn: () => void) => void;
   private readonly pages: LivePages;
   private readonly tools = new PageTools((tabId) => this.liveGuest(tabId));
   private readonly stopTimer: () => void;
@@ -171,6 +199,8 @@ export class BrowserService {
     this.certificates = deps.certificates ?? new CertificateTrust();
     this.now = deps.now ?? Date.now;
     this.newId = deps.newId ?? randomUUID;
+    this.tabDefaults = deps.tabDefaults ?? (() => DEFAULT_LOOK);
+    this.later = deps.later ?? ((fn) => void setImmediate(fn));
     this.pages = new LivePages(this.now);
     this.stopTimer = (deps.every ?? everyMinute)(LIVE_CHECK_MS, () => this.applyLiveRule());
   }
@@ -205,6 +235,9 @@ export class BrowserService {
    * `profileId` is the browser profile it opens in, fixed for its life: one
    * that exists, else it is refused. Without one it opens in the person's
    * default profile, as every agent's tab does.
+   *
+   * It starts with the person's default size, zoom and appearance, and keeps
+   * them: a later change of the defaults reaches only tabs opened after it.
    */
   public openTab(
     sessionId: string,
@@ -219,7 +252,8 @@ export class BrowserService {
     const session = this.deps.store.getSession(sessionId) ?? { tabs: [], activeTabId: null };
     if (session.tabs.length >= MAX_TABS_PER_SESSION) return null;
 
-    const tab: BrowserTab = { id: this.newId(), url, title: '', openedBy };
+    const { zoom, appearance } = this.tabDefaults();
+    const tab: BrowserTab = { id: this.newId(), url, title: '', openedBy, zoom, appearance };
     // Whoever opens it, a tab starts at the person's default size, as t3's do.
     const viewport = this.deps.defaultViewport?.();
     if (isSizedViewport(viewport)) tab.viewport = { ...viewport };
@@ -410,8 +444,46 @@ export class BrowserService {
     this.tools.stopFind(tabId);
   }
 
+  /**
+   * Steps or resets a tab's own zoom (`stepZoom`), or reads it (`get`), and
+   * answers the factor it is at. Only this tab changes, whatever site it is
+   * on: each tab keeps its zoom across navigations and relaunches, unlike
+   * Chrome, which zooms per site. A tab with no page keeps it for the page
+   * that mounts. An unknown tab answers 100%.
+   */
   public zoom(tabId: string, step: ZoomStep | 'get'): number {
-    return this.tools.zoom(tabId, step);
+    const tab = this.find(tabId)?.tab;
+    if (!tab) return DEFAULT_BROWSER_ZOOM;
+    const { zoom } = lookOf(tab);
+    if (step === 'get') return zoom;
+    const next = stepZoom(zoom, step);
+    if (next !== tab.zoom) this.updateTab(tabId, { zoom: next });
+    this.applyZoom(tabId);
+    return next;
+  }
+
+  /**
+   * Puts every live tab's own zoom back on its page. The window's zoom
+   * (View › Zoom In) reaches every page it holds, so it is called after one.
+   */
+  public reapplyZoom(): void {
+    for (const tabId of this.guests.keys()) this.applyZoom(tabId);
+  }
+
+  /**
+   * What a page not yet bound to its tab should start with: the look every tab
+   * it may be wants (`tabsForPage`), or null when they differ or there are
+   * none. The window binds a page a moment after it attaches, by when it may
+   * have drawn already; its tab's own look goes on as it binds.
+   */
+  public startingLookFor(guestId: number, host: BrowserWindow | undefined): TabLook | null {
+    const looks = this.tabsForPage(guestId, host).map(lookOf);
+    const [first] = looks;
+    if (!first) return null;
+    const same = looks.every(
+      (look) => look.zoom === first.zoom && look.appearance === first.appearance,
+    );
+    return same ? first : null;
   }
 
   public openDevTools(tabId: string): void {
@@ -496,6 +568,9 @@ export class BrowserService {
       if (url) this.recordCommit(tabId, url, guest.getTitle());
     }
     this.setLive(tabId, { ...this.readNavigationState(guest), loading, error }, false);
+    // The tab's zoom, on the document the page has now; each one after gets it
+    // as it commits (`listenersFor`).
+    this.applyZoom(tabId);
     // A page that was mounted is wanted, even if the rule let go of it while
     // its element was attaching: the element exists, so the set must say so.
     this.pages.add(tabId, host);
@@ -689,20 +764,13 @@ export class BrowserService {
   /**
    * "Clear browsing data": the workspace's cookies, storage and cache, the
    * pages it visited, and the certificates the person approved. Its pages stay
-   * open. Rejects when the partition could not be cleared, so the person is
-   * told rather than left believing it worked.
-   *
-   * Chromium's per-site zoom levels cannot be cleared: Electron has no
-   * session API for them, so only the live pages are put back to the default.
+   * open, each at its own zoom: a tab's zoom is the tab's, not the site's.
+   * Rejects when the partition could not be cleared, so the person is told
+   * rather than left believing it worked.
    */
   public async clearBrowsingData(workspaceId: string): Promise<void> {
     this.deps.store.deleteHistory(workspaceId);
     this.certificates.clearWorkspace(workspaceId);
-    for (const entry of this.guests.values()) {
-      if (entry.workspaceId === workspaceId && !entry.guest.isDestroyed()) {
-        entry.guest.setZoomLevel(0);
-      }
-    }
     await this.deps.clearPartition(workspaceId);
   }
 
@@ -930,8 +998,11 @@ export class BrowserService {
    * guest once its element has attached, by which time its first load may
    * already have started, redirected or failed; `bindGuest` claims this
    * record so the tab shows that rather than a quiet page.
+   *
+   * A document it commits meanwhile gets the zoom its tab will want, when the
+   * tabs it may be agree (`startingLookFor`), so it is not drawn at 100% first.
    */
-  public noteAttached(guest: WebContents, guestId: number): void {
+  public noteAttached(guest: WebContents, guestId: number, host?: BrowserWindow): void {
     this.dropPending(guestId);
     const pending: PendingGuest = { loading: false, error: null, url: undefined, stop: () => {} };
     const onFail = (
@@ -960,7 +1031,22 @@ export class BrowserService {
       ],
       ['did-stop-loading', () => (pending.loading = false)],
       ['did-fail-load', onFail],
-      ['did-navigate', (_e: unknown, url: string) => (pending.url = url)],
+      [
+        'did-navigate',
+        (_e: unknown, url: string) => {
+          pending.url = url;
+          this.later(() => {
+            const look =
+              this.pending.get(guestId) === pending && this.startingLookFor(guestId, host);
+            if (!look || guest.isDestroyed()) return;
+            try {
+              guest.setZoomFactor(look.zoom);
+            } catch {
+              // The page went away between the check and the call.
+            }
+          });
+        },
+      ],
       ['destroyed', () => this.dropPending(guestId)],
     ] as Array<[string, (...args: never[]) => void]>;
     for (const [event, listener] of listeners) guest.on(event as 'destroyed', listener);
@@ -980,12 +1066,35 @@ export class BrowserService {
     this.pending.delete(guestId);
   }
 
-  private updateTab(tabId: string, fields: Partial<Pick<BrowserTab, 'url' | 'title'>>): void {
+  private updateTab(
+    tabId: string,
+    fields: Partial<Pick<BrowserTab, 'url' | 'title' | 'zoom'>>,
+  ): void {
     const found = this.find(tabId);
     if (!found) return;
     const tabs = found.session.tabs.map((t) => (t.id === tabId ? { ...t, ...fields } : t));
     this.deps.store.setSession(found.sessionId, { ...found.session, tabs });
     this.pushSnapshot(found.sessionId);
+  }
+
+  /**
+   * Puts a tab's own zoom on its page, if it has one. Electron 43 keys a
+   * page's zoom by its site unless the page's document has a zoom of its own,
+   * which each document of a guest gets as it commits (the window keeps a zoom
+   * of its own: the preload; and the guest has a `zoomFactor`: `decideAttach`).
+   * So it is set on the document the page has now, and again on each one it
+   * commits, never on a site: two tabs on one site keep two zooms.
+   */
+  private applyZoom(tabId: string): void {
+    const guest = this.liveGuest(tabId);
+    const tab = this.find(tabId)?.tab;
+    if (!guest || !tab) return;
+    try {
+      guest.setZoomFactor(lookOf(tab).zoom);
+    } catch (error) {
+      // The page went away between the check and the call.
+      console.warn(`Could not zoom tab ${tabId}:`, error instanceof Error ? error.message : error);
+    }
   }
 
   private setLive(tabId: string, fields: Partial<LiveFields>, push = true): void {
@@ -1056,6 +1165,12 @@ export class BrowserService {
     const onNavigated = (url: string) => {
       find.endFind();
       commit(url);
+      // A new document starts at the window's zoom, set by Electron once this
+      // event is over; the tab's own goes on after it, while the tab still has
+      // this page.
+      this.later(() => {
+        if (this.guests.get(tabId)?.guest === guest) this.applyZoom(tabId);
+      });
     };
 
     return [

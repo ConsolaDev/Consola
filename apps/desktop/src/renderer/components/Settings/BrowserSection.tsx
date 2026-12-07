@@ -2,6 +2,8 @@ import { BrowserViewportOption } from './BrowserViewportOption';
 import { BrowserProfilesOption } from './BrowserProfilesOption';
 import { AutoShowBrowserOption } from './AutoShowBrowserOption';
 import { AgentBrowserAccessOption } from './AgentBrowserAccessOption';
+import { BrowserAppearanceOption } from './BrowserAppearanceOption';
+import { BrowserZoomOption } from './BrowserZoomOption';
 import { LinkTargetOption } from './LinkTargetOption';
 import { SearchEngineOption } from './SearchEngineOption';
 import './styles.css';
@@ -28,8 +30,8 @@ export function BrowserSection() {
 
       <h3 className="settings-modal-group-title">Advanced</h3>
       <BrowserViewportOption />
-      {/* Default browser zoom */}
-      {/* Default browser appearance */}
+      <BrowserZoomOption />
+      <BrowserAppearanceOption />
     </div>
   );
 }

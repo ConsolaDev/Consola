@@ -1,6 +1,7 @@
 import type { AttentionRecord } from './attention';
 import { DEFAULT_BROWSER_SEARCH_ENGINE } from './browser';
-import type { BrowserSearchEngine, LinkTarget } from './browser';
+import type { BrowserAppearance, BrowserSearchEngine, LinkTarget } from './browser';
+import { DEFAULT_BROWSER_ZOOM } from './browserTools';
 import { DEFAULT_BROWSER_VIEWPORT } from './browserViewport';
 import type { BrowserViewport } from './browserViewport';
 import { DEFAULT_BROWSER_PROFILE_ID } from './browserProfiles';
@@ -75,6 +76,21 @@ export interface Preferences {
    * engine, so switching back restores it.
    */
   browserCustomSearchUrl: string;
+  /**
+   * The zoom a new browser tab opens at, one of `BROWSER_ZOOM_LEVELS` (1 is 100%). Each tab then
+   * keeps its own, so a change reaches only tabs opened after it.
+   */
+  browserDefaultZoom: number;
+  /**
+   * The colour scheme a new browser tab's pages are told to prefer. Each tab keeps the one it
+   * opened with, so a change reaches only tabs opened after it.
+   */
+  browserDefaultAppearance: BrowserAppearance;
+  /**
+   * The zoom level every Consola window is at (0 is 100%), as View › Zoom In last left them; null
+   * until it did, when each window starts at the level Chromium kept for it (`appZoom.ts`).
+   */
+  appZoomLevel: number | null;
 }
 
 /**
@@ -129,6 +145,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
   agentBrowserAccess: true,
   browserSearchEngine: DEFAULT_BROWSER_SEARCH_ENGINE,
   browserCustomSearchUrl: '',
+  browserDefaultZoom: DEFAULT_BROWSER_ZOOM,
+  browserDefaultAppearance: 'system',
+  appZoomLevel: null,
 };
 
 /**

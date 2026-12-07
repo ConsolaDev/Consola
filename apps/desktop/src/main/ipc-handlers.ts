@@ -24,8 +24,12 @@ import {
   webContents as electronWebContents,
 } from 'electron';
 import type { BrowserStateFile } from '../shared/browser';
+import type { ZoomStep } from '../shared/browserTools';
+import { readAppZoomFrom, zoomFromMenu } from './appZoom';
+import type { AppZoomDeps } from './appZoom';
 import { AgentPages } from './browser/AgentPages';
-import { BrowserService } from './browser/BrowserService';
+import { BrowserService, lookOf } from './browser/BrowserService';
+import { PageDebuggers } from './browser/PageDebuggers';
 import { PageDriver } from './browser/PageDriver';
 import { BrowserStateStore } from './browser/BrowserStateStore';
 import { CaptureStore } from './browser/CaptureStore';
@@ -291,6 +295,10 @@ let browserService: BrowserService | null = null;
 let browserHandlers: { remove(): void } | null = null;
 // What an agent's browser tools drive the pages with.
 let pageDriver: PageDriver | null = null;
+// Main's own hold on each page's debugger, which keeps its tab's colour scheme on it.
+let pageDebuggers: PageDebuggers | null = null;
+// View › Zoom In and the rest, once main has the preferences that keep the level.
+let appZoomDeps: AppZoomDeps | null = null;
 
 // Where each workspace was left, so returning to one lands where you were.
 let viewMemoryService: ViewMemoryService | null = null;
@@ -410,6 +418,11 @@ export function setupIpcHandlers(): boolean {
   knowBrowserProfiles(profileIds);
   const browser = new BrowserService({
     store: browserStore,
+    // A new tab opens with the person's defaults, and keeps them.
+    tabDefaults: () => {
+      const { browserDefaultZoom, browserDefaultAppearance } = preferences.get();
+      return { zoom: browserDefaultZoom, appearance: browserDefaultAppearance };
+    },
     workspaceIdForSession: (sessionId) =>
       workspaces
         .getAll()
@@ -439,15 +452,39 @@ export function setupIpcHandlers(): boolean {
   // A tab kept from a run whose profiles this one does not have: no partition
   // would take its page, so it goes.
   browser.closeProfileTabs((profileId) => !profileIds().includes(profileId));
+  // Every Consola window steps to one level, kept for the next window and
+  // launch; each tab's own zoom goes back on its page after (`appZoom.ts`).
+  readAppZoomFrom(() => preferences.get().appZoomLevel);
+  appZoomDeps = {
+    windows: () => consolaWindows().map((window) => window.webContents),
+    focused: () => electronWebContents.getFocusedWebContents(),
+    stepTab: (guestId, step) => {
+      const tabId = browser.tabIdForGuest(guestId);
+      if (!tabId) return false;
+      browser.zoom(tabId, step);
+      return true;
+    },
+    keep: (level) => preferences.setAppZoomLevel(level),
+    reapplyTabs: () => browser.reapplyZoom(),
+  };
   // An agent's calls on a tab, and the Playwright connections behind them. A
   // connection ends with the page it drives.
   // A tab whose page an agent's call is what loads is in the agent's hands
   // from that moment: whatever the page does as it loads is the agent's doing.
   const agentPages = new AgentPages(browser, (tabId) => personInput.noteAgentUse(tabId));
+  // Main attaches to each page's debugger as the page attaches, and keeps its
+  // tab's colour scheme on it; an agent's relay shares that attachment.
+  const debuggers = new PageDebuggers();
+  pageDebuggers = debuggers;
+  const stopSettingAppearance = browser.onGuestBound((tabId, guest) => {
+    const tab = browser.tabFor(tabId);
+    if (tab) debuggers.setAppearance(guest.id, lookOf(tab).appearance);
+  });
   const driver = new PageDriver({
     calls: agentPages,
     // A dialog held for an agent whose connection ended is nobody's: dismissed.
     disconnected: (guest) => pageDialogs.letGo(guest),
+    holdDebugger: (guest) => void debuggers.attachAgain(guest.id),
   });
   const stopForgettingPages = browser.onGuestGone((tabId, guest) => driver.forget(tabId, guest));
   // Every Consola window lets go of its pages as it closes, and of what it
@@ -520,7 +557,13 @@ export function setupIpcHandlers(): boolean {
   // Here rather than in `secureGuest` because only an accepted guest has a
   // host window worth forwarding to; a refused one is closed straight away.
   const stopWatchingGuests = onGuestAttached((guest, window, workspaceId, guestId) => {
-    browser.noteAttached(guest, guestId);
+    browser.noteAttached(guest, guestId, window);
+    // Before its first document draws: the scheme the tabs it may be agree on.
+    debuggers.hold(
+      guest,
+      guestId,
+      browser.startingLookFor(guestId, window)?.appearance ?? 'system',
+    );
     browser.guardGuest(guest, window, workspaceId, guestId);
     forwardGuestShortcuts(guest, window, () => browser.tabIdForGuest(guestId));
     shareQuitGuard(window, guest);
@@ -624,6 +667,7 @@ export function setupIpcHandlers(): boolean {
       knowBrowserProfiles(null);
       stopWatchingGuests();
       stopForgettingPages();
+      stopSettingAppearance();
       stopDetachingWindows();
       stopHearingPerson();
       gateDownloads(null);
@@ -1607,6 +1651,13 @@ export function setupIpcHandlers(): boolean {
   );
   ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_AUTO_SHOW_BROWSER, (_event, on: unknown) =>
     preferences.setAutoShowBrowser(on),
+  );
+  ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_ZOOM, (_event, zoom: unknown) =>
+    preferences.setBrowserDefaultZoom(zoom),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_APPEARANCE,
+    (_event, appearance: unknown) => preferences.setBrowserDefaultAppearance(appearance),
   );
   /** The cleanup rules that apply in a workspace now: its own, none, or the global ones. */
   const cleanupRulesFor = (workspace: Workspace) =>
@@ -3597,6 +3648,11 @@ ${truncatedDiff}`;
  * workspaceService is null and every saved window falls back to Home, which
  * is the same as an empty workspace list here.
  */
+/** View › Zoom In, Zoom Out and Actual Size (`appZoom.ts`); nothing before main is set up. */
+export function zoomAppFromMenu(step: ZoomStep): void {
+  if (appZoomDeps) zoomFromMenu(step, appZoomDeps);
+}
+
 export function getKnownWorkspaceIds(): Set<string> {
   return new Set((workspaceService?.getAll() ?? []).map((workspace) => workspace.id));
 }
@@ -3652,6 +3708,8 @@ export function cleanupIpcHandlers(): void {
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_LINK_TARGET);
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_VIEWPORT);
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_AUTO_SHOW_BROWSER);
+  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_ZOOM);
+  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_APPEARANCE);
   ipcMain.removeHandler(IPC_CHANNELS.WORKTREE_CLEANUP_PREVIEW);
   ipcMain.removeHandler(IPC_CHANNELS.WORKTREE_CLEANUP_RUN);
   ipcMain.removeHandler(IPC_CHANNELS.WORKTREE_CLEANUP_HISTORY);
@@ -3784,6 +3842,9 @@ export function cleanupIpcHandlers(): void {
   // Before the pages go, so no connection outlives the page it drives.
   pageDriver?.closeAll();
   pageDriver = null;
+  pageDebuggers?.releaseAll();
+  pageDebuggers = null;
+  appZoomDeps = null;
   browserService?.destroyAll();
   browserService = null;
   terminalManager?.destroyAll();

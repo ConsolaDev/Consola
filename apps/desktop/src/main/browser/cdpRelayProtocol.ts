@@ -264,7 +264,8 @@ const FORWARDED_COMMANDS: ReadonlySet<string> = new Set([
  * for them on every page it attaches to and needs an answer to go on, and
  * passed on they would change the person's page for as long as the agent
  * stays connected. Focus emulation is main's own, on only while an act runs
- * (`CdpRelay.setFocusEmulation`); media emulation would restyle the page.
+ * (`CdpRelay.setFocusEmulation`); media emulation would restyle the page and
+ * take the colour scheme main keeps on it for its tab (`PageDebuggers`).
  */
 const ANSWERED_HERE: ReadonlySet<string> = new Set([
   'Emulation.setFocusEmulationEnabled',

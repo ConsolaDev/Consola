@@ -1,5 +1,5 @@
 import type { RuntimeMode } from '@consola/conversation';
-import type { BrowserSearchEngine, LinkTarget } from '../../shared/browser';
+import type { BrowserAppearance, BrowserSearchEngine, LinkTarget } from '../../shared/browser';
 import type { BrowserViewport } from '../../shared/browserViewport';
 import type { BrowserProfile } from '../../shared/browserProfiles';
 import { DEFAULT_PREFERENCES } from '../../shared/preferences';
@@ -44,6 +44,16 @@ export const preferencesBridge = {
   /** Whether a page an agent opens brings its session's Browser tab forward. */
   setAutoShowBrowser: async (on: boolean): Promise<void> => {
     await getAPI()?.setAutoShowBrowser(on);
+  },
+
+  /** The zoom a new browser tab opens at. */
+  setBrowserDefaultZoom: async (zoom: number): Promise<void> => {
+    await getAPI()?.setBrowserDefaultZoom(zoom);
+  },
+
+  /** The colour scheme a new browser tab's pages are told to prefer. */
+  setBrowserDefaultAppearance: async (appearance: BrowserAppearance): Promise<void> => {
+    await getAPI()?.setBrowserDefaultAppearance(appearance);
   },
 
   /** The person has read the one-time explanation, in whichever window. */

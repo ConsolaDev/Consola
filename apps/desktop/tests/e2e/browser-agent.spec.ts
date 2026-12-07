@@ -248,17 +248,22 @@ test.describe('who is offered the browser tools', () => {
     const url = fixtures.url('/agent-act.html?t=gate');
     const tabId = await openTab(before, url);
     expect((await before.call('consola_browser_snapshot', { tabId })).isError).toBe(false);
-    const debuggerAttached = () =>
-      app.evaluate(
-        ({ webContents }, prefix) =>
-          webContents
-            .getAllWebContents()
-            .find((c) => c.getType() === 'webview' && c.getURL().startsWith(prefix))
-            ?.debugger.isAttached(),
-        url,
-      );
+    // Whether the agent's connection is on the page: a session of its own
+    // through main's attachment, which lasts as long as the page.
+    const agentConnected = () =>
+      app.evaluate(({ webContents }, prefix) => {
+        const guest = webContents
+          .getAllWebContents()
+          .find((c) => c.getType() === 'webview' && c.getURL().startsWith(prefix));
+        const { driver } = (
+          globalThis as unknown as {
+            __consolaTest: { browserAgent: { driver: { isConnected(g: unknown): boolean } } };
+          }
+        ).__consolaTest.browserAgent;
+        return !!guest && driver.isConnected(guest);
+      }, url);
     // The agent's connection holds the page between calls.
-    expect(await debuggerAttached()).toBe(true);
+    expect(await agentConnected()).toBe(true);
 
     await page.evaluate(
       (id) => window.workspaceAPI.updateWorkspace(id, { browserAgentAccess: 'off' }),
@@ -294,8 +299,8 @@ test.describe('who is offered the browser tools', () => {
     });
     const tabs = await page.evaluate((id) => window.browserAPI.get(id), agentId);
     expect(tabs.tabs.map((tab) => tab.id)).toEqual([tabId]);
-    // Its hold on the page went with its access: the debugger is free for the person.
-    await expect.poll(debuggerAttached).toBe(false);
+    // Its hold on the page went with its access: its session on the page ended.
+    await expect.poll(agentConnected).toBe(false);
     await before.close();
   });
 });

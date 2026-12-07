@@ -5,6 +5,7 @@ import type {
   BrowserTab,
   LocalServer,
 } from '../../shared/browser';
+import { DEFAULT_BROWSER_ZOOM } from '../../shared/browserTools';
 import type { ZoomStep } from '../../shared/browserTools';
 import { isLoopbackHost } from '../../shared/browser';
 import { IPC_CHANNELS } from '../../shared/constants';
@@ -167,7 +168,7 @@ export function registerBrowserHandlers(deps: BrowserIpcDeps): { remove(): void 
     if (ownedTab(event, tabId)) service.stopFind(tabId);
   });
   ipc.handle(IPC_CHANNELS.BROWSER_ZOOM, (event, tabId: string, step: ZoomStep | 'get'): number =>
-    ownedTab(event, tabId) ? service.zoom(tabId, step) : 0,
+    ownedTab(event, tabId) ? service.zoom(tabId, step) : DEFAULT_BROWSER_ZOOM,
   );
   // How the window draws the tab's page, checked like every tab-scoped call.
   // Not the person's input on the tab: the page neither moves nor loads, so an

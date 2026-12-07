@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH, isBrowserSearchEngine } from '../../shared/browser';
+import {
+  BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH,
+  isBrowserAppearance,
+  isBrowserSearchEngine,
+} from '../../shared/browser';
 import type { LinkTarget } from '../../shared/browser';
+import { isBrowserZoom, normalizeZoom } from '../../shared/browserTools';
 import { readBrowserViewport } from '../../shared/browserViewport';
 import {
   normalizeBrowserProfileSettings,
@@ -37,6 +42,11 @@ function readCustomSearchUrl(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const url = value.trim();
   return url.length <= BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH ? url : null;
+}
+
+/** Chromium shows zoom from 25% to 500%, which is about level -8 to 9; anything past that is no level it kept. */
+function isAppZoomLevel(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 10;
 }
 
 /** Read stored preferences, falling back per field so one bad value costs only itself. */
@@ -77,6 +87,14 @@ export function normalizePreferences(value: unknown): Preferences {
       : DEFAULT_PREFERENCES.browserSearchEngine,
     browserCustomSearchUrl:
       readCustomSearchUrl(row.browserCustomSearchUrl) ?? DEFAULT_PREFERENCES.browserCustomSearchUrl,
+    browserDefaultZoom:
+      row.browserDefaultZoom === undefined
+        ? DEFAULT_PREFERENCES.browserDefaultZoom
+        : normalizeZoom(row.browserDefaultZoom),
+    browserDefaultAppearance: isBrowserAppearance(row.browserDefaultAppearance)
+      ? row.browserDefaultAppearance
+      : DEFAULT_PREFERENCES.browserDefaultAppearance,
+    appZoomLevel: isAppZoomLevel(row.appZoomLevel) ? row.appZoomLevel : null,
   };
 }
 
@@ -179,6 +197,25 @@ export class PreferencesService {
     const next = readCustomSearchUrl(url);
     if (next === null) return;
     this.update({ browserCustomSearchUrl: next });
+  }
+
+  /** The zoom a new browser tab opens at. Anything that is not one of the levels is ignored. */
+  public setBrowserDefaultZoom(zoom: unknown): void {
+    if (!isBrowserZoom(zoom)) return;
+    // Held as the level itself, not the near copy that was sent.
+    this.update({ browserDefaultZoom: normalizeZoom(zoom) });
+  }
+
+  /** The colour scheme a new browser tab's pages prefer. Anything that is not one is ignored. */
+  public setBrowserDefaultAppearance(appearance: unknown): void {
+    if (!isBrowserAppearance(appearance)) return;
+    this.update({ browserDefaultAppearance: appearance });
+  }
+
+  /** The level View › Zoom In left every window at. Anything that is no level is ignored. */
+  public setAppZoomLevel(level: unknown): void {
+    if (!isAppZoomLevel(level)) return;
+    this.update({ appZoomLevel: level });
   }
 
   /**

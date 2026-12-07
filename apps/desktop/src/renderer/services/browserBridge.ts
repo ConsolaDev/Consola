@@ -91,7 +91,7 @@ export const browserBridge = {
     return window.browserAPI.stopFind(tabId);
   },
 
-  /** Step, reset or read (`get`) a tab's zoom level, resolving the level in force. */
+  /** Step, reset or read (`get`) a tab's own zoom, resolving its factor (1 is 100%). */
   zoom(tabId: string, step: ZoomStep | 'get'): Promise<number> {
     return window.browserAPI.zoom(tabId, step);
   },

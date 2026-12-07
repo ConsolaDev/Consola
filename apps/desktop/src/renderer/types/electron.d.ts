@@ -7,7 +7,7 @@ import type {
   WorktreeCleanupRules,
 } from '../../shared/worktreeCleanup';
 import type { AppUpdateAPI } from '../../shared/appUpdates';
-import type { BrowserAPI, LinkTarget } from '../../shared/browser';
+import type { BrowserAPI, BrowserAppearance, LinkTarget } from '../../shared/browser';
 import type { BrowserViewport } from '../../shared/browserViewport';
 import type { BrowserProfile } from '../../shared/browserProfiles';
 import type { OpenInAPI } from '../../shared/openIn';
@@ -124,6 +124,10 @@ export interface PreferencesAPI {
   setBrowserDefaultViewport: (viewport: BrowserViewport) => Promise<void>;
   /** Whether a page an agent opens brings its session's Browser tab forward. */
   setAutoShowBrowser: (on: boolean) => Promise<void>;
+  /** The zoom a new browser tab opens at, one of `BROWSER_ZOOM_LEVELS`. */
+  setBrowserDefaultZoom: (zoom: number) => Promise<void>;
+  /** The colour scheme a new browser tab's pages are told to prefer. */
+  setBrowserDefaultAppearance: (appearance: BrowserAppearance) => Promise<void>;
   setAutoSettleDays: (days: number) => Promise<void>;
   acknowledgeAutoSettle: () => Promise<void>;
   setSnoozePresets: (presets: SnoozePresetSetting[]) => Promise<void>;
