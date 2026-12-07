@@ -7,7 +7,7 @@ import {
   sandboxLinkOfLabel,
 } from '@consola/runner-protocol';
 import type { HostHeaders, SandboxLinkGrantClaims } from '@consola/runner-protocol';
-import { HOP_BY_HOP } from './headers.js';
+import { HOP_BY_HOP, REQUEST_ID } from './headers.js';
 import { CLOCK_SKEW_SECONDS } from './pass.js';
 
 export type { SandboxLinkGrantClaims } from '@consola/runner-protocol';
@@ -253,7 +253,7 @@ export function mayReachLink(
   return from !== null && from.sessionId === link.sessionId;
 }
 
-/** Headers a hop or a proxy sets, never the browser's to send on. */
+/** Headers a hop or a proxy sets, never the browser's to send on, and the gateway's request id. */
 const NEVER_TOWARD_LINK = new Set<string>([
   ...HOP_BY_HOP,
   'host',
@@ -262,6 +262,7 @@ const NEVER_TOWARD_LINK = new Set<string>([
   'accept-encoding',
   'forwarded',
   'x-real-ip',
+  REQUEST_ID,
 ]);
 
 /** The headers a `Connection` header names, which are the hop's too. */

@@ -108,6 +108,12 @@ export type UpgradeDecision =
       readonly socket: SocketCheck;
     };
 
+/**
+ * Which of the gateway's origins a request is at, for its access line: a session's address, a
+ * session's app origin, a sandbox link's, or none of them. Never its host, path or query.
+ */
+export type AccessRoute = 'session' | 'app' | 'link' | 'other';
+
 /** How the host closes a socket opened with no ticket it issued (`socketTickets.ts`). */
 export const NO_TICKET_CLOSE = { code: 4401, reason: 'A valid socket ticket is required.' };
 
@@ -338,6 +344,16 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
     return new Response(answer.body, { status: answer.status, headers });
   }
 
+  /** The origin `request` is at, by its host's suffix alone; null for a health probe. */
+  function accessRouteOf(request: Request): AccessRoute | null {
+    const { hostname, pathname } = new URL(request.url);
+    if (isHealthProbe(request.method, pathname, hostname, gatewaySuffixes)) return null;
+    if (links !== null && hostname.endsWith(links.hostSuffix)) return 'link';
+    if (documents !== null && hostname.endsWith(documents.hostSuffix)) return 'app';
+    if (hostname.endsWith(settings.hostSuffix)) return 'session';
+    return 'other';
+  }
+
   async function upgrade(request: Request): Promise<UpgradeDecision> {
     const url = new URL(request.url);
     // A link carries no WebSocket yet (a dev server's hot reload is left for later).
@@ -377,6 +393,11 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
   return {
     handle,
     upgrade,
+    /**
+     * Which origin a request is at, for its access line (`AccessRoute`); null for a health probe,
+     * which logs nothing.
+     */
+    accessRouteOf,
     /** The sockets held, and the check that closes those the API refuses. */
     sockets: watch,
     /** A socket's host refused or dropped it at its address: ask the API for its route again. */
