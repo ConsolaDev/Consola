@@ -5,6 +5,7 @@
  */
 
 import type { FindResult, ZoomStep } from './browserTools';
+import type { BrowserViewport } from './browserViewport';
 import type { ForwardedShortcut } from './shortcuts';
 
 /** A session can hold this many pages; more would keep too many guests alive. */
@@ -34,6 +35,11 @@ export interface BrowserTab {
   title: string;
   /** Who opened the page: an agent's page is flagged until the person looks. */
   openedBy: 'person' | 'agent';
+  /**
+   * The size the page is laid out at, for the person and agents alike
+   * (`shared/browserViewport.ts`). Absent while it fills the panel.
+   */
+  viewport?: BrowserViewport;
 }
 
 export interface SessionBrowser {
@@ -197,6 +203,8 @@ export interface BrowserAPI {
   stopFind(tabId: string): Promise<void>;
   /** Steps, resets or reads (`get`) the tab's zoom level, resolving the level now in force. */
   zoom(tabId: string, step: ZoomStep | 'get'): Promise<number>;
+  /** Sizes the tab's page (the device toolbar). False when the viewport or the tab is refused. */
+  setViewport(tabId: string, viewport: BrowserViewport): Promise<boolean>;
   openDevTools(tabId: string): Promise<void>;
   /** Pages the sender's workspace visited, newest first. */
   history(): Promise<BrowserHistoryEntry[]>;

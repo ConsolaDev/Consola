@@ -654,6 +654,10 @@ export function installFakeBridge(target: Window = window): FakeBridge {
           writePreferences(() => {
             world.preferences.linkTarget = target;
           }),
+        setBrowserDefaultViewport: (viewport) =>
+          writePreferences(() => {
+            world.preferences.browserDefaultViewport = viewport;
+          }),
         setAutoSettleDays: (days) =>
           writePreferences(() => {
             world.preferences.autoSettleDays = days;

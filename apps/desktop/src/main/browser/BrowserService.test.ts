@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 import { MAX_TABS_PER_SESSION } from '../../shared/browser';
 import type { BrowserSessionSnapshot } from '../../shared/browser';
+import type { BrowserViewport } from '../../shared/browserViewport';
 import { IPC_CHANNELS } from '../../shared/constants';
 import { BrowserService, CRASH_RETRY_LIMIT, CRASH_RETRY_WINDOW_MS } from './BrowserService';
 import { BrowserStateStore, MAX_STORED_ADDRESS_CHARS } from './BrowserStateStore';
@@ -259,6 +260,72 @@ describe('tabs', () => {
     expect(service.tabBelongsToWorkspace('tab1', 'w1')).toBe(true);
     expect(service.tabBelongsToWorkspace('tab1', 'w2')).toBe(false);
     expect(service.tabBelongsToWorkspace('ghost', 'w1')).toBe(false);
+  });
+});
+
+describe('viewports', () => {
+  const se = { kind: 'preset', width: 375, height: 667, presetId: 'iphone-se' } as const;
+
+  /** A service whose new tabs start at `viewport`, the person's default. */
+  function startingAt(viewport: BrowserViewport): BrowserService {
+    return new BrowserService({
+      store,
+      workspaceIdForSession: (id) => sessionWorkspace[id],
+      findWindowForWorkspace: () => winA,
+      send: (_window, channel, payload) => sent.push({ window: 'A', channel, payload }),
+      clearPartition,
+      defaultViewport: () => viewport,
+      newId: () => `tab${++ids}`,
+    });
+  }
+
+  it('starts every new tab at the person’s default, theirs and agents’ alike', () => {
+    const sized = startingAt(se);
+    expect(sized.openTab('s1', 'https://a.com', 'person')?.viewport).toEqual(se);
+    expect(
+      sized.openTab('s1', 'https://b.com', 'agent', { keepActiveTab: true })?.viewport,
+    ).toEqual(se);
+    expect(last().payload.snapshot.tabs.map((tab) => tab.viewport)).toEqual([se, se]);
+  });
+
+  it('gives a tab that fills the panel no viewport of its own', () => {
+    expect(
+      startingAt({ kind: 'fill' }).openTab('s1', 'https://a.com', 'person'),
+    ).not.toHaveProperty('viewport');
+    expect(service.openTab('s1', 'https://a.com', 'person')).not.toHaveProperty('viewport');
+  });
+
+  it('keeps a size with the tab, pushes it, and fills the panel again on fill', () => {
+    service.openTab('s1', 'https://a.com', 'person');
+    service.openTab('s1', 'https://b.com', 'person');
+    const guest = new FakeGuest(31);
+    service.bindGuest('tab1', guest.asWebContents(), winA);
+    sent = [];
+
+    expect(service.setViewport('tab1', se)).toBe(true);
+    expect(service.tabFor('tab1')?.viewport).toEqual(se);
+    expect(service.tabFor('tab2')).not.toHaveProperty('viewport');
+    expect(last().payload.snapshot.tabs[0]).toMatchObject({ id: 'tab1', viewport: se });
+    // Only the record changed: the page is neither loaded nor let go.
+    expect(guest.loadURL).not.toHaveBeenCalled();
+    expect(service.guestFor('tab1')).toBe(guest);
+
+    expect(service.setViewport('tab1', { kind: 'fill' })).toBe(true);
+    expect(service.tabFor('tab1')).not.toHaveProperty('viewport');
+    expect(last().payload.snapshot.tabs[0]).not.toHaveProperty('viewport');
+  });
+
+  it('refuses a viewport out of bounds, an unknown device, and a tab that is gone', () => {
+    service.openTab('s1', 'https://a.com', 'person');
+    sent = [];
+    expect(service.setViewport('tab1', { kind: 'freeform', width: 100, height: 600 })).toBe(false);
+    expect(
+      service.setViewport('tab1', { kind: 'preset', width: 375, height: 667, presetId: 'x' }),
+    ).toBe(false);
+    expect(service.setViewport('tab1', 'fill')).toBe(false);
+    expect(service.setViewport('ghost', se)).toBe(false);
+    expect(service.tabFor('tab1')).not.toHaveProperty('viewport');
+    expect(sent).toHaveLength(0);
   });
 });
 

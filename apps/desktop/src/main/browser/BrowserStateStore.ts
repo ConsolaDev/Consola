@@ -1,4 +1,5 @@
 import { MAX_HISTORY_PER_WORKSPACE, MAX_TABS_PER_SESSION } from '../../shared/browser';
+import { isSizedViewport, readBrowserViewport } from '../../shared/browserViewport';
 import type {
   BrowserHistoryEntry,
   BrowserStateFile,
@@ -57,7 +58,11 @@ function normalizeTab(value: unknown): BrowserTab | null {
   // that an agent opened the page.
   if (openedBy !== 'person' && openedBy !== 'agent') return null;
   // A file written before the cap, or by hand, is repaired as it loads.
-  return { id, url: storableAddress(url), title, openedBy };
+  const tab: BrowserTab = { id, url: storableAddress(url), title, openedBy };
+  // A size out of bounds costs only itself: the tab comes back filling the panel.
+  const viewport = readBrowserViewport(value.viewport) ?? undefined;
+  if (isSizedViewport(viewport)) tab.viewport = viewport;
+  return tab;
 }
 
 /**

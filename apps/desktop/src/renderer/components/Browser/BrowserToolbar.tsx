@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { ArrowLeft, ArrowRight, Camera, ExternalLink, RotateCw, X } from 'lucide-react';
 import { isAllowedPageUrl } from '../../../shared/browser';
+import { isSizedViewport } from '../../../shared/browserViewport';
 import type { BrowserTabSnapshot } from '../../../shared/browser';
 import { browserBridge } from '../../services/browserBridge';
 import { pasteIntoSession } from '../../utils/sessionActions';
@@ -23,6 +24,8 @@ interface BrowserToolbarProps {
   instanceId: string;
   /** The session's checkout, for writing the pasted path as a file drop does. */
   cwd: string;
+  /** Shows the device toolbar at a size, or hides it and fills the panel. */
+  onToggleDeviceToolbar: () => void;
 }
 
 /**
@@ -31,7 +34,13 @@ interface BrowserToolbarProps {
  * never touched from here. Key it by the tab, as `nextToolbarMount` does, so
  * an address being typed and a held error belong to one tab only.
  */
-export function BrowserToolbar({ tab, onOpen, instanceId, cwd }: BrowserToolbarProps) {
+export function BrowserToolbar({
+  tab,
+  onOpen,
+  instanceId,
+  cwd,
+  onToggleDeviceToolbar,
+}: BrowserToolbarProps) {
   const shownError = useShownError(tab);
   const address = addressText(tab, shownError);
   const loading = tab?.loading ?? false;
@@ -106,7 +115,11 @@ export function BrowserToolbar({ tab, onOpen, instanceId, cwd }: BrowserToolbarP
         >
           <Camera size={14} />
         </ToolbarButton>
-        <BrowserMoreMenu tabId={tab?.id} />
+        <BrowserMoreMenu
+          tabId={tab?.id}
+          deviceToolbarShown={isSizedViewport(tab?.viewport)}
+          onToggleDeviceToolbar={onToggleDeviceToolbar}
+        />
       </div>
     </Tooltip.Provider>
   );

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { RefObject } from 'react';
+import type { CSSProperties, RefObject } from 'react';
 import { browserPartitionFor } from '../../../shared/browser';
 import type { BrowserTabSnapshot } from '../../../shared/browser';
+import { FILL_VIEWPORT, isSizedViewport } from '../../../shared/browserViewport';
+import type { BrowserViewport } from '../../../shared/browserViewport';
 import { browserBridge } from '../../services/browserBridge';
 import {
   dropAuthRequest,
@@ -25,6 +27,12 @@ import {
   visibleTabId,
 } from './browserView';
 import type { PagePresence } from './browserView';
+import {
+  BROWSER_VIEWPORT_GUTTER,
+  resolveBrowserViewportLayout,
+  resolveBrowserViewportTransform,
+} from './browserViewportLayout';
+import type { Size } from './browserViewportLayout';
 import './styles.css';
 
 /**
@@ -187,6 +195,12 @@ function BrowserPage({ sessionId, tab, partition, presence, onRefused }: Browser
   const retryUrl = autoRetryUrl(shownError);
   useAutoRetry(tabId, shownError, presence === 'shown' && !tab.loading ? retryUrl : null);
 
+  const pageRef = useRef<HTMLDivElement>(null);
+  const viewport = tab.viewport ?? FILL_VIEWPORT;
+  const box = useBoxSize(pageRef, isSizedViewport(viewport));
+  // A page an agent reads keeps full detail while scaled, so its screenshots do too.
+  const sized = sizedPageStyle(box, viewport, mustKeepPainting(tab));
+
   const retry = () => {
     if (!shownError) return;
     noteFailure(
@@ -198,22 +212,29 @@ function BrowserPage({ sessionId, tab, partition, presence, onRefused }: Browser
 
   return (
     <div
+      ref={pageRef}
       className="browser-page"
       data-presence={presence}
       data-tab-id={tabId}
+      data-viewport={sized ? 'sized' : 'fill'}
+      data-full-detail={sized && mustKeepPainting(tab) ? '' : undefined}
+      style={sized}
       inert={pageIsInert(presence)}
     >
-      <webview
-        ref={webviewRef}
-        className="browser-page-webview"
-        src={initial.src}
-        // oxlint-disable-next-line react/no-unknown-property -- an Electron <webview> attribute
-        partition={initial.partition}
-        // Tells Electron this guest may ask for windows, which main's popup
-        // policy then decides. A string, not `true`: React drops a boolean
-        // on an element it does not know, and the typings only allow one.
-        {...({ allowpopups: 'true' } as object)}
-      />
+      {/* Always there, fill or not: the page is sized and scaled where it is, never moved. */}
+      <div className="browser-page-frame">
+        <webview
+          ref={webviewRef}
+          className="browser-page-webview"
+          src={initial.src}
+          // oxlint-disable-next-line react/no-unknown-property -- an Electron <webview> attribute
+          partition={initial.partition}
+          // Tells Electron this guest may ask for windows, which main's popup
+          // policy then decides. A string, not `true`: React drops a boolean
+          // on an element it does not know, and the typings only allow one.
+          {...({ allowpopups: 'true' } as object)}
+        />
+      </div>
       {tab.loading && <div className="browser-page-loading" aria-hidden="true" />}
       {authRequest && presence === 'shown' && (
         <BrowserAuthPrompt key={authRequest.id} request={authRequest} />
@@ -229,6 +250,64 @@ function BrowserPage({ sessionId, tab, partition, presence, onRefused }: Browser
       )}
     </div>
   );
+}
+
+/** A page's style: only the custom properties `styles.css` reads. */
+type ViewportStyle = CSSProperties & Record<`--viewport-${string}`, string>;
+
+/**
+ * The custom properties `styles.css` sizes, centres and scales a sized page
+ * by, from its box (the slot it is drawn over); undefined while the page
+ * fills the box. Before the box has a size the page is laid out at its own,
+ * unscaled, so the page never takes the panel's size on the way.
+ */
+function sizedPageStyle(
+  box: Size | null,
+  viewport: BrowserViewport,
+  fullDetail: boolean,
+): ViewportStyle | undefined {
+  if (!isSizedViewport(viewport)) return undefined;
+  const room = box ?? {
+    width: viewport.width + BROWSER_VIEWPORT_GUTTER * 2,
+    height: viewport.height + BROWSER_VIEWPORT_GUTTER,
+  };
+  const layout = resolveBrowserViewportLayout(room, viewport);
+  return {
+    '--viewport-x': `${layout.x}px`,
+    '--viewport-y': `${layout.y}px`,
+    '--viewport-shown-width': `${layout.shownWidth}px`,
+    '--viewport-shown-height': `${layout.shownHeight}px`,
+    '--viewport-page-width': `${layout.pageWidth}px`,
+    '--viewport-page-height': `${layout.pageHeight}px`,
+    '--viewport-transform': resolveBrowserViewportTransform(layout.scale, fullDetail),
+  };
+}
+
+/**
+ * The size of a page's box while `watch` is on: read before paint, then
+ * followed as the slot it is pinned to changes. A hidden page's box has no
+ * size, so the last one is kept for when it shows again.
+ */
+function useBoxSize(ref: RefObject<HTMLElement | null>, watch: boolean): Size | null {
+  const [size, setSize] = useState<Size | null>(null);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!watch || !element) return;
+    const take = (width: number, height: number) => {
+      if (width <= 0 || height <= 0) return;
+      setSize((previous) =>
+        previous?.width === width && previous.height === height ? previous : { width, height },
+      );
+    };
+    const rect = element.getBoundingClientRect();
+    take(rect.width, rect.height);
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) take(entry.contentRect.width, entry.contentRect.height);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref, watch]);
+  return watch ? size : null;
 }
 
 /**

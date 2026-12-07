@@ -11,6 +11,8 @@ import type {
   SessionBrowser,
 } from '../../shared/browser';
 import type { ZoomStep } from '../../shared/browserTools';
+import { isSizedViewport, readBrowserViewport } from '../../shared/browserViewport';
+import type { BrowserViewport } from '../../shared/browserViewport';
 import { IPC_CHANNELS } from '../../shared/constants';
 import type { BrowserStateStore } from './BrowserStateStore';
 import { CertificateTrust, offersContinue } from './CertificateTrust';
@@ -35,6 +37,8 @@ export interface BrowserServiceDeps {
   send(window: BrowserWindow, channel: string, payload: BrowserSnapshotMessage): void;
   /** Wipes a workspace's cookies, storage and cache (its partition). */
   clearPartition(workspaceId: string): Promise<void> | void;
+  /** The size a new tab's page starts at (the person's default). Defaults to the panel, for tests. */
+  defaultViewport?(): BrowserViewport;
   /** Where certificate approvals live. Defaults to a fresh set, for tests. */
   certificates?: CertificateTrust;
   now?(): number;
@@ -184,6 +188,9 @@ export class BrowserService {
     if (session.tabs.length >= MAX_TABS_PER_SESSION) return null;
 
     const tab: BrowserTab = { id: this.newId(), url, title: '', openedBy };
+    // Whoever opens it, a tab starts at the person's default size, as t3's do.
+    const viewport = this.deps.defaultViewport?.();
+    if (isSizedViewport(viewport)) tab.viewport = { ...viewport };
     const activeTabId = options.keepActiveTab && session.activeTabId ? session.activeTabId : tab.id;
     this.deps.store.setSession(sessionId, { tabs: [...session.tabs, tab], activeTabId });
     this.pushSnapshot(sessionId);
@@ -213,6 +220,29 @@ export class BrowserService {
     if (!found || found.session.activeTabId === tabId) return;
     this.deps.store.setSession(found.sessionId, { ...found.session, activeTabId: tabId });
     this.pushSnapshot(found.sessionId);
+  }
+
+  /**
+   * Sizes a tab's page: the device toolbar's choice, kept with the tab. Only
+   * the record changes: the window draws its page at the new size where it
+   * is, with no reload. False when there is no such tab or the value is no
+   * viewport within the limits.
+   */
+  public setViewport(tabId: string, viewport: unknown): boolean {
+    const next = readBrowserViewport(viewport);
+    const found = this.find(tabId);
+    if (!next || !found) return false;
+    const tabs = found.session.tabs.map((t) => {
+      if (t.id !== tabId) return t;
+      if (isSizedViewport(next)) return { ...t, viewport: next };
+      // Filling the panel is the tab with no viewport of its own, as it was before there were any.
+      const filling = { ...t };
+      delete filling.viewport;
+      return filling;
+    });
+    this.deps.store.setSession(found.sessionId, { ...found.session, tabs });
+    this.pushSnapshot(found.sessionId);
+    return true;
   }
 
   /**

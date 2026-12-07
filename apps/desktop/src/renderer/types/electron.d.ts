@@ -8,6 +8,7 @@ import type {
 } from '../../shared/worktreeCleanup';
 import type { AppUpdateAPI } from '../../shared/appUpdates';
 import type { BrowserAPI, LinkTarget } from '../../shared/browser';
+import type { BrowserViewport } from '../../shared/browserViewport';
 import type { OpenInAPI } from '../../shared/openIn';
 import type { ConversationAPI } from '../../shared/machineConversation';
 import type { Labs } from '../../shared/labs';
@@ -118,6 +119,8 @@ export interface PreferencesAPI {
   setWorktreeCleanup: (rules: WorktreeCleanupRules) => Promise<void>;
   /** Where clicked links open: the default browser or the session's Browser tab. */
   setLinkTarget: (target: LinkTarget) => Promise<void>;
+  /** The size a new browser tab's page starts at: the panel, Responsive or a device. */
+  setBrowserDefaultViewport: (viewport: BrowserViewport) => Promise<void>;
   setAutoSettleDays: (days: number) => Promise<void>;
   acknowledgeAutoSettle: () => Promise<void>;
   setSnoozePresets: (presets: SnoozePresetSetting[]) => Promise<void>;

@@ -1,3 +1,4 @@
+import { BrowserViewportOption } from './BrowserViewportOption';
 import { LinkTargetOption } from './LinkTargetOption';
 import './styles.css';
 
@@ -22,7 +23,7 @@ export function BrowserSection() {
       {/* Search engine */}
 
       <h3 className="settings-modal-group-title">Advanced</h3>
-      {/* Default browser viewport */}
+      <BrowserViewportOption />
       {/* Default browser zoom */}
       {/* Default browser appearance */}
     </div>

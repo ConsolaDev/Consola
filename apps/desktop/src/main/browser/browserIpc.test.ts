@@ -55,6 +55,7 @@ beforeEach(() => {
     findText: vi.fn(),
     stopFind: vi.fn(),
     zoom: vi.fn(() => 1),
+    setViewport: vi.fn(() => true),
     capturePage: vi.fn(async () => ({ sessionId: 's-mine', png: Buffer.from([1]) })),
     openDevTools: vi.fn(),
     historyFor: vi.fn(() => [{ url: 'https://a.com', title: 'A', at: 1 }]),
@@ -109,6 +110,24 @@ describe('session-scoped handlers', () => {
     expect(call(IPC_CHANNELS.BROWSER_GET, 's-mine')).toEqual({ tabs: [], activeTabId: null });
     expect(call(IPC_CHANNELS.BROWSER_OPEN, 's-mine', '')).toBeNull();
     expect(service.openTab).not.toHaveBeenCalled();
+  });
+});
+
+describe('viewports', () => {
+  const se = { kind: 'preset', width: 375, height: 667, presetId: 'iphone-se' };
+
+  it('size a tab of the sender workspace, which is not the person moving it', () => {
+    expect(call(IPC_CHANNELS.BROWSER_SET_VIEWPORT, 't-mine', se)).toBe(true);
+    expect(service.setViewport).toHaveBeenCalledWith('t-mine', se);
+    // The page neither moves nor loads, so an agent's hands on it are not taken.
+    expect(personNavigated).not.toHaveBeenCalled();
+  });
+
+  it('refuse a tab of another workspace, and every tab for a window that holds none', () => {
+    expect(call(IPC_CHANNELS.BROWSER_SET_VIEWPORT, 't-foreign', se)).toBe(false);
+    workspace = undefined;
+    expect(call(IPC_CHANNELS.BROWSER_SET_VIEWPORT, 't-mine', se)).toBe(false);
+    expect(service.setViewport).not.toHaveBeenCalled();
   });
 });
 
