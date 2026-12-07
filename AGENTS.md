@@ -563,8 +563,11 @@ redact paths (`REDACT_PATHS`) replace credential keys (`authorization`,
 `grant`…) at the top level and one and two levels deep, and a scrub over each
 written line replaces every `secrets` value (raw, URL-encoded and
 JSON-escaped), a URL's query string, a credential query parameter on a bare
-path, URL user info and a `Bearer` or `Basic` credential. So a cause is never
-dropped for what it might hold. Pass ids, kinds and counts as fields, never a
+path, URL user info, a `Bearer` or `Basic` credential, and a credential of a
+shape Consola handles, by its literal prefix, which no `secrets` need hold
+(a JWT, GitHub's tokens, Anthropic's and OpenAI's keys, Slack's tokens and
+E2B's keys: a runtime error can quote one before any logger holds it). So a
+cause is never dropped for what it might hold. Pass ids, kinds and counts as fields, never a
 header, a body, a token or a URL. A test reads what was logged with
 `@consola/logging/testing`'s `memoryLog`, which runs the same redaction and
 scrub.
@@ -578,7 +581,14 @@ traces incoming and outgoing HTTP (`http`, and `undici`, which `fetch` runs
 on; never `/healthz` or `/api/health`), exported over OTLP HTTP as
 `OTEL_SERVICE_NAME`, else the package's name without `@consola/`. Every span is
 scrubbed as it ends, before it is exported: no query string, URL user info,
-header, parameter or `secrets` value, and no command line in its resource.
+header, parameter or `secrets` value, and no command line in its resource. A
+service that stops with `process.exit` (the gateway, the relay, the runner)
+awaits `flushTelemetry()` first, inside its forced-exit bound: `process.exit`
+emits no `beforeExit`, so the last batch would be dropped, and the flush
+takes 1.5 s at most. With `OTEL_LOG_LEVEL` set, the SDK's own diagnostics are
+JSON lines on stderr (`<service>-tracing`), scrubbed of every value of
+`OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_EXPORTER_OTLP_TRACES_HEADERS`, never
+the console's unscrubbed lines on stdout.
 
 ### Agent teams (an experiment)
 

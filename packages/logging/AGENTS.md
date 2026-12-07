@@ -31,3 +31,31 @@ Paths below are relative to `packages/logging`.
   `params:`). A driver's SQLSTATE stays, as its cause's `code`.
 - **Every non-empty `secrets` value is scrubbed**, however short, as the
   runner's own scrub did before it moved here.
+- **A credential of a known shape is scrubbed with no `secrets`**
+  (`TOKEN_SHAPES` in `scrub.ts`): a JWT (passes, grants), GitHub's tokens
+  (`ghp_`, `gho_`, `ghu_`, `ghs_` with a stateless token's dots, `ghr_`,
+  `github_pat_`), Anthropic's `sk-ant-`, an OpenAI `sk-` of 32 characters or
+  more, Slack's `xox[abpors]-` and E2B's `e2b_`. A runtime error quotes one in
+  its first line (V8's `JSON.parse` the start of its input, undici's
+  `Headers.append` the whole value) before any logger holds it. Each shape
+  starts with a literal prefix, and a match starts only where a run of token
+  characters does (or after a JSON escape such as `\n`), so a run of prefixes
+  is read once: without that lookbehind, half a mebibyte of `eyJ` took about
+  45 s, and `log.test.ts` times it. A new shape keeps a literal prefix, a
+  case per form it takes and a case of the words it must leave alone.
+- **`flushTelemetry` before `process.exit`.** The instrument entry leaves its
+  SDK's shutdown on the process (`TELEMETRY_SHUTDOWN`, a `Symbol.for` key in
+  `telemetry.ts`), since `--import` loads it apart from the service, and
+  shuts down on `beforeExit` too, which `process.exit` never emits. A service
+  that stops with `process.exit` awaits `flushTelemetry()` first: it resolves
+  at once when tracing is off, else once the last batch is sent, within
+  1.5 s. `instrument.test.ts` ends a real process with `process.exit` right
+  after a span, and its receiver gets the span.
+- **The SDK's diagnostics are the log's lines.** With `OTEL_LOG_LEVEL` set,
+  NodeSDK would install `DiagConsoleLogger`, unscrubbed and on stdout for its
+  debug lines. `startTracing` installs a diag logger of its own first, a
+  `createLog` logger on stderr (`<service>-tracing`) whose `secrets` are every
+  value of `OTEL_EXPORTER_OTLP_HEADERS` and
+  `OTEL_EXPORTER_OTLP_TRACES_HEADERS`, as written and decoded, and builds the
+  SDK with the variable out of sight (`withoutLogLevel`), since its
+  constructor's own registration line would already reach stdout.

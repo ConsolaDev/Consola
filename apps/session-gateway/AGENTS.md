@@ -447,10 +447,13 @@ secret that `gatewaySecrets` leaves out.
 Every request and socket upgrade runs as its request's id
 (`adapters/node/server.ts`): the caller's `x-request-id` when it is a plain
 token, else a new one. Every line it logs carries the id, its answer names it
-(a 500, a refused upgrade and the `101` included), and it logs one access line
-once it is answered: its method, the kind of origin it is at (`session`,
-`app`, `link` or `other`, `accessRouteOf`), its status and how long it took,
-never its host, path, query or headers. A health probe logs nothing.
+(a 500, a refused upgrade and the `101` included), and an answer from a host
+or a link carries the gateway's `x-request-id`, never the sandbox's own: a
+sandbox is untrusted, and that id is the one a person quotes. It logs one
+access line once it is answered: its method, the kind of origin it is at
+(`session`, `app`, `link` or `other`, `accessRouteOf`), its status and how
+long it took, never its host, path, query or headers. A health probe logs
+nothing.
 
 A grant travels in an app document's address (`?grant=`), since a frame
 loads by address alone, and a link's first visit carries one too
