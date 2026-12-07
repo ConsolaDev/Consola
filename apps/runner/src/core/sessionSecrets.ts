@@ -1,8 +1,10 @@
 /**
  * The secrets the runner scrubs from everything it logs, reports or records: its own
  * (`CONSOLA_RUNNER_SECRET`, `E2B_API_KEY`) for as long as it runs, and each held session's model
- * key and git tokens from the claim that brought them until the session is released. A token a
- * renewal rotated in is added the same way, so the old one stays scrubbed too. Pure: no I/O.
+ * key and git tokens from the claim that brought them, and its sandbox's port headers from when
+ * the runner has them, until the session is released. A token a renewal rotated in is added the
+ * same way, so the old one stays scrubbed too. The runner's log reads it for every line. Pure: no
+ * I/O.
  *
  * A session's values are forgotten only after its last stderr line is read and its record's seal
  * is answered (the release, which waits for both: `SandboxSessions.settled` and the copy's

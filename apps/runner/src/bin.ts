@@ -176,8 +176,8 @@ const writeStderr = (line: string): void => {
 /**
  * The runner's one log: a JSON line per event on stderr, written synchronously (`writeStderr`),
  * each scrubbed by `@consola/logging` of every value `secrets` holds as it is written (the
- * runner's own, the pool's secret and the E2B key, for good; each held session's model key and
- * git tokens from its claim to its release), as it is, URL-encoded and JSON-escaped.
+ * runner's own, the pool's secret and the E2B key, for good; each held session's model key, git
+ * tokens and sandbox headers until its release), as it is, URL-encoded and JSON-escaped.
  */
 export const runnerLog = (secrets: SecretSource): Log =>
   effectLog(
