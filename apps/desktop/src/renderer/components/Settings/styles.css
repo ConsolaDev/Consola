@@ -111,7 +111,7 @@
   color: var(--color-text-tertiary);
 }
 
-/* --- Settings → Browser links → Open links in --------------------------------
+/* --- Settings → Browser → Open links in --------------------------------
 
    The reset follows the label on its line, a small icon button as t3code's,
    and the list is sized to what it holds. */
@@ -426,4 +426,15 @@
   .session-rows-card-radio {
     transition: none;
   }
+}
+
+/* --- Settings → Browser: its groups (Agent access, Browsing, Advanced) --------
+
+   A quiet heading over the rows of one group, as t3code's Browser page groups
+   them; the page's own title stays the one heading of its size. */
+.settings-modal-group-title {
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-tertiary);
 }

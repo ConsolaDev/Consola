@@ -82,13 +82,13 @@ async function tabUrls(page: Page, sessionId: string): Promise<string[]> {
   return tabs.map((tab) => tab.url);
 }
 
-/** Choose "Consola" under Settings › Browser links › Open links in, as the person does. */
+/** Choose "Consola" under Settings › Browser › Open links in, as the person does. */
 async function chooseConsolaForLinks(page: Page): Promise<void> {
   await page.keyboard.press(settingsChord());
   const modal = page.getByRole('dialog', { name: 'Settings', exact: true });
   await modal
     .getByRole('group', { name: 'App', exact: true })
-    .getByRole('button', { name: 'Browser links', exact: true })
+    .getByRole('button', { name: 'Browser', exact: true })
     .click();
   const list = modal.getByRole('combobox', { name: 'Open links in' });
   const reset = modal.getByRole('button', { name: 'Reset link target to default' });

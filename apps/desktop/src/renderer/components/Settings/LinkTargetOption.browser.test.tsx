@@ -1,5 +1,5 @@
 /**
- * Settings → Browser links → Open links in (`LinkTargetOption`): the default
+ * Settings → Browser → Open links in (`LinkTargetOption`): the default
  * browser until the person picks Consola, which goes to main and comes back on
  * its push; a reset button after the label while the choice is not the default,
  * which puts it back and hands the keyboard to the list.

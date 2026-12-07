@@ -64,7 +64,7 @@ import { SessionRowsOption } from '../Settings/SessionRowsOption';
 import { RememberLayoutOption } from '../Settings/RememberLayoutOption';
 import { AskBeforeClosingTerminalOption } from '../Settings/AskBeforeClosingTerminalOption';
 import { ToolStepsOption } from '../Settings/ToolStepsOption';
-import { LinkTargetOption } from '../Settings/LinkTargetOption';
+import { BrowserSection } from '../Settings/BrowserSection';
 import './styles.css';
 // The workspace panels' own rules (ws-*) live with the panels.
 import '../WorkspaceSettings/styles.css';
@@ -81,7 +81,7 @@ interface SettingsNavMeta {
 const NAV_META: Record<SettingsSection, SettingsNavMeta> = {
   appearance: { label: 'Appearance', icon: Palette },
   sessions: { label: 'Sessions', icon: ListChecks },
-  appBrowser: { label: 'Browser links', icon: Globe },
+  appBrowser: { label: 'Browser', icon: Globe },
   harnesses: { label: 'Harnesses', icon: Boxes },
   shortcuts: { label: 'Keyboard shortcuts', icon: Keyboard },
   updates: { label: 'Updates', icon: Monitor },
@@ -192,7 +192,7 @@ export function SettingsModal({
               />
             )}
             {section === 'sessions' && <SessionsSection />}
-            {section === 'appBrowser' && <AppBrowserSection />}
+            {section === 'appBrowser' && <BrowserSection />}
             {section === 'harnesses' && <HarnessesSection />}
             {section === 'shortcuts' && <ShortcutsSection />}
             {section === 'updates' && <AppUpdatesSection />}
@@ -373,15 +373,6 @@ function SessionsSection() {
       </div>
       <AskBeforeClosingTerminalOption />
       <SnoozeOptions />
-    </div>
-  );
-}
-
-function AppBrowserSection() {
-  return (
-    <div className="settings-modal-section">
-      <h2 className="settings-modal-section-title">Browser links</h2>
-      <LinkTargetOption />
     </div>
   );
 }

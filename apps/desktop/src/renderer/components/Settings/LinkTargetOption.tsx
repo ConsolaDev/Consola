@@ -13,7 +13,7 @@ const LINK_TARGET_LABELS: Record<LinkTarget, string> = {
 };
 
 /**
- * Settings → Browser links → Open links in: where a link the person clicks in a
+ * Settings → Browser → Open links in: where a link the person clicks in a
  * conversation or a terminal opens, as t3code's setting has it. Shared by every
  * window: the choice is a preference main keeps, read at each click.
  *
