@@ -359,7 +359,8 @@ test("an MCP app's saved document is drawn in its tool's place, served by main t
 
     // A press of the app's button opens the link it asks for in the person's default browser
     // (`shell.openExternal`), never in a window of the app's, and asks nothing. The same click
-    // asks for a second link, which it cannot open too: opening spent the click's activation.
+    // asks for a second link, which it cannot open too: one click opens one link (the activation,
+    // and the app host's pause after each open, `LINK_COOLDOWN_MS`).
     const answer = frame.locator('#ticket-answer');
     await expect(answer).toHaveText('ready', { timeout: 30_000 });
     await frame.locator('#ticket').click();

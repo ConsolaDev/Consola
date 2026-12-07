@@ -1286,11 +1286,15 @@ socket is running any binary as the person, so:
   `components/Conversation/appHost.ts`'s `openLink` opens it only while the
   page holds that click's transient activation
   (`navigator.userActivation.isActive`), throwing otherwise, so the app is
-  refused with "Links open only from a click in the app.". Opening spends the
-  activation, so one click opens one link. It always opens in the person's
-  default browser, whatever "Open links in" says, as t3's app links do:
-  `window.open` with the address, which main's window-open handler refuses as
-  a window and hands to `shell.openExternal`.
+  refused with "Links open only from a click in the app.". One link per click
+  is held by the activation and by a one-second pause after each open
+  (`LINK_COOLDOWN_MS`, per conversation pane), in which every other link is
+  refused in the same words whatever the activation says: Chromium does not
+  always spend a click's activation at once when main refuses the window, so
+  the activation alone let a second link through. It always opens in the
+  person's default browser, whatever "Open links in" says, as t3's app links
+  do: `window.open` with the address, which main's window-open handler
+  refuses as a window and hands to `shell.openExternal`.
   `mcp-app.spec.ts` draws one in the real app over the host's MCP app
   replay, and opens its link.
 - **A conversation's links follow Settings › Browser › "Open links in"**, as
