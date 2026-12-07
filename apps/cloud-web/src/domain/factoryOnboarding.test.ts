@@ -27,6 +27,7 @@ import {
   withOrigin,
   withRepositories,
   withTeam,
+  withTeams,
 } from './factoryOnboarding';
 import type { Creation, OnboardingTemplate, Origin } from './factoryOnboarding';
 import {
@@ -210,6 +211,15 @@ describe('the draft', () => {
       'Sprocket/Catalog-Portal',
     ]);
     expect(draft.repositories).toEqual(['sprocket/catalog-portal', 'sprocket/api']);
+  });
+
+  it('drops a team no longer listed, and chooses the only one left', () => {
+    const onPlatform = withTeam(newOnboardingDraft([general, platform]), 't-2');
+    expect(withTeams(onPlatform, [general, platform])).toBe(onPlatform);
+    expect(withTeams(onPlatform, [general]).teamId).toBe('t-1');
+    const ops: Team = { ...platform, id: 't-3', name: 'Ops' };
+    expect(withTeams(onPlatform, [general, ops]).teamId).toBeNull();
+    expect(withTeams(onPlatform, []).teamId).toBeNull();
   });
 
   it('takes the team and harness picked', () => {

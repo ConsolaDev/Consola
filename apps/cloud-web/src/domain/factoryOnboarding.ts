@@ -155,6 +155,17 @@ export function withTeam(draft: OnboardingDraft, teamId: string): OnboardingDraf
   return { ...draft, teamId };
 }
 
+/**
+ * The draft over the teams the API lists now: a team it no longer lists is dropped, and the only
+ * team left is chosen, as when the dialog opened. Unchanged, it is the same draft.
+ */
+export function withTeams(draft: OnboardingDraft, teams: readonly Team[]): OnboardingDraft {
+  if (draft.teamId !== null && teams.some((team) => team.id === draft.teamId)) return draft;
+  const [only, ...others] = teams;
+  const teamId = only && others.length === 0 ? only.id : null;
+  return teamId === draft.teamId ? draft : { ...draft, teamId };
+}
+
 export function withHarness(draft: OnboardingDraft, harness: Harness): OnboardingDraft {
   return { ...draft, harness };
 }

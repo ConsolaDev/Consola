@@ -29,6 +29,7 @@ import {
   withOrigin,
   withRepositories,
   withTeam,
+  withTeams,
 } from '../domain/factoryOnboarding';
 import type {
   CreateRefusal,
@@ -211,9 +212,12 @@ export function FactoryOnboarding({
   const [introAsked, setIntroAsked] = useState(false);
   const [slide, setSlide] = useState(0);
   // Start from scratch is chosen as the dialog opens, so the goal's preview always shows one.
-  const [draft, setDraft] = useState<OnboardingDraft>(() =>
+  const [drafted, setDraft] = useState<OnboardingDraft>(() =>
     withOrigin(newOnboardingDraft(teams, initialName), { kind: 'scratch' }),
   );
+  // Read over the teams listed now: a team the API stopped listing (a refused create read them
+  // again) is dropped, and the only one left is chosen.
+  const draft = withTeams(drafted, teams);
   const [step, setStep] = useState<StepId>(firstRun ? 'intro' : 'goal');
   const [direction, setDirection] = useState<'forward' | 'back'>('forward');
   // The step the person last tried to leave and could not: its words follow their answers.

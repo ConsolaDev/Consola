@@ -328,7 +328,14 @@ export function DetailsStep({
             )}
           </div>
         ) : only !== undefined && others.length === 0 ? (
-          <p className="fo-quiet">{ownedByWords(only.name)}</p>
+          <div className="field">
+            <p className="fo-quiet">{ownedByWords(only.name)}</p>
+            {teamWords && (
+              <p className="fo-error" role="alert">
+                {teamWords}
+              </p>
+            )}
+          </div>
         ) : (
           <p className="fo-note" role={teamWords ? 'alert' : undefined}>
             {NO_TEAMS_TO_OWN}
