@@ -674,6 +674,18 @@ export function installFakeBridge(target: Window = window): FakeBridge {
           writePreferences(() => {
             world.preferences.conversationRuntimeMode = mode;
           }),
+        setAgentBrowserAccess: (on) =>
+          writePreferences(() => {
+            world.preferences.agentBrowserAccess = on;
+          }),
+        setBrowserSearchEngine: (engine) =>
+          writePreferences(() => {
+            world.preferences.browserSearchEngine = engine;
+          }),
+        setBrowserCustomSearchUrl: (url) =>
+          writePreferences(() => {
+            world.preferences.browserCustomSearchUrl = url;
+          }),
         onChanged: listen('preferencesAPI', 'onChanged'),
       },
       worktreeCleanupAPI: {

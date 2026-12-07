@@ -391,10 +391,15 @@ test('the browser panel keeps typed tabs in memory and its settings render', asy
     .getByRole('group', { name: /^Workspace/ })
     .getByRole('button', { name: 'Browser', exact: true })
     .click();
-  const agents = dialog.getByRole('switch', { name: /^Let agents use this workspace's browser/ });
-  await expect(agents).toBeChecked();
-  await agents.click();
-  await expect(agents).not.toBeChecked();
+  // The workspace follows the app's agent access, on, until it says On or Off itself.
+  const agents = dialog.getByRole('radiogroup', { name: 'Agent browser access' });
+  await expect(agents.getByRole('radio', { name: /^Inherit/ })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await expect(agents.getByRole('radio', { name: /^Inherit/ })).toContainText('which is on.');
+  await agents.getByRole('radio', { name: /^Off/ }).click();
+  await expect(agents.getByRole('radio', { name: /^Off/ })).toHaveAttribute('aria-checked', 'true');
   await dialog.getByRole('button', { name: /^Clear browsing data/ }).click();
   const confirm = page.getByRole('dialog', { name: /^Clear browsing data/ });
   await confirm.getByRole('button', { name: /^Clear browsing data/ }).click();

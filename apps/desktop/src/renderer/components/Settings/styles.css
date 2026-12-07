@@ -146,6 +146,40 @@
   align-self: flex-start;
 }
 
+/* --- Settings → Browser → Agent browser access and Search engine -------------
+
+   The switch beside its label, level with its first line, as the checkbox
+   rows are; the label alone is its click target, since the reset beside it
+   is a button of its own. The custom search URL's field is as wide as a URL
+   needs, and its warning reads as one. */
+.settings-switch-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.settings-switch-option input[type="checkbox"] {
+  margin: 4px 0 0;
+  accent-color: var(--color-accent);
+  flex-shrink: 0;
+}
+
+.settings-switch-option label {
+  cursor: pointer;
+}
+
+.search-url-input {
+  width: 100%;
+  max-width: 400px;
+  font-family: var(--font-mono);
+}
+
+.search-url-warning {
+  margin-top: calc(-1 * var(--space-2));
+  font-size: var(--font-size-xs);
+  color: var(--color-warning);
+}
+
 /* --- Settings → Appearance → Remember the side panel's layout ---------------
 
    The checkbox beside the option's own label, level with its first line, and

@@ -85,6 +85,9 @@ export const IPC_CHANNELS = {
   PREFERENCES_SET_WORKTREE_CLEANUP: 'preferences:set-worktree-cleanup',
   PREFERENCES_SET_LINK_TARGET: 'preferences:set-link-target', // where clicked links open: the default browser or Consola's
   PREFERENCES_SET_CONVERSATION_RUNTIME_MODE: 'preferences:set-conversation-runtime-mode', // the person's last choice in a conversation's permissions switcher
+  PREFERENCES_SET_AGENT_BROWSER_ACCESS: 'preferences:set-agent-browser-access', // whether agents may use the browser where a workspace follows the app
+  PREFERENCES_SET_BROWSER_SEARCH_ENGINE: 'preferences:set-browser-search-engine', // what the address bar searches with
+  PREFERENCES_SET_BROWSER_CUSTOM_SEARCH_URL: 'preferences:set-browser-custom-search-url', // the Custom engine's search URL, %s for the terms
   WORKTREE_CLEANUP_PREVIEW: 'worktree-cleanup:preview', // renderer -> main: what the rules would remove now, and why the rest stays
   WORKTREE_CLEANUP_RUN: 'worktree-cleanup:run', // renderer -> main: "Clean up now"; answers the report
   WORKTREE_CLEANUP_HISTORY: 'worktree-cleanup:history', // renderer -> main: what was removed and rebuilt, newest first

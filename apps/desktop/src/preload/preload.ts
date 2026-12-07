@@ -585,6 +585,12 @@ contextBridge.exposeInMainWorld('preferencesAPI', {
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_SNOOZE_AT_USAGE_LIMIT, on),
   setConversationRuntimeMode: (mode: Preferences['conversationRuntimeMode']): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_CONVERSATION_RUNTIME_MODE, mode),
+  setAgentBrowserAccess: (on: boolean): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_AGENT_BROWSER_ACCESS, on),
+  setBrowserSearchEngine: (engine: Preferences['browserSearchEngine']): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_BROWSER_SEARCH_ENGINE, engine),
+  setBrowserCustomSearchUrl: (url: string): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_BROWSER_CUSTOM_SEARCH_URL, url),
   onChanged: (callback: (preferences: Preferences) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, preferences: Preferences) =>
       callback(preferences);

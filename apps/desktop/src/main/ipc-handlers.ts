@@ -442,6 +442,7 @@ export function setupIpcHandlers(): boolean {
     return browserRefusal(
       workspace,
       workspace?.sessions.find((candidate) => candidate.id === sessionId),
+      preferences.get(),
     );
   };
   // A page's alerts and confirms, held for the agent only while it may and
@@ -627,6 +628,14 @@ export function setupIpcHandlers(): boolean {
       }
     }
   });
+
+  // The app's agent access turned off stops agents at once in every workspace that follows it, as
+  // a workspace's own switch does: its agents let go of their pages, and of any dialog held on them.
+  preferences.onChange(() =>
+    isolated("Closing agents' connections without access", () =>
+      closeConnectionsWithoutAccess(driver, refusalForTab),
+    ),
+  );
 
   ipcMain.handle(IPC_CHANNELS.WORKSPACE_GET_SNAPSHOT, () => ({
     workspaces: workspaces.getAll(),
@@ -1563,6 +1572,15 @@ export function setupIpcHandlers(): boolean {
   ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_CONVERSATION_RUNTIME_MODE, (_event, mode: unknown) =>
     preferences.setConversationRuntimeMode(mode),
   );
+  ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_AGENT_BROWSER_ACCESS, (_event, on: unknown) =>
+    preferences.setAgentBrowserAccess(on),
+  );
+  ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_BROWSER_SEARCH_ENGINE, (_event, engine: unknown) =>
+    preferences.setBrowserSearchEngine(engine),
+  );
+  ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_BROWSER_CUSTOM_SEARCH_URL, (_event, url: unknown) =>
+    preferences.setBrowserCustomSearchUrl(url),
+  );
 
   const withWorkspace =
     <T>(empty: T, run: (workspace: Workspace, sessionId: string) => T) =>
@@ -2222,6 +2240,8 @@ export function setupIpcHandlers(): boolean {
   // servers running from its folder.
   const sessionBrowserTools = browserTools({
     getWorkspaces: () => workspaces.getAll(),
+    // Read at each call: the app's agent access, and the person's search engine.
+    preferences: () => preferences.get(),
     browser,
     driver,
     person: personInput,
@@ -2253,6 +2273,7 @@ export function setupIpcHandlers(): boolean {
         stepTools: (id) => stepToolSpecs(automations.stepIO(), id),
         browserTools: sessionBrowserTools,
         getWorkspaces: () => workspaces.getAll(),
+        preferences: () => preferences.get(),
         labs: labs(),
       }),
   });
@@ -3601,6 +3622,9 @@ export function cleanupIpcHandlers(): void {
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_SNOOZE_PRESETS);
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_SNOOZE_AT_USAGE_LIMIT);
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_CONVERSATION_RUNTIME_MODE);
+  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_AGENT_BROWSER_ACCESS);
+  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_BROWSER_SEARCH_ENGINE);
+  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_BROWSER_CUSTOM_SEARCH_URL);
   ipcMain.removeHandler(IPC_CHANNELS.ATTENTION_SETTLE);
   ipcMain.removeHandler(IPC_CHANNELS.ATTENTION_UNSETTLE);
   ipcMain.removeHandler(IPC_CHANNELS.ATTENTION_RESTORE);

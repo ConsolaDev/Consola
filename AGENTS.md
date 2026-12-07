@@ -1504,6 +1504,17 @@ leave a macOS guest blank for good. DevTools open in a window of their own
   puts on it is trusted; binding a guest to a tab is checked again
   (`decideGuestBinding`), and every later navigation goes through main
   (`browserBridge.navigate`), never `<webview>.src`.
+- **The address bar opens a web address or searches with the person's
+  engine.** `resolveAddressInput` opens an http or https address as typed,
+  refuses every other scheme, and makes anything else a search with the
+  engine chosen in Settings › Browser › Search engine
+  (`Preferences.browserSearchEngine`: t3's six, DuckDuckGo by default, or
+  Custom), read at each search (`searchUrlTemplateFor`): by the window's bar,
+  and by main for an agent's `consola_browser_open` and `_navigate`. A custom
+  URL (`browserCustomSearchUrl`, kept when the person picks another engine)
+  is used only while it is http or https with `%s` outside its host and
+  credentials (`isValidSearchUrlTemplate`); until then searches use
+  DuckDuckGo, and Settings says so.
 - **Only a Consola window's main frame may call IPC.** Handlers register
   through `guardedIpc` (`isTrustedSender`), the second wall behind "no
   preload", so neither has to be right alone. A page's popup is a
@@ -1580,11 +1591,17 @@ a harness switch leaves them alone.
   and between a workspace with agent access on and one with it off, holds
   against mistakes, not against an agent with a shell that goes looking.
   `browserRefusal` is the one access rule: no tools for a session with a
-  tool policy or a workspace with agent access off. The server is built when the CLI
+  tool policy or a workspace with agent access off. A workspace's access is
+  its own On or Off (`Workspace.browserAgentAccess`), or, where it gives
+  none, the app's Agent browser access in Settings › Browser
+  (`Preferences.agentBrowserAccess`, on by default), as t3's projects
+  follow its own (`agentBrowserAccessFor`). The server is built when the CLI
   connects, so turning access on reaches a session at its next start; every
-  call asks again, and again once the page answers (`stillAllowed`). An
-  agent's navigation goes through `BrowserService` by the person's address
-  rules, never Playwright's.
+  call asks again, and again once the page answers (`stillAllowed`). Turning
+  it off at either level, the app's included, closes the agents' connections
+  to their pages at once (`closeConnectionsWithoutAccess`, on every workspace
+  and preferences change). An agent's navigation goes through
+  `BrowserService` by the person's address rules, never Playwright's.
 - **Playwright drives one page, in process.** `PageDriver` hands
   `playwright-core` a `CdpRelay`, a `ConnectOverCDPTransport` over the guest's
   `webContents.debugger`. Nothing listens on a port: never

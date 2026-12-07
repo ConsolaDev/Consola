@@ -1,5 +1,6 @@
 import type { AttentionRecord } from './attention';
-import type { LinkTarget } from './browser';
+import { DEFAULT_BROWSER_SEARCH_ENGINE } from './browser';
+import type { BrowserSearchEngine, LinkTarget } from './browser';
 import { DEFAULT_WORKTREE_CLEANUP_RULES } from './worktreeCleanup';
 import type { WorktreeCleanupRules } from './worktreeCleanup';
 import { DEFAULT_SNOOZE_PRESETS } from './snooze';
@@ -38,6 +39,19 @@ export interface Preferences {
    * with every open; a conversation the host already holds keeps its own.
    */
   conversationRuntimeMode: ConversationRuntimeMode;
+  /**
+   * Whether agents may use the in-app browser, in every workspace that gives no answer of its own
+   * (`Workspace.browserAgentAccess` absent). On by default, as t3code's is.
+   */
+  agentBrowserAccess: boolean;
+  /** What the address bar, and an agent's search, search with when the text is not an address. */
+  browserSearchEngine: BrowserSearchEngine;
+  /**
+   * The Custom engine's search URL, `%s` where the terms go; up to
+   * `BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH` characters. Kept when the person switches to another
+   * engine, so switching back restores it.
+   */
+  browserCustomSearchUrl: string;
 }
 
 /**
@@ -85,6 +99,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
   snoozeAtUsageLimit: false,
   linkTarget: 'system',
   conversationRuntimeMode: 'approval-required',
+  agentBrowserAccess: true,
+  browserSearchEngine: DEFAULT_BROWSER_SEARCH_ENGINE,
+  browserCustomSearchUrl: '',
 };
 
 /**

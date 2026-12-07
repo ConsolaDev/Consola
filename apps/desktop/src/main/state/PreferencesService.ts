@@ -1,3 +1,4 @@
+import { BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH, isBrowserSearchEngine } from '../../shared/browser';
 import type { LinkTarget } from '../../shared/browser';
 import {
   DEFAULT_PREFERENCES,
@@ -21,6 +22,13 @@ function readLinkTarget(linkTarget: unknown, terminalLinks: unknown): LinkTarget
   return terminalLinks === 'all' ? 'consola' : DEFAULT_PREFERENCES.linkTarget;
 }
 
+/** A custom search URL as main keeps it: trimmed, and only while it fits. Null for anything else. */
+function readCustomSearchUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const url = value.trim();
+  return url.length <= BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH ? url : null;
+}
+
 /** Read stored preferences, falling back per field so one bad value costs only itself. */
 export function normalizePreferences(value: unknown): Preferences {
   const row = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
@@ -42,6 +50,15 @@ export function normalizePreferences(value: unknown): Preferences {
     conversationRuntimeMode: isConversationRuntimeMode(row.conversationRuntimeMode)
       ? row.conversationRuntimeMode
       : DEFAULT_PREFERENCES.conversationRuntimeMode,
+    agentBrowserAccess:
+      typeof row.agentBrowserAccess === 'boolean'
+        ? row.agentBrowserAccess
+        : DEFAULT_PREFERENCES.agentBrowserAccess,
+    browserSearchEngine: isBrowserSearchEngine(row.browserSearchEngine)
+      ? row.browserSearchEngine
+      : DEFAULT_PREFERENCES.browserSearchEngine,
+    browserCustomSearchUrl:
+      readCustomSearchUrl(row.browserCustomSearchUrl) ?? DEFAULT_PREFERENCES.browserCustomSearchUrl,
   };
 }
 
@@ -100,6 +117,32 @@ export class PreferencesService {
   public setLinkTarget(target: unknown): void {
     if (!isLinkTarget(target)) return;
     this.update({ linkTarget: target });
+  }
+
+  /**
+   * Whether agents may use the browser in every workspace that follows the app. Anything but a
+   * boolean is ignored. Turning it off stops them at once: main's listener closes their pages.
+   */
+  public setAgentBrowserAccess(on: unknown): void {
+    if (typeof on !== 'boolean') return;
+    this.update({ agentBrowserAccess: on });
+  }
+
+  /** What the address bar searches with. Anything that is not one of the engines is ignored. */
+  public setBrowserSearchEngine(engine: unknown): void {
+    if (!isBrowserSearchEngine(engine)) return;
+    this.update({ browserSearchEngine: engine });
+  }
+
+  /**
+   * The Custom engine's search URL, trimmed. Kept even while it is not valid yet, so the person
+   * sees what they typed and why it is not used; searches use DuckDuckGo until it is
+   * (`searchUrlTemplateFor`). Anything that is not a string, or is too long, is ignored.
+   */
+  public setBrowserCustomSearchUrl(url: unknown): void {
+    const next = readCustomSearchUrl(url);
+    if (next === null) return;
+    this.update({ browserCustomSearchUrl: next });
   }
 
   /**

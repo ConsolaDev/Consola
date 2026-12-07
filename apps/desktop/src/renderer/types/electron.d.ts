@@ -124,6 +124,12 @@ export interface PreferencesAPI {
   setSnoozeAtUsageLimit: (on: boolean) => Promise<void>;
   /** The access mode the person last chose in a conversation's switcher (new ones open in it). */
   setConversationRuntimeMode: (mode: Preferences['conversationRuntimeMode']) => Promise<void>;
+  /** Whether agents may use the browser in every workspace that follows the app. */
+  setAgentBrowserAccess: (on: boolean) => Promise<void>;
+  /** What the address bar searches with when the text is not an address. */
+  setBrowserSearchEngine: (engine: Preferences['browserSearchEngine']) => Promise<void>;
+  /** The Custom engine's search URL, `%s` where the terms go. */
+  setBrowserCustomSearchUrl: (url: string) => Promise<void>;
   onChanged: (callback: (preferences: Preferences) => void) => () => void;
 }
 

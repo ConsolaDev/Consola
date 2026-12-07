@@ -1,5 +1,5 @@
 import type { RuntimeMode } from '@consola/conversation';
-import type { LinkTarget } from '../../shared/browser';
+import type { BrowserSearchEngine, LinkTarget } from '../../shared/browser';
 import { DEFAULT_PREFERENCES } from '../../shared/preferences';
 import type { Preferences } from '../../shared/preferences';
 import type { WorktreeCleanupRules } from '../../shared/worktreeCleanup';
@@ -53,6 +53,21 @@ export const preferencesBridge = {
   // It takes the wire's mode, so the modes main keeps (`ConversationRuntimeMode`) must hold each.
   setConversationRuntimeMode: async (mode: RuntimeMode): Promise<void> => {
     await getAPI()?.setConversationRuntimeMode(mode);
+  },
+
+  /** Whether agents may use the browser in every workspace that follows the app. */
+  setAgentBrowserAccess: async (on: boolean): Promise<void> => {
+    await getAPI()?.setAgentBrowserAccess(on);
+  },
+
+  /** What the address bar searches with when the text is not an address. */
+  setBrowserSearchEngine: async (engine: BrowserSearchEngine): Promise<void> => {
+    await getAPI()?.setBrowserSearchEngine(engine);
+  },
+
+  /** The Custom engine's search URL, `%s` where the terms go. */
+  setBrowserCustomSearchUrl: async (url: string): Promise<void> => {
+    await getAPI()?.setBrowserCustomSearchUrl(url);
   },
 
   /** Hear a change from any window. Returns the unsubscribe. */

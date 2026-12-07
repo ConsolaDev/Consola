@@ -1,4 +1,6 @@
+import { AgentBrowserAccessOption } from './AgentBrowserAccessOption';
 import { LinkTargetOption } from './LinkTargetOption';
+import { SearchEngineOption } from './SearchEngineOption';
 import './styles.css';
 
 /**
@@ -13,13 +15,13 @@ export function BrowserSection() {
       <h2 className="settings-modal-section-title">Browser</h2>
 
       <h3 className="settings-modal-group-title">Agent access</h3>
-      {/* Agent browser access */}
+      <AgentBrowserAccessOption />
 
       <h3 className="settings-modal-group-title">Browsing</h3>
       {/* Browser profiles */}
       <LinkTargetOption />
       {/* Auto-show floating preview */}
-      {/* Search engine */}
+      <SearchEngineOption />
 
       <h3 className="settings-modal-group-title">Advanced</h3>
       {/* Default browser viewport */}

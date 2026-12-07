@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { agentBrowserAccessFor } from '../../shared/browser';
 import type { BrowserTabSnapshot } from '../../shared/browser';
+import type { Preferences } from '../../shared/preferences';
 import type { Session, Workspace } from '../../shared/workspace';
 import type { BrowserService } from './BrowserService';
 import { isolated } from './isolated';
@@ -18,24 +20,36 @@ const GONE_MESSAGE = 'This session no longer exists.';
 const READ_ONLY_MESSAGE = 'A read-only session cannot use the browser.';
 const ACCESS_OFF_MESSAGE =
   "Agents may not use this workspace's browser; the person turned that off in its settings.";
+const APP_ACCESS_OFF_MESSAGE =
+  "Agents may not use this workspace's browser; the person turned that off for every workspace in Consola's settings.";
 
 const STEP_MESSAGE = "A step's session cannot use the browser.";
+
+/**
+ * What `browserRefusal` reads of the app's preferences: its agent access,
+ * which a workspace follows unless it answers itself.
+ */
+export type AppBrowserAccess = Pick<Preferences, 'agentBrowserAccess'>;
 
 /**
  * Why a session's agent may not use its workspace's browser now, or null
  * when it may. Asked once when a session's MCP server is built, to decide
  * whether it gets the tools at all, and again on every call, since access can
- * be turned off, or the session deleted or made read-only, after that.
+ * be turned off (in the workspace, or in the app for a workspace that follows
+ * it), or the session deleted or made read-only, after that.
  */
 export function browserRefusal(
   workspace: Workspace | undefined,
   session: Session | undefined,
+  app: AppBrowserAccess,
 ): string | null {
   if (!workspace || !session) return GONE_MESSAGE;
   if (session.toolPolicy === 'read-only') return READ_ONLY_MESSAGE;
   // A write step's session (slice 3-B): its pages would be a way out of the environment it was compiled for.
   if (session.toolPolicy !== undefined) return STEP_MESSAGE;
-  if (workspace.browserAgentAccess === 'off') return ACCESS_OFF_MESSAGE;
+  if (!agentBrowserAccessFor(app.agentBrowserAccess, workspace.browserAgentAccess)) {
+    return workspace.browserAgentAccess === 'off' ? ACCESS_OFF_MESSAGE : APP_ACCESS_OFF_MESSAGE;
+  }
   return null;
 }
 
@@ -70,9 +84,14 @@ export function closeConnectionsWithoutAccess(
   return closed;
 }
 
-/** What `CallerAccess` reads: the workspaces, and the caller's tabs, and what it lets go of. */
+/**
+ * What `CallerAccess` reads: the workspaces, the app's access, and the
+ * caller's tabs, and what it lets go of.
+ */
 export interface CallerAccessDeps {
   getWorkspaces(): Workspace[];
+  /** The app's preferences, read at each call (`Preferences.agentBrowserAccess`). */
+  preferences(): AppBrowserAccess;
   browser: Pick<BrowserService, 'snapshotFor'>;
   /** The agent's open connections, closed for the caller's tabs when a call finds access gone. */
   driver: AgentConnections;
@@ -95,7 +114,7 @@ export class CallerAccess {
       .getWorkspaces()
       .find((candidate) => candidate.sessions.some((session) => session.id === this.sessionId));
     const session = workspace?.sessions.find((candidate) => candidate.id === this.sessionId);
-    const refusal = browserRefusal(workspace, session);
+    const refusal = browserRefusal(workspace, session, this.deps.preferences());
     if (refusal || !workspace || !session) throw new Error(refusal ?? GONE_MESSAGE);
     return { workspace, session };
   }
