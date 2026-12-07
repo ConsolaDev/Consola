@@ -16,10 +16,11 @@ const isVisible = () => document.visibilityState === 'visible';
 const FOLDED_LOOK_MS = 30_000;
 
 /**
- * What a session's agent has running: its commands and its local servers, only while there are
- * any. It reads what the window holds of the conversation, and never opens one. The host keeps
- * looking for servers only while this is open and on screen; folded, it looks once as it appears
- * and then every `FOLDED_LOOK_MS`, so its heading is there to open.
+ * The info panel's Background section: the commands a session's agent left running
+ * (`listedCommands`: not one a turn still waits on, which the chat shows) and its local servers,
+ * only while there are any. It reads what the window holds of the conversation, and never opens
+ * one. The host keeps looking for servers only while this is open and on screen; folded, it looks
+ * once as it appears and then every `FOLDED_LOOK_MS`, so its heading is there to open.
  */
 export function RunningSection({ session }: { session: Session }) {
   const running = useHeldRunning(session);
@@ -40,7 +41,7 @@ export function RunningSection({ session }: { session: Session }) {
   if (commands.length === 0 && servers.length === 0) return null;
   const count = commands.length + runningGroups(commands, servers).alone.length;
   return (
-    <InfoSection id="running" title="Running" note={runningCount(count)}>
+    <InfoSection id="running" title="Background" note={runningCount(count)}>
       <SessionRunningRows key={session.id} session={session} running={running} />
     </InfoSection>
   );
