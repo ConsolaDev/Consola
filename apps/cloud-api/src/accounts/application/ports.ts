@@ -4,6 +4,7 @@ import type {
   InvitationEmailStatus,
   InvitationStatus,
 } from '../domain/invitation.js';
+import type { Preferences, Theme } from '../domain/preferences.js';
 import type { Region } from '../domain/region.js';
 import type { MyWorkspace, NewWorkspace, Workspace, WorkspaceMember } from '../domain/workspace.js';
 import type { WorkspaceIcon } from '../domain/workspaceIcon.js';
@@ -109,6 +110,14 @@ export type SessionStore = {
 export type PeopleStore = {
   /** Whether the person's email is verified, as stored now; null when there is no such person. */
   emailVerified(userId: string): Promise<boolean | null>;
+};
+
+/** A person's own settings, kept on their account rather than in any workspace. */
+export type PreferencesStore = {
+  /** The person's settings as stored now, or `DEFAULT_PREFERENCES` for a setting never chosen. */
+  of(userId: string): Promise<Preferences>;
+  /** Keeps the theme the person chose, in place of any before it, and nothing else. */
+  setTheme(change: { userId: string; theme: Theme }): Promise<void>;
 };
 
 export type HealthProbe = {

@@ -102,6 +102,7 @@ one company table, `pool_runner` (`WORKSPACE_FREE_TABLES`, below).
 | `user`, `account`, `session`, `verification` | accounts: a person, the Google or GitHub account they sign in with, their sessions, a sign-in in progress (a provider's state, an emailed code's hash) |
 | `organization` | the workspace registry: its id is the workspace id |
 | `member`, `invitation` | Better Auth's membership, keyed by `organization_id` |
+| `person_preference` | accounts: a person's own settings (the theme they chose), the same in every workspace |
 
 One company table belongs to no workspace, and so has none either.
 `WORKSPACE_FREE_TABLES` names it, with its reason:
@@ -177,7 +178,8 @@ Each part is built in rings, and imports point inward only.
   (`defaultActiveWorkspace`), who may change how a workspace looks
   (`mayManageWorkspace`) and the icons it may wear (`WORKSPACE_ICONS`,
   `checkWorkspaceIcon` in `workspaceIcon.ts`), and `Workspace`, `MyWorkspace`,
-  `Person` and `SignedIn`; and what people in a workspace may do
+  `Person` and `SignedIn`; a person's own settings (`preferences.ts`:
+  `THEMES`, `DEFAULT_PREFERENCES`, `checkTheme`); and what people in a workspace may do
   (`memberRules.ts`: `mayInviteAs`, `mayManage`, `memberActions`,
   `wouldLeaveNoOwner`) and what an invite is (`invitation.ts`: states, limits,
   `judgeAcceptance`; `invitationEmail.ts`: the email's words). It is plain
@@ -186,7 +188,7 @@ Each part is built in rings, and imports point inward only.
   `listMyWorkspaces`, `setActiveWorkspace`, `setWorkspaceIcon`,
   `listActiveWorkspaceMembers`, `workspaceForNewSession`, `mayCreateAccount`,
   `accountToCreate`, `mayStartSession`, `sendSignInCode`, `describeMe`,
-  `checkHealth`) and, in `ports.ts`, the
+  `readPreferences`, `setTheme`, `checkHealth`) and, in `ports.ts`, the
   stores and probes they need. A use case is a plain function that takes its
   ports first, and is handed what it cannot read itself: `createWorkspace` is
   handed the deployment's region.
@@ -861,6 +863,32 @@ accounts' route list, so a new route is added there on purpose.
   the person in the workspace's first team, and leaving takes them out of
   every team. A role change keeps the teams a member is in, so a person taken
   out of the first team is not put back by one.
+
+## Preferences
+
+A person's own settings, kept on their account rather than in any workspace,
+so they are the same in every workspace and every browser the person signs in
+on. Today that is their theme, which the web app's Settings › Appearance
+chooses (`apps/cloud-web/AGENTS.md`, "Appearance").
+
+- **The routes** are `GET /api/me/preferences` (the person's settings, or
+  `DEFAULT_PREFERENCES` for someone who never chose: `{ theme: 'system' }`)
+  and `PUT /api/me/preferences/theme` (`{ theme }`, one of `THEMES`:
+  `system`, `light`, `dark`, the desktop app's ids; anything else is 400
+  `theme_unknown`, a body of the wrong shape 400 `invalid_request`). Both need
+  a session and nothing else: they name no workspace and take no
+  `x-consola-workspace`, so a session with no workspace open has them, and a
+  page another tab switched changes them alike. The change sits behind the
+  origin check (403 `bad_origin`), as every change does.
+- **One row per person who chose** (`person_preference`, an accounts table:
+  `user_id` as its key, into `user` with a cascade, so it goes with the
+  account), written only when they choose; someone with no row has the
+  defaults. A theme read back that is not one of `THEMES` (written by a build
+  that knew another) reads as the default, never an answer the contract
+  refuses.
+- **A new setting** joins `Preferences` (domain, contract and the table), with
+  a route of its own beside the theme's, so a change sends one field and
+  never overwrites another browser's change to a different one.
 
 ## Members
 

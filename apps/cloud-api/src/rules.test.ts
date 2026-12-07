@@ -48,6 +48,8 @@ const ACCOUNT_TABLES: Record<string, string> = {
   member: "Better Auth's membership, keyed by organization_id",
   invitation: "Better Auth's membership, keyed by organization_id",
   invitation_send: 'accounts: the invite emails sent, counted for the send limits',
+  person_preference:
+    "accounts: a person's own settings (the theme they chose), the same in every workspace",
 };
 
 /**
