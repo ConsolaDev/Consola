@@ -22,7 +22,7 @@ import { randomUUID } from 'node:crypto';
 import { writeSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime';
-import { createLog } from '@consola/logging';
+import { createLog, flushTelemetry } from '@consola/logging';
 import { sandboxesFrom } from '@consola/sandbox';
 import type { SandboxProvider } from '@consola/sandbox';
 import * as Cause from 'effect/Cause';
@@ -525,7 +525,8 @@ const sayFailure = (log: Log, cause: Cause.Cause<unknown>): Effect.Effect<void> 
  * exits 0. It exits 0 when `program` ends, and 1 with an error line when it fails. Stopping, from
  * a signal or once `program` says it began to stop (`RunnerStopping`), may take `SHUTDOWN_GRACE`:
  * past it the process exits 1, saying the runner did not stop in time. `log` writes each line
- * before it returns (`runnerLog`), so a line said just before an exit is never lost.
+ * before it returns (`runnerLog`), so a line said just before an exit is never lost, and the last
+ * spans are flushed before it (`flushTelemetry`, a second and a half at most).
  */
 export const runRunnerProcess = <E>(program: Effect.Effect<void, E>, log: Log): void => {
   let armed = false;
@@ -550,12 +551,10 @@ export const runRunnerProcess = <E>(program: Effect.Effect<void, E>, log: Log): 
     {
       disableErrorReporting: true,
       teardown: (exit) => {
-        if (Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause)) {
-          process.exit(0);
-          return;
-        }
-        Effect.runSync(sayFailure(log, exit.cause));
-        process.exit(1);
+        const stopped = Exit.isSuccess(exit) || Cause.hasInterruptsOnly(exit.cause);
+        if (!stopped) Effect.runSync(sayFailure(log, exit.cause));
+        // `process.exit` emits no `beforeExit`, so the last spans would be dropped.
+        void flushTelemetry().then(() => process.exit(stopped ? 0 : 1));
       },
     },
   );

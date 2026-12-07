@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createLog } from '@consola/logging';
+import { createLog, flushTelemetry } from '@consola/logging';
 import { PassKeyInvalid } from './adapters/pass/passVerifier.js';
 import { gatewaySecrets, startGateway } from './compose.js';
 import type { RunningGateway } from './compose.js';
@@ -62,7 +62,10 @@ function stop() {
   // Every socket closes with 1001, which t3's client opens again once the gateway is back.
   const forced = setTimeout(() => process.exit(1), 10_000);
   forced.unref();
-  void started.close().then(() => process.exit(0));
+  void started
+    .close()
+    .then(() => flushTelemetry())
+    .then(() => process.exit(0));
 }
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);

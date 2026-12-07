@@ -1,3 +1,5 @@
+import { processTelemetry, TELEMETRY_SHUTDOWN } from './telemetry.ts';
+
 const env = process.env;
 const endpoint = env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT || env.OTEL_EXPORTER_OTLP_ENDPOINT;
 const disabled = env.OTEL_SDK_DISABLED?.trim().toLowerCase() === 'true';
@@ -16,5 +18,13 @@ if (endpoint && !disabled) {
     new BatchSpanProcessor({ exporter: new OTLPTraceExporter() }),
     env.OTEL_SERVICE_NAME || env.npm_package_name?.replace(/^@consola\//, ''),
   );
-  process.once('beforeExit', () => void sdk.shutdown());
+  let stopped: Promise<void> | undefined;
+  const shutdown = (): Promise<void> => {
+    stopped ??= sdk.shutdown();
+    return stopped;
+  };
+  // `flushTelemetry` finds it here before a `process.exit`; a process that ends by itself hears
+  // `beforeExit`.
+  processTelemetry[TELEMETRY_SHUTDOWN] = shutdown;
+  process.once('beforeExit', () => void shutdown());
 }

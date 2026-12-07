@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const INSTRUMENT = fileURLToPath(new URL('./instrument.ts', import.meta.url));
 const LOG = fileURLToPath(new URL('./log.ts', import.meta.url));
+const INDEX = fileURLToPath(new URL('./index.ts', import.meta.url));
+const PACKAGE = fileURLToPath(new URL('..', import.meta.url));
 
 // Preloaded before the entry, it prints every OpenTelemetry module the process resolved.
 const RECORDER = `data:text/javascript,${encodeURIComponent(`
@@ -101,5 +103,33 @@ describe('node --import @consola/logging/instrument', () => {
     for (const secret of ['abc123secret', 'pw12345678', 's3cr3t-path-value']) {
       expect(exported).not.toContain(secret);
     }
+  });
+
+  it('exports the last span of a process that stops with process.exit once it flushed', async () => {
+    // A batch waits five seconds before it is sent, and process.exit emits no beforeExit.
+    const stopping = `
+      import { trace } from '@opentelemetry/api';
+      import { flushTelemetry } from ${JSON.stringify(INDEX)};
+      trace.getTracer('probe').startSpan('the-span-before-exit').end();
+      await flushTelemetry();
+      process.exit(0);
+    `;
+    await new Promise<void>((resolve, reject) => {
+      execFile(
+        process.execPath,
+        ['--import', INSTRUMENT, '--input-type=module', '-e', stopping],
+        {
+          cwd: PACKAGE,
+          env: {
+            ...withoutOtel(process.env),
+            OTEL_EXPORTER_OTLP_ENDPOINT: endpoint,
+            OTEL_SERVICE_NAME: 'flush-probe',
+          },
+          timeout: 20_000,
+        },
+        (error, _out, err) => (error ? reject(new Error(`${error.message}\n${err}`)) : resolve()),
+      );
+    });
+    expect(received.join('\n')).toContain('the-span-before-exit');
   });
 });

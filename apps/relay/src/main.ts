@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createLog } from '@consola/logging';
+import { createLog, flushTelemetry } from '@consola/logging';
 import { relaySecrets, startRelay, startedWords, systemClock } from './compose.js';
 import type { RunningRelay } from './compose.js';
 import { ConfigError, loadConfig } from './config.js';
@@ -43,7 +43,10 @@ function stop() {
   // Every session ends with its server's, and the calls held are reported, within the time.
   const forced = setTimeout(() => process.exit(1), 10_000);
   forced.unref();
-  void running.close().then(() => process.exit(0));
+  void running
+    .close()
+    .then(() => flushTelemetry())
+    .then(() => process.exit(0));
 }
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
