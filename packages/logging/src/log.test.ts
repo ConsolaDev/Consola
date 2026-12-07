@@ -120,6 +120,43 @@ describe('err', () => {
     });
   });
 
+  it("leaves out a query's values, which follow its first line, keeping its SQLSTATE", () => {
+    class DrizzleQueryError extends Error {
+      readonly query: string;
+      readonly params: unknown[];
+      constructor(query: string, params: unknown[], cause: unknown) {
+        super(`Failed query: ${query}\nparams: ${params.join(',')}`, { cause });
+        this.query = query;
+        this.params = params;
+      }
+    }
+    const driverError = Object.assign(new Error('duplicate key value violates unique constraint'), {
+      code: '23505',
+      detail: 'Key (branch)=(checkout-of-a-secret-plan) already exists.',
+    });
+    const { log, text, lines } = memoryLog();
+    const query = 'insert into "session" ("branch", "note") values ($1, $2)';
+    log.error('the store failed', {
+      err: new DrizzleQueryError(
+        query,
+        ['checkout-of-a-secret-plan', 'a private note'],
+        driverError,
+      ),
+    });
+
+    expect(text()).not.toContain('checkout-of-a-secret-plan');
+    expect(text()).not.toContain('a private note');
+    const err = lines()[0]?.err as { message: string; stack: string; cause: unknown };
+    expect(err.message).toBe(`Failed query: ${query}`);
+    expect(err.stack).toMatch(/^Error: Failed query: insert into "session"/);
+    expect(err.stack).toMatch(/\n\s+at /);
+    expect(err.cause).toMatchObject({
+      type: 'Error',
+      message: 'duplicate key value violates unique constraint',
+      code: '23505',
+    });
+  });
+
   it('cuts a chain of causes off past five', () => {
     const { log, lines } = memoryLog();
     let error = new Error('cause 0');
