@@ -105,7 +105,10 @@ export async function startWebSession(
   const prepared = await prepareOrchestratorStart(ports, workspaceId, factory);
   if (!prepared.ok) {
     const { refusal } = prepared;
-    ports.report(`Did not start ${about}: ${refusal.kind}.`);
+    ports.log.warn(`Did not start ${about}: ${refusal.kind}.`, {
+      workspaceId,
+      factoryId: factory.id,
+    });
     switch (refusal.kind) {
       case 'no-orchestrator':
         return { kind: 'no_orchestrator' };
@@ -124,7 +127,11 @@ export async function startWebSession(
   const id = ports.ids.newId();
   const start = webRequestStart(team, { text: message, repository }, id);
   if (!start.ok) {
-    ports.report(`Did not start ${about}: ${start.reason}`);
+    ports.log.warn(`Did not start ${about}: ${start.reason}`, {
+      workspaceId,
+      sessionId: id,
+      factoryId: factory.id,
+    });
     return { kind: 'agent_run_invalid' };
   }
 

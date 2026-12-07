@@ -5,9 +5,11 @@ import {
   DEFAULT_HOST,
   hostInUrl,
   loadConfig,
+  secretsOf,
   seedProbeHosts,
   seedRefusal,
 } from './config.js';
+import type { CloudConfig } from './config.js';
 
 const valid = {
   DATABASE_URL: 'pglite:memory',
@@ -1091,5 +1093,100 @@ describe('loadConfig, email', () => {
     expect(failureOf({ ...valid, EMAIL_FROM }).problems).toEqual([
       expect.stringMatching(/^RESEND_API_KEY: is required when EMAIL_FROM is set/),
     ]);
+  });
+});
+
+describe('secretsOf', () => {
+  /** Every setting set, each secret a stand-in of its own. */
+  const FULL: CloudConfig = {
+    databaseUrl: 'postgres://consola:s3cret%2Fsprocket@db.sprocket.test:5432/consola_cloud',
+    authSecret: 'sprocket-auth-secret-that-is-long-enough-to-sign-with',
+    publicUrl: 'http://localhost:5175',
+    host: DEFAULT_HOST,
+    port: 3100,
+    trustedProxies: ['10.0.0.0/8'],
+    region: 'eu',
+    google: { clientId: 'sprocket-google-client-id', clientSecret: 'sprocket-google-secret' },
+    githubSignIn: { clientId: 'Ov23liSprocket', clientSecret: 'sprocket-sign-in-secret' },
+    github: {
+      clientId: 'Iv23liSprocket',
+      clientSecret: 'sprocket-github-app-secret',
+      slug: 'consola-dev',
+      privateKeyPath: '/keys/github-app.pem',
+    },
+    githubWebhookSecret: 'sprocket-webhook-secret-0123456789',
+    githubApiUrl: null,
+    runner: {
+      secrets: ['sprocket-runner-secret-0123456789', 'sprocket-runner-previous-0123456789'],
+      pool: { maxSessionsPerWorkspace: 5, startWaitSeconds: 900, leaseSeconds: 90 },
+      passPrivateKey: { kty: 'OKP', crv: 'Ed25519', x: 'public-part', d: 'sprocket-private-d' },
+      sessionSecretsKey: 'c3Byb2NrZXQtc2Vzc2lvbi1zZWNyZXRzLWtleS0wMTI=',
+    },
+    gateway: {
+      secret: 'sprocket-gateway-secret-0123456789',
+      addressTemplate: 'https://{session}.sessions.sprocket.test',
+      appDocumentsTemplate: 'https://{session}.apps.sprocket.test',
+      sandboxLinksTemplate: 'https://{link}.sprocket-links.test',
+    },
+    relay: {
+      secret: 'sprocket-relay-secret-0123456789',
+      url: 'https://relay.sprocket.test',
+      internalUrl: 'http://127.0.0.1:3301',
+    },
+    email: { resendApiKey: 're_sprocket_0123456789', from: 'invites@sprocket.test' },
+    connectionSecretsKey: 'c3Byb2NrZXQtY29ubmVjdGlvbi1zZWNyZXRzLWtleSE=',
+    slackPublicUrl: 'http://localhost:5175',
+    sandboxHosts: { suffixes: ['e2b.app'], local: false },
+    relayLoopback: false,
+  };
+
+  /** A setting's name that looks like a secret's. */
+  const LOOKS_SECRET = /secret|key|token|password|credential/i;
+
+  /** The settings whose names look secret and are not, each with why. */
+  const NOT_SECRET: Record<string, string> = {
+    privateKeyPath:
+      "where the GitHub App's key is, not the key: compose adds the key it reads to the logger's secrets",
+    passPrivateKey:
+      'a JWK, an object: its private part `d` is listed (below), and the rest (`kty`, `crv`, `x`) is public',
+  };
+
+  /** Each setting whose name looks secret, by its path, with what it holds. */
+  function namedSecret(value: unknown, path: string[] = []): Array<[string, unknown]> {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return [];
+    return Object.entries(value).flatMap(
+      ([name, held]): Array<[string, unknown]> => [
+        ...(LOOKS_SECRET.test(name) && !(name in NOT_SECRET)
+          ? [[[...path, name].join('.'), held] as [string, unknown]]
+          : []),
+        ...namedSecret(held, [...path, name]),
+      ],
+    );
+  }
+
+  it('lists every setting whose name looks secret, but those named with why', () => {
+    const listed = secretsOf(FULL);
+    const unlisted = namedSecret(FULL).filter(([, held]) => {
+      const values: unknown[] = Array.isArray(held) ? held : [held];
+      return values.some((value) => typeof value !== 'string' || !listed.includes(value));
+    });
+    expect(unlisted.map(([path]) => path)).toEqual([]);
+    expect(namedSecret(FULL).length).toBeGreaterThanOrEqual(11);
+  });
+
+  it("lists the database's address, its password as written and decoded, and the pass key's private part", () => {
+    expect(secretsOf(FULL)).toEqual(
+      expect.arrayContaining([
+        FULL.databaseUrl,
+        's3cret%2Fsprocket',
+        's3cret/sprocket',
+        'sprocket-private-d',
+      ]),
+    );
+  });
+
+  it('lists only what is set, longest first', () => {
+    const bare = loadConfig(valid);
+    expect(secretsOf(bare)).toEqual([bare.authSecret, 'pglite:memory', 's']);
   });
 });

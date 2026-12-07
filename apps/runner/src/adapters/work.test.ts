@@ -11,12 +11,14 @@ import type {
   UpdateCall,
   WorkQuery,
 } from '@consola/runner-protocol';
+import { memoryLog } from '@consola/logging/testing';
 import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import type * as Scope from 'effect/Scope';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import { LeaseBook } from '../core/leases.ts';
+import { effectLog } from '../core/log.ts';
 import { makeSessionSecrets } from '../core/sessionSecrets.ts';
 import type { SecretSource, SessionSecrets } from '../core/sessionSecrets.ts';
 import { CellUnreachable } from './cellApi.ts';
@@ -326,7 +328,10 @@ type Rig = {
   readonly book: LeaseBook;
   readonly secrets: SessionSecrets;
   readonly copies: Map<string, CopyState>;
-  readonly logged: string[];
+  /** What each line logged so far says. */
+  readonly logged: readonly string[];
+  /** Every line logged so far, whole and parsed. */
+  readonly lines: () => ReadonlyArray<Record<string, unknown>>;
   readonly say: Say;
   readonly work: Work;
 };
@@ -359,8 +364,9 @@ const withWork = (
         const secrets = makeSessionSecrets([POOL_TOKEN]);
         const sessions = standInSessions(secrets);
         const copies = new Map<string, CopyState>();
-        const logged: string[] = [];
-        const log = (line: string) => Effect.sync(() => void logged.push(line));
+        // The runner's log, through its real pipeline, scrubbed of the secrets it holds.
+        const logged = memoryLog({ service: 'runner', secrets: () => secrets.values() });
+        const log = effectLog(logged.log);
         const timing = options.timing ?? FAST;
         const random = () => 1;
         const say = yield* makeUpdateSender({ cell: cell.cell, book, log, timing, random });
@@ -380,13 +386,23 @@ const withWork = (
           random,
         });
         if (options.polling !== false) yield* Effect.forkScoped(work.run);
-        const rig = { cell, sessions, book, secrets, copies, logged, say, work };
+        const rig: Rig = {
+          cell,
+          sessions,
+          book,
+          secrets,
+          copies,
+          get logged() {
+            return logged.messages();
+          },
+          lines: () => logged.lines(),
+          say,
+          work,
+        };
         yield* body(rig).pipe(
           Effect.ensuring(
             Effect.sync(() => {
-              for (const line of logged) {
-                for (const secret of SECRETS) expect(line).not.toContain(secret);
-              }
+              for (const secret of SECRETS) expect(logged.text()).not.toContain(secret);
             }),
           ),
         );
@@ -1301,7 +1317,12 @@ describe('the work: a refused call', () => {
           expect(
             rig.logged.filter((line) => line.includes('s1') && line.includes('update')),
           ).toHaveLength(1);
-          for (const line of rig.logged) expect(line).not.toContain('Sprocket catalog');
+          expect(
+            rig
+              .lines()
+              .map((line) => JSON.stringify(line))
+              .join('\n'),
+          ).not.toContain('Sprocket catalog');
         }),
       {
         script: (script) => {

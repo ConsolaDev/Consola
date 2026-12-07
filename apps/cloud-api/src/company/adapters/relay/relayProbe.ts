@@ -1,5 +1,6 @@
 import type { ProbeAnswer, RelayProbe } from '../../application/connectionPorts.js';
 import type { McpTool } from '../../domain/mcpConnections.js';
+import type { Log } from '../../application/ports.js';
 
 /** Where the relay's internal door reads a server's tools. */
 export const RELAY_PROBE_PATH = '/internal/probe';
@@ -118,20 +119,23 @@ export function readProbeAnswer(value: unknown): ProbeAnswer | null {
  * never connects to a server itself. A redirect is never followed, the answer is read up to
  * `ANSWER_MAX_BYTES`, and the call gives up after `timeoutMs`. Every failure (no answer in time,
  * a redirect, another status, an answer too large, unreadable or of another shape) is
- * `relay_unavailable`, and `report` hears why in one line that quotes nothing the relay sent: not
- * the address, the headers, the credential or the answer.
+ * `relay_unavailable`, and `log` hears why at `warn`, in a line that quotes nothing the relay sent
+ * (not the address, the headers, the credential or the answer), with a failed call's cause as
+ * `err`.
  */
 export function createRelayProbe(options: {
   internalUrl: string;
   secret: string;
   timeoutMs?: number;
-  report?: (line: string) => void;
+  log: Log;
 }): RelayProbe {
   const timeoutMs = options.timeoutMs ?? RELAY_PROBE_TIMEOUT_MS;
-  const report = options.report ?? (() => {});
   const endpoint = new URL(RELAY_PROBE_PATH, options.internalUrl);
-  const unavailable = (why: string) => {
-    report(`The relay's internal door ${why}, so the server's tools were not read.`);
+  const unavailable = (why: string, fields?: { err: unknown }) => {
+    options.log.warn(
+      `The relay's internal door ${why}, so the server's tools were not read.`,
+      fields,
+    );
     return UNAVAILABLE;
   };
   return {
@@ -149,8 +153,10 @@ export function createRelayProbe(options: {
           redirect: 'error',
           signal: AbortSignal.timeout(timeoutMs),
         });
-      } catch {
-        return unavailable('could not be reached in time, or answered with a redirect');
+      } catch (error) {
+        return unavailable('could not be reached in time, or answered with a redirect', {
+          err: error,
+        });
       }
       if (response.status !== 200) {
         await response.body?.cancel().catch(() => undefined);

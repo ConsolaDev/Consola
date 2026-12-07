@@ -130,14 +130,17 @@ const secrets = () => [
 /** What a runner of the pool is handed, in a claim's or a renewal's answer and nowhere else. */
 const handedToRunners = () => [MODEL_KEY, TOKEN_PREFIX, ...gitHub.mints.map((mint) => mint.token)];
 
-/** Every line logged so far: through `console`, and written to the process's streams. */
+/**
+ * Every line logged so far: through the app's logger (`harness.logged`), through `console`, and
+ * written to the process's streams.
+ */
 function linesLogged(): string[] {
   const streamed = written.flatMap((spy) =>
     spy.mock.calls.map(([chunk]) =>
       typeof chunk === 'string' ? chunk : Buffer.from(chunk as Uint8Array).toString('utf8'),
     ),
   );
-  return [...logged, ...streamed];
+  return [...harness.logged.text().split('\n'), ...logged, ...streamed];
 }
 
 /**
@@ -606,17 +609,17 @@ describe("the runner's routes refuse", () => {
         { error: 'invalid_request' },
       ]);
     }
-    expect(logged.filter((line) => line.includes('`slots`'))).toHaveLength(1);
+    expect(harness.logged.said().filter((line) => line.includes('`slots`'))).toHaveLength(1);
 
     // A field the runner named is quoted in the reason: on one line, and cut.
     const named = `evil\n\u001b[31m${'x'.repeat(400)}`;
-    logged.length = 0;
+    const fresh = harness.logged.since();
     const answer = await asRunner(postRunnerClaim, sessionPath('s-1', 'claim'), {
       body: { runnerId: 'runner-a', lease: 0, [named]: true },
     });
     expect([answer.status, answer.body]).toEqual([400, { error: 'invalid_request' }]);
-    expect(logged).toHaveLength(1);
-    const [line] = logged;
+    expect(fresh.said()).toHaveLength(1);
+    const [line] = fresh.said();
     expect(line).not.toMatch(/\p{Cc}/u);
     expect(line).not.toContain('x'.repeat(250));
   });
@@ -1067,7 +1070,9 @@ describe('the pool end to end over HTTP', () => {
       },
     });
     expect([refused.status, refused.body]).toEqual([400, { error: 'invalid_request' }]);
-    expect(logged.some((line) => line.includes("The pool refused a runner's update"))).toBe(true);
+    expect(
+      harness.logged.said().some((line) => line.includes("The pool refused a runner's update")),
+    ).toBe(true);
     await a.update(id, lease, { status: 'stopped' });
     recordAnswerOf(await a.seal(lease, sealOf(id, 1)), id);
     const read = await harness.app.request(`/api/cloud-sessions/${id}/record`, {
@@ -1154,7 +1159,7 @@ describe('a claim its runner could not read', () => {
     const { owner, id, claim } = await claimedBy('runner-a');
     const a = runner('runner-a');
     expect(claim.lease).toBe(1);
-    logged.length = 0;
+    const fresh = harness.logged.since();
 
     // Another runner, or the lease's own number, gives nothing up.
     expect(await runner('runner-b').giveUp(id, 0)).toMatchObject({
@@ -1171,7 +1176,7 @@ describe('a claim its runner could not read', () => {
     const token = claim.gitToken?.token ?? '';
     const refused = await a.giveUp(id, 0, token);
     expect([refused.status, refused.body]).toEqual([400, { error: 'invalid_request' }]);
-    expect(logged.join('\n')).not.toContain(token);
+    expect(fresh.text()).not.toContain(token);
 
     // The runner gives up the claim it made at 0, naming the field its reader refused.
     const answer = await a.giveUp(id, 0, 'gitToken.token');
@@ -1183,7 +1188,7 @@ describe('a claim its runner could not read', () => {
       errorCode: 'claim_unreadable',
     });
     expect(await leaseRow(id)).toBeUndefined();
-    expect(logged.filter((line) => line.includes('`gitToken.token`'))).toHaveLength(1);
+    expect(fresh.said().filter((line) => line.includes('`gitToken.token`'))).toHaveLength(1);
     // Its claim made again finds the session ended.
     expect(await a.claim(id, 0)).toMatchObject({ status: 410, body: { error: 'session_ended' } });
   });

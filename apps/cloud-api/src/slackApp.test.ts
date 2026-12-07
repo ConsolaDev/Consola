@@ -109,11 +109,17 @@ function logged() {
   const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((method) =>
     vi.spyOn(console, method).mockImplementation(() => {}),
   );
+  // What the app logs from now on, and all a harness started after this logs.
+  const from = harness;
+  const fresh = harness.logged.since();
+  const appLogged = () => fresh.text() + (harness === from ? '' : harness.logged.text());
   return () =>
-    spies
-      .flatMap((spy) => spy.mock.calls)
-      .map((args) => args.map((arg) => inspect(arg, { depth: 10 })).join(' '))
-      .join('\n');
+    [
+      appLogged(),
+      ...spies
+        .flatMap((spy) => spy.mock.calls)
+        .map((args) => args.map((arg) => inspect(arg, { depth: 10 })).join(' ')),
+    ].join('\n');
 }
 
 type SlackCall = { method: string; authorization: string | null; body: string };

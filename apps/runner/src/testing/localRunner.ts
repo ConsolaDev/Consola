@@ -1,6 +1,6 @@
 /**
- * The runner, for tests only: the same command (`runnerCommand`, `runRunnerProcess` from
- * `../bin.ts`), its sandboxes local processes (`localProvider.ts`) instead of a provider's.
+ * The runner, for tests only: the same process (`main` from `../bin.ts`), its sandboxes local
+ * processes (`localProvider.ts`) instead of a provider's.
  * `bin.test.ts` and `@consola/cloud-session-e2e` start it with node:
  *
  *   node src/testing/localRunner.ts --api-url http://127.0.0.1:<port> [--runner-id <id>]
@@ -23,7 +23,7 @@
  * `CONSOLA_TEST_RECORD_SANDBOX_ENV=1`, and only then, each sandbox's variables, its model key among
  * them, are written to its folder (`LOCAL_SANDBOX_ENV_FILE`), for a test to read.
  */
-import { runnerCommand, runRunnerProcess } from '../bin.ts';
+import { main } from '../bin.ts';
 import { LocalProvider } from './localProvider.ts';
 
 const stopHangsForTests = process.env.CONSOLA_TEST_SANDBOX_STOP === 'hangs';
@@ -47,20 +47,17 @@ const sessionHost = namedProgram('CONSOLA_TEST_SESSION_HOST');
 const followHost = namedProgram('CONSOLA_TEST_FOLLOW_HOST');
 const root = process.env.CONSOLA_TEST_SANDBOX_ROOT;
 
-runRunnerProcess(
-  runnerCommand(
-    process.argv.slice(2),
-    process.env,
-    async () =>
-      new LocalProvider({
-        stopHangsForTests,
-        stopKillsForTests,
-        createHangsForTests,
-        recordEnvForTests,
-        followMissingForTests,
-        ...(sessionHost === undefined ? {} : { sessionHost }),
-        ...(followHost === undefined ? {} : { followHost }),
-        ...(root === undefined || root === '' ? {} : { root }),
-      }),
-  ),
+main(
+  process.argv.slice(2),
+  async () =>
+    new LocalProvider({
+      stopHangsForTests,
+      stopKillsForTests,
+      createHangsForTests,
+      recordEnvForTests,
+      followMissingForTests,
+      ...(sessionHost === undefined ? {} : { sessionHost }),
+      ...(followHost === undefined ? {} : { followHost }),
+      ...(root === undefined || root === '' ? {} : { root }),
+    }),
 );

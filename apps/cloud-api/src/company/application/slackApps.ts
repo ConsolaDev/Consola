@@ -30,6 +30,7 @@ import type {
   SlackError,
   SlackInstallStateSigner,
 } from './slackPorts.js';
+import type { Log } from './ports.js';
 
 /*
  * A factory's Slack app (CON-144): its state, its credentials, "Add to Slack" and Disconnect.
@@ -50,7 +51,7 @@ export type SlackAppPorts = {
   membership: MembershipReader;
   clock: Clock;
   /** Hears what failed on Slack's side, by ids alone, one line each. */
-  report: (line: string) => void;
+  log: Log;
 };
 
 /** A factory's Slack app as its settings show it, and how to set it up. Never a secret. */
@@ -115,9 +116,9 @@ export async function getSlackApp(
   return { kind: 'found', status: statusOf(caller, factory, app, slackPublicUrl) };
 }
 
-/** Revokes a bot token, as far as Slack answers. A failure is reported by ids, never thrown. */
+/** Revokes a bot token, as far as Slack answers. A failure is logged by ids, never thrown. */
 async function revokeQuietly(
-  ports: Pick<SlackAppPorts, 'sealer' | 'slack' | 'report'>,
+  ports: Pick<SlackAppPorts, 'sealer' | 'slack' | 'log'>,
   app: StoredSlackApp,
 ): Promise<void> {
   const sealed = app.sealed.botToken;
@@ -125,13 +126,19 @@ async function revokeQuietly(
   const what = `factory ${app.factoryId} (workspace ${app.workspaceId})`;
   if (token === null) {
     if (sealed !== null) {
-      ports.report(`Could not revoke the Slack bot token of ${what}: it does not open.`);
+      ports.log.warn(`Could not revoke the Slack bot token of ${what}: it does not open.`, {
+        workspaceId: app.workspaceId,
+        factoryId: app.factoryId,
+      });
     }
     return;
   }
   const answer = await ports.slack.authRevoke(token);
   if (!answer.ok) {
-    ports.report(`Slack did not revoke the bot token of ${what}: ${wordsOf(answer.error)}.`);
+    ports.log.warn(`Slack did not revoke the bot token of ${what}: ${wordsOf(answer.error)}.`, {
+      workspaceId: app.workspaceId,
+      factoryId: app.factoryId,
+    });
   }
 }
 
@@ -293,8 +300,9 @@ export async function finishSlackInstall(
     redirectUri: slackRedirectUri(slackPublicUrl),
   });
   if (!granted.ok) {
-    ports.report(
+    ports.log.warn(
       `Slack did not finish adding the app of factory ${factoryId} (workspace ${workspaceId}): ${wordsOf(granted.error)}.`,
+      { workspaceId, factoryId },
     );
     return end(granted.error.kind === 'refused' ? 'code-refused' : 'unavailable');
   }
@@ -338,7 +346,7 @@ export async function finishSlackInstall(
  * bot token as far as Slack answers. The app stays in Slack until someone deletes it there.
  */
 export async function disconnectSlack(
-  ports: Pick<SlackAppPorts, 'teams' | 'factories' | 'apps' | 'sealer' | 'slack' | 'report'>,
+  ports: Pick<SlackAppPorts, 'teams' | 'factories' | 'apps' | 'sealer' | 'slack' | 'log'>,
   caller: Caller,
   factoryId: string,
 ): Promise<

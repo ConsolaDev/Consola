@@ -7,6 +7,7 @@ import type {
   RecordSeal,
   SealCall,
 } from '@consola/runner-protocol';
+import { memoryLog } from '@consola/logging/testing';
 import * as Clock from 'effect/Clock';
 import * as DateTime from 'effect/DateTime';
 import * as Deferred from 'effect/Deferred';
@@ -14,6 +15,7 @@ import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import type * as Scope from 'effect/Scope';
 import { describe, expect, it } from 'vite-plus/test';
+import { effectLog } from '../core/log.ts';
 import type { RecordCopyLimits, RecordLine } from '../core/recordCopies.ts';
 import { makeSessionSecrets } from '../core/sessionSecrets.ts';
 import { CellUnreachable } from './cellApi.ts';
@@ -85,7 +87,6 @@ const harness = Effect.fn('harness')(function* (
   } = {},
 ) {
   const calls: Call[] = [];
-  const logged: string[] = [];
   const lost: string[] = [];
   /** How many calls of each session were open at once, at most. */
   const mostAtOnce = new Map<string, number>();
@@ -95,6 +96,8 @@ const harness = Effect.fn('harness')(function* (
   );
   const answering = options.answering ?? ((call: Call) => Effect.succeed(ackOf(call)));
   const secrets = makeSessionSecrets([RUNNER_SECRET]);
+  /** The runner's log, through its real pipeline, scrubbed of the secrets it holds. */
+  const log = memoryLog({ service: 'runner', secrets: () => secrets.values() });
 
   /** A call made, read from its wire form as the cell reads it, answered after a moment. */
   const called = (route: 'batch' | 'seal', sessionId: string, body: BatchCall | SealCall) =>
@@ -139,12 +142,24 @@ const harness = Effect.fn('harness')(function* (
       },
     },
     secrets,
-    log: (line) => Effect.sync(() => logged.push(line)),
+    log: effectLog(log.log),
     limits: { batchWaitMs: 0, retryFirstMs: 20, retryMaxMs: 80, ...options.limits },
     tick: Duration.millis(5),
   });
   if (options.run !== false) yield* Effect.forkScoped(copier.run);
-  return { copier, calls, logged, lost, leases, mostAtOnce, secrets };
+  return {
+    copier,
+    calls,
+    lost,
+    leases,
+    mostAtOnce,
+    secrets,
+    log,
+    /** What each line logged so far says. */
+    get logged() {
+      return log.messages();
+    },
+  };
 });
 
 const run = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) =>
@@ -349,7 +364,7 @@ describe('makeRecordCopier', () => {
         const wire = h.calls.map((call) => call.text).join('\n');
         expect(wire).not.toContain(GIT_TOKEN);
         expect(wire).toContain('pushed with [redacted]');
-        expect(h.logged.join('\n')).not.toContain(GIT_TOKEN);
+        expect(h.log.text()).not.toContain(GIT_TOKEN);
       }),
     ));
 

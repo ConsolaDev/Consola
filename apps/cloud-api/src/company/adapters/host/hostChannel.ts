@@ -2,6 +2,7 @@ import { FOLLOW_UP_PATH, readFollowUpReceipt } from '@consola/runner-protocol';
 import type { HostChannel, HostFollowUpAnswer } from '../../application/ports.js';
 import { hostAddressAllowed } from '../../domain/hostAddress.js';
 import type { HostAddressPolicy } from '../../domain/hostAddress.js';
+import type { Log } from '../../application/ports.js';
 
 /**
  * How long the app waits for a session's host to answer a follow-up, in milliseconds: past the
@@ -57,23 +58,25 @@ async function receiptOf(response: Response): Promise<HostFollowUpAnswer> {
  *
  * The address is the one the session's runner reported. Before anything is sent, it must be one
  * the deployment calls (`hostAddressAllowed` under `addresses`: `SANDBOX_HOST_SUFFIXES`,
- * `LOCAL_SANDBOXES`); another is `not-allowed`, reported with the session's id alone. A redirect
+ * `LOCAL_SANDBOXES`); another is `not-allowed`, logged with the session's id alone. A redirect
  * is never followed, so the pass goes to that address alone. The name is not resolved again here,
  * so a name under an allowed suffix that points at a private address is not caught (a known limit
  * of the POC). The call gives up after `timeoutMs`, and reads at most a few kilobytes of the
- * answer. Nothing else is logged: not the address, the pass, the headers or the text.
+ * answer. A call that never reached the host is logged with its cause as `err`. Nothing else is
+ * logged: not the address, the pass, the headers or the text.
  */
 export function createHostChannel(options: {
   addresses: HostAddressPolicy;
-  report: (line: string) => void;
+  log: Log;
   timeoutMs?: number;
 }): HostChannel {
   const timeoutMs = options.timeoutMs ?? HOST_CALL_TIMEOUT_MS;
   return {
     async sendFollowUp({ id, hostUrl, headers }, pass, followUp) {
       if (!hostAddressAllowed(hostUrl, options.addresses)) {
-        options.report(
+        options.log.warn(
           `Session ${id}: its host's address is not one this deployment calls (SANDBOX_HOST_SUFFIXES, LOCAL_SANDBOXES), so no follow-up was sent.`,
+          { sessionId: id },
         );
         return 'not-allowed';
       }
@@ -93,7 +96,11 @@ export function createHostChannel(options: {
           redirect: 'error',
           signal: AbortSignal.timeout(timeoutMs),
         });
-      } catch {
+      } catch (error) {
+        options.log.warn(`Session ${id}: the follow-up did not reach its host.`, {
+          sessionId: id,
+          err: error,
+        });
         return 'failed';
       }
       if (response.status === 200) return receiptOf(response);

@@ -2,6 +2,7 @@ import createClient from 'openapi-fetch';
 import type {
   CallReport,
   Log,
+  LogFields,
   ReportAnswer,
   ResolveAnswer,
   ResolvePort,
@@ -21,8 +22,9 @@ import type { paths } from './apiContract.js';
  *   exactly the API's `RelayResolve`, with a credential's headers (`isCredentialHeaders`) and an
  *   `until` as the API writes it; anything else is `unavailable`, which grants nothing.
  * - **A report's start is ISO 8601 UTC**, as `toISOString` writes it: the API refuses any other.
- * - **Nothing logs a token, the secret or a credential**: a line names a route and a status, and
- *   is said when what is wrong changes, not on every request.
+ * - **Nothing logs a token, the secret or a credential**: a line names a route and a status, with
+ *   the failure's cause as `err` when the API did not answer, and is said when what is wrong
+ *   changes, not on every request.
  */
 
 /** How long the relay waits for the API, in milliseconds: a resolve holds an agent's request. */
@@ -139,21 +141,30 @@ export function createRelayApi(options: {
     parseAs: 'stream' as const,
   });
 
-  /** What was last wrong with each route, so a line is said once, as it changes. */
+  /**
+   * What was last wrong with each route, so a line is said once, as it changes: a warning, or an
+   * error where the two apps disagree (a secret, an answer's shape).
+   */
   const wrong = new Map<string, string>();
-  const say = (route: string, problem: string | null): void => {
+  const say = (
+    route: string,
+    problem: string | null,
+    level: 'warn' | 'error' = 'warn',
+    fields?: LogFields,
+  ): void => {
     if (problem === null) {
       wrong.delete(route);
       return;
     }
     if (wrong.get(route) === problem) return;
     wrong.set(route, problem);
-    options.log(`the API ${problem}`);
+    options.log[level](`the API ${problem}`, fields);
   };
-  const statusWords = (route: string, status: number): string =>
-    status === 401
-      ? `answered a ${route} 401: its RELAY_SECRET and the relay’s differ`
-      : `answered a ${route} ${status}`;
+  const sayStatus = (route: string, status: number): void => {
+    if (status === 401) {
+      say(route, `answered a ${route} 401: its RELAY_SECRET and the relay’s differ`, 'error');
+    } else say(route, `answered a ${route} ${status}`);
+  };
 
   return {
     async resolve(token, server): Promise<ResolveAnswer> {
@@ -163,8 +174,8 @@ export function createRelayApi(options: {
           body: { token, server },
           ...asRelay(),
         }));
-      } catch {
-        say('resolve', 'did not answer a resolve');
+      } catch (error) {
+        say('resolve', 'did not answer a resolve', 'warn', { err: error });
         return { kind: 'unavailable' };
       }
       if (response.status === 404 || response.status === 410) {
@@ -174,12 +185,12 @@ export function createRelayApi(options: {
       }
       if (response.status !== 200) {
         await response.body?.cancel().catch(() => undefined);
-        say('resolve', statusWords('resolve', response.status));
+        sayStatus('resolve', response.status);
         return { kind: 'unavailable' };
       }
       const answer = await reachOf(response.body);
       if (answer === null) {
-        say('resolve', 'answered a resolve with what is no resolve');
+        say('resolve', 'answered a resolve with what is no resolve', 'error');
         return { kind: 'unavailable' };
       }
       say('resolve', null);
@@ -207,8 +218,8 @@ export function createRelayApi(options: {
           },
           ...asRelay(),
         }));
-      } catch {
-        say('report', 'did not answer a report');
+      } catch (error) {
+        say('report', 'did not answer a report', 'warn', { err: error });
         return 'unavailable';
       }
       await response.body?.cancel().catch(() => undefined);
@@ -216,7 +227,7 @@ export function createRelayApi(options: {
         say('report', null);
         return 'recorded';
       }
-      say('report', statusWords('report', response.status));
+      sayStatus('report', response.status);
       return response.status === 400 ? 'refused' : 'unavailable';
     },
   };

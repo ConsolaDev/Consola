@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { CannotListen, startRelay, startedWords, systemClock } from './compose.js';
+import { createLog, flushTelemetry } from '@consola/logging';
+import { relaySecrets, startRelay, startedWords, systemClock } from './compose.js';
 import type { RunningRelay } from './compose.js';
 import { ConfigError, loadConfig } from './config.js';
 import type { RelayConfig } from './config.js';
@@ -10,36 +11,30 @@ const ENV_FILE = fileURLToPath(new URL('../.env', import.meta.url));
 
 if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 
-function cannotStart(problems: string[]): never {
-  console.error(['The relay cannot start:', ...problems.map((p) => `  ${p}`)].join('\n'));
-  process.exit(1);
-}
-
 let config: RelayConfig;
 try {
   config = loadConfig(process.env);
 } catch (error) {
   if (!(error instanceof ConfigError)) throw error;
-  cannotStart(error.problems);
+  // Every problem by its name: none quotes the secret.
+  createLog({ service: 'relay' }).error('the relay cannot start', { problems: error.problems });
+  process.exit(1);
 }
+
+const secrets = relaySecrets(config);
+const log = createLog({ service: 'relay', secrets });
 
 let running: RunningRelay;
 try {
-  running = await startRelay(config, {
-    log: (line) => console.error(`relay: ${line}`),
-    clock: systemClock,
-  });
+  running = await startRelay(config, { log, clock: systemClock, secrets });
 } catch (error) {
-  // A port in use, say: the door that failed, never anything else of the configuration. Any other
-  // failure is said by its name alone, since its message could quote the configuration.
-  cannotStart([
-    error instanceof CannotListen
-      ? error.message
-      : `It failed as it started (${error instanceof Error ? error.name : 'unknown'}).`,
-  ]);
+  // A port in use, say: `CannotListen` names the door, its host and port, and nothing else of the
+  // configuration. Any other cause is logged whole, scrubbed of the configuration's secret.
+  log.error('the relay cannot start', { err: error });
+  process.exit(1);
 }
 
-console.info(startedWords(running, config));
+log.info(startedWords(running, config));
 
 let stopping = false;
 function stop() {
@@ -48,7 +43,10 @@ function stop() {
   // Every session ends with its server's, and the calls held are reported, within the time.
   const forced = setTimeout(() => process.exit(1), 10_000);
   forced.unref();
-  void running.close().then(() => process.exit(0));
+  void running
+    .close()
+    .then(() => flushTelemetry())
+    .then(() => process.exit(0));
 }
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);

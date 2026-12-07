@@ -3,6 +3,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { FOLLOW_UP_PATH } from '@consola/runner-protocol';
 import { afterEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import { createHostChannel } from './hostChannel.js';
 
 const PASS = 'a-pass-for-person-1-in-session-run-1';
@@ -10,13 +11,13 @@ const SESSION = 'session-run-1';
 
 /** Every stand-in host here is on loopback, as a local sandbox's is. */
 const LOCAL = { suffixes: ['e2b.app'], local: true };
-let reported: string[] = [];
+let reported = memoryLog();
 
 /** The channel, as compose builds it, for sandboxes on this machine (or `addresses`). */
 const channel = (options: { timeoutMs?: number; addresses?: typeof LOCAL } = {}) =>
   createHostChannel({
     addresses: options.addresses ?? LOCAL,
-    report: (line) => reported.push(line),
+    log: reported.log,
     ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
   });
 
@@ -36,7 +37,7 @@ type Heard = { method: string; url: string; headers: IncomingMessage['headers'];
 
 let servers: Server[] = [];
 afterEach(async () => {
-  reported = [];
+  reported = memoryLog();
   await Promise.all(
     servers.map(
       (server) =>
@@ -100,7 +101,7 @@ describe('createHostChannel', () => {
     );
     expect(heard[0]?.headers['e2b-traffic-access-token']).toBe('token-of-sbx-sprocket-1');
     expect(heard[0]?.headers.authorization).toBe(`Bearer ${PASS}`);
-    expect(reported.join('\n')).not.toContain('token-of-sbx-sprocket-1');
+    expect(reported.text()).not.toContain('token-of-sbx-sprocket-1');
   });
 
   it('reads already-delivered', async () => {
@@ -173,8 +174,8 @@ describe('createHostChannel', () => {
       expect(await channel().sendFollowUp(session(elsewhere), PASS, followUp)).toBe('not-allowed');
     }
     expect(heard).toEqual([]);
-    expect(reported).toHaveLength(4);
-    for (const line of reported) {
+    expect(reported.messages()).toHaveLength(4);
+    for (const line of reported.messages()) {
       expect(line).toBe(
         `Session ${SESSION}: its host's address is not one this deployment calls (SANDBOX_HOST_SUFFIXES, LOCAL_SANDBOXES), so no follow-up was sent.`,
       );

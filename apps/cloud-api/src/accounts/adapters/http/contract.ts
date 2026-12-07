@@ -8,6 +8,7 @@ import {
   INVITATION_STATES,
   INVITE_LIMITS,
 } from '../../domain/invitation.js';
+import { THEMES } from '../../domain/preferences.js';
 import { REGIONS } from '../../domain/region.js';
 import { SIGN_IN_METHODS } from '../../domain/signInMethods.js';
 import {
@@ -188,6 +189,58 @@ export const putActiveWorkspaceIcon = createRoute({
         'The session has no active workspace, or the page shows another one than the session’s ' +
         '(another tab switched it).',
     },
+    415: unsupportedMediaType,
+  },
+});
+
+export const Preferences = z
+  .strictObject({
+    theme: z.enum(THEMES).openapi({
+      description:
+        'How Consola’s pages look to the person: `system` follows their computer, `light` and ' +
+        '`dark` hold whatever it asks for. The desktop app’s ids.',
+    }),
+  })
+  .openapi('Preferences', {
+    description:
+      'A person’s own settings, kept on their account: the same in every workspace and every ' +
+      'browser they sign in on.',
+  });
+
+export const ThemeChange = z.object({ theme: z.string() }).openapi('ThemeChange', {
+  description: 'One of the themes (`system`, `light` or `dark`).',
+});
+
+export const getMyPreferences = createRoute({
+  method: 'get',
+  path: '/api/me/preferences',
+  summary: 'My own settings',
+  description:
+    'They are the person’s, not a workspace’s, so a session with no workspace open has them too. ' +
+    'Someone who never chose has the defaults.',
+  responses: { 200: json(Preferences, 'The person’s settings.'), 401: signedOut },
+});
+
+export const putMyTheme = createRoute({
+  method: 'put',
+  path: '/api/me/preferences/theme',
+  summary: 'Choose how Consola’s pages look to me',
+  description:
+    'It changes the theme alone, on the asker’s own account. It names no workspace, so it takes ' +
+    `no \`${WORKSPACE_HEADER}\`.`,
+  request: body(ThemeChange),
+  responses: {
+    200: json(Preferences, 'The person’s settings, wearing the theme they chose.'),
+    400: {
+      content: {
+        'application/json': {
+          schema: z.union([failure('theme_unknown'), failure('invalid_request')]),
+        },
+      },
+      description: 'The theme is not one of the three, or the body is not what the route takes.',
+    },
+    401: signedOut,
+    403: badOrigin,
     415: unsupportedMediaType,
   },
 });
@@ -850,6 +903,8 @@ export const ACCOUNT_ROUTES = [
   getMe,
   putActiveWorkspace,
   putActiveWorkspaceIcon,
+  getMyPreferences,
+  putMyTheme,
   getActiveWorkspaceMembers,
   patchActiveWorkspaceMember,
   deleteActiveWorkspaceMember,

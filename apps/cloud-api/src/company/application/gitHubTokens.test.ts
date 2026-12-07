@@ -2,6 +2,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { generateDrizzleJson, generateMigration } from 'drizzle-kit/api';
 import { drizzle } from 'drizzle-orm/pglite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import { createGitHubStores } from '../adapters/persistence/gitHubStores.js';
 import * as gitHubTables from '../adapters/persistence/gitHubTables.js';
 import type { GitHubRepository } from '../domain/connections.js';
@@ -115,7 +116,10 @@ function setUp(
   granted?: Readonly<Record<string, string>>,
 ) {
   const mint = (request: GitHubTokenRequest) =>
-    mintGitHubToken({ mints, github: github?.github ?? null, clock }, { ...request, granted });
+    mintGitHubToken(
+      { mints, github: github?.github ?? null, clock, log: memoryLog().log },
+      { ...request, granted },
+    );
   return { mint };
 }
 
@@ -376,12 +380,8 @@ describe('minting a GitHub token', () => {
   );
 
   it('logs a token it revoked as not asked by its ids alone, never the token or a repository', async () => {
-    const lines: string[] = [];
-    const log = {
-      error: (...args: unknown[]) => {
-        lines.push(args.map(String).join(' '));
-      },
-    };
+    const lines = memoryLog();
+    const { log } = lines;
     const github = fakeGitHub(() => ({
       kind: 'minted',
       token: 'ghs_too_wide',
@@ -392,12 +392,12 @@ describe('minting a GitHub token', () => {
     expect(await mintGitHubToken({ mints, github: github.github, clock, log }, ask())).toEqual({
       kind: 'not-as-asked',
     });
-    expect(lines).toEqual([
+    expect(lines.messages()).toEqual([
       'GitHub minted a token other than the one asked for workspace acme (installation 41, ' +
         'purpose factory-pull); it was revoked.',
     ]);
-    expect(lines.join('\n')).not.toContain('ghs_too_wide');
-    expect(lines.join('\n')).not.toContain('acme/');
+    expect(lines.text()).not.toContain('ghs_too_wide');
+    expect(lines.text()).not.toContain('acme/');
 
     // A token as asked is handed out, and nothing is logged.
     const asAsked = await mintGitHubToken(
@@ -405,7 +405,7 @@ describe('minting a GitHub token', () => {
       ask(),
     );
     expect(asAsked.kind).toBe('minted');
-    expect(lines).toHaveLength(1);
+    expect(lines.messages()).toHaveLength(1);
   });
 
   it('revokes the token and hands out nothing when the mint cannot be recorded', async () => {
@@ -417,7 +417,10 @@ describe('minting a GitHub token', () => {
       },
     };
     await expect(
-      mintGitHubToken({ mints: failing, github: github.github, clock }, ask()),
+      mintGitHubToken(
+        { mints: failing, github: github.github, clock, log: memoryLog().log },
+        ask(),
+      ),
     ).rejects.toThrow('the database is gone');
     expect(github.revoked).toEqual(['ghs_narrowed_1']);
   });

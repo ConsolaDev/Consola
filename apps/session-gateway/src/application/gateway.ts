@@ -108,6 +108,12 @@ export type UpgradeDecision =
       readonly socket: SocketCheck;
     };
 
+/**
+ * Which of the gateway's origins a request is at, for its access line: a session's address, a
+ * session's app origin, a sandbox link's, or none of them. Never its host, path or query.
+ */
+export type AccessRoute = 'session' | 'app' | 'link' | 'other';
+
 /** How the host closes a socket opened with no ticket it issued (`socketTickets.ts`). */
 export const NO_TICKET_CLOSE = { code: 4401, reason: 'A valid socket ticket is required.' };
 
@@ -308,7 +314,7 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
         }),
       );
     } catch (error) {
-      ports.log(`session ${sessionId}: its host did not answer (${describe(error)})`);
+      ports.log.warn(`session ${sessionId}: its host did not answer`, { sessionId, err: error });
       routes.doubt(sessionId);
       return badGateway();
     }
@@ -317,7 +323,10 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
       [403, 502, 503, 504].includes(answer.status)
     ) {
       await answer.body?.cancel().catch(() => undefined);
-      ports.log(`session ${sessionId}: its host's address answered ${answer.status}, not the host`);
+      ports.log.warn(
+        `session ${sessionId}: its host's address answered ${answer.status}, not the host`,
+        { sessionId, status: answer.status },
+      );
       routes.doubt(sessionId);
       return badGateway();
     }
@@ -333,6 +342,16 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
       return new Response(text, { status: 200, headers });
     }
     return new Response(answer.body, { status: answer.status, headers });
+  }
+
+  /** The origin `request` is at, by its host's suffix alone; null for a health probe. */
+  function accessRouteOf(request: Request): AccessRoute | null {
+    const { hostname, pathname } = new URL(request.url);
+    if (isHealthProbe(request.method, pathname, hostname, gatewaySuffixes)) return null;
+    if (links !== null && hostname.endsWith(links.hostSuffix)) return 'link';
+    if (documents !== null && hostname.endsWith(documents.hostSuffix)) return 'app';
+    if (hostname.endsWith(settings.hostSuffix)) return 'session';
+    return 'other';
   }
 
   async function upgrade(request: Request): Promise<UpgradeDecision> {
@@ -374,20 +393,24 @@ export function createGateway(ports: GatewayPorts, settings: GatewaySettings) {
   return {
     handle,
     upgrade,
+    /**
+     * Which origin a request is at, for its access line (`AccessRoute`); null for a health probe,
+     * which logs nothing.
+     */
+    accessRouteOf,
     /** The sockets held, and the check that closes those the API refuses. */
     sockets: watch,
     /** A socket's host refused or dropped it at its address: ask the API for its route again. */
     doubt: routes.doubt,
+    /**
+     * Every sandbox credential the gateway holds now (each header value of the sessions' and the
+     * links' routes it holds), so the composition's logger scrubs them from every line.
+     */
+    heldCredentials: (): string[] => [
+      ...routes.credentials(),
+      ...(links?.server.credentials() ?? []),
+    ],
   };
 }
 
 export type Gateway = ReturnType<typeof createGateway>;
-
-/** An error's name, for a log line: never its message, which may quote an address. */
-function describe(error: unknown): string {
-  if (error instanceof Error) {
-    const code = (error as { cause?: { code?: unknown } }).cause?.code;
-    return typeof code === 'string' ? `${error.name}: ${code}` : error.name;
-  }
-  return 'an unexpected failure';
-}

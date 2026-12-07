@@ -55,11 +55,11 @@ export type ShownSession = CloudSession & { waiting: Waiting };
  * The sessions as a person's page reads them (`ShownSession`). The pool is asked why a start
  * waits only for those still `starting`, and only for sessions the caller already reads as theirs
  * to see: it checks no workspace. `waiting` only advises, so when the pool cannot say, those
- * sessions answer `waiting: null` and a line names their ids alone, never what was thrown: a start
- * recorded and queued never fails for it.
+ * sessions answer `waiting: null` and a line names their ids, with what was thrown as `err`: a
+ * start recorded and queued never fails for it.
  */
 export async function shownSessions(
-  ports: Pick<CloudSessionPorts, 'pool' | 'gateway' | 'report'>,
+  ports: Pick<CloudSessionPorts, 'pool' | 'gateway' | 'log'>,
   sessions: readonly CloudSession[],
 ): Promise<ShownSession[]> {
   const starting = sessions.flatMap(({ id, status }) => (status === 'starting' ? [id] : []));
@@ -67,9 +67,10 @@ export async function shownSessions(
   if (starting.length > 0) {
     try {
       waiting = await ports.pool.waiting(starting);
-    } catch {
-      ports.report(
+    } catch (error) {
+      ports.log.error(
         `The pool could not say why sessions ${starting.join(', ')} wait: they answer waiting null.`,
+        { err: error },
       );
     }
   }
@@ -81,7 +82,7 @@ export async function shownSessions(
 
 /** One session as a person's page reads it (`shownSessions`). */
 export async function shownOne(
-  ports: Pick<CloudSessionPorts, 'pool' | 'gateway' | 'report'>,
+  ports: Pick<CloudSessionPorts, 'pool' | 'gateway' | 'log'>,
   session: CloudSession,
 ): Promise<ShownSession> {
   const [shown] = await shownSessions(ports, [session]);
@@ -174,19 +175,20 @@ export async function startSession(
 /**
  * Hands a recorded `starting` row's start to the pool (`agentRun` for an agent run). When the pool
  * cannot take it, the row ends `failed` with the app's own code, `runner_unreachable`, and a line
- * says so by the session's id alone: what the transport or the store said is never kept nor
- * logged, since a store's error can quote what it was writing. Answers the row as it is now.
+ * says so by the session's id, with what the transport or the store threw as `err`, which is never
+ * kept on the row. Answers the row as it is now.
  */
 export async function queueOnPool(
-  ports: Pick<CloudSessionPorts, 'sessions' | 'pool' | 'clock' | 'report'>,
+  ports: Pick<CloudSessionPorts, 'sessions' | 'pool' | 'clock' | 'log'>,
   session: CloudSession,
   agentRun: AgentRun | null,
 ): Promise<CloudSession> {
   try {
     await ports.pool.queue(session, agentRun);
-  } catch {
-    ports.report(
+  } catch (error) {
+    ports.log.error(
       `The pool could not take session ${session.id}'s start: it ends failed, runner_unreachable.`,
+      { sessionId: session.id, err: error },
     );
     const failed = transition(session, 'failed', ports.clock.nowSeconds());
     const changes = {
