@@ -193,19 +193,6 @@ export const DISPATCHED_STATUS_WORDS: Readonly<Record<DispatchedAgentStatus, str
   failed: 'Failed',
 };
 
-/** An agent run that has reported no result yet, by where it stands. */
-export function noSummaryWords(phase: AgentRunPhase, agent: string): string {
-  switch (phase) {
-    case 'starting':
-      return `${agent} starts once the sandbox is ready.`;
-    case 'working':
-    case 'waiting':
-      return `${agent} hasn’t reported a result yet.`;
-    default:
-      return `${agent} reported no result.`;
-  }
-}
-
 /** An agent run that has dispatched no agent, by where it stands. */
 export function noAgentsWords(phase: AgentRunPhase, agent: string): string {
   return phase === 'starting' || phase === 'working' || phase === 'waiting'
@@ -225,11 +212,6 @@ export const WEB_REQUEST_WORDS = 'From you, privately';
 /** Who an automation's agent run on a pull request came from, over its first message. */
 export function automationRequestWords(automation: string): string {
   return `The ${automation} automation, on a pull request`;
-}
-
-/** How many agents the run dispatched, as the section's head counts them. */
-export function dispatchedCount(count: number): string {
-  return count === 1 ? '1 agent' : `${count} agents`;
 }
 
 /**

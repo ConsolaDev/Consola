@@ -277,6 +277,27 @@
   opacity: 0.6;
 }
 
+/* A wait is said only once it lasts (`data-waiting`): a run and its conversation read in a moment
+   show no bar or line that comes and goes before them, only what was read. With less motion it
+   still waits, then is simply there. */
+.run-loading[data-waiting],
+.run-session-words[data-waiting] {
+  animation: run-wait-in 160ms ease-out 400ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .run-loading[data-waiting],
+  .run-session-words[data-waiting] {
+    animation-duration: 1ms;
+  }
+}
+
+@keyframes run-wait-in {
+  from {
+    opacity: 0;
+  }
+}
+
 .run-notice {
   display: flex;
   flex-direction: column;
@@ -571,9 +592,16 @@
   margin: 0;
 }
 
-/* The report under the words keeps the same left edge. */
-.run-session .agent-run-report {
-  padding-inline: 0;
+/* While the session starts, its sandbox stands in the avatars' column under the request, and its
+   words where the request's text starts (the avatar's 22px and the gap after it). */
+.run-session .session-starting {
+  justify-content: flex-start;
+  box-sizing: border-box;
+  gap: calc(30px - 1em * var(--line-height-normal));
+  width: 100%;
+  max-width: calc(52rem + 32px);
+  margin: 0 auto;
+  padding: 8px 0;
 }
 
 /* An ended session's frame, under the request until its conversation shows: the chat's gutter

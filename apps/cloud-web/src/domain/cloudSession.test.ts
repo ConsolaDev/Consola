@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   agentRunPhase,
-  agentRunSummary,
   chatOnRead,
   hadConversation,
   dispatchedAgents,
@@ -33,9 +32,7 @@ import type {
 } from './cloudSession';
 import {
   DISPATCHED_STATUS_WORDS,
-  dispatchedCount,
   noAgentsWords,
-  noSummaryWords,
   HARNESS_NAMES,
   messageForPassAnswer,
   messageForSessionAnswer,
@@ -217,6 +214,7 @@ describe('sessionScreen', () => {
     expect(sessionScreen({ ...session, status: 'starting' })).toEqual({
       kind: 'starting',
       words: 'Starting the sandbox…',
+      inLine: false,
     });
   });
 
@@ -225,14 +223,17 @@ describe('sessionScreen', () => {
       kind: 'starting',
       words:
         'This workspace runs as many sessions at once as Consola’s pool allows. This one starts when one of them ends.',
+      inLine: true,
     });
     expect(sessionScreen({ ...session, status: 'starting', waiting: 'runner_room' })).toEqual({
       kind: 'starting',
       words: 'Waiting for a runner with room…',
+      inLine: true,
     });
     expect(sessionScreen({ ...session, status: 'starting', waiting: null })).toEqual({
       kind: 'starting',
       words: STARTING_WORDS,
+      inLine: false,
     });
   });
 
@@ -423,30 +424,22 @@ describe('an agent run', () => {
     expect(agentRunPhase({ ...run, status: 'stopped' })).toBe('stopped');
   });
 
-  it('reads the foreman’s result and the agents it dispatched from the report', () => {
-    expect(agentRunSummary(run)).toBeNull();
+  it('reads the agents it dispatched from the report', () => {
     expect(dispatchedAgents(run)).toEqual([]);
-    expect(agentRunSummary(reported({ state: 'working', summary: ' \n ' }))).toBeNull();
     const review = { id: 'c-2', agent: 'review', status: 'done' as const, summary: 'LGTM.' };
     const done = reported({
       state: 'done',
       summary: 'Posted the review.\n\n- one',
       agents: [review],
     });
-    expect(agentRunSummary(done)).toBe('Posted the review.\n\n- one');
     expect(dispatchedAgents(done)).toEqual([review]);
     const statuses: Record<DispatchedAgentStatus, string> = DISPATCHED_STATUS_WORDS;
     expect(statuses).toEqual({ working: 'Working', done: 'Done', failed: 'Failed' });
   });
 
-  it('says what it has not reported yet, by where it stands', () => {
-    expect(noSummaryWords('starting', 'foreman')).toBe('foreman starts once the sandbox is ready.');
-    expect(noSummaryWords('working', 'foreman')).toBe('foreman hasn’t reported a result yet.');
-    expect(noSummaryWords('failed', 'foreman')).toBe('foreman reported no result.');
+  it('says it dispatched no agent, by where it stands', () => {
     expect(noAgentsWords('waiting', 'foreman')).toBe('foreman hasn’t dispatched an agent yet.');
     expect(noAgentsWords('done', 'foreman')).toBe('foreman dispatched no agent.');
-    expect(dispatchedCount(1)).toBe('1 agent');
-    expect(dispatchedCount(3)).toBe('3 agents');
   });
 
   it('is read every 5 s while it runs, since its report moves, and never once it ended', () => {
