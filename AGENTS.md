@@ -396,8 +396,9 @@ checks the grant offline, the document against its hash, and answers it with
 web app's origin, alone). Its core uses web-standard
 `Request`, `Response` and WebCrypto alone (its `boundary.test.ts`), so it can
 move to a Cloudflare Worker; it imports no workspace package but
-`@consola/runner-protocol` and, in its `application` alone,
-`@consola/conversation/mcpApp` (one pure module). With no gateway configured, a pass names the
+`@consola/runner-protocol`, in its `application` alone
+`@consola/conversation/mcpApp` (one pure module), and in its Node adapters and
+composition ring alone `@consola/logging`. With no gateway configured, a pass names the
 sandbox's own address, which no browser can reach. A pass says which it names
 (`via`: `gateway` or `host`), and the web app takes the gateway's at its word:
 an address the pass says is the gateway's that does not name the session is
@@ -445,7 +446,8 @@ the address checked the address connected, no redirect, a size and a time).
 An MCP app goes through it as its agent does: it reads only the `ui://`
 document of a tool the run was given, from that tool's server, holds the
 app's calls to the run's grant, and refuses a tool only an app may call
-(`apps/relay/AGENTS.md`, "MCP apps"). It imports no workspace package.
+(`apps/relay/AGENTS.md`, "MCP apps"). It imports no workspace package but
+`@consola/logging`, in its adapters and composition ring alone.
 
 Nothing in `apps/desktop` depends on the cloud apps, and neither imports from
 the desktop, the website, the other app or `packages/*`, with four
