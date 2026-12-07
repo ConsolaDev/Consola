@@ -177,11 +177,10 @@ lines, and 1 when nothing listens or the host closes the socket before sending
 anything (a request it refused, or a session ending). A template built before
 it has no such script (the runner's command
 exits 127) and cannot be taken over: its sessions are sealed instead, as
-before. Rebuild the template (`pnpm --filter @consola/host template:build`,
-below) before a runner of the pool, which gives the token files, starts a
-session on it, and before one takes sessions over on E2B (PR H): that is the
-person's step. The id recorded below is the last build's, and stays as it is
-until then.
+before. The build recorded below (2026-12-07) has this script and reads the
+token files a runner of the pool gives, so its sessions can be taken over on
+E2B. A template built before it needs rebuilding
+(`pnpm --filter @consola/host template:build`, below).
 
 ## The `gh` wrapper
 
@@ -219,8 +218,8 @@ the `gh` wrapper) with the two bundled files and the fff-node patch, and builds 
 `E2B_API_KEY`, from the environment, or else from `packages/sandbox/.env`; it is
 never an argument and never printed. The build prints the template's id.
 
-**Template id:** `hklvun2u4kalsi5no0ym`, last built 2026-11-27 from main at
-`0f9b14e3` (build `8e4ad154-aa52-464d-b269-9aead66f19e1`). It runs agent runs
+**Template id:** `hklvun2u4kalsi5no0ym`, last built 2026-12-07 from main at
+`160c6776` (build `d14b17d2-640f-4183-93e7-d43cbe24be3b`). It runs agent runs
 and sessions with no repository, so it is the one template every runner uses.
 Record the id the build prints here, and only the id.
 `consola-session-orchestrator` and `consola-session-foreman`, which agent runs
