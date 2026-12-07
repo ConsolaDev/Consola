@@ -132,4 +132,53 @@ describe('node --import @consola/logging/instrument', () => {
     });
     expect(received.join('\n')).toContain('the-span-before-exit');
   });
+
+  it("writes the SDK's diagnostics to stderr as the log's lines, scrubbed of the collector's headers", async () => {
+    const headerSecrets = ['hdr-s3cr3t-value-1', 'hdr-s3cr3t-value-2', 'hdr-s3cr3t-value-3'];
+    // What a part of the SDK could say: the collector's headers, whole or one by one.
+    const diagnosing = `
+      import { diag, trace } from '@opentelemetry/api';
+      import { flushTelemetry } from ${JSON.stringify(INDEX)};
+      diag.debug('the exporter was configured', process.env.OTEL_EXPORTER_OTLP_HEADERS);
+      diag.warn('a header was refused', ${JSON.stringify(headerSecrets[2])});
+      trace.getTracer('probe').startSpan('a-span').end();
+      await flushTelemetry();
+      process.exit(0);
+    `;
+    const { stdout, stderr } = await new Promise<{ stdout: string; stderr: string }>(
+      (resolve, reject) => {
+        execFile(
+          process.execPath,
+          ['--import', INSTRUMENT, '--input-type=module', '-e', diagnosing],
+          {
+            cwd: PACKAGE,
+            env: {
+              ...withoutOtel(process.env),
+              OTEL_EXPORTER_OTLP_ENDPOINT: endpoint,
+              OTEL_SERVICE_NAME: 'diag-probe',
+              OTEL_LOG_LEVEL: 'debug',
+              OTEL_EXPORTER_OTLP_HEADERS: `authorization=Bearer%20${headerSecrets[0]},x-tenant=${headerSecrets[1]}`,
+              OTEL_EXPORTER_OTLP_TRACES_HEADERS: `x-traces=${headerSecrets[2]}`,
+            },
+            timeout: 20_000,
+          },
+          (error, out, err) =>
+            error
+              ? reject(new Error(`${error.message}\n${err}`))
+              : resolve({ stdout: out, stderr: err }),
+        );
+      },
+    );
+
+    expect(stdout).toBe('');
+    const lines = stderr
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line) => JSON.parse(line) as { service: string; msg: string });
+    expect(lines.every((line) => line.service === 'diag-probe-tracing')).toBe(true);
+    expect(lines.map((line) => line.msg)).toEqual(
+      expect.arrayContaining(['the exporter was configured', 'a header was refused']),
+    );
+    for (const secret of headerSecrets) expect(stderr).not.toContain(secret);
+  });
 });
