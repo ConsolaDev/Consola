@@ -617,8 +617,9 @@ describe('the log', () => {
     const opening = await socketTo(`/ws?wsTicket=${encodeURIComponent(ticket)}`, ADDRESS, {
       'x-request-id': 'req-socket-1',
     });
-    if (!('socket' in opening))
+    if (!('socket' in opening)) {
       throw new Error(`the socket did not open: ${JSON.stringify(opening)}`);
+    }
     expect(opening.headers['x-request-id']).toBe('req-socket-1');
     expect(host.heard.at(-1)?.headers['x-request-id']).toBeUndefined();
     expect(accessLines().at(-1)).toMatchObject({
