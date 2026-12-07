@@ -15,6 +15,7 @@ import { schema } from '../accounts/adapters/persistence/schema.js';
 import type { InvitationMailer } from '../accounts/application/ports.js';
 import { WORKSPACE_HEADER } from '../company/adapters/http/caller.js';
 import { composeApi } from '../compose.js';
+import type { Log } from '@consola/logging';
 import type { Api, MakeLog } from '../compose.js';
 import { loadConfig, secretsOf } from '../config.js';
 import type { CloudConfig } from '../config.js';
@@ -106,19 +107,49 @@ export type Restarted = {
 
 /**
  * What every app the harness composed has logged, through the logger's real redaction and scrub
- * with the app's own secrets: each line parsed, its `msg`, and the text as written.
+ * with the app's own secrets: each line parsed, its `msg`, and the text as written. `said` is
+ * every `msg` but the front door's access lines, which every request writes.
  */
 export type Logged = {
   lines(): Array<Record<string, unknown>>;
   messages(): string[];
+  said(): string[];
   text(): string;
+  /** What is logged from now on, read the same ways. */
+  since(): Logged;
 };
+
+/** The message of the front door's line for each answer (`createFrontDoor`). */
+const ACCESS_LINE = 'Answered a request.';
+
+/** What `logs` hold past each one's length in `from`, read as `Logged`. */
+function loggedIn(logs: readonly MemoryLog[], from: ReadonlyMap<MemoryLog, number>): Logged {
+  const texts = () => logs.map((memory) => memory.text().slice(from.get(memory) ?? 0));
+  const lines = () =>
+    texts()
+      .flatMap((text) => text.split('\n'))
+      .filter((line) => line !== '')
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+  const messages = () => lines().map((line) => String(line.msg));
+  return {
+    lines,
+    messages,
+    said: () => messages().filter((message) => message !== ACCESS_LINE),
+    text: () => texts().join(''),
+    since: () => loggedIn(logs, new Map(logs.map((memory) => [memory, memory.text().length]))),
+  };
+}
 
 export type Harness = {
   app: OpenAPIHono;
   auth: CloudAuth;
   /** Everything logged so far, by the app and every restart of it. */
   logged: Logged;
+  /**
+   * A logger that writes where the app's do, with its secrets, for a test that builds a piece of
+   * the app itself.
+   */
+  log: Log;
   /** The one database the app runs on, migrated, for a test that reads or writes it directly. */
   db: OpenDatabase;
   config: CloudConfig;
@@ -205,11 +236,7 @@ export async function startApi(
     logs.push(memory);
     return memory.log;
   };
-  const logged: Logged = {
-    lines: () => logs.flatMap((memory) => memory.lines()),
-    messages: () => logs.flatMap((memory) => memory.messages()),
-    text: () => logs.map((memory) => memory.text()).join(''),
-  };
+  const logged = loggedIn(logs, new Map());
   const db =
     config.databaseUrl === TEST_ENVIRONMENT.DATABASE_URL
       ? openPgliteDatabase(new PGlite({ loadDataDir: await migratedData() }))
@@ -332,6 +359,7 @@ export async function startApi(
     app,
     auth,
     logged,
+    log: opening.log,
     db,
     config,
     api,

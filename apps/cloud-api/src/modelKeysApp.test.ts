@@ -31,6 +31,7 @@ afterEach(async () => {
   // No answer and no logged line, in any test, holds the key.
   for (const text of answered) expect(text).not.toContain(KEY);
   for (const line of logged) expect(line).not.toContain(KEY);
+  expect(harness.logged.text()).not.toContain(KEY);
   vi.restoreAllMocks();
   await harness.close();
 });

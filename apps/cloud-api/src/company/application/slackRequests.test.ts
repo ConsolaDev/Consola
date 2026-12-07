@@ -1017,8 +1017,12 @@ describe('a reply in the thread of an open request', () => {
       answer: 'failed',
     });
     expect(whispered()?.args.text).toBe(UNREACHABLE);
-    expect(lines.messages()).toContain(
-      `Could not follow up run session-1 with the message of Slack user U0FAY to factory ${factory.id}: The pass key cannot sign.`,
+    expect(lines.lines()).toContainEqual(
+      expect.objectContaining({
+        level: 'error',
+        msg: `Could not follow up run session-1 with the message of Slack user U0FAY to factory ${factory.id}.`,
+        err: expect.objectContaining({ message: 'The pass key cannot sign' }),
+      }),
     );
   });
 
@@ -1419,8 +1423,12 @@ describe('when something fails once Slack has its answer', () => {
         'Something went wrong starting this request. Please try again.',
       ],
     ]);
-    expect(lines.messages()).toContain(
-      `Could not start the request of Slack user U0FAY to factory ${factory.id} as run session-1: Connection terminated unexpectedly.`,
+    expect(lines.lines()).toContainEqual(
+      expect.objectContaining({
+        level: 'error',
+        msg: `Could not start the request of Slack user U0FAY to factory ${factory.id} as run session-1.`,
+        err: expect.objectContaining({ message: 'Connection terminated unexpectedly' }),
+      }),
     );
   });
 

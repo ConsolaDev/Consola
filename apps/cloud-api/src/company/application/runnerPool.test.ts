@@ -729,9 +729,14 @@ describe('releaseLease', () => {
     };
     expect(await releaseLease(failing, 's-1', { runnerId: 'runner-a', lease: 1 })).toBe('released');
     expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
-    expect(lines.messages()).toHaveLength(1);
-    expect(lines.messages()[0]).toContain('s-1');
-    expect(lines.text()).not.toContain('the database went away');
+    expect(lines.lines()).toEqual([
+      expect.objectContaining({
+        level: 'error',
+        msg: expect.stringContaining('s-1'),
+        sessionId: 's-1',
+        err: expect.objectContaining({ message: 'the database went away' }),
+      }),
+    ]);
   });
 });
 

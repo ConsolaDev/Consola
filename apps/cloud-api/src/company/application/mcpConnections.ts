@@ -336,8 +336,10 @@ export function createMcpConnections(ports: McpConnectionPorts) {
   /**
    * Asks the relay to read the server's tools with `apiKey`, and saves what it said: the list and
    * `ok`, or the health a failure leaves (the list as it was). A relay that does not answer, or
-   * a probe that throws, changes nothing and is logged, a throw's cause as `err`. What the relay
-   * says of a failure is neither kept nor logged: it can quote the server.
+   * a probe that throws, changes nothing and is logged by ids. What the relay says of a failure,
+   * and what a probe that throws says, is neither kept nor logged: it can quote the server's
+   * address, whose path may hold a credential no scrub knows. The relay's own adapter never throws
+   * (`createRelayProbe`), and logs why it could not answer with its own cause.
    */
   async function probeAndSave(
     probe: RelayProbe,
@@ -347,21 +349,18 @@ export function createMcpConnections(ports: McpConnectionPorts) {
     apiKey: string,
   ): Promise<Probed> {
     let answer: ProbeAnswer;
-    let thrown: unknown;
     try {
       answer = await probe.probe({
         url: settings.url,
         headers: credentialHeaders(settings, apiKey),
       });
-    } catch (error) {
+    } catch {
       answer = { kind: 'relay_unavailable' };
-      thrown = error;
     }
     if (answer.kind === 'relay_unavailable') {
       ports.log.warn(`The relay did not answer for ${about(workspaceId, connectionId)}.`, {
         workspaceId,
         connectionId,
-        err: thrown,
       });
       return 'relay-unavailable';
     }

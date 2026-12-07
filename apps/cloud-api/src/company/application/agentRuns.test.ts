@@ -688,6 +688,12 @@ describe("an agent run's start, through the session pool", () => {
     ]);
     expect(queued).toEqual([]);
     expect((await runOf('run-1')).run).toMatchObject({ status: 'failed' });
-    expect(lines.text()).not.toContain('the database did not answer');
+    expect(lines.lines()).toContainEqual(
+      expect.objectContaining({
+        level: 'error',
+        sessionId: 'run-1',
+        err: expect.objectContaining({ message: 'the database did not answer' }),
+      }),
+    );
   });
 });

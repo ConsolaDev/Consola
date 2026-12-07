@@ -7,7 +7,6 @@ import { inspect } from 'node:util';
 import { CODE_REVIEW_TEAM_FILES } from '@consola/factory-spec';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { memoryLog } from '@consola/logging/testing';
 import { systemClock } from './company/adapters/clock/systemClock.js';
 import { createGitHubApp, loadGitHubAppKey } from './company/adapters/github/gitHubApp.js';
 import { createInstallChoiceSigner } from './company/adapters/github/installChoiceSigner.js';
@@ -108,11 +107,17 @@ function logged() {
   const spies = (['log', 'info', 'warn', 'error', 'debug', 'trace'] as const).map((method) =>
     vi.spyOn(console, method).mockImplementation(() => {}),
   );
+  // What the app logs from now on, and all a harness started after this logs.
+  const from = harness;
+  const fresh = harness.logged.since();
+  const appLogged = () => fresh.text() + (harness === from ? '' : harness.logged.text());
   return () =>
-    spies
-      .flatMap((spy) => spy.mock.calls)
-      .map((args) => args.map((arg) => inspect(arg, { depth: 10 })).join(' '))
-      .join('\n');
+    [
+      appLogged(),
+      ...spies
+        .flatMap((spy) => spy.mock.calls)
+        .map((args) => args.map((arg) => inspect(arg, { depth: 10 })).join(' ')),
+    ].join('\n');
 }
 
 type ContractResponse = {
@@ -2064,7 +2069,7 @@ describe('GitHub tokens for a workspace', () => {
   async function mintingPorts() {
     const { mints } = createGitHubStores(harness.db.company);
     const settings = harness.config.github;
-    const { log } = memoryLog();
+    const { log } = harness;
     const github = settings
       ? createGitHubApp({
           config: settings,

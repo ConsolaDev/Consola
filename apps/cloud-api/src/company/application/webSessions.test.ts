@@ -297,7 +297,10 @@ describe('a session and its run are saved together, or nothing starts', () => {
       kind: 'not_saved',
     });
     await nothingStarted();
+    // The cause is logged whole, but for the query's parameters, which hold the person's text.
     expect(lines.text()).toContain('Connection terminated');
+    expect(lines.text()).toContain('Failed query: insert into');
+    expect(lines.text()).not.toContain('checkout');
   });
 
   it('ends what the database kept when only its answer was lost', async () => {
