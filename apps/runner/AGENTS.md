@@ -1,9 +1,9 @@
 # AGENTS.md
 
-This file guides coding agents working in `packages/runner` (`@consola/runner`).
+This file guides coding agents working in `apps/runner` (`@consola/runner`).
 `CLAUDE.md` imports it with `@AGENTS.md`, so Claude Code reads it too. The
 repository's guide is the root `AGENTS.md`. Paths below are relative to
-`packages/runner`.
+`apps/runner`.
 
 ## What it is
 
@@ -513,8 +513,8 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
     to `AGENT_RUN_SUMMARY_MAX`; a dispatched agent whose name holds a secret is
     left out).
   - `scripts/agent-run-smoke.ts` plays the cell for one run against the real
-    runner, from the repository's root: `node --env-file=packages/runner/.env
-    packages/runner/scripts/agent-run-smoke.ts --repository <owner/name> --agent-run
+    runner, from the repository's root: `node --env-file=apps/runner/.env
+    apps/runner/scripts/agent-run-smoke.ts --repository <owner/name> --agent-run
     <file.json> [--harness claude] [--timeout-minutes 45]`. Its cell is
     `testing/standInCell.ts` on loopback, which the runner reaches with
     `--api-url`; the session's claim brings the harness's key
@@ -1083,7 +1083,7 @@ or stopped with SIGTERM, or, on a template with no follow script, unable to
 ```bash
 pnpm --filter @consola/runner test        # vp test run (Vite+), config in vite.config.ts
 pnpm --filter @consola/runner typecheck   # effect-tsgo
-node --env-file=packages/runner/.env packages/runner/src/main.ts \
+node --env-file=apps/runner/.env apps/runner/src/main.ts \
   --api-url http://127.0.0.1:3100   # from the repo root
 ```
 
@@ -1093,7 +1093,7 @@ after changing either: `pnpm exec turbo run build --filter=@consola/runner^...`
 (the package's own `test` and `typecheck` through Turborepo do it for you, as
 `pnpm test` does, and so does `pnpm dev:cloud:all`).
 
-Its settings live in `packages/runner/.env`, made by copying `.env.example`
+Its settings live in `apps/runner/.env`, made by copying `.env.example`
 beside it, which says what every line is for: `CONSOLA_RUNNER_SECRET` (the
 API's `RUNNER_SECRET`), `E2B_API_KEY` and `CONSOLA_SESSION_TEMPLATE`. It is never committed, and `pnpm install`
 links a worktree's to the main checkout's. `pnpm dev:cloud:all`

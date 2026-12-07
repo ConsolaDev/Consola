@@ -13,8 +13,8 @@ test('a test-only package in devDependencies is where it belongs', () => {
       manifest: { dependencies: { effect: '4.1.6' }, devDependencies: { [KIT]: 'workspace:*' } },
     },
     {
-      path: 'packages/runner/package.json',
-      manifest: { devDependencies: { kit: 'link:../harness-testing' } },
+      path: 'apps/runner/package.json',
+      manifest: { devDependencies: { kit: 'link:../../packages/harness-testing' } },
     },
   ];
   assert.deepEqual(misplaced(manifests, WHERE), []);

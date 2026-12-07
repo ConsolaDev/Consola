@@ -198,7 +198,7 @@ thread as its live stream would be. It is whole because the runner asks the
 host to finish before it stops the sandbox (the template's finish script, which
 a local sandbox has too: SIGTERM, on which the stand-in prints its last word),
 as it does on E2B, whose stop destroys the sandbox at once
-(`packages/runner/AGENTS.md`, "A ready host finishes first").
+(`apps/runner/AGENTS.md`, "A ready host finishes first").
 
 The MCP app's case (42.46, CON-214) starts the runner again with its
 sandboxes replaying t3's `claude_mcp_tool_presentation` fixture on the real
@@ -299,7 +299,7 @@ it no more. Like the gateway's case, it needs `*.localhost` to resolve.
   its variables, the model key among them.
 - **It uses the host's and the runner's testing rings by path**, as
   `@consola/conversation-ui`'s browser tests use the host's; `packages/host/AGENTS.md`
-  ("The rings") and `packages/runner/AGENTS.md` ("Tests") list what it
+  ("The rings") and `apps/runner/AGENTS.md` ("Tests") list what it
   reaches, so a change there runs this test too.
 
 ## Running it

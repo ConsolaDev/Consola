@@ -2062,7 +2062,7 @@ thread"). Slack is on only with
   facts (they still list the repositories GitHub's installations cover, and
   GitHub not answering refuses nothing), the
   `session.start` leaves `repository` out, and the runner starts
-  the sandbox in an empty folder with no git token (`packages/runner/AGENTS.md`,
+  the sandbox in an empty folder with no git token (`apps/runner/AGENTS.md`,
   "A session with no repository"); the prompt says so. Then, in
   this order: the cloud session (an agent run, `personId` null, title
   `<factory> · Slack: <first line>` cut to 200 characters, origin

@@ -1,6 +1,6 @@
 #!/bin/sh
 # consola-session-follow: what a runner that takes a session over runs in its
-# consola-session sandbox (packages/runner/AGENTS.md). It is the host in its
+# consola-session sandbox (apps/runner/AGENTS.md). It is the host in its
 # follow mode (packages/host/AGENTS.md, "Following the session again"): it
 # copies the lines the session's host prints, from the point named by
 # CONSOLA_FOLLOW_FROM, to its stdout, through the socket the host listens on

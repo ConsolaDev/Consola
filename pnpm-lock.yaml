@@ -661,6 +661,40 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@20.19.31)(@vitest/browser-playwright@4.1.12)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(vite@7.3.8(@types/node@20.19.31)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)
 
+  apps/runner:
+    dependencies:
+      '@consola/runner-protocol':
+        specifier: workspace:*
+        version: link:../../packages/runner-protocol
+      '@consola/sandbox':
+        specifier: workspace:*
+        version: link:../../packages/sandbox
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.6(effect@4.1.6)(redis@6.3.1)
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.6
+      openapi-fetch:
+        specifier: ^0.17.0
+        version: 0.17.0
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.12.4
+      jose:
+        specifier: 6.2.10
+        version: 6.2.10
+      openapi-typescript:
+        specifier: ^7.13.0
+        version: 7.13.0(typescript@5.9.3)
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(@voidzero-dev/vite-plus-core@8.3.8001(@types/node@24.12.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(typescript@5.9.3)(yaml@2.9.1))(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vitest@5.1.1)(yaml@2.9.1)
+
   apps/session-gateway:
     dependencies:
       '@consola/conversation':
@@ -807,7 +841,7 @@ importers:
         version: link:../host
       '@consola/runner':
         specifier: workspace:*
-        version: link:../runner
+        version: link:../../apps/runner
       '@consola/runner-protocol':
         specifier: workspace:*
         version: link:../runner-protocol
@@ -1762,40 +1796,6 @@ importers:
       vite-plus:
         specifier: 1.8.0
         version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.0))(vitest@5.1.1)(yaml@2.9.0)
-
-  packages/runner:
-    dependencies:
-      '@consola/runner-protocol':
-        specifier: workspace:*
-        version: link:../runner-protocol
-      '@consola/sandbox':
-        specifier: workspace:*
-        version: link:../sandbox
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.1.6(effect@4.1.6)(redis@6.3.1)
-      effect:
-        specifier: 'catalog:'
-        version: 4.1.6
-      openapi-fetch:
-        specifier: ^0.17.0
-        version: 0.17.0
-    devDependencies:
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.12.4
-      jose:
-        specifier: 6.2.10
-        version: 6.2.10
-      openapi-typescript:
-        specifier: ^7.13.0
-        version: 7.13.0(typescript@5.9.3)
-      typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
-      vite-plus:
-        specifier: 'catalog:'
-        version: 1.8.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/browser-preview@5.1.1)(@vitest/ui@5.1.1)(esbuild@0.28.2)(jiti@2.7.0)(playwright@1.62.1)(tsx@4.23.15)(typescript@5.9.3)(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.1)(yaml@2.9.1)
 
   packages/runner-protocol:
     devDependencies:

@@ -425,7 +425,7 @@ describe('the dependency rule', () => {
     ['core/x.ts', '../adapters/cellApi.ts', false],
     ['core/x.ts', '../bin.ts', false],
     ['core/x.ts', './y.test.ts', false],
-    ['core/x.ts', '../../../host/src/session/bin.ts', false],
+    ['core/x.ts', '../../../../packages/host/src/session/bin.ts', false],
     ['adapters/x.ts', '../core/runnerDecisions.ts', true],
     ['adapters/x.ts', './sandboxSessions.ts', true],
     ['adapters/x.ts', 'node:fs', true],

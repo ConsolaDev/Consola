@@ -79,7 +79,8 @@ All commands above run from the repository root. The pnpm workspace contains
 (`@consola/cloud-web`), `apps/session-gateway` (`@consola/session-gateway`,
 AGPL, between the browser and every cloud session's host), `apps/relay`
 (`@consola/relay`, AGPL, between cloud sessions and the MCP servers their
-factories connect),
+factories connect), `apps/runner` (`@consola/runner`, AGPL, a runner of the
+shared pool, which starts every cloud session's sandbox),
 `packages/factory-spec` (`@consola/factory-spec`,
 MIT), `packages/automation-engine` (`@consola/automation-engine`),
 `packages/sandbox` (`@consola/sandbox`), `packages/runner-protocol`
@@ -110,8 +111,7 @@ forked out of t3's lifted server),
 `packages/harness-claude` (`@consola/harness-claude`, MIT, Claude as a harness,
 forked out of t3's lifted server), `packages/orchestration`
 (`@consola/orchestration`, MIT, t3's orchestration, what was left of its lifted
-server, naming no harness), `packages/runner` (`@consola/runner`, AGPL, a
-runner of the shared pool, which starts every cloud session's sandbox),
+server, naming no harness),
 `packages/host` (`@consola/host`, AGPL), `packages/cloud-session-e2e`
 (`@consola/cloud-session-e2e`, a cloud session end to end: the built cloud
 app, the session gateway, the runner on local sandboxes and
@@ -557,7 +557,7 @@ the bot, whose replies need no mention (`apps/cloud-api/AGENTS.md`, "Requests
 from Slack"). A factory needs no repository: one whose `factory.yml` lists none (or
 that has no `factory.yml`) has its request from Slack start in a sandbox whose
 working folder is empty and that holds no git token, so its agents can push
-nowhere (`session.start` leaves `repository` out; `packages/runner/AGENTS.md`,
+nowhere (`session.start` leaves `repository` out; `apps/runner/AGENTS.md`,
 "A session with no repository"). A person's New session from a factory in the web
 app starts its orchestrator too, a request only they see (`apps/cloud-api/AGENTS.md`,
 "Requests from the web"). Known gap: the sandbox holds the session's git
@@ -751,7 +751,7 @@ from the bytes, up to 10 MiB (`packages/host/AGENTS.md`, "An item's images").
 three. A command's title is the agent's own description of it, where its CLI
 gives one; an approval always shows the command itself.
 
-`packages/runner` (`@consola/runner`, AGPL, the `consola-runner` bin) is a
+`apps/runner` (`@consola/runner`, AGPL, the `consola-runner` bin) is a
 pool runner: it long-polls the cloud app's shared pool over HTTPS
 (`apps/cloud-api/AGENTS.md`, "The runner pool") and starts each session it
 claims in a sandbox through `@consola/sandbox` (on E2B, from the

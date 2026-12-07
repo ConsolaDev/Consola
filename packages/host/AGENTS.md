@@ -1530,7 +1530,7 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   `record-app-document-chunk` lines among them) and `record-done` ("The
   record", below). What the runner
   makes of each line is
-  `packages/runner/AGENTS.md`'s ("What a line becomes"). Every Effect log goes
+  `apps/runner/AGENTS.md`'s ("What a line becomes"). Every Effect log goes
   to stderr
   (`Logger.LogToStderr` over the whole program), and so does every error.
 - **A reader that goes away** (`session/adapters/hostOutput.ts`). Every line
@@ -1565,7 +1565,7 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
   - **stderr too.** stderr has an `'error'` listener as well (`runHostProcess`),
     so a log written once its reader went away is dropped and never ends the
     host. A runner takes both readers with it when it dies, or when it lets the
-    command go as it stops (`packages/runner/AGENTS.md`, "Stopping"): a local
+    command go as it stops (`apps/runner/AGENTS.md`, "Stopping"): a local
     sandbox's pipes are its runner's.
   - On E2B the sandbox's daemon keeps taking a command's output whoever reads
     it, so there this is a backstop. Locally a broken pipe ended the host, and a
@@ -1696,7 +1696,7 @@ run), then listens (`listenSessionHost`), so `ready` means a client can connect 
     `consola-session-finish` sends the host SIGTERM ("Signals", below), on
     which it prints `record-done`, and the runner stops the sandbox once it has
     read it ("The bundle and the session template";
-    `packages/runner/AGENTS.md`, "Copying a session's record out").
+    `apps/runner/AGENTS.md`, "Copying a session's record out").
 - **Idle exit.** Each second the host asks `isIdle` with the server's
   `connectedClients()`, whether a turn runs (`working`), and the last activity:
   the thread's (`lastActivityMs`) or the last moment a client was connected,
@@ -2109,7 +2109,7 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
   provider, so the protocol holds the list, and the runner refuses them too) and more than
   `SANDBOX_LINKS_PER_SESSION_MAX` ports, answers a port asked for before without
   asking again, and prints a `sandbox-link` line for the rest, which its runner reads
-  (`packages/runner/AGENTS.md`, "What a line becomes"); the model is told the person sees the
+  (`apps/runner/AGENTS.md`, "What a line becomes"); the model is told the person sees the
   link on a card, never the link itself. It declares no `ui://` document: the card is Consola's
   own view (`@consola/conversation-ui`, "Sandbox links"), drawn from what the cloud app says of the
   session's links, since a live cloud session draws no app and the card's facts and its sharing
@@ -2178,7 +2178,7 @@ core's (`adapters/mcpHttp.ts`, `core/mcpProtocol.ts`), the tools for a calling t
 ## The runner
 
 The runner, `consola-runner`, is `@consola/runner`
-(`packages/runner/AGENTS.md`), which serves every workspace: it asks the
+(`apps/runner/AGENTS.md`), which serves every workspace: it asks the
 cell's shared pool for work over HTTPS, makes each session it claims a sandbox
 from the `consola-session` template, whose start script runs this host
 (`consola-host session`), reads the host's stdout, and stops the sandbox. It
@@ -2724,7 +2724,7 @@ must match another file's:
 | File | Process | For the demo |
 | --- | --- | --- |
 | `apps/cloud-api/.env` | the API (3100) and the web app (5175), `pnpm dev:cloud` | its REQUIRED block (Google sign-in), Consola's GitHub App (`apps/cloud-api/README.md`, "Connect GitHub"), `CONNECTION_SECRETS_KEY`, and its RUNNER block: `RUNNER_SECRET`, `PASS_PRIVATE_KEY` and `SESSION_SECRETS_KEY` (no `RUNNER_WORKSPACE_ID`: the API refuses to start with one) |
-| `packages/runner/.env` | the runner, through Node's `--env-file` (step 3) | `CONSOLA_RUNNER_SECRET`, `E2B_API_KEY` |
+| `apps/runner/.env` | the runner, through Node's `--env-file` (step 3) | `CONSOLA_RUNNER_SECRET`, `E2B_API_KEY` |
 | `packages/sandbox/.env` | `template:build`, the sandbox package's live tests | `E2B_API_KEY`, only to rebuild the `consola-session` template |
 
 The web app has no `.env`: it reaches the API on 3100. One value is shared:
@@ -2747,7 +2747,7 @@ Then, from the repository root:
    pool offers Claude only with one, and hands it to the runner with each
    session, beside a git token it mints for the session's repository.
 3. `pnpm exec turbo run build --filter=@consola/runner^...` once, then
-   `node --env-file=packages/runner/.env packages/runner/src/main.ts --api-url http://127.0.0.1:3100`
+   `node --env-file=apps/runner/.env apps/runner/src/main.ts --api-url http://127.0.0.1:3100`
    (`pnpm dev:cloud:all` does both). Its log on stderr says, as it starts,
    `runner runner-<id> takes up to 10 sessions (claude, codex) on template consola-session from http://127.0.0.1:3100`.
 4. In the web app, make a factory (the + beside Factories), and on its

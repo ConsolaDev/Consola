@@ -649,7 +649,7 @@ describe('consola-runner', () => {
           .split('\n')
           .filter((url) => url !== '');
         // The record holds what the runner is made of: it works.
-        expect(loaded.some((url) => url.endsWith('/packages/runner/src/bin.ts'))).toBe(true);
+        expect(loaded.some((url) => url.endsWith('/apps/runner/src/bin.ts'))).toBe(true);
         expect(loaded.some((url) => url.includes('/packages/runner-protocol/dist/'))).toBe(true);
         expect(loaded.some((url) => url.includes('/packages/sandbox/dist/'))).toBe(true);
         expect(loaded.some((url) => url.includes('/node_modules/openapi-fetch/'))).toBe(true);

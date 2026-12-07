@@ -4,7 +4,7 @@
 /**
  * Plays the cell for one agent run, against the real runner, from the repository's root:
  *
- *   node --env-file=packages/runner/.env packages/runner/scripts/agent-run-smoke.ts \
+ *   node --env-file=apps/runner/.env apps/runner/scripts/agent-run-smoke.ts \
  *     --repository <owner/name> --agent-run <file.json> [--harness claude] [--timeout-minutes 45]
  *
  * It listens on a free loopback port as the cell's runner routes (`src/testing/standInCell.ts`:
@@ -62,7 +62,7 @@ const PASS_EVERY_MS = 4 * 60 * 1000;
 const STOP_WAIT_MS = 60_000;
 const RUNNER_EXIT_WAIT_MS = 20_000;
 
-const USAGE = `node --env-file=packages/runner/.env packages/runner/scripts/agent-run-smoke.ts \\
+const USAGE = `node --env-file=apps/runner/.env apps/runner/scripts/agent-run-smoke.ts \\
   --repository <owner/name> --agent-run <file.json> [--harness claude] [--timeout-minutes 45]`;
 
 const secrets = secretValuesOf(process.env);
