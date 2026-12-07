@@ -86,13 +86,15 @@ settings.
   (`guarded`), never `fetch`, or it reads as the global; a type
   (`typeof fetch`) is no use of one. Tests and `src/testing/` (stub servers
   on loopback, over `node:http` and `node:net`) are never built.
-- **Logs carry no token, header, argument or result.** A line names a
-  session's id, a server's or a tool's name, an outcome, a count, or an
-  error's name or code, never an error's message, which can quote what a
-  server sent.
+- **Logs carry no token, header, address, argument or result** ("Logging"
+  below). A line names a server's or a tool's name, an outcome or a count,
+  with ids and kinds as fields and a failure's cause as `err`, which the
+  logger scrubs of every secret the relay holds.
 - **The boundary** (`src/boundary.test.ts`, "The rings" below): no file, a
   test's included, imports another app, a workspace package, `jose`, a
-  database client or a sandbox provider's SDK.
+  database client or a sandbox provider's SDK. The one workspace package is
+  `@consola/logging`: its entry in the ring and `adapters/node`, its
+  `/testing` in tests alone.
 
 ## The guard
 
@@ -485,6 +487,50 @@ reads no body, calls nothing and logs nothing. Every answer is JSON with
 
 Every other path (`/healthz/more` too) is the door's.
 
+## Logging
+
+The relay logs through `@consola/logging` (the root `AGENTS.md`,
+"Logging"): one JSON line per event on stdout, with its level, the request's
+id and the active span's ids. The use cases keep their own port, `Log` in
+`application/ports.ts` (`debug`, `info`, `warn`, `error`, `child`), and never
+import the logger. `main.ts` makes the one logger,
+`createLog({ service: 'relay', secrets })`, and hands it in.
+
+- **Levels.** `info` is what went as intended: the relay started, a session
+  ended (idle, or its run opened more), the API takes reports again, a
+  request's access line. `warn` is trouble handled: a refused session, the
+  API not answering or answering a status, calls kept or dropped by count.
+  `error` is a caught exception or two apps that disagree: a door that
+  failed a request (a 500), a probe or a sweep that threw, the API's 401
+  (the secrets differ), an answer that is no resolve, a report refused as a
+  whole, and a start that failed. A session that failed to open is `warn`
+  when the agent hung up, else `error`.
+- **A failure's cause is logged whole, as `err`**, its stack and causes
+  included, wherever a caught error is in scope. It can quote what a server
+  sent, an address or a credential: the logger scrubs it, never the caller.
+- **The secrets are `relaySecrets`** (`compose.ts`), read for every line:
+  `RELAY_SECRET`, and each run token and connection credential (whole, and
+  its token after a scheme: `secretsIn`) for as long as the relay holds it,
+  read from where it is kept. Each holder says what it holds (`Holder`,
+  `held()`): the resolve cache (every answer kept, every ask under way and
+  every token ended a short while ago), the run door (each session, from
+  the moment it connects to its close) and the internal door (each probe,
+  from its body read to its answer, the failure's line included).
+  `startRelay` adds them before a door listens. `config.test.ts` fails when
+  the configuration gains a field whose name looks secret that the list
+  lacks.
+- **Every request has an id.** `adapters/node/server.ts` takes a caller's
+  plain `x-request-id` or makes one (`requestIdFrom`), sets it on every
+  answer, a 413, a 400 and a 500 included, and runs the request inside
+  `inRequest`. Once its answer has gone it logs one access line, `{ door,
+  method, route, status, ms }`: the door is `run` or `internal`, and the
+  route a door's template (`/mcp/{server}`, `/internal/probe`) or `unknown`,
+  never the path, its query or a header. The health check is not logged. An
+  agent's id is never sent on to an MCP server.
+- **Never logged**: a token, a header, a body, an address, a tool's
+  arguments or result, a server's own words (`serverSaid`), and a session's
+  `mcp-session-id`, a prefix of it included.
+
 ## The rings
 
 Imports point inward only, and `src/boundary.test.ts` fails on any that does
@@ -511,12 +557,13 @@ that speaks it:
   never builds one.
 - `src/adapters/node` is the listeners, the health check and the internal door
   (`server.ts`, `health.ts`, `internalDoor.ts`), over `node:http`'s server
-  alone, and the hash and the comparison of the secret and a run token's tag
-  (`hasher.ts`), over
+  alone, with `@consola/logging` for each request's id, and the hash and the
+  comparison of the secret and a run token's tag (`hasher.ts`), over
   `node:crypto`'s `createHash`, `createHmac` and `timingSafeEqual` alone.
 - No adapter reads the environment: `src/config.ts` is a pure parser of it,
   `src/compose.ts` the one place adapters are built, and `src/main.ts` the
-  Node entry, the one file that reads `process.env`.
+  Node entry, the one file that reads `process.env` and the one that makes
+  the logger.
 - `src/testing/` is the tests' own (stub servers on loopback, over
   `node:http` and `node:net`: `stubMcpServer.ts`, the SDK's `McpServer` with
   a fixed set of tools, set by its options alone; `fakeApi.ts`, the API's
@@ -556,10 +603,13 @@ the API (`ci-scope.mjs`).
   connection out go to this machine's loopback (development and tests, against
   a stub server); `false` or unset, never. Any other value refuses to start.
 
-As it starts, the relay prints the address each door really listens on (for
-`HOST=localhost`, `127.0.0.1` or `[::1]`). When a door cannot listen, the
-relay prints that door's name, host and port and the failure's code
-(`CannotListen`), nothing else of the configuration, and exits.
+As it starts, the relay logs the address each door really listens on (for
+`HOST=localhost`, `127.0.0.1` or `[::1]`), at `info`. A configuration it
+cannot read is logged as its problems, each by its name, none quoting the
+secret. A start that fails is logged at `error` with its cause as `err`,
+scrubbed of `RELAY_SECRET`: a door that cannot listen is a `CannotListen`,
+whose message names the door, its host and port and the failure's code,
+nothing else of the configuration. Either way it exits.
 
 ## Before deploying
 
@@ -665,8 +715,12 @@ internal door and the listeners (a connection whose body had not arrived when
 it was answered is ended with the answer, `Connection: close`; each door on
 its own host, a part that needs `::1` and is skipped where it cannot be bound;
 the run door stopped when the internal one cannot listen, and the error naming
-the door that failed); `adapters/api/relayApi.test.ts` the API's routes against
-`fakeApi.ts`. `relay.test.ts` holds the whole: the relay `startRelay`
+the door that failed; a request's id kept, made or replaced, on every answer,
+and one access line each by its route's template, none for the health check),
+and the failures each door logs as `err`: an MCP server's that quotes the
+connection's key and a `?token=` URL arrives with both scrubbed, cause
+included; `adapters/api/relayApi.test.ts` the API's routes against
+`fakeApi.ts`, with the levels of what it logs. `relay.test.ts` holds the whole: the relay `startRelay`
 builds, on port 0, asking `fakeApi.ts`, reaching `stubMcpServer.ts`, driven
 by the SDK's client as an agent's CLI: only its tools, a wrong token (a
 forged tag never asked of the API), a flood of forged tokens that stops no
@@ -679,5 +733,10 @@ removed, a run that ended mid-session, an idle session the sweep ends, and
 an MCP app end to end (its tool passed with its `_meta.ui`, its document read
 from the server connected with the credential masked, its calls held to the
 grant, a tool only it may call refused, every other read refused and unsent,
-each reported; and a server that serves no document). `config.test.ts` and `boundary.test.ts` hold the
-rest.
+each reported; and a server that serves no document), an agent's request id on
+its answers and lines and never sent on, the idle sweep's line with no
+`mcp-session-id`, and a run's token and its connection's key in the logger's
+secrets while a session and the cache hold them, and only then. A test reads
+what was logged through `@consola/logging/testing`'s `memoryLog`, which runs
+the logger's own redaction and scrub. `config.test.ts` (with the secrets the
+configuration must give the logger) and `boundary.test.ts` hold the rest.
