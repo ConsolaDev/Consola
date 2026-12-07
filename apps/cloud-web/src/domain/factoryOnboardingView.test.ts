@@ -83,9 +83,9 @@ describe('the goal’s list', () => {
   });
 
   it('shows no row chosen when the search shows no origin', () => {
-    expect(shownGoal(goalOptions([review, qa], 'nothing like it', DESCRIBED_WORDS), 'scratch')).toBe(
-      null,
-    );
+    expect(
+      shownGoal(goalOptions([review, qa], 'nothing like it', DESCRIBED_WORDS), 'scratch'),
+    ).toBe(null);
     expect(shownGoal(goalOptions([review, qa], 'agent', DESCRIBED_WORDS), 'scratch')).toBeNull();
   });
 

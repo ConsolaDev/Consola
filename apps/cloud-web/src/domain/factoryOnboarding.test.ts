@@ -489,7 +489,9 @@ describe('how work reaches it', () => {
         { provider: 'github', event: 'pull_request_merged' },
         { provider: 'github', event: 'pull_request_closed' },
       ]),
-    ).toEqual([{ provider: 'github', words: 'A pull request is merged or closed without merging' }]);
+    ).toEqual([
+      { provider: 'github', words: 'A pull request is merged or closed without merging' },
+    ]);
   });
 
   it('lists its starts, a new session, and Slack only where it is on', () => {
