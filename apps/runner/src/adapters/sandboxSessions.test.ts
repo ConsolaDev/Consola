@@ -1186,7 +1186,7 @@ describe('makeSandboxSessions', () => {
       }),
     ));
 
-  it('asks again a sandbox whose stop fails, and stops it', () =>
+  it('asks again a sandbox whose stop fails, and stops it, logging each failure as a warning with what the provider threw, scrubbed', () =>
     run(
       Effect.gen(function* () {
         let stops = 0;
@@ -1201,7 +1201,10 @@ describe('makeSandboxSessions', () => {
                 stop: async () => {
                   stops += 1;
                   if (stops <= 2) {
-                    throw new SandboxError('provider', `E2B: kill failed (token ${GIT_TOKEN})`);
+                    throw new SandboxError(
+                      'provider',
+                      `E2B: kill failed (token ${GIT_TOKEN}) at https://api.e2b.test/sandboxes/kill?token=e2b-call-0123456789`,
+                    );
                   }
                   await sandbox.stop();
                 },
@@ -1214,10 +1217,26 @@ describe('makeSandboxSessions', () => {
         yield* h.sessions.stop('session-acme-21');
         expect(stops).toBe(3);
         expect(h.fake.sandboxes[0]?.state).toBe('stopped');
+        const scrubbed =
+          'E2B: kill failed (token [redacted]) at https://api.e2b.test/sandboxes/kill?[redacted]';
         expect(h.logged.filter((each) => each.includes('did not stop'))).toEqual([
-          'session session-acme-21: its sandbox did not stop (attempt 1 of 3): E2B: kill failed (token [redacted])',
-          'session session-acme-21: its sandbox did not stop (attempt 2 of 3): E2B: kill failed (token [redacted])',
+          `session session-acme-21: its sandbox did not stop (attempt 1 of 3): ${scrubbed}`,
+          `session session-acme-21: its sandbox did not stop (attempt 2 of 3): ${scrubbed}`,
         ]);
+        // Each line carries the cause whole, its secret and the address's query scrubbed out.
+        const failures = h.lines().filter((line) => String(line.msg).includes('did not stop'));
+        for (const line of failures) {
+          expect(line).toMatchObject({
+            level: 'warn',
+            sessionId: 'session-acme-21',
+            err: {
+              type: 'SandboxCallFailed',
+              message: scrubbed,
+              cause: { type: 'SandboxError', message: scrubbed },
+            },
+          });
+        }
+        expect(h.loggedText()).not.toContain('e2b-call-0123456789');
         expect(finalsOf(h.sent, 'session-acme-21')).toEqual([
           { type: 'session.update', sessionId: 'session-acme-21', status: 'stopped' },
         ]);

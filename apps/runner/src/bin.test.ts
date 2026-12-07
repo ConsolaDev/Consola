@@ -39,8 +39,8 @@ import {
   GIT_TOKEN_NEXT_FILE,
   NO_LONGER_READ,
   RUNNER_SECRET_VARIABLES,
-  scrubSecrets,
 } from './core/runnerDecisions.ts';
+import { makeSessionSecrets } from './core/sessionSecrets.ts';
 import {
   LocalProvider,
   MACHINE_VARIABLES,
@@ -652,6 +652,34 @@ describe('consola-runner', () => {
   );
 
   it(
+    'writes a log line whole before it returns, so one said just before process.exit is never lost',
+    () =>
+      Effect.gen(function* () {
+        // About eight times a pipe's buffer: `process.stderr.write` on a pipe, asynchronous on
+        // macOS, loses all but its first 64 KiB or so to the exit. Touching `process.stderr` first
+        // makes fd 2 non-blocking, as anything in the runner touching it would, so a full pipe
+        // refuses the write (EAGAIN) until the reader takes what it holds. Words, not one long run
+        // of letters, which the log's scrub reads in time quadratic in its length.
+        const words = 60_000;
+        const program = [
+          `const { runnerLog } = await import(${JSON.stringify(pathToFileURL(join(SRC, 'bin.ts')).href)});`,
+          "const Effect = await import('effect/Effect');",
+          "process.stderr.write('');",
+          'const log = runnerLog({ values: () => [], version: () => 0 });',
+          `Effect.runSync(log.error('sprocket '.repeat(${words})));`,
+          'process.exit(1);',
+        ].join('\n');
+        const runner = yield* startRunner('--input-type=module', ['--eval', program], {}, []);
+        expect(yield* runner.exited).toEqual({ code: 1, signal: null });
+        const [line, ...more] = loggedBy(runner);
+        expect(more).toEqual([]);
+        expect(line?.level).toBe('error');
+        expect(line?.msg).toBe('sprocket '.repeat(words));
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
     'loads no agent code and no socket as it starts: no orchestration, harness, agent SDK, host, t3 package or ws, beside its log',
     () =>
       Effect.gen(function* () {
@@ -1083,18 +1111,43 @@ describe('parseRunnerArgs', () => {
       RUNNER_SECRET_VARIABLES.map((name) => [name, `sprocket-${name.toLowerCase()}-0123456789`]),
     );
     const args = parse(flags, { ...RUNNER_ENV, ...values });
+    // The runner's log reads the set it was made with (`main`): the same pipeline, in memory.
+    const logged = memoryLog({ service: 'runner', secrets: () => args.secrets.values() });
     for (const [name, value] of Object.entries(values)) {
       expect(args.secrets.values(), name).toContain(value);
-      expect(scrubSecrets(`${name}=${value}`, args.secrets.values())).toBe(`${name}=${REDACTED}`);
+      logged.log.warn(`${name}=${value}`, {
+        err: new Error(`refused ${encodeURIComponent(value)}`),
+      });
     }
+    expect(logged.messages()).toEqual(Object.keys(values).map((name) => `${name}=${REDACTED}`));
+    for (const value of Object.values(values)) expect(logged.text()).not.toContain(value);
   });
 
   it('holds a session’s key and token only while the session is held', () => {
     const { secrets } = parse(flags);
+    const logged = memoryLog({ service: 'runner', secrets: () => secrets.values() });
     secrets.add('session-sprocket-1', ['sk-ant-sprocket-claim', 'ghp_sprocketClaimToken']);
-    expect(scrubSecrets('sk-ant-sprocket-claim', secrets.values())).toBe(REDACTED);
+    logged.log.info('sk-ant-sprocket-claim');
     secrets.forget('session-sprocket-1');
-    expect(scrubSecrets('sk-ant-sprocket-claim', secrets.values())).toBe('sk-ant-sprocket-claim');
+    logged.log.info('sk-ant-sprocket-claim');
+    expect(logged.messages()).toEqual([REDACTED, 'sk-ant-sprocket-claim']);
+  });
+
+  it('fills the secret set its caller hands it, which the log reads, and holds every secret-named field of what it read', () => {
+    const secrets = makeSessionSecrets(['sprocket-e2b-0123456789', RUNNER_SECRET]);
+    const env = { ...RUNNER_ENV, E2B_API_KEY: 'sprocket-e2b-0123456789' };
+    const args = Effect.runSync(parseRunnerArgs(flags, env, quiet(), secrets));
+    expect(args.secrets).toBe(secrets);
+    // A new field whose name says it is secret joins the set the log is scrubbed of, or this
+    // fails. `secrets` is the set itself.
+    const secretNamed = Object.entries(args).filter(
+      ([name]) => /secret|key|token|password|credential/i.test(name) && name !== 'secrets',
+    );
+    expect(secretNamed.map(([name]) => name)).toEqual(['secret']);
+    for (const [name, value] of secretNamed) {
+      expect(typeof value, name).toBe('string');
+      expect(args.secrets.values(), name).toContain(value);
+    }
   });
 
   it('lists in RUNNER_SECRET_VARIABLES every secret variable the runner reads for its value', () => {
