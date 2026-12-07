@@ -1126,11 +1126,12 @@ describe('parseRunnerArgs', () => {
   it('holds a session’s key and token only while the session is held', () => {
     const { secrets } = parse(flags);
     const logged = memoryLog({ service: 'runner', secrets: () => secrets.values() });
-    secrets.add('session-sprocket-1', ['sk-ant-sprocket-claim', 'ghp_sprocketClaimToken']);
-    logged.log.info('sk-ant-sprocket-claim');
+    // Of no credential's shape, which the log takes out whatever the set holds.
+    secrets.add('session-sprocket-1', ['sprocket-claim-model-key', 'sprocket-claim-git-token']);
+    logged.log.info('sprocket-claim-model-key');
     secrets.forget('session-sprocket-1');
-    logged.log.info('sk-ant-sprocket-claim');
-    expect(logged.messages()).toEqual([REDACTED, 'sk-ant-sprocket-claim']);
+    logged.log.info('sprocket-claim-model-key');
+    expect(logged.messages()).toEqual([REDACTED, 'sprocket-claim-model-key']);
   });
 
   it('fills the secret set its caller hands it, which the log reads, and holds every secret-named field of what it read', () => {
