@@ -7,7 +7,7 @@ import {
   modelKeyReadinessWords,
   READINESS_LABELS,
   slackReadinessWords,
-  startWords,
+  startsWords,
 } from './factoryOnboardingMessages';
 import type { ModelKeyHarness, ModelKeyState } from './modelKeys';
 import { isInstalled } from './slack';
@@ -393,28 +393,20 @@ export function factoryOf(state: Creation): Factory | null {
   return 'factory' in state ? state.factory : null;
 }
 
-/** A trigger said as what happens: "A pull request is opened". */
-export function startsInWords(start: { provider: string; event: string }): string {
-  return startWords(start);
-}
-
 /** A way work reaches the factory, with where it comes from (a start's provider, `consola`). */
 export type EntryPoint = { source: string; words: string };
 
 /**
- * The ways work reaches the factory: each of its starts, a new session in Consola, and a mention
- * of its Slack app while Slack is on for it (`slackOn`) and the origin uses Slack at all.
+ * The ways work reaches the factory: its starts, a provider's pull request events said as one
+ * (`startsWords`), a new session in Consola, and a mention of its Slack app while Slack is on for
+ * it (`slackOn`) and the origin uses Slack at all.
  */
 export function entryPointsOf(origin: Origin, slackOn: boolean): EntryPoint[] {
   const view = viewOf(origin);
-  const said = new Set<string>();
-  const starts: EntryPoint[] = [];
-  for (const start of view.starts) {
-    const words = startsInWords(start);
-    if (said.has(words)) continue;
-    said.add(words);
-    starts.push({ source: start.provider, words });
-  }
+  const starts = startsWords(view.starts).map(({ provider, words }) => ({
+    source: provider,
+    words,
+  }));
   const session: EntryPoint = { source: 'consola', words: entryPointWords.session };
   const slack: EntryPoint[] =
     slackOn && view.connections.slack !== 'unused'

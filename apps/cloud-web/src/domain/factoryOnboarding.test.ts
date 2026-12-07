@@ -18,7 +18,6 @@ import {
   SCRATCH_FILES,
   saveOf,
   STEP_PHASE,
-  startsInWords,
   stepsFor,
   withHarness,
   withName,
@@ -31,6 +30,7 @@ import {
   continueRefusalWords,
   createRefusalWords,
   fillRefusalWords,
+  startsWords,
 } from './factoryOnboardingMessages';
 import type { Team } from './teams';
 
@@ -411,22 +411,40 @@ describe('making the factory', () => {
 });
 
 describe('how work reaches it', () => {
-  it('says each known start, and names an unknown one as sent', () => {
-    expect(startsInWords({ provider: 'github', event: 'pull_request_opened' })).toBe(
-      'A pull request is opened',
-    );
-    expect(startsInWords({ provider: 'github', event: 'pull_request_reopened' })).toBe(
-      'A pull request is reopened',
-    );
-    expect(startsInWords({ provider: 'github', event: 'issue_opened' })).toBe(
-      'GitHub sends issue_opened',
-    );
+  it('says one pull request event as what happens, and names an unknown one as sent', () => {
+    expect(startsWords([{ provider: 'github', event: 'pull_request_opened' }])).toEqual([
+      { provider: 'github', words: 'A pull request is opened' },
+    ]);
+    expect(startsWords([{ provider: 'github', event: 'issue_opened' }])).toEqual([
+      { provider: 'github', words: 'GitHub sends issue_opened' },
+    ]);
+  });
+
+  it('says a provider’s pull request events in one sentence, each once', () => {
+    expect(
+      startsWords([
+        { provider: 'github', event: 'pull_request_opened' },
+        { provider: 'github', event: 'issue_opened' },
+        { provider: 'github', event: 'pull_request_ready' },
+        { provider: 'github', event: 'pull_request_opened' },
+        { provider: 'github', event: 'pull_request_reopened' },
+        { provider: 'github', event: 'issue_opened' },
+      ]),
+    ).toEqual([
+      { provider: 'github', words: 'A pull request is opened, marked ready or reopened' },
+      { provider: 'github', words: 'GitHub sends issue_opened' },
+    ]);
+    expect(
+      startsWords([
+        { provider: 'github', event: 'pull_request_merged' },
+        { provider: 'github', event: 'pull_request_closed' },
+      ]),
+    ).toEqual([{ provider: 'github', words: 'A pull request is merged or closed without merging' }]);
   });
 
   it('lists its starts, a new session, and Slack only where it is on', () => {
     expect(entryPoints(review, true)).toEqual([
-      'A pull request is opened',
-      'A pull request is marked ready for review',
+      'A pull request is opened or marked ready',
       'A new session in Consola',
     ]);
     expect(entryPoints(scratch, true)).toEqual(['A new session in Consola', 'A mention in Slack']);
@@ -434,11 +452,7 @@ describe('how work reaches it', () => {
   });
 
   it('says where each way in comes from', () => {
-    expect(entryPointsOf(review, true).map((entry) => entry.source)).toEqual([
-      'github',
-      'github',
-      'consola',
-    ]);
+    expect(entryPointsOf(review, true).map((entry) => entry.source)).toEqual(['github', 'consola']);
     expect(entryPointsOf(scratch, true).map((entry) => entry.source)).toEqual(['consola', 'slack']);
   });
 });

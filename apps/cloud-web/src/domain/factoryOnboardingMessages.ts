@@ -19,25 +19,56 @@ import type { Refusal } from './refusal';
 
 /** What New factory's onboarding says, for each step's refusal, each answer and each fact. */
 
-/** GitHub's pull request events, as a person would say each happening. */
-const PULL_REQUEST_EVENTS: Record<string, string> = {
-  pull_request_opened: 'A pull request is opened',
-  pull_request_ready: 'A pull request is marked ready for review',
-  pull_request_reopened: 'A pull request is reopened',
-  pull_request_synchronized: 'New commits are pushed to a pull request',
-  pull_request_labeled: 'A pull request is labelled',
-  pull_request_review_requested: 'A review is requested on a pull request',
-  pull_request_merged: 'A pull request is merged',
-  pull_request_closed: 'A pull request is closed without merging',
+/** What happens to the pull request in each of GitHub's pull request events, after "A pull request is". */
+const PULL_REQUEST_HAPPENINGS: Record<string, string> = {
+  pull_request_opened: 'opened',
+  pull_request_ready: 'marked ready',
+  pull_request_reopened: 'reopened',
+  pull_request_synchronized: 'updated with new commits',
+  pull_request_labeled: 'labelled',
+  pull_request_review_requested: 'sent for review',
+  pull_request_merged: 'merged',
+  pull_request_closed: 'closed without merging',
 };
 
 const PROVIDER_NAMES: Record<string, string> = { github: 'GitHub', slack: 'Slack' };
 
-/** A trigger as what happens; one this build does not know is named as its provider sends it. */
-export function startWords({ provider, event }: { provider: string; event: string }): string {
-  const known = provider === 'github' ? PULL_REQUEST_EVENTS[event] : undefined;
-  if (known) return known;
-  return `${PROVIDER_NAMES[provider] ?? provider} sends ${event}`;
+/** Words joined as a person lists alternatives: "a", "a or b", "a, b or c". */
+function orList(words: readonly string[]): string {
+  const last = words.at(-1) ?? '';
+  return words.length < 2 ? last : `${words.slice(0, -1).join(', ')} or ${last}`;
+}
+
+/**
+ * The starts as what happens, each said once: one provider's pull request events in one sentence
+ * ("A pull request is opened, marked ready or reopened"), in the order the first of them comes,
+ * and an event this build does not know named as its provider sends it.
+ */
+export function startsWords(
+  starts: ReadonlyArray<{ provider: string; event: string }>,
+): Array<{ provider: string; words: string }> {
+  // A provider's pull request events gather in one entry, whose words wait until all are known.
+  const happenings = new Map<string, string[]>();
+  const said: Array<{ provider: string; words: string | null }> = [];
+  for (const { provider, event } of starts) {
+    const happening = provider === 'github' ? PULL_REQUEST_HAPPENINGS[event] : undefined;
+    if (happening !== undefined) {
+      const listed = happenings.get(provider);
+      if (listed === undefined) {
+        happenings.set(provider, [happening]);
+        said.push({ provider, words: null });
+      } else if (!listed.includes(happening)) {
+        listed.push(happening);
+      }
+      continue;
+    }
+    const words = `${PROVIDER_NAMES[provider] ?? provider} sends ${event}`;
+    if (!said.some((each) => each.words === words)) said.push({ provider, words });
+  }
+  return said.map(({ provider, words }) => ({
+    provider,
+    words: words ?? `A pull request is ${orList(happenings.get(provider) ?? [])}`,
+  }));
 }
 
 /** The ways in that every factory has, beside its starts. */
