@@ -17,6 +17,7 @@ import type { RunInfoSectionId } from './RunInfoPanel';
 import { RunPane } from './RunPane';
 import { noteRunMissing, noteRunRead } from './runCrumbs';
 import { RunStop } from './RunStop';
+import { preloadSessionChat } from './SessionConversation';
 import { StatusGlyph } from './RunStatusIcon';
 import { useCloudSession } from './useCloudSession';
 import type { HeldSession } from './useCloudSession';
@@ -60,6 +61,9 @@ export function RunPage({
   const live = detail ? runPollDelay(detail) !== null : false;
   const now = useNow(live ? 1000 : 30_000);
   const latestVersion = useLatestVersion(workspace.id, detail?.run.factory.id ?? null);
+  // The chat's code loads while the run and its session are read, so the conversation draws as
+  // soon as it is there, with no loading line of the chat's own between.
+  useEffect(preloadSessionChat, []);
 
   const readNow = usePoll(`${workspace.id} ${runId}`, async (current) => {
     const answer = await runsService.loadRun(workspace, runId);
@@ -166,6 +170,7 @@ export function RunPage({
             <div
               className="run-loading"
               data-info={prefs.infoPanel || undefined}
+              data-waiting=""
               role="status"
               aria-busy="true"
             >

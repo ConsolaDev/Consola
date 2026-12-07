@@ -205,17 +205,28 @@ function scrollToEnd(element: HTMLElement, lastTop: { current: number }): void {
 }
 
 /**
- * The shape of a first message and its answer, under the line that says the conversation loads:
- * still, and drawn only once the load has taken a moment, so a quick one never flashes it. The
- * line says it all, so a screen reader is told nothing of it.
+ * The shape of a first message and its answer while the conversation loads, drawn as their rows
+ * will be: the person's bubble at the right with two lines in it, then the answer's first step and
+ * a paragraph, each line as thin as a line of text. It comes in only once the load has taken a
+ * moment, so a quick one never flashes it, and a light passes down its lines until the items come.
+ * The loading line says it all, so a screen reader is told nothing of it.
  */
 function MessagesPlaceholder() {
   return (
     <div aria-hidden="true" className="cui-timeline-placeholder">
-      <div className="cui-placeholder-message" />
-      <div className="cui-placeholder-line" />
-      <div className="cui-placeholder-line" />
-      <div className="cui-placeholder-line" />
+      <div className="cui-placeholder-ask">
+        <span className="cui-placeholder-bone" />
+        <span className="cui-placeholder-bone" />
+      </div>
+      <div className="cui-placeholder-answer">
+        <div className="cui-placeholder-step">
+          <span className="cui-placeholder-mark" />
+          <span className="cui-placeholder-bone" />
+        </div>
+        <span className="cui-placeholder-bone" />
+        <span className="cui-placeholder-bone" />
+        <span className="cui-placeholder-bone" />
+      </div>
     </div>
   );
 }
@@ -596,9 +607,15 @@ export function ConversationTimeline({
         : STATUS_LINES[status];
   const empty = entries.length === 0 && projection !== null && status !== 'loading';
   const loading = projection === null && status === 'loading';
+  // While the shape of messages stands in for the items, it says they load: the line is a screen
+  // reader's alone.
   const statusLine =
     line === undefined ? null : (
-      <div className="cui-timeline-status" data-status={status} role="status">
+      <div
+        className={loading ? 'cui-timeline-status cui-visually-hidden' : 'cui-timeline-status'}
+        data-status={status}
+        role="status"
+      >
         {line}
       </div>
     );

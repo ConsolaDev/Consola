@@ -229,8 +229,8 @@ The app is built in layers, and imports point inward only.
   `SessionConversation`, whose chat, `SessionChat` (with the per-session drafts
   of `composerDrafts.ts` and the starred models of `useModelFavourites.ts`),
   loads only once there is a conversation to show (live, or from an ended
-  session's record), and which shows `AgentRunReport` until then (see "A run's
-  session"), Customize's `McpsPage.tsx` with
+  session's record), and which shows `SessionStarting` while its sandbox starts
+  (see "A run's session"), Customize's `McpsPage.tsx` with
   `McpConnections.tsx` and `McpConnectionDialog.tsx` (see "MCP connections"),
   whose loading shape it shares with Connections (`ConnectionParts.tsx`), and
   the breadcrumb bar on every page, `Crumbs.tsx`, with what it knows of each
@@ -903,9 +903,11 @@ started, went on 2026-11-28; the API keeps nothing of it either
     session that failed says why in its ended line, and one that stopped as
     it should says nothing beside the chat's own ended line.
   - **The chat fills the pane, laid out as the desktop's session**
-    (`.run-conversation[data-chat]`, while the session runs and once the chat
-    shows the conversation; an ended one whose record is still read, or was
-    never kept, keeps a frame of its own height under the request): the page
+    (`.run-conversation[data-chat]`, while the session runs, and while the chat
+    shows its conversation or has it on its way: `ConversationShowing`, which
+    the chat tells the pane, `conversationShowingOf`; an ended one whose record
+    is still saved, or was never kept, keeps a frame of its own height under
+    the request): the page
     is the window's height (`.run-page:has(…)`), the pane drops its gutter,
     and the chat spans it whole, from the header down, with no box of its
     own, so its scrollbar sits at the pane's edge beside the info panel;
@@ -929,17 +931,27 @@ started, went on 2026-11-28; the API keeps nothing of it either
     they used (`DISPATCHED_NOT_COUNTED_WORDS`). Each
     report also reaches the conversation as Consola's message once its agent
     ends (`conversation-ui`'s host's messages).
-  - **Before the chat has a conversation to show** (its record not read yet,
-    or never kept), while the session starts, and for a session that never ran
-    (its start failed), the request as it was sent stands first, introduced
-    as the chat's first message would be (`RequestMessage` with the framing),
-    then what the session says, the runner's report under its words, and how
-    the run ended. The framing is the session's, so until the session is read
-    only the words stand there: the whole prompt would fill the page, then fold.
-  - **Every step of loading keeps one column**: the run's loading bars, the
-    words before the chat and the chat's own loading line all start at the
-    conversation's left edge (`RunPage.css`), and only the words change
-    between steps.
+  - **While no conversation shows or is on its way** (an ended session's
+    record still saved, read again after a failed read, or never kept), while
+    the session starts, and for a session that never ran (its start failed),
+    the request as it was sent stands first, introduced as the chat's first
+    message would be (`RequestMessage` with the framing), then what the
+    session says (while it starts, beside its sandbox coming up), and how the
+    run ended. Nothing is drawn around the chat while the session is first
+    read or its conversation is on its way (a running session's, or an ended
+    one's record in its first read): drawn then, the request and the outcome
+    would flash for a moment before the conversation, which holds the same,
+    in a layout of its own.
+  - **A run read in a moment goes from its header straight to its
+    conversation.** Every wait on the way (the run's loading bars, the words
+    while its session is read, the chat's code or connection on its way, a
+    record still saved) is said only once it lasts 400 ms (`data-waiting`, and
+    `.session-record[data-tone="reading"]`), with no fade under
+    `prefers-reduced-motion`; the record's first read is the timeline's shape
+    of messages, which comes after 300 ms (`conversation-ui`). Each starts at
+    the conversation's left edge (`RunPage.css`). The run's page starts loading
+    the chat's code as it opens (`preloadSessionChat`), so the chat is drawn at
+    once once there is one, with no loading line of its own.
 - **A run's status** is one of the API's six (`statusWords`, `lookOf`):
   queued, running, waiting ("Waiting for an answer": an agent run waits on a
   person alone), completed, failed or cancelled; a word a newer API sends is
@@ -1023,13 +1035,25 @@ every status.
   unpushed-changes warning, the model picker and the sandbox links' cards. Side
   chats are too: an agent run's host offers none.
 - **What shows** is `sessionScreen`'s. Starting: its words, read again every
-  2 s, over the runner's last report (`AgentRunReport`): `STARTING_WORDS`,
-  or, while its start waits in the shared pool's line, why, by the session's
+  2 s, beside its sandbox drawn as it comes up (`SessionStarting`), and nothing
+  else, since nothing has run yet to report: `STARTING_WORDS`, or, while its
+  start waits in the shared pool's line (`inLine`), why, by the session's
   `waiting` (`WAITING_WORDS`: `workspace_cap`, "This workspace runs as many
   sessions at once as Consola’s pool allows. This one starts when one of them
   ends."; `runner_room`, "Waiting for a runner with room…"). The services read
   `waiting` strictly (`isWaiting`): a reason the page does not know, or none
-  from an older API, reads as null, so the sandbox is starting. Running: the chat,
+  from an older API, reads as null, so the sandbox is starting.
+- **The sandbox coming up** (`SessionStarting`, `SessionConversation.css`) is
+  a box the size of the words' first line, beside them: it draws itself in as
+  the row rises, the C's cursor (`BrandMark`) starts to blink in it half way,
+  and once it is whole a lit stretch of its edge runs round it, for as long as
+  the sandbox is made. While the start waits in the pool's line, nothing is
+  made yet, so the box is dashed and only breathes, its cursor grey and still;
+  once a runner takes it, the box draws itself whole where the dashes were.
+  With `prefers-reduced-motion` each is drawn as it stands, still. The words
+  are the row's status (`role="status"`); the drawing is hidden from a screen
+  reader. In a run's pane it stands under the request, the box in the avatars'
+  column and the words where the request's text starts. Running: the chat,
   read again every 5 s (every 10 s for a session with no run, under the warning
   that changes not pushed to a branch are lost: nobody types changes into an
   agent run, so one has none). Stopped or failed: the conversation read from
@@ -1049,10 +1073,15 @@ every status.
   `.session-chat-frame`, the rest of the window under the warning
   (`.session-conversation`: the timeline takes what the composer leaves and
   scrolls inside it); it shows no header of its own, since the page's names
-  the session. The view and the client are most of the app's weight, so
-  `SessionConversation` loads it only once there is a conversation to show, a
-  running session's or an ended one's (`React.lazy`), and a chunk that cannot
-  load is logged, then says so in its place (`CHAT_NOT_LOADED_WORDS`).
+  the session. The view and the client are most of the app's weight, so they
+  are a chunk of their own, which a run's page starts loading as it opens
+  (`preloadSessionChat`, while the run and its session are read), and
+  `SessionConversation` draws the chat once there is a conversation to show, a
+  running session's or an ended one's: at once when the chunk is there, so
+  nothing suspends (React holds a boundary's content back for a moment once
+  its fallback showed), else through `React.lazy`, which of the two fixed as
+  it mounts, so the chat never mounts again. A chunk that cannot load is
+  logged, then says so in its place (`CHAT_NOT_LOADED_WORDS`).
 - **The connection is the services'** (`services/sessionChat.ts`,
   `openSessionChat`): the page asks the API for a pass (`POST
   /api/cloud-sessions/{sessionId}/pass`) once it reads the session running,
@@ -1266,7 +1295,9 @@ every status.
   loaded, and no record is read.
 - **Where the record stands is said in words** (`recordNoticeOf`, from the
   conversation's `record` and where what shows came from, in a line above the
-  timeline, `.session-record`): its first read (`RECORD_READING_WORDS`), a
+  timeline, `.session-record`): its first read (`RECORD_READING_WORDS`, which
+  stands only while a conversation already shows: with none yet, the timeline
+  loads in its place, its shape of messages after a moment), a
   record not saved yet (`RECORD_SAVING_WORDS`), a read that got no answer and
   is tried again; once the reads stop, a session with no record says it has
   none (`RECORD_NOT_KEPT_WORDS`), one half copied that it was not saved in
@@ -1302,12 +1333,12 @@ write in it as it runs, its answer in its conversation.
   `conversation` is its session (`apps/cloud-api/AGENTS.md`, "Agent runs"), so
   it shows in the Runs list with every other run, and its run's page holds
   the session (see "Runs").
-- **What its runner reported** (`AgentRunReport`): the orchestrator's result
-  (`agentRun.summary`, as text with its line breaks kept: no Markdown
-  renderer) and each dispatched agent, folded, opening on its report. It
-  stands under the session's words while there is no conversation to show
-  (starting, or never ran); once there is, the chat stands alone, and the info
-  panel says the agents. The session is read every 5 s while it runs
+- **What its runner reported** (`agentRun`): each dispatched agent and its
+  last report, which the info panel's Agents section says ("Runs"), live with
+  the page's reads of the session. The orchestrator's result is its last
+  message, in the chat; the pane draws no report of its own, since a session
+  that starts or never ran has nothing to report yet, and once it runs the chat
+  says it all. The session is read every 5 s while it runs
   (`sessionPollIntervalMs`), since only a read brings the report.
 - **Its first message is its request, not Consola's prompt.** The host sends
   the orchestrator Consola's prompt before anything else (its role, the

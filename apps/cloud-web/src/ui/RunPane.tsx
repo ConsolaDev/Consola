@@ -9,6 +9,7 @@ import {
 } from '../domain/cloudSessionMessages';
 import { starterOf } from '../domain/runs';
 import type { RunDetail, RunSummary } from '../domain/runs';
+import type { ConversationShowing } from '../domain/sessionChat';
 import {
   agoInWords,
   fullTime,
@@ -26,10 +27,13 @@ import type { HeldSession } from './useCloudSession';
  * (`RunDetail.conversation`), as the page reads it (`held`, `SessionConversation`). While there is
  * a chat (the session runs, or has ended and is read from its record), it has a frame of its own
  * (`.run-session[data-chat]`), which fills the pane (`.run-conversation[data-chat]`) while the
- * session runs and once the chat shows the conversation; then nothing else is drawn around it,
- * since its first message is the request (Consola's prompt, introduced by what started the run
- * and folded) and its last the orchestrator's answer. Until then, and while the session starts,
- * the request as it was sent comes first, then what the session says, then how the run ended.
+ * session runs, and while the chat shows the conversation or has it on its way (its record's
+ * first read: `ConversationShowing`); then nothing else is drawn around it, since its first
+ * message is the request (Consola's prompt, introduced by what started the run and folded) and
+ * its last the orchestrator's answer. Only once the session is read and no conversation shows or
+ * is on its way (the session starts or never ran, its record is still saved or never kept) does
+ * the request as it was sent come first, then what the session says, then how the run ended:
+ * drawn while a conversation was a moment away, they would flash before it, which holds the same.
  * The run's facts, where it works and the agents it dispatched are the info panel's; where a run
  * came from (Slack, a pull request) is the info panel's and the header's, never said again here.
  *
@@ -49,8 +53,9 @@ export function RunPane({
   now: number;
 }) {
   const { view, access, readNow, connect, tellFacts } = held;
-  // Whether the chat shows a conversation, which then holds the request as its first message.
-  const [showsConversation, setShowsConversation] = useState(false);
+  // Whether the chat shows a conversation, which then holds the request as its first message, or
+  // has one on its way.
+  const [showing, setShowing] = useState<ConversationShowing>('coming');
   const session = view.kind === 'shown' ? view.session : null;
   const running = session !== null && sessionScreen(session).kind === 'running';
   const withChat =
@@ -58,19 +63,24 @@ export function RunPane({
     (session !== null &&
       isEnded(session.status) &&
       (access.kind === 'live' || access.kind === 'stored'));
-  const conversationShown = withChat && showsConversation;
+  // The chat fills the pane while it runs, and while its conversation shows or is on its way.
+  const chatFills = running || (withChat && showing !== 'not-coming');
+  // What the pane says around the chat: once the session is read, and only while no conversation
+  // shows or is on its way.
+  const aroundChat = view.kind !== 'loading' && !chatFills;
   // How the request reads is the session's to say, so it waits for the session: shown before, the
   // whole prompt would fill the page for a moment, then fold.
   const framing = session !== null && isAgentRun(session) ? requestFramingOf(session.origin) : null;
   return (
-    // The chat fills the pane while it runs and once it shows the conversation; an ended one whose
-    // record is still read, or was never kept, keeps a frame of its own height under the request.
-    <div className="run-conversation" data-chat={running || conversationShown ? '' : undefined}>
-      {view.kind !== 'loading' && !running && !conversationShown && (
+    // An ended chat whose record is still saved, or was never kept, keeps a frame of its own
+    // height under the request.
+    <div className="run-conversation" data-chat={chatFills ? '' : undefined}>
+      {aroundChat && (
         <RequestMessage detail={detail} framing={framing} members={members} now={now} />
       )}
       {view.kind === 'loading' && (
-        <p className="run-session-words" role="status">
+        // A wait: said only once it lasts (`data-waiting`, RunPage.css).
+        <p className="run-session-words" data-waiting="" role="status">
           {CONNECTING_WORDS}
         </p>
       )}
@@ -96,12 +106,12 @@ export function RunPane({
             access={access}
             connect={connect}
             onRetry={readNow}
-            onShowsConversation={setShowsConversation}
+            onConversation={setShowing}
             onFacts={tellFacts}
           />
         </div>
       )}
-      {!running && !conversationShown && <Outcome run={detail.run} />}
+      {aroundChat && <Outcome run={detail.run} />}
     </div>
   );
 }

@@ -149,12 +149,6 @@ export function dispatchedAgents(session: Pick<CloudSession, 'agentRun'>): Dispa
   return session.agentRun?.agents ?? [];
 }
 
-/** The foreman's result: its last message, once the runner reported one with any text. */
-export function agentRunSummary(session: Pick<CloudSession, 'agentRun'>): string | null {
-  const summary = session.agentRun?.summary;
-  return summary && summary.trim() !== '' ? summary : null;
-}
-
 export function isHarness(value: unknown): value is Harness {
   return typeof value === 'string' && Object.hasOwn(HARNESS_NAMES, value);
 }
@@ -291,10 +285,10 @@ export function keepsShownOn(answer: { kind: Refusal['kind'] | 'not-found' }): b
 /** What a run's page shows of its session. */
 export type SessionScreen =
   /**
-   * The sandbox is starting, or its start waits in the pool's line (why, in words): the words
-   * alone, read again shortly.
+   * The sandbox is starting, or its start waits in the pool's line (`inLine`, why in its words):
+   * the words beside the sandbox drawn as it comes up, read again shortly.
    */
-  | { kind: 'starting'; words: string }
+  | { kind: 'starting'; words: string; inLine: boolean }
   /** The chat, with the warning above it for a session no factory started. */
   | { kind: 'running'; warning: string }
   /**
@@ -313,10 +307,9 @@ export function sessionScreen(
   switch (session.status) {
     case 'starting':
       // A start still in the pool's line says why it waits; any other is the sandbox starting.
-      return {
-        kind: 'starting',
-        words: isWaiting(session.waiting) ? WAITING_WORDS[session.waiting] : STARTING_WORDS,
-      };
+      return isWaiting(session.waiting)
+        ? { kind: 'starting', words: WAITING_WORDS[session.waiting], inLine: true }
+        : { kind: 'starting', words: STARTING_WORDS, inLine: false };
     case 'running':
       return { kind: 'running', warning: UNPUSHED_CHANGES_WARNING };
     case 'stopped':

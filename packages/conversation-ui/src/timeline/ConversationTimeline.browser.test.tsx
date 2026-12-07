@@ -7,7 +7,8 @@ import { NodeId, ProviderTurnId, RunId } from '@consola/conversation';
 import type { OrchestrationV2TurnItem } from '@consola/conversation';
 import { act } from 'react';
 import type { ReactNode } from 'react';
-import { describe, expect, it } from 'vite-plus/test';
+import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { commands as pageCommands } from 'vite-plus/test/browser';
 
 import {
   assistantMessage,
@@ -21,6 +22,12 @@ import { frames, render } from '../testing/render.tsx';
 import { ConversationTimeline } from './ConversationTimeline.tsx';
 
 const ROWS = 2000;
+
+const commands = pageCommands as unknown as { reduceMotion(reduce: boolean): Promise<void> };
+
+afterEach(async () => {
+  await commands.reduceMotion(false);
+});
 
 const conversation = (count: number): OrchestrationV2TurnItem[] =>
   Array.from({ length: count }, (_, index) =>
@@ -368,8 +375,8 @@ describe('where the thread stands', () => {
     );
     // 52rem, and centred, where the pane has the room; a row's gutter from its edges where not.
     expect(item.right - item.left).toBe(width === 1400 ? 832 : 288);
+    // While it loads, its shape stands in the items' column (the line is a screen reader's alone).
     const loading = <ConversationTimeline projection={null} status="loading" />;
-    expect(await drawn(loading, '.cui-timeline-status')).toEqual(item);
     expect(await drawn(loading, '.cui-timeline-placeholder')).toEqual(item);
     expect(
       await drawn(
@@ -391,16 +398,35 @@ describe('where the thread stands', () => {
     ).toEqual(item);
   });
 
-  it('stands the shape of messages under the loading line, still, late and unsaid', async () => {
+  it('stands the shape of messages in the loading line’s place, late and unsaid', async () => {
     const view = await render(<ConversationTimeline projection={null} status="loading" />);
     const placeholder = view.container.querySelector<HTMLElement>('.cui-timeline-placeholder');
-    // A screen reader hears the line alone.
+    // A screen reader hears the line alone, and the page draws the shape alone.
     expect(placeholder?.getAttribute('aria-hidden')).toBe('true');
     expect(placeholder?.textContent).toBe('');
-    // It comes in once, after a moment, and nothing in it moves.
+    const line = view.container.querySelector<HTMLElement>('[role="status"]');
+    expect(line?.textContent).toBe('Loading the conversation…');
+    expect(line?.getBoundingClientRect().height).toBeLessThanOrEqual(1);
+    // A message's bubble, with two lines in it, then an answer's step and three lines of text.
+    expect(
+      placeholder?.querySelectorAll('.cui-placeholder-ask > .cui-placeholder-bone'),
+    ).toHaveLength(2);
+    expect(
+      placeholder?.querySelectorAll('.cui-placeholder-answer .cui-placeholder-bone'),
+    ).toHaveLength(4);
+    // It comes in once, after a moment; then a light passes along each line, over and over.
     const motions = placeholder?.getAnimations({ subtree: true }) ?? [];
-    expect(motions.map((motion) => motion.effect?.getTiming().iterations)).toEqual([1]);
-    expect(motions[0]?.effect?.getTiming().delay).toBeGreaterThanOrEqual(200);
+    const comingIn = motions.filter((motion) => motion.effect?.getTiming().iterations === 1);
+    const light = motions.filter((motion) => motion.effect?.getTiming().iterations === Infinity);
+    expect(comingIn.length).toBeGreaterThan(0);
+    for (const motion of comingIn) {
+      expect(motion.effect?.getTiming().delay).toBeGreaterThanOrEqual(200);
+    }
+    expect(light).toHaveLength(6);
+    // One line after another, from the bubble down.
+    const delays = light.map((motion) => Number(motion.effect?.getTiming().delay));
+    expect(delays).toEqual([...delays].sort((a, b) => a - b));
+    expect(new Set(delays).size).toBe(6);
     await expect
       .poll(() => placeholder && getComputedStyle(placeholder).opacity, { timeout: 5000 })
       .toBe('1');
@@ -413,6 +439,19 @@ describe('where the thread stands', () => {
       <ConversationTimeline projection={projectionOf(conversation(2))} status="reconnecting" />,
     );
     expect(view.container.querySelector('.cui-timeline-placeholder')).toBeNull();
+  });
+
+  it('keeps the shape of messages still for a person who asks for less motion', async () => {
+    await commands.reduceMotion(true);
+    const view = await render(<ConversationTimeline projection={null} status="loading" />);
+    const placeholder = view.container.querySelector<HTMLElement>('.cui-timeline-placeholder');
+    // It still waits a moment before it shows, and then it is simply there.
+    const motions = placeholder?.getAnimations({ subtree: true }) ?? [];
+    expect(motions.map((motion) => motion.effect?.getTiming().iterations)).toEqual([1]);
+    expect(motions[0]?.effect?.getTiming().delay).toBeGreaterThanOrEqual(200);
+    await expect
+      .poll(() => placeholder && getComputedStyle(placeholder).opacity, { timeout: 5000 })
+      .toBe('1');
   });
 
   it('never scrolls a view too short for the shape of messages', async () => {
