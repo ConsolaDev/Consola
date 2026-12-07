@@ -4,7 +4,8 @@ import { connect, createServer } from 'node:net';
 import type { Server as NetServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { memoryLog } from '@consola/logging/testing';
-import type { UpstreamTarget } from '../../application/ports.js';
+import type { MemoryLog } from '@consola/logging/testing';
+import type { Holder, UpstreamTarget } from '../../application/ports.js';
 import type { ProbeAnswer } from '../../application/probe.js';
 import { CannotListen, addressOf } from '../../domain/doors.js';
 import { bearerCheck, runTokenCheck, sha256 } from './hasher.js';
@@ -103,7 +104,7 @@ function internalDoor(
 ) {
   const asked: Array<{ target: UpstreamTarget; signal: AbortSignal }> = [];
   // The logger scrubs what the door holds, as the relay's does (`relaySecrets`).
-  const holder: { held(): string[] } = { held: () => [] };
+  const holder: Holder = { held: () => [] };
   const logged = memoryLog({ service: 'relay', secrets: () => holder.held() });
   const door = createInternalDoor({
     secret: SECRET,
@@ -339,7 +340,7 @@ async function listening(run: Handler, internal: Handler, maxBytes = 1024) {
 }
 
 /** The lines logged once `count` access lines are in: a door logs one after its answer has gone. */
-async function accessLines(logged: { lines(): Array<Record<string, unknown>> }, count: number) {
+async function accessLines(logged: MemoryLog, count: number) {
   const access = () => logged.lines().filter((line) => line.msg === 'answered a request');
   for (let tries = 0; tries < 200 && access().length < count; tries += 1) {
     await new Promise((settled) => setTimeout(settled, 5));
