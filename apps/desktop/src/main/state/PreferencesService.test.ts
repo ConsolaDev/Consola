@@ -31,7 +31,7 @@ describe('PreferencesService', () => {
       },
       snoozePresets: DEFAULT_SNOOZE_PRESETS,
       snoozeAtUsageLimit: false,
-      terminalLinks: 'local',
+      linkTarget: 'system',
       conversationRuntimeMode: 'approval-required',
     });
   });
@@ -74,7 +74,7 @@ describe('PreferencesService', () => {
       },
       snoozePresets: [{ kind: 'after', minutes: 30 }],
       snoozeAtUsageLimit: false,
-      terminalLinks: 'local',
+      linkTarget: 'system',
       conversationRuntimeMode: 'approval-required',
     });
   });
@@ -126,28 +126,49 @@ describe('PreferencesService', () => {
     expect(reloaded.get().worktreeCleanup.settledDays).toBe(7);
   });
 
-  it('keeps a stored terminal link rule, and falls back to local for anything else', () => {
-    fs.writeFileSync(file(), JSON.stringify({ terminalLinks: 'all' }));
+  it('keeps a stored link target, and falls back to the default browser for anything else', () => {
     const service = build();
+    fs.writeFileSync(file(), JSON.stringify({ linkTarget: 'consola' }));
     service.load();
-    expect(service.get().terminalLinks).toBe('all');
-    fs.writeFileSync(file(), JSON.stringify({ terminalLinks: 'sometimes' }));
+    expect(service.get().linkTarget).toBe('consola');
+    fs.writeFileSync(file(), JSON.stringify({ linkTarget: 'everywhere' }));
     service.load();
-    expect(service.get().terminalLinks).toBe('local');
+    expect(service.get().linkTarget).toBe('system');
   });
 
-  it('sets the terminal link rule, persists it, and ignores a value that is not a rule', () => {
+  it('carries the old terminal link rule over: only "every link in Consola" stays in Consola', () => {
+    const service = build();
+    const read = (stored: { linkTarget?: unknown; terminalLinks?: unknown }) => {
+      fs.writeFileSync(file(), JSON.stringify(stored));
+      service.load();
+      return service.get().linkTarget;
+    };
+    expect(read({ terminalLinks: 'all' })).toBe('consola');
+    expect(read({ terminalLinks: 'local' })).toBe('system');
+    expect(read({ terminalLinks: 'never' })).toBe('system');
+    expect(read({ terminalLinks: 'sometimes' })).toBe('system');
+    expect(read({})).toBe('system');
+    // A link target the person chose since wins over the old rule still in the file.
+    expect(read({ linkTarget: 'system', terminalLinks: 'all' })).toBe('system');
+    expect(read({ linkTarget: 'consola', terminalLinks: 'never' })).toBe('consola');
+    // A broken link target falls back to the old rule, not past it.
+    expect(read({ linkTarget: 7, terminalLinks: 'all' })).toBe('consola');
+    expect(service.get()).not.toHaveProperty('terminalLinks');
+  });
+
+  it('sets the link target, persists it, and ignores a value that is no target', () => {
     const service = build();
     service.load();
     const listener = vi.fn();
     service.onChange(listener);
-    service.setTerminalLinks('never');
-    service.setTerminalLinks('bogus');
-    expect(service.get().terminalLinks).toBe('never');
+    service.setLinkTarget('consola');
+    service.setLinkTarget('all');
+    service.setLinkTarget(undefined);
+    expect(service.get().linkTarget).toBe('consola');
     expect(listener).toHaveBeenCalledTimes(1);
     const next = build();
     next.load();
-    expect(next.get().terminalLinks).toBe('never');
+    expect(next.get().linkTarget).toBe('consola');
   });
 
   it("keeps the person's last access mode for new conversations, persists it, and ignores one that is no mode", () => {

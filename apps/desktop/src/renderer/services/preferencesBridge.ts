@@ -1,5 +1,5 @@
 import type { RuntimeMode } from '@consola/conversation';
-import type { TerminalLinkRule } from '../../shared/browser';
+import type { LinkTarget } from '../../shared/browser';
 import { DEFAULT_PREFERENCES } from '../../shared/preferences';
 import type { Preferences } from '../../shared/preferences';
 import type { WorktreeCleanupRules } from '../../shared/worktreeCleanup';
@@ -29,9 +29,9 @@ export const preferencesBridge = {
     await getAPI()?.setWorktreeCleanup(rules);
   },
 
-  /** Where a link clicked in a terminal opens. */
-  setTerminalLinks: async (rule: TerminalLinkRule): Promise<void> => {
-    await getAPI()?.setTerminalLinks(rule);
+  /** Where a link clicked in a conversation or a terminal opens. */
+  setLinkTarget: async (target: LinkTarget): Promise<void> => {
+    await getAPI()?.setLinkTarget(target);
   },
 
   /** The person has read the one-time explanation, in whichever window. */

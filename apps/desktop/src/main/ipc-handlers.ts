@@ -1548,8 +1548,8 @@ export function setupIpcHandlers(): boolean {
   ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_WORKTREE_CLEANUP, (_event, rules: unknown) =>
     preferences.setWorktreeCleanup(rules),
   );
-  ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_TERMINAL_LINKS, (_event, rule: unknown) =>
-    preferences.setTerminalLinks(rule),
+  ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_LINK_TARGET, (_event, target: unknown) =>
+    preferences.setLinkTarget(target),
   );
   /** The cleanup rules that apply in a workspace now: its own, none, or the global ones. */
   const cleanupRulesFor = (workspace: Workspace) =>
@@ -3580,7 +3580,7 @@ export function cleanupIpcHandlers(): void {
   worktreeCleanupService = null;
   ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_SESSION_DELETE_PREVIEW);
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_WORKTREE_CLEANUP);
-  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_TERMINAL_LINKS);
+  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_LINK_TARGET);
   ipcMain.removeHandler(IPC_CHANNELS.WORKTREE_CLEANUP_PREVIEW);
   ipcMain.removeHandler(IPC_CHANNELS.WORKTREE_CLEANUP_RUN);
   ipcMain.removeHandler(IPC_CHANNELS.WORKTREE_CLEANUP_HISTORY);
