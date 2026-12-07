@@ -8,6 +8,7 @@ import {
   CREATE_REFUSAL_STEP,
   creationAfter,
   entryPoints,
+  entryPointsOf,
   factoryOf,
   filesFor,
   IDLE,
@@ -430,6 +431,15 @@ describe('how work reaches it', () => {
     ]);
     expect(entryPoints(scratch, true)).toEqual(['A new session in Consola', 'A mention in Slack']);
     expect(entryPoints(scratch, false)).toEqual(['A new session in Consola']);
+  });
+
+  it('says where each way in comes from', () => {
+    expect(entryPointsOf(review, true).map((entry) => entry.source)).toEqual([
+      'github',
+      'github',
+      'consola',
+    ]);
+    expect(entryPointsOf(scratch, true).map((entry) => entry.source)).toEqual(['consola', 'slack']);
   });
 });
 

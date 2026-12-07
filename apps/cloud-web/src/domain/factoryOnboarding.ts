@@ -398,15 +398,34 @@ export function startsInWords(start: { provider: string; event: string }): strin
   return startWords(start);
 }
 
+/** A way work reaches the factory, with where it comes from (a start's provider, `consola`). */
+export type EntryPoint = { source: string; words: string };
+
 /**
  * The ways work reaches the factory: each of its starts, a new session in Consola, and a mention
  * of its Slack app while Slack is on for it (`slackOn`) and the origin uses Slack at all.
  */
-export function entryPoints(origin: Origin, slackOn: boolean): string[] {
+export function entryPointsOf(origin: Origin, slackOn: boolean): EntryPoint[] {
   const view = viewOf(origin);
-  const starts = [...new Set(view.starts.map(startsInWords))];
-  const slack = slackOn && view.connections.slack !== 'unused' ? [entryPointWords.slack] : [];
-  return [...starts, entryPointWords.session, ...slack];
+  const said = new Set<string>();
+  const starts: EntryPoint[] = [];
+  for (const start of view.starts) {
+    const words = startsInWords(start);
+    if (said.has(words)) continue;
+    said.add(words);
+    starts.push({ source: start.provider, words });
+  }
+  const session: EntryPoint = { source: 'consola', words: entryPointWords.session };
+  const slack: EntryPoint[] =
+    slackOn && view.connections.slack !== 'unused'
+      ? [{ source: 'slack', words: entryPointWords.slack }]
+      : [];
+  return [...starts, session, ...slack];
+}
+
+/** The ways work reaches the factory, in words (`entryPointsOf`). */
+export function entryPoints(origin: Origin, slackOn: boolean): string[] {
+  return entryPointsOf(origin, slackOn).map((entry) => entry.words);
 }
 
 /** Where a connection stands on the Ready screen. */
