@@ -16,8 +16,8 @@
  *   `fake.emit(bridge, 'onChanged', payload)` reaches every listener.
  *
  * Writes the renderer makes to records (`workspaceAPI.updateSession` and the
- * like) change the world and push it back, as main does, without main's field
- * filters, which main's own tests prove. Anything that needs a decision (a
+ * like) and to preferences change the world and push it back, as main does,
+ * without main's field filters, which main's own tests prove. Anything that needs a decision (a
  * harness switch, an automation's write) throws until a test scripts it, so
  * a test never passes on an answer it did not choose.
  *
@@ -243,6 +243,13 @@ export function installFakeBridge(target: Window = window): FakeBridge {
     const result = change();
     publish();
     return Promise.resolve(structuredClone(result));
+  }
+
+  /** Changes the preferences, then pushes them whole to every window, as main does. */
+  function writePreferences(change: () => void): Promise<void> {
+    change();
+    emitTo('preferencesAPI', 'onChanged', [world.preferences]);
+    return Promise.resolve();
   }
 
   function defaults(): Bridge {
@@ -639,27 +646,34 @@ export function installFakeBridge(target: Window = window): FakeBridge {
       },
       preferencesAPI: {
         get: async () => structuredClone(world.preferences),
-        setWorktreeCleanup: async (rules) => {
-          world.preferences.worktreeCleanup = rules;
-        },
-        setTerminalLinks: async (rule) => {
-          world.preferences.terminalLinks = rule;
-        },
-        setAutoSettleDays: async (days) => {
-          world.preferences.autoSettleDays = days;
-        },
-        acknowledgeAutoSettle: async () => {
-          world.preferences.hasExplainedAutoSettle = true;
-        },
-        setSnoozePresets: async (presets) => {
-          world.preferences.snoozePresets = presets;
-        },
-        setSnoozeAtUsageLimit: async (on) => {
-          world.preferences.snoozeAtUsageLimit = on;
-        },
-        setConversationRuntimeMode: async (mode) => {
-          world.preferences.conversationRuntimeMode = mode;
-        },
+        setWorktreeCleanup: (rules) =>
+          writePreferences(() => {
+            world.preferences.worktreeCleanup = rules;
+          }),
+        setLinkTarget: (target) =>
+          writePreferences(() => {
+            world.preferences.linkTarget = target;
+          }),
+        setAutoSettleDays: (days) =>
+          writePreferences(() => {
+            world.preferences.autoSettleDays = days;
+          }),
+        acknowledgeAutoSettle: () =>
+          writePreferences(() => {
+            world.preferences.hasExplainedAutoSettle = true;
+          }),
+        setSnoozePresets: (presets) =>
+          writePreferences(() => {
+            world.preferences.snoozePresets = presets;
+          }),
+        setSnoozeAtUsageLimit: (on) =>
+          writePreferences(() => {
+            world.preferences.snoozeAtUsageLimit = on;
+          }),
+        setConversationRuntimeMode: (mode) =>
+          writePreferences(() => {
+            world.preferences.conversationRuntimeMode = mode;
+          }),
         onChanged: listen('preferencesAPI', 'onChanged'),
       },
       worktreeCleanupAPI: {

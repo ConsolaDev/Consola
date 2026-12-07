@@ -379,11 +379,18 @@ test('the browser panel keeps typed tabs in memory and its settings render', asy
   await expect(tabs.getByRole('tab', { selected: true })).toHaveText('localhost:5173');
 
   const dialog = await settings(page);
-  await dialog.getByRole('button', { name: 'Browser links', exact: true }).click();
-  const links = dialog.getByRole('radiogroup', { name: 'Terminal links' });
-  await expect(links.getByRole('radio')).toHaveCount(3);
-  await links.getByRole('radio', { checked: false }).first().click();
-  await dialog.getByRole('button', { name: 'Browser', exact: true }).click();
+  // The app's Browser page and the workspace's share a name; each group says whose it is.
+  await dialog
+    .getByRole('group', { name: 'App', exact: true })
+    .getByRole('button', { name: 'Browser', exact: true })
+    .click();
+  const links = dialog.getByRole('combobox', { name: 'Open links in' });
+  await expect(links).toHaveValue('system');
+  await expect(links.getByRole('option')).toHaveText(['Your default browser', 'Consola']);
+  await dialog
+    .getByRole('group', { name: /^Workspace/ })
+    .getByRole('button', { name: 'Browser', exact: true })
+    .click();
   const agents = dialog.getByRole('switch', { name: /^Let agents use this workspace's browser/ });
   await expect(agents).toBeChecked();
   await agents.click();

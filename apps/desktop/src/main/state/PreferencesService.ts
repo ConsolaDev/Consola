@@ -1,7 +1,8 @@
+import type { LinkTarget } from '../../shared/browser';
 import {
   DEFAULT_PREFERENCES,
   isConversationRuntimeMode,
-  isTerminalLinkRule,
+  isLinkTarget,
 } from '../../shared/preferences';
 import type { Preferences } from '../../shared/preferences';
 import { normalizeRules } from '../../shared/worktreeCleanup';
@@ -9,6 +10,16 @@ import type { WorktreeCleanupRules } from '../../shared/worktreeCleanup';
 import { normalizeSnoozePresets } from '../../shared/snooze';
 import type { SnoozePresetSetting } from '../../shared/snooze';
 import type { JsonStateFile } from './JsonStateFile';
+
+/**
+ * Where links open. A stored `linkTarget` is kept. A file from before it holds the old terminal
+ * link rule (`terminalLinks`) instead: only "every link opens in Consola" (`all`) carries over, as
+ * Consola; its default (`local`), `never` and anything else open in the default browser.
+ */
+function readLinkTarget(linkTarget: unknown, terminalLinks: unknown): LinkTarget {
+  if (isLinkTarget(linkTarget)) return linkTarget;
+  return terminalLinks === 'all' ? 'consola' : DEFAULT_PREFERENCES.linkTarget;
+}
 
 /** Read stored preferences, falling back per field so one bad value costs only itself. */
 export function normalizePreferences(value: unknown): Preferences {
@@ -27,9 +38,7 @@ export function normalizePreferences(value: unknown): Preferences {
     worktreeCleanup: normalizeRules(row.worktreeCleanup),
     snoozePresets: normalizeSnoozePresets(row.snoozePresets),
     snoozeAtUsageLimit: row.snoozeAtUsageLimit === true,
-    terminalLinks: isTerminalLinkRule(row.terminalLinks)
-      ? row.terminalLinks
-      : DEFAULT_PREFERENCES.terminalLinks,
+    linkTarget: readLinkTarget(row.linkTarget, row.terminalLinks),
     conversationRuntimeMode: isConversationRuntimeMode(row.conversationRuntimeMode)
       ? row.conversationRuntimeMode
       : DEFAULT_PREFERENCES.conversationRuntimeMode,
@@ -87,10 +96,10 @@ export class PreferencesService {
     this.update({ worktreeCleanup: next });
   }
 
-  /** Where terminal links open. Anything that is not one of the three rules is ignored. */
-  public setTerminalLinks(rule: unknown): void {
-    if (!isTerminalLinkRule(rule)) return;
-    this.update({ terminalLinks: rule });
+  /** Where clicked links open. Anything that is not one of the two places is ignored. */
+  public setLinkTarget(target: unknown): void {
+    if (!isLinkTarget(target)) return;
+    this.update({ linkTarget: target });
   }
 
   /**

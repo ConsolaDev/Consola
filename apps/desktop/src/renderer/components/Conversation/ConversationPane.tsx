@@ -15,11 +15,7 @@ import {
   ModelPicker,
   SubagentStage,
 } from '@consola/conversation-ui';
-import type {
-  ComposerMenusSource,
-  ConversationAppHost,
-  ModelPickerProps,
-} from '@consola/conversation-ui';
+import type { ComposerMenusSource, ModelPickerProps } from '@consola/conversation-ui';
 import '@consola/conversation-ui/styles.css';
 import { CONVERSATION_IMAGE_ORIGINS } from '../../../shared/machineConversation';
 import type { TabFacts } from '../../sidePanel/tabKinds';
@@ -37,6 +33,7 @@ import { useNewSessionPicksStore } from '../../stores/newSessionPicksStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { isMac } from '../../utils/platform';
 import { swallowHeldKeyRepeats } from '../SidePanel/keyboardAfterClose';
+import { appHostOf } from './appHost';
 import { useComposerDraft, useQuestionDrafts } from './composerDrafts';
 import { FolderQuestion } from './FolderQuestion';
 import { rememberedSelection, useModelPick } from './modelPicks';
@@ -67,7 +64,8 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * An MCP app is drawn in its tool's place (42.43, CON-211) from the document main serves on its
  * own scheme, to an address main makes for this window and session (`appHostOf`); the frame is
  * `@consola/conversation-ui`'s, sandboxed, at an opaque origin, with messages taken only from its
- * own window. Nothing here listens to the page's messages: a frame can post to the window.
+ * own window. A link the person lets an app open opens in their own browser. Nothing here listens
+ * to the page's messages: a frame can post to the window.
  *
  * The composer's bottom row holds the model picker (`ModelControls`): the thread's own provider's
  * models as the host lists them (a session keeps its harness), their thinking levels, and beside it
@@ -371,21 +369,6 @@ function ConversationView({
       </SubagentStage>
     </ConversationDropArea>
   );
-}
-
-/**
- * What the timeline draws MCP apps with: each app's document from main's address for this window
- * and session, asked anew each time its frame opens, its commands run through the conversation,
- * and the page's own origin (the app reads it as its host's), which no document is served on.
- * No link is opened for an app (`openLink` is left out): the person's browser is a later choice.
- */
-function appHostOf(conversation: SessionConversation): ConversationAppHost {
-  return {
-    documentUrl: (app) => conversation.appDocumentUrl(app),
-    run: conversation.runAppCommand,
-    pageOrigin: window.location.origin,
-    platform: 'desktop',
-  };
 }
 
 /**
