@@ -929,7 +929,7 @@ export interface components {
         };
         /** @description A short-lived GitHub token for the session's one repository, with when it runs out. */
         RunnerGitToken: {
-            /** @description A secret: kept in the sandbox alone, never logged. */
+            /** @description A secret: kept in the sandbox alone, never logged. Opaque visible ASCII, the protocol's `isGitToken`: GitHub's stateless installation tokens are about 520 characters. */
             token: string;
             /** @description In whole seconds since the epoch. */
             expiresAt: number;

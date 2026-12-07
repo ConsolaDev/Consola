@@ -158,8 +158,10 @@ export {
 } from './messages.js';
 export {
   type BatchCall,
+  GIT_TOKEN_MAX,
   type GitToken,
   type HostFollowRequest,
+  isGitToken,
   isModelKey,
   isRunnerId,
   isSandboxId,

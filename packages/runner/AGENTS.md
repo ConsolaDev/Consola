@@ -153,7 +153,10 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   thread's stored events in the wire's JSON, spelled out since the runner
   imports no conversation package, so a client can read them; with
   `--record-thread <id>` one whose head names another thread, as an agent
-  could) and `recordModules.ts` (above). No other ring reaches it, so only
+  could), `gitTokens.ts` (`madeUpGitToken`: a made-up token in the shape of
+  GitHub's stateless installation tokens, 520 characters, for every test that
+  hands out, writes or scrubs one) and `recordModules.ts` (above). No other
+  ring reaches it, so only
   `*.test.ts` files, a test's `node` and `scripts/agent-run-smoke.ts`, which
   plays the cell with `standInCell.ts`, use it; it may reach `bin.ts` to run
   its command.
@@ -928,7 +931,8 @@ folder of the test's environment (`MACHINE_VARIABLES`), its own temporary
 folder as `TMPDIR` and the test's stand-ins, so no key or setting of the
 developer's shell reaches it: the long poll with the pool's token (the cell
 refuses a call without it), a start claimed at the number it was offered,
-with a made-up model key and a made-up `ghs_` token for
+with a made-up model key and a made-up token in GitHub's stateless shape
+(`madeUpGitToken`) for
 `sprocket/catalog-portal`; the update naming the sandbox first, then `running`
 at `http://127.0.0.1:<port>`, where the stand-in host answers; the token in
 the local sandbox's `workspace/.consola/git-token`, moved into place whole;

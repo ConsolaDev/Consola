@@ -3364,7 +3364,10 @@ against the contract:
 - `src/relayApp.test.ts`: the relay's resolve and calls, with its internal
   door stood in for on loopback;
 - `src/runnerPoolApp.test.ts`: the shared pool's runner routes, on the app
-  composed with a runner configured, with GitHub stood in for on loopback;
+  composed with a runner configured, with GitHub stood in for on loopback
+  (`testing/standInGitHub.ts`, whose tokens have the shape of GitHub's
+  stateless installation tokens, about 520 characters, so the runner's own
+  reader takes the app's real claim);
 - `src/companyApp.test.ts`: teams, factories, runs and cloud sessions. Its
   "every route" test asks every route the app has without a session and
   expects 401 from all but the ones that need none (`OPEN_ROUTES`), so a new

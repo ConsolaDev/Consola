@@ -704,6 +704,9 @@ describe('the pool end to end over HTTP', () => {
     const claimedAt = Math.floor(Date.now() / 1000);
     const claim = claimOf(await a.claim(id, 0), id);
     const [token] = sessionMints();
+    // In GitHub's stateless shape, past the 255 characters the protocol once capped a token at:
+    // the runner's own reader (`claimOf` reads the answer with `readSessionClaim`) takes it.
+    expect(token?.token.length).toBeGreaterThan(500);
     expect(claim).toEqual({
       lease: 1,
       leaseExpiresAt: expect.any(Number),

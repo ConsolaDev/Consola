@@ -19,9 +19,10 @@ import { makeSessionSecrets } from '../core/sessionSecrets.ts';
 import { CellUnreachable } from './cellApi.ts';
 import type { CellApi } from './cellApi.ts';
 import { makeRecordCopier } from './recordCopies.ts';
+import { madeUpGitToken } from '../testing/gitTokens.ts';
 
 const RUNNER_SECRET = 'runner-secret-sprocket-0123456789';
-const GIT_TOKEN = 'ghs_sprocketGitToken0123';
+const GIT_TOKEN = madeUpGitToken('record');
 const SESSION = 'session-sprocket-1';
 const OTHER = 'session-sprocket-2';
 const RUNNER = 'runner-sprocket-1';

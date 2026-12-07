@@ -21,14 +21,15 @@ import type { SecretSource, SessionSecrets } from '../core/sessionSecrets.ts';
 import { CellUnreachable } from './cellApi.ts';
 import type { CellApi } from './cellApi.ts';
 import { makeUpdateSender, makeWork, UPDATES_HELD_MAX } from './work.ts';
+import { madeUpGitToken } from '../testing/gitTokens.ts';
 import type { CopyState, SandboxSessions, Say, UnsaidEnd, Work, WorkTiming } from './work.ts';
 
 const RUNNER_ID = 'runner-sprocket';
 const POOL_TOKEN = 'pool-token-sprocket-0123456789';
 const MODEL_KEY = 'sk-ant-sprocket-model-key-0123';
-const GIT_TOKEN = 'ghs_sprocketGitToken0123';
-const FRESH_TOKEN = 'ghs_sprocketFreshToken4567';
-const SECOND_TOKEN = 'ghs_sprocketSecondToken8901';
+const GIT_TOKEN = madeUpGitToken('claim');
+const FRESH_TOKEN = madeUpGitToken('fresh');
+const SECOND_TOKEN = madeUpGitToken('second');
 const SECRETS = [POOL_TOKEN, MODEL_KEY, GIT_TOKEN, FRESH_TOKEN, SECOND_TOKEN];
 const REPOSITORY = 'sprocket/catalog-portal';
 const PEM = '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAsprocket\n-----END PUBLIC KEY-----\n';

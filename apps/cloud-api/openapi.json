@@ -4712,7 +4712,9 @@
         "properties": {
           "token": {
             "type": "string",
-            "description": "A secret: kept in the sandbox alone, never logged."
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "A secret: kept in the sandbox alone, never logged. Opaque visible ASCII, the protocol's `isGitToken`: GitHub's stateless installation tokens are about 520 characters."
           },
           "expiresAt": {
             "type": "integer",

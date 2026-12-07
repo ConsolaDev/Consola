@@ -44,6 +44,7 @@ import {
   SANDBOX_RECORD_FILE,
   STAND_IN_HOST,
 } from './testing/localProvider.ts';
+import { madeUpGitToken } from './testing/gitTokens.ts';
 import { StandInCell } from './testing/standInCell.ts';
 import type { CellCall, StandInClaim } from './testing/standInCell.ts';
 import { STAND_IN_RECORD_STARTED_AT, standInRecordEvents } from './testing/standInRecord.ts';
@@ -206,7 +207,8 @@ const LEFTOVER_ENV: NodeJS.ProcessEnv = {
 
 /** What a session's claim brings: the workspace's model key and a git token, made up. */
 const CLAIM_MODEL_KEY = 'sk-ant-sprocket-claim-0123456789';
-const CLAIM_GIT_TOKEN = 'ghs_sprocketClaimToken0123456789';
+/** In the shape of GitHub's stateless installation tokens: 520 characters (`madeUpGitToken`). */
+const CLAIM_GIT_TOKEN = madeUpGitToken('claim');
 /** Every secret a runner holding a session holds: none may reach its log or a call it makes. */
 const SESSION_SECRETS = [RUNNER_SECRET, CLAIM_MODEL_KEY, CLAIM_GIT_TOKEN];
 

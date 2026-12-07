@@ -657,7 +657,8 @@ parameter, never what it held.
   path names): the new `lease` and when it runs out (`leaseExpiresAt`), the
   `start` whole (read as `readCellMessage` reads a `session.start`, and for
   that session alone), the workspace's `modelKey` (`isModelKey`: 8 to 512
-  characters of visible ASCII), the `gitToken` (a `GitToken`) or `null`, null
+  characters of visible ASCII), the `gitToken` (a `GitToken`: its `token`
+  read by `isGitToken`, and its `expiresAt`) or `null`, null
   exactly when the start names no repository, and for a takeover the sandbox
   id, when the session started (`startedAt`) and where the copy stands
   (`copy`, a `RecordCopyPoint`, null when the cell's record is sealed already,
@@ -667,6 +668,15 @@ parameter, never what it held.
   not, never `null`). The host reads the follow request (`readHostFollowRequest`:
   `type` `follow` and `from`, the point to print the record again from). **No
   reason quotes the model key or a token**: a refusal names a field.
+- **A git token is opaque** (`isGitToken`): 1 to `GIT_TOKEN_MAX` (4096)
+  characters of visible ASCII, nothing about its format. GitHub's installation
+  tokens are stateless since 2026-11-30 (`ghs_<app id>_<JWT>`, about 520
+  characters, longer as GitHub adds claims) and GitHub documents no maximum,
+  so the cap only bounds what a reader holds. A cap of 255 refused every one of
+  them, and every claim with it, until 2026-12-07. Visible ASCII stays: the
+  sandbox's credential helper prints `password=<token>` from the token file's
+  first line, so a line break must never reach it. The cloud app's contract
+  says the same (`RunnerGitToken`'s `maxLength`).
 - **The query** is `runnerId`, `slots` (a whole number from 0 to
   `RUNNER_SLOTS_MAX`, 1000), `harnesses` (known harnesses, comma-separated,
   each once, at least one) and `takeovers`, which is `1` or left out. A

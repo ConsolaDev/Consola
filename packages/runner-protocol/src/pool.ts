@@ -291,7 +291,21 @@ export function isModelKey(value: unknown): value is string {
   );
 }
 
-const GIT_TOKEN_MAX = 255;
+/**
+ * The most characters of a git token. GitHub's installation tokens are stateless since 2026
+ * (`ghs_<app id>_<JWT>`, about 520 characters, longer as GitHub adds claims), and GitHub documents
+ * no maximum, so the cap is generous: it bounds what a reader holds, never a token's format.
+ */
+export const GIT_TOKEN_MAX = 4096;
+
+/**
+ * A git token, read as opaque: 1 to `GIT_TOKEN_MAX` characters of visible ASCII. Visible ASCII
+ * alone, so no line break or space reaches git's credential protocol (the sandbox's helper prints
+ * `password=<token>` from the token file's first line).
+ */
+export function isGitToken(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= GIT_TOKEN_MAX && isVisibleAscii(value);
+}
 
 /** A time in whole seconds since the epoch, above 0, as `SandboxLinkReport.endsBy` is. */
 const isEpochSeconds = (value: unknown): value is number => isWholeNumber(value) && value > 0;
@@ -304,9 +318,7 @@ function readGitToken(value: unknown, field: string): ReadResult<GitToken> {
   const fields = fieldProblem(value, ['token', 'expiresAt'], `\`${field}\``);
   if (fields !== null) return refused(fields);
   const { token, expiresAt } = value;
-  if (typeof token !== 'string' || token.length > GIT_TOKEN_MAX || !isVisibleAscii(token)) {
-    return refused(`\`${field}.token\` is not a git token`);
-  }
+  if (!isGitToken(token)) return refused(`\`${field}.token\` is not a git token`);
   if (!isEpochSeconds(expiresAt)) {
     return refused(`\`${field}.expiresAt\` is not a time in whole seconds`);
   }

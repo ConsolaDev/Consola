@@ -1,5 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import {
+  GIT_TOKEN_MAX,
   HARNESSES,
   LEASE_SECONDS,
   OFFER_HOLD_SECONDS,
@@ -207,9 +208,14 @@ const body = <Schema extends z.ZodType>(schema: Schema) => ({
 
 const GitToken = z
   .strictObject({
-    token: z.string().openapi({
-      description: 'A secret: kept in the sandbox alone, never logged.',
-    }),
+    token: z
+      .string()
+      .min(1)
+      .max(GIT_TOKEN_MAX)
+      .openapi({
+        description:
+          "A secret: kept in the sandbox alone, never logged. Opaque visible ASCII, the protocol's `isGitToken`: GitHub's stateless installation tokens are about 520 characters.",
+      }),
     expiresAt: Epoch,
   })
   .openapi('RunnerGitToken', {

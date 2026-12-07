@@ -47,13 +47,14 @@ import type { CellApi } from './cellApi.ts';
 import { makeRecordCopier } from './recordCopies.ts';
 import type { RecordCopier } from './recordCopies.ts';
 import { makeSandboxSessions } from './sandboxSessions.ts';
+import { madeUpGitToken } from '../testing/gitTokens.ts';
 import type { SandboxSessions } from './work.ts';
 
 const RUNNER_SECRET = 'runner-secret-sprocket-0123456789';
-const GIT_TOKEN = 'ghs_sprocketGitToken0123';
-const FRESH_TOKEN = 'ghs_sprocketFreshToken4567';
+const GIT_TOKEN = madeUpGitToken('claim');
+const FRESH_TOKEN = madeUpGitToken('fresh');
 /** The token a runner that went away wrote into its sandbox: not this runner's to scrub. */
-const OLD_TOKEN = 'ghs_sprocketOldToken8901';
+const OLD_TOKEN = madeUpGitToken('old');
 const ANTHROPIC_KEY = 'sk-ant-sprocket-0123';
 const OPENAI_KEY = 'sk-openai-sprocket-0123';
 /** The model key a claim brings, by its session's harness: the workspace's. */

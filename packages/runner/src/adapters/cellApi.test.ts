@@ -23,6 +23,7 @@ import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { SAFE_REASON_MAX } from '../core/runnerDecisions.ts';
 import { CellUnreachable, CELL_CALL_TIMEOUT, makeCellApi, WORK_CALL_TIMEOUT } from './cellApi.ts';
 import type { CellApi } from './cellApi.ts';
+import { madeUpGitToken } from '../testing/gitTokens.ts';
 
 /**
  * The runner's client of cloud-api's runner routes, against a stand-in cell on loopback: each
@@ -144,7 +145,7 @@ const CLAIM = {
   leaseExpiresAt: 1_800_000_090,
   start: START,
   modelKey: 'sk-ant-sprocket-model-key-0123456789',
-  gitToken: { token: 'ghs_sprocketGitToken0123456789', expiresAt: 1_800_003_600 },
+  gitToken: { token: madeUpGitToken('claim'), expiresAt: 1_800_003_600 },
   takeover: null,
 };
 const RENEWAL = { leaseExpiresAt: 1_800_000_180, stop: false };
