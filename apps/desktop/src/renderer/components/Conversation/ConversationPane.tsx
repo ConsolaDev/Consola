@@ -35,6 +35,7 @@ import { isMac } from '../../utils/platform';
 import { swallowHeldKeyRepeats } from '../SidePanel/keyboardAfterClose';
 import { appHostOf } from './appHost';
 import { useComposerDraft, useQuestionDrafts } from './composerDrafts';
+import { conversationLinkHandler } from './conversationLinks';
 import { FolderQuestion } from './FolderQuestion';
 import { rememberedSelection, useModelPick } from './modelPicks';
 import { sendAgain } from './sendAgain';
@@ -64,8 +65,13 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * An MCP app is drawn in its tool's place (42.43, CON-211) from the document main serves on its
  * own scheme, to an address main makes for this window and session (`appHostOf`); the frame is
  * `@consola/conversation-ui`'s, sandboxed, at an opaque origin, with messages taken only from its
- * own window. A link the person lets an app open opens in their own browser. Nothing here listens
- * to the page's messages: a frame can post to the window.
+ * own window. A link an app asks to open opens in the person's default browser, only from a click
+ * in the app. Nothing here listens to the page's messages: a frame can post to the window.
+ *
+ * A plain click on a web link in the conversation opens in the session's Browser tab once the
+ * person chose Consola in Settings › Browser › "Open links in" (`conversationLinkHandler`), as a
+ * terminal's links do; otherwise, and for a click with ⌘, Ctrl, Shift or Alt, in their default
+ * browser. A subagent's timeline does the same.
  *
  * The composer's bottom row holds the model picker (`ModelControls`): the thread's own provider's
  * models as the host lists them (a session keeps its harness), their thinking levels, and beside it
@@ -177,6 +183,7 @@ function ConversationView({
   const usageLimit = useComposerUsageLimit(sessionId);
   const toolCallVisibility = useSettingsStore((state) => state.toolCallVisibility);
   const appHost = useMemo(() => appHostOf(conversation), [conversation]);
+  const openLink = useMemo(() => conversationLinkHandler(sessionId), [sessionId]);
   const loadLocalImage = useCallback(
     (path: string) => conversationBridge.readImage(sessionId, path),
     [sessionId],
@@ -290,6 +297,7 @@ function ConversationView({
     onOpenSubagent: subagents.offered ? conversation.subagents.open : undefined,
     returnToSubagent: subagents.returnTo ?? undefined,
     onReturned: conversation.subagents.returned,
+    onOpenLink: openLink,
     ...folder,
   };
   // The pane is the conversation's drop area: files dropped anywhere on it join the composer's
