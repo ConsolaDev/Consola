@@ -460,7 +460,7 @@ export async function composeApi(
     log,
   });
 
-  const app = createFrontDoor({ publicUrl: config.publicUrl, originExempt: ORIGIN_EXEMPT });
+  const app = createFrontDoor({ publicUrl: config.publicUrl, originExempt: ORIGIN_EXEMPT, log });
 
   registerAccountRoutes(app, {
     handleAuth: (request) => auth.handler(request),
