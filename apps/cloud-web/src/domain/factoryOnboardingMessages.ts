@@ -365,8 +365,9 @@ export function nameReaction(name: string, templateName: string | null): string 
   const trimmed = name.trim();
   const length = Array.from(trimmed).length;
   if (length === 0) return 'Every factory needs a name.';
-  if (templateName !== null && trimmed === templateName)
+  if (templateName !== null && trimmed === templateName) {
     return 'Keep the template’s name, or make it yours.';
+  }
   if (length <= 3) return 'Short and to the point.';
   if (length <= 16) return 'Looks right at home in the sidebar.';
   if (length <= 32) return 'Says what it does.';

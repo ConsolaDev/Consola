@@ -102,13 +102,16 @@ export function GoalStep({
   useEffect(() => search.current?.focus(), []);
 
   // The choice follows the row shown, as the search or the templates' arrival hides it.
+  const shownOrigin = shown?.origin ?? null;
   useEffect(() => {
-    if (shown !== null && shown.id !== chosenId) onChoose(shown.origin);
-  });
+    if (shownOrigin !== null && shownId !== chosenId) onChoose(shownOrigin);
+  }, [shownOrigin, shownId, chosenId, onChoose]);
 
   useEffect(() => {
-    if (shownId) document.getElementById(optionId(shownId))?.scrollIntoView({ block: 'nearest' });
-  });
+    if (shownId) {
+      document.getElementById(`${listId}-${shownId}`)?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [listId, shownId]);
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (!isListKey(event.key)) return;

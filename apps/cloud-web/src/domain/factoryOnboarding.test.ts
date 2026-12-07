@@ -341,7 +341,7 @@ Review the change carefully.
 
 describe('making the factory', () => {
   const files = filesFor(review, { harness: 'claude', repositories: [] });
-  const run = (...events: Parameters<typeof creationAfter>[1][]): Creation =>
+  const run = (...events: Array<Parameters<typeof creationAfter>[1]>): Creation =>
     events.reduce(creationAfter, IDLE);
   const unavailable: FactorySave = { kind: 'unavailable' };
 

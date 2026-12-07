@@ -289,8 +289,8 @@ export function factorySettingsAddress(origin: string, factoryId: string): strin
 export function likelyHandle(name: string): string {
   const handle = name
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+    .replaceAll(/[^a-z0-9]+/g, '-')
+    .replaceAll(/^-+|-+$/g, '');
   return handle === '' ? 'factory' : handle;
 }
 
