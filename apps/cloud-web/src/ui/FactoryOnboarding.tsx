@@ -1,6 +1,6 @@
 import { ArrowRight, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, RefObject } from 'react';
 import { afterQuietRead, refreshesOnShow } from '../domain/connections';
 import type { ConnectionsState } from '../domain/connections';
 import { gitHubStatus } from '../domain/connectionsCatalogue';
@@ -150,6 +150,31 @@ function useReads(workspaceId: string, factoryId: string | null) {
 }
 
 /**
+ * Whether the step's body has more below what shows, so the action row draws a hairline over
+ * what scrolls under it. Measured as the body scrolls and as it or its content changes size.
+ */
+function useScrolledUnder(scroller: RefObject<HTMLElement | null>, step: StepId): boolean {
+  const [under, setUnder] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each step's body is a new element, measured afresh.
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    const measure = () =>
+      setUnder(element.scrollTop + element.clientHeight < element.scrollHeight - 1);
+    measure();
+    element.addEventListener('scroll', measure, { passive: true });
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(element);
+    if (element.firstElementChild) sizes.observe(element.firstElementChild);
+    return () => {
+      element.removeEventListener('scroll', measure);
+      sizes.disconnect();
+    };
+  }, [scroller, step]);
+  return under;
+}
+
+/**
  * Making the factory, one event at a time through the domain's machine, with the state kept in a
  * ref too, so an answer that lands after a re-render reads where the making stands now.
  */
@@ -231,6 +256,7 @@ export function FactoryOnboarding({
   const { creation, dispatch, now: creationNow } = useCreation();
   const made = factoryOf(creation);
   const reads = useReads(workspace.id, made?.id ?? null);
+  const scrolledUnder = useScrolledUnder(body, step);
 
   const steps = stepsFor(draft.origin, { firstRun: firstRun || introAsked });
   const index = Math.max(steps.indexOf(step), 0);
@@ -514,6 +540,7 @@ export function FactoryOnboarding({
           </div>
         )}
 
+        {/* The step scrolls under a row of actions that stays put. */}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: it hears Enter from the fields inside, which keep their own roles. */}
         <div
           ref={body}
@@ -523,82 +550,86 @@ export function FactoryOnboarding({
           data-direction={direction}
           onKeyDown={onKeyDown}
         >
-          {step === 'intro' && <IntroStep headingId={titleId} slide={slide} />}
-          {step === 'goal' && (
-            <GoalStep
-              headingId={titleId}
-              templates={reads.templates}
-              chosen={draft.origin}
-              query={goalQuery}
-              words={goalWords}
-              onChoose={(origin) => change(withOrigin(draft, origin))}
-              onQuery={setGoalQuery}
-              onRetry={reads.loadTemplates}
-            />
-          )}
-          {step === 'github' && (
-            <GitHubStep
-              headingId={titleId}
-              need={view.connections.github}
-              factoryName={shownName(draft)}
-              workspace={workspace}
-              connections={reads.connections}
-              repositories={draft.repositories}
-              onRepositories={(repositories) => change(withRepositories(draft, repositories))}
-              onRefresh={reads.refreshConnections}
-            />
-          )}
-          {step === 'details' && (
-            <DetailsStep
-              headingId={titleId}
-              name={draft.name}
-              teamId={draft.teamId}
-              teams={teams}
-              problems={detailProblems}
-              apiWords={createDetailWords}
-              onName={(name) => change(withName(draft, name))}
-              onTeam={(teamId) => change(withTeam(draft, teamId))}
-            />
-          )}
-          {step === 'model' && (
-            <ModelStep
-              headingId={titleId}
-              harness={draft.harness}
-              keys={reads.keys}
-              workspace={workspace}
-              createWords={
-                creation.kind === 'fill-failed'
-                  ? fillRefusalWords(creation.reason)
-                  : createModelWords
-              }
-              onHarness={(harness) => {
-                if (!busy && made === null) change(withHarness(draft, harness));
-              }}
-              onKeysChanged={reads.loadKeys}
-            />
-          )}
-          {step === 'slack' && made && (
-            <SlackStep
-              headingId={titleId}
-              need={view.connections.slack}
-              factory={made}
-              workspace={workspace}
-              app={reads.slackApp}
-            />
-          )}
-          {step === 'ready' && made && (
-            <ReadyStep
-              headingId={titleId}
-              factory={made}
-              items={ready.items}
-              missingRequired={ready.missingRequired}
-              fillWords={creation.kind === 'fill-failed' ? fillRefusalWords(creation.reason) : null}
-              onFinish={(address) => close(address)}
-            />
-          )}
+          <div className="fo-step-content">
+            {step === 'intro' && <IntroStep headingId={titleId} slide={slide} />}
+            {step === 'goal' && (
+              <GoalStep
+                headingId={titleId}
+                templates={reads.templates}
+                chosen={draft.origin}
+                query={goalQuery}
+                words={goalWords}
+                onChoose={(origin) => change(withOrigin(draft, origin))}
+                onQuery={setGoalQuery}
+                onRetry={reads.loadTemplates}
+              />
+            )}
+            {step === 'github' && (
+              <GitHubStep
+                headingId={titleId}
+                need={view.connections.github}
+                factoryName={shownName(draft)}
+                workspace={workspace}
+                connections={reads.connections}
+                repositories={draft.repositories}
+                onRepositories={(repositories) => change(withRepositories(draft, repositories))}
+                onRefresh={reads.refreshConnections}
+              />
+            )}
+            {step === 'details' && (
+              <DetailsStep
+                headingId={titleId}
+                name={draft.name}
+                teamId={draft.teamId}
+                teams={teams}
+                problems={detailProblems}
+                apiWords={createDetailWords}
+                onName={(name) => change(withName(draft, name))}
+                onTeam={(teamId) => change(withTeam(draft, teamId))}
+              />
+            )}
+            {step === 'model' && (
+              <ModelStep
+                headingId={titleId}
+                harness={draft.harness}
+                keys={reads.keys}
+                workspace={workspace}
+                createWords={
+                  creation.kind === 'fill-failed'
+                    ? fillRefusalWords(creation.reason)
+                    : createModelWords
+                }
+                onHarness={(harness) => {
+                  if (!busy && made === null) change(withHarness(draft, harness));
+                }}
+                onKeysChanged={reads.loadKeys}
+              />
+            )}
+            {step === 'slack' && made && (
+              <SlackStep
+                headingId={titleId}
+                need={view.connections.slack}
+                factory={made}
+                workspace={workspace}
+                app={reads.slackApp}
+              />
+            )}
+            {step === 'ready' && made && (
+              <ReadyStep
+                headingId={titleId}
+                factory={made}
+                items={ready.items}
+                missingRequired={ready.missingRequired}
+                fillWords={
+                  creation.kind === 'fill-failed' ? fillRefusalWords(creation.reason) : null
+                }
+                onFinish={(address) => close(address)}
+              />
+            )}
+          </div>
         </div>
 
-        <div className="fo-actions">
+        <div className="fo-actions" data-scrolled-under={scrolledUnder ? '' : undefined}>
           <button
             ref={primary}
             type="button"
@@ -611,14 +642,14 @@ export function FactoryOnboarding({
             {arrow && <ArrowRight size={14} aria-hidden="true" className="fo-next-arrow" />}
           </button>
           {step === 'model' && mayRetry(creation) && (
-              <button
-                type="button"
-                className="fo-back"
-                onClick={() => go(nextStep(steps, step), 'forward')}
-              >
-                {ACTION_WORDS.continue}
-              </button>
-            )}
+            <button
+              type="button"
+              className="fo-back"
+              onClick={() => go(nextStep(steps, step), 'forward')}
+            >
+              {ACTION_WORDS.continue}
+            </button>
+          )}
           {step === 'ready' && made && readyPage === 'session' && (
             <button
               type="button"

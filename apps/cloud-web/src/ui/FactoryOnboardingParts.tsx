@@ -92,8 +92,23 @@ export function StepHeading({
 }
 
 /**
+ * Choices whose cards hold controls once chosen: a fieldset, which may hold them, where a
+ * radiogroup may hold radios alone, under its question.
+ */
+export function ChoiceGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <fieldset className="fo-choices">
+      <legend className="fo-group-label">{label}</legend>
+      {children}
+    </fieldset>
+  );
+}
+
+/**
  * A choice drawn as a card, its radio unseen and still what the keyboard and a screen reader
- * work: an icon tile, a name with a badge, a line of detail, and the radio's mark.
+ * work: an icon tile, a name with a badge, a line of detail, and the radio's mark. Chosen, the
+ * card opens on what the choice asks for (`children`), so its action sits in the card, not beside
+ * the dialog's own; `flush` draws that edge to edge, for a section with insets of its own.
  */
 export function ChoiceCard({
   name,
@@ -107,6 +122,8 @@ export function ChoiceCard({
   aside,
   onChoose,
   inputRef,
+  flush = false,
+  children,
 }: {
   name: string;
   group: string;
@@ -119,33 +136,50 @@ export function ChoiceCard({
   aside?: ReactNode;
   onChoose: () => void;
   inputRef?: Ref<HTMLInputElement>;
+  flush?: boolean;
+  children?: ReactNode;
 }) {
+  // A card chosen after the step showed opens below what may be in view: it scrolls into view.
+  const body = useRef<HTMLDivElement>(null);
+  const wasChecked = useRef(checked);
+  useEffect(() => {
+    if (checked && !wasChecked.current) body.current?.scrollIntoView({ block: 'nearest' });
+    wasChecked.current = checked;
+  }, [checked]);
+
   return (
-    <label
+    <div
       className="fo-choice"
       data-checked={checked ? '' : undefined}
       data-disabled={disabled ? '' : undefined}
     >
-      <input
-        ref={inputRef}
-        type="radio"
-        className="fo-choice-input"
-        name={group}
-        value={name}
-        checked={checked}
-        disabled={disabled}
-        onChange={onChoose}
-      />
-      <span className="fo-choice-icon">{icon}</span>
-      <span className="fo-choice-copy">
-        <span className="fo-choice-name">
-          {title}
-          {badge && <span className="fo-badge">{badge}</span>}
+      <label className="fo-choice-row">
+        <input
+          ref={inputRef}
+          type="radio"
+          className="fo-choice-input"
+          name={group}
+          value={name}
+          checked={checked}
+          disabled={disabled}
+          onChange={onChoose}
+        />
+        <span className="fo-choice-icon">{icon}</span>
+        <span className="fo-choice-copy">
+          <span className="fo-choice-name">
+            {title}
+            {badge && <span className="fo-badge">{badge}</span>}
+          </span>
+          <span className="fo-choice-detail">{detail}</span>
         </span>
-        <span className="fo-choice-detail">{detail}</span>
-      </span>
-      {aside ?? <span className="fo-choice-mark" aria-hidden="true" />}
-    </label>
+        {aside ?? <span className="fo-choice-mark" aria-hidden="true" />}
+      </label>
+      {checked && children !== undefined && (
+        <div ref={body} className="fo-choice-body" data-flush={flush ? '' : undefined}>
+          {children}
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -53,7 +53,13 @@ import { openInNewTab, pageOrigin } from '../services/address';
 import { startGitHubConnect } from '../services/api';
 import { TryAgain } from './ConnectionParts';
 import { FactorySlackSection } from './FactorySlackSection';
-import { ChoiceCard, CopyButton, DrawnCheck, StepHeading } from './FactoryOnboardingParts';
+import {
+  ChoiceCard,
+  ChoiceGroup,
+  CopyButton,
+  DrawnCheck,
+  StepHeading,
+} from './FactoryOnboardingParts';
 import { ServiceMark } from './serviceMarks';
 
 /*
@@ -244,25 +250,48 @@ function WhoConnects({
     });
   }
 
-  const connectButton = (
-    <button
-      type="button"
-      className={connect.kind === 'opened' ? 'button' : 'button primary'}
-      disabled={connect.kind === 'opening'}
-      onClick={() => void open()}
-    >
-      <ServiceMark service="github" size={14} />
-      {connect.kind === 'opening' ? OPENING_GITHUB : CONNECT_GITHUB}
-      <ArrowUpRight size={14} aria-hidden="true" />
-    </button>
+  // Connect GitHub sits in the chosen card: the person's own install's main action, or, once
+  // someone else installed the app, the quiet way to connect it here.
+  const connectRow = (primary: boolean) => (
+    <>
+      <div className="fo-row">
+        <button
+          type="button"
+          className={primary && connect.kind !== 'opened' ? 'button primary' : 'button'}
+          disabled={connect.kind === 'opening'}
+          onClick={() => void open()}
+        >
+          <ServiceMark service="github" size={14} />
+          {connect.kind === 'opening' ? OPENING_GITHUB : CONNECT_GITHUB}
+          <ArrowUpRight size={14} aria-hidden="true" />
+        </button>
+        {connect.kind === 'opened' && (
+          <TryAgainLike
+            pending={checking}
+            label={CHECK_AGAIN}
+            onPress={() => {
+              setChecking(true);
+              void onRefresh().then(() => setChecking(false));
+            }}
+          />
+        )}
+      </div>
+      {connect.kind === 'opened' && (
+        <p className="fo-quiet" role="status">
+          {GITHUB_WAITING}
+        </p>
+      )}
+      {connect.kind === 'failed' && (
+        <p className="fo-error" role="alert">
+          {connect.words}
+        </p>
+      )}
+    </>
   );
 
   return (
     <div className="fo-who">
-      <div className="fo-choices" role="radiogroup" aria-label={GITHUB_WHO_LABEL}>
-        <span className="fo-group-label" aria-hidden="true">
-          {GITHUB_WHO_LABEL}
-        </span>
+      <ChoiceGroup label={GITHUB_WHO_LABEL}>
         <ChoiceCard
           inputRef={first}
           name="me"
@@ -272,7 +301,9 @@ function WhoConnects({
           title={GITHUB_WHO.me.name}
           detail={GITHUB_WHO.me.detail}
           onChoose={() => setWho('me')}
-        />
+        >
+          {connectRow(true)}
+        </ChoiceCard>
         <ChoiceCard
           name="someone"
           group={group}
@@ -281,47 +312,20 @@ function WhoConnects({
           title={GITHUB_WHO.someone.name}
           detail={GITHUB_WHO.someone.detail}
           onChoose={() => setWho('someone')}
-        />
-      </div>
-      <div key={who} className="fo-who-body">
-        {who === 'someone' && (
-          <>
-            {installUrl !== null ? (
-              <CopyButton
-                text={installUrl}
-                label={COPY_INSTALL_LINK}
-                copiedWords={INSTALL_LINK_COPIED}
-              />
-            ) : (
-              <span className="fo-bone fo-bone-button" aria-hidden="true" />
-            )}
-            <p className="fo-quiet">{SOMEONE_ELSE_THEN}</p>
-          </>
-        )}
-        <div className="fo-row">
-          {connectButton}
-          {connect.kind === 'opened' && (
-            <TryAgainLike
-              pending={checking}
-              label={CHECK_AGAIN}
-              onPress={() => {
-                setChecking(true);
-                void onRefresh().then(() => setChecking(false));
-              }}
+        >
+          {installUrl !== null ? (
+            <CopyButton
+              text={installUrl}
+              label={COPY_INSTALL_LINK}
+              copiedWords={INSTALL_LINK_COPIED}
             />
+          ) : (
+            <span className="fo-bone fo-bone-button" aria-hidden="true" />
           )}
-        </div>
-        {connect.kind === 'opened' && (
-          <p className="fo-quiet" role="status">
-            {GITHUB_WAITING}
-          </p>
-        )}
-        {connect.kind === 'failed' && (
-          <p className="fo-error" role="alert">
-            {connect.words}
-          </p>
-        )}
-      </div>
+          <p className="fo-quiet">{SOMEONE_ELSE_THEN}</p>
+          {connectRow(false)}
+        </ChoiceCard>
+      </ChoiceGroup>
     </div>
   );
 }
@@ -473,43 +477,38 @@ export function SlackStep({
       {app?.kind === 'not-configured' ? (
         <FactorySlackSection factory={factory} workspace={workspace} slackOpens="new-tab" />
       ) : (
-        <>
-          <div className="fo-choices" role="radiogroup" aria-label={SLACK_WHO_LABEL}>
-            <span className="fo-group-label" aria-hidden="true">
-              {SLACK_WHO_LABEL}
-            </span>
-            <ChoiceCard
-              inputRef={first}
-              name="me"
-              group={group}
-              checked={who === 'me'}
-              icon={<ServiceMark service="slack" size={18} />}
-              title={SLACK_WHO.me.name}
-              detail={SLACK_WHO.me.detail}
-              onChoose={() => setWho('me')}
-            />
-            <ChoiceCard
-              name="someone"
-              group={group}
-              checked={who === 'someone'}
-              icon={<Send size={18} aria-hidden="true" />}
-              title={SLACK_WHO.someone.name}
-              detail={SLACK_WHO.someone.detail}
-              onChoose={() => setWho('someone')}
-            />
-          </div>
-          <div key={who} className="fo-who-body fo-slack">
-            {who === 'me' ? (
+        <ChoiceGroup label={SLACK_WHO_LABEL}>
+          <ChoiceCard
+            inputRef={first}
+            name="me"
+            group={group}
+            checked={who === 'me'}
+            icon={<ServiceMark service="slack" size={18} />}
+            title={SLACK_WHO.me.name}
+            detail={SLACK_WHO.me.detail}
+            onChoose={() => setWho('me')}
+            flush
+          >
+            <div className="fo-slack">
               <FactorySlackSection factory={factory} workspace={workspace} slackOpens="new-tab" />
-            ) : (
-              <CopyButton
-                text={factorySettingsAddress(pageOrigin(), factory.id)}
-                label={COPY_SETTINGS_LINK}
-                copiedWords={SETTINGS_LINK_COPIED}
-              />
-            )}
-          </div>
-        </>
+            </div>
+          </ChoiceCard>
+          <ChoiceCard
+            name="someone"
+            group={group}
+            checked={who === 'someone'}
+            icon={<Send size={18} aria-hidden="true" />}
+            title={SLACK_WHO.someone.name}
+            detail={SLACK_WHO.someone.detail}
+            onChoose={() => setWho('someone')}
+          >
+            <CopyButton
+              text={factorySettingsAddress(pageOrigin(), factory.id)}
+              label={COPY_SETTINGS_LINK}
+              copiedWords={SETTINGS_LINK_COPIED}
+            />
+          </ChoiceCard>
+        </ChoiceGroup>
       )}
     </>
   );

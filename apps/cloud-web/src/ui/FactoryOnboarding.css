@@ -30,10 +30,12 @@
   box-shadow: 0 32px 80px -24px rgba(17, 17, 17, 0.28);
 }
 
-/* A dialog closed is the browser's `display: none`; only an open one is laid out. */
+/* A dialog closed is the browser's `display: none`; only an open one is laid out. Its one row is
+   the dialog's height, however tall the step, which scrolls inside it. */
 .fo[open] {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 404px);
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .fo::backdrop {
@@ -42,13 +44,15 @@
 
 /* --- the step ------------------------------------------------------------ */
 
+/* The column: the progress bar, the step, which scrolls, and the actions pinned under it on the
+   dialog's surface. Nothing in the step ever runs under the actions. */
 .fo-form {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: 40px var(--fo-gutter) 28px;
-  overflow-y: auto;
+  padding: 40px var(--fo-gutter) 0;
+  overflow: hidden;
 }
 
 .fo-progress {
@@ -86,16 +90,28 @@
   transform: scaleX(1);
 }
 
+/* The step's body scrolls in the column's whole width, so its scrollbar sits at the column's edge
+   and the keyboard's outlines have room inside it. */
 .fo-step {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
+  margin: 0 calc(-1 * var(--fo-gutter));
+  padding: 4px var(--fo-gutter) 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.fo-step-content {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
 }
 
 /* The intro's slide sits in the middle of the column, its actions still at the foot. */
-.fo-step[data-step="intro"] {
-  flex: 1;
-  justify-content: center;
+.fo-step[data-step="intro"] > .fo-step-content {
+  margin-block: auto;
   padding-bottom: 24px;
 }
 
@@ -398,6 +414,10 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .fo-group-label {
@@ -406,20 +426,46 @@
   font-weight: var(--font-weight-medium);
 }
 
+/* A fieldset's legend sits outside its flex flow, so it keeps its own space under it. */
+legend.fo-group-label {
+  margin-bottom: 10px;
+  padding: 0;
+}
+
 .fo-choice {
   position: relative;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--fo-field-bg);
+  transition:
+    background 160ms ease-out,
+    border-color 160ms ease-out;
+}
+
+.fo-choice-row {
   display: grid;
   grid-template-columns: 36px minmax(0, 1fr) auto;
   align-items: center;
   gap: 14px;
   padding: 14px 16px 14px 14px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--fo-field-bg);
   cursor: pointer;
-  transition:
-    background 160ms ease-out,
-    border-color 160ms ease-out;
+}
+
+.fo-choice[data-disabled] .fo-choice-row {
+  cursor: default;
+}
+
+/* What the chosen card asks for, under its words: inset to them, or edge to edge. */
+.fo-choice-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 16px 16px 64px;
+}
+
+.fo-choice-body[data-flush] {
+  padding: 0;
+  border-top: 1px solid var(--line);
 }
 
 .fo-choice:not([data-disabled]):not([data-checked]):hover {
@@ -442,7 +488,6 @@
 .fo-choice[data-disabled] {
   border-style: dashed;
   background: transparent;
-  cursor: default;
 }
 
 .fo-choice-input {
@@ -749,13 +794,20 @@
   color: var(--success);
 }
 
-/* The factory's own Slack section, inside the step: no heading of its own over the choice. */
+/* The factory's own Slack section, inside the step: no heading of its own over the choice, and
+   inside a card, no box of its own either. */
 .fo-slack .group {
   margin: 0;
 }
 
 .fo-slack .group-label {
   display: none;
+}
+
+.fo-choice-body .fo-slack .group-box {
+  border: 0;
+  border-radius: 0 0 10px 10px;
+  background: transparent;
 }
 
 /* --- Ready --------------------------------------------------------------------- */
@@ -835,14 +887,32 @@
 
 /* --- the actions -------------------------------------------------------------- */
 
-/* Continue stays put from step to step; Back and the rest appear beside it, quietly. */
+/* Continue stays put from step to step; Back and the rest appear beside it, quietly. A hairline
+   over the row shows only while the step has more scrolled under it. */
 .fo-actions {
+  position: relative;
   display: flex;
   flex-shrink: 0;
   align-items: center;
   gap: 16px;
-  margin-top: auto;
-  padding-top: 28px;
+  padding: 16px 0 28px;
+  background: var(--bg-pop);
+}
+
+.fo-actions::before {
+  position: absolute;
+  top: 0;
+  right: calc(-1 * var(--fo-gutter));
+  left: calc(-1 * var(--fo-gutter));
+  height: 1px;
+  background: var(--line);
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+  content: "";
+}
+
+.fo-actions[data-scrolled-under]::before {
+  opacity: 1;
 }
 
 .fo-next {
@@ -1658,7 +1728,6 @@
 
   .fo-actions {
     flex-wrap: wrap;
-    margin-top: 0;
   }
 
   .fo-goal-text {
@@ -1697,7 +1766,8 @@
     animation: fo-fade-in 260ms var(--ease-out-quart) both;
   }
 
-  .fo-who-body {
+  .fo-who-body,
+  .fo-choice-body {
     animation: fo-rise 220ms var(--ease-out-quart) both;
   }
 
