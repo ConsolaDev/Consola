@@ -23,6 +23,7 @@ import { SETTINGS_SECTION_ID } from '../domain/settings';
 import { pagesOf, panelToggleWords, railSectionOf } from '../domain/shell';
 import type { FactoriesState, Factory } from '../domain/factories';
 import type { MyInvitation } from '../domain/invites';
+import type { Team } from '../domain/teams';
 import type { MyWorkspace } from '../domain/workspace';
 import { currentHash, openHash, replaceHash } from '../services/address';
 import { onEscape, onPanelShortcut } from '../services/keyboard';
@@ -180,6 +181,16 @@ export function Dashboard({
   // New factory open, with the name it opened with, and the factory once it is made.
   const [creating, setCreating] = useState<{ name: string; made: Factory | null } | null>(null);
   const listed = shownState?.kind === 'listed' ? shownState : null;
+  // The teams the list last named in this workspace. New factory keeps them while a read fails
+  // (the one it asks for after a refused create, say), rather than close and lose the draft.
+  const [listedTeams, setListedTeams] = useState<{ workspaceId: string; teams: Team[] } | null>(
+    null,
+  );
+  if (listed && (listedTeams?.teams !== listed.teams || listedTeams.workspaceId !== workspace.id)) {
+    setListedTeams({ workspaceId: workspace.id, teams: listed.teams });
+  }
+  const teams =
+    listed?.teams ?? (listedTeams?.workspaceId === workspace.id ? listedTeams.teams : null);
 
   // Which factory is current, and the rows and crumbs that follow from it.
   const run = useRunKnown(workspace.id, place.kind === 'run' ? place.runId : null);
@@ -360,10 +371,10 @@ export function Dashboard({
           }
         />
       )}
-      {creating && (listed || creating.made) && (
+      {creating && (teams || creating.made) && (
         <FactoryOnboarding
           key={workspace.id}
-          teams={listed?.teams ?? []}
+          teams={teams ?? []}
           workspace={workspace}
           initialName={creating.name}
           firstRun={listed?.factories.length === 0}
