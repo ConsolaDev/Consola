@@ -1949,10 +1949,19 @@ in `company/domain/agentRun.ts`, the use cases in
   the pass nor the text.
 - **Templates.** `GET /api/factory-templates` (`listFactoryTemplates`)
   answers `FACTORY_TEMPLATES` (`domain/factoryTemplates.ts`), agent teams
-  alone: today one, `code-review-team`, factory-spec's
-  `CODE_REVIEW_TEAM_FILES`. The web app merges its files into a factory
-  through the ordinary save, which checks them as any others; the demo seed
-  installs it too (above, "Runs"), through `checkFactoryFiles` first.
+  alone, in the order the web app lists them: `code-review-team`,
+  `codebase-qa` and `bug-fixer`, factory-spec's `CODE_REVIEW_TEAM_FILES`,
+  `CODEBASE_QA_FILES` and `BUG_FIXER_FILES`. Each carries what New factory
+  shows before anything is made: a `summary` for its row, how it uses GitHub
+  and Slack (`connections`: `required`, `optional` or `unused`, written by
+  hand beside its files), and its `agents` (the orchestrator first) and
+  `starts` (its enabled automations' triggers, each once), both read from
+  its files with `parseAgentTeam` as the module loads (`factoryTemplate`), so
+  they never drift from what a run reads. `factoryTemplates.test.ts` fails
+  unless every template's files save as they are (`checkFactoryFiles`). The
+  web app merges a template's files into a factory through the ordinary
+  save, which checks them as any others; the demo seed installs the code
+  review team too (above, "Runs"), through `checkFactoryFiles` first.
 - **Firing a real pull request locally.**
   `scripts/deliver-pull-request-event.mjs` sends the API the delivery GitHub
   would, with no GitHub and no tunnel. It reads the pull request with your

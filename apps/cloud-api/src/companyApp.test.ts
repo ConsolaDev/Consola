@@ -1535,7 +1535,7 @@ function captureLogs(): () => string {
 }
 
 describe('agent teams', () => {
-  it('offer the code review team as a template, its files as factory-spec writes them', async () => {
+  it('offer the templates, the code review team first with its files as factory-spec writes them', async () => {
     const member = await harness.member('member');
     const answer = await ask(listFactoryTemplates, '/api/factory-templates', member);
     expect(answer).toEqual({
@@ -1544,9 +1544,22 @@ describe('agent teams', () => {
         {
           id: 'code-review-team',
           name: 'Code review team',
+          summary: 'Reviews every pull request',
           description: expect.any(String),
+          connections: { github: 'required', slack: 'optional' },
+          agents: [
+            { name: 'orchestrator', description: expect.any(String), agentType: 'ORCHESTRATOR' },
+            { name: 'review', description: expect.any(String), agentType: 'REVIEW' },
+          ],
+          starts: [
+            { provider: 'github', event: 'pull_request_opened' },
+            { provider: 'github', event: 'pull_request_ready' },
+            { provider: 'github', event: 'pull_request_reopened' },
+          ],
           files: CODE_REVIEW_TEAM,
         },
+        expect.objectContaining({ id: 'codebase-qa' }),
+        expect.objectContaining({ id: 'bug-fixer' }),
       ],
     });
   });
