@@ -12,9 +12,10 @@
  *   switch beside it says whether the base is fetched from origin first.
  * - **Not read yet** (`pending`): the app still reads where the conversation may work, or its
  *   read failed, which the strip says, with Try again then; the first message waits for it.
- * - **Read only** (`locked`, once the thread has a run, or for a folder that is a worktree
- *   already): where it works, a worktree by its folder's name, and its branch, said whole for a
- *   screen reader, with nothing to press.
+ * - **Read only** (`locked`, for a folder that is a worktree already): where it works, a worktree
+ *   by its folder's name, and its branch, said whole for a screen reader, with nothing to press.
+ * - **Gone** once the thread has a run: the composer draws no strip then, whatever the app hands
+ *   in, since the app says where the conversation works elsewhere.
  *
  * It takes the keyboard on no occasion of its own: not as it mounts, and not as the choice
  * changes. A menu or panel the person opened hands the keyboard back to its chip as it closes.

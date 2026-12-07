@@ -5,7 +5,8 @@
  * checkout, a new worktree from a base (fetched from origin first, or not), or the worktree
  * another conversation worked in last. The first message carries the choice
  * (`ConversationWorkspaceStart`, `@consola/conversation/worktrees`) and the host prepares it.
- * Once the conversation has a run, the strip only says where it works.
+ * Once the conversation has a run, the composer draws no strip: the app says where it works
+ * elsewhere (the desktop's info panel and sidebar).
  *
  * The app knows the checkout (its branches, its remote, the previous worktree) and keeps the
  * person's choice; this file decides nothing about the repository. Pure: no I/O.
@@ -47,8 +48,8 @@ export interface ComposerCheckoutPending {
 /** What the app hands the composer about where the conversation works (`checkout`). */
 export interface ComposerCheckout {
   /**
-   * Read only: the strip says where it works (`where`) and offers nothing. The app sets it once
-   * the thread has a run, and for a folder that is already a worktree.
+   * Read only: the strip says where it works (`where`) and offers nothing. The app sets it for a
+   * folder that is already a worktree. Once the thread has a run the composer draws no strip.
    */
   readonly locked: boolean;
   /** Where it works now; drawn while `locked`, and its branch beside the current checkout. */
@@ -247,6 +248,17 @@ export function workspaceStartFor(input: {
         ? null
         : { type: 'existing_worktree', worktreePath: input.previousPath };
   }
+}
+
+/**
+ * The strip the composer draws: the app's checkout while the thread's first message is still to be
+ * sent, and none once the thread has a run, whatever the app hands in.
+ */
+export function shownCheckout(
+  checkout: ComposerCheckout | null,
+  firstMessage: boolean,
+): ComposerCheckout | null {
+  return firstMessage ? checkout : null;
 }
 
 /**

@@ -2,8 +2,9 @@
  * The checkout strip in a real page, under the composer's box: nothing without the app's
  * `checkout`; the choice as a chip whose menu lists the choices, a pick handed to the app; a new
  * worktree's base picker (its search keeping the keyboard, Up, Down and Enter, a press) and the
- * origin switch only where there is a remote; read only once the thread has a run, saying where it
- * works; the keyboard never taken as it mounts. The first message carries the choice, the second
+ * origin switch only where there is a remote; read only for a folder that is a worktree already,
+ * saying where it works; no strip at all once the thread has a run; the keyboard never taken as it
+ * mounts. The first message carries the choice, the second
  * does not; a worktree with no base is refused before it is sent; a refused first message sent
  * with another choice is a new message.
  */
@@ -287,7 +288,7 @@ describe('the first message', () => {
     };
     expect(sentWorkspace(runner.commands[0])).toEqual(expected);
 
-    // The thread has a run now: the strip says where it works, and offers nothing.
+    // The thread has a run now: no strip, though the app still hands one in.
     await rerender(
       composer({
         runCommand: runner.run,
@@ -303,6 +304,7 @@ describe('the first message', () => {
         },
       }),
     );
+    expect(stripIn(container)).toBeNull();
     await userEvent.fill(boxIn(container), 'And the tests');
     await userEvent.keyboard('{Enter}');
     await expect.poll(() => runner.commands.length).toBe(2);
@@ -465,12 +467,37 @@ describe('before the app has read where it may work', () => {
   });
 });
 
+describe('once the thread has a run', () => {
+  it('draws no strip, whatever the app hands in', async () => {
+    const worktree = {
+      folder: '/Users/sprocket/.consola/worktrees/catalog-portal-5e6f7a8b',
+      branch: 'consola/fix-login-form',
+      worktree: true,
+    };
+    for (const status of ['running', 'completed', 'failed'] as const) {
+      for (const checkout of [
+        checkoutOf(freshTold(), { locked: true, where: worktree }),
+        checkoutOf(freshTold(), { chosen: 'new-worktree' }),
+      ]) {
+        const { container } = await render(
+          composer({
+            runCommand: recordingRunner().run,
+            projection: threadWith([], { runs: [runOf(status)] }),
+            checkout,
+          }),
+        );
+        expect(stripIn(container), status).toBeNull();
+        expect(container.textContent, status).not.toContain('catalog-portal');
+      }
+    }
+  });
+});
+
 describe('read only', () => {
-  it('names a worktree by its folder and branch, said whole, with nothing to press', async () => {
+  it('names a worktree the folder already is by its folder and branch, said whole, with nothing to press', async () => {
     const { container } = await render(
       composer({
         runCommand: recordingRunner().run,
-        projection: threadWith([], { runs: [runOf('completed')] }),
         checkout: checkoutOf(freshTold(), {
           locked: true,
           where: {

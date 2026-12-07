@@ -1,6 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
-import { latestExecutedRun } from '@consola/conversation/orchestrationV2ThreadError';
 import { folderNameOf, workspaceStartFor } from '@consola/conversation-ui';
 import type { CheckoutChoice, ComposerCheckout } from '@consola/conversation-ui';
 import type { ConversationCheckoutOptions } from '../../../shared/machineConversation';
@@ -100,14 +99,15 @@ export function useHeldCheckout(sessionId: string): [HeldCheckout, (update: Chec
 
 /**
  * The composer's `checkout` for a session's conversation, or null for no strip: none until main's
- * options and the thread have come, and none where there is nothing to choose and nothing to say
+ * options and the thread have come, none where there is nothing to choose and nothing to say
  * (a folder that is no repository, a folder below a repository's top, a host that makes no
- * worktrees), unless the conversation works in a worktree, which it then says.
+ * worktrees) unless the folder is a worktree, which it then says, and none once the thread has a
+ * run, waiting on its worktree or not: the setup card says where the first run will work, and the
+ * info panel and the sidebar say where the conversation works (main follows the thread's worktree
+ * into `agentCwd`).
  *
- * - **Read only** once the thread has a run, and for a folder that is a worktree already (the New
- *   session dialog put the session there): it says where the conversation works, the thread's own
- *   worktree first. None while the first run waits on its worktree (`waitsOnWorktree`): the setup
- *   card says where it will work.
+ * - **Read only** for a folder that is a worktree already (the New session dialog put the session
+ *   there): it says where the conversation will work.
  * - **The choices**: the current checkout; a new worktree, where main offers worktrees and there is
  *   a base to start from; the previous worktree, where main found one.
  * - **The current branch** is the folder's as the window reads it now (`liveBranch`), which the
@@ -139,23 +139,16 @@ export function checkoutFor(input: {
   readonly liveBranch?: string | null | undefined;
 }): ComposerCheckout | null {
   const { options, pick, projection, change } = input;
-  if (projection === null) return null;
-  if (options === null) return pendingCheckout({ ...input, projection });
-  const threadWorktree = projection.thread.worktreePath;
-  if (threadWorktree === null && !options.offersWorktrees && !options.current.isWorktree) {
-    return null;
-  }
-  if (waitsOnWorktree(projection)) return null;
+  if (projection === null || hasRun(projection)) return null;
+  if (options === null) return pendingCheckout(input);
+  if (!options.offersWorktrees && !options.current.isWorktree) return null;
   const currentBranch = input.liveBranch === undefined ? options.current.branch : input.liveBranch;
-  const where =
-    threadWorktree === null
-      ? { folder: options.folder, branch: currentBranch, worktree: options.current.isWorktree }
-      : { folder: threadWorktree, branch: projection.thread.branch, worktree: true };
-  const locked =
-    projection.runs.length > 0 ||
-    threadWorktree !== null ||
-    options.current.isWorktree ||
-    !options.offersWorktrees;
+  const where = {
+    folder: options.folder,
+    branch: currentBranch,
+    worktree: options.current.isWorktree,
+  };
+  const locked = options.current.isWorktree || !options.offersWorktrees;
   // A base the person picked counts only while main still lists it: a branch deleted since is
   // dropped rather than sent, for the host to fail on.
   const heldBase =
@@ -194,20 +187,11 @@ export function checkoutFor(input: {
 }
 
 /**
- * Whether the thread's first run waits on a worktree the host is making, or whose making failed or
- * was stopped: it has started nowhere yet, and the setup card says where it will work, so no strip
- * says the current checkout meanwhile.
+ * Whether the thread has its first message: a run, under way, waiting on its worktree, or over. A
+ * thread is bound to a worktree only with a run, so one with none works in the session's folder.
  */
-function waitsOnWorktree(projection: Pick<OrchestrationV2ThreadProjection, 'thread' | 'runs'>) {
-  if (projection.thread.worktreePath !== null) return false;
-  const latest = latestExecutedRun(projection.runs);
-  return (
-    latest !== null &&
-    latest.startedAt === null &&
-    latest.workspacePreparation !== undefined &&
-    (latest.status === 'preparing' || latest.status === 'failed' || latest.status === 'interrupted')
-  );
-}
+const hasRun = (projection: Pick<OrchestrationV2ThreadProjection, 'thread' | 'runs'>): boolean =>
+  projection.runs.length > 0 || projection.thread.worktreePath !== null;
 
 /**
  * The base a new worktree starts from by default: main's, unless main's was the folder's branch
@@ -230,14 +214,11 @@ export type CheckoutDefault = 'current' | 'new-worktree';
 
 /** The checkout while main's options are unread: see `checkoutFor`. */
 function pendingCheckout(input: {
-  readonly projection: Pick<OrchestrationV2ThreadProjection, 'thread' | 'runs'>;
   readonly workspaceDefault: CheckoutDefault;
   readonly readFailed: boolean;
   readonly retry: () => void;
 }): ComposerCheckout | null {
-  const { projection } = input;
   if (input.workspaceDefault !== 'new-worktree') return null;
-  if (projection.runs.length > 0 || projection.thread.worktreePath !== null) return null;
   const ignore = () => undefined;
   return {
     locked: false,

@@ -118,14 +118,15 @@ export const THREAD_REFUSED_WORDS = 'The conversation could not be followed.';
  * panel's Changes tab (`useSessionFolder`). Which steps are drawn is the person's setting
  * (`settingsStore.toolCallVisibility`), applied as it changes.
  *
- * Under the composer's box, the checkout strip says where the conversation works, and lets the
- * person choose it before the first message where main offers worktrees
- * (`conversationBridge.checkoutOptions`): the current checkout, a new worktree from a base (the
- * workspace's setting chooses which is first), or the previous worktree. The choice is held per
- * session while the pane is away (`checkoutChoice.ts`) and goes with the first message; the host
- * prepares the worktree, and the setup card on the box shows its stages, with Cancel and Work in
- * the current checkout, and a failure (read from the thread) with Retry. Main then follows the
- * thread into the worktree, so every git view follows it. Nothing here takes the keyboard.
+ * Under the composer's box, before the first message, the checkout strip lets the person choose
+ * where the conversation works, where main offers worktrees (`conversationBridge.checkoutOptions`):
+ * the current checkout, a new worktree from a base (the workspace's setting chooses which is
+ * first), or the previous worktree. The choice is held per session while the pane is away
+ * (`checkoutChoice.ts`) and goes with the first message; the host prepares the worktree, and the
+ * setup card on the box shows its stages, with Cancel and Work in the current checkout, and a
+ * failure (read from the thread) with Retry. From the first message on there is no strip: main
+ * follows the thread into the worktree, so every git view, the info panel and the sidebar say
+ * where it works. Nothing here takes the keyboard.
  */
 export default function ConversationPane({ facts }: { facts: TabFacts }) {
   const { id, claudeSessionId, harnessId } = facts.session;

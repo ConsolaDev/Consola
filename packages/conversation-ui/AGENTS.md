@@ -893,7 +893,7 @@ passes none, and draws none.
 ```tsx
 <ConversationComposer
   checkout={{
-    locked: projection.runs.length > 0,     // read only: says `where`, offers nothing
+    locked: folderIsAWorktree,              // read only: says `where`, offers nothing
     where: { folder, branch, worktree },    // where it works now
     choices: ['current', 'new-worktree', 'previous-worktree'],
     chosen,                                 // the person's choice, else the workspace's default
@@ -949,11 +949,16 @@ passes none, and draws none.
   the message only where new conversations get a worktree; where the
   workspace's default is the current checkout it hands none, and the message
   goes as it always did.
-- **Read only** (`locked`: the app sets it once the thread has a run, and for
-  a folder that is a worktree already): a worktree by its folder's name, else
-  "Current checkout", and its branch, the full path as the title, said whole
-  for a screen reader (`lockedWords`: "Works in the worktree <name>, on
-  <branch>"), with nothing to press.
+- **Read only** (`locked`: the app sets it for a folder that is a worktree
+  already): a worktree by its folder's name, else "Current checkout", and its
+  branch, the full path as the title, said whole for a screen reader
+  (`lockedWords`: "Works in the worktree <name>, on <branch>"), with nothing
+  to press.
+- **Gone once the thread has a run** (`shownCheckout`): the composer draws no
+  strip from the first message on, whatever the app hands in, as it draws none
+  while that message waits on its worktree (the setup card says it). Where the
+  conversation works is the app's to say elsewhere: the desktop's info panel
+  and sidebar name the worktree and its branch.
 - **The keyboard.** The strip takes none as it mounts, nor as the choice
   changes: the composer keeps it. A menu or panel the person opened hands it
   back to its chip as it closes.
@@ -1837,7 +1842,8 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   policy (origins, addresses not written out in full, only a simple `srcset`,
   with parenthesis tricks, commas in URLs and odd spaces refused, attachment
   previews), a link's host, the checkout strip's words and choices
-  (`composer/checkout.test.ts`: the choices in order, the previous worktree
+  (`composer/checkout.test.ts`: a strip before the first message alone, the
+  choices in order, the previous worktree
   only when there is one, the choice shown, what a read-only strip says, the
   base search, what a first message carries for each choice and when it is
   refused, the same place told from another), a worktree setup's facts
@@ -2020,8 +2026,9 @@ pnpm --filter @consola/conversation-ui dev         # the dev page, http://localh
   worktree and the second not, the current checkout nothing and the previous
   worktree its path; a worktree with no base refused in words before anything
   is sent; a refused first message sent with another choice a new message;
-  read only, a worktree named by its folder and branch, said whole, and the
-  current checkout; before the app has read where it may work, no first
+  no strip once the thread has a run, whatever the app hands in; read only, a
+  worktree the folder already is named by its folder and branch, said whole,
+  and the current checkout; before the app has read where it may work, no first
   message sent and the words said, then sent with the worktree once it has,
   and Try again once the read failed; both appearances.
   The worktree setup card (`composer/WorktreeSetupCard.browser.test.tsx`):

@@ -1,6 +1,6 @@
 /**
- * The checkout strip's words and choices: which choices are offered and in what order, the choice
- * shown, what a read-only strip says, the base picker's search, what a first message carries for
+ * The checkout strip's words and choices: whether a strip is drawn at all, which choices are
+ * offered and in what order, the choice shown, what a read-only strip says, the base picker's search, what a first message carries for
  * each choice, and when a choice cannot be sent.
  */
 import { describe, expect, it } from 'vite-plus/test';
@@ -25,6 +25,7 @@ import {
   offeredChoices,
   PREVIOUS_WORKTREE,
   sameWorkspace,
+  shownCheckout,
   shownChoice,
   workspaceStartFor,
 } from './checkout.ts';
@@ -46,6 +47,22 @@ const checkoutOf = (overrides: Partial<ComposerCheckout> = {}): ComposerCheckout
   setStartFromOrigin: ignore,
   start: null,
   ...overrides,
+});
+
+describe('the strip', () => {
+  it('is drawn before the first message alone, whatever the app hands in after', () => {
+    const offered = checkoutOf();
+    const lockedOne = checkoutOf({
+      locked: true,
+      where: { folder: '/w/catalog-portal-5e6f7a8b', branch: 'consola/fix', worktree: true },
+    });
+    expect(shownCheckout(offered, true)).toBe(offered);
+    expect(shownCheckout(lockedOne, true)).toBe(lockedOne);
+    // Once the thread has a run, none: the app says where it works elsewhere.
+    expect(shownCheckout(offered, false)).toBeNull();
+    expect(shownCheckout(lockedOne, false)).toBeNull();
+    expect(shownCheckout(null, true)).toBeNull();
+  });
 });
 
 describe('the choices', () => {

@@ -1397,13 +1397,15 @@ socket is running any binary as the person, so:
   read from the thread) shows the stages, with Cancel and Work in the
   current checkout while the worktree is made, and Retry and Work in the
   current checkout after a failure; a Stop during the setup fails the run so
-  the card can act. Until the run has started somewhere the strip says
-  nothing (`waitsOnWorktree`); then it only says where the conversation
-  works. The website's demo draws neither. `conversation-worktree.spec.ts`
-  runs it in the real app on the real host over a replay: the strip and its
-  default, the card while the checkout is held back, the answer in a
-  `<repo>-<8 hex>` folder on the replay's branch, every view naming it, its
-  removal with the deleted session; then a worktree no session uses that
+  the card can act. From the first message on there is no strip, waiting
+  on the worktree or not (`checkoutFor`, and conversation-ui's
+  `shownCheckout`): the info panel and the sidebar say where the
+  conversation works. The website's demo draws neither.
+  `conversation-worktree.spec.ts` runs it in the real app on the real host
+  over a replay: the strip and its default, the card while the checkout is
+  held back, the answer in a `<repo>-<8 hex>` folder on the replay's branch,
+  no strip then, the info panel and the sidebar naming the worktree and its
+  branch, its removal with the deleted session; then a worktree no session uses that
   the sweep leaves, though "You delete the session" is on, until Clean up
   now removes it once confirmed, and one a delete wanted gone, kept by a
   process, that a later sweep takes once the process has left.

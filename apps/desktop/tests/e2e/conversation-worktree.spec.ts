@@ -23,7 +23,7 @@ import { infoSection } from './helpers/infoPanel';
  * `<repo>-<8 hex>` directly under the managed folder, on the branch the replay names. Its row
  * leaves the sidebar's Working once the turn is over, within the grace a stopped row keeps there.
  * Main follows the thread into it: the info panel's Folder and Branch rows and the sidebar's
- * worktree line name it, and the strip only says where the conversation works. Deleted with
+ * worktree line name it, and the composer draws no strip any more. Deleted with
  * "Also remove its worktree", the folder goes with the session.
  *
  * The second test: a managed worktree no session names (an orphan, older than an hour) survives
@@ -245,8 +245,8 @@ test('a first message with New worktree works in a worktree of its own, which go
     await expect(strip(page)).toHaveCount(0);
     await expect(card.getByRole('button', { name: 'Cancel' })).toBeVisible();
     await expect(card.getByRole('button', { name: 'Work in the current checkout' })).toBeVisible();
-    // No command runs while it waits: the timeline draws none, and leaves the wait to the card.
-    const commands = pane(page).locator('.cui-command');
+    // No command runs while it waits: the timeline draws no step, and leaves the wait to the card.
+    const commands = pane(page).locator('.cui-log-label');
     const preparationLine = (words: string) =>
       pane(page).locator('[data-item-kind="command_execution"] .cui-notice', { hasText: words });
     await expect(commands).toHaveCount(0);
@@ -257,7 +257,7 @@ test('a first message with New worktree works in a worktree of its own, which go
     const answer = pane(page).locator('.cui-assistant-message');
     await expect(answer).toHaveText(ANSWER, { timeout: 120_000 });
     await expect(card).toHaveCount(0);
-    // The wait is one quiet line of the run's, never a `$` command.
+    // The wait is one quiet line of the run's, never a step of the work log.
     await expect(preparationLine('Set up a worktree')).toHaveText('Set up a worktree');
     await expect(commands).toHaveCount(0);
     await expect(pane(page)).not.toContainText('Preparing workspace');
@@ -297,18 +297,19 @@ test('a first message with New worktree works in a worktree of its own, which go
     await expect.poll(async () => (await record())?.agentCwd, { timeout: 30_000 }).toBe(tree);
     expect((await record())?.cwd).toBeUndefined();
 
-    // Every view names the worktree and its branch: the info panel, the sidebar's line, and the
-    // strip, which now only says where the conversation works.
+    // The info panel and the sidebar's line name the worktree and its branch; the composer, once
+    // the conversation has a message, draws no strip.
     await expect(sessionRow(page, TITLE)).toBeVisible({ timeout: 60_000 });
     await expect(folderRow(page, 'Worktree')).toBeVisible({ timeout: 30_000 });
+    await expect(folderRow(page, 'Worktree')).toHaveAccessibleName(
+      new RegExp(`^Worktree .*${folders[0]}\\. Copy folder path$`),
+    );
     await expect(infoSection(page, 'Branch')).toContainText(BRANCH, { timeout: 30_000 });
     await expect(sessionRow(page, TITLE).locator('.session-nav-item-worktree')).toHaveText(BRANCH, {
       timeout: 30_000,
     });
-    await expect(strip(page)).toHaveAttribute('data-locked', '');
-    await expect(strip(page)).toContainText(folders[0]);
-    await expect(strip(page)).toContainText(BRANCH);
-    await expect(strip(page).getByRole('button')).toHaveCount(0);
+    await expect(strip(page)).toHaveCount(0);
+    await expect(pane(page).locator('.cui-checkout')).toHaveCount(0);
     await page.mouse.move(0, 0);
     await shoot(page, 'after');
 

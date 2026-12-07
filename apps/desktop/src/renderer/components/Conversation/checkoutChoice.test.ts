@@ -249,27 +249,10 @@ describe('the current branch', () => {
         ?.base,
     ).toBe('origin/main');
   });
-
-  it("never replaces the thread's own worktree's branch", () => {
-    const { made } = checkout(
-      OPTIONS,
-      projectionOf({ worktreePath: '/w/catalog-portal-5e6f7a8b', branch: 'consola/fix', runs: 1 }),
-      {},
-      { liveBranch: 'release' },
-    );
-    expect(made?.where.branch).toBe('consola/fix');
-  });
 });
 
-describe('read only', () => {
-  it('once the thread has a run, saying the current checkout', () => {
-    const { made } = checkout(OPTIONS, projectionOf({ runs: 1 }), { choice: 'new-worktree' });
-    expect(made?.locked).toBe(true);
-    expect(made?.where.worktree).toBe(false);
-    expect(made?.start).toBeNull();
-  });
-
-  it('says nothing while the first run waits on its worktree, or its making failed or stopped', () => {
+describe('once the thread has a message', () => {
+  it('draws nothing, whatever was picked: the info panel and the sidebar say where it works', () => {
     const firstRun = (status: string, startedAt: string | null): Projection =>
       ({
         thread: { worktreePath: null, branch: null },
@@ -284,40 +267,34 @@ describe('read only', () => {
           },
         ],
       }) as unknown as Projection;
-    // The setup card says where it will work: no strip says "current checkout" meanwhile.
+    // Waiting on its worktree, its making failed or stopped, or released in the session's folder.
     for (const status of ['preparing', 'failed', 'interrupted']) {
-      expect(checkout(OPTIONS, firstRun(status, null)).made).toBeNull();
+      expect(checkout(OPTIONS, firstRun(status, null)).made, status).toBeNull();
     }
-    // Released in the session's own folder: it started there, and the strip says so.
-    const { made } = checkout(OPTIONS, firstRun('running', '2026-12-04T08:00:00.000Z'));
-    expect(made?.locked).toBe(true);
-    expect(made?.where.worktree).toBe(false);
-  });
-
-  it("names the thread's own worktree, whatever main read of the folder", () => {
-    const { made } = checkout(
-      OPTIONS,
-      projectionOf({
-        worktreePath: '/Users/sprocket/.consola/worktrees/catalog-portal-5e6f7a8b',
-        branch: 'consola/fix-login-form',
-        runs: 1,
-      }),
-    );
-    expect(made?.locked).toBe(true);
-    expect(made?.where).toEqual({
-      folder: '/Users/sprocket/.consola/worktrees/catalog-portal-5e6f7a8b',
+    expect(checkout(OPTIONS, firstRun('running', '2026-12-04T08:00:00.000Z')).made).toBeNull();
+    // Working in the current checkout, the person's pick never brings it back.
+    expect(
+      checkout(OPTIONS, projectionOf({ runs: 1 }), { choice: 'new-worktree' }).made,
+    ).toBeNull();
+    // Working in its own worktree, where main offers worktrees or not.
+    const moved = projectionOf({
+      worktreePath: '/Users/sprocket/.consola/worktrees/catalog-portal-5e6f7a8b',
       branch: 'consola/fix-login-form',
-      worktree: true,
+      runs: 1,
     });
-    // Even where main offers no worktrees there (a host started without them).
+    expect(checkout(OPTIONS, moved).made).toBeNull();
+    expect(checkout({ ...OPTIONS, offersWorktrees: false }, moved).made).toBeNull();
+    // A folder that is a worktree already.
     expect(
       checkout(
-        { ...OPTIONS, offersWorktrees: false },
-        projectionOf({ worktreePath: '/w/catalog-portal-5e6f7a8b', runs: 1 }),
-      ).made?.where.worktree,
-    ).toBe(true);
+        { ...OPTIONS, offersWorktrees: false, current: { branch: 'fix/search', isWorktree: true } },
+        projectionOf({ runs: 1 }),
+      ).made,
+    ).toBeNull();
   });
+});
 
+describe('read only', () => {
   it('for a folder that is a worktree already, before any message', () => {
     const { made } = checkout({
       ...OPTIONS,

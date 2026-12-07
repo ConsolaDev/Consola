@@ -59,7 +59,7 @@
  * - **Where it works** (`checkout`, where the app's host makes worktrees): a quiet row under the
  *   box offers the empty conversation the current checkout, a new worktree from a base, or the
  *   previous worktree (`CheckoutStrip.tsx`); the first message carries the choice, and once the
- *   thread has a run the row only says where it works. A worktree the app could not describe (no
+ *   thread has a run the row is gone. A worktree the app could not describe (no
  *   base), or a first message sent before the app has read where it may work (`pending`), is
  *   refused before it is sent, in words, never sent as the current checkout.
  * - **Not offered here:** `@` mentions of models or threads (a session's host serves its one
@@ -95,7 +95,12 @@ import type {
 } from 'react';
 
 import { attachFiles, ComposerAttachments } from './attachments.tsx';
-import { checkoutProblem, firstMessageWorkspace, sameWorkspace } from './checkout.ts';
+import {
+  checkoutProblem,
+  firstMessageWorkspace,
+  sameWorkspace,
+  shownCheckout,
+} from './checkout.ts';
 import type { ComposerCheckout } from './checkout.ts';
 import { CheckoutStrip } from './CheckoutStrip.tsx';
 import { ComposerChips } from './chips.tsx';
@@ -219,7 +224,7 @@ export interface ConversationComposerProps {
    * Where the conversation works, where the app offers a choice (its host makes worktrees): a
    * quiet row under the box offers the empty conversation the current checkout, a new worktree or
    * the previous one (`CheckoutStrip.tsx`), and its first message carries the choice
-   * (`checkout.start`); once the thread has a run, the row only says where it works. Null or left
+   * (`checkout.start`); once the thread has a run, no row is drawn. Null or left
    * out, none (cloud-web passes none).
    */
   readonly checkout?: ComposerCheckout | null | undefined;
@@ -675,6 +680,8 @@ export function ConversationComposer({
   const ready = projection !== null && status !== 'failed';
   // What the thread's first message carries for where it works; nothing for any other message.
   const workspace = firstMessageWorkspace(checkout, facts.firstMessage);
+  // Once the thread has a message, where it works is the app's to say elsewhere.
+  const strip = shownCheckout(checkout, facts.firstMessage);
   const busy = message.busy || sideChatBusy;
   const canSend = ready && (text.length > 0 || attachments.length > 0) && !busy;
   // A first message asks for a place too, so another choice makes it a new message. Once the
@@ -1129,7 +1136,7 @@ export function ConversationComposer({
             ) : null}
           </div>
         </div>
-        {checkout === null ? null : <CheckoutStrip checkout={checkout} />}
+        {strip === null ? null : <CheckoutStrip checkout={strip} />}
       </form>
     </div>
   );
