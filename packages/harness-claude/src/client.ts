@@ -18,7 +18,7 @@ export {
   CLAUDE_RESUME_COMPACTION_COMPACT_ANSWER,
   CLAUDE_RESUME_COMPACTION_NEVER_ANSWER,
   claudeResumeCompactionAge,
-  COMPACTION_SUGGESTION_MIN_TOKENS,
   formatClaudeResumeCompactionQuestion,
   isClaudeResumeCompactionQuestion,
 } from './claudeCompaction.ts';
+export { COMPACTION_SUGGESTION_MIN_TOKENS } from '@consola/conversation';
