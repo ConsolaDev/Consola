@@ -320,15 +320,20 @@ test.describe("the app's agent access, which a workspace follows unless it answe
     const { app, page, workspaceId } = workspace;
     const agentId = workspace.sessions['Follow agent'];
     const url = fixtures.url('/agent-act.html?t=follow');
-    const debuggerAttached = () =>
-      app.evaluate(
-        ({ webContents }, prefix) =>
-          webContents
-            .getAllWebContents()
-            .find((c) => c.getType() === 'webview' && c.getURL().startsWith(prefix))
-            ?.debugger.isAttached(),
-        url,
-      );
+    // Whether the agent's connection is on the page: a session of its own
+    // through main's attachment, which lasts as long as the page.
+    const agentConnected = () =>
+      app.evaluate(({ webContents }, prefix) => {
+        const guest = webContents
+          .getAllWebContents()
+          .find((c) => c.getType() === 'webview' && c.getURL().startsWith(prefix));
+        const { driver } = (
+          globalThis as unknown as {
+            __consolaTest: { browserAgent: { driver: { isConnected(g: unknown): boolean } } };
+          }
+        ).__consolaTest.browserAgent;
+        return !!guest && driver.isConnected(guest);
+      }, url);
     const appAccess = () =>
       page.evaluate(async () => (await window.preferencesAPI.get()).agentBrowserAccess);
     const workspaceAccess = () =>
@@ -344,12 +349,12 @@ test.describe("the app's agent access, which a workspace follows unless it answe
     expect(browserToolsIn(await before.toolNames())).toEqual(BROWSER_TOOLS);
     const tabId = await openTab(before, url);
     expect((await before.call('consola_browser_snapshot', { tabId })).isError).toBe(false);
-    expect(await debuggerAttached()).toBe(true);
+    expect(await agentConnected()).toBe(true);
 
     // The app's setting goes off: the agent lets go of its page at once, before any call.
     await page.evaluate(() => window.preferencesAPI.setAgentBrowserAccess(false));
     await expect.poll(appAccess).toBe(false);
-    await expect.poll(debuggerAttached).toBe(false);
+    await expect.poll(agentConnected).toBe(false);
 
     // A connection made now is offered no browser tool, and the open one is refused.
     const off = await connectAgent(app, agentId);
