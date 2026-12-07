@@ -21,7 +21,7 @@ const ConversationPane = lazy(() => import('./ConversationPane'));
 const SideChatsPane = lazy(() => import('./SideChatsPane'));
 /** The rows of the info panel's Lineage section, which draw the view's avatars. */
 const SubagentRows = lazy(() => import('./SubagentRows'));
-/** The rows of the info panel's Running section, which draw the view's clock. */
+/** The rows of the info panel's Background section, which draw the view's clock. */
 const RunningRows = lazy(() => import('./RunningRows'));
 
 /** What the pane says when its code could not load. */
@@ -60,7 +60,7 @@ export function SessionSubagentRows(props: { session: Session; subagents: Sessio
   );
 }
 
-/** The rows of the info panel's Running section. */
+/** The rows of the info panel's Background section. */
 export function SessionRunningRows(props: { session: Session; running: SessionRunning }) {
   return (
     <PaneBoundary>

@@ -1798,7 +1798,7 @@ panel it is view state, kept in the renderer.
 
 - **It is a glance.** Five sections in a fixed order (`INFO_SECTION_IDS`),
   where a later section joins: Environment, Branch, Pull request, Lineage,
-  Running. Lineage, the conversation's subagents (t3's word for who started
+  Background. Lineage, the conversation's subagents (t3's word for who started
   whom), is there only while the session's conversation has any: a row each,
   which opens it in the conversation's place, or, inside one, its parent first,
   which goes back. It reads what the window holds (`useHeldSubagents`), and asks
@@ -1844,12 +1844,18 @@ panel it is view state, kept in the renderer.
   renders neither its rows nor its heading's actions (`InfoSection`), so
   whatever they read never starts. Showing, hiding or resizing the panel
   only resizes the conversation, which stays `ContentView`'s first child.
-- **Running is what the agent has running**, for a conversation on the machine
-  host alone, and only while there is something. Its commands come with the
-  thread the window follows anyway (`runningCommandsOf`,
-  `@consola/conversation/runningCommands`, the one rule, which the host checks a
-  stop by too): the ones a turn waits on and the ones left running, monitors
-  among them, never subagents. Its servers are the host's to find: a held
+- **Background is what the agent left running**, for a conversation on the
+  machine host alone, and only while there is something. The section's id
+  stays `running`. Its commands come with the thread the window follows anyway
+  (`runningCommandsOf`, `@consola/conversation/runningCommands`, the one rule,
+  which the host checks a stop by and ties servers to commands with), and the
+  desktop's view lists some of them (`listedCommands`, applied in
+  `conversationRunning.ts`): the ones left running, monitors among them, and
+  one a turn still waits on only while it runs a server the section lists, so
+  that server stays drawn under it; never subagents. Any other command a turn
+  waits on is the chat's to show, however long it runs: it joins once its turn
+  ends with it still running, as the thread then says, with no timer, and
+  leaves when it ends. Its servers are the host's to find: a held
   conversation follows them (`conversationRunning.ts`) while the section is open
   and the window on screen. Folded, it looks once as it appears and then every
   30 s, so a section with only servers can still be opened. A server one of the

@@ -3,23 +3,31 @@ import type { RunningServer } from '@consola/conversation/running';
 import { runningCommandsOf } from '@consola/conversation/runningCommands';
 import type { RunningCommand } from '@consola/conversation/runningCommands';
 import type { ItemSource } from '@consola/conversation-client/state/item-source';
+import { listedCommands } from '../infoPanel/runningLines';
 
 /**
  * What a session's agent has running, for the info panel: the commands its conversation's thread
- * says run, and the local servers its host lists. It belongs to the held conversation, and the
- * panel reaches it through the registry (`useHeldRunning`), so it loads no conversation client.
+ * says it left running, and the local servers its host lists. It belongs to the held conversation,
+ * and the panel reaches it through the registry (`useHeldRunning`), so it loads no conversation
+ * client.
  *
- * The commands come with the thread, which the window follows anyway. The servers are read from
- * the machine, so they are read only while the panel asks (`followServers`, or `lookForServers` for
- * one look); the last list is kept after. It opens no connection: the conversation
- * hands in what it reaches (`sessionConversation.ts`; the website's demo, nothing).
+ * The commands come with the thread, which the window follows anyway: every one the thread says
+ * runs is kept, and the view lists those `listedCommands` picks, picked again each time the thread
+ * or the servers change, so a command whose turn ends with it still running joins then. The
+ * servers are read from the machine, so they are read only while the panel asks (`followServers`,
+ * or `lookForServers` for one look); the last list is kept after. It opens no connection: the
+ * conversation hands in what it reaches (`sessionConversation.ts`; the website's demo, nothing).
  */
 
 /** What a command printed, as it is followed, or why it cannot be read. */
 export type RunningOutput = Parameters<Parameters<NonNullable<ItemSource['commandOutput']>>[1]>[0];
 
 export interface ConversationRunningView {
-  /** The commands that run now, the one that started first first. */
+  /**
+   * The commands the panel lists (`listedCommands`), the one that started first first: the ones the
+   * agent left running, its monitors, and one it waits on that runs a listed server. Not every
+   * command that runs: one a turn waits on is the chat's to show.
+   */
   readonly commands: readonly RunningCommand[];
   /** The servers as they were last listed, by port. */
   readonly servers: readonly RunningServer[];
@@ -106,15 +114,21 @@ function kept<T>(
 
 export function makeConversationRunning(ports: RunningPorts): ConversationRunning {
   let view = NOTHING_RUNNING;
+  /** Every command the thread says runs, of which the view lists some. */
+  let threadCommands: readonly RunningCommand[] = [];
   let closed = false;
   let followers = 0;
   let stopFollowing: (() => void) | null = null;
   const listeners = new Set<() => void>();
 
-  const show = (next: Partial<ConversationRunningView>) => {
+  const show = (next: {
+    readonly threadCommands?: readonly RunningCommand[];
+    readonly servers?: readonly RunningServer[];
+  }) => {
     if (closed) return;
-    const commands = kept(view.commands, next.commands ?? view.commands, sameCommand);
+    threadCommands = next.threadCommands ?? threadCommands;
     const servers = kept(view.servers, next.servers ?? view.servers, sameServer);
+    const commands = kept(view.commands, listedCommands(threadCommands, servers), sameCommand);
     if (commands === view.commands && servers === view.servers) return;
     view = { commands, servers };
     for (const listener of [...listeners]) listener();
@@ -178,7 +192,7 @@ export function makeConversationRunning(ports: RunningPorts): ConversationRunnin
     stopServer: (server) => ports.stopServer(server),
     changed() {
       const projection = ports.projection();
-      show({ commands: projection === null ? [] : runningCommandsOf(projection) });
+      show({ threadCommands: projection === null ? [] : runningCommandsOf(projection) });
     },
     close() {
       if (closed) return;
