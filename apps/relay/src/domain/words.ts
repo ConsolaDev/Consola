@@ -106,6 +106,7 @@ export const RUN_WORDS = {
   tooManyCalls: `This run has ${LIMITS.callsPerRun} calls open already, the most the relay runs at once. Wait for one to finish.`,
   tooManyOpens: `This run has ${LIMITS.callsPerRun} requests open to its servers already, the most the relay runs at once. Try again shortly.`,
   relayFailed: 'The relay failed to make the call.',
+  couldNotOpen: 'The relay could not open the session.',
   /**
    * A call to a tool only an app may call (`appOf`'s `appOnly`): whether a grant reaches those is
    * not decided yet, so none does.

@@ -568,7 +568,7 @@ type FakeServer = {
   reads: string[];
   read: (uri: string) => Promise<ReadResult>;
   /** Fails the next open with this. */
-  failOpen?: UpstreamFailed;
+  failOpen?: Error;
   /** Each open's handshake waits for this, when set. */
   openGate?: Promise<void>;
 };
@@ -621,12 +621,15 @@ function door(next: () => ResolveAnswer, clock: FakeClock = fakeClock()) {
   const reports: CallReport[] = [];
   const ended: string[] = [];
   const changed: string[] = [];
+  // Scrubbed of what the door holds alone, so a line that relied on the cache would show.
+  const logged = memoryLog({ service: 'relay', secrets: () => runDoor.held() });
   const runDoor = createRunDoor({
     resolve: createResolveCache(api, clock, sha256),
     open: server.open,
     hash: sha256,
     report: (each) => reports.push(each),
     clock,
+    log: logged.log,
   });
   const events = { toolsChanged: () => changed.push('tools'), ended: () => ended.push('ended') };
   const open = async (token = TOKEN): Promise<RunSession> => {
@@ -634,7 +637,7 @@ function door(next: () => ResolveAnswer, clock: FakeClock = fakeClock()) {
     if (session instanceof Refusal) throw new Error(`refused: ${session.code}`);
     return session;
   };
-  return { api, server, reports, ended, changed, runDoor, events, open, clock };
+  return { api, server, reports, ended, changed, runDoor, events, open, clock, logged };
 }
 
 const resolvedFor = (clock: FakeClock, overrides: Partial<RunReach> = {}): ResolveAnswer => ({
@@ -878,6 +881,35 @@ describe('the run door', () => {
     expect(run.reports).toEqual([
       expect.objectContaining({ tool: null, outcome: 'upstream_unreachable', refusal: null }),
     ]);
+  });
+
+  it('logs an open that failed unnamed while it holds the credential the failure quotes, then lets it go', async () => {
+    const clock = fakeClock();
+    const run = door(() => resolvedFor(clock), clock);
+    run.server.failOpen = new TypeError(`the opener broke on ${KEY} for ${TOKEN}`);
+    expect(await run.runDoor.open(TOKEN, SERVER, run.events)).toEqual(
+      new Refusal('upstream_failed', RUN_WORDS.couldNotOpen),
+    );
+    expect(run.logged.lines()).toEqual([
+      expect.objectContaining({
+        level: 'error',
+        msg: `a session on ${SERVER} failed to open`,
+        err: expect.objectContaining({
+          type: 'TypeError',
+          message: 'the opener broke on [redacted] for [redacted]',
+        }),
+      }),
+    ]);
+    expect(run.logged.text()).not.toContain(KEY);
+    expect(run.runDoor.held()).toEqual([]);
+    expect(run.reports).toEqual([]);
+
+    // The agent hanging up as it opened is trouble handled.
+    const hungUp = new AbortController();
+    hungUp.abort();
+    run.server.failOpen = new DOMException('The operation was aborted.', 'AbortError');
+    await run.runDoor.open(TOKEN, SERVER, run.events, hungUp.signal);
+    expect(run.logged.lines().at(-1)).toMatchObject({ level: 'warn' });
   });
 
   it('holds an open’s handshake in one of the run’s call slots, so its opens cannot fill a server’s connections', async () => {

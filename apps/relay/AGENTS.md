@@ -514,8 +514,10 @@ import the logger. `main.ts` makes the one logger,
   read from where it is kept. Each holder says what it holds (`Holder`,
   `held()`): the resolve cache (every answer kept, every ask under way and
   every token ended a short while ago), the run door (each session, from
-  the moment it connects to its close) and the internal door (each probe,
-  from its body read to its answer, the failure's line included).
+  the moment it connects to its close, and an open that fails in a way the
+  opener does not name until the door has logged it) and the internal door
+  (each probe, from its body read to its answer, the failure's line
+  included).
   `startRelay` adds them before a door listens. `config.test.ts` fails when
   the configuration gains a field whose name looks secret that the list
   lacks.
@@ -690,7 +692,9 @@ after the 404, each live list's hash, a grant lowered to read, eight calls
 at once, the credential masked in a result, a definition and a progress
 line, the server's own words, a call stopped, a session its server ended or
 whose connection changed, a recheck, lists asked together answered by one,
-a list counted toward the calls, an open's handshake holding a slot), the
+a list counted toward the calls, an open's handshake holding a slot, an
+open that failed unnamed logged with the credential it quotes scrubbed by
+what the door alone holds, then let go), the
 run door for an MCP app (a granted tool's app passed and its document read
 from its server and reported, by either key; every other read refused in
 words and unsent; a tool only an app may call left out and refused; a

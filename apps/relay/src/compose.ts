@@ -98,6 +98,7 @@ export async function startRelay(
     hash: sha256,
     report: (call) => reporter.add(call),
     clock,
+    log,
   });
   const run = createRunServer({
     door,

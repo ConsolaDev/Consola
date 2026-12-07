@@ -17,6 +17,7 @@ import type {
   Clock,
   Hasher,
   Holder,
+  Log,
   Progress,
   ReadResult,
   ResolvePort,
@@ -137,6 +138,8 @@ export type RunDoorPorts = {
   hash: Hasher;
   report: (call: CallReport) => void;
   clock: Clock;
+  /** Where a session that failed to open in a way the opener did not name is logged. */
+  log: Log;
 };
 
 /**
@@ -250,10 +253,18 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor & Holder {
           ended: end,
         });
       } catch (error) {
+        if (error instanceof UpstreamFailed) {
+          holding.delete(held);
+          reported(startedAt, null, OUTCOME_OF[error.kind], null, 0);
+          return new Refusal('upstream_failed', wordsOf(error));
+        }
+        // Any other failure (the agent hanging up, a fault) can quote the credential, so it is
+        // logged while the session still holds it, and the agent hears fixed words.
+        ports.log[signal?.aborted ? 'warn' : 'error'](`a session on ${server} failed to open`, {
+          err: error,
+        });
         holding.delete(held);
-        if (!(error instanceof UpstreamFailed)) throw error;
-        reported(startedAt, null, OUTCOME_OF[error.kind], null, 0);
-        return new Refusal('upstream_failed', wordsOf(error));
+        return new Refusal('upstream_failed', RUN_WORDS.couldNotOpen);
       } finally {
         release(token);
       }

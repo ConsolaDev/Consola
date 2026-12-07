@@ -411,12 +411,12 @@ export function createRunServer(options: {
         request.signal,
       );
     } catch (error) {
-      // The agent hung up as the door connected, or the door failed. Its words stay here: the
-      // agent hears fixed ones.
+      // The door failed before it held a credential (one that failed while it held one logged it
+      // then). Its words stay here: the agent hears fixed ones.
       log[request.signal.aborted ? 'warn' : 'error'](`a session on ${server} failed to open`, {
         err: error,
       });
-      return rpcError(502, idOf(body), -32_000, 'The relay could not open the session.');
+      return rpcError(502, idOf(body), -32_000, RUN_WORDS.couldNotOpen);
     }
     if (session instanceof Refusal) {
       log.warn(`refused a session on ${server}: ${session.code}`);
