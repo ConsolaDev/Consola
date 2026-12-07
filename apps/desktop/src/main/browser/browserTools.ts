@@ -64,10 +64,15 @@ function resolveAddress(input: string): { url: string; searched: boolean } {
  *
  * Every tab id must be one of the caller's. Navigation goes through main's
  * own (`BrowserService`), by the person's address rules, never Playwright's.
- * Nothing here shows the panel or focuses anything, since agent input must
- * never take the person's keyboard or the window's focus: an agent's
- * tab opens behind the one the person is looking at. Answers that carry page
- * text open with the untrusted note (`browserToolResults`).
+ * Nothing here focuses anything, since agent input must never take the
+ * person's keyboard or the window's focus: an agent's tab opens behind the
+ * one the person is looking at. The one thing that shows it is the person's
+ * own setting: `consola_browser_open` asks the window to bring the session's
+ * Browser tab forward on its tab (`reveal`) unless the agent passes
+ * `open: false`, and the window does so, without the keyboard, only while
+ * "Show the browser when an agent opens a page" is on (`revealAgentTab`).
+ * A move, an act, or a tab its page opens asks nothing. Answers that carry
+ * page text open with the untrusted note (`browserToolResults`).
  */
 export function browserTools(deps: BrowserToolsDeps): {
   addTo(server: McpServer, sessionId: string): void;
@@ -96,11 +101,22 @@ export function browserTools(deps: BrowserToolsDeps): {
         {
           description:
             "Open an address in a new tab of your session's browser: a web address " +
-            '(localhost:3000 works as typed) or words to search for. It never takes the place ' +
-            'of the tab the person is looking at, and never opens their browser panel. Returns ' +
-            'its tabId; take a snapshot to read the page. A session holds at most ' +
-            `${MAX_TABS_PER_SESSION} tabs.`,
-          inputSchema: { url: z.string().min(1).describe('An address, or words to search for.') },
+            '(localhost:3000 works as typed) or words to search for. Unless you pass ' +
+            "open: false, the person's browser panel comes forward on the new tab, if their " +
+            'settings show the browser when an agent opens a page (the default); with open: ' +
+            'false, or that setting off, it opens behind the tab they are looking at. Either ' +
+            'way it never takes their keyboard or focuses their window. Returns its tabId; take ' +
+            `a snapshot to read the page. A session holds at most ${MAX_TABS_PER_SESSION} tabs.`,
+          inputSchema: {
+            url: z.string().min(1).describe('An address, or words to search for.'),
+            open: z
+              .boolean()
+              .optional()
+              .describe(
+                "false keeps the tab behind, without bringing the person's browser panel " +
+                  'forward; true or left out shows it, if their settings allow.',
+              ),
+          },
           annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
         },
         (args) => answer(() => open(deps, access, args)),
@@ -182,15 +198,23 @@ async function status(deps: BrowserToolsDeps, access: CallerAccess): Promise<Bro
   });
 }
 
+/**
+ * Opens the agent's tab behind the one showing, and asks the window to bring
+ * it forward unless the agent said `open: false`: whether it does is the
+ * person's setting, which the window reads (`revealAgentTab`).
+ */
 function open(
   deps: BrowserToolsDeps,
   access: CallerAccess,
-  args: { url: string },
+  args: { url: string; open?: boolean },
 ): BrowserToolContent[] {
   access.check();
   const { url, searched } = resolveAddress(args.url);
   if (deps.browser.atTabCap(access.sessionId)) throw new Error(TAB_CAP_MESSAGE);
-  const tab = deps.browser.openTab(access.sessionId, url, 'agent', { keepActiveTab: true });
+  const tab = deps.browser.openTab(access.sessionId, url, 'agent', {
+    keepActiveTab: true,
+    reveal: args.open !== false,
+  });
   if (!tab) throw new Error('Could not open a tab in this session.');
   return plain({
     tabId: tab.id,

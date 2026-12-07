@@ -1669,10 +1669,25 @@ yet.
   insists on a real press may ignore them. An agent's script carries no user
   gesture (`withoutUserGesture`), so it opens no file chooser or fullscreen,
   and a popup window needs the person's press (`decidePopup`). Nothing an
-  agent does opens the Browser tab or the side panel, or focuses the window
-  or the page's web contents; an act's in-page `focus()` moves only the
-  page's focus. Its tabs open behind the one showing; its use marks the tab,
-  and sets the Browser kind's mark.
+  agent does focuses the window or the page's web contents; an act's in-page
+  `focus()` moves only the page's focus. Its tabs open behind the one
+  showing; its use marks the tab, and sets the Browser kind's mark.
+- **A page an agent opens is shown, if the person lets it** (t3code's
+  auto-show floating preview, adapted). With Settings › Browser › "Show the
+  browser when an agent opens a page" on (`Preferences.autoShowBrowser`, the
+  default), a tab an agent opens with `consola_browser_open` brings its
+  session's side panel and Browser tab forward on that tab, unless the agent
+  passes `open: false`; off, nothing is shown. Main opens the tab behind and
+  says so on the push that adds it (`BrowserSnapshotMessage.reveal`), only to
+  the window holding the session's workspace. That window reads the setting
+  then (`revealAgentTab`), makes the tab the one showing (`activate`, never
+  the person's input on it) and fronts the Browser kind in that session's
+  panel alone (`sidePanelStore.showKind`), which counts no use and asks for
+  no keyboard. So the keyboard stays where it was, the window and the page
+  are not focused, the window's front session stays, and no other session's
+  panel moves. A move, an act, or a tab its page opens shows nothing. t3's
+  floating of a page when the person closes the right panel has no
+  counterpart: Consola floats nothing.
 - **The person comes first.** Their input on a tab (`PersonInput.noteInput`)
   is a key or button going down in its page, or a move or answer they make
   from Consola's controls (`personNavigated`: an address, back, forward,
@@ -1818,8 +1833,9 @@ or `Session` record.
   takes the keyboard only on the person's own request (`takeFocusRequest`).
   `openKind`, `openNewTab`, `pressShortcut`, `bringToFront` and
   `choosePlaceholder` set a request only when the tab was not in front in
-  that session's panel before and is after; a launch, a session switch or a
-  return from an overlay sets no request by itself, so keys meant for
+  that session's panel before and is after; a launch, a session switch, a
+  return from an overlay or a page an agent opened (`showKind`, "Agents Use
+  Pages Without Taking Them") sets no request by itself, so keys meant for
   Claude never land in a shell. A request names its session
   and its tab, and only that tab's view in that session takes it: a shell in
   front in another session never takes the keyboard after a switch. The "+" list takes the

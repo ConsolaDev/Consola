@@ -1596,6 +1596,9 @@ export function setupIpcHandlers(): boolean {
     IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_VIEWPORT,
     (_event, viewport: unknown) => preferences.setBrowserDefaultViewport(viewport),
   );
+  ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_AUTO_SHOW_BROWSER, (_event, on: unknown) =>
+    preferences.setAutoShowBrowser(on),
+  );
   /** The cleanup rules that apply in a workspace now: its own, none, or the global ones. */
   const cleanupRulesFor = (workspace: Workspace) =>
     effectiveWorktreeCleanup(preferences.get().worktreeCleanup, workspace.worktreeCleanup);
@@ -3627,6 +3630,7 @@ export function cleanupIpcHandlers(): void {
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_WORKTREE_CLEANUP);
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_LINK_TARGET);
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_VIEWPORT);
+  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_AUTO_SHOW_BROWSER);
   ipcMain.removeHandler(IPC_CHANNELS.WORKTREE_CLEANUP_PREVIEW);
   ipcMain.removeHandler(IPC_CHANNELS.WORKTREE_CLEANUP_RUN);
   ipcMain.removeHandler(IPC_CHANNELS.WORKTREE_CLEANUP_HISTORY);

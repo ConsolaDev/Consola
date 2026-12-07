@@ -85,6 +85,7 @@ export const IPC_CHANNELS = {
   PREFERENCES_SET_WORKTREE_CLEANUP: 'preferences:set-worktree-cleanup',
   PREFERENCES_SET_LINK_TARGET: 'preferences:set-link-target', // where clicked links open: the default browser or Consola's
   PREFERENCES_SET_BROWSER_DEFAULT_VIEWPORT: 'preferences:set-browser-default-viewport', // the size a new browser tab's page starts at
+  PREFERENCES_SET_AUTO_SHOW_BROWSER: 'preferences:set-auto-show-browser', // whether a page an agent opens brings the Browser tab forward
   PREFERENCES_SET_CONVERSATION_RUNTIME_MODE: 'preferences:set-conversation-runtime-mode', // the person's last choice in a conversation's permissions switcher
   // The in-app browser's profiles (Settings › Browser): main makes ids, names and partitions.
   PREFERENCES_ADD_BROWSER_PROFILE: 'preferences:add-browser-profile',

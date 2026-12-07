@@ -122,6 +122,8 @@ export interface PreferencesAPI {
   setLinkTarget: (target: LinkTarget) => Promise<void>;
   /** The size a new browser tab's page starts at: the panel, Responsive or a device. */
   setBrowserDefaultViewport: (viewport: BrowserViewport) => Promise<void>;
+  /** Whether a page an agent opens brings its session's Browser tab forward. */
+  setAutoShowBrowser: (on: boolean) => Promise<void>;
   setAutoSettleDays: (days: number) => Promise<void>;
   acknowledgeAutoSettle: () => Promise<void>;
   setSnoozePresets: (presets: SnoozePresetSetting[]) => Promise<void>;

@@ -197,7 +197,10 @@ export class BrowserService {
    *
    * `keepActiveTab` opens it behind the tab showing, which it replaces only
    * when there is none: an agent's tab must not take the page the person is
-   * looking at.
+   * looking at. `reveal` asks the window to bring it forward all the same
+   * (`BrowserSnapshotMessage.reveal`, on the push that adds it): the window
+   * does so only while the person's setting allows, so an agent's tab is
+   * shown by the window's choice, never by main's.
    *
    * `profileId` is the browser profile it opens in, fixed for its life: one
    * that exists, else it is refused. Without one it opens in the person's
@@ -207,7 +210,7 @@ export class BrowserService {
     sessionId: string,
     url: string,
     openedBy: BrowserTab['openedBy'],
-    options: { keepActiveTab?: boolean; profileId?: string } = {},
+    options: { keepActiveTab?: boolean; profileId?: string; reveal?: boolean } = {},
   ): BrowserTab | null {
     if (!this.deps.workspaceIdForSession(sessionId)) return null;
     if (url !== '' && !isAllowedPageUrl(url)) return null;
@@ -224,7 +227,7 @@ export class BrowserService {
     if (profileId !== DEFAULT_BROWSER_PROFILE_ID) tab.profileId = profileId;
     const activeTabId = options.keepActiveTab && session.activeTabId ? session.activeTabId : tab.id;
     this.deps.store.setSession(sessionId, { tabs: [...session.tabs, tab], activeTabId });
-    this.pushSnapshot(sessionId);
+    this.pushSnapshot(sessionId, options.reveal ? tab.id : undefined);
     return tab;
   }
 
@@ -999,16 +1002,16 @@ export class BrowserService {
     };
   }
 
-  private pushSnapshot(sessionId: string): void {
+  /** One session's snapshot, to the one window holding its workspace; with a tab to `reveal`, if any. */
+  private pushSnapshot(sessionId: string, reveal?: string): void {
     const workspaceId = this.deps.workspaceIdForSession(sessionId);
     const window = workspaceId ? this.deps.findWindowForWorkspace(workspaceId) : undefined;
     // A window that is closing may still be reported by its `closed` handler;
     // sending to a destroyed one throws.
     if (!window || window.isDestroyed?.() || window.webContents?.isDestroyed?.()) return;
-    this.deps.send(window, IPC_CHANNELS.BROWSER_SNAPSHOT, {
-      sessionId,
-      snapshot: this.snapshotFor(sessionId),
-    });
+    const message: BrowserSnapshotMessage = { sessionId, snapshot: this.snapshotFor(sessionId) };
+    if (reveal) message.reveal = reveal;
+    this.deps.send(window, IPC_CHANNELS.BROWSER_SNAPSHOT, message);
   }
 
   private listenersFor(

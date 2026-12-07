@@ -41,6 +41,11 @@ export const preferencesBridge = {
     await getAPI()?.setBrowserDefaultViewport(viewport);
   },
 
+  /** Whether a page an agent opens brings its session's Browser tab forward. */
+  setAutoShowBrowser: async (on: boolean): Promise<void> => {
+    await getAPI()?.setAutoShowBrowser(on);
+  },
+
   /** The person has read the one-time explanation, in whichever window. */
   acknowledgeAutoSettle: async (): Promise<void> => {
     await getAPI()?.acknowledgeAutoSettle();

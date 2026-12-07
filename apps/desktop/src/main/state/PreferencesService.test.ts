@@ -32,6 +32,7 @@ describe('PreferencesService', () => {
       snoozePresets: DEFAULT_SNOOZE_PRESETS,
       snoozeAtUsageLimit: false,
       linkTarget: 'system',
+      autoShowBrowser: true,
       conversationRuntimeMode: 'approval-required',
       browserDefaultViewport: { kind: 'fill' },
       browserProfiles: [],
@@ -78,6 +79,7 @@ describe('PreferencesService', () => {
       snoozePresets: [{ kind: 'after', minutes: 30 }],
       snoozeAtUsageLimit: false,
       linkTarget: 'system',
+      autoShowBrowser: true,
       conversationRuntimeMode: 'approval-required',
       browserDefaultViewport: { kind: 'fill' },
       browserProfiles: [],
@@ -175,6 +177,39 @@ describe('PreferencesService', () => {
     const next = build();
     next.load();
     expect(next.get().linkTarget).toBe('consola');
+  });
+
+  it('shows the browser when an agent opens a page unless a stored false says not to', () => {
+    const service = build();
+    const read = (stored: unknown) => {
+      fs.writeFileSync(file(), JSON.stringify(stored));
+      service.load();
+      return service.get().autoShowBrowser;
+    };
+    expect(read({})).toBe(true);
+    expect(read({ autoShowBrowser: false })).toBe(false);
+    expect(read({ autoShowBrowser: true })).toBe(true);
+    // Anything that is not a boolean is the default, never off.
+    expect(read({ autoShowBrowser: 'no' })).toBe(true);
+    expect(read({ autoShowBrowser: 0 })).toBe(true);
+  });
+
+  it('sets whether the browser shows for an agent, persists it, and ignores anything not a boolean', () => {
+    const service = build();
+    service.load();
+    const listener = vi.fn();
+    service.onChange(listener);
+    service.setAutoShowBrowser(false);
+    service.setAutoShowBrowser('true');
+    service.setAutoShowBrowser(undefined);
+    service.setAutoShowBrowser(1);
+    expect(service.get().autoShowBrowser).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(1);
+    const next = build();
+    next.load();
+    expect(next.get().autoShowBrowser).toBe(false);
+    next.setAutoShowBrowser(true);
+    expect(next.get().autoShowBrowser).toBe(true);
   });
 
   it("keeps the person's last access mode for new conversations, persists it, and ignores one that is no mode", () => {
