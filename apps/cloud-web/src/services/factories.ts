@@ -69,22 +69,54 @@ function isVersion(value: unknown): value is FactoryVersion {
   );
 }
 
+/** Whether `value` is an object whose `keys` all hold text. */
+function hasText(value: unknown, keys: readonly string[]): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return keys.every((key) => typeof record[key] === 'string');
+}
+
+const CONNECTION_USES: readonly unknown[] = ['required', 'optional', 'unused'] satisfies Array<
+  FactoryTemplate['connections']['github']
+>;
+
+const AGENT_TYPES: readonly unknown[] = [
+  'CUSTOM',
+  'ORCHESTRATOR',
+  'TRIAGE',
+  'SPEC',
+  'IMPLEMENT',
+  'REVIEW',
+  'VERIFY',
+] satisfies Array<FactoryTemplate['agents'][number]['agentType']>;
+
+/** Whether `value` says how a template uses each connection, in words the page knows. */
+function isConnections(value: unknown): value is FactoryTemplate['connections'] {
+  if (typeof value !== 'object' || value === null) return false;
+  const { github, slack } = value as Record<string, unknown>;
+  return CONNECTION_USES.includes(github) && CONNECTION_USES.includes(slack);
+}
+
+/** Whether `value` is one of a template's agents, of a kind the page knows. */
+function isTemplateAgent(value: unknown): boolean {
+  return (
+    hasText(value, ['name', 'description']) &&
+    AGENT_TYPES.includes((value as Record<string, unknown>).agentType)
+  );
+}
+
 /** Whether `value` has a template's shape, its files included, as far as the page reads one. */
 function isTemplate(value: unknown): value is FactoryTemplate {
-  if (typeof value !== 'object' || value === null) return false;
-  const { id, name, description, files } = value as Record<string, unknown>;
+  if (!hasText(value, ['id', 'name', 'summary', 'description'])) return false;
+  const { connections, agents, starts, files } = value as Record<string, unknown>;
   return (
-    typeof id === 'string' &&
-    typeof name === 'string' &&
-    typeof description === 'string' &&
+    isConnections(connections) &&
+    Array.isArray(agents) &&
+    agents.every(isTemplateAgent) &&
+    Array.isArray(starts) &&
+    starts.every((start) => hasText(start, ['provider', 'event'])) &&
     Array.isArray(files) &&
-    files.every(
-      (file) =>
-        typeof file === 'object' &&
-        file !== null &&
-        typeof (file as Record<string, unknown>).path === 'string' &&
-        typeof (file as Record<string, unknown>).content === 'string',
-    )
+    files.every((file) => hasText(file, ['path', 'content']))
   );
 }
 

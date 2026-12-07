@@ -737,8 +737,9 @@ Factories page lists them all.
     removed ones come back, renames are undone.
   - **Add a template**, in the bar (and in a factory with no files), reads
     `GET /api/factory-templates` as it opens and lists each template, agent
-    teams alone (today the code review team), with Add, which merges its files into
-    the draft (`withFiles`): a file at the same path takes the template's
+    teams alone (the code review team, Codebase Q&A and the bug fixer), with
+    Add, which merges its files into the draft (`withFiles`): a file at the
+    same path takes the template's
     text, a path the draft lacks is a new file, and one the person removed
     stays under "Removed on save". A strip says how many were added,
     replaced and left alone (`templateAddedLine`). Nothing is saved until
