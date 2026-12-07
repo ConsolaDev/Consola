@@ -275,8 +275,11 @@ export async function giveUpClaim(
   }
   const now = ports.clock.nowSeconds();
   const ending = await endFailed(ports, sessionId, CELL_FAILURE_CODES.claimUnreadable, now);
+  const why = `${call.reason}${call.field === undefined ? '' : `, \`${call.field}\``}`;
   ports.report(
-    `The pool ended session ${sessionId}: runner ${call.runnerId} could not read its claim at ${call.lease} (${call.reason}${call.field === undefined ? '' : `, \`${call.field}\``}).`,
+    ending?.endedHere === true
+      ? `The pool ended session ${sessionId}: runner ${call.runnerId} could not read its claim at ${call.lease} (${why}).`
+      : `Runner ${call.runnerId} gave up its claim of session ${sessionId} at ${call.lease} (${why}): the session had ended already.`,
   );
   if (!(await ports.leases.release(sessionId, call.runnerId, claimed))) return 'given-up';
   await sealLeftUnsealed(ports, sessionId, ending?.session.endedAt ?? null);

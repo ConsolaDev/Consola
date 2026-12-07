@@ -804,6 +804,10 @@ describe('giveUpClaim', () => {
     expect(await giveUpClaim(ports, 's-1', givenUp)).toBe('given-up');
     expect(await sessions.find('s-1')).toMatchObject({ status: 'stopped', errorCode: null });
     expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
+    // The pool ended nothing, and says so.
+    expect(lines).toEqual([
+      'Runner runner-a gave up its claim of session s-1 at 0 (claim_unreadable): the session had ended already.',
+    ]);
   });
 
   it('throws, and keeps the lease, when the end cannot be written: the runner gives it up again', async () => {

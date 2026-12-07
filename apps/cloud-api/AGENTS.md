@@ -588,7 +588,7 @@ header. The workspace is the session's active one, and the role is read from
   `POST /api/gateway/sockets/check`, behind the gateway's secret, below, "The
   session gateway"), the relay's (`POST /api/relay/resolve` and
   `POST /api/relay/calls`, behind the relay's secret, below, "The relay"),
-  the shared pool's runners' (`GET /api/runner/work` and the six
+  the shared pool's runners' (`GET /api/runner/work` and the seven
   `POST /api/runner/sessions/{sessionId}/…`, behind the pool's tokens, below,
   "The runner pool"), and an invite's preview (`GET /api/invitations/{token}`, the token is the
   secret, below, "Invites") take no `requireCaller` and no
