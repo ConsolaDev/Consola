@@ -1698,9 +1698,10 @@ instead, and every start answers `no_runner`.
   the start waited in line past the longest wait and no runner took it.
   `no_model_key`: the workspace had no key for the session's harness.
   `github_unavailable`: GitHub did not answer when the start needed it.
-  `claim_unreadable`: the runner that claimed the session could not read the
-  claim's answer and gave the claim up (below, "The runner pool"), a fault in
-  Consola, worded as one and never as a runner that went away. The
+  `claim_unreadable`: the runner that claimed the session's start could not
+  read the claim's answer and gave the claim up (below, "The runner pool"), a
+  fault in Consola, worded as one and never as a runner that went away; only a
+  start's claim is given up, so its words say nothing ran. The
   pool's sweep also ends a starting session no lease holds
   `runner_unreachable` (below, "The runner pool").
 - **Stop never waits for the runner.** A person can always end a session
@@ -2505,7 +2506,7 @@ number is, which the records' store shares.
   | `POST …/record/batches` | 200 `RunnerRecordAnswer`, 409 `lease_lost`, 503 (nothing kept: send it again), 400, 401, 413, 415 |
   | `POST …/record/seal` | as a batch |
   | `POST …/release` | 204, 409 `lease_lost`, 503, 400, 401, 413, 415 |
-  | `POST …/give-up` | 204, 409 `lease_lost`, 503, 400, 401, 413, 415 |
+  | `POST …/give-up` | 204, 409 `lease_lost`, 503, 400 (a takeover's too), 401, 413, 415 |
 
   Each checks, in this order, and the first that refuses answers:
   1. `Authorization: Bearer <a pool token>`, by the route's own middleware
@@ -2644,7 +2645,14 @@ number is, which the records' store shares.
   held unsealed is sealed `unfinished` (a claim never read copied none); the
   field is logged on the line that says so. A store that fails is 503, and the
   runner gives it up again; any other number or runner is 409 `lease_lost`
-  and changes nothing. `runner_lost` stays for a runner that went away.
+  and changes nothing. A takeover's claim is never given up: its session ran
+  before it, and `claim_unreadable` says nothing ran. The runner leaves such a
+  claim to run out, and the app refuses one anyway (400 `invalid_request`,
+  logged, from the lease's own `takeover`, which `heldBy` reads with it), so
+  the sweep offers the session again or ends it `runner_lost`, as any takeover
+  its runner never renewed. A runner deployed before this app hears 404 for
+  the call and tells it nothing more, so the lease runs out as a takeover's
+  does. `runner_lost` stays for a runner that went away.
 - **The renewal** (`renewSession`) is `renewHeldLease` (its `stop`), and, for
   a session that goes on with a pinned repository whose last token has less
   than `GIT_TOKEN_REFRESH_SECONDS` (15 minutes) left, a fresh token, kept on

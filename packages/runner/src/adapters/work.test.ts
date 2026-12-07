@@ -610,6 +610,34 @@ describe('the work: a start', () => {
     );
   });
 
+  it('never gives a takeover claim it cannot read up: its session runs already, so its lease runs out at the cell', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          rig.cell.script.works.push(startWork('s1', 3, true));
+          yield* until('left', () =>
+            rig.logged.some((line) =>
+              line.includes('could not read the takeover claim of session s1 at lease 3'),
+            ),
+          );
+          yield* pause(150);
+          // Neither given up (`claim_unreadable` says nothing ran) nor claimed again.
+          expect(rig.cell.of('giveUp', 's1')).toEqual([]);
+          expect(rig.cell.of('claim', 's1')).toHaveLength(1);
+          expect(rig.sessions.calls).toEqual([]);
+          expect(rig.book.size()).toBe(0);
+          // Its slot is back, and the poll goes on.
+          const polls = rig.cell.of('work').length;
+          yield* until('polled again', () => rig.cell.of('work').length > polls);
+        }),
+      {
+        takeovers: true,
+        script: (script) => {
+          script.claim = () => UNREADABLE;
+        },
+      },
+    ));
+
   it('tells a cell that does not know the give-up once, and leaves the lease to run out there', () =>
     withWork(
       (rig) =>

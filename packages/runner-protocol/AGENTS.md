@@ -677,11 +677,14 @@ parameter, never what it held.
   sandbox's credential helper prints `password=<token>` from the token file's
   first line, so a line break must never reach it. The cloud app's contract
   says the same (`RunnerGitToken`'s `maxLength`).
-- **A claim given up** (`GiveUpCall`, read with `readGiveUpCall`). A claim's
-  answer the runner's reader refuses would be refused however often it
-  claimed again, so the runner never claims again: it gives the claim up at
-  once and says why, so the cloud app ends the session in its own words
-  rather than let its lease run out and read as a runner that went away. The
+- **A claim given up** (`GiveUpCall`, read with `readGiveUpCall`). A start's
+  claim whose answer the runner's reader refuses would be refused however
+  often it claimed again, so the runner never claims again: it gives the claim
+  up at once and says why, so the cloud app ends the session in its own words
+  rather than let its lease run out and read as a runner that went away. A
+  takeover's claim is never given up (its session ran before it, and the
+  reason says nothing ran): its lease runs out, and the cloud app refuses a
+  give-up of one. The
   call is `runnerId`, `lease` (the number the claim was made at: the runner
   could not read the lease it was answered), `reason` (one of
   `GIVE_UP_REASONS`: `claim_unreadable`) and, when the reader's reason named

@@ -774,6 +774,28 @@ describe('giveUpClaim', () => {
     expect(lines).toEqual([]);
   });
 
+  it('refuses a takeover’s, whose session ran before its claim, and changes nothing', async () => {
+    await held();
+    expect(await leases.setSandbox('s-1', 1, 'sbx-sprocket-1')).toBe(true);
+    expect(await leases.offerTakeover('s-1', 1, NOW + 90)).toBe(true);
+    expect(await lookForWork(ports, asked('runner-b'))).toMatchObject({ lease: 2, takeover: true });
+    expect(await claimLease(ports, 's-1', { runnerId: 'runner-b', lease: 2 })).toMatchObject({
+      kind: 'claimed',
+    });
+    lines.length = 0;
+    expect(await giveUpClaim(ports, 's-1', { ...givenUp, runnerId: 'runner-b', lease: 2 })).toBe(
+      'refused',
+    );
+    // Neither `claim_unreadable`, which says nothing ran, nor let go: its lease runs out instead.
+    expect(await sessions.find('s-1')).toMatchObject({ status: 'starting', errorCode: null });
+    expect(await leases.ofPool(SHARED_POOL)).toMatchObject([
+      { number: 3, runnerId: 'runner-b', takeover: true },
+    ]);
+    expect(lines).toEqual([
+      "The pool refused runner runner-b's give-up of session s-1 at 2: it is a takeover, whose session ran before the claim, so its lease runs out instead.",
+    ]);
+  });
+
   it('leaves a session a person stopped meanwhile stopped', async () => {
     await held();
     expect(await sessions.update('s-1', 'starting', { status: 'stopped', endedAt: NOW })).toBe(

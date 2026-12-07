@@ -21711,7 +21711,7 @@
     "/api/runner/sessions/{sessionId}/give-up": {
       "post": {
         "summary": "A runner gives up a claim it could not read",
-        "description": "For a claim the app answered whose answer the runner's reader refused (`claim_unreadable`): the same claim would be answered the same, so the session cannot run. When that runner holds the lease the claim was answered with, the session ends `claim_unreadable` (a fault in Consola, worded as one, never as a runner that went away), the lease is let go, and a record the app holds unsealed is sealed `unfinished`. The field it names is logged; nothing else of the answer reaches the app.",
+        "description": "For a claim the app answered whose answer the runner's reader refused (`claim_unreadable`): the same claim would be answered the same, so the session cannot run. When that runner holds the lease the claim was answered with, the session ends `claim_unreadable` (a fault in Consola, worded as one, never as a runner that went away), the lease is let go, and a record the app holds unsealed is sealed `unfinished`. The field it names is logged; nothing else of the answer reaches the app. A takeover's claim is never given up (its session ran before it): 400 `invalid_request`, and its lease runs out instead.",
         "parameters": [
           {
             "schema": {

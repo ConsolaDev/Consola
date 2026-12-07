@@ -42,13 +42,15 @@
  *   taken, so the session is let go; a refused release abandons the session; a refused claim is
  *   given up. A renewal is the exception: it carries nothing but the lease, so it is made again.
  * - **An answer the protocol's reader refuses is never waited out** (`CellUnreachable.unreadable`:
- *   the cell answered, and would answer the same again). A claim's is given up at once, and the
- *   cell told why (`giveUp`, `claim_unreadable`, naming the field the reader refused), so the
- *   session ends as a fault in Consola rather than a runner that went away. A renewal's has
- *   landed at the cell, and what the runner misses by
- *   it is its expiry and any fresh git token in it: a stop still comes by the long poll. So it is
- *   logged once per session (the field alone), the renewals go on, and the session fails in words
- *   (`RENEWAL_UNREADABLE`, once) only once the git token it holds is about to run out
+ *   the cell answered, and would answer the same again). A start's claim is given up at once, and
+ *   the cell told why (`giveUp`, `claim_unreadable`, naming the field the reader refused), so the
+ *   session ends as a fault in Consola rather than a runner that went away; a cell too old to know
+ *   the call (404, 405) is told nothing more, and the lease runs out there. A takeover's claim is
+ *   never given up: its session runs already, so its lease is left to run out, and the cell's
+ *   sweep or another runner acts on it. A renewal's has landed at the cell, and what the runner
+ *   misses by it is its expiry and any fresh git token in it: a stop still comes by the long poll.
+ *   So it is logged once per session (the field alone), the renewals go on, and the session fails
+ *   in words (`RENEWAL_UNREADABLE`, once) only once the git token it holds is about to run out
  *   (`GIT_TOKEN_MARGIN_MS`) with no fresher one heard since a renewal could not be read.
  * - **No line holds a secret.** Every line names ids, numbers and fixed words; the cell's
  *   reasons are logged by `cellApi.ts`, through `safeReason`.
@@ -839,7 +841,8 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
     /**
      * Claims an offered start at its number, again while the cell does not answer, for
      * `claimForMs` after the first try; a refusal gives it up at once, and so does an answer the
-     * reader refused, which the cell is then told of (`giveUpClaim`).
+     * reader refused, which the cell is then told of (`giveUpClaim`), but for a takeover's, whose
+     * lease is left to run out.
      */
     const claimAt = Effect.fn('claimAt')(function* (work: Extract<RunnerWork, { kind: 'start' }>) {
       const call = { runnerId, lease: work.lease };
@@ -858,6 +861,15 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         }
         // The cell answered, and its answer would be refused however often it was asked again.
         if (answer.failure.unreadable === true) {
+          // A takeover's session runs already, and `claim_unreadable` says nothing ran: its claim is
+          // never given up, but left to run out at the cell, whose sweep offers the session again
+          // or ends it as a runner that went away, as for any takeover not renewed.
+          if (work.takeover) {
+            yield* log(
+              `could not read the takeover claim of session ${work.sessionId} at lease ${work.lease}: it is not given up, and its lease runs out at the cell`,
+            );
+            return null;
+          }
           yield* giveUpClaim(work, answer.failure.field);
           return null;
         }

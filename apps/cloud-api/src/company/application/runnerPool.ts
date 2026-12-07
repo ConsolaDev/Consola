@@ -248,20 +248,31 @@ export async function releaseLease(
  * A runner gives up the claim it made at `call.lease`, which it could not read (`claim_unreadable`:
  * its reader refused the answer, and would refuse it every time). The claim was answered the lease
  * at the next number, so `lost` when that runner does not hold it there (another claim, a takeover,
- * or a give-up answered before), and nothing changes. Otherwise, in this order: the session ends
- * `failed` with the reason as its code, so the person reads a fault in Consola rather than a runner
- * that went away (a store that fails throws, and the runner gives it up again); the lease is let go
- * at that number; and a record the app holds unsealed is sealed `unfinished` (a claim that was
- * never read copied nothing, so there is none). The field the runner's reader refused is logged:
- * the protocol's reader took a field's path alone, never what it held.
+ * or a give-up answered before), and nothing changes. A takeover's lease (`takeover`, which the
+ * lease keeps once offered for takeover) is `refused`, and nothing changes either: its session ran
+ * before the claim, and `claim_unreadable` says nothing ran, so it is left to run out, and the
+ * sweep offers it again or ends it `runner_lost`, as any takeover its runner never renewed.
+ * Otherwise, in this order: the session ends `failed` with the reason as its code, so the person
+ * reads a fault in Consola rather than a runner that went away (a store that fails throws, and the
+ * runner gives it up again); the lease is let go at that number; and a record the app holds
+ * unsealed is sealed `unfinished` (a claim that was never read copied nothing, so there is none).
+ * The field the runner's reader refused is logged: the protocol's reader took a field's path alone,
+ * never what it held.
  */
 export async function giveUpClaim(
   ports: PoolPorts,
   sessionId: string,
   call: GiveUpCall,
-): Promise<'given-up' | 'lost'> {
+): Promise<'given-up' | 'lost' | 'refused'> {
   const claimed = call.lease + 1;
-  if ((await ports.leases.heldBy(sessionId, call.runnerId, claimed)) === null) return 'lost';
+  const lease = await ports.leases.heldBy(sessionId, call.runnerId, claimed);
+  if (lease === null) return 'lost';
+  if (lease.takeover) {
+    ports.report(
+      `The pool refused runner ${call.runnerId}'s give-up of session ${sessionId} at ${call.lease}: it is a takeover, whose session ran before the claim, so its lease runs out instead.`,
+    );
+    return 'refused';
+  }
   const now = ports.clock.nowSeconds();
   const ending = await endFailed(ports, sessionId, CELL_FAILURE_CODES.claimUnreadable, now);
   ports.report(

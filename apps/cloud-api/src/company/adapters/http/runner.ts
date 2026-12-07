@@ -344,7 +344,10 @@ export function registerRunnerRoutes(app: OpenAPIHono, deps: RunnerRouteDeps): v
       return invalid(c);
     }
     try {
-      if ((await giveUpClaim(pool, sessionId, call.value)) === 'lost') return lost(c);
+      const given = await giveUpClaim(pool, sessionId, call.value);
+      if (given === 'lost') return lost(c);
+      // A takeover's: refused, as a call the app reads and answers the same every time.
+      if (given === 'refused') return invalid(c);
       return c.body(null, 204, NO_STORE);
     } catch {
       failedOn('give-up', named(sessionId));

@@ -104,13 +104,16 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   `makeUpdateSender`, over one `LeaseBook`); a refused update is dropped, a
   refused end counts as taken, a refused release abandons its session and a
   refused claim is given up. An answer the reader refused is never waited out
-  as if the cell were away, since the cell would answer the same: a claim's is
-  given up at once and the cell told why (`giveUp`, the protocol's "A claim
+  as if the cell were away, since the cell would answer the same: a start's
+  claim is given up at once and the cell told why (`giveUp`, the protocol's "A claim
   given up": `claim_unreadable` and the field, made again while the cell does
   not answer, for a lease term, else its lease runs out at the cell; a cell
   older than the call, `unknown`, is told once and never again, logged once,
   and its lease runs out there, so its sweep ends the session `runner_lost`
-  as before the call was made). A
+  as before the call was made). A takeover's claim is never given up, since
+  its session ran before it and `claim_unreadable` says nothing ran: it is
+  logged, claimed no more, and its lease left to run out at the cell, whose
+  sweep offers the session again or ends it `runner_lost`. A
   renewal's landed at the cell, and a stop still comes by the long poll (a
   `stop` work), so what the runner misses is the renewal's expiry and any
   fresh git token in it: it is logged once per session, naming the field
@@ -1053,7 +1056,7 @@ session was claimed again with.
 claims, keepers, releases and update sender, a claim whose answer could not be
 read given up at once and the cell told why (again while it does not answer,
 until `lost`, or left to run out; once alone to a cell that does not know the
-call), a renewal that could not be read logged
+call; never for a takeover's claim, left to run out), a renewal that could not be read logged
 once and renewed on, failing nothing while the git token held has time left or
 once a fresh one is read, and failing its session once, its lease still
 renewed, when that token is about to run out unheard, and the takeovers (one claimed

@@ -1011,6 +1011,15 @@ describe('the pool end to end over HTTP', () => {
     });
     expect(await leaseRow(id)).toMatchObject({ number: 3, runnerId: 'runner-b' });
 
+    // A takeover's claim is never given up: its session ran before it, and `claim_unreadable`
+    // says nothing ran. Refused, and nothing changes: its lease runs out instead.
+    expect(await b.giveUp(id, 2, 'gitToken.token')).toMatchObject({
+      status: 400,
+      body: { error: 'invalid_request' },
+    });
+    expect(await leaseRow(id)).toMatchObject({ number: 3, runnerId: 'runner-b', takeover: true });
+    expect(await sessionAs(owner, id)).toMatchObject({ errorCode: null });
+
     // The one that takes none over never heard of it: its poll is still held, and the next start
     // is what it is offered.
     expect(heardC).toBe(false);
