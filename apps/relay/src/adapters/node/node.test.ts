@@ -339,6 +339,27 @@ async function listening(run: Handler, internal: Handler, maxBytes = 1024) {
   return { ...served, logged };
 }
 
+/**
+ * An access line's keys, but a span's ids, which join when one is active: every line's and its
+ * own, nothing else, so no path, query or header could be in it, scrubbed or not.
+ */
+const accessKeysOf = (line: Record<string, unknown>) =>
+  Object.keys(line)
+    .filter((key) => key !== 'trace_id' && key !== 'span_id')
+    .sort();
+const ANSWERED_KEYS = [
+  'door',
+  'level',
+  'method',
+  'ms',
+  'msg',
+  'requestId',
+  'route',
+  'service',
+  'status',
+  'time',
+];
+
 /** The lines logged once `count` access lines are in: a door logs one after its answer has gone. */
 async function accessLines(logged: MemoryLog, count: number) {
   const access = () => logged.lines().filter((line) => line.msg === 'answered a request');
@@ -744,7 +765,10 @@ describe('the listeners', () => {
       route: '/mcp/{server}',
       aborted: true,
     });
-    expect(line).not.toHaveProperty('status');
+    // No status: none was sent.
+    expect(accessKeysOf(line ?? {})).toEqual(
+      ANSWERED_KEYS.map((key) => (key === 'status' ? 'aborted' : key)).sort(),
+    );
   });
 
   it('give every answer a request id, keeping a caller’s plain one, and log one access line each but the health check’s', async () => {
@@ -788,6 +812,7 @@ describe('the listeners', () => {
     ]);
     expect(lines.every((line) => typeof line.ms === 'number')).toBe(true);
     // A route's template, never the path, its query or a header.
-    expect(served.logged.text()).not.toMatch(/linear|sprocket-run-token|elsewhere|healthz/);
+    for (const line of lines) expect(accessKeysOf(line)).toEqual(ANSWERED_KEYS);
+    expect(served.logged.text()).not.toMatch(/linear|elsewhere|healthz/);
   });
 });

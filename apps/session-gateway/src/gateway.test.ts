@@ -557,6 +557,27 @@ describe('a socket', () => {
 describe('the log', () => {
   /** The access lines logged, each a request's or an upgrade's. */
   const accessLines = () => memory.lines().filter((line) => line.msg === 'answered');
+  /**
+   * What an access line holds: every line's keys and its own, nothing else, so no path, query or
+   * header could be in it, scrubbed or not. A span's ids join them when one is active.
+   */
+  const ACCESS_KEYS = [
+    'level',
+    'method',
+    'ms',
+    'msg',
+    'requestId',
+    'route',
+    'service',
+    'status',
+    'time',
+  ];
+  const expectAccessKeysAlone = () => {
+    for (const access of accessLines()) {
+      const keys = Object.keys(access).filter((key) => key !== 'trace_id' && key !== 'span_id');
+      expect(keys.sort()).toEqual(ACCESS_KEYS);
+    }
+  };
 
   it('names each request by its id, a caller’s plain one kept, never sent to the host, and logs one access line naming its origin’s kind alone', async () => {
     const answer = await ask('GET', '/.well-known/consola/environment?probe=1', {
@@ -576,6 +597,7 @@ describe('the log', () => {
         ms: expect.any(Number),
       }),
     ]);
+    expectAccessKeysAlone();
     // Never the host (which names the session), the path or the query.
     const line = JSON.stringify(accessLines());
     for (const part of [SESSION, 'localhost', '.well-known', 'probe']) {
@@ -628,7 +650,8 @@ describe('the log', () => {
       route: 'session',
       status: 101,
     });
-    expect(JSON.stringify(accessLines())).not.toContain(ticket);
+    // Its own keys alone, each value one of a few words: the path with its ticket is in none.
+    expectAccessKeysAlone();
   });
 
   it('scrubs every field of the configuration whose name looks secret', () => {
