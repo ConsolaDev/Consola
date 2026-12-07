@@ -97,9 +97,14 @@ function Diagram({
         <>
           <div className="fo-entries">
             {entries.map((entry, index) => (
-              <span key={entry.words} className="fo-entry" style={indexed(index)}>
+              <span
+                key={entry.words}
+                className="fo-entry"
+                style={indexed(index)}
+                title={entry.words}
+              >
                 <SourceMark source={entry.source} />
-                {entry.words}
+                <span className="fo-entry-words">{entry.words}</span>
               </span>
             ))}
           </div>
@@ -121,16 +126,15 @@ function Diagram({
 }
 
 function Node({ agent, lead = false }: { agent: Agent; lead?: boolean }) {
+  const detail = agent.description || AGENT_TYPE_WORDS[agent.agentType] || AGENT_TYPE_WORDS.CUSTOM;
   return (
-    <div className="fo-node" data-lead={lead ? '' : undefined}>
+    <div className="fo-node" data-lead={lead ? '' : undefined} title={`${agent.name}: ${detail}`}>
       <span className="fo-node-icon">
         <AgentIcon agentType={agent.agentType} size={13} />
       </span>
       <span className="fo-node-text">
         <span className="fo-node-name">{agent.name}</span>
-        <span className="fo-node-detail">
-          {agent.description || AGENT_TYPE_WORDS[agent.agentType] || AGENT_TYPE_WORDS.CUSTOM}
-        </span>
+        <span className="fo-node-detail">{detail}</span>
       </span>
     </div>
   );

@@ -1046,11 +1046,13 @@
   text-transform: uppercase;
 }
 
-/* How it works: the ways in, a line down to the orchestrator, a branch to each other agent. */
+/* How it works: the ways in, a line down to the orchestrator, a branch to each other agent. Every
+   box fits the pane however deep it is drawn: each is as wide as its words, up to the width it
+   has, where its words end in an ellipsis and the full text is its title, shown on hover. */
 .fo-diagram {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  min-width: 0;
 }
 
 .fo-entries {
@@ -1063,6 +1065,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
+  min-width: 0;
   padding: 3px 9px 3px 7px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
@@ -1070,6 +1074,14 @@
   color: var(--text-2);
   font-size: var(--font-size-xs);
   line-height: 16px;
+  pointer-events: auto;
+}
+
+.fo-entry-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .fo-c {
@@ -1092,15 +1104,18 @@
 }
 
 .fo-node {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 10px;
+  width: fit-content;
   min-width: 0;
   max-width: 100%;
   padding: 7px 12px 7px 8px;
   border: 1px solid var(--line-strong);
   border-radius: 9px;
   background: var(--bg-pop);
+  pointer-events: auto;
 }
 
 .fo-node[data-lead] {
@@ -1132,10 +1147,13 @@
 }
 
 .fo-node-name {
+  overflow: hidden;
   color: var(--text);
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .fo-node-detail {
@@ -1151,6 +1169,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
   margin: 0;
   padding: 8px 0 0 36px;
   list-style: none;
@@ -1170,6 +1189,7 @@
 
 .fo-branch {
   position: relative;
+  min-width: 0;
 }
 
 .fo-branch::before {
