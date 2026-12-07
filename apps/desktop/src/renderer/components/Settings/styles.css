@@ -111,6 +111,41 @@
   color: var(--color-text-tertiary);
 }
 
+/* --- Settings → Browser → Open links in --------------------------------
+
+   The reset follows the label on its line, a small icon button as t3code's,
+   and the list is sized to what it holds. */
+.link-target-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 20px;
+}
+
+.link-target-reset {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+.link-target-reset:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.link-target-select {
+  width: auto;
+  align-self: flex-start;
+}
+
 /* --- Settings → Appearance → Remember the side panel's layout ---------------
 
    The checkbox beside the option's own label, level with its first line, and
@@ -391,4 +426,15 @@
   .session-rows-card-radio {
     transition: none;
   }
+}
+
+/* --- Settings → Browser: its groups (Agent access, Browsing, Advanced) --------
+
+   A quiet heading over the rows of one group, as t3code's Browser page groups
+   them; the page's own title stays the one heading of its size. */
+.settings-modal-group-title {
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-tertiary);
 }

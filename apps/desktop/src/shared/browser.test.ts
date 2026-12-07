@@ -3,8 +3,8 @@ import {
   browserPartitionFor,
   isAllowedPageUrl,
   isLoopbackHost,
+  linkTargetFor,
   resolveAddressInput,
-  routeTerminalLink,
 } from './browser';
 
 describe('browserPartitionFor', () => {
@@ -145,40 +145,38 @@ describe('resolveAddressInput', () => {
   });
 });
 
-describe('routeTerminalLink', () => {
+describe('linkTargetFor', () => {
   const local = 'http://localhost:3000/';
   const remote = 'https://example.com/';
 
-  it('local: loopback goes to Consola, the rest to the system', () => {
-    expect(routeTerminalLink(local, 'local', false)).toBe('consola');
-    expect(routeTerminalLink(remote, 'local', false)).toBe('system');
+  it('opens a web link in Consola when the person chose Consola, local or not', () => {
+    expect(linkTargetFor(local, 'consola', {})).toBe('consola');
+    expect(linkTargetFor(remote, 'consola', {})).toBe('consola');
+    expect(linkTargetFor(remote, 'consola', { button: 0 })).toBe('consola');
   });
 
-  it('all: every web link goes to Consola', () => {
-    expect(routeTerminalLink(local, 'all', false)).toBe('consola');
-    expect(routeTerminalLink(remote, 'all', false)).toBe('consola');
+  it('opens every link in the default browser when the person chose it', () => {
+    expect(linkTargetFor(local, 'system', {})).toBe('system');
+    expect(linkTargetFor(remote, 'system', { button: 0 })).toBe('system');
   });
 
-  it('never: everything goes to the system', () => {
-    expect(routeTerminalLink(local, 'never', false)).toBe('system');
-    expect(routeTerminalLink(remote, 'never', false)).toBe('system');
+  it.each(['metaKey', 'ctrlKey', 'shiftKey', 'altKey'] as const)(
+    'sends a link to the default browser while %s is held, whatever the choice',
+    (held) => {
+      expect(linkTargetFor(local, 'consola', { [held]: true })).toBe('system');
+      expect(linkTargetFor(remote, 'consola', { [held]: true, button: 0 })).toBe('system');
+      expect(linkTargetFor(remote, 'system', { [held]: true })).toBe('system');
+    },
+  );
+
+  it('sends a middle-clicked link to the default browser', () => {
+    expect(linkTargetFor(local, 'consola', { button: 1 })).toBe('system');
+    expect(linkTargetFor(remote, 'consola', { button: 1 })).toBe('system');
   });
 
-  it('Shift inverts the result once', () => {
-    expect(routeTerminalLink(local, 'local', true)).toBe('system');
-    expect(routeTerminalLink(remote, 'local', true)).toBe('consola');
-    expect(routeTerminalLink(local, 'all', true)).toBe('system');
-    expect(routeTerminalLink(remote, 'all', true)).toBe('system');
-    expect(routeTerminalLink(local, 'never', true)).toBe('consola');
-    expect(routeTerminalLink(remote, 'never', true)).toBe('consola');
-  });
-
-  it('never sends a non-web link into a page', () => {
-    for (const rule of ['local', 'all', 'never'] as const) {
-      for (const shift of [false, true]) {
-        expect(routeTerminalLink('file:///etc/passwd', rule, shift)).toBe('system');
-        expect(routeTerminalLink('not a url', rule, shift)).toBe('system');
-      }
-    }
+  it('never sends a link that is not a web page into a page', () => {
+    expect(linkTargetFor('file:///etc/passwd', 'consola', {})).toBe('system');
+    expect(linkTargetFor('mailto:someone@example.com', 'consola', {})).toBe('system');
+    expect(linkTargetFor('not a url', 'consola', {})).toBe('system');
   });
 });

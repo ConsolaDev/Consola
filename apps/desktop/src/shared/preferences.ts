@@ -1,5 +1,5 @@
 import type { AttentionRecord } from './attention';
-import type { TerminalLinkRule } from './browser';
+import type { LinkTarget } from './browser';
 import { DEFAULT_WORKTREE_CLEANUP_RULES } from './worktreeCleanup';
 import type { WorktreeCleanupRules } from './worktreeCleanup';
 import { DEFAULT_SNOOZE_PRESETS } from './snooze';
@@ -26,8 +26,12 @@ export interface Preferences {
   snoozePresets: SnoozePresetSetting[];
   /** A session that stops on a usage limit snoozes itself until the limit resets. Off by default. */
   snoozeAtUsageLimit: boolean;
-  /** Where a link clicked in a terminal opens. Shift does the opposite for one click. */
-  terminalLinks: TerminalLinkRule;
+  /**
+   * Where a link the person clicks in a conversation or a terminal opens: their default browser
+   * (the default) or the session's Browser tab. ⌘, Ctrl, Shift, Alt or a middle-click sends it to
+   * the default browser either way (`linkTargetFor`).
+   */
+  linkTarget: LinkTarget;
   /**
    * The access mode a new conversation opens in on the machine host: the person's last choice in
    * a conversation's permissions switcher, `approval-required` until they make one. Main sends it
@@ -59,11 +63,11 @@ export function isConversationRuntimeMode(value: unknown): value is Conversation
   return CONVERSATION_RUNTIME_MODES.some((mode) => mode === value);
 }
 
-/** Every rule a terminal link can follow, for validating what main reads or is sent. */
-export const TERMINAL_LINK_RULES: readonly TerminalLinkRule[] = ['local', 'all', 'never'];
+/** Every place a clicked link can open, for validating what main reads or is sent. */
+export const LINK_TARGETS: readonly LinkTarget[] = ['system', 'consola'];
 
-export function isTerminalLinkRule(value: unknown): value is TerminalLinkRule {
-  return TERMINAL_LINK_RULES.some((rule) => rule === value);
+export function isLinkTarget(value: unknown): value is LinkTarget {
+  return LINK_TARGETS.some((target) => target === value);
 }
 
 /** On by default: old work leaves the list by itself, and says so the first time. */
@@ -79,7 +83,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   worktreeCleanup: DEFAULT_WORKTREE_CLEANUP_RULES,
   snoozePresets: [...DEFAULT_SNOOZE_PRESETS],
   snoozeAtUsageLimit: false,
-  terminalLinks: 'local',
+  linkTarget: 'system',
   conversationRuntimeMode: 'approval-required',
 };
 

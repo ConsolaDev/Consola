@@ -1279,9 +1279,28 @@ socket is running any binary as the person, so:
   away. Nothing in the
   renderer listens to the page's messages but `conversationBridge`, which
   checks `event.source`; any listener added must too, since an app can post
-  to the window. Apps open no link yet (`openLink` is not given).
+  to the window. A link an app asks to open (`ui/open-link`, http or https
+  alone) asks the person nothing, as in t3's chat, and opens only from a
+  click in the app, by two checks: the view hands it on only while the app's
+  frame holds the page's focus (conversation-ui's `LINK_NEEDS_A_CLICK`), and
+  `components/Conversation/appHost.ts`'s `openLink` opens it only while the
+  page holds that click's transient activation
+  (`navigator.userActivation.isActive`), throwing otherwise, so the app is
+  refused with "Links open only from a click in the app.". Opening spends the
+  activation, so one click opens one link. It always opens in the person's
+  default browser, whatever "Open links in" says, as t3's app links do:
+  `window.open` with the address, which main's window-open handler refuses as
+  a window and hands to `shell.openExternal`.
   `mcp-app.spec.ts` draws one in the real app over the host's MCP app
-  replay.
+  replay, and opens its link.
+- **A conversation's links follow Settings › Browser › "Open links in"**, as
+  a terminal's do (`components/Conversation/conversationLinks.ts`, handed to
+  every timeline the window draws a conversation with as `onOpenLink`: the
+  pane's, a subagent's and the Side chats tab's). The choice is read at the
+  click: under Consola, a plain click on a web link opens it in the session's
+  Browser tab (`openKind`, `browserBridge.open`) and the anchor's own opening
+  is stopped; otherwise, and for a click with ⌘, Ctrl, Shift or Alt
+  (`linkTargetFor`), the anchor opens apart, to the default browser.
 - **Consola's own tools draw apps (42.47, CON-215).** Every conversation's
   CLI gets Consola's MCP server, which the host serves (t3's `t3-code` name,
   `packages/host/AGENTS.md`, "Consola's MCP server and its apps"):
@@ -1455,8 +1474,14 @@ socket is running any binary as the person, so:
   (`CONSOLA_E2E_REPLAY`, `CONSOLA_TEST_MCP_APP`), whose app's document is a
   probe: drawn from main's scheme at an opaque origin, it reads no cookie,
   storage, page or bridge, opens no popup and does not move the window; main
-  serves it with its tool's policy, on the windows' session alone; and a
-  link off its document stops it.
+  serves it with its tool's policy, on the windows' session alone; a link it
+  asks for opens in the default browser from a press of its button, with no
+  question, while one asked before any click, a second one from the same
+  click and one asked once the person clicked away are refused; and a link
+  off its document stops it. On the same replay, a link in the person's
+  message opens in the default browser by default, in the session's Browser
+  tab once "Open links in" is Consola, and in the default browser again for
+  a ⌘-click.
 
 ### Pages Live in One Place
 
