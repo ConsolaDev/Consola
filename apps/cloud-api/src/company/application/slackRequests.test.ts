@@ -1273,8 +1273,9 @@ describe('a request in a thread of its own people', () => {
       ].join('\n'),
     );
     expect(prompt).not.toContain('another organisation');
-    for (const line of lines.messages())
+    for (const line of lines.messages()) {
       expect(line).not.toMatch(/cart is slow|Since Monday|U0BOB|U0EVE/);
+    }
     expect(postedInThreads()).toEqual([
       [
         'C0CATALOG',

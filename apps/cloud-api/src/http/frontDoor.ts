@@ -19,7 +19,7 @@ const HEALTH_ROUTE = '/api/health';
  * itself, its values or its query: the last route the path matched, or `/api/*` when it matched
  * none but the front door's own.
  */
-const routeOf = (c: Context): string => routePath(c, -1);
+const routeOf = <C extends Context>(c: C): string => routePath(c, -1);
 
 /** What the OpenAPI document says about the API, beside its routes. */
 const DOCUMENT = {
