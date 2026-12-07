@@ -282,7 +282,97 @@ export type AddressResolution =
   | { kind: 'search'; url: string }
   | { kind: 'rejected'; reason: string };
 
-const SEARCH_URL = 'https://duckduckgo.com/?q=';
+// --- Search ---
+
+/**
+ * What the address bar, and an agent's `consola_browser_open`, search with
+ * when the text is not an address, as t3code's setting has it. `custom` uses
+ * the person's own template (`Preferences.browserCustomSearchUrl`).
+ */
+export type BrowserSearchEngine =
+  | 'duckduckgo'
+  | 'google'
+  | 'bing'
+  | 'brave'
+  | 'kagi'
+  | 'ecosia'
+  | 'custom';
+
+/** Every engine, in the order Settings lists them. */
+export const BROWSER_SEARCH_ENGINES: readonly BrowserSearchEngine[] = [
+  'duckduckgo',
+  'google',
+  'bing',
+  'brave',
+  'kagi',
+  'ecosia',
+  'custom',
+];
+
+export function isBrowserSearchEngine(value: unknown): value is BrowserSearchEngine {
+  return BROWSER_SEARCH_ENGINES.some((engine) => engine === value);
+}
+
+export const DEFAULT_BROWSER_SEARCH_ENGINE: BrowserSearchEngine = 'duckduckgo';
+
+/** A custom search URL holds at most this many characters. */
+export const BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH = 2048;
+
+/** Each engine's search URL, t3code's: `%s` is where the encoded terms go. */
+export const BROWSER_SEARCH_URL_TEMPLATES: Readonly<
+  Record<Exclude<BrowserSearchEngine, 'custom'>, string>
+> = {
+  duckduckgo: 'https://duckduckgo.com/?q=%s',
+  google: 'https://www.google.com/search?q=%s',
+  bing: 'https://www.bing.com/search?q=%s',
+  brave: 'https://search.brave.com/search?q=%s',
+  kagi: 'https://kagi.com/search?q=%s',
+  ecosia: 'https://www.ecosia.org/search?q=%s',
+};
+
+/** The person's choice of engine, as `Preferences` holds it. */
+export interface BrowserSearchSettings {
+  browserSearchEngine: BrowserSearchEngine;
+  browserCustomSearchUrl: string;
+}
+
+/** A search URL for `terms`: the terms, URI-encoded, in every `%s`. */
+export function fillSearchUrlTemplate(template: string, terms: string): string {
+  return template.split('%s').join(encodeURIComponent(terms));
+}
+
+/**
+ * Whether a custom search URL can be searched with: an http or https URL with
+ * `%s` where the terms go. `%s` in the host or the credentials is refused: the
+ * terms would never reach a search page, and terms with spaces would make the
+ * host unreachable.
+ */
+export function isValidSearchUrlTemplate(template: string): boolean {
+  if (!template.includes('%s')) return false;
+  try {
+    // Two searches land on different hosts or credentials only when `%s` sits before the path.
+    const authority = (url: URL) => `${url.username}:${url.password}@${url.host}`;
+    const one = new URL(fillSearchUrlTemplate(template, 'a'));
+    const other = new URL(fillSearchUrlTemplate(template, 'b'));
+    return (
+      (one.protocol === 'http:' || one.protocol === 'https:') && authority(one) === authority(other)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The search URL template the person's choice comes to. A custom one that is
+ * not valid yet falls back to DuckDuckGo, so typed words always search.
+ */
+export function searchUrlTemplateFor(settings: BrowserSearchSettings): string {
+  if (settings.browserSearchEngine !== 'custom') {
+    return BROWSER_SEARCH_URL_TEMPLATES[settings.browserSearchEngine];
+  }
+  const custom = settings.browserCustomSearchUrl.trim();
+  return isValidSearchUrlTemplate(custom) ? custom : BROWSER_SEARCH_URL_TEMPLATES.duckduckgo;
+}
 
 /** `scheme://`, or `scheme:` not followed by a port (so `localhost:3000` is no scheme). */
 const EXPLICIT_SCHEME = /^([a-z][a-z0-9+.-]*):(?:\/\/|(?!\d+(?:[/?#]|$)))/i;
@@ -290,9 +380,11 @@ const EXPLICIT_SCHEME = /^([a-z][a-z0-9+.-]*):(?:\/\/|(?!\d+(?:[/?#]|$)))/i;
 /**
  * Turns what a person typed into a page to open or a search to run. A web
  * address opens as typed; anything else with a scheme is refused rather than
- * searched, so a pasted `javascript:` or `file:` link does nothing.
+ * searched, so a pasted `javascript:` or `file:` link does nothing. A search
+ * goes to `searchUrlTemplate` (`searchUrlTemplateFor` the person's choice),
+ * read at each search.
  */
-export function resolveAddressInput(input: string): AddressResolution {
+export function resolveAddressInput(input: string, searchUrlTemplate: string): AddressResolution {
   const text = input.trim();
   if (!text) return { kind: 'rejected', reason: 'Type an address or a search.' };
 
@@ -311,7 +403,7 @@ export function resolveAddressInput(input: string): AddressResolution {
 
   const search = (): AddressResolution => ({
     kind: 'search',
-    url: SEARCH_URL + encodeURIComponent(text),
+    url: fillSearchUrlTemplate(searchUrlTemplate, text),
   });
   if (/\s/.test(text)) return search();
 
@@ -328,6 +420,28 @@ export function resolveAddressInput(input: string): AddressResolution {
   if (!isAddress) return search();
 
   return { kind: 'url', url: loopback ? host.href : new URL(`https://${text}`).href };
+}
+
+// --- Agent access ---
+
+/**
+ * A workspace's own answer to whether its agents may use its browser
+ * (`Workspace.browserAgentAccess`). Absent, it follows the app's setting
+ * (`Preferences.agentBrowserAccess`), as t3code's projects follow its own.
+ */
+export type BrowserAgentAccessOverride = 'on' | 'off';
+
+/**
+ * Whether a workspace's agents may use its browser: its own answer, or the
+ * app's when it gives none. `browserRefusal`, the one access rule, reads it.
+ */
+export function agentBrowserAccessFor(
+  appAllows: boolean,
+  override: BrowserAgentAccessOverride | undefined,
+): boolean {
+  if (override === 'on') return true;
+  if (override === 'off') return false;
+  return appAllows;
 }
 
 // --- Where links open ---

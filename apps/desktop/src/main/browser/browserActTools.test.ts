@@ -5,6 +5,7 @@ import type { WebContents } from 'electron';
 import type { Browser, Page } from 'playwright-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BrowserSessionSnapshot, BrowserTab } from '../../shared/browser';
+import { DEFAULT_PREFERENCES } from '../../shared/preferences';
 import type { Workspace } from '../../shared/workspace';
 import { makeSession, makeWorkspace } from '../conductor/ConductorTools.test-helpers';
 import { buildSessionServer } from '../mcp/buildSessionServer';
@@ -277,6 +278,7 @@ async function call(name: string, args: Record<string, unknown>, sessionId = 'w-
     stepTools: () => [],
     browserTools: browserTools({
       getWorkspaces: () => workspaces,
+      preferences: () => DEFAULT_PREFERENCES,
       browser: new FakeBrowser(),
       driver,
       person,
@@ -284,6 +286,7 @@ async function call(name: string, args: Record<string, unknown>, sessionId = 'w-
       localServers: async () => [],
     }),
     getWorkspaces: () => workspaces,
+    preferences: () => DEFAULT_PREFERENCES,
     labs: { automations: true },
   });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();

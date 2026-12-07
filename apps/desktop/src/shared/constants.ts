@@ -93,6 +93,9 @@ export const IPC_CHANNELS = {
   PREFERENCES_SET_BROWSER_DEFAULT_PROFILE: 'preferences:set-browser-default-profile',
   PREFERENCES_CLEAR_BROWSER_PROFILE_DATA: 'preferences:clear-browser-profile-data', // a profile's cookies and cache, in every workspace
   PREFERENCES_REMOVE_BROWSER_PROFILE: 'preferences:remove-browser-profile', // its tabs, then its data in every workspace, then the profile
+  PREFERENCES_SET_AGENT_BROWSER_ACCESS: 'preferences:set-agent-browser-access', // whether agents may use the browser where a workspace follows the app
+  PREFERENCES_SET_BROWSER_SEARCH_ENGINE: 'preferences:set-browser-search-engine', // what the address bar searches with
+  PREFERENCES_SET_BROWSER_CUSTOM_SEARCH_URL: 'preferences:set-browser-custom-search-url', // the Custom engine's search URL, %s for the terms
   WORKTREE_CLEANUP_PREVIEW: 'worktree-cleanup:preview', // renderer -> main: what the rules would remove now, and why the rest stays
   WORKTREE_CLEANUP_RUN: 'worktree-cleanup:run', // renderer -> main: "Clean up now"; answers the report
   WORKTREE_CLEANUP_HISTORY: 'worktree-cleanup:history', // renderer -> main: what was removed and rebuilt, newest first

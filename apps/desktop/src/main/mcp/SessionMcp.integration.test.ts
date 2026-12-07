@@ -19,6 +19,7 @@ import { consolaTools, MAX_DIFF_CHARS } from '../tools/consolaTools';
 import type { ConsolaToolDeps } from '../tools/consolaTools';
 import { agentContext, ToolRegistry } from '../tools/Tool';
 import { sessionRecord, toSessionView } from '../automations/engineViews';
+import { DEFAULT_PREFERENCES } from '../../shared/preferences';
 import { buildSessionServer } from './buildSessionServer';
 import type { SessionServerDeps } from './buildSessionServer';
 import { SessionMcpHost } from './SessionMcpHost';
@@ -308,6 +309,7 @@ beforeEach(() => {
       // Their own suite covers them (browser/browserTools.test.ts).
       browserTools: { addTo: () => {} },
       getWorkspaces: workspaces,
+      preferences: () => DEFAULT_PREFERENCES,
       labs,
     });
   host = new SessionMcpHost({

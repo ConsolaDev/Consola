@@ -139,6 +139,12 @@ export interface PreferencesAPI {
   clearBrowserProfileData: (id: string) => Promise<void>;
   /** Closes a profile's tabs, clears its data in every workspace, then removes it; rejects when the data stayed. */
   removeBrowserProfile: (id: string) => Promise<void>;
+  /** Whether agents may use the browser in every workspace that follows the app. */
+  setAgentBrowserAccess: (on: boolean) => Promise<void>;
+  /** What the address bar searches with when the text is not an address. */
+  setBrowserSearchEngine: (engine: Preferences['browserSearchEngine']) => Promise<void>;
+  /** The Custom engine's search URL, `%s` where the terms go. */
+  setBrowserCustomSearchUrl: (url: string) => Promise<void>;
   onChanged: (callback: (preferences: Preferences) => void) => () => void;
 }
 

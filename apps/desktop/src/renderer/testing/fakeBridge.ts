@@ -711,6 +711,18 @@ export function installFakeBridge(target: Window = window): FakeBridge {
         // Main clears each workspace's partition of it; the renderer only waits.
         clearBrowserProfileData: async () => {},
         removeBrowserProfile: (id) => writeProfiles((settings) => withProfileRemoved(settings, id)),
+        setAgentBrowserAccess: (on) =>
+          writePreferences(() => {
+            world.preferences.agentBrowserAccess = on;
+          }),
+        setBrowserSearchEngine: (engine) =>
+          writePreferences(() => {
+            world.preferences.browserSearchEngine = engine;
+          }),
+        setBrowserCustomSearchUrl: (url) =>
+          writePreferences(() => {
+            world.preferences.browserCustomSearchUrl = url;
+          }),
         onChanged: listen('preferencesAPI', 'onChanged'),
       },
       worktreeCleanupAPI: {

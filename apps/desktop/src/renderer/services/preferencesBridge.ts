@@ -1,5 +1,5 @@
 import type { RuntimeMode } from '@consola/conversation';
-import type { LinkTarget } from '../../shared/browser';
+import type { BrowserSearchEngine, LinkTarget } from '../../shared/browser';
 import type { BrowserViewport } from '../../shared/browserViewport';
 import type { BrowserProfile } from '../../shared/browserProfiles';
 import { DEFAULT_PREFERENCES } from '../../shared/preferences';
@@ -89,6 +89,21 @@ export const preferencesBridge = {
   /** Closes a profile's tabs and deletes its data, then the profile. Rejects when the data stayed. */
   removeBrowserProfile: async (id: string): Promise<void> => {
     await getAPI()?.removeBrowserProfile(id);
+  },
+
+  /** Whether agents may use the browser in every workspace that follows the app. */
+  setAgentBrowserAccess: async (on: boolean): Promise<void> => {
+    await getAPI()?.setAgentBrowserAccess(on);
+  },
+
+  /** What the address bar searches with when the text is not an address. */
+  setBrowserSearchEngine: async (engine: BrowserSearchEngine): Promise<void> => {
+    await getAPI()?.setBrowserSearchEngine(engine);
+  },
+
+  /** The Custom engine's search URL, `%s` where the terms go. */
+  setBrowserCustomSearchUrl: async (url: string): Promise<void> => {
+    await getAPI()?.setBrowserCustomSearchUrl(url);
   },
 
   /** Hear a change from any window. Returns the unsubscribe. */

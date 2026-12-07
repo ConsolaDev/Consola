@@ -37,6 +37,9 @@ describe('PreferencesService', () => {
       browserDefaultViewport: { kind: 'fill' },
       browserProfiles: [],
       browserDefaultProfileId: 'default',
+      agentBrowserAccess: true,
+      browserSearchEngine: 'duckduckgo',
+      browserCustomSearchUrl: '',
     });
   });
 
@@ -62,6 +65,9 @@ describe('PreferencesService', () => {
           { kind: 'after', minutes: -1 },
         ],
         snoozeAtUsageLimit: 'yes',
+        agentBrowserAccess: 'no',
+        browserSearchEngine: 'yahoo',
+        browserCustomSearchUrl: 42,
       }),
     );
     const service = build();
@@ -84,6 +90,9 @@ describe('PreferencesService', () => {
       browserDefaultViewport: { kind: 'fill' },
       browserProfiles: [],
       browserDefaultProfileId: 'default',
+      agentBrowserAccess: true,
+      browserSearchEngine: 'duckduckgo',
+      browserCustomSearchUrl: '',
     });
   });
 
@@ -283,6 +292,71 @@ describe('PreferencesService', () => {
     });
     service.setBrowserDefaultViewport({ kind: 'fill' });
     expect(service.get().browserDefaultViewport).toEqual({ kind: 'fill' });
+  });
+
+  it('keeps agent browser access on until the person turns it off, persists it, and ignores anything but a boolean', () => {
+    const service = build();
+    service.load();
+    expect(service.get().agentBrowserAccess).toBe(true);
+    const listener = vi.fn();
+    service.onChange(listener);
+    service.setAgentBrowserAccess(false);
+    service.setAgentBrowserAccess('true');
+    service.setAgentBrowserAccess(undefined);
+    expect(service.get().agentBrowserAccess).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenLastCalledWith(
+      expect.objectContaining({ agentBrowserAccess: false }),
+    );
+    const next = build();
+    next.load();
+    expect(next.get().agentBrowserAccess).toBe(false);
+    next.setAgentBrowserAccess(true);
+    expect(next.get().agentBrowserAccess).toBe(true);
+  });
+
+  it('sets the search engine, persists it, and ignores one it does not know', () => {
+    const service = build();
+    service.load();
+    const listener = vi.fn();
+    service.onChange(listener);
+    service.setBrowserSearchEngine('kagi');
+    service.setBrowserSearchEngine('yahoo');
+    service.setBrowserSearchEngine(null);
+    expect(service.get().browserSearchEngine).toBe('kagi');
+    expect(listener).toHaveBeenCalledTimes(1);
+    const next = build();
+    next.load();
+    expect(next.get().browserSearchEngine).toBe('kagi');
+  });
+
+  it('keeps the custom search URL trimmed, even one not valid yet and across engines, up to 2048 characters', () => {
+    const service = build();
+    service.load();
+    service.setBrowserSearchEngine('custom');
+    service.setBrowserCustomSearchUrl('  https://search.sprocket.test/?q=%s  ');
+    expect(service.get().browserCustomSearchUrl).toBe('https://search.sprocket.test/?q=%s');
+    // Switching away keeps it, so switching back restores it.
+    service.setBrowserSearchEngine('google');
+    service.setBrowserSearchEngine('custom');
+    expect(service.get().browserCustomSearchUrl).toBe('https://search.sprocket.test/?q=%s');
+    // One not valid yet is kept too: searches use DuckDuckGo until it is.
+    service.setBrowserCustomSearchUrl('https://search.sprocket.test/');
+    expect(service.get().browserCustomSearchUrl).toBe('https://search.sprocket.test/');
+    // Too long, or not a string: ignored.
+    service.setBrowserCustomSearchUrl(`https://search.sprocket.test/?q=%s&pad=${'x'.repeat(2048)}`);
+    service.setBrowserCustomSearchUrl(7);
+    expect(service.get().browserCustomSearchUrl).toBe('https://search.sprocket.test/');
+    const longest = `https://s.test/?q=%s${'x'.repeat(2048 - 20)}`;
+    expect(longest).toHaveLength(2048);
+    service.setBrowserCustomSearchUrl(longest);
+    expect(service.get().browserCustomSearchUrl).toBe(longest);
+    const next = build();
+    next.load();
+    expect(next.get().browserCustomSearchUrl).toBe(longest);
+    fs.writeFileSync(file(), JSON.stringify({ browserCustomSearchUrl: `${longest}x` }));
+    next.load();
+    expect(next.get().browserCustomSearchUrl).toBe('');
   });
 
   it('persists a changed threshold, and 0 means off', () => {

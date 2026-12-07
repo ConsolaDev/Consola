@@ -1,5 +1,6 @@
 import type { AttentionRecord } from './attention';
-import type { LinkTarget } from './browser';
+import { DEFAULT_BROWSER_SEARCH_ENGINE } from './browser';
+import type { BrowserSearchEngine, LinkTarget } from './browser';
 import { DEFAULT_BROWSER_VIEWPORT } from './browserViewport';
 import type { BrowserViewport } from './browserViewport';
 import { DEFAULT_BROWSER_PROFILE_ID } from './browserProfiles';
@@ -61,6 +62,19 @@ export interface Preferences {
   browserProfiles: BrowserProfile[];
   /** The profile a new tab opens in: Default or one of the person's, never Incognito. */
   browserDefaultProfileId: string;
+  /**
+   * Whether agents may use the in-app browser, in every workspace that gives no answer of its own
+   * (`Workspace.browserAgentAccess` absent). On by default, as t3code's is.
+   */
+  agentBrowserAccess: boolean;
+  /** What the address bar, and an agent's search, search with when the text is not an address. */
+  browserSearchEngine: BrowserSearchEngine;
+  /**
+   * The Custom engine's search URL, `%s` where the terms go; up to
+   * `BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH` characters. Kept when the person switches to another
+   * engine, so switching back restores it.
+   */
+  browserCustomSearchUrl: string;
 }
 
 /**
@@ -112,6 +126,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
   browserDefaultViewport: DEFAULT_BROWSER_VIEWPORT,
   browserProfiles: [],
   browserDefaultProfileId: DEFAULT_BROWSER_PROFILE_ID,
+  agentBrowserAccess: true,
+  browserSearchEngine: DEFAULT_BROWSER_SEARCH_ENGINE,
+  browserCustomSearchUrl: '',
 };
 
 /**
