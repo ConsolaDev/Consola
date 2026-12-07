@@ -525,7 +525,7 @@
 
 .fo-key-state[data-state="not_set"],
 .fo-key-state[data-state="needs_entering"] {
-  color: var(--warning);
+  color: var(--warning-text);
 }
 
 /* What follows a choice: what that choice asks for. */
@@ -799,7 +799,7 @@
 }
 
 .fo-ready-warn {
-  color: var(--warning);
+  color: var(--warning-text);
 }
 
 .fo-ready-text {
@@ -820,7 +820,7 @@
 }
 
 .fo-ready-item[data-missing] .fo-ready-words {
-  color: var(--warning);
+  color: var(--warning-text);
 }
 
 /* A check that draws itself: its circle, then its tick. */
@@ -1206,7 +1206,7 @@
 }
 
 .fo-need[data-need="required"] .fo-need-word {
-  color: var(--warning);
+  color: var(--warning-text);
 }
 
 /* Cards in the preview: a review, the team's models, a Slack thread. */

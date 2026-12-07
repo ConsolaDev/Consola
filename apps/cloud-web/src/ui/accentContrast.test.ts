@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * What sits on the blue accent is near-black, never white: white scores 2 to 3:1 there, under the
- * 4.5:1 that small text needs. And the keyboard's outline stays visible on each theme's page.
+ * 4.5:1 that small text needs. Yellow text reads on each theme's page, and the keyboard's outline
+ * stays visible there.
  */
 
 const UI = import.meta.dirname;
@@ -55,6 +56,14 @@ describe.each(SCHEMES)('the $name scheme', ({ css: scheme, fills }) => {
   it('reads on every cyan fill', () => {
     for (const fill of [token(scheme, '--cyan'), token(scheme, '--cyan-hover'), ...fills]) {
       expect(contrast(token(scheme, '--on-cyan'), fill)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('reads yellow text on every page', () => {
+    for (const page of ['--bg', '--bg-sidebar', '--bg-pop']) {
+      expect(contrast(token(scheme, '--warning-text'), token(scheme, page))).toBeGreaterThanOrEqual(
+        4.5,
+      );
     }
   });
 

@@ -77,6 +77,8 @@
   /* The desktop's status colours: done, and waiting for a person (the only yellow). */
   --success: rgb(68, 131, 97);
   --warning: rgb(203, 145, 47);
+  /* Yellow as text ("Required", "Not set"): the fill scores 2.75:1 on white, this 5.5:1. */
+  --warning-text: #8f5f00;
   /* The desktop's scrollbars (its themes' `--color-scrollbar-*`): a thin thumb on no track. */
   --scrollbar-thumb: rgba(17, 17, 17, 0.15);
   --scrollbar-thumb-hover: rgba(17, 17, 17, 0.2);
@@ -110,6 +112,7 @@
   --danger: #eb5757;
   --success: rgb(77, 171, 117);
   --warning: rgb(223, 171, 77);
+  --warning-text: rgb(223, 171, 77);
   --scrollbar-thumb: rgba(255, 255, 255, 0.15);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.2);
   --sheet-edge: #1e1e1e;

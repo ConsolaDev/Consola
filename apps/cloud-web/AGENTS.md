@@ -1748,7 +1748,8 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   #050505, `--bg-sidebar` #111111, `--bg-pop` #1e1e1e for menus, `--hover`
   and `--active` at 10% and 15%, `--text` at 90/60/40%, `--line`, `--cyan`,
   and the status colours `--success`, `--warning` and `--danger`, yellow
-  only for what waits on a person),
+  only for what waits on a person, and as text `--warning-text`, which reads
+  4.5:1 on each theme's page where the light theme's fill does not),
   and points Radix's surfaces and fonts at them, so its menus and Settings
   match. Its scrollbars are the desktop's too (`global.css`): 8px, a square
   thumb (`--scrollbar-thumb`) on no track, through `::-webkit-scrollbar`
