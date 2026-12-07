@@ -12,12 +12,15 @@ import {
   factoryOf,
   filesFor,
   IDLE,
+  mayCreate,
+  mayRetry,
   newOnboardingDraft,
   readiness,
   SCRATCH,
   SCRATCH_FILES,
   saveOf,
   STEP_PHASE,
+  startsSession,
   stepsFor,
   withHarness,
   withName,
@@ -356,6 +359,41 @@ describe('making the factory', () => {
     expect(creationAfter(filling, { kind: 'create', files })).toBe(filling);
   });
 
+  it('lets Create make a factory only before one is asked for, or after a refusal', () => {
+    const creating = run({ kind: 'create', files });
+    const refused = run(
+      { kind: 'create', files },
+      { kind: 'create-answered', answer: { kind: 'unavailable' } },
+    );
+    const filling = creationAfter(creating, {
+      kind: 'create-answered',
+      answer: { kind: 'changed', factory },
+    });
+    expect(mayCreate(IDLE)).toBe(true);
+    expect(mayCreate(refused)).toBe(true);
+    expect(mayCreate(creating)).toBe(false);
+    expect(mayCreate(filling)).toBe(false);
+    expect(mayRetry(filling)).toBe(false);
+  });
+
+  it('starts a session only once the files are saved', () => {
+    const filling = run(
+      { kind: 'create', files },
+      { kind: 'create-answered', answer: { kind: 'changed', factory } },
+    );
+    const unsaved = creationAfter(filling, {
+      kind: 'fill-answered',
+      answer: { kind: 'invalid', issues: [{ message: 'x', path: '' }] },
+    });
+    const saved = creationAfter(filling, {
+      kind: 'fill-answered',
+      answer: { kind: 'saved', version },
+    });
+    expect(startsSession(unsaved)).toBe(false);
+    expect(startsSession(filling)).toBe(false);
+    expect(startsSession(saved)).toBe(true);
+  });
+
   it('retries a failed save with the same files, on the same factory', () => {
     const failed = run(
       { kind: 'create', files },
@@ -363,6 +401,7 @@ describe('making the factory', () => {
       { kind: 'fill-answered', answer: unavailable },
     );
     expect(failed.kind).toBe('fill-failed');
+    expect(mayRetry(failed)).toBe(true);
     expect(factoryOf(failed)).toEqual(factory);
     expect(creationAfter(failed, { kind: 'create', files: [] })).toBe(failed);
     const again = creationAfter(failed, { kind: 'retry' });
@@ -375,6 +414,7 @@ describe('making the factory', () => {
       { kind: 'create-answered', answer: { kind: 'changed', factory } },
       { kind: 'fill-answered', answer: { kind: 'version-moved', latestVersion: 2 } },
     );
+    expect(mayRetry(failed)).toBe(false);
     expect(creationAfter(failed, { kind: 'retry' })).toBe(failed);
   });
 

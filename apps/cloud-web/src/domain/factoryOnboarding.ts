@@ -349,13 +349,32 @@ export const CREATE_REFUSAL_STEP: Record<CreateRefusal['kind'], StepId> = {
   unavailable: 'model',
 };
 
+/**
+ * Whether Create makes the factory from where the making stands: only before one was asked for,
+ * or after the API refused one. A press while one is on its way, or once it is made, sends none.
+ */
+export function mayCreate(state: Creation): boolean {
+  return state.kind === 'idle' || state.kind === 'create-failed';
+}
+
+/** Whether Try again saves the files again: only after a save another save could mend. */
+export function mayRetry(state: Creation): boolean {
+  return state.kind === 'fill-failed' && FILL_RETRYABLE[state.reason.kind];
+}
+
+/**
+ * Whether a session can start with the factory: only once its files are saved, since the empty
+ * version it is created as has no orchestrator to start.
+ */
+export function startsSession(state: Creation): boolean {
+  return state.kind === 'created';
+}
+
 /** The making after `event`. An event that does not apply where the making stands changes nothing. */
 export function creationAfter(state: Creation, event: CreationEvent): Creation {
   switch (event.kind) {
     case 'create':
-      return state.kind === 'idle' || state.kind === 'create-failed'
-        ? { kind: 'creating', files: event.files }
-        : state;
+      return mayCreate(state) ? { kind: 'creating', files: event.files } : state;
     case 'create-answered':
       if (state.kind !== 'creating') return state;
       return event.answer.kind === 'changed'
@@ -370,7 +389,7 @@ export function creationAfter(state: Creation, event: CreationEvent): Creation {
           }
         : { kind: 'fill-failed', factory: state.factory, files: state.files, reason: event.answer };
     case 'retry':
-      return state.kind === 'fill-failed' && FILL_RETRYABLE[state.reason.kind]
+      return state.kind === 'fill-failed' && mayRetry(state)
         ? { kind: 'filling', factory: state.factory, files: state.files }
         : state;
   }

@@ -13,13 +13,15 @@ import {
   CREATE_REFUSAL_STEP,
   creationAfter,
   factoryOf,
-  FILL_RETRYABLE,
   filesFor,
   IDLE,
+  mayCreate,
+  mayRetry,
   newOnboardingDraft,
   readiness,
   saveOf,
   SCRATCH,
+  startsSession,
   stepsFor,
   viewOf,
   withHarness,
@@ -301,9 +303,11 @@ export function FactoryOnboarding({
       setTried('details');
       return;
     }
+    // Decided from where the making stood before this press: a second press while one is on its
+    // way, or once it is made, sends no second create.
+    if (!mayCreate(creationNow())) return;
     setCreateRefused(null);
-    const started = dispatch({ kind: 'create', files: filesFor(draft.origin, draft) });
-    if (started.kind !== 'creating') return;
+    dispatch({ kind: 'create', files: filesFor(draft.origin, draft) });
     const answer = await factoriesService.createFactory(workspace, checked.factory);
     const next = dispatch({ kind: 'create-answered', answer });
     if (next.kind === 'create-failed') {
@@ -320,8 +324,10 @@ export function FactoryOnboarding({
   }
 
   async function retry() {
-    const next = dispatch({ kind: 'retry' });
-    if (next.kind === 'filling') await fill();
+    // As Create: a press while a save is on its way sends no second one.
+    if (!mayRetry(creationNow())) return;
+    dispatch({ kind: 'retry' });
+    await fill();
   }
 
   function close(destination: string | null) {
@@ -349,7 +355,7 @@ export function FactoryOnboarding({
       }
       case 'model':
         if (creation.kind === 'fill-failed') {
-          if (FILL_RETRYABLE[creation.reason.kind]) void retry();
+          if (mayRetry(creation)) void retry();
           else go(nextStep(steps, step), 'forward');
           return;
         }
@@ -361,7 +367,7 @@ export function FactoryOnboarding({
         if (!waiting) go(nextStep(steps, step));
         return;
       case 'ready':
-        if (made) close(hashOfFactoryPage(made.id, 'session'));
+        if (made) close(hashOfFactoryPage(made.id, readyPage));
         return;
     }
   }
@@ -422,17 +428,21 @@ export function FactoryOnboarding({
     modelKey: keyStateOf(keysLoaded, draft.harness),
   });
 
+  // Ready's main action: a session once its files are saved; else its definition, where they are
+  // added, since a session would be refused with no orchestrator to start.
+  const readyPage = startsSession(creation) ? 'session' : 'definition';
+
   const primaryWords = (() => {
     switch (step) {
       case 'model':
         if (creation.kind === 'creating') return ACTION_WORDS.creating;
         if (creation.kind === 'filling') return ACTION_WORDS.filling;
         if (creation.kind === 'fill-failed') {
-          return FILL_RETRYABLE[creation.reason.kind] ? ACTION_WORDS.retry : ACTION_WORDS.continue;
+          return mayRetry(creation) ? ACTION_WORDS.retry : ACTION_WORDS.continue;
         }
         return ACTION_WORDS.create;
       case 'ready':
-        return ACTION_WORDS.startSession;
+        return readyPage === 'session' ? ACTION_WORDS.startSession : ACTION_WORDS.openDefinition;
       default:
         return ACTION_WORDS.continue;
     }
@@ -575,9 +585,7 @@ export function FactoryOnboarding({
             {primaryWords}
             {arrow && <ArrowRight size={14} aria-hidden="true" className="fo-next-arrow" />}
           </button>
-          {step === 'model' &&
-            creation.kind === 'fill-failed' &&
-            FILL_RETRYABLE[creation.reason.kind] && (
+          {step === 'model' && mayRetry(creation) && (
               <button
                 type="button"
                 className="fo-back"
@@ -586,7 +594,7 @@ export function FactoryOnboarding({
                 {ACTION_WORDS.continue}
               </button>
             )}
-          {step === 'ready' && made && (
+          {step === 'ready' && made && readyPage === 'session' && (
             <button
               type="button"
               className="fo-back"
