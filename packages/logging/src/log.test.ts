@@ -425,9 +425,9 @@ describe('scrubbing every line', () => {
       const { log, text, lines } = memoryLog();
       log.error('the call could not be made', { err: thrown });
       expect(text()).not.toContain(token);
-      expect((lines()[0]?.err as { message: string }).message).toMatch(
-        /^Headers\.append: "\[redacted\]/,
-      );
+      expect(lines()[0]?.err).toMatchObject({
+        message: expect.stringMatching(/^Headers\.append: "\[redacted\]/),
+      });
     });
   });
 
