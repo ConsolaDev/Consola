@@ -290,7 +290,8 @@ export async function serveGateway(options: {
       upstream.once('unexpected-response', (_request, response) => {
         response.resume();
         upstream.terminate();
-        fail(`answered ${response.statusCode ?? 'nothing'}`, { status: response.statusCode });
+        const status = response.statusCode;
+        fail(`answered ${status ?? 'nothing'}`, status === undefined ? {} : { status });
       });
       upstream.once('error', (error) => {
         upstream.terminate();
