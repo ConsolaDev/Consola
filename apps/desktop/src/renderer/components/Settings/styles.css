@@ -111,6 +111,41 @@
   color: var(--color-text-tertiary);
 }
 
+/* --- Settings → Browser links → Open links in --------------------------------
+
+   The reset follows the label on its line, a small icon button as t3code's,
+   and the list is sized to what it holds. */
+.link-target-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 20px;
+}
+
+.link-target-reset {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+.link-target-reset:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.link-target-select {
+  width: auto;
+  align-self: flex-start;
+}
+
 /* --- Settings → Appearance → Remember the side panel's layout ---------------
 
    The checkbox beside the option's own label, level with its first line, and

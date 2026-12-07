@@ -2,8 +2,9 @@
  * An item's text as Markdown, the way t3 draws a chat's: GitHub-flavoured Markdown, raw HTML
  * parsed (`rehype-raw`) and then cleaned with GitHub's allowlist (`sanitizeSchema.ts`), images
  * held to the app's policy (`rehypeImagePolicy.ts`, then again as each is drawn), and links that
- * say where they go and open apart from the page (`rel="noopener noreferrer"`). The tree becomes
- * React elements (`react-markdown`), never an HTML string set on the page.
+ * say where they go and open apart from the page (`rel="noopener noreferrer"`), unless the app
+ * takes the click (`onOpenLink`). The tree becomes React elements (`react-markdown`), never an
+ * HTML string set on the page.
  */
 import type { Element, ElementContent } from 'hast';
 import { createContext, createElement, memo, useContext, useMemo } from 'react';
@@ -16,6 +17,7 @@ import type { MarkdownChips } from '../composer/chips.tsx';
 import { useConversationView } from '../context.ts';
 import { CopyAction } from '../copy/IconAction.tsx';
 import { DrawBoundary, PlainText } from '../items/DrawBoundary.tsx';
+import { useLinkClick } from '../links/linkClick.ts';
 import { fenceOf } from './fence.ts';
 import { allowedSrcset, imageHost, imageSourceAllowed, localImagePath } from './imagePolicy.ts';
 import { isLiveAddress, linkHostHint } from './linkHost.ts';
@@ -69,6 +71,8 @@ type LinkProps = ComponentProps<'a'> &
   };
 
 function MarkdownLink({ node, href, children, id, ...rest }: LinkProps) {
+  // The app may take a click on a web link (`onOpenLink`); never on a fragment or an email.
+  const onClick = useLinkClick(href);
   if (href?.startsWith('#')) {
     const footnote =
       rest['data-footnote-ref'] !== undefined || rest['data-footnote-backref'] !== undefined;
@@ -93,6 +97,7 @@ function MarkdownLink({ node, href, children, id, ...rest }: LinkProps) {
         className="cui-blocked-image"
         data-blocked-image=""
         href={href}
+        onClick={onClick}
         rel="noopener noreferrer"
         target="_blank"
       >
@@ -111,7 +116,14 @@ function MarkdownLink({ node, href, children, id, ...rest }: LinkProps) {
   }
   const hint = linkHostHint(textOf(node).trim(), href);
   return (
-    <a className="cui-link" href={href} rel="noopener noreferrer" target="_blank" title={href}>
+    <a
+      className="cui-link"
+      href={href}
+      onClick={onClick}
+      rel="noopener noreferrer"
+      target="_blank"
+      title={href}
+    >
       {children}
       {hint === null ? null : <span className="cui-link-host">{hint}</span>}
     </a>

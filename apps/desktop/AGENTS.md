@@ -98,9 +98,9 @@ to its first state (`testing/stores.ts` finds them all) and clears storage.
 - `fake.calls('gitAPI', 'getStatus')` lists every call's arguments.
 - `fake.emit('terminalAPI', 'onData', message)` pushes as main's channel
   would; `fake.publishWorkspaces()` pushes `world.workspaces`.
-- Record writes (`workspaceAPI.updateSession` and the like) change the
-  world and push it back, without main's field filters, which main's own
-  tests prove. Reads answer neutrally (nothing changed, nothing found).
+- Record writes (`workspaceAPI.updateSession` and the like) and preference
+  writes (`preferencesAPI.setLinkTarget` and the like) change the world and
+  push it back, without main's field filters, which main's own tests prove. Reads answer neutrally (nothing changed, nothing found).
   What needs a decision (a harness switch, a commit, an automation's write)
   throws until the test scripts it.
 

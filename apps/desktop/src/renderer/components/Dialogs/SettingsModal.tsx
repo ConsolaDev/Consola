@@ -43,7 +43,6 @@ import {
   isMac,
 } from '../../utils/platform';
 import { HarnessesSection } from '../Harnesses';
-import { TerminalLinksControl } from '../Browser/TerminalLinksControl';
 import { AutoSettleControl } from '../AutoSettle/AutoSettleControl';
 import { WorktreeCleanupControl } from '../WorktreeCleanup/WorktreeCleanupControl';
 import { WorktreeCleanupPanel } from '../WorktreeCleanup/WorktreeCleanupPanel';
@@ -65,6 +64,7 @@ import { SessionRowsOption } from '../Settings/SessionRowsOption';
 import { RememberLayoutOption } from '../Settings/RememberLayoutOption';
 import { AskBeforeClosingTerminalOption } from '../Settings/AskBeforeClosingTerminalOption';
 import { ToolStepsOption } from '../Settings/ToolStepsOption';
+import { LinkTargetOption } from '../Settings/LinkTargetOption';
 import './styles.css';
 // The workspace panels' own rules (ws-*) live with the panels.
 import '../WorkspaceSettings/styles.css';
@@ -381,17 +381,7 @@ function AppBrowserSection() {
   return (
     <div className="settings-modal-section">
       <h2 className="settings-modal-section-title">Browser links</h2>
-      <div className="settings-modal-option">
-        <div className="settings-modal-option-info">
-          <span className="settings-modal-option-label">Links in the terminal</span>
-          <span className="settings-modal-option-description">
-            Where a link opens when you click it in a session’s terminal or shell. Hold Shift while
-            you click to do the opposite, once. Links that are not web pages always go to the
-            system.
-          </span>
-        </div>
-        <TerminalLinksControl />
-      </div>
+      <LinkTargetOption />
     </div>
   );
 }

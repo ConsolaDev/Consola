@@ -307,22 +307,35 @@ export function resolveAddressInput(input: string): AddressResolution {
   return { kind: 'url', url: loopback ? host.href : new URL(`https://${text}`).href };
 }
 
-// --- Terminal links ---
-
-/** Where a link clicked in a terminal opens: Consola's browser, or the system's. */
-export type TerminalLinkRule = 'local' | 'all' | 'never';
+// --- Where links open ---
 
 /**
- * Chooses where a terminal link opens. `local` keeps the person's own dev
- * servers in Consola and everything else outside; Shift flips the choice for
- * one click. A link that is not a web page never goes into a page.
+ * Where a link the person clicks opens: their default browser (`system`), or
+ * the session's Browser tab (`consola`). One setting for every link, in a
+ * conversation or a terminal, as t3code has it.
  */
-export function routeTerminalLink(
-  uri: string,
-  rule: TerminalLinkRule,
-  shiftKey: boolean,
-): 'consola' | 'system' {
-  if (!isAllowedPageUrl(uri)) return 'system';
-  const inConsola = rule === 'all' || (rule === 'local' && isLoopbackHost(new URL(uri).hostname));
-  return inConsola !== shiftKey ? 'consola' : 'system';
+export type LinkTarget = 'system' | 'consola';
+
+/** The parts of a click that choose where its link opens, as a `MouseEvent` has them. */
+export interface LinkClick {
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  shiftKey?: boolean;
+  altKey?: boolean;
+  button?: number;
+}
+
+/**
+ * Chooses where a clicked link opens, by t3code's rule. ⌘, Ctrl, Shift or Alt
+ * held, or a middle-click, sends it to the default browser whatever the
+ * setting. Otherwise it follows the person's choice, except that a link that
+ * is not a web page never goes into a page.
+ */
+export function linkTargetFor(url: string, preference: LinkTarget, click: LinkClick): LinkTarget {
+  if (click.metaKey || click.ctrlKey || click.shiftKey || click.altKey || click.button === 1) {
+    return 'system';
+  }
+  if (preference !== 'consola') return 'system';
+  if (!isAllowedPageUrl(url)) return 'system';
+  return 'consola';
 }

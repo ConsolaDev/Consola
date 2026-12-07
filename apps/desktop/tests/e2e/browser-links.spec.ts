@@ -8,11 +8,11 @@ import { startFixtureServer } from './helpers/fixtureServer';
 import type { FixtureServer } from './helpers/fixtureServer';
 
 /**
- * Links clicked in a session's terminal. A real click on a link printed in the
- * session's shell goes through xterm's own link provider and the app's
- * `openTerminalLink`, so the Shift key is the one the browser gives xterm.
- * The system browser is never opened: main's `shell.openExternal` is replaced
- * with a recorder before any click.
+ * Links clicked in a session's terminal, by Settings' "Open links in". A real
+ * click on a link printed in the session's shell goes through xterm's own link
+ * provider and the app's `openTerminalLink`, so the keys held are the ones the
+ * browser gives xterm. The system browser is never opened: main's
+ * `shell.openExternal` is replaced with a recorder before any click.
  */
 
 let fixtures: FixtureServer;
@@ -76,6 +76,32 @@ function systemOpens(app: ElectronApplication): Promise<string[]> {
   ]);
 }
 
+/** The addresses of the session's browser tabs, as main holds them. */
+async function tabUrls(page: Page, sessionId: string): Promise<string[]> {
+  const { tabs } = await page.evaluate((id) => window.browserAPI.get(id), sessionId);
+  return tabs.map((tab) => tab.url);
+}
+
+/** Choose "Consola" under Settings › Browser links › Open links in, as the person does. */
+async function chooseConsolaForLinks(page: Page): Promise<void> {
+  await page.keyboard.press(settingsChord());
+  const modal = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await modal
+    .getByRole('group', { name: 'App', exact: true })
+    .getByRole('button', { name: 'Browser links', exact: true })
+    .click();
+  const list = modal.getByRole('combobox', { name: 'Open links in' });
+  const reset = modal.getByRole('button', { name: 'Reset link target to default' });
+  await expect(list).toHaveValue('system');
+  await expect(list.locator('option:checked')).toHaveText('Your default browser');
+  await expect(reset).toHaveCount(0);
+  await list.selectOption({ label: 'Consola' });
+  await expect(list).toHaveValue('consola');
+  await expect(reset).toBeVisible();
+  await modal.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(modal).toBeHidden();
+}
+
 /**
  * Prints `url` in the session's shell, and answers the shell. The URL is
  * assembled by printf, in two quoted halves, so the echoed command line never
@@ -117,7 +143,7 @@ async function printWrappedLink(page: Page, url: string): Promise<Locator> {
   return first;
 }
 
-async function clickLink(page: Page, row: Locator, shift: boolean): Promise<void> {
+async function clickLink(page: Page, row: Locator, held?: 'Meta' | 'Shift'): Promise<void> {
   // The row is only the DOM renderer's text; xterm's screen layer sits over it
   // and takes the pointer, so click at the row's coordinates like a person's
   // mouse does. xterm finds a link on mouse move, so move there first.
@@ -138,12 +164,12 @@ async function clickLink(page: Page, row: Locator, shift: boolean): Promise<void
   const y = box.y + box.height / 2;
   await page.mouse.move(x - 5, y);
   await page.mouse.move(x, y);
-  if (shift) await page.keyboard.down('Shift');
+  if (held) await page.keyboard.down(held);
   try {
     await page.mouse.down();
     await page.mouse.up();
   } finally {
-    if (shift) await page.keyboard.up('Shift');
+    if (held) await page.keyboard.up(held);
   }
 }
 
@@ -208,73 +234,48 @@ test.describe('terminal links and the session browser', () => {
     await closeAndClean(launched);
   });
 
-  test('a local link opens in the session browser, Shift sends it to the system, and an outside link goes out', async () => {
+  test('by default a link opens in the default browser, local or not', async () => {
     const local = fixtures.url('/a.html');
-    await expect(panel(page)).toHaveCount(0);
-
     const row = await printLink(page, local);
-    await clickLink(page, row, false);
+    await clickLink(page, row);
+    await expect.poll(() => systemOpens(app)).toEqual([local]);
+
+    const outside = 'https://example.com/docs';
+    const outsideRow = await printLink(page, outside);
+    await clickLink(page, outsideRow);
+    await expect.poll(() => systemOpens(app)).toEqual([local, outside]);
+    await expect(panel(page)).toHaveCount(0);
+    expect(await tabUrls(page, ids.sessionId)).toEqual([]);
+  });
+
+  test('once links open in Consola, a click opens the session browser, local or not, and ⌘ or Shift sends it to the default browser', async () => {
+    await chooseConsolaForLinks(page);
+
+    const local = fixtures.url('/b.html');
+    const row = await printLink(page, local);
+    await clickLink(page, row);
     await expect(panel(page)).toBeVisible();
-    await expect
-      .poll(async () =>
-        (await page.evaluate((id) => window.browserAPI.get(id), ids.sessionId)).tabs.map(
-          (tab) => tab.url,
-        ),
-      )
-      .toEqual([local]);
+    await expect.poll(() => tabUrls(page, ids.sessionId)).toEqual([local]);
     expect(await systemOpens(app)).toEqual([]);
     // The Browser tab took the shell's place in its group: bring the shell back.
     await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
     await expect(page.getByTestId('session-shell')).toBeVisible();
 
-    // Shift is the other way, for this click only.
-    await clickLink(page, row, true);
+    // ⌘ or Shift sends the link to the default browser, for that click only.
+    await clickLink(page, row, 'Meta');
     await expect.poll(() => systemOpens(app)).toEqual([local]);
-    const tabs = await page.evaluate((id) => window.browserAPI.get(id), ids.sessionId);
-    expect(tabs.tabs).toHaveLength(1);
+    await clickLink(page, row, 'Shift');
+    await expect.poll(() => systemOpens(app)).toEqual([local, local]);
+    expect(await tabUrls(page, ids.sessionId)).toEqual([local]);
 
-    // Under "local", an address that is not on this machine leaves Consola.
+    // An address that is not on this machine follows the same choice.
     const outside = 'https://example.com/docs';
     const outsideRow = await printLink(page, outside);
-    await clickLink(page, outsideRow, false);
-    await expect.poll(() => systemOpens(app)).toEqual([local, outside]);
-  });
-
-  test('"Every link opens in the system browser" sends a local link out, and Shift brings it back', async () => {
-    await page.keyboard.press(settingsChord());
-    const modal = page.getByRole('dialog', { name: 'Settings', exact: true });
-    await modal
-      .getByRole('group', { name: 'App', exact: true })
-      .getByRole('button', { name: 'Browser links', exact: true })
-      .click();
-    await expect(modal.getByText('Hold Shift while you click', { exact: false })).toBeVisible();
-    const rules = modal.getByRole('radiogroup', { name: 'Terminal links' });
-    await expect(
-      rules.getByRole('radio', { name: 'Local addresses open in Consola' }),
-    ).toHaveAttribute('aria-checked', 'true');
-    await rules.getByRole('radio', { name: 'Every link opens in the system browser' }).click();
-    await expect(
-      rules.getByRole('radio', { name: 'Every link opens in the system browser' }),
-    ).toHaveAttribute('aria-checked', 'true');
-    await modal.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(modal).toBeHidden();
-
-    const local = fixtures.url('/b.html');
-    const row = await printLink(page, local);
-    await clickLink(page, row, false);
-    await expect.poll(() => systemOpens(app)).toEqual([local]);
-    await expect(panel(page)).toHaveCount(0);
-
-    await clickLink(page, row, true);
-    await expect(panel(page)).toBeVisible();
-    await expect
-      .poll(async () =>
-        (await page.evaluate((id) => window.browserAPI.get(id), ids.sessionId)).tabs.map(
-          (tab) => tab.url,
-        ),
-      )
-      .toEqual([local]);
-    expect(await systemOpens(app)).toEqual([local]);
+    await clickLink(page, outsideRow, 'Meta');
+    await expect.poll(() => systemOpens(app)).toEqual([local, local, outside]);
+    await clickLink(page, outsideRow);
+    await expect.poll(() => tabUrls(page, ids.sessionId)).toEqual([local, outside]);
+    expect(await systemOpens(app)).toEqual([local, local, outside]);
   });
 });
 
@@ -294,6 +295,8 @@ test.describe('a terminal link at the window’s default width', () => {
   });
 
   test('a link wrapped across rows of the Terminal tab opens whole in the session browser', async () => {
+    // Links open in Consola, as the person can choose in Settings (the test above does).
+    await page.evaluate(() => window.preferencesAPI.setLinkTarget('consola'));
     const local = fixtures.url(`/a.html?wrapped=${'x'.repeat(60)}`);
     const first = await printWrappedLink(page, local);
     // It does wrap: its first row holds only the start of it.
@@ -301,15 +304,9 @@ test.describe('a terminal link at the window’s default width', () => {
     expect(shown.length).toBeLessThan(local.length);
     expect(local.startsWith(shown)).toBe(true);
 
-    await clickLink(page, first, false);
+    await clickLink(page, first);
     await expect(panel(page)).toBeVisible();
-    await expect
-      .poll(async () =>
-        (await page.evaluate((id) => window.browserAPI.get(id), ids.sessionId)).tabs.map(
-          (tab) => tab.url,
-        ),
-      )
-      .toEqual([local]);
+    await expect.poll(() => tabUrls(page, ids.sessionId)).toEqual([local]);
     expect(await systemOpens(app)).toEqual([]);
   });
 });
