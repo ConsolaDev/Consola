@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import type { InstalledSlackApp } from '../domain/slackEvents.js';
 import type { Bot } from './slackBot.js';
 import {
@@ -43,7 +44,7 @@ describe('showStatus', () => {
     const ports = {
       clock: { nowSeconds: () => 0 },
       statusMemory: slackStatusMemory(),
-      report: () => {},
+      log: memoryLog().log,
     };
     await showStatus(ports, app(['chat:write']), bot, place('s1'), 'processing');
     await showStatus(ports, app(null), bot, place('s1'), 'processing');
@@ -65,7 +66,7 @@ describe('showStatus', () => {
     const ports = {
       clock: { nowSeconds: () => now },
       statusMemory: slackStatusMemory(),
-      report: () => {},
+      log: memoryLog().log,
     };
     const agent = app(['assistant:write']);
     await showStatus(ports, agent, bot, place('s1'), 'processing');
@@ -80,7 +81,7 @@ describe('showStatus', () => {
   it('remembers a bounded number of sessions', async () => {
     const { bot } = recordingBot();
     const memory = slackStatusMemory();
-    const ports = { clock: { nowSeconds: () => 0 }, statusMemory: memory, report: () => {} };
+    const ports = { clock: { nowSeconds: () => 0 }, statusMemory: memory, log: memoryLog().log };
     for (let index = 0; index < 1100; index += 1) {
       await showStatus(ports, app(['assistant:write']), bot, place(`s${index}`), 'processing');
     }
@@ -91,16 +92,16 @@ describe('showStatus', () => {
 
   it('never throws, and never stops asking for an app Slack did not answer', async () => {
     const { bot, calls } = recordingBot({ code: 'unavailable' });
-    const lines: string[] = [];
+    const lines = memoryLog();
     const ports = {
       clock: { nowSeconds: () => 0 },
       statusMemory: slackStatusMemory(),
-      report: (line: string) => lines.push(line),
+      log: lines.log,
     };
     await showStatus(ports, app(['assistant:write']), bot, place('s1'), 'active');
     await showStatus(ports, app(['assistant:write']), bot, place('s1'), 'active');
     expect(calls).toHaveLength(2);
-    expect(lines).toEqual([]);
+    expect(lines.messages()).toEqual([]);
   });
 });
 

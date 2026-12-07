@@ -10,6 +10,7 @@ import type {
   RelayTokenStore,
 } from './connectionPorts.js';
 import type { Clock, CloudSessionStore, Ids } from './ports.js';
+import type { Log } from './ports.js';
 
 /*
  * A run's way to its factory's MCP servers through the relay (CON-227). The app gives the run a
@@ -36,7 +37,7 @@ export type RelayRunPorts = {
   /** A recorded call's id. */
   ids: Ids;
   /** Hears what went wrong, by ids alone, one line each. */
-  report: (line: string) => void;
+  log: Log;
 };
 
 /** A run's start, as `mint` keeps it. */
@@ -125,8 +126,9 @@ export function createRelayRuns(ports: RelayRunPorts) {
       const about = `MCP connection ${connectionId} (workspace ${workspaceId}, session ${sessionId})`;
       const { sealer } = ports;
       if (sealer === null) {
-        ports.report(
+        ports.log.warn(
           `${about}: no key opens without CONNECTION_SECRETS_KEY, so the relay got none.`,
+          { workspaceId, connectionId, sessionId },
         );
         return UNAVAILABLE;
       }
@@ -137,7 +139,14 @@ export function createRelayRuns(ports: RelayRunPorts) {
           : sealer.open(secret.sealed, sealBinding(workspaceId, connectionId, 'api_token'));
       if (apiKey === null) {
         await store.setHealth(workspaceId, connectionId, 'needs_reconnect');
-        ports.report(`${about} needs reconnecting: its key does not open, so the relay got none.`);
+        ports.log.warn(
+          `${about} needs reconnecting: its key does not open, so the relay got none.`,
+          {
+            workspaceId,
+            connectionId,
+            sessionId,
+          },
+        );
         return UNAVAILABLE;
       }
       return {
@@ -221,7 +230,7 @@ export function createRelayRuns(ports: RelayRunPorts) {
       await store.recordCalls(kept, notes);
       const dropped = calls.length - kept.length;
       if (dropped > 0) {
-        ports.report(
+        ports.log.warn(
           `Dropped ${dropped} of ${calls.length} calls the relay reported: their run, or its connection, is not here.`,
         );
       }

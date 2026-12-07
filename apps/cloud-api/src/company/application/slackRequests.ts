@@ -35,7 +35,6 @@ import { prepareOrchestratorStart, startOrchestratorSession } from './orchestrat
 import { sendFollowUp } from './followUps.js';
 import type { FollowUpAnswer } from './followUps.js';
 import { botOf } from './slackBot.js';
-import { whatFailed } from './slackEvents.js';
 import type { Bot, BotPorts } from './slackBot.js';
 import { linkedPersonOf, requestSlackLink } from './slackLinks.js';
 import type { LinkTokens, SlackAppStore, SlackLinkStore, SlackRequestStore } from './slackPorts.js';
@@ -163,7 +162,7 @@ export async function admitSlackMessage(
   const quiet = message.via === 'reply';
   /** A plain reply not taken: logged, and said to nobody. */
   const ignore = (why: string): SlackMessageOutcome => {
-    ports.report(`Did not take the reply of ${about}: ${why}.`);
+    ports.log.warn(`Did not take the reply of ${about}: ${why}.`, { workspaceId, factoryId });
     return { kind: 'dropped', reason: `a reply Consola does not take (${why})` };
   };
   const refuse = async (
@@ -172,7 +171,7 @@ export async function admitSlackMessage(
   ): Promise<SlackMessageOutcome> => {
     if (quiet) return ignore(kind);
     await replyToAuthor(bot, message, text);
-    ports.report(`Did not take the message of ${about}: ${kind}.`);
+    ports.log.warn(`Did not take the message of ${about}: ${kind}.`, { workspaceId, factoryId });
     return { kind };
   };
 
@@ -205,7 +204,10 @@ export async function admitSlackMessage(
 
   const factory = await ports.factories.get(workspaceId, factoryId);
   if (factory === null) {
-    ports.report(`Did not take the message of ${about}: the factory is gone.`);
+    ports.log.warn(`Did not take the message of ${about}: the factory is gone.`, {
+      workspaceId,
+      factoryId,
+    });
     return { kind: 'factory-gone' };
   }
   const teams = await ports.teams.list(workspaceId);
@@ -256,8 +258,9 @@ export async function followUpInThread(
   const { factory, personId } = admitted;
   if (threads.some((thread) => thread.messageTs === message.ts)) {
     const reason = 'the message that started a request in this thread, sent again';
-    ports.report(
+    ports.log.warn(
       `Dropped the message of Slack user ${message.userId} to factory ${factory.id}: ${reason}.`,
+      { factoryId: factory.id },
     );
     return { kind: 'dropped', reason };
   }
@@ -272,7 +275,7 @@ export async function followUpInThread(
   let answer: FollowUpAnswer['kind'] | 'failed';
   if (reach.kind === 'starting') {
     answer = 'starting';
-    ports.report(`Did not follow up ${about}: starting.`);
+    ports.log.warn(`Did not follow up ${about}: starting.`, { sessionId, factoryId: factory.id });
   } else {
     try {
       const sent = await sendFollowUp(
@@ -285,9 +288,16 @@ export async function followUpInThread(
         },
       );
       answer = sent.kind;
-      ports.report(`Followed up ${about}: ${answer}.`);
+      const delivered = answer === 'delivered' || answer === 'already_delivered';
+      const fields = { sessionId, factoryId: factory.id };
+      if (delivered) ports.log.info(`Followed up ${about}: ${answer}.`, fields);
+      else ports.log.warn(`Followed up ${about}: ${answer}.`, fields);
     } catch (error) {
-      ports.report(`Could not follow up ${about}: ${whatFailed(error)}.`);
+      ports.log.error(`Could not follow up ${about}.`, {
+        sessionId,
+        factoryId: factory.id,
+        err: error,
+      });
       answer = 'failed';
     }
   }
@@ -345,7 +355,9 @@ async function threadContextOf(
     before: message.ts,
   });
   if (!read.ok) {
-    ports.report(`Read no thread for ${about}: ${read.code}. It starts without it.`);
+    ports.log.warn(`Read no thread for ${about}: ${read.code}. It starts without it.`, {
+      factoryId: factory.id,
+    });
     return {};
   }
   const context = {
@@ -437,7 +449,7 @@ export async function startSlackRequest(
     text: string,
   ) => {
     await say(text);
-    ports.report(`Did not start ${about}: ${kind}.`);
+    ports.log.warn(`Did not start ${about}: ${kind}.`, { factoryId: factory.id });
     return { kind };
   };
   const factoryUrl = factoryPageUrl(ports.publicUrl, factory.id);
@@ -476,7 +488,10 @@ export async function startSlackRequest(
     id,
   );
   if (!start.ok) {
-    ports.report(`Did not start ${about}: ${start.reason}`);
+    ports.log.warn(`Did not start ${about}: ${start.reason}`, {
+      sessionId: id,
+      factoryId: factory.id,
+    });
     return refusedFor(CELL_FAILURE_CODES.agentRunInvalid);
   }
 
@@ -608,11 +623,15 @@ export async function stopInThread(
     // Always admitted: the person is signed in as themselves, in the app's workspace, with a role.
     if (admission.ok) {
       const stopped = await stopSession(ports, admission.caller, running.id);
-      ports.report(`Stopped run ${running.id} for ${about}: ${stopped.kind}.`);
+      ports.log.info(`Stopped run ${running.id} for ${about}: ${stopped.kind}.`, {
+        sessionId: running.id,
+      });
       if (stopped.kind === 'ok') return { kind: 'stopped', sessionId: running.id };
     }
   }
-  ports.report(`Stopped nothing for ${about}: no run of the factory starts or runs in the thread.`);
+  ports.log.info(
+    `Stopped nothing for ${about}: no run of the factory starts or runs in the thread.`,
+  );
   // No session shows `processing` here, so the one named is only forgotten, if remembered at all.
   const sessionId = threads.at(-1)?.sessionId ?? '';
   await showStatus(ports, app, bot, { sessionId, ...place }, 'active');
@@ -638,7 +657,7 @@ export async function handleSlackEvent(
   const about = `Slack event ${callback.eventId} (${callback.eventType}) for factory ${app.factoryId}`;
   const read = readSlackEvent(callback.event, app.install.botUserId);
   if (read.kind === 'dropped') {
-    ports.report(`Dropped ${about}: ${read.reason}.`);
+    ports.log.debug(`Dropped ${about}: ${read.reason}.`, { factoryId: app.factoryId });
     return read;
   }
   const bot = botOf(ports, app);
@@ -648,7 +667,7 @@ export async function handleSlackEvent(
     try {
       return await stopInThread(ports, app, bot, stop, { sharedChannel: callback.sharedChannel });
     } catch (error) {
-      ports.report(`Could not handle ${about}: ${whatFailed(error)}.`);
+      ports.log.error(`Could not handle ${about}.`, { factoryId: app.factoryId, err: error });
       await bot.whisper({
         channel: stop.channelId,
         user: stop.userId,
@@ -671,7 +690,7 @@ export async function handleSlackEvent(
     });
     if (message.via === 'reply' && threads.length === 0) {
       const reason = 'a reply in a thread that holds no request of this factory';
-      ports.report(`Dropped ${about}: ${reason}.`);
+      ports.log.debug(`Dropped ${about}: ${reason}.`, { factoryId: app.factoryId });
       return { kind: 'dropped', reason };
     }
     const followedUp = await followUpInThread(ports, app, bot, message, admitted, threads);
@@ -681,7 +700,7 @@ export async function handleSlackEvent(
     });
   } catch (error) {
     // Slack has its answer and will not send the event again: the person hears that it failed.
-    ports.report(`Could not handle ${about}: ${whatFailed(error)}.`);
+    ports.log.error(`Could not handle ${about}.`, { factoryId: app.factoryId, err: error });
     await bot.post({
       channel: message.channelId,
       threadTs: message.threadTs,

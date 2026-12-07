@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { OFFER_HOLD_SECONDS } from '@consola/runner-protocol';
 import type { AgentRun, WorkQuery } from '@consola/runner-protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import type {
   CloudSessionStore,
   CoveredRepositories,
@@ -47,7 +49,7 @@ let close: () => Promise<void>;
 let sessions: CloudSessionStore;
 let leases: RunnerLeaseStore;
 let now: number;
-let lines: string[];
+let lines: MemoryLog;
 let wakes: number;
 let covered: CoveredRepositories;
 let ports: PoolPorts;
@@ -65,7 +67,7 @@ beforeEach(async () => {
   sessions = createCloudSessionStore(db);
   leases = createRunnerLeaseStore(db);
   now = NOW;
-  lines = [];
+  lines = memoryLog();
   wakes = 0;
   covered = { kind: 'ok', repositories: ['sprocket/catalog-portal'] };
   ports = {
@@ -76,7 +78,7 @@ beforeEach(async () => {
     clock: { nowSeconds: () => now },
     settings: SETTINGS,
     sessionSecrets: null,
-    report: (line) => lines.push(line),
+    log: lines.log,
     sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'),
     wake: () => {
       wakes += 1;
@@ -211,9 +213,9 @@ describe('the leased pool: stop', () => {
       repositories,
     });
     await expect(failing.stop(await recorded('s-1'))).resolves.toBeUndefined();
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain('s-1');
-    expect(lines[0]).not.toContain('the database went away');
+    expect(lines.messages()).toHaveLength(1);
+    expect(lines.messages()[0]).toContain('s-1');
+    expect(lines.messages()[0]).not.toContain('the database went away');
   });
 });
 

@@ -53,9 +53,10 @@ export type SlackEventOutcome =
   | { kind: 'accepted'; factoryId: string; eventId: string; eventType: string }
   /**
    * The database did not answer, or the factory's signing secret does not open with this
-   * server's key. `reason` is what failed, never a query or a secret. Slack sends it again.
+   * server's key. `reason` says which, never a query or a secret, and `error` is what the
+   * database threw, which only the log hears. Slack sends it again.
    */
-  | { kind: 'unavailable'; factoryId: string | null; reason: string };
+  | { kind: 'unavailable'; factoryId: string | null; reason: string; error?: unknown };
 
 /** What receiving Slack's events needs. */
 export type SlackEventPorts = {
@@ -84,19 +85,8 @@ function parse(body: Uint8Array): unknown {
   }
 }
 
-/** The innermost cause's first line: what failed, without the query that failed. */
-export function whatFailed(error: unknown): string {
-  let current = error;
-  for (
-    let depth = 0;
-    current instanceof Error && current.cause !== undefined && depth < 5;
-    depth++
-  ) {
-    current = current.cause;
-  }
-  const line = current instanceof Error ? current.message.split('\n')[0]?.trim() : undefined;
-  return line || 'an unexpected error';
-}
+/** Why an event could not be taken when a store threw. */
+const DATABASE_DOWN = 'the database did not answer';
 
 /**
  * Receives one request to a factory's events address, in this order:
@@ -128,7 +118,7 @@ export async function receiveSlackEvent(
     app = await ports.apps.ofFactory(sent.factoryId);
     if (app === null) workspaceId = await ports.factories.workspaceOf(sent.factoryId);
   } catch (error) {
-    return { kind: 'unavailable', factoryId: null, reason: whatFailed(error) };
+    return { kind: 'unavailable', factoryId: null, reason: DATABASE_DOWN, error };
   }
   if (app === null && workspaceId === null) return { kind: 'unknown-factory' };
   const { factoryId } = sent;
@@ -180,7 +170,7 @@ export async function receiveSlackEvent(
     try {
       held = await ports.requests.inThread({ factoryId, channelId, threadTs });
     } catch (error) {
-      return { kind: 'unavailable', factoryId, reason: whatFailed(error) };
+      return { kind: 'unavailable', factoryId, reason: DATABASE_DOWN, error };
     }
     if (held.length === 0) {
       return {
@@ -201,7 +191,7 @@ export async function receiveSlackEvent(
       at: new Date(now * 1000),
     });
   } catch (error) {
-    return { kind: 'unavailable', factoryId, reason: whatFailed(error) };
+    return { kind: 'unavailable', factoryId, reason: DATABASE_DOWN, error };
   }
   const named = { factoryId, eventId: callback.eventId, eventType: callback.eventType };
   if (recorded === 'recorded-before') return { kind: 'duplicate', ...named };

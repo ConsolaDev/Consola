@@ -7,6 +7,7 @@ import { inspect } from 'node:util';
 import { CODE_REVIEW_TEAM_FILES } from '@consola/factory-spec';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import { systemClock } from './company/adapters/clock/systemClock.js';
 import { createGitHubApp, loadGitHubAppKey } from './company/adapters/github/gitHubApp.js';
 import { createInstallChoiceSigner } from './company/adapters/github/installChoiceSigner.js';
@@ -2063,13 +2064,15 @@ describe('GitHub tokens for a workspace', () => {
   async function mintingPorts() {
     const { mints } = createGitHubStores(harness.db.company);
     const settings = harness.config.github;
+    const { log } = memoryLog();
     const github = settings
       ? createGitHubApp({
           config: settings,
           privateKey: await loadGitHubAppKey(settings.privateKeyPath),
+          log,
         })
       : null;
-    return { mints, github, clock: systemClock };
+    return { mints, github, clock: systemClock, log };
   }
 
   async function holdInstallations() {

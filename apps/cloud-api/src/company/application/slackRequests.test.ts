@@ -1,6 +1,8 @@
 import { CODE_REVIEW_TEAM_FILES, SLACK_NO_REPLY } from '@consola/factory-spec';
 import type { AgentRun, FollowUp } from '@consola/runner-protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import type { Database } from '../adapters/persistence/database.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import { createSlackStores } from '../adapters/persistence/slackStores.js';
@@ -42,7 +44,7 @@ let factory: Factory;
 let hidden: Factory;
 let app: InstalledSlackApp;
 let slack: FakeSlack;
-let lines: string[];
+let lines: MemoryLog;
 /** What the pool was handed to queue, and the ids it was told to stop. */
 let queued: Array<{ session: CloudSession; agentRun: AgentRun | null }>;
 let stops: string[];
@@ -70,7 +72,7 @@ beforeEach(async () => {
   ({ factory, hidden } = await holdSprocket(db, membership));
   app = await installSlackApp(db, factory);
   slack = fakeSlackApi();
-  lines = [];
+  lines = memoryLog();
   queued = [];
   stops = [];
   tokens = countingTokens();
@@ -135,9 +137,7 @@ function ports(facts: Partial<FakeFacts> = {}): SlackRequestPorts {
     sealer: markingSealer,
     publicUrl: PUBLIC_URL,
     statusMemory,
-    report: (line) => {
-      lines.push(line);
-    },
+    log: lines.log,
   };
 }
 
@@ -327,7 +327,7 @@ describe("a factory's bot", () => {
       reason: 'a message in a channel, with no mention of the bot',
     });
     expect(slack.calls).toEqual([]);
-    expect(lines.at(-1)).toMatch(
+    expect(lines.messages().at(-1)).toMatch(
       /^Dropped Slack event Ev0\d+ \(message\) for factory .+: a message in a channel/,
     );
   });
@@ -353,7 +353,7 @@ describe("a factory's bot", () => {
     expect(await handle(mention())).toEqual({ kind: 'link-sent' });
     const marked = await createSlackStores(db).apps.get('sprocket', factory.id);
     expect(marked?.needsReinstall).toBe(true);
-    expect(lines.some((line) => line.includes('token_revoked'))).toBe(true);
+    expect(lines.messages().some((line) => line.includes('token_revoked'))).toBe(true);
   });
 
   it('logs any other refusal with ids, and never what anyone wrote or a token', async () => {
@@ -362,10 +362,10 @@ describe("a factory's bot", () => {
     expect((await createSlackStores(db).apps.get('sprocket', factory.id))?.needsReinstall).toBe(
       false,
     );
-    for (const line of lines) {
+    for (const line of lines.messages()) {
       expect(line).not.toMatch(/price the catalog|xoxb|token-1/);
     }
-    expect(lines).toContain(
+    expect(lines.messages()).toContain(
       `Slack refused chat.postEphemeral for factory ${factory.id}: channel_not_found.`,
     );
   });
@@ -666,7 +666,9 @@ describe('starting a request from Slack', () => {
     expect(postedInThreads().map(([, , text]) => text)).toEqual([
       'The run could not be planned from its factory files, so nothing ran.',
     ]);
-    expect(lines.some((line) => line.includes('the protocol refuses the start'))).toBe(true);
+    expect(lines.messages().some((line) => line.includes('the protocol refuses the start'))).toBe(
+      true,
+    );
     expect(await createDrizzleStores(db).cloudSessions.find('session-1')).toBeNull();
   });
 
@@ -684,8 +686,8 @@ describe('starting a request from Slack', () => {
     await saveFiles(TEAM_FILES);
     await handle(mention());
     await handle(mention({ ts: '1795000050.000100', thread_ts: '1795000000.000100' }));
-    for (const line of lines) expect(line).not.toMatch(/price the catalog|xoxb/);
-    expect(lines).toContain(
+    for (const line of lines.messages()) expect(line).not.toMatch(/price the catalog|xoxb/);
+    expect(lines.messages()).toContain(
       `Started the request of Slack user U0FAY to factory ${factory.id} as run session-1.`,
     );
   });
@@ -863,7 +865,7 @@ describe('a reply in the thread of an open request', () => {
     expect(slack.calls).toEqual([]);
     expect(hostSent).toEqual([]);
     expect(await createSlackStores(db).links.findRequest('hash:token-1')).toBeNull();
-    expect(lines).toContain(
+    expect(lines.messages()).toContain(
       `Did not take the reply of Slack user U0BOB of factory ${factory.id}: not-linked.`,
     );
   });
@@ -972,7 +974,7 @@ describe('a reply in the thread of an open request', () => {
     expect(slack.of('reactions.add').map((call) => call.args.timestamp)).toEqual([
       '1795000050.000100',
     ]);
-    expect(lines).toContain(
+    expect(lines.messages()).toContain(
       `Followed up run session-1 with the message of Slack user U0FAY to factory ${factory.id}: not_running.`,
     );
   });
@@ -1015,7 +1017,7 @@ describe('a reply in the thread of an open request', () => {
       answer: 'failed',
     });
     expect(whispered()?.args.text).toBe(UNREACHABLE);
-    expect(lines).toContain(
+    expect(lines.messages()).toContain(
       `Could not follow up run session-1 with the message of Slack user U0FAY to factory ${factory.id}: The pass key cannot sign.`,
     );
   });
@@ -1169,7 +1171,7 @@ describe('a reply in the thread of an open request', () => {
       session: { id: 'session-2' },
     });
     expect(queued[1]?.agentRun?.prompt).not.toContain('earlier messages');
-    expect(lines).toContain(
+    expect(lines.messages()).toContain(
       `Read no thread for the request of Slack user U0FAY to factory ${factory.id}: missing_scope. It starts without it.`,
     );
   });
@@ -1208,8 +1210,8 @@ describe('a reply in the thread of an open request', () => {
   it('logs ids and what became of it alone, never what the person wrote', async () => {
     await hostUp();
     await handle(replyInThread());
-    for (const line of lines) expect(line).not.toMatch(/cart page|xoxb|pass:/);
-    expect(lines).toContain(
+    for (const line of lines.messages()) expect(line).not.toMatch(/cart page|xoxb|pass:/);
+    expect(lines.messages()).toContain(
       `Followed up run session-1 with the message of Slack user U0FAY to factory ${factory.id}: delivered.`,
     );
   });
@@ -1267,7 +1269,8 @@ describe('a request in a thread of its own people', () => {
       ].join('\n'),
     );
     expect(prompt).not.toContain('another organisation');
-    for (const line of lines) expect(line).not.toMatch(/cart is slow|Since Monday|U0BOB|U0EVE/);
+    for (const line of lines.messages())
+      expect(line).not.toMatch(/cart is slow|Since Monday|U0BOB|U0EVE/);
     expect(postedInThreads()).toEqual([
       [
         'C0CATALOG',
@@ -1416,7 +1419,7 @@ describe('when something fails once Slack has its answer', () => {
         'Something went wrong starting this request. Please try again.',
       ],
     ]);
-    expect(lines).toContain(
+    expect(lines.messages()).toContain(
       `Could not start the request of Slack user U0FAY to factory ${factory.id} as run session-1: Connection terminated unexpectedly.`,
     );
   });
@@ -1482,7 +1485,7 @@ describe("Slack's Stop button", () => {
     expect(stops).toEqual(['session-1']);
     // The session's follower says that the run stopped, and moves the status: nothing here does.
     expect(slack.calls).toEqual([]);
-    expect(lines).toContain(
+    expect(lines.messages()).toContain(
       `Stopped run session-1 for Slack user U0FAY of factory ${factory.id}: ok.`,
     );
   });
@@ -1538,7 +1541,7 @@ describe("Slack's Stop button", () => {
       { channel: 'C0CATALOG', threadTs: '1795000500.000100', status: 'active' },
     ]);
     expect(await sessionOf('session-1')).toMatchObject({ status: 'starting' });
-    expect(lines).toContain(
+    expect(lines.messages()).toContain(
       `Stopped nothing for Slack user U0FAY of factory ${factory.id}: no run of the factory starts or runs in the thread.`,
     );
   });

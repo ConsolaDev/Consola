@@ -7,6 +7,7 @@ import {
   SANDBOX_LINKS_PER_SESSION_MAX,
 } from '@consola/runner-protocol';
 import type { SandboxLinkGrantClaims, SandboxLinkReport } from '@consola/runner-protocol';
+import { memoryLog } from '@consola/logging/testing';
 import { createCloudSessionStore } from '../adapters/persistence/cloudSessions.js';
 import { createConversationRecordStore } from '../adapters/persistence/conversationRecords.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
@@ -78,7 +79,7 @@ function setup() {
   const membership = fakeMembership();
   membership.put('acme', 'person-1', 'member');
   membership.put('acme', 'person-2', 'member');
-  const reported: string[] = [];
+  const reported = memoryLog();
   let now = 2000;
   const clock = { nowSeconds: () => now };
   const reports: SandboxLinkReportPorts = {
@@ -86,7 +87,7 @@ function setup() {
     clock,
     sessionSecrets: secrets,
     links,
-    report: (line) => reported.push(line),
+    log: reported.log,
   };
   const signed: SandboxLinkGrantClaims[] = [];
   const pages: SandboxLinkPorts = {
@@ -108,7 +109,7 @@ function setup() {
     membership,
     sessionSecrets: secrets,
     addresses: { suffixes: ['e2b.app'], local: false },
-    report: (line) => reported.push(line),
+    log: reported.log,
     records: createConversationRecordStore(db),
     links,
   };
@@ -171,9 +172,9 @@ describe('keepSandboxLink', () => {
     await sessions.insert(session({ personId: null }));
     await keepSandboxLink(reports, OWN, SESSION, report(5173));
     expect(await links.list('acme', SESSION)).toEqual([]);
-    expect(reported).toEqual([expect.stringContaining(`Session ${SESSION}:`)]);
-    expect(reported.join('\n')).not.toContain(TOKEN);
-    expect(reported.join('\n')).not.toContain('e2b.app');
+    expect(reported.messages()).toEqual([expect.stringContaining(`Session ${SESSION}:`)]);
+    expect(reported.text()).not.toContain(TOKEN);
+    expect(reported.text()).not.toContain('e2b.app');
   });
 
   it('keeps at most the cap of ports a session, a port again past it included', async () => {
@@ -183,7 +184,7 @@ describe('keepSandboxLink', () => {
     for (const port of ports) await keepSandboxLink(reports, OWN, SESSION, report(port));
     await keepSandboxLink(reports, OWN, SESSION, report(9999));
     expect((await links.list('acme', SESSION)).map((link) => link.port)).toEqual(ports);
-    expect(reported).toEqual([expect.stringContaining('already')]);
+    expect(reported.messages()).toEqual([expect.stringContaining('already')]);
     // A port it holds is reported again: kept, as its address and end are the runner's to say.
     await keepSandboxLink(
       reports,
@@ -366,8 +367,8 @@ describe("a link's address and its route", () => {
     expect(await gatewaySandboxLink(gateway, SESSION, 5173, 'person-1')).toEqual({
       kind: 'not_found',
     });
-    expect(reported).toEqual([expect.stringContaining(`Session ${SESSION}:`)]);
-    expect(reported.join('\n')).not.toContain('metadata.internal');
+    expect(reported.messages()).toEqual([expect.stringContaining(`Session ${SESSION}:`)]);
+    expect(reported.text()).not.toContain('metadata.internal');
   });
 
   it('is unavailable when its headers cannot be opened', async () => {

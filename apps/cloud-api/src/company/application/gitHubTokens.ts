@@ -5,7 +5,7 @@ import type {
   TokenRequestProblem,
 } from '../domain/gitHubTokens.js';
 import type { GitHubApp, GitHubTokenMinter, TokenMintStore } from './gitHubPorts.js';
-import type { Clock } from './ports.js';
+import type { Clock, Log } from './ports.js';
 
 /** What a token is asked for: the workspace's work it is for decides each of these. */
 export type GitHubTokenRequest = {
@@ -22,12 +22,6 @@ export type GitHubTokenRequest = {
    */
   granted?: Readonly<Record<string, string>>;
 };
-
-/**
- * Where minting logs what went wrong that no outcome tells anyone: ids alone (the workspace, the
- * installation, the purpose), never a token or a repository's name.
- */
-export type TokenMintLog = Pick<Console, 'error'>;
 
 /** How a request for a GitHub token ended. */
 export type TokenRequestOutcome =
@@ -77,8 +71,12 @@ export async function mintGitHubToken(
     mints: TokenMintStore;
     github: (Pick<GitHubApp, 'repositoriesOf'> & GitHubTokenMinter) | null;
     clock: Clock;
-    /** Where a mint GitHub granted other than asked is logged; left out, it is not. */
-    log?: TokenMintLog;
+    /**
+     * Where a mint GitHub granted other than asked is logged, the one thing no outcome tells
+     * anyone: by ids (the workspace, the installation, the purpose), never a token or a
+     * repository's name.
+     */
+    log: Log;
   },
   request: GitHubTokenRequest,
 ): Promise<TokenRequestOutcome> {
@@ -113,9 +111,10 @@ export async function mintGitHubToken(
   };
   if (!grantedAsAsked(scope, granted)) {
     await github.revokeToken(minted.token);
-    ports.log?.error(
+    ports.log.error(
       `GitHub minted a token other than the one asked for workspace ${request.workspaceId} ` +
         `(installation ${scope.installationId}, purpose ${request.purpose}); it was revoked.`,
+      { workspaceId: request.workspaceId },
     );
     return { kind: 'not-as-asked' };
   }

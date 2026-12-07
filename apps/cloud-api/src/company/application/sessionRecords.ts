@@ -102,8 +102,9 @@ async function sealCopy(
   if (kept === 'lease-lost') return kept;
   if (kept === 'moved') return null;
   if (outcome.kind === 'unreadable') {
-    ports.report(
+    ports.log.warn(
       `The cell could not put session ${held.sessionId}'s record together: ${outcome.reason}`,
+      { sessionId: held.sessionId },
     );
   } else if (outcome.droppedAppDocuments.length > 0) {
     // An agent can print many entries: the line names the first few and counts the rest.
@@ -112,8 +113,9 @@ async function sealCopy(
       .slice(0, DROPPED_NAMED_MAX)
       .map(({ index, reason }) => `#${index}: ${reason}`);
     const more = droppedAppDocuments.length - named.length;
-    ports.report(
+    ports.log.warn(
       `The cell left ${droppedAppDocuments.length} app document(s) out of session ${held.sessionId}'s record: ${named.join('; ')}${more > 0 ? `; and ${more} more` : ''}`,
+      { sessionId: held.sessionId },
     );
   }
   return outcome;
@@ -169,7 +171,7 @@ export async function receiveRecordMessage(
   const session = await ports.sessions.find(message.sessionId);
   if (!session) {
     // The id is the runner's to name, so it is quoted: it cannot pose as a line of its own.
-    ports.report(
+    ports.log.warn(
       `The cell refused a runner's ${message.type} for a session it does not hold: ${JSON.stringify(message.sessionId)}`,
     );
     return refusalOf(message, NO_SUCH_SESSION);
@@ -230,8 +232,9 @@ export async function receiveRecordMessage(
         const sealed = await sealCopy(ports, held, step.copy, end, sealing, writer.lease);
         if (sealed === null || sealed === 'lease-lost') return sealed;
       }
-      ports.report(
+      ports.log.warn(
         `The cell refused session ${session.id}'s record at ${message.sequence}: ${step.reason}`,
+        { sessionId: session.id },
       );
       return step.answer;
     }

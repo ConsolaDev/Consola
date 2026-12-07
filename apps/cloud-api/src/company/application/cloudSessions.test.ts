@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { PASS_AUDIENCE, PASS_MAX_LIFETIME_SECONDS } from '@consola/runner-protocol';
 import type { PassClaims, SessionUpdate } from '@consola/runner-protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import type { Database } from '../adapters/persistence/database.js';
 import { createCloudSessionStore } from '../adapters/persistence/cloudSessions.js';
@@ -51,7 +53,7 @@ type Fake = {
   ports: CloudSessionPorts;
   now: { value: number };
   /** Every line the use cases logged. */
-  lines: string[];
+  lines: MemoryLog;
 } & ReturnType<typeof fakePool>;
 
 /** The cloud session ports over a fake pool that answers `facts`, and says `waiting` of its ids. */
@@ -61,7 +63,7 @@ function setup(
   waiting = new Map<string, Waiting>(),
 ): Fake {
   const now = { value: 1000 };
-  const lines: string[] = [];
+  const lines = memoryLog();
   let next = 0;
   const held = fakePool(facts, waiting);
   const ports: CloudSessionPorts = {
@@ -73,7 +75,7 @@ function setup(
     hosts: { sendFollowUp: async () => 'failed' },
     sessionSecrets: null,
     gateway: null,
-    report: (line) => lines.push(line),
+    log: lines.log,
   };
   return { ports, now, lines, ...held };
 }
@@ -687,10 +689,10 @@ describe('through the session pool', () => {
         session: { status: 'failed', errorCode: 'runner_unreachable', waiting: null },
       });
       expect(pool.waiting).not.toHaveBeenCalled();
-      expect(lines).toHaveLength(1);
-      expect(lines[0]).toContain('session-1');
+      expect(lines.messages()).toHaveLength(1);
+      expect(lines.messages()[0]).toContain('session-1');
       // What the pool threw is never said: a store's error can quote what it was writing.
-      expect(lines[0]).not.toContain('nothing took the start');
+      expect(lines.messages()[0]).not.toContain('nothing took the start');
     });
   });
 

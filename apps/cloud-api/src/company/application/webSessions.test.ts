@@ -2,6 +2,8 @@ import { CODE_REVIEW_TEAM_FILES } from '@consola/factory-spec';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { AgentRun } from '@consola/runner-protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import type { Database } from '../adapters/persistence/database.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
@@ -37,7 +39,7 @@ let hidden: Factory;
 /** What the pool was handed to queue, and the ids it was told to stop. */
 let queued: Array<{ session: CloudSession; agentRun: AgentRun | null }>;
 let stops: string[];
-let lines: string[];
+let lines: MemoryLog;
 let unreachable: boolean;
 let serverProblems: Map<string, ServerProblem[]>;
 let sessionIds: number;
@@ -48,7 +50,7 @@ beforeEach(async () => {
   ({ factory, hidden } = await holdSprocket(db, membership, TEAM_IN_A_REPOSITORY));
   queued = [];
   stops = [];
-  lines = [];
+  lines = memoryLog();
   unreachable = false;
   serverProblems = new Map();
   sessionIds = 0;
@@ -69,10 +71,10 @@ function ports(facts: Partial<FakeFacts> = {}): WebSessionPorts {
   });
   const stores = createDrizzleStores(db);
   const clock = { nowSeconds: () => NOW };
-  const report = (line: string) => lines.push(line);
+  const log = lines.log;
   return {
     // Every writer of a session moves its run with it, as the composition wires the store.
-    sessions: keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, report }),
+    sessions: keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, log }),
     pool: held.pool,
     ids: { newId: () => `session-${++sessionIds}` },
     clock,
@@ -81,7 +83,7 @@ function ports(facts: Partial<FakeFacts> = {}): WebSessionPorts {
     serversForRun: async () => ({ problems: serverProblems }),
     teams: stores.teams,
     gateway: null,
-    report,
+    log,
   };
 }
 
@@ -149,8 +151,8 @@ describe('startWebSession', () => {
     expect(run?.conversation).toBe('session-1');
     expect(run?.request?.text).toContain('# Request from Consola');
     // The log hears ids, never the text or the title.
-    expect(lines.join('\n')).not.toContain('checkout');
-    expect(lines.join('\n')).toContain('session-1');
+    expect(lines.text()).not.toContain('checkout');
+    expect(lines.text()).toContain('session-1');
   });
 
   it('refuses a message that is empty, too long or holds a NUL, recording nothing', async () => {
@@ -234,8 +236,8 @@ describe('a session and its run are saved together, or nothing starts', () => {
     expect(await stores.cloudSessions.find('session-1')).toBeNull();
     expect(await stores.runs.get('sprocket', 'session-1', null)).toBeNull();
     expect(await heldSessions()).toBe(0);
-    expect(lines.join('\n')).toContain('session-1');
-    expect(lines.join('\n')).not.toContain('checkout');
+    expect(lines.text()).toContain('session-1');
+    expect(lines.text()).not.toContain('checkout');
   }
 
   it('hands the start to the runner only once both are held', async () => {
@@ -279,7 +281,7 @@ describe('a session and its run are saved together, or nothing starts', () => {
       kind: 'not_saved',
     });
     await nothingStarted();
-    expect(lines.join('\n')).toContain('factory-not-found');
+    expect(lines.text()).toContain('factory-not-found');
   });
 
   it('starts nothing, and never throws, while the database does not answer', async () => {
@@ -295,7 +297,7 @@ describe('a session and its run are saved together, or nothing starts', () => {
       kind: 'not_saved',
     });
     await nothingStarted();
-    expect(lines.join('\n')).toContain('Connection terminated');
+    expect(lines.text()).toContain('Connection terminated');
   });
 
   it('ends what the database kept when only its answer was lost', async () => {

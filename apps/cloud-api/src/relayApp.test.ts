@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import type { ZodType } from 'zod';
 import { systemClock } from './company/adapters/clock/systemClock.js';
 import {
@@ -179,7 +180,7 @@ async function aRunningRun(): Promise<Running> {
     sealer: createBoundSealer(SECRETS_KEY),
     clock: systemClock,
     ids: randomIds,
-    report: () => {},
+    log: memoryLog().log,
   });
   const { token } = await runs.mint({
     workspaceId: owner.workspaceId,

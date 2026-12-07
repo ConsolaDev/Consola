@@ -9,6 +9,7 @@ import { AGENT_RUN_FACTORY_DIR, SESSION_REPOSITORY_DIR } from '@consola/runner-p
 import type { AgentRun } from '@consola/runner-protocol';
 import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import type { Database } from '../adapters/persistence/database.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
 import {
@@ -93,15 +94,13 @@ const holds = (sessionId: string) => (session: CloudSession) => session.id === s
 /** The agent run ports over a fake pool that answers `facts`. */
 function portsFor(facts: Partial<FakeFacts> = {}) {
   const held = fakePool(facts);
-  const lines: string[] = [];
+  const lines = memoryLog();
   let next = 0;
   const clock = { nowSeconds: () => 1000 };
-  const report = (line: string) => {
-    lines.push(line);
-  };
+  const log = lines.log;
   const ports: AgentRunPorts & CloudSessionPorts = {
     // As `compose.ts` wires it: every change to a session moves its run.
-    sessions: keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, report }),
+    sessions: keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, log }),
     pool: held.pool,
     ids: { newId: () => `run-${++next}` },
     clock,
@@ -112,7 +111,7 @@ function portsFor(facts: Partial<FakeFacts> = {}) {
     factories,
     runs: stores.runs,
     serversForRun: async () => ({ problems: serverProblems }),
-    report,
+    log,
   };
   return { ...held, ports, lines };
 }
@@ -352,7 +351,7 @@ describe('an event starts agent runs', () => {
     expect(await startAgentRunsFor(ports, eventOf())).toEqual([]);
     expect(queued).toEqual([]);
     expect(await agentRunSessions()).toEqual([]);
-    expect(lines.join('\n')).toContain('problem(s) in its files, so it starts nothing');
+    expect(lines.text()).toContain('problem(s) in its files, so it starts nothing');
   });
 
   it('starts nothing for an action no trigger names, another event, or a bot author', async () => {
@@ -371,7 +370,7 @@ describe('an event starts agent runs', () => {
     const { ports, lines } = portsFor();
     vi.spyOn(factories, 'list').mockRejectedValue(new Error('the database went away'));
     await expect(startAgentRunsFor(ports, eventOf())).rejects.toThrow('the database went away');
-    expect(lines.join('\n')).not.toContain('Lyon');
+    expect(lines.text()).not.toContain('Lyon');
   });
 
   it('answers the runs it started, one per matching automation of each factory', async () => {
@@ -395,7 +394,7 @@ describe("an agent run's life", () => {
     return fake;
   }
 
-  it("keeps the runner's latest report, and never takes its title", async () => {
+  it("keeps the runner's latest log, and never takes its title", async () => {
     const { ports } = await started();
     const title = 'review-pull-requests · sprocket/catalog-portal#7 Price the catalog in euros';
     await applyRunnerUpdate(ports, holds('run-1'), {
@@ -594,7 +593,7 @@ describe("an agent run's run", () => {
       status: 'running',
     });
     expect((await ports.sessions.find('run-1'))?.status).toBe('running');
-    expect(lines.join('\n')).toContain('the cell holds no run of it to follow');
+    expect(lines.text()).toContain('the cell holds no run of it to follow');
   });
 });
 
@@ -645,7 +644,7 @@ describe("an agent run's start, through the session pool", () => {
     expect(await agentRunSessions()).toMatchObject([
       { status: 'failed', errorCode: 'runner_unreachable' },
     ]);
-    const said = lines.filter((line) => line.includes('run-1'));
+    const said = lines.messages().filter((line) => line.includes('run-1'));
     expect(said).toHaveLength(1);
     // What the pool threw is never said.
     expect(said[0]).not.toContain('nothing took the start');
@@ -689,6 +688,6 @@ describe("an agent run's start, through the session pool", () => {
     ]);
     expect(queued).toEqual([]);
     expect((await runOf('run-1')).run).toMatchObject({ status: 'failed' });
-    expect(lines.join('\n')).not.toContain('the database did not answer');
+    expect(lines.text()).not.toContain('the database did not answer');
   });
 });

@@ -214,7 +214,8 @@ function createPoolControl(ports: PoolPorts, waits: PollWaits): PoolControl {
       .sweep(ports.clock.nowSeconds())
       .then(
         () => undefined,
-        () => ports.report("The pool's sweep failed: the next one tries again."),
+        (error: unknown) =>
+          ports.log.error("The pool's sweep failed: the next one tries again.", { err: error }),
       )
       .finally(() => {
         running = null;
@@ -284,7 +285,6 @@ export async function composeApi(
     service: 'cloud-api',
     secrets: () => [...configured, ...held.flatMap((source) => [...source()])],
   });
-  const report = (line: string) => log.warn(line);
 
   // Company's side of a workspace's making, of a person's leaving it, and of an invite's making
   // and revoking, each run inside accounts' own transaction (`src/persistence/database.ts`).
@@ -314,7 +314,7 @@ export async function composeApi(
       memberships: accounts.memberships,
       sessions: accounts.sessions,
       mailer,
-      report,
+      log,
     },
     extraAuthPlugins,
   );
@@ -326,6 +326,7 @@ export async function composeApi(
           config: config.github,
           privateKey: gitHubKey,
           apiUrl: config.githubApiUrl ?? undefined,
+          log,
         })
       : null;
   if (github) held.push(() => github.heldTokens());
@@ -335,7 +336,7 @@ export async function composeApi(
   const keptInStep = keepingRunsInStep(company.cloudSessions, {
     runs: company.runs,
     clock: systemClock,
-    report,
+    log,
   });
   // What showing Slack's own working status remembers in this process: the apps Slack refused it
   // for, and when each session last showed it. Starting a request and answering in its thread share it.
@@ -350,7 +351,7 @@ export async function composeApi(
         later,
         clock: systemClock,
         statusMemory: slackStatus,
-        report,
+        log,
       })
     : keptInStep;
   const passKey = config.runner ? await createPassSigner(config.runner.passPrivateKey) : null;
@@ -378,7 +379,7 @@ export async function composeApi(
     mints: gitHubStores.mints,
     github,
     clock: systemClock,
-    log: console,
+    log,
   });
   // The shared pool, with a runner configured: its leases, this copy's held polls, which every
   // change this copy makes wakes, and what a claim hands a runner (the workspace's model key, a
@@ -396,7 +397,7 @@ export async function composeApi(
       clock: systemClock,
       settings: { ...settings, sweepFrom: systemClock.nowSeconds() + settings.leaseSeconds },
       sessionSecrets,
-      report,
+      log,
       sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'),
       wake: () => waits.wake(),
     };
@@ -422,11 +423,11 @@ export async function composeApi(
     passes: passKey?.signer ?? null,
     // A running session's host, at the address its runner reported, if the deployment calls it:
     // a follow-up's way in.
-    hosts: createHostChannel({ addresses: config.sandboxHosts, report }),
+    hosts: createHostChannel({ addresses: config.sandboxHosts, log }),
     sessionSecrets,
     // With a gateway, the browser reaches a session's host at its gateway address alone.
     gateway: gateway ? gatewayAddresses(gateway.addressTemplate, gateway.secret) : null,
-    report,
+    log,
   };
 
   // Once someone is out of a workspace (removed, or left), their cloud sessions there end. The
@@ -449,14 +450,14 @@ export async function composeApi(
     store: connectionStore,
     sealer: boundSealer,
     probe: relay
-      ? createRelayProbe({ internalUrl: relay.internalUrl, secret: relay.secret, report })
+      ? createRelayProbe({ internalUrl: relay.internalUrl, secret: relay.secret, log })
       : null,
     teams: company.teams,
     factories: company.factories,
     clock: systemClock,
     ids: randomIds,
     loopback: config.relayLoopback,
-    report,
+    log,
   });
 
   const app = createFrontDoor({ publicUrl: config.publicUrl, originExempt: ORIGIN_EXEMPT });
@@ -520,7 +521,7 @@ export async function composeApi(
       serversForRun: (workspaceId, factoryId, team) =>
         mcpConnections.serversForRun(workspaceId, factoryId, team),
       teams: company.teams,
-      report,
+      log,
     },
   });
 
@@ -538,6 +539,7 @@ export async function composeApi(
         ? createWebhookSignatures(config.githubWebhookSecret)
         : null,
       events: gitHubStores.events,
+      log,
       // An event recorded for the first time starts the agent runs it fires, on the cloud
       // sessions' ports and the workspace's factories.
       agentRuns: {
@@ -546,7 +548,7 @@ export async function composeApi(
         runs: company.runs,
         serversForRun: (workspaceId, factoryId, team) =>
           mcpConnections.serversForRun(workspaceId, factoryId, team),
-        report,
+        log,
       },
     },
   });
@@ -566,7 +568,7 @@ export async function composeApi(
       api: createSlackApi(),
       tokens: linkTokens,
       clock: systemClock,
-      report,
+      log,
     },
   });
   // Each factory's Slack events: checked and recorded at once, and handled after the answer,
@@ -605,7 +607,7 @@ export async function composeApi(
                 tokens: linkTokens,
                 publicUrl: config.publicUrl,
                 statusMemory: slackStatus,
-                report,
+                log,
               },
               installed,
               callback,
@@ -613,7 +615,7 @@ export async function composeApi(
           },
         }
       : null,
-    log: console,
+    log,
   });
 
   // MCP connections. With no relay configured, a connection is saved `unchecked` and a check
@@ -632,7 +634,7 @@ export async function composeApi(
       membership,
       sessionSecrets,
       addresses: config.sandboxHosts,
-      report,
+      log,
       records: company.conversationRecords,
       links: company.sandboxLinks,
     },
@@ -652,10 +654,10 @@ export async function composeApi(
       sealer: boundSealer,
       clock: systemClock,
       ids: randomIds,
-      report,
+      log,
     }),
     hashOf: relayTokens.hashOf,
-    report,
+    log,
   });
 
   // The shared pool's runners, which are no person and present a pool token: a long poll for work,

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { HTTPException } from 'hono/http-exception';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import type { ZodType } from 'zod';
 import {
   APP_DOCUMENT_GRANT_PARAM,
@@ -133,7 +134,7 @@ function build(
     hosts: { sendFollowUp: async () => 'failed' },
     sessionSecrets: null,
     gateway: null,
-    report: () => {},
+    log: memoryLog().log,
   };
   // The routes behind the real caller check: who is signed in, with which workspace active, is
   // whoever the test says, a member there, and every request names that workspace as shown.
@@ -491,7 +492,7 @@ describe('GET /api/cloud-sessions/:id/record', () => {
       sessions: setup.ports.sessions,
       clock: setup.ports.clock,
       records: setup.records,
-      report: () => {},
+      log: memoryLog().log,
       sha256: (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex'),
     };
     return (message: Parameters<typeof receiveRecordMessage>[2]) =>
@@ -817,7 +818,7 @@ describe('POST /api/cloud-sessions/:id/app-documents/:attachmentId/address', () 
       sessions: built.ports.sessions,
       clock: built.ports.clock,
       records: built.records,
-      report: () => {},
+      log: memoryLog().log,
       sha256: (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex'),
     };
     const send = (message: Parameters<typeof receiveRecordMessage>[2]) =>
@@ -979,11 +980,13 @@ describe('through the session pool', () => {
     });
   });
 
-  it('answers a start it recorded and queued 201 with waiting null when the pool cannot say why it waits, logging the ids alone', async () => {
+  it('answers a start it recorded and queued 201 with waiting null when the pool cannot say why it waits, logging the ids and the cause, scrubbed', async () => {
     const { app, ports, pool, queued } = onPool();
-    const lines: string[] = [];
-    ports.report = (line) => lines.push(line);
-    pool.waiting.mockRejectedValue(new Error('the database went away: password=hunter2'));
+    const logged = memoryLog();
+    ports.log = logged.log;
+    pool.waiting.mockRejectedValue(
+      new Error('the database went away: postgres://consola:hunter2@db.sprocket.test/c?sslmode=x'),
+    );
     const started = await post(app, '/api/cloud-sessions', valid);
     expect(started.status).toBe(201);
     expect(await answerOf(postCloudSession, started)).toMatchObject({
@@ -1000,11 +1003,14 @@ describe('through the session pool', () => {
     const read = await app.request('/api/cloud-sessions/session-1');
     expect(read.status).toBe(200);
     expect(await answerOf(getCloudSession, read)).toMatchObject({ waiting: null });
-    expect(lines).toHaveLength(3);
-    for (const line of lines) {
-      expect(line).toContain('session-1');
-      expect(line).not.toContain('database went away');
-      expect(line).not.toContain('hunter2');
+    expect(logged.lines()).toHaveLength(3);
+    for (const line of logged.lines()) {
+      expect(line).toMatchObject({
+        level: 'error',
+        msg: expect.stringContaining('session-1'),
+        err: { message: expect.stringContaining('the database went away') },
+      });
     }
+    expect(logged.text()).not.toContain('hunter2');
   });
 });
