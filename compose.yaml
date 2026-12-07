@@ -20,6 +20,13 @@
 # Postgres alone, for an API run with `pnpm dev:cloud`, is `docker compose up -d postgres`, then
 # DATABASE_URL=postgres://consola:consola@localhost:5432/consola_cloud in apps/cloud-api/.env. Its
 # credentials are local placeholders.
+#
+# The project is `consola` whatever folder this checkout is in, so its containers, images and
+# volume are consola's (`consola-cloud-api-1`, `consola_consola-cloud-postgres`), never named
+# after a worktree's folder. Every checkout on a machine is that one project: `up` from another
+# checkout replaces these containers and keeps the volume. A second copy beside it takes a name
+# of its own (`docker compose -p <name> up`) and ports of its own (`compose.override.yaml`).
+name: consola
 services:
   postgres:
     image: postgres:17
