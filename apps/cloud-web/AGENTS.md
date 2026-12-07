@@ -211,7 +211,7 @@ The app is built in layers, and imports point inward only.
   the switch and the invites' answers both workspace menus share,
   `useWorkspaceSwitch.ts` and `useInviteAnswers.ts`), its list
   of sections `sections.tsx` with each section's page, such as
-  `OverviewPage.tsx` with `OverviewRuns`, `RegionMap` and `CopySlug`, and `RunsSection.tsx`
+  `OverviewPage.tsx` with `OverviewRuns` and `CopySlug`, and `RunsSection.tsx`
   with the list and a run's page (see "Runs"), which holds a run's session
   through `useCloudSession`, stops it with `RunStop` and shows it with
   `SessionConversation`, whose chat, `SessionChat` (with the per-session drafts
@@ -1587,10 +1587,9 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   `domain/overview.ts`), from one read of `GET /api/runs` with no filter
   through `runsService`, read again as the Runs list is
   (`overviewPollDelay`: every 5 s while a run it lists or counts can change,
-  every 30 s once none can, never while the tab is hidden); then its region
-  on a map of dots (`RegionMap`, from the hand-editable mask in
-  `ui/worldDots.ts`), the region's own lit in the accent; then the person,
-  with their role.
+  every 30 s once none can, never while the tab is hidden). Nothing follows
+  them: the region is a fact in the row under the name, and the person and
+  their role are in the rail's menu.
   - **The tiles** (`OVERVIEW_TILES`) are one strip, parted by hairlines:
     Running, Needs you, Completed and Failed, each the API's count for its
     phase, the glyph its runs wear in the list, and a link to the Runs list
@@ -1645,8 +1644,7 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   uppercase group labels and the smallest metadata (a monospace fact row, a
   chip, the footer). Nothing is smaller. The sidebar's rows, and Settings'
   list of pages, run at the desktop sidebar's 13px (`--sidebar-font-size`).
-  The one size outside the scale is the Overview's, 24px: its region code and
-  its runs' counts. Its shapes too: 3px rows, 6px controls, 12px groups drawn as
+  The one size outside the scale is the Overview's, 24px: its runs' counts. Its shapes too: 3px rows, 6px controls, 12px groups drawn as
   Connections draws them (`.group`, `.group-label`, `.group-box`). A
   rail or sidebar icon is never coloured, the open one's included: it is marked by
   `--active` alone. A factory's tile is the one colour in the sidebar, as
@@ -1669,9 +1667,8 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   `ui/ApprovalCard.css`, `ui/RequestAutomations.css`, `ui/SessionConversation.css`,
   `ui/SignIn.css`),
   imported by the page.
-- **Motion plays once, or answers the person.** The map's region ripples on as
-  the page opens, an Overview count rolls up or down as a read moves it and a
-  run that arrives slides into its Recent runs, the panel slides shut or open
+- **Motion plays once, or answers the person.** An Overview count rolls up or
+  down as a read moves it and a run that arrives slides into its Recent runs, the panel slides shut or open
   as the toggle is pressed (the sheet and the breadcrumb bar gliding with
   it, and the toggle's pane filling or draining in step),
   a rail section's bar stands up as it opens, another factory's tile and name
