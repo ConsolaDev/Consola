@@ -84,7 +84,8 @@ shared pool, which starts every cloud session's sandbox),
 `packages/factory-spec` (`@consola/factory-spec`,
 MIT), `packages/automation-engine` (`@consola/automation-engine`),
 `packages/sandbox` (`@consola/sandbox`), `packages/runner-protocol`
-(`@consola/runner-protocol`, MIT), `packages/conversation`
+(`@consola/runner-protocol`, MIT), `packages/logging` (`@consola/logging`,
+how the cloud services log and trace), `packages/conversation`
 (`@consola/conversation`, MIT, a conversation's wire, forked out of t3's
 copy), `packages/conversation-client` (`@consola/conversation-client`, MIT, a
 conversation's headless client, forked out of t3's `client-runtime`),
@@ -534,6 +535,44 @@ later rule that limits it to the company lands in `mayJoin` and so gates every
 sign-in (sessions already open when the rule changes are not ended this
 round). The web app links to the source of the commit it runs (AGPL §13),
 at the foot of Settings → General and of the sign-in page.
+
+### Logging
+
+The cloud services (cloud-api, the session gateway, the relay and the runner)
+log through `packages/logging` (`@consola/logging`): one JSON line per event
+on stdout, written by pino. Each service makes one logger with `createLog` in
+its composition ring, naming itself and, where it holds secrets, a function
+that returns them (`secrets`, read for every line, so a set that changes, such
+as the runner's session secrets, counts). Its cores keep their own `Log` port,
+which that logger fills, and never import pino. A line carries its level
+(`LOG_LEVEL`, `info` when unset), time, service and message, the request's id
+inside `inRequest` (`requestIdFrom` keeps a caller's `x-request-id` when it is
+a plain token, else makes one), and the active span's `trace_id` and
+`span_id`. A failure's cause is logged whole as `err`, its stack and chain of
+causes included.
+
+No line names a secret, and two layers in the package hold that, each tested:
+redact paths (`REDACT_PATHS`) replace credential keys (`authorization`,
+`cookie`, `headers`, `token`, `secret`, `password`, `apiKey`, `pass`,
+`grant`…) at the top level and one and two levels deep, and a scrub over each
+written line replaces every `secrets` value (raw, URL-encoded and
+JSON-escaped), a URL's query string, a credential query parameter on a bare
+path, URL user info and a `Bearer` or `Basic` credential. So a cause is never
+dropped for what it might hold. Pass ids, kinds and counts as fields, never a
+header, a body, a token or a URL. A test reads what was logged with
+`@consola/logging/testing`'s `memoryLog`, which runs the same redaction and
+scrub.
+
+Tracing is OpenTelemetry, loaded before the service with
+`node --import @consola/logging/instrument` (each app's `start`, the runner's
+`start` and its dev start in `tools/dev-runner.mjs`). It starts only when
+`OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set
+and `OTEL_SDK_DISABLED` is not `true`; otherwise it loads no SDK module. It
+traces incoming and outgoing HTTP (`http`, and `undici`, which `fetch` runs
+on; never `/healthz` or `/api/health`), exported over OTLP HTTP as
+`OTEL_SERVICE_NAME`, else the package's name without `@consola/`. Every span is
+scrubbed as it ends, before it is exported: no query string, URL user info,
+header, parameter or `secrets` value, and no command line in its resource.
 
 ### Agent teams (an experiment)
 

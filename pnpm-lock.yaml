@@ -289,6 +289,9 @@ importers:
       '@consola/factory-spec':
         specifier: workspace:*
         version: link:../../packages/factory-spec
+      '@consola/logging':
+        specifier: workspace:*
+        version: link:../../packages/logging
       '@consola/runner-protocol':
         specifier: workspace:*
         version: link:../../packages/runner-protocol
@@ -637,6 +640,9 @@ importers:
 
   apps/relay:
     dependencies:
+      '@consola/logging':
+        specifier: workspace:*
+        version: link:../../packages/logging
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(supports-color@10.2.2)(zod@4.6.7)
@@ -665,6 +671,9 @@ importers:
 
   apps/runner:
     dependencies:
+      '@consola/logging':
+        specifier: workspace:*
+        version: link:../../packages/logging
       '@consola/runner-protocol':
         specifier: workspace:*
         version: link:../../packages/runner-protocol
@@ -702,6 +711,9 @@ importers:
       '@consola/conversation':
         specifier: workspace:*
         version: link:../../packages/conversation
+      '@consola/logging':
+        specifier: workspace:*
+        version: link:../../packages/logging
       '@consola/runner-protocol':
         specifier: workspace:*
         version: link:../../packages/runner-protocol
@@ -1683,9 +1695,6 @@ importers:
       '@opentelemetry/exporter-trace-otlp-http':
         specifier: 0.301.2
         version: 0.301.2(@opentelemetry/api@1.10.0)
-      '@opentelemetry/instrumentation':
-        specifier: 0.301.2
-        version: 0.301.2(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
       '@opentelemetry/instrumentation-http':
         specifier: 0.301.2
         version: 0.301.2(@opentelemetry/api@1.10.0)(supports-color@10.2.2)
@@ -1701,6 +1710,9 @@ importers:
       '@opentelemetry/sdk-trace':
         specifier: 3.1.1
         version: 3.1.1(@opentelemetry/api@1.10.0)
+      import-in-the-middle:
+        specifier: 3.6.0
+        version: 3.6.0
       pino:
         specifier: 10.4.0
         version: 10.4.0

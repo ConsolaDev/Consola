@@ -95,7 +95,8 @@ describe('node --import @consola/logging/instrument', () => {
     expect(exported).toContain('/v1/traces');
     expect(exported).toContain('logging-probe');
     expect(exported).toContain('/x');
-    expect(exported).toContain('/y');
+    // The named import `get` is traced only through the module hooks.
+    expect(exported).toMatch(/http:\/\/\[redacted\]@127\.0\.0\.1:\d+\/y\?\[redacted\]/);
     expect(exported).not.toContain('process.command_args');
     for (const secret of ['abc123secret', 'pw12345678', 's3cr3t-path-value']) {
       expect(exported).not.toContain(secret);
