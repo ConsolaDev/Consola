@@ -206,6 +206,43 @@ export class ConfigError extends Error {
   }
 }
 
+/**
+ * Every secret value the configuration holds, longest first, so a secret inside another is hidden
+ * by the longer one: the database's address and any password in it (as written and decoded),
+ * `BETTER_AUTH_SECRET`, the Google and GitHub client secrets (the GitHub App's and the sign-in
+ * app's), the webhook secret, `CONNECTION_SECRETS_KEY`, the gateway's and the relay's secrets,
+ * the email's API key, the runner's secrets (the rotated-out one too), `SESSION_SECRETS_KEY` and
+ * the pass key's private part. The logger scrubs each from every line, and a failure to start
+ * hides each (`startupError.ts`).
+ */
+export function secretsOf(config: CloudConfig): string[] {
+  const secrets = [
+    config.databaseUrl,
+    config.authSecret,
+    config.google.clientSecret,
+    config.github?.clientSecret ?? '',
+    config.githubSignIn?.clientSecret ?? '',
+    config.githubWebhookSecret ?? '',
+    config.connectionSecretsKey ?? '',
+  ];
+  try {
+    const { password } = new URL(config.databaseUrl);
+    if (password) secrets.push(password, decodeURIComponent(password));
+  } catch {
+    // A pglite: address has no password.
+  }
+  if (config.gateway) secrets.push(config.gateway.secret);
+  if (config.relay) secrets.push(config.relay.secret);
+  if (config.email) secrets.push(config.email.resendApiKey);
+  if (config.runner) {
+    secrets.push(...config.runner.secrets, config.runner.sessionSecretsKey);
+    // The pass key's private part, however the rest of the key is written out.
+    const { d } = config.runner.passPrivateKey;
+    if (typeof d === 'string') secrets.push(d);
+  }
+  return secrets.filter((secret) => secret !== '').sort((a, b) => b.length - a.length);
+}
+
 const DATABASE_SCHEMES = ['postgres://', 'postgresql://', 'pglite:'];
 
 /** An http(s) address with no path, query or hash beyond a single `/`, returned without it. */

@@ -2,6 +2,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { generateDrizzleJson, generateMigration } from 'drizzle-kit/api';
 import { drizzle } from 'drizzle-orm/pglite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import { createGitHubStores } from '../adapters/persistence/gitHubStores.js';
 import * as gitHubTables from '../adapters/persistence/gitHubTables.js';
 import type { GitHubRepository } from '../domain/connections.js';
@@ -104,13 +105,13 @@ function fakeGitHub(
 }
 
 function setUp(fake: ReturnType<typeof fakeGitHub> | null = fakeGitHub()) {
-  const logged: string[] = [];
+  const logged = memoryLog();
   const ports: SessionGitPorts = {
     installations: stores.installations,
     mints: stores.mints,
     github: fake?.github ?? null,
     clock,
-    log: { error: (...lines: unknown[]) => void logged.push(lines.join(' ')) },
+    log: logged.log,
   };
   return { tokens: sessionGitTokens(ports), logged, fake };
 }
@@ -265,7 +266,7 @@ describe('mint', () => {
     expect(row?.repositoryIds).toEqual([101]);
     expect(row?.permissions).toMatchObject({ workflows: 'write' });
     expect(JSON.stringify(row)).not.toContain('ghs_session_standin');
-    expect(logged.join('\n')).not.toContain('ghs_session_standin');
+    expect(logged.text()).not.toContain('ghs_session_standin');
   });
 
   it('mints without workflows where the installation has not accepted them', async () => {
@@ -359,7 +360,7 @@ describe('mint', () => {
     const { tokens, logged } = setUp(fake);
     expect(await tokens.mint('sprocket', PIN)).toEqual({ kind: 'refused', why: 'not-as-asked' });
     expect(fake.revoked).toEqual(['ghs_session_standin']);
-    expect(logged.length).toBeGreaterThan(0);
-    expect(logged.join('\n')).not.toContain('ghs_session_standin');
+    expect(logged.messages().length).toBeGreaterThan(0);
+    expect(logged.text()).not.toContain('ghs_session_standin');
   });
 });

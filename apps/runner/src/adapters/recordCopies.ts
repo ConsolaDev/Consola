@@ -29,6 +29,7 @@ import * as Effect from 'effect/Effect';
 import * as Result from 'effect/Result';
 import type * as Scope from 'effect/Scope';
 import type { LeaseBook } from '../core/leases.ts';
+import type { Log } from '../core/log.ts';
 import { RecordCopies } from '../core/recordCopies.ts';
 import type { CopyState, RecordCopyLimits, RecordLine, RecordStep } from '../core/recordCopies.ts';
 import type { SecretSource } from '../core/sessionSecrets.ts';
@@ -50,8 +51,11 @@ export type RecordCopierOptions = {
    * line carries before it is held, a session's key and tokens included.
    */
   readonly secrets: SecretSource;
-  /** A line for the runner's log: ids, numbers and reasons, never what a record holds. */
-  readonly log: (message: string) => Effect.Effect<void>;
+  /**
+   * The runner's log: ids, numbers and reasons, never what a record holds. What the copies' rules
+   * say (a copy dropped, a line left out) is a warning, each naming its session in its words.
+   */
+  readonly log: Log;
   /** The protocol's bounds and the runner's timing, unless a test shortens them. */
   readonly limits?: Partial<RecordCopyLimits>;
   /** `RECORD_TICK` unless a test shortens it. */
@@ -128,7 +132,7 @@ export const makeRecordCopier = (
     const senders = new Map<string, Sender>();
 
     const logAll = (lines: readonly string[]): Effect.Effect<void> =>
-      Effect.forEach(lines, log, { discard: true });
+      Effect.forEach(lines, (line) => log.warn(line), { discard: true });
 
     /** How a copy's step ends: its lines logged, then its wait before the next send, if any. */
     const after = (step: RecordStep): Effect.Effect<void> =>
@@ -180,8 +184,9 @@ export const makeRecordCopier = (
           const now = leases.leaseOf(sessionId);
           if (now?.lease !== lease.lease) {
             if (now !== null) {
-              yield* log(
+              yield* log.warn(
                 `session ${sessionId}: an answer about its record's copy under lease ${lease.lease} came once it held lease ${now.lease}; it moves nothing`,
+                { sessionId },
               );
             }
             continue;

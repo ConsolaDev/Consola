@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ZodType } from 'zod';
+import { memoryLog } from '@consola/logging/testing';
 import { keepingRunsInStep } from '../../application/agentRuns.js';
 import { checkGatewaySockets } from '../../application/gateway.js';
 import { fakeMembership } from '../../application/membership.test-helpers.js';
@@ -103,10 +104,10 @@ function build(facts: Partial<FakeFacts> = {}, waiting = new Map<string, Waiting
   let next = 0;
   const stores = createDrizzleStores(db);
   const clock = { nowSeconds: () => NOW };
-  const report = () => {};
+  const log = memoryLog().log;
   const held = fakePool(facts, waiting);
   const { pool } = held;
-  const sessions = keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, report });
+  const sessions = keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, log });
   const ports: WebSessionPorts = {
     sessions,
     pool,
@@ -117,7 +118,7 @@ function build(facts: Partial<FakeFacts> = {}, waiting = new Map<string, Waiting
     serversForRun: async () => ({ problems: serverProblems }),
     teams: stores.teams,
     gateway: null,
-    report,
+    log,
   };
   let who: SignedInPerson = {
     personId: 'person-fay',
@@ -137,7 +138,7 @@ function build(facts: Partial<FakeFacts> = {}, waiting = new Map<string, Waiting
       hosts: { sendFollowUp: async () => 'failed' },
       sessionSecrets: null,
       gateway: null,
-      report,
+      log,
     },
     records: stores.conversationRecords,
     appDocuments: null,

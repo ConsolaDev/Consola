@@ -192,6 +192,13 @@ function linkRouteBook(ports: Pick<SandboxLinkPorts, 'links' | 'clock'>) {
       asking.set(key, asked);
       return asked;
     },
+
+    /** Every sandbox header value of the links' routes held: credentials, while they are held. */
+    credentials(): string[] {
+      return [...held.values()].flatMap(({ answer }) =>
+        answer.kind === 'link' ? Object.values(answer.route.headers) : [],
+      );
+    },
   };
 }
 
@@ -278,7 +285,10 @@ export function sandboxLinkServer(ports: SandboxLinkPorts, settings: SandboxLink
     // Before anything else: a request another session's page sent goes nowhere, whatever cookie
     // the browser put on it (`mayReachLink`).
     if (!mayReachLink(request.method, request.headers, link, settings.hostSuffix)) {
-      ports.log(`${where}: a request from another site's page was refused`);
+      ports.log.warn(`${where}: a request from another site's page was refused`, {
+        sessionId: link.sessionId,
+        port: link.port,
+      });
       return linkForbidden();
     }
     if (url.searchParams.has(SANDBOX_LINK_GRANT_PARAM)) return firstVisit(request, url, link);
@@ -306,8 +316,12 @@ export function sandboxLinkServer(ports: SandboxLinkPorts, settings: SandboxLink
           redirect: 'manual',
         }),
       );
-    } catch {
-      ports.log(`${where}: nothing in the sandbox answered`);
+    } catch (error) {
+      ports.log.warn(`${where}: nothing in the sandbox answered`, {
+        sessionId: link.sessionId,
+        port: link.port,
+        err: error,
+      });
       return linkUnreachable();
     }
     const headers = fromLink(answer.headers, new URL(found.route.url).origin);
@@ -324,7 +338,7 @@ export function sandboxLinkServer(ports: SandboxLinkPorts, settings: SandboxLink
     });
   }
 
-  return { serve };
+  return { serve, credentials: routes.credentials };
 }
 
 export type SandboxLinkServer = ReturnType<typeof sandboxLinkServer>;

@@ -10,6 +10,7 @@ import type {
   SlackBlock,
   SlackError,
 } from './slackPorts.js';
+import type { Log } from './ports.js';
 
 /*
  * A factory's bot, speaking in Slack with its own token. Every call is best effort: one Slack
@@ -23,7 +24,7 @@ export type BotPorts = {
   apps: Pick<SlackAppStore, 'markNeedsReinstall'>;
   sealer: SecretSealer;
   /** Hears each call that failed, one line of ids and Slack's code, never a token or a text. */
-  report: (line: string) => void;
+  log: Log;
 };
 
 /** A factory's bot, with its token opened. Each call answers what Slack said, or null. */
@@ -83,13 +84,16 @@ export const THREAD_PAGES_MAX = 10;
 export function botOf(ports: BotPorts, app: InstalledSlackApp): Bot | null {
   const about = `factory ${app.factoryId}`;
   if (app.needsReinstall) {
-    ports.report(`The bot of ${about} cannot speak: its app needs adding to Slack again.`);
+    ports.log.warn(`The bot of ${about} cannot speak: its app needs adding to Slack again.`, {
+      factoryId: app.factoryId,
+    });
     return null;
   }
   const token = app.sealed.botToken === null ? null : ports.sealer.open(app.sealed.botToken);
   if (token === null) {
-    ports.report(
+    ports.log.warn(
       `The bot of ${about} cannot speak: its token does not open with this server's CONNECTION_SECRETS_KEY.`,
+      { factoryId: app.factoryId },
     );
     return null;
   }
@@ -100,23 +104,31 @@ export function botOf(ports: BotPorts, app: InstalledSlackApp): Bot | null {
     call: () => Promise<SlackAnswer<T>>,
   ): Promise<SlackAnswer<T>> {
     let answer: SlackAnswer<T>;
+    let thrown: unknown;
     try {
       answer = await call();
-    } catch {
+    } catch (error) {
       answer = { ok: false, error: { kind: 'unavailable', reason: 'the call threw' } };
+      thrown = error;
     }
     if (answer.ok) return answer;
     const { error } = answer;
     if (error.kind === 'unavailable') {
-      ports.report(`Slack did not answer ${method} for ${about}: ${error.reason}.`);
+      ports.log.warn(`Slack did not answer ${method} for ${about}: ${error.reason}.`, {
+        factoryId: app.factoryId,
+        err: thrown,
+      });
       return answer;
     }
     if (!isDeadTokenError(error.code)) {
-      ports.report(`Slack refused ${method} for ${about}: ${error.code}.`);
+      ports.log.warn(`Slack refused ${method} for ${about}: ${error.code}.`, {
+        factoryId: app.factoryId,
+      });
       return answer;
     }
-    ports.report(
+    ports.log.warn(
       `Slack refused the bot token of ${about} on ${method} (${error.code}): its app needs adding to Slack again.`,
+      { factoryId: app.factoryId },
     );
     try {
       await ports.apps.markNeedsReinstall({
@@ -124,8 +136,11 @@ export function botOf(ports: BotPorts, app: InstalledSlackApp): Bot | null {
         factoryId: app.factoryId,
         appId: app.install.appId,
       });
-    } catch {
-      ports.report(`The app of ${about} could not be marked as needing adding to Slack again.`);
+    } catch (markError) {
+      ports.log.error(`The app of ${about} could not be marked as needing adding to Slack again.`, {
+        factoryId: app.factoryId,
+        err: markError,
+      });
     }
     return answer;
   }

@@ -2,6 +2,8 @@ import { createHmac } from 'node:crypto';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ZodType } from 'zod';
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import { fakeMembership } from '../../application/membership.test-helpers.js';
 import type { SlackEventPorts } from '../../application/slackEvents.js';
 import type { SecretSealer } from '../../application/slackPorts.js';
@@ -30,7 +32,7 @@ const markingSealer: SecretSealer = {
 let db: Database;
 let close: () => Promise<void>;
 let factory: Factory;
-let lines: string[];
+let lines: MemoryLog;
 let handled: string[];
 
 beforeEach(async () => {
@@ -46,7 +48,7 @@ beforeEach(async () => {
   });
   if (typeof made === 'string') throw new Error(made);
   factory = made;
-  lines = [];
+  lines = memoryLog();
   handled = [];
 });
 afterEach(async () => {
@@ -71,12 +73,9 @@ function build(on = true) {
     },
   };
   const app = new OpenAPIHono();
-  const log = (line: string) => {
-    lines.push(line);
-  };
   registerSlackEventRoutes(app, {
     slack: on ? ports : null,
-    log: { debug: log, info: log, warn: log },
+    log: lines.log,
   });
   return { app, stores };
 }
@@ -199,7 +198,7 @@ describe("Slack's events route", () => {
   it('answers an event release 1 does not handle, records nothing and logs it at debug level', async () => {
     const { stores } = build();
     await install(stores);
-    const debug: string[] = [];
+    const quietLog = memoryLog();
     const quiet = new OpenAPIHono();
     registerSlackEventRoutes(quiet, {
       slack: {
@@ -213,11 +212,7 @@ describe("Slack's events route", () => {
         later: () => {},
         handle: async () => {},
       },
-      log: {
-        debug: (line: string) => debug.push(line),
-        info: (line: string) => lines.push(line),
-        warn: (line: string) => lines.push(line),
-      },
+      log: quietLog.log,
     });
     const reaction = callback({
       event_id: 'Ev0REACTION',
@@ -238,8 +233,13 @@ describe("Slack's events route", () => {
       const response = await send(quiet, body);
       expect([response.status, await answerOf(response)]).toEqual([200, { result: 'ignored' }]);
     }
-    expect(lines).toEqual([]);
-    expect(debug).toEqual([
+    const atLevel = (level: string) =>
+      quietLog
+        .lines()
+        .filter((line) => line.level === level)
+        .map((line) => line.msg);
+    expect(quietLog.lines().filter((line) => line.level !== 'debug')).toEqual([]);
+    expect(atLevel('debug')).toEqual([
       `Ignored Slack's reaction_added for factory ${factory.id}: a reaction.`,
       `Ignored Slack's reaction_added for factory ${factory.id}: a reaction.`,
       `Ignored Slack's message for factory ${factory.id}: a message in a channel, with no mention of the bot.`,
@@ -300,12 +300,12 @@ describe("Slack's events route", () => {
     await send(app, challenge);
     await send(app, callback({ team_id: 'T0OTHER' }));
     await send(app, callback());
-    expect(lines).toHaveLength(5);
-    for (const line of lines) {
+    expect(lines.messages()).toHaveLength(5);
+    for (const line of lines.messages()) {
       expect(line).not.toMatch(/c0ffee|price the catalog|sprocketsigningsecret|xoxb|forged/);
       expect(line).not.toContain('\n');
     }
-    expect(lines.at(-1)).toBe(
+    expect(lines.messages().at(-1)).toBe(
       `Accepted Slack event Ev0MENTION (app_mention) for factory ${factory.id}.`,
     );
   });

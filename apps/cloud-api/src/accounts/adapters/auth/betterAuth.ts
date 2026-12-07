@@ -24,6 +24,7 @@ import {
 import type { SignInMethod } from '../../domain/signInMethods.js';
 import type { Database } from '../persistence/database.js';
 import { schema } from '../persistence/schema.js';
+import type { Log } from '../../application/ports.js';
 
 // The code is what Google's or GitHub's callback sends the web app as `?error=`; without one the
 // callback answers the error as JSON instead of redirecting.
@@ -82,15 +83,11 @@ export const EMAIL_CODE_PATHS = ['/email-otp/send-verification-otp', '/sign-in/e
  * Codes sent to an address to sign in with: six digits, kept hashed, each working once, for ten
  * minutes and three wrong tries. Signing in with one makes the account the first time
  * (`accountToCreate`), with the name typed beside it if any. A code is sent only to sign in: a
- * request for any other kind sends nothing. A send that fails is reported in a line that names
+ * request for any other kind sends nothing. A send that fails is logged in a line that names
  * neither the address nor the code, and the page is told nothing of it (the plugin answers every
  * request alike), so it offers a new code.
  */
-function emailedCodes(ports: {
-  mailer: InvitationMailer;
-  publicUrl: string;
-  report: (line: string) => void;
-}) {
+function emailedCodes(ports: { mailer: InvitationMailer; publicUrl: string; log: Log }) {
   return emailOTP({
     otpLength: SIGN_IN_CODE_LENGTH,
     expiresIn: SIGN_IN_CODE_MINUTES * 60,
@@ -103,7 +100,7 @@ function emailedCodes(ports: {
         code: otp,
         idempotencyKey: `sign-in-code-${randomUUID()}`,
       });
-      if (sent === 'failed') ports.report('A sign-in code’s email did not go.');
+      if (sent === 'failed') ports.log.warn('A sign-in code’s email did not go.');
     },
   });
 }
@@ -191,14 +188,14 @@ export function createAuth(
     sessions: SessionStore;
     /** Sends the sign-in codes; with none, nobody signs in with an emailed code. */
     mailer: InvitationMailer | null;
-    /** Says, in one line holding nothing of a person, what went wrong out of a request's sight. */
-    report: (line: string) => void;
+    /** Hears, in lines holding nothing of a person, what went wrong out of a request's sight. */
+    log: Log;
   },
   extraPlugins: BetterAuthPlugin[] = [],
 ) {
-  const { db, config, people, memberships, sessions, mailer, report } = deps;
+  const { db, config, people, memberships, sessions, mailer, log } = deps;
   const tables = workspaceTables();
-  const codes = mailer ? emailedCodes({ mailer, publicUrl: config.publicUrl, report }) : null;
+  const codes = mailer ? emailedCodes({ mailer, publicUrl: config.publicUrl, log }) : null;
   const socialProviders: NonNullable<BetterAuthOptions['socialProviders']> = {
     google: {
       clientId: config.google.clientId,

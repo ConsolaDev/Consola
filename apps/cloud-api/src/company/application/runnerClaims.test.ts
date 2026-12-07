@@ -3,6 +3,8 @@ import { readRenewal, readSessionClaim } from '@consola/runner-protocol';
 import type { AgentRun, Harness, Repository, WorkQuery } from '@consola/runner-protocol';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import { createCloudSessionStore } from '../adapters/persistence/cloudSessions.js';
 import { createConversationRecordStore } from '../adapters/persistence/conversationRecords.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
@@ -32,7 +34,7 @@ let close: () => Promise<void>;
 let db: Awaited<ReturnType<typeof openTestDatabase>>['db'];
 let sessions: CloudSessionStore;
 let leases: RunnerLeaseStore;
-let lines: string[];
+let lines: MemoryLog;
 let now: number;
 let ports: ClaimPorts;
 /** The workspace's model keys, by harness: Claude's, unless a test takes it away. */
@@ -101,7 +103,7 @@ beforeEach(async () => {
   ({ db, close } = await openTestDatabase());
   sessions = createCloudSessionStore(db);
   leases = createRunnerLeaseStore(db);
-  lines = [];
+  lines = memoryLog();
   now = NOW;
   keys = new Map([['claude', MODEL_KEY]]);
   tokens = fakeTokens();
@@ -114,7 +116,7 @@ beforeEach(async () => {
     settings: SETTINGS,
     // A pool always has one: `RUNNER_SECRET` comes with `SESSION_SECRETS_KEY`.
     sessionSecrets: createSecretSealer(SESSION_SECRETS_KEY, 'SESSION_SECRETS_KEY'),
-    report: (line) => lines.push(line),
+    log: lines.log,
     sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'),
     wake: () => {},
     modelKeys: {
@@ -205,7 +207,7 @@ describe('claimSession', () => {
       gitPin: PIN,
       gitTokenExpiresAt: NOW + 3600,
     });
-    expect(lines).toEqual([]);
+    expect(lines.messages()).toEqual([]);
   });
 
   it('answers a claim made again the same lease and the same token, minted once', async () => {
@@ -395,7 +397,7 @@ describe('claimSession', () => {
     keys.set('claude', MODEL_KEY);
     await offered('s-2');
     await claimSession(ports, 's-2', CALL);
-    for (const line of lines) {
+    for (const line of lines.messages()) {
       expect(line).not.toContain(MODEL_KEY);
       expect(line).not.toContain('ghs_');
     }
@@ -455,8 +457,8 @@ describe('renewSession', () => {
       leaseExpiresAt: now + LEASE_SECONDS,
       stop: false,
     });
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain('s-1');
+    expect(lines.messages()).toHaveLength(1);
+    expect(lines.messages()[0]).toContain('s-1');
     expect(await sessions.find('s-1')).toMatchObject({ status: 'starting' });
   });
 

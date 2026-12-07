@@ -137,8 +137,9 @@ export async function claimLease(
     return { kind: 'claimed', claimed: { lease, session, takeover: null, agentRun, gitToken } };
   }
   if (lease.sandboxId === null) {
-    ports.report(
+    ports.log.warn(
       `The pool handed session ${session.id}'s takeover to no runner: its lease at ${lease.number} names no sandbox, so the sweep ends it.`,
+      { sessionId: session.id },
     );
     return TAKEN;
   }
@@ -268,18 +269,20 @@ export async function giveUpClaim(
   const lease = await ports.leases.heldBy(sessionId, call.runnerId, claimed);
   if (lease === null) return 'lost';
   if (lease.takeover) {
-    ports.report(
+    ports.log.warn(
       `The pool refused runner ${call.runnerId}'s give-up of session ${sessionId} at ${call.lease}: it is a takeover, whose session ran before the claim, so its lease runs out instead.`,
+      { sessionId },
     );
     return 'refused';
   }
   const now = ports.clock.nowSeconds();
   const ending = await endFailed(ports, sessionId, CELL_FAILURE_CODES.claimUnreadable, now);
   const why = `${call.reason}${call.field === undefined ? '' : `, \`${call.field}\``}`;
-  ports.report(
+  ports.log.error(
     ending?.endedHere === true
       ? `The pool ended session ${sessionId}: runner ${call.runnerId} could not read its claim at ${call.lease} (${why}).`
       : `Runner ${call.runnerId} gave up its claim of session ${sessionId} at ${call.lease} (${why}): the session had ended already.`,
+    { sessionId },
   );
   if (!(await ports.leases.release(sessionId, call.runnerId, claimed))) return 'given-up';
   await sealLeftUnsealed(ports, sessionId, ending?.session.endedAt ?? null);
@@ -297,14 +300,16 @@ async function endAsLost(
   sessionId: string,
   now: number,
 ): Promise<CloudSession | null> {
+  let failure: unknown;
   try {
     const ending = await endFailed(ports, sessionId, CELL_FAILURE_CODES.runnerLost, now);
     return ending === null ? null : ending.session;
-  } catch {
-    // Logged below, by its id alone.
+  } catch (error) {
+    failure = error;
   }
-  ports.report(
+  ports.log.error(
     `The pool could not end session ${sessionId} once its runner let go of its lease: it is left to the sweep.`,
+    { sessionId, err: failure },
   );
   return null;
 }
@@ -356,13 +361,15 @@ async function sealLeftUnsealed(
   sessionId: string,
   sessionEndedAt: number | null,
 ): Promise<void> {
+  let failure: unknown;
   try {
     if ((await sealHeldUnsealed(ports, sessionId, sessionEndedAt)) !== 'moved') return;
-  } catch {
-    // Logged below, by its id alone.
+  } catch (error) {
+    failure = error;
   }
-  ports.report(
+  ports.log.error(
     `The pool could not seal session ${sessionId}'s record once its runner let go of its lease: it is left to the sweep.`,
+    { sessionId, err: failure },
   );
 }
 
@@ -426,14 +433,14 @@ export const RUNNER_FORGOTTEN_AFTER_SECONDS = 3600;
 
 type Act = Exclude<SweepStep, { kind: 'none' }>;
 
-/** The code a report names for what the sweep did with a lease. */
+/** The code a log line names for what the sweep did with a lease. */
 const codeOf = (act: Act): string => (act.kind === 'end' ? act.code : act.kind);
 
 /**
  * The shared pool's sweep at `now`, which the composition runs on a timer, through
- * `createPoolSweeper`. In this order, each item on its own: one that fails is reported by its ids
- * and its code, never what a record holds, and left to the next sweep, and this one goes on to the
- * next item.
+ * `createPoolSweeper`. In this order, each item on its own: one that fails is logged by its ids
+ * and its code, with what it threw as `err` and never what a record holds, and left to the next
+ * sweep, and this one goes on to the next item.
  *
  * 1. Every lease of the shared pool, with its session (read in one `findMany`), by `sweepStep`.
  *    `offer-takeover` is `offerTakeover` at the number and the expiry read, counted only when it
@@ -495,8 +502,10 @@ export async function sweepPoolReading(ports: PoolPorts, now: number): Promise<S
   readsFailed = !(await sealUnleasedRecords(ports, now, counts, tries)) || readsFailed;
   try {
     await ports.leases.forgetRunners(now - RUNNER_FORGOTTEN_AFTER_SECONDS);
-  } catch {
-    ports.report("The pool's sweep could not forget the runners not seen for an hour.");
+  } catch (error) {
+    ports.log.error("The pool's sweep could not forget the runners not seen for an hour.", {
+      err: error,
+    });
   }
   const actsFailed = tries.tried > 0 && tries.threw === tries.tried;
   return { ...counts, readsFailed, actsFailed };
@@ -510,8 +519,10 @@ async function readsSucceed(ports: PoolPorts): Promise<boolean> {
     await ports.leases.unleasedLive();
     await ports.records.listUnleasedUnsealed();
     return true;
-  } catch {
-    ports.report("The pool's sweep could not read the pool while it waits: it tries again.");
+  } catch (error) {
+    ports.log.error("The pool's sweep could not read the pool while it waits: it tries again.", {
+      err: error,
+    });
     return false;
   }
 }
@@ -569,8 +580,10 @@ async function sweepLeases(
   try {
     leases = await ports.leases.ofPool(SHARED_POOL);
     sessions = byId(await ports.sessions.findMany(leases.map((lease) => lease.sessionId)));
-  } catch {
-    ports.report("The pool's sweep could not read the shared pool's leases: it tries again.");
+  } catch (error) {
+    ports.log.error("The pool's sweep could not read the shared pool's leases: it tries again.", {
+      err: error,
+    });
     return false;
   }
   for (const lease of leases) {
@@ -582,10 +595,11 @@ async function sweepLeases(
     tries.tried += 1;
     try {
       await act(ports, lease, session, step, now, counts);
-    } catch {
+    } catch (error) {
       tries.threw += 1;
-      ports.report(
+      ports.log.error(
         `The pool's sweep failed on session ${lease.sessionId}'s lease at ${lease.number} (${codeOf(step)}): a later step or sweep picks it up.`,
+        { err: error },
       );
     }
   }
@@ -633,9 +647,10 @@ async function endUnleasedLive(
   let live: CloudSession[];
   try {
     live = await ports.leases.unleasedLive();
-  } catch {
-    ports.report(
+  } catch (error) {
+    ports.log.error(
       "The pool's sweep could not read the live sessions with no lease: it tries again.",
+      { err: error },
     );
     return false;
   }
@@ -646,10 +661,11 @@ async function endUnleasedLive(
     try {
       const ending = await endFailed(ports, session.id, code, now);
       if (ending?.endedHere) counts.ended += 1;
-    } catch {
+    } catch (error) {
       tries.threw += 1;
-      ports.report(
+      ports.log.error(
         `The pool's sweep could not end session ${session.id}, which no lease holds (${code}): the next sweep tries again.`,
+        { err: error },
       );
     }
   }
@@ -668,9 +684,10 @@ async function sealUnleasedRecords(
   try {
     unsealed = await ports.records.listUnleasedUnsealed();
     sessions = byId(await ports.sessions.findMany(unsealed.map((held) => held.sessionId)));
-  } catch {
-    ports.report(
+  } catch (error) {
+    ports.log.error(
       "The pool's sweep could not read the unsealed records with no lease: it tries again.",
+      { err: error },
     );
     return false;
   }
@@ -681,10 +698,11 @@ async function sealUnleasedRecords(
     tries.tried += 1;
     try {
       if ((await sealUnfinished(ports, held, session.endedAt ?? now)) !== null) counts.sealed += 1;
-    } catch {
+    } catch (error) {
       tries.threw += 1;
-      ports.report(
+      ports.log.error(
         `The pool's sweep could not seal session ${held.sessionId}'s record, which no lease holds (unfinished): the next sweep tries again.`,
+        { err: error },
       );
     }
   }

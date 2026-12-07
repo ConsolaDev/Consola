@@ -169,11 +169,17 @@ function logged() {
   const spies = (['log', 'info', 'warn', 'error', 'debug', 'trace'] as const).map((method) =>
     vi.spyOn(console, method).mockImplementation(() => {}),
   );
+  // What the app logs from now on, and all a harness started after this logs.
+  const from = harness;
+  const fresh = harness.logged.since();
+  const appLogged = () => fresh.text() + (harness === from ? '' : harness.logged.text());
   return () =>
-    spies
-      .flatMap((spy) => spy.mock.calls)
-      .map((args) => args.map((arg) => inspect(arg, { depth: 10 })).join(' '))
-      .join('\n');
+    [
+      appLogged(),
+      ...spies
+        .flatMap((spy) => spy.mock.calls)
+        .map((args) => args.map((arg) => inspect(arg, { depth: 10 })).join(' ')),
+    ].join('\n');
 }
 
 type ContractResponse = {
@@ -926,8 +932,13 @@ describe('changing a role, removing someone, leaving', () => {
       body: { error: 'not_a_member' },
     });
     expect(log()).toContain('Ending the cloud sessions of someone who left a workspace failed.');
-    // The failure is logged in Consola's words alone, and answered nowhere.
-    expect(log()).not.toContain('cloud_session');
+    // The failure is logged with its cause, the database's answer, and answered nowhere.
+    const ending = harness.logged
+      .lines()
+      .find(
+        (line) => line.msg === 'Ending the cloud sessions of someone who left a workspace failed.',
+      );
+    expect(ending).toMatchObject({ level: 'error', err: { cause: { code: '42P01' } } });
     expect(JSON.stringify(answer.body)).not.toContain('cloud_session');
   });
 

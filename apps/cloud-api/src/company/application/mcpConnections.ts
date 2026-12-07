@@ -35,6 +35,7 @@ import type {
 } from './connectionPorts.js';
 import { seenFactory } from './factories.js';
 import type { Clock, FactoryStore, Ids, TeamStore } from './ports.js';
+import type { Log } from './ports.js';
 
 /*
  * A workspace's MCP connections (CON-226): remote MCP servers an owner or admin connects by
@@ -67,7 +68,7 @@ export type McpConnectionPorts = {
   /** Whether an address may be `http` to loopback (`RELAY_ALLOW_LOOPBACK`, in development). */
   loopback: boolean;
   /** Hears what went wrong on the relay's side or with a key, by ids alone, one line each. */
-  report: (line: string) => void;
+  log: Log;
 };
 
 /** Who a connection belongs to: the whole workspace, or one factory. */
@@ -335,8 +336,10 @@ export function createMcpConnections(ports: McpConnectionPorts) {
   /**
    * Asks the relay to read the server's tools with `apiKey`, and saves what it said: the list and
    * `ok`, or the health a failure leaves (the list as it was). A relay that does not answer, or
-   * a probe that throws, changes nothing and is reported. What the relay says of a failure is
-   * neither kept nor logged: it can quote the server.
+   * a probe that throws, changes nothing and is logged by ids. What the relay says of a failure,
+   * and what a probe that throws says, is neither kept nor logged: it can quote the server's
+   * address, whose path may hold a credential no scrub knows. The relay's own adapter never throws
+   * (`createRelayProbe`), and logs why it could not answer with its own cause.
    */
   async function probeAndSave(
     probe: RelayProbe,
@@ -355,7 +358,10 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       answer = { kind: 'relay_unavailable' };
     }
     if (answer.kind === 'relay_unavailable') {
-      ports.report(`The relay did not answer for ${about(workspaceId, connectionId)}.`);
+      ports.log.warn(`The relay did not answer for ${about(workspaceId, connectionId)}.`, {
+        workspaceId,
+        connectionId,
+      });
       return 'relay-unavailable';
     }
     if (answer.kind === 'tools') {
@@ -373,7 +379,10 @@ export function createMcpConnections(ports: McpConnectionPorts) {
 
   const needsReconnect = async (workspaceId: string, connectionId: string, why: string) => {
     await store.setHealth(workspaceId, connectionId, 'needs_reconnect');
-    ports.report(`${about(workspaceId, connectionId)} needs reconnecting: ${why}`);
+    ports.log.warn(`${about(workspaceId, connectionId)} needs reconnecting: ${why}`, {
+      workspaceId,
+      connectionId,
+    });
   };
 
   /** Whether the stored address and header are ones a draft could be saved with today. */

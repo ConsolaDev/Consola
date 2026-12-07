@@ -2194,7 +2194,9 @@ const startGatewayProcess = async (gateway: AppGateway): Promise<Started> => {
     if (!isRunning(started.child)) {
       throw new Error(`the gateway exited; its stderr:\n${started.stderr()}`);
     }
-    return started.stdout().includes('Consola session gateway on') ? true : undefined;
+    return started.stdout().includes('"msg":"Consola session gateway listening"')
+      ? true
+      : undefined;
   }, 'the gateway to listen');
   return started;
 };

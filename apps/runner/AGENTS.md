@@ -41,9 +41,9 @@ nothing it does not need: no t3 code, no agent SDK, no orchestration, harness
 or conversation package, and no host.
 
 - **Its packages.** `package.json`'s `dependencies` are exactly
-  `@consola/runner-protocol`, `@consola/sandbox`, `effect`,
-  `@effect/platform-node` and `openapi-fetch`, and no field names agent code
-  (`boundary.test.ts`, "the package"); `ws` is not among them.
+  `@consola/logging`, `@consola/runner-protocol`, `@consola/sandbox`,
+  `effect`, `@effect/platform-node` and `openapi-fetch`, and no field names
+  agent code (`boundary.test.ts`, "the package"); `ws` is not among them.
 - **Its imports.** No file, tests included, imports t3's packages or its
   server (`@t3tools/*`, `t3`), the Claude Agent SDK or the Cursor SDK, t3's
   protocol clients (`effect-acp`, `effect-codex-app-server`, and their forks
@@ -55,8 +55,8 @@ or conversation package, and no host.
   `testing/recordModules.ts` preloaded (`node --import`, Node's
   `registerHooks`, which sees `import` and `require` alike) and finds none of
   that among the modules it loaded (`AGENT_CODE`), and no `ws`, while the
-  runner's own files, the protocol, the sandbox interface and `openapi-fetch`
-  are there.
+  runner's own files, the protocol, the sandbox interface, `openapi-fetch` and
+  its log (`@consola/logging`, with pino and `@opentelemetry/api`) are there.
 - **The host's bundle holds none of it.** `@consola/host`'s `bundle.test.ts`
   finds no file of this package, of `@consola/sandbox` or of E2B's SDK among
   the bundle's inputs: none of the runner's code reaches a sandbox the agent
@@ -75,9 +75,12 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   the one record of which lease the runner holds for each session and where
   its end stands); and the secrets it scrubs (`sessionSecrets.ts`: its own,
   and each held session's model key and git tokens from its claim to its
-  release). No `node:` builtin, no `effect/process`, `@effect/platform-node`
-  or `openapi-fetch`, and no global that touches the machine (`process`,
-  `fetch`, `WebSocket`, timers). It may name `@consola/runner-protocol`.
+  release); and the runner's log, the port its adapters say what happened
+  through (`log.ts`: `Log`, each line an Effect, and `effectLog`, which makes
+  one of a logger that writes as it is called). No `node:` builtin, no
+  `effect/process`, `@effect/platform-node` or `openapi-fetch`, and no global
+  that touches the machine (`process`, `fetch`, `WebSocket`, timers). It may
+  name `@consola/runner-protocol`.
   `safeReason` is its one way to put a reader's refusal in a log line: control
   characters out, at most 200 characters.
 - `src/adapters/` is what touches the outside: the sandboxes
@@ -94,7 +97,8 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   `CellUnreachable` marked `unreadable`, with the field the reason named
   (`fieldOfReason`), and logged through `safeReason`; a body that is empty or
   no JSON (a proxy's, say) is no answer the cell gave, so it is never
-  `unreadable`: the cell is unreachable, and the call tried again; a 409 `lease_taken` is
+  `unreadable`: the cell is unreachable, and the call tried again; a call
+  with no answer is logged with what `fetch` threw as `err`; a 409 `lease_taken` is
   `'taken'`, a 410 `'ended'`, a 409 `lease_lost` `'lost'`, a give-up's 404 or
   405 `'unknown'` (a cell older than the call, with no route for it), and any
   other status, a network failure or a timeout is `CellUnreachable`, which the
@@ -160,8 +164,11 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   the last listener of it goes (`bin.test.ts`, a SIGTERM 400 ms after the
   spawn). It imports no package and nothing else.
 - `src/bin.ts` is the only wiring: it parses the command line and the
-  environment, makes the adapters in one scope ("The command", below) and
-  hands them a sandbox provider. It alone names `@consola/sandbox/e2b`, and
+  environment, makes the runner's one log ("Logging", below), makes the
+  adapters in one scope ("The command", below) and hands them a sandbox
+  provider. It alone names `@consola/logging` (tests read what was logged
+  with `@consola/logging/testing`, which no other file loads), and alone
+  names `@consola/sandbox/e2b`, and
   loads it only when production's provider is made, with a dynamic
   `import()`, so a runner on another provider (the tests' local sandboxes)
   never loads E2B's SDK (`boundary.test.ts`).
@@ -252,7 +259,7 @@ before it, then runs the work's long poll and the copies' batches for its
 life, the copies watched: a defect in either ends the runner, its stop first
 (`runUntilStopped`). It logs one line as it starts (its id, slots, harnesses and template,
 and the API's origin; never a secret), and every line after it scrubbed of
-the secrets it holds then (`SessionSecrets.values()`). It takes over the
+the secrets it holds then ("Logging", below). It takes over the
 sessions whose runner went away (`takeovers: true`: its poll says so), as
 "Taking a session over" says.
 
@@ -279,11 +286,12 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
 - **Variables it no longer reads** (`NO_LONGER_READ`):
   `CONSOLA_RUNNER_REPOSITORIES`, `GIT_TOKEN`, `GH_TOKEN`, `ANTHROPIC_API_KEY`
   and `OPENAI_API_KEY`. Each is looked at for presence alone (never its
-  value), and one that is set gets a line on stderr naming it and saying it is
-  no longer read, printed as soon as the flags parse, before any start failure
-  is decided.
-- **Start failures**: `consola-runner: …` on stderr, exit 1, nothing on
-  stdout. A bad flag (with the usage), an `--api-url` that is not `https:` or
+  value), and one that is set gets a warning naming it and saying it is no
+  longer read, logged as soon as the flags parse, before any start failure is
+  decided.
+- **Start failures**: an error line on stderr saying why, exit 1, nothing on
+  stdout. A bad flag (the line carries the usage as `usage`), an `--api-url`
+  that is not `https:` or
   `http:` to loopback or carries user info, a path, a query or a fragment (it
   is logged; `apiUrlProblem`, which never quotes an address with user info),
   no secret, a template name that is none, and no sandbox provider (no
@@ -445,7 +453,8 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
   `{ status: 'running', hostUrl, hostHeaders }` with the provider's address,
   once it is an origin the cell takes (`isHostUrl`), and the headers a request
   there needs (`exposePort`'s `headers`: a locked sandbox's credential, empty
-  for public ports, checked by `isHostHeaders`, logged nowhere), which the cell
+  for public ports, checked by `isHostHeaders`, logged nowhere, and held among
+  the secrets every line is scrubbed of while its session is held), which the cell
   keeps sealed and its callers add; an address or headers that cannot be had
   fail the session and stop its sandbox. `title` says the title, and
   `agent-run` the run's report (`agentRun`, below).
@@ -627,13 +636,16 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
      `unfinished` once the lease runs out.
   5. Its scope closes, which ends every call still under way, and the process
      exits: 0 after a signal (its leases let go, or left to the sweep), 1 after
-     a failure, saying what failed on stderr (`RunnerFailed`, scrubbed of
-     every secret it held as it failed, and the whole line again of the pool's
-     secret and the E2B key).
+     a failure, with an error line saying what failed (`RunnerFailed`, its
+     words scrubbed of every secret it held as it failed, since its stop
+     forgets a session's; the line scrubbed again of the pool's secret and the
+     E2B key; a failure outside the work and its copies logged as its cause,
+     `err`).
 - **The forced exit.** However the runner begins to stop (a signal or a
   failure), it first arms it (`RunnerStopping`, which `runRunnerProcess`
   provides), the backstop should stopping still hang: past `SHUTDOWN_GRACE`
-  (15 s) it exits 1, saying "the runner did not stop in time". Nothing the
+  (15 s) it logs the error "the runner did not stop in time." and exits 1.
+  Nothing the
   runner waits on as it stops is unbounded now, so `bin.test.ts` runs
   `runRunnerProcess` around a program whose stop never ends to see it.
 - **Secrets.** It never logs its environment. The runner's own secret
@@ -646,11 +658,14 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
   the old one stays scrubbed) and forgotten at its release or abandon, which
   waits for the session's last line to be read (`settled`), so a key or token is
   taken out of every log line, update and record line from the claim that
-  brought it until the session is released. Its log lines (stderr, `consola-runner: …`)
-  and every update are scrubbed of the set's values (`scrubSecrets`, as they
-  are and URL-encoded, each made the protocol's
-  `REDACTED`, as the start script makes the git token), errors and
-  titles before they are bounded to 1000 characters, an agent run's report
+  brought it until the session is released. A session's sandbox headers (its
+  ports' credential, `hostHeaders` and a link's `headers`) join the set as the
+  runner has them, for every log line. The runner's log is scrubbed of the
+  set's values by `@consola/logging` ("Logging", below). Every update is
+  scrubbed of them by the runner itself (`scrubSecrets`, as they are and
+  URL-encoded, each made the protocol's `REDACTED`, as the start script makes
+  the git token), errors and titles before they are bounded to 1000
+  characters, an agent run's report
   before it is bounded to the protocol's caps (`scrubUpdate`), a
   command's stderr as it arrives, before its tail is cut (`StderrTail` holds back
   what may start a secret split across chunks), and what a record line carries
@@ -659,6 +674,26 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
   `JsonScrubber` follow the set, and work their forms out again only when its
   `version()` moves. `hostUrl` is the provider's
   address, checked as an origin, never the sandbox's text. Stdout stays empty.
+- **Logging.** The runner's log is one `@consola/logging` logger
+  (`runnerLog`, the root `AGENTS.md`'s "Logging"), made by `main` over the
+  one `SessionSecrets` it hands `parseRunnerArgs`, so every line is scrubbed
+  of what the set holds as it is written: the pool's secret and the E2B key
+  for good, and each held session's key, tokens and sandbox headers. Each
+  line is one JSON object on stderr, naming the service `runner`, never on
+  stdout. It is written to fd 2 synchronously (`writeStderr`, `writeSync`, a
+  full pipe waited on a millisecond at a time for a second at most), so a
+  line said just before `process.exit` (a start failure, the forced exit, a
+  failure's message) is never lost. The adapters take the port (`core/log.ts`)
+  and never scrub a line themselves. A line is `info` for what happened as
+  intended (a start, a sandbox made, a session ended or released), `warn` for
+  handled trouble (a refusal, a call the cell did not answer, a sandbox that
+  did not stop, a copy dropped, a line left out), and `error` for a defect a
+  session's path caught, a start failure and the runner's own failure. A site
+  that holds a session's id logs it as `sessionId`, a link's port as `port`,
+  and a caught error as `err`: what `fetch` threw for a call with no answer
+  (`CellUnreachable.cause`), what a sandbox provider threw
+  (`SandboxCallFailed.cause`), and a defect. The record copies' own lines
+  (`RecordStep.log`) are warnings that name their session in their words.
 
 ## Copying a session's record out
 
@@ -981,10 +1016,13 @@ whose session the cell stopped wait for that lease until
 within the grace. With `CONSOLA_TEST_SANDBOX_CREATE=hangs` no create returns:
 SIGTERM leaves it and exits 0 at once. `runRunnerProcess` around a program
 whose stop never ends exits 1 past the grace, saying the runner did not stop in
-time. In every case neither stderr nor any call the runner made holds the
-pool's token, the model key or the git token, and stdout is empty. A claim the
-runner cannot read (a token past `GIT_TOKEN_MAX`) is claimed once and given up
-with `claim_unreadable` and `gitToken.token`, and nothing is started. It runs the
+time. A line of about half a megabyte logged just before `process.exit`
+arrives whole. In every case every stderr line is the log's JSON, neither
+stderr nor any call the runner made holds the pool's token, the model key or
+the git token, and stdout is empty; the secret checks of its units read what
+was logged through `memoryLog`, the same pipeline. A claim the runner cannot
+read (a token past `GIT_TOKEN_MAX`) is claimed once and given up with
+`claim_unreadable` and `gitToken.token`, and nothing is started. It runs the
 real bin for each start failure, for a SIGTERM while it loads, and on E2B for
 the modules it loads ("It loads no agent code"). No test starts a CLI or an
 agent: a local sandbox runs the stand-in host, which ends by itself once idle

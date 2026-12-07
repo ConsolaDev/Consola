@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import { ConfigError } from '../../../config.js';
 import type { GitHubAppConfig } from '../../../config.js';
 import { createGitHubApp, loadGitHubAppKey } from './gitHubApp.js';
@@ -70,13 +71,13 @@ const SUSPENDED = () =>
   Response.json({ message: 'This installation has been suspended' }, { status: 403 });
 
 function appFor(github: ReturnType<typeof fakeGitHub>, now = () => NOW) {
-  const logged: string[] = [];
+  const logged = memoryLog();
   const app = createGitHubApp({
     config,
     privateKey,
     fetch: github.fetch,
     now,
-    log: (line) => logged.push(line),
+    log: logged.log,
   });
   return { app, logged };
 }
@@ -198,7 +199,7 @@ describe('what GitHub says of the person who came back', () => {
       `Basic ${Buffer.from(`${config.clientId}:${config.clientSecret}`).toString('base64')}`,
     );
     expect(revoke?.body).toEqual({ access_token: 'ghu_person' });
-    expect(logged).toEqual([]);
+    expect(logged.messages()).toEqual([]);
   });
 
   it('says a member is a member, and a pending or missing membership is none', async () => {
@@ -224,7 +225,7 @@ describe('what GitHub says of the person who came back', () => {
       personGitHub({}, undefined, () => Response.json({ message: 'no' }, { status: 403 })),
     );
     expect(await app.installerFacts('good-code', 41)).toEqual({ kind: 'unavailable' });
-    expect(logged).toEqual([
+    expect(logged.messages()).toEqual([
       "GitHub refused reading the person's membership of sprocket (HTTP 403). The app needs the Members organization permission (read) to tell an organisation's owners from its members.",
     ]);
   });
@@ -306,7 +307,7 @@ describe('what GitHub says of the person who came back', () => {
     });
     const { app, logged } = appFor(github);
     expect(await app.installerFacts('good-code', 41)).toEqual({ kind: 'unavailable' });
-    expect(logged).toEqual([
+    expect(logged.messages()).toEqual([
       "GitHub refused exchanging the callback's code: incorrect_client_credentials.",
     ]);
   });
@@ -320,7 +321,11 @@ describe('what GitHub says of the person who came back', () => {
     const { app, logged } = appFor(github);
     expect(await app.installerFacts('good-code', 41)).toEqual({ kind: 'unavailable' });
     expect(github.calls.map((call) => call.method)).toEqual(['POST', 'GET', 'GET', 'DELETE']);
-    expect(logged).toEqual(["GitHub did not answer listing a person's installations (TypeError)."]);
+    expect(logged.messages()).toEqual(["GitHub did not answer listing a person's installations."]);
+    expect(logged.lines()[0]).toMatchObject({
+      level: 'warn',
+      err: { type: 'TypeError', message: 'fetch failed' },
+    });
   });
 
   it('is unavailable when GitHub will not say who the person is', async () => {
@@ -329,7 +334,7 @@ describe('what GitHub says of the person who came back', () => {
     });
     const { app, logged } = appFor(github);
     expect(await app.installerFacts('good-code', 41)).toEqual({ kind: 'unavailable' });
-    expect(logged).toEqual(['GitHub refused reading who the person is (HTTP 401).']);
+    expect(logged.messages()).toEqual(['GitHub refused reading who the person is (HTTP 401).']);
   });
 
   it('is unavailable for an answer of a shape GitHub never gives', async () => {
@@ -394,7 +399,7 @@ describe('what GitHub says of the person who came back', () => {
         REVOKE,
       ]);
       expect(github.calls.at(-1)?.body).toEqual({ access_token: 'ghu_person' });
-      expect(logged).toEqual([]);
+      expect(logged.messages()).toEqual([]);
     });
 
     it('is an empty list when they reach none, and still revokes the token', async () => {
@@ -432,7 +437,7 @@ describe('what GitHub says of the person who came back', () => {
       const { app, logged } = appFor(github);
       expect(await app.installationsOf('good-code')).toEqual({ kind: 'unavailable' });
       expect(github.calls.at(-1)?.method).toBe('DELETE');
-      expect(logged).toEqual([
+      expect(logged.messages()).toEqual([
         "GitHub refused reading the person's membership of sprocket (HTTP 403). The app needs the Members organization permission (read) to tell an organisation's owners from its members.",
       ]);
     });
@@ -446,10 +451,11 @@ describe('what GitHub says of the person who came back', () => {
       const { app, logged } = appFor(github);
       expect(await app.installationsOf('good-code')).toEqual({ kind: 'unavailable' });
       expect(github.calls.map((call) => call.method)).toEqual(['POST', 'GET', 'GET', 'DELETE']);
-      expect(logged).toEqual([
-        "GitHub did not answer listing a person's installations (TypeError).",
+      expect(logged.messages()).toEqual([
+        "GitHub did not answer listing a person's installations.",
       ]);
-      expect(logged.join('\n')).not.toMatch(/good-code|ghu_person|sprocket-test-client-secret/);
+      expect(logged.lines()[0]).toMatchObject({ err: { type: 'TypeError' } });
+      expect(logged.text()).not.toMatch(/good-code|ghu_person|sprocket-test-client-secret/);
     });
   });
 });
@@ -503,7 +509,7 @@ describe("an installation's repositories", () => {
       iss: config.clientId,
     });
     expect(list?.headers.get('authorization')).toBe('Bearer ghs_installation_1');
-    expect(logged).toEqual([]);
+    expect(logged.messages()).toEqual([]);
   });
 
   it('keeps the token until five minutes before it expires', async () => {
@@ -604,7 +610,9 @@ describe("an installation's repositories", () => {
     const { app, logged } = appFor(github);
 
     expect(await app.repositoriesOf(41)).toEqual({ kind: 'unavailable' });
-    expect(logged).toEqual(["GitHub refused listing installation 41's repositories (HTTP 401)."]);
+    expect(logged.messages()).toEqual([
+      "GitHub refused listing installation 41's repositories (HTTP 401).",
+    ]);
     refuse = false;
     expect(await app.repositoriesOf(41)).toEqual({ kind: 'listed', repositories: [] });
     expect(minted()).toBe(2);
@@ -625,8 +633,10 @@ describe("an installation's repositories", () => {
     });
     const { app, logged } = appFor(github);
     expect(await app.repositoriesOf(41)).toEqual({ kind: 'unavailable' });
-    expect(logged).toHaveLength(1);
-    expect(logged[0]).toMatch(/^GitHub refused a token for installation 41 \(HTTP 4\d\d\)\.$/);
+    expect(logged.messages()).toHaveLength(1);
+    expect(logged.messages()[0]).toMatch(
+      /^GitHub refused a token for installation 41 \(HTTP 4\d\d\)\.$/,
+    );
   });
 
   it('does not keep a listing read before the installation was forgotten', async () => {
@@ -654,7 +664,7 @@ describe("an installation's repositories", () => {
     const { github } = gitHubWith(() => Response.json({}), 401);
     const { app, logged } = appFor(github);
     expect(await app.repositoriesOf(41)).toEqual({ kind: 'unavailable' });
-    expect(logged).toEqual(['GitHub refused a token for installation 41 (HTTP 401).']);
+    expect(logged.messages()).toEqual(['GitHub refused a token for installation 41 (HTTP 401).']);
   });
 
   it('never logs a token, the code or the client secret', async () => {
@@ -673,9 +683,9 @@ describe("an installation's repositories", () => {
     const { app, logged } = appFor(github);
     await app.installerFacts('good-code', 41);
     await app.repositoriesOf(41);
-    expect(logged.length).toBeGreaterThan(0);
+    expect(logged.messages().length).toBeGreaterThan(0);
     for (const secret of ['ghu_person', 'ghs_secret_token', 'good-code', config.clientSecret]) {
-      expect(logged.join('\n')).not.toContain(secret);
+      expect(logged.text()).not.toContain(secret);
     }
   });
 });
@@ -737,8 +747,10 @@ describe("an installation's permissions", () => {
     const github = fakeGitHub({ [ROUTE]: limited });
     const { app, logged } = appFor(github);
     expect(await app.installationPermissions(42)).toEqual({ kind: 'unavailable' });
-    expect(logged).toHaveLength(1);
-    expect(logged[0]).toMatch(/^GitHub refused reading installation 42 \(HTTP 4\d\d\)\.$/);
+    expect(logged.messages()).toHaveLength(1);
+    expect(logged.messages()[0]).toMatch(
+      /^GitHub refused reading installation 42 \(HTTP 4\d\d\)\.$/,
+    );
   });
 
   it('does not keep what it read before the installation was forgotten', async () => {
@@ -792,13 +804,13 @@ describe("an installation's permissions", () => {
     const other = fakeGitHub({ [ROUTE]: () => Response.json({}, { status: 500 }) });
     const first = appFor(other);
     expect(await first.app.installationPermissions(42)).toEqual({ kind: 'unavailable' });
-    expect(first.logged).toEqual(['GitHub refused reading installation 42 (HTTP 500).']);
+    expect(first.logged.messages()).toEqual(['GitHub refused reading installation 42 (HTTP 500).']);
 
     for (const body of [{ id: 42 }, { permissions: { contents: 1 } }, { permissions: 'x' }]) {
       const github = fakeGitHub({ [ROUTE]: () => Response.json(body) });
       const { app, logged } = appFor(github);
       expect(await app.installationPermissions(42)).toEqual({ kind: 'unavailable' });
-      expect(logged).toEqual([
+      expect(logged.messages()).toEqual([
         'GitHub answered reading installation 42 with a body Consola does not know (HTTP 200).',
       ]);
     }
@@ -810,7 +822,8 @@ describe("an installation's permissions", () => {
     });
     const { app, logged } = appFor(timeout);
     expect(await app.installationPermissions(42)).toEqual({ kind: 'unavailable' });
-    expect(logged).toEqual(['GitHub did not answer reading installation 42 (TimeoutError).']);
+    expect(logged.messages()).toEqual(['GitHub did not answer reading installation 42.']);
+    expect(logged.lines()[0]).toMatchObject({ level: 'warn', err: { message: 'timed out' } });
   });
 });
 
@@ -830,7 +843,7 @@ describe("where GitHub's API is", () => {
       privateKey,
       fetch: github.fetch,
       now: () => NOW,
-      log: () => {},
+      log: memoryLog().log,
       apiUrl: 'http://127.0.0.1:4010',
     });
     await app.installationPermissions(42);
@@ -844,19 +857,19 @@ describe("where GitHub's API is", () => {
   });
 
   it('logs one line naming the origin, and none for the default', () => {
-    const logged: string[] = [];
+    const logged = memoryLog();
     createGitHubApp({
       config,
       privateKey,
-      log: (line) => logged.push(line),
+      log: logged.log,
       apiUrl: 'http://127.0.0.1:4010',
     });
-    expect(logged).toEqual([
+    expect(logged.messages()).toEqual([
       "GitHub's REST API is http://127.0.0.1:4010 (GITHUB_API_URL), not https://api.github.com.",
     ]);
-    const quiet: string[] = [];
-    createGitHubApp({ config, privateKey, log: (line) => quiet.push(line) });
-    expect(quiet).toEqual([]);
+    const quiet = memoryLog();
+    createGitHubApp({ config, privateKey, log: quiet.log });
+    expect(quiet.messages()).toEqual([]);
   });
 
   it('leaves the web address alone', () => {
@@ -864,6 +877,7 @@ describe("where GitHub's API is", () => {
       config,
       privateKey,
       apiUrl: 'http://127.0.0.1:4010',
+      log: memoryLog().log,
     });
     expect(app.signInUrl('s')).toMatch(/^https:\/\/github\.com\/login\/oauth\/authorize/);
   });
@@ -902,7 +916,7 @@ describe('minting a narrowed token', () => {
     const [mint] = github.calls;
     expect(mint?.body).toEqual({ repository_ids: [410], permissions: { contents: 'read' } });
     expect(appTokenClaims(mint?.headers.get('authorization') ?? null).iss).toBe(config.clientId);
-    expect(logged).toEqual([]);
+    expect(logged.messages()).toEqual([]);
   });
 
   it('mints a new token every time: a narrowed token is never kept or reused', async () => {
@@ -983,8 +997,8 @@ describe('minting a narrowed token', () => {
     const github = fakeGitHub({ [MINT]: limited });
     const { app, logged } = appFor(github);
     expect(await app.mintToken(41, scope)).toEqual({ kind: 'unavailable' });
-    expect(logged).toHaveLength(1);
-    expect(logged[0]).toMatch(
+    expect(logged.messages()).toHaveLength(1);
+    expect(logged.messages()[0]).toMatch(
       /^GitHub refused a narrowed token for installation 41 \(HTTP 4\d\d\)\.$/,
     );
   });
@@ -999,7 +1013,9 @@ describe('minting a narrowed token', () => {
     });
     const { app, logged } = appFor(github);
     expect(await app.mintToken(41, scope)).toEqual({ kind: 'refused' });
-    expect(logged).toEqual(['GitHub refused a narrowed token for installation 41 (HTTP 422).']);
+    expect(logged.messages()).toEqual([
+      'GitHub refused a narrowed token for installation 41 (HTTP 422).',
+    ]);
   });
 
   it('is unavailable when GitHub refuses the app, or does not answer', async () => {
@@ -1031,14 +1047,14 @@ describe('minting a narrowed token', () => {
     await app.revokeToken('ghs_narrowed');
     expect(github.calls).toHaveLength(1);
     expect(github.calls[0]?.headers.get('authorization')).toBe('Bearer ghs_narrowed');
-    expect(logged).toEqual([]);
+    expect(logged.messages()).toEqual([]);
   });
 
   it('never throws when a revoke fails, and logs no token', async () => {
     const refusing = fakeGitHub({ [REVOKE]: () => Response.json({}, { status: 401 }) });
     const first = appFor(refusing);
     await first.app.revokeToken('ghs_narrowed');
-    expect(first.logged).toEqual(['GitHub did not revoke a narrowed token (HTTP 401).']);
+    expect(first.logged.messages()).toEqual(['GitHub did not revoke a narrowed token (HTTP 401).']);
 
     const silent = fakeGitHub({
       [REVOKE]: () => {
@@ -1047,8 +1063,8 @@ describe('minting a narrowed token', () => {
     });
     const second = appFor(silent);
     await second.app.revokeToken('ghs_narrowed');
-    for (const line of [...first.logged, ...second.logged]) {
-      expect(line).not.toContain('ghs_narrowed');
+    for (const { logged } of [first, second]) {
+      expect(logged.text()).not.toContain('ghs_narrowed');
     }
   });
 });
