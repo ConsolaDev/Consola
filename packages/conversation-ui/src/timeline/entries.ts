@@ -167,6 +167,12 @@ export interface TimelineEntriesInput {
   readonly drawsApps?: boolean | undefined;
   /** The embedding app draws Consola's sandbox link card. */
   readonly drawsSandboxLinks?: boolean | undefined;
+  /**
+   * The composer's worktree setup card shows (`hideWorktreeSetup`): a first message's run that
+   * waits on its worktree, not started yet, draws no "Working for" or "Thinking" of its own, since
+   * nothing runs and the card says what is happening.
+   */
+  readonly hideWorktreeSetup?: boolean | undefined;
 }
 
 /** What the line says while nothing more is known. */
@@ -677,6 +683,20 @@ function executionNodesOf(
  * kept while nothing in it changed (a finished turn, mostly), and an entry that draws what it drew
  * is the same object, so its view is not drawn again.
  */
+/**
+ * The turn under way, if any: none while its run waits on a worktree the setup card says, which
+ * has not started.
+ */
+function turnUnderWay(
+  projection: OrchestrationV2ThreadProjection,
+  hideWorktreeSetup: boolean,
+): ActiveTurn | null {
+  const turn = activeTurnOf(projection);
+  if (turn === null || !hideWorktreeSetup) return turn;
+  const run = projection.runs.find((candidate) => candidate.id === turn.runId);
+  return run?.status === 'preparing' && run.startedAt === null ? null : turn;
+}
+
 export function makeTimelineEntries(): (input: TimelineEntriesInput) => readonly TimelineEntry[] {
   let blocks: ReadonlyMap<string, Block> = new Map();
   let parts: readonly Part[] = [];
@@ -692,8 +712,9 @@ export function makeTimelineEntries(): (input: TimelineEntriesInput) => readonly
       keptOpen = NO_FOLDS,
       drawsApps = false,
       drawsSandboxLinks = false,
+      hideWorktreeSetup = false,
     } = input;
-    const turn = live ? activeTurnOf(projection) : null;
+    const turn = live ? turnUnderWay(projection, hideWorktreeSetup) : null;
     const latestRunId = deriveLatestThreadRun(projection)?.runId ?? null;
     const runs = new Map(projection.runs.map((run) => [String(run.id), run] as const));
     const requests = new Map<string, OrchestrationV2RuntimeRequest>(

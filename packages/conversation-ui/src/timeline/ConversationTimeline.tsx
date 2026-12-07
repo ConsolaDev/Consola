@@ -119,8 +119,9 @@ export interface ConversationTimelineProps {
    */
   readonly hideUsageLimitNotice?: boolean | undefined;
   /**
-   * Leave out the line of a worktree being prepared for a run that has not started, while the
-   * composer's worktree setup card shows it (`worktreeSetupShown`).
+   * Leave out the line of a worktree being prepared for a run that has not started, and that run's
+   * "Working for" and "Thinking", while the composer's worktree setup card shows it
+   * (`worktreeSetupShown`).
    */
   readonly hideWorktreeSetup?: boolean | undefined;
   /**
@@ -280,6 +281,7 @@ export function ConversationTimeline({
             keptOpen: keptOpen.size === 0 ? NO_FOLDS : keptOpen,
             drawsApps,
             drawsSandboxLinks,
+            hideWorktreeSetup,
           }),
     [
       readEntries,
@@ -291,6 +293,7 @@ export function ConversationTimeline({
       keptOpen,
       drawsApps,
       drawsSandboxLinks,
+      hideWorktreeSetup,
     ],
   );
   // What the person opens in a turn that runs keeps the turn open around it once it ends.

@@ -156,7 +156,9 @@ showing — the latest run's usage-limit rows (`deriveUsageLimitNoticeRows` /
 provider's own limit message), which return to history once another run starts,
 and — when the app passes `hideWorktreeSetup` because the composer's worktree
 setup card is showing — the line of a worktree being prepared for a run that
-has not started. Checkpoints are drawn. What the list draws of the rows is
+has not started, and that run's "Working for" and "Thinking" (`entries.ts`'
+`hideWorktreeSetup`: nothing runs, and the card says what happens). Checkpoints
+are drawn. What the list draws of the rows is
 decided next, by `timeline/entries.ts` ("The work log" below).
 
 `items/TurnItemView.tsx`'s `ITEM_VIEWS` has a view for each of the wire's 26
