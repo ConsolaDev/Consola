@@ -25,6 +25,13 @@ export const SHELL_ONLY = ['CONSOLA_COMMIT'];
 /** 32 random bytes in base64: a secret of 44 printable characters, or an AES-256 key. */
 const secret = () => randomBytes(32).toString('base64');
 
+/**
+ * The database's password: 24 random bytes in hex, which goes into the API's DATABASE_URL as it
+ * is, with nothing to escape. Random, never a word: the API scrubs it from every log line, so a
+ * guessable one would be hidden wherever it appears.
+ */
+const databasePassword = () => randomBytes(24).toString('hex');
+
 /** The pass key: the API's Ed25519 private key and its public half, as one-line JSON Web Keys. */
 function passKey() {
   const { privateKey } = generateKeyPairSync('ed25519');
@@ -48,6 +55,11 @@ export function composeEnv() {
 PUBLIC_URL=http://localhost:8080
 # The deployment's region, eu or us: every new workspace is made in it. eu when unset.
 # REGION=eu
+
+# ── The database ──
+# Postgres's password, which the API's DATABASE_URL carries. Postgres takes it only as its volume
+# is first made: to change it afterwards, change it in Postgres too (README, "A real Postgres").
+POSTGRES_PASSWORD=${databasePassword()}
 
 # ── Signing in ──
 BETTER_AUTH_SECRET=${secret()}

@@ -54,6 +54,24 @@ test('its secrets are fresh, apart and as the services take them', () => {
   }
 });
 
+test("the database's password is fresh, random and goes into a URL as it is", () => {
+  const first = parseEnv(composeEnv()).POSTGRES_PASSWORD;
+  const second = parseEnv(composeEnv()).POSTGRES_PASSWORD;
+  // Hex alone: DATABASE_URL carries it with nothing escaped. Long and random: the API scrubs it
+  // from every log line, so a word (compose's own `consola`) would be hidden wherever it appears.
+  assert.match(first, /^[0-9a-f]{48}$/);
+  assert.notEqual(first, second, 'it is made anew each time');
+  assert.equal(new URL(`postgres://consola:${first}@postgres:5432/db`).password, first);
+});
+
+test('compose hands the API the password Postgres is made with, and `consola` with no .env', () => {
+  assert.match(COMPOSE, /POSTGRES_PASSWORD: \$\{POSTGRES_PASSWORD:-consola\}/);
+  assert.match(
+    COMPOSE,
+    /DATABASE_URL: postgres:\/\/consola:\$\{POSTGRES_PASSWORD:-consola\}@postgres:5432\/consola_cloud/,
+  );
+});
+
 test("the gateway's key is the public half of the API's, and holds no private part", () => {
   const env = parseEnv(composeEnv());
   const privateJwk = JSON.parse(env.PASS_PRIVATE_KEY);
@@ -72,7 +90,7 @@ test('it writes the file for its owner alone, never replaces one, and prints no 
     const printed = execFileSync(process.execPath, [SCRIPT, '--out', out], { encoding: 'utf8' });
     const env = parseEnv(readFileSync(out, 'utf8'));
     assert.equal(statSync(out).mode & 0o777, 0o600);
-    for (const name of [...SECRETS, 'PASS_PRIVATE_KEY']) {
+    for (const name of [...SECRETS, 'PASS_PRIVATE_KEY', 'POSTGRES_PASSWORD']) {
       assert.ok(!printed.includes(env[name]), `${name} is not printed`);
     }
 

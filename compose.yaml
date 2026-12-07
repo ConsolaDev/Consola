@@ -18,8 +18,13 @@
 # reaches it through the web app's origin, the one proxy it trusts.
 #
 # Postgres alone, for an API run with `pnpm dev:cloud`, is `docker compose up -d postgres`, then
-# DATABASE_URL=postgres://consola:consola@localhost:5432/consola_cloud in apps/cloud-api/.env. Its
-# credentials are local placeholders.
+# DATABASE_URL=postgres://consola:<password>@localhost:5432/consola_cloud in apps/cloud-api/.env.
+# The password is .env's POSTGRES_PASSWORD, which tools/compose-env.mjs makes at random, or
+# `consola`, a local placeholder, when there is no .env. Postgres takes it only as its volume is
+# first made: a volume made with another keeps that one (README, "A real Postgres").
+#
+# The password is random because the API scrubs it from every log line: a guessable word such as
+# `consola` would be hidden wherever it appears, package names included.
 #
 # The project is `consola` whatever folder this checkout is in, so its containers, images and
 # volume are consola's (`consola-cloud-api-1`, `consola_consola-cloud-postgres`), never named
@@ -34,7 +39,7 @@ services:
     environment:
       POSTGRES_DB: consola_cloud
       POSTGRES_USER: consola
-      POSTGRES_PASSWORD: consola
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-consola}
     ports:
       - '127.0.0.1:5432:5432'
     volumes:
@@ -58,7 +63,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://consola:consola@postgres:5432/consola_cloud
+      DATABASE_URL: postgres://consola:${POSTGRES_PASSWORD:-consola}@postgres:5432/consola_cloud
       # The web app's address, which every browser opens.
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
       # The web app's front door, at its fixed address on the edge network (below): the one proxy

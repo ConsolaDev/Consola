@@ -684,6 +684,22 @@ in `apps/cloud-api/.env` (the compose file is `compose.yaml` at the repository
 root). Name the service: `docker compose up` alone builds and starts the
 whole cloud ("Run the whole cloud with Docker", above).
 
+`consola` is the password with no root `.env`. Once `tools/compose-env.mjs`
+has written one, the password is its `POSTGRES_PASSWORD`, made at random: put
+that in the URL instead. A random one matters because the API hides its
+database's password from every log line, so a word would be hidden wherever
+it appears (`@consola/cloud-api` logged as `@[redacted]/cloud-api`).
+
+Postgres takes the password only as its volume is first made, and a volume
+keeps the one it was made with. To change it on a volume that has data, set
+it in Postgres, then in `.env`, and restart the API:
+
+```bash
+docker compose exec postgres psql -U consola -d consola_cloud -c "ALTER USER consola PASSWORD '<new>'"
+```
+
+Or start over with `docker compose down -v`, which deletes the database.
+
 ## The schema
 
 Accounts' tables are Better Auth's, generated; company's are in
