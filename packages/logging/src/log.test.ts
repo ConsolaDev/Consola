@@ -329,12 +329,106 @@ describe('scrubbing every line', () => {
     ['scheme characters', 'ab+c.d-'.repeat(75 * 1024)],
     ['one URL', `https://${'a'.repeat(512 * 1024)}`],
     ['URLs end to end', 'a://'.repeat(128 * 1024)],
+    // Each prefix starts no match of its own: without that, this took about 45 s.
+    ['JWT prefixes', 'eyJ'.repeat(170 * 1024)],
   ])('scrubs half a mebibyte of %s with no space in it within a second', (_, message) => {
     const { log, lines } = memoryLog();
     const started = performance.now();
     log.info(message);
     expect(performance.now() - started).toBeLessThan(1000);
     expect(lines()).toHaveLength(1);
+  });
+
+  describe('a credential no logger holds, by its shape', () => {
+    const base64url = (text: string) => Buffer.from(text).toString('base64url');
+    const jwt = (claims: object) =>
+      `${base64url('{"alg":"EdDSA","typ":"JWT"}')}.${base64url(JSON.stringify(claims))}.${'Sig-_0123456789abcdef'.repeat(4)}`;
+    const alnum = (length: number) => 'A1b2C3d4E5f6G7h8I9j0'.repeat(10).slice(0, length);
+
+    // Made up, each in the shape its issuer writes.
+    const tokens: Array<[string, string]> = [
+      ['a pass (a JWT)', jwt({ sub: 'person-1', sid: 'session-1', exp: 1 })],
+      ['a classic GitHub token', `ghp_${alnum(36)}`],
+      ["a GitHub OAuth app's token", `gho_${alnum(36)}`],
+      ["a GitHub App's user token", `ghu_${alnum(36)}`],
+      ["a GitHub App's refresh token", `ghr_${alnum(36)}`],
+      ['an installation token', `ghs_${alnum(36)}`],
+      ['a stateless installation token', `ghs_1234567_${jwt({ iss: '1234567' })}`],
+      ['a fine-grained GitHub token', `github_pat_${alnum(22)}_${alnum(59)}`],
+      ['an Anthropic key', `sk-ant-api03-${alnum(93)}AA`],
+      ['an OpenAI project key', `sk-proj-${alnum(40)}_${alnum(40)}-${alnum(40)}`],
+      ['an older OpenAI key', `sk-${alnum(48)}`],
+      ["a Slack bot's token", `xoxb-1234567890123-1234567890123-${alnum(24)}`],
+      ["a Slack user's token", `xoxp-1234567890123-1234567890123-1234567890123-${alnum(32)}`],
+      ['an E2B key', `e2b_${'0123456789abcdef'.repeat(3).slice(0, 40)}`],
+    ];
+
+    it.each(tokens)('replaces %s, in the message and a field', (_, token) => {
+      const { log, lines, text } = memoryLog();
+      log.info(`refused ${token}, then`, { field: `"${token}"`, lines: `first\n${token}` });
+      expect(text()).not.toContain(token);
+      expect(lines()[0]).toMatchObject({
+        msg: 'refused [redacted], then',
+        field: '"[redacted]"',
+        lines: 'first\n[redacted]',
+      });
+    });
+
+    it.each([
+      ['a JWT header with no payload', 'eyJhbGciOiJIUzI1NiJ9 alone'],
+      ['eyJ inside a word', 'monkeyJump.over.it'],
+      ['GitHub prefixes in words or with too little', 'highs_score, the ghp_ prefix, ghs_x'],
+      ['a fine-grained prefix alone', 'github_pat_ and github_pat_x'],
+      ['an Anthropic prefix with too little', 'desk-ant-hill, sk-ant-, sk-ant-ab'],
+      ['short sk- words', 'sk-learn, risk-free, sk-0123456789abcdef'],
+      ['Slack-like words', 'xoxo-gossip-girl-fans, xoxb-team-name, xoxb-1'],
+      ['E2B words', 'e2b_sandbox_template, e2b_api_key, an e2b_0123 id'],
+    ])('leaves %s alone', (_, message) => {
+      const { log, lines } = memoryLog();
+      log.info(message);
+      expect(lines()[0]?.msg).toBe(message);
+    });
+
+    it("replaces what a JSON.parse error's first line quotes of its input", () => {
+      const { log, text, lines } = memoryLog();
+      for (const body of [
+        `ghs_${alnum(36)}`,
+        `xoxb-1234567890123-${alnum(24)}`,
+        `sk-ant-api03-x`,
+      ]) {
+        let thrown: unknown;
+        try {
+          JSON.parse(body);
+        } catch (error) {
+          thrown = error;
+        }
+        log.error('the claim could not be read', { err: thrown });
+      }
+      for (const quoted of ['ghs_A1b2C3', 'xoxb-12345', 'sk-ant-api']) {
+        expect(text()).not.toContain(quoted);
+      }
+      expect(lines().map((line) => (line.err as { message: string }).message)).toEqual([
+        expect.stringContaining('"[redacted]"'),
+        expect.stringContaining('"[redacted]"'),
+        expect.stringContaining('"[redacted]"'),
+      ]);
+    });
+
+    it("replaces the value a Headers error's first line quotes whole", () => {
+      const token = `github_pat_${alnum(22)}_${alnum(59)}`;
+      let thrown: unknown;
+      try {
+        new Headers().append('x-api-key', `${token}\u0000`);
+      } catch (error) {
+        thrown = error;
+      }
+      const { log, text, lines } = memoryLog();
+      log.error('the call could not be made', { err: thrown });
+      expect(text()).not.toContain(token);
+      expect((lines()[0]?.err as { message: string }).message).toMatch(
+        /^Headers\.append: "\[redacted\]/,
+      );
+    });
   });
 
   it('keeps the line valid JSON when a URL sits beside escaped characters', () => {

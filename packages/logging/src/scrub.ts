@@ -78,6 +78,27 @@ const URL_WITH_QUERY = new RegExp(`(${SCHEME}${run('?#')})(\\?${run('')})?`, 'g'
 const CREDENTIAL_PARAM = new RegExp(`([?&](?:${CREDENTIAL_PARAMS.join('|')})=)${run('&#')}`, 'gi');
 const AUTH_SCHEME = /\b([Bb]earer|Basic)\s+[A-Za-z0-9._~+/-]+=*/g;
 
+/**
+ * The credentials Consola handles, each by its literal prefix, wherever a run of token characters
+ * starts: a JWT (a pass, a grant), GitHub's tokens (a stateless installation token's dots
+ * included), Anthropic's keys, an OpenAI key of credible length, Slack's tokens and E2B's keys. A
+ * runtime error quotes them in its first line (V8's `JSON.parse` the start of its input, undici's
+ * `Headers.append` the whole value), which `secrets` may not hold yet. The lookbehind starts a
+ * match only where a run starts (after a character of none, or a JSON escape such as `\n`), so a
+ * run of prefixes is read once, never once per prefix.
+ */
+const TOKEN_SHAPES = [
+  String.raw`eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*`,
+  'gh[pousr]_[A-Za-z0-9_.-]{6,}',
+  'github_pat_[A-Za-z0-9_]{6,}',
+  'sk-ant-[A-Za-z0-9_-]{3,}',
+  'sk-[A-Za-z0-9_-]{32,}',
+  'xox[abpors]-[0-9][A-Za-z0-9-]{4,}',
+  'e2b_[A-Za-z0-9]{20,}',
+];
+const RUN_START = String.raw`(?:(?<![A-Za-z0-9_-])|(?<=\\[nrtbf]))`;
+const TOKEN_SHAPE = new RegExp(`${RUN_START}(?:${TOKEN_SHAPES.join('|')})`, 'g');
+
 /** The forms a secret takes in a written line: raw, URL-encoded and JSON-escaped. */
 function formsOf(secrets: Iterable<string>): string[] {
   const forms = new Set<string>();
@@ -91,8 +112,8 @@ function formsOf(secrets: Iterable<string>): string[] {
 }
 
 /**
- * The text with every secret, URL query string, credential query parameter, URL user info and
- * `Bearer`/`Basic` credential replaced by `[redacted]`.
+ * The text with every secret, URL query string, credential query parameter, URL user info,
+ * `Bearer`/`Basic` credential and token of a known shape replaced by `[redacted]`.
  */
 export function scrub(text: string, secrets: Iterable<string>): string {
   let out = text;
@@ -103,7 +124,8 @@ export function scrub(text: string, secrets: Iterable<string>): string {
       query === undefined ? url : `${beforeQuery}?${REDACTED}`,
     )
     .replaceAll(CREDENTIAL_PARAM, `$1${REDACTED}`)
-    .replaceAll(AUTH_SCHEME, `$1 ${REDACTED}`);
+    .replaceAll(AUTH_SCHEME, `$1 ${REDACTED}`)
+    .replaceAll(TOKEN_SHAPE, REDACTED);
 }
 
 const secretSources = new Set<() => Iterable<string>>();
