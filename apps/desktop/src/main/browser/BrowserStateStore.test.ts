@@ -300,6 +300,75 @@ describe('BrowserStateStore', () => {
     expect(store.getSession('s1')?.tabs[0].url).toBe('https://long.example.com/');
   });
 
+  it("keeps a tab's profile, and writes no Incognito tab, so a relaunch brings none back", () => {
+    store.setSession('s1', {
+      tabs: [
+        { ...tab('a'), openedBy: 'person', profileId: 'work-1' },
+        { ...tab('b'), openedBy: 'person', profileId: 'incognito' },
+      ],
+      activeTabId: 'b',
+    });
+    store.setSession('s2', {
+      tabs: [{ ...tab('c'), openedBy: 'person', profileId: 'incognito' }],
+      activeTabId: 'c',
+    });
+    // In memory for the rest of the run.
+    expect(store.getSession('s1')?.tabs).toHaveLength(2);
+    store.flush();
+    const written = writes.at(-1);
+    expect(written?.sessions.s1.tabs.map((t) => [t.id, t.profileId])).toEqual([['a', 'work-1']]);
+    expect(written?.sessions).not.toHaveProperty('s2');
+
+    stored = written;
+    store.load();
+    expect(store.getSession('s1')).toMatchObject({
+      tabs: [{ id: 'a', profileId: 'work-1' }],
+      activeTabId: 'a',
+    });
+    expect(store.getSession('s2')).toBeUndefined();
+  });
+
+  it("brings back a profile's tab with its size, and no Incognito tab whatever its size", () => {
+    const se = { kind: 'preset', width: 375, height: 667, presetId: 'iphone-se' } as const;
+    const responsive = { kind: 'freeform', width: 1024, height: 768 } as const;
+    store.setSession('s1', {
+      tabs: [
+        { ...tab('a'), openedBy: 'person', profileId: 'work-1', viewport: se },
+        { ...tab('b'), openedBy: 'agent', profileId: 'work-1', viewport: responsive },
+        { ...tab('c'), openedBy: 'person', profileId: 'incognito', viewport: se },
+      ],
+      activeTabId: 'a',
+    });
+    store.flush();
+
+    stored = writes.at(-1);
+    store.load();
+    expect(store.getSession('s1')?.tabs).toEqual([
+      { ...tab('a'), openedBy: 'person', profileId: 'work-1', viewport: se },
+      { ...tab('b'), openedBy: 'agent', profileId: 'work-1', viewport: responsive },
+    ]);
+  });
+
+  it('brings back no Incognito tab a file holds, and reads a tab with no profile as Default', () => {
+    stored = {
+      sessions: {
+        s: {
+          tabs: [
+            tab('a', { profileId: 'incognito' }),
+            tab('b'),
+            tab('c', { profileId: 'not a profile id' }),
+          ],
+          activeTabId: 'a',
+        },
+      },
+      history: {},
+    };
+    store.load();
+    const tabs = store.getSession('s')?.tabs ?? [];
+    expect(tabs.map((t) => t.id)).toEqual(['b', 'c']);
+    for (const kept of tabs) expect(kept).not.toHaveProperty('profileId');
+  });
+
   it('prunes sessions and workspaces that are gone', () => {
     store.setSession('keep', session('a'));
     store.setSession('drop', session('b'));

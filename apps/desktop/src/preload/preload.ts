@@ -24,6 +24,7 @@ import type {
 import type { ShellAPI } from '../shared/shell';
 import type { BrowserAPI, LinkTarget } from '../shared/browser';
 import type { BrowserViewport } from '../shared/browserViewport';
+import type { BrowserProfile } from '../shared/browserProfiles';
 import type { SessionCheckout, CheckoutContext, CheckoutInfo } from '../shared/sessionCheckout';
 import type { BranchFacts } from '../shared/branchFacts';
 import type { BranchPullRequestAnswer } from '../shared/branchPullRequest';
@@ -112,7 +113,8 @@ contextBridge.exposeInMainWorld('shellAPI', {
 
 contextBridge.exposeInMainWorld('browserAPI', {
   get: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_GET, sessionId),
-  open: (sessionId, url) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_OPEN, sessionId, url),
+  open: (sessionId, url, profileId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.BROWSER_OPEN, sessionId, url, profileId),
   close: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CLOSE, tabId),
   activate: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_ACTIVATE, tabId),
   navigate: (tabId, url) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_NAVIGATE, tabId, url),
@@ -590,6 +592,16 @@ contextBridge.exposeInMainWorld('preferencesAPI', {
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_SNOOZE_AT_USAGE_LIMIT, on),
   setConversationRuntimeMode: (mode: Preferences['conversationRuntimeMode']): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_CONVERSATION_RUNTIME_MODE, mode),
+  addBrowserProfile: (): Promise<BrowserProfile | null> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_ADD_BROWSER_PROFILE),
+  renameBrowserProfile: (id: string, name: string): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_RENAME_BROWSER_PROFILE, id, name),
+  setBrowserDefaultProfile: (id: string): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_PROFILE, id),
+  clearBrowserProfileData: (id: string): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_CLEAR_BROWSER_PROFILE_DATA, id),
+  removeBrowserProfile: (id: string): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_REMOVE_BROWSER_PROFILE, id),
   onChanged: (callback: (preferences: Preferences) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, preferences: Preferences) =>
       callback(preferences);

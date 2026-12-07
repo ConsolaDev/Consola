@@ -2,6 +2,8 @@ import type { AttentionRecord } from './attention';
 import type { LinkTarget } from './browser';
 import { DEFAULT_BROWSER_VIEWPORT } from './browserViewport';
 import type { BrowserViewport } from './browserViewport';
+import { DEFAULT_BROWSER_PROFILE_ID } from './browserProfiles';
+import type { BrowserProfile } from './browserProfiles';
 import { DEFAULT_WORKTREE_CLEANUP_RULES } from './worktreeCleanup';
 import type { WorktreeCleanupRules } from './worktreeCleanup';
 import { DEFAULT_SNOOZE_PRESETS } from './snooze';
@@ -46,6 +48,13 @@ export interface Preferences {
    * keeps its own; any size but the panel's shows the device toolbar.
    */
   browserDefaultViewport: BrowserViewport;
+  /**
+   * The person's own browser profiles (`browserProfiles.ts`), at most 24. Default and Incognito are
+   * built in and never stored.
+   */
+  browserProfiles: BrowserProfile[];
+  /** The profile a new tab opens in: Default or one of the person's, never Incognito. */
+  browserDefaultProfileId: string;
 }
 
 /**
@@ -94,6 +103,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   linkTarget: 'system',
   conversationRuntimeMode: 'approval-required',
   browserDefaultViewport: DEFAULT_BROWSER_VIEWPORT,
+  browserProfiles: [],
+  browserDefaultProfileId: DEFAULT_BROWSER_PROFILE_ID,
 };
 
 /**

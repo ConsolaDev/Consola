@@ -1,6 +1,7 @@
 import type { RuntimeMode } from '@consola/conversation';
 import type { LinkTarget } from '../../shared/browser';
 import type { BrowserViewport } from '../../shared/browserViewport';
+import type { BrowserProfile } from '../../shared/browserProfiles';
 import { DEFAULT_PREFERENCES } from '../../shared/preferences';
 import type { Preferences } from '../../shared/preferences';
 import type { WorktreeCleanupRules } from '../../shared/worktreeCleanup';
@@ -59,6 +60,30 @@ export const preferencesBridge = {
   // It takes the wire's mode, so the modes main keeps (`ConversationRuntimeMode`) must hold each.
   setConversationRuntimeMode: async (mode: RuntimeMode): Promise<void> => {
     await getAPI()?.setConversationRuntimeMode(mode);
+  },
+
+  /** A blank browser profile, named and given its id by main. Null at the cap, or with no main. */
+  addBrowserProfile: async (): Promise<BrowserProfile | null> =>
+    (await getAPI()?.addBrowserProfile()) ?? null,
+
+  /** Renames one of the person's browser profiles. */
+  renameBrowserProfile: async (id: string, name: string): Promise<void> => {
+    await getAPI()?.renameBrowserProfile(id, name);
+  },
+
+  /** The browser profile new tabs open in. */
+  setBrowserDefaultProfile: async (id: string): Promise<void> => {
+    await getAPI()?.setBrowserDefaultProfile(id);
+  },
+
+  /** A profile's cookies and cache, in every workspace. Rejects when they could not be cleared. */
+  clearBrowserProfileData: async (id: string): Promise<void> => {
+    await getAPI()?.clearBrowserProfileData(id);
+  },
+
+  /** Closes a profile's tabs and deletes its data, then the profile. Rejects when the data stayed. */
+  removeBrowserProfile: async (id: string): Promise<void> => {
+    await getAPI()?.removeBrowserProfile(id);
   },
 
   /** Hear a change from any window. Returns the unsubscribe. */

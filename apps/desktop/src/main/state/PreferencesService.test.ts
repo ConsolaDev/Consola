@@ -34,6 +34,8 @@ describe('PreferencesService', () => {
       linkTarget: 'system',
       conversationRuntimeMode: 'approval-required',
       browserDefaultViewport: { kind: 'fill' },
+      browserProfiles: [],
+      browserDefaultProfileId: 'default',
     });
   });
 
@@ -78,6 +80,8 @@ describe('PreferencesService', () => {
       linkTarget: 'system',
       conversationRuntimeMode: 'approval-required',
       browserDefaultViewport: { kind: 'fill' },
+      browserProfiles: [],
+      browserDefaultProfileId: 'default',
     });
   });
 
@@ -261,6 +265,88 @@ describe('PreferencesService', () => {
     service.setAutoSettleDays(-3);
     service.setAutoSettleDays(Number.NaN);
     expect(service.get().autoSettleDays).toBe(7);
+  });
+
+  it('reads a file from before browser profiles as none, with Default the default', () => {
+    fs.writeFileSync(file(), JSON.stringify({ linkTarget: 'consola' }));
+    const service = build();
+    service.load();
+    expect(service.get()).toMatchObject({
+      browserProfiles: [],
+      browserDefaultProfileId: 'default',
+    });
+  });
+
+  it('reads stored browser profiles one by one, and a default that is gone as Default', () => {
+    fs.writeFileSync(
+      file(),
+      JSON.stringify({
+        browserProfiles: [
+          { id: 'work', name: 'Work', kind: 'persistent' },
+          { id: 'default', name: 'Mine', kind: 'persistent' },
+          { id: 'bad id', name: 'Bad', kind: 'persistent' },
+        ],
+        browserDefaultProfileId: 'gone',
+      }),
+    );
+    const service = build();
+    service.load();
+    expect(service.get()).toMatchObject({
+      browserProfiles: [{ id: 'work', name: 'Work', kind: 'persistent' }],
+      browserDefaultProfileId: 'default',
+    });
+  });
+
+  it('adds, renames, makes default and removes a browser profile, persisting each', () => {
+    const service = build();
+    service.load();
+    const listener = vi.fn();
+    service.onChange(listener);
+    let next = 0;
+    const newId = () => `profile-${++next}`;
+
+    expect(service.addBrowserProfile(newId)).toEqual({
+      id: 'profile-1',
+      name: 'New profile',
+      kind: 'persistent',
+    });
+    expect(service.addBrowserProfile(newId)?.name).toBe('New profile 2');
+    service.renameBrowserProfile('profile-1', '  Work  ');
+    service.renameBrowserProfile('profile-1', '');
+    service.renameBrowserProfile('default', 'Mine');
+    service.setBrowserDefaultProfile('profile-1');
+    service.setBrowserDefaultProfile('incognito');
+    expect(listener).toHaveBeenCalledTimes(4);
+
+    const reloaded = build();
+    reloaded.load();
+    expect(reloaded.get()).toMatchObject({
+      browserProfiles: [
+        { id: 'profile-1', name: 'Work', kind: 'persistent' },
+        { id: 'profile-2', name: 'New profile 2', kind: 'persistent' },
+      ],
+      browserDefaultProfileId: 'profile-1',
+    });
+
+    // Removing the default profile opens new tabs in Default again.
+    reloaded.removeBrowserProfile('profile-1');
+    expect(reloaded.get()).toMatchObject({
+      browserProfiles: [{ id: 'profile-2', name: 'New profile 2', kind: 'persistent' }],
+      browserDefaultProfileId: 'default',
+    });
+  });
+
+  it('adds no browser profile past 24, and hands out copies', () => {
+    const service = build();
+    service.load();
+    let next = 0;
+    for (let index = 0; index < 24; index += 1) {
+      expect(service.addBrowserProfile(() => `profile-${++next}`)).not.toBeNull();
+    }
+    expect(service.addBrowserProfile(() => `profile-${++next}`)).toBeNull();
+    expect(service.get().browserProfiles).toHaveLength(24);
+    service.get().browserProfiles[0].name = 'Changed';
+    expect(service.get().browserProfiles[0].name).toBe('New profile');
   });
 
   it('acknowledging is permanent and clears what was pending', () => {

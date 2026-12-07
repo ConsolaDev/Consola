@@ -2,11 +2,13 @@ import { EventEmitter } from 'node:events';
 import type { BrowserWindow, Session, WebContents, WebPreferences } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
 import { browserPartitionFor } from '../../shared/browser';
+import { browserProfilePartition } from '../../shared/browserProfiles';
 import {
   decideAppNavigation,
   decideAttach,
   decideNavigation,
   installGuestPolicy,
+  knowBrowserProfiles,
   onGuestAttached,
   shouldRevertNavigation,
 } from './guestPolicy';
@@ -38,6 +40,47 @@ describe('decideAttach', () => {
       context,
     );
     expect(decision.allow).toBe(false);
+  });
+
+  describe('browser profiles', () => {
+    const profiles = { workspaceId: 'ws-1', profileIds: ['default', 'incognito', 'work'] };
+
+    it("allows the workspace's partition of each profile that exists", () => {
+      for (const profileId of profiles.profileIds) {
+        const own = browserProfilePartition('ws-1', profileId);
+        expect(decideAttach({ partition: own, src: 'about:blank' }, {}, profiles).allow).toBe(true);
+      }
+    });
+
+    it("refuses another workspace's partition of a profile, and one of a profile that is gone", () => {
+      for (const foreign of [
+        browserProfilePartition('ws-2', 'work'),
+        browserProfilePartition('ws-2', 'incognito'),
+        browserProfilePartition('ws-1', 'gone'),
+      ]) {
+        expect(decideAttach({ partition: foreign, src: 'about:blank' }, {}, profiles).allow).toBe(
+          false,
+        );
+      }
+    });
+
+    it('knows only the built-in two until main says which profiles there are', () => {
+      const work = browserProfilePartition('ws-1', 'work');
+      expect(decideAttach({ partition: work, src: 'about:blank' }, {}, context).allow).toBe(false);
+      const incognito = browserProfilePartition('ws-1', 'incognito');
+      expect(decideAttach({ partition: incognito, src: 'about:blank' }, {}, context).allow).toBe(
+        true,
+      );
+    });
+
+    it("refuses preferences that name another of the workspace's profiles", () => {
+      const decision = decideAttach(
+        { partition, src: 'https://a.test' },
+        { partition: browserProfilePartition('ws-1', 'work') },
+        profiles,
+      );
+      expect(decision.allow).toBe(false);
+    });
   });
 
   it('refuses a missing or ordinary partition', () => {
@@ -223,22 +266,75 @@ describe('shouldRevertNavigation', () => {
 });
 
 describe('installGuestPolicy', () => {
-  /** A window holding workspace `ws-1`, and a guest it attaches in that workspace's partition. */
-  function attaching() {
+  /**
+   * A window holding workspace `ws-1`, and a guest it attaches in one of that
+   * workspace's partitions (its Default one unless named): each partition has
+   * a session of its own, as Electron's do.
+   */
+  function attaching(attachIn = partition) {
     const host = new EventEmitter();
     const window = { webContents: host, isDestroyed: () => false } as unknown as BrowserWindow;
-    const session = {} as Session;
-    installGuestPolicy(window, { workspaceOf: () => 'ws-1', prepare: () => session });
+    const sessions = new Map<string, Session>();
+    const sessionOf = (name: string): Session => {
+      const known = sessions.get(name) ?? ({ name } as unknown as Session);
+      sessions.set(name, known);
+      return known;
+    };
+    installGuestPolicy(window, { workspaceOf: () => 'ws-1', prepare: sessionOf });
     const guest = Object.assign(new EventEmitter(), {
       id: 41,
-      session,
+      session: sessionOf(attachIn),
       setWindowOpenHandler: vi.fn(),
       stop: vi.fn(),
       close: vi.fn(),
     });
-    const attach = () => host.emit('did-attach-webview', {}, guest);
-    return { window, guest, attach };
+    const willAttach = () => {
+      const event = { preventDefault: vi.fn() };
+      host.emit('will-attach-webview', event, {}, { partition: attachIn, src: 'about:blank' });
+      return event;
+    };
+    const didAttach = () => host.emit('did-attach-webview', {}, guest);
+    const attach = () => {
+      willAttach();
+      didAttach();
+    };
+    return { window, guest, attach, willAttach, didAttach };
   }
+
+  it("refuses a guest in a partition this window never vetted, though it is the workspace's", () => {
+    const { didAttach, guest } = attaching();
+    didAttach();
+    expect(guest.stop).toHaveBeenCalled();
+    expect(guest.close).toHaveBeenCalled();
+  });
+
+  it("lets a guest attach in one of the workspace's profiles, and refuses it once that profile is gone", () => {
+    const heard: number[] = [];
+    const stop = onGuestAttached((_guest, _window, _workspaceId, guestId) => heard.push(guestId));
+    let profileIds = ['default', 'incognito', 'work'];
+    knowBrowserProfiles(() => profileIds);
+    try {
+      const work = browserProfilePartition('ws-1', 'work');
+      const kept = attaching(work);
+      expect(kept.willAttach().preventDefault).not.toHaveBeenCalled();
+      kept.didAttach();
+      expect(heard).toEqual([41]);
+      expect(kept.guest.close).not.toHaveBeenCalled();
+
+      // Removed between its attach and its arrival: refused on the way out.
+      const removed = attaching(work);
+      removed.willAttach();
+      profileIds = ['default', 'incognito'];
+      removed.didAttach();
+      expect(removed.guest.close).toHaveBeenCalled();
+      expect(heard).toEqual([41]);
+      // And on the way in from then on.
+      expect(attaching(work).willAttach().preventDefault).toHaveBeenCalled();
+    } finally {
+      knowBrowserProfiles(null);
+      stop();
+    }
+  });
 
   it('tells every listener of an attached guest, even past one that throws', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

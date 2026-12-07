@@ -30,9 +30,14 @@ export const browserBridge = {
     return window.browserAPI.get(sessionId);
   },
 
-  /** Open a tab and make it the active one. An empty `url` opens a blank tab; null means refused. */
-  open(sessionId: string, url: string): Promise<BrowserTab | null> {
-    return window.browserAPI.open(sessionId, url);
+  /**
+   * Open a tab and make it the active one. An empty `url` opens a blank tab; null means refused.
+   * It opens in the browser profile named, else the person's default one.
+   */
+  open(sessionId: string, url: string, profileId?: string): Promise<BrowserTab | null> {
+    return profileId === undefined
+      ? window.browserAPI.open(sessionId, url)
+      : window.browserAPI.open(sessionId, url, profileId);
   },
 
   close(tabId: string): Promise<void> {

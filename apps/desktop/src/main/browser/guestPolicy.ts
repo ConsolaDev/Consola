@@ -1,5 +1,9 @@
 import type { BrowserWindow, Session, WebContents, WebPreferences } from 'electron';
-import { browserPartitionFor, isAllowedPageUrl } from '../../shared/browser';
+import { isAllowedPageUrl } from '../../shared/browser';
+import {
+  BUILT_IN_BROWSER_PROFILES,
+  isWorkspaceProfilePartition,
+} from '../../shared/browserProfiles';
 import { isolated } from './isolated';
 import { refusePageRequests } from './pageRequests';
 
@@ -15,6 +19,21 @@ export interface AttachParams {
 export interface AttachContext {
   /** The workspace the attaching window holds; null or undefined for none. */
   workspaceId: string | null | undefined;
+  /** Every browser profile there is now, the built-in two included; those two alone when absent. */
+  profileIds?: readonly string[];
+}
+
+const BUILT_IN_PROFILE_IDS: readonly string[] = BUILT_IN_BROWSER_PROFILES.map((p) => p.id);
+
+/** Where the guest policy reads the profiles that exist; the built-in two until main says more. */
+let profileSource: () => readonly string[] = () => BUILT_IN_PROFILE_IDS;
+
+/**
+ * Set once main has read the person's profiles (`ipc-handlers`), cleared when
+ * it stops. Read at every attach, so a profile removed is refused from then on.
+ */
+export function knowBrowserProfiles(source: (() => readonly string[]) | null): void {
+  profileSource = source ?? (() => BUILT_IN_PROFILE_IDS);
 }
 
 export type AttachDecision =
@@ -24,9 +43,11 @@ export type AttachDecision =
 /**
  * Whether a window may attach a guest, and with which preferences.
  *
- * A guest belongs to the workspace its window holds, in that workspace's own
- * partition: another partition would hand a page someone else's cookies, and a
- * window with no workspace has no business showing pages at all. The first
+ * A guest belongs to the workspace its window holds, in one of that workspace's
+ * own partitions, one per browser profile that exists: another partition would
+ * hand a page someone else's cookies, and a window with no workspace has no
+ * business showing pages at all. Which profile's is the tab's to say, and is
+ * checked once the page binds to it (`decideGuestBinding`). The first
  * address is checked as strictly as any later navigation, except for
  * `about:blank`, the empty page a tab starts on (the address bar never
  * produces an `about:` address itself).
@@ -41,8 +62,9 @@ export function decideAttach(
   if (!context.workspaceId) {
     return { allow: false, reason: 'the window holds no workspace' };
   }
-  if (params.partition !== browserPartitionFor(context.workspaceId)) {
-    return { allow: false, reason: "the partition is not this workspace's browser partition" };
+  const profileIds = context.profileIds ?? BUILT_IN_PROFILE_IDS;
+  if (!isWorkspaceProfilePartition(params.partition, context.workspaceId, profileIds)) {
+    return { allow: false, reason: "the partition is not one of this workspace's profiles'" };
   }
   const src = params.src;
   if (src === undefined || (src !== 'about:blank' && !isAllowedPageUrl(src))) {
@@ -207,10 +229,17 @@ export function installGuestPolicy(
   },
 ): void {
   const host = window.webContents;
+  // The partition each session prepared here is: Electron hands out the same
+  // Session for a partition for the life of the app, so this is a fact about
+  // it, read back when a guest attaches in it.
+  const partitionOf = new WeakMap<Session, string>();
 
   host.on('will-attach-webview', (event, webPreferences, params) => {
     const workspaceId = deps.workspaceOf();
-    const decision = decideAttach(params, webPreferences, { workspaceId });
+    const decision = decideAttach(params, webPreferences, {
+      workspaceId,
+      profileIds: profileSource(),
+    });
     if (!decision.allow) {
       event.preventDefault();
       return;
@@ -226,7 +255,7 @@ export function installGuestPolicy(
     // The element's `preload` attribute reaches Electron through `params`,
     // not the preferences: taken off there too.
     delete (params as { preload?: string }).preload;
-    deps.prepare(params.partition);
+    partitionOf.set(deps.prepare(params.partition), params.partition);
   });
 
   host.on('did-attach-webview', (_event, guest) => {
@@ -237,11 +266,12 @@ export function installGuestPolicy(
     secureGuest(guest);
     const workspaceId = deps.workspaceOf();
     // What was checked on the way in is checked again on the way out: the
-    // guest must be in the partition of the workspace this window holds.
+    // guest must be in a partition this window vetted, one of a profile of the
+    // workspace it holds now.
     if (
       !workspaceId ||
       window.isDestroyed() ||
-      guest.session !== deps.prepare(browserPartitionFor(workspaceId))
+      !isWorkspaceProfilePartition(partitionOf.get(guest.session), workspaceId, profileSource())
     ) {
       // `close()` alone is not enough on Electron 43: it destroys only main's
       // handle, and the page keeps loading and running. A popup from it then

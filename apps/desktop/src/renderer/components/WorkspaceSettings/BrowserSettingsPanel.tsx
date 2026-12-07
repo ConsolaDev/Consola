@@ -45,9 +45,10 @@ export function BrowserSettingsPanel({ workspace }: { workspace: Workspace }) {
       </label>
       <div className="ws-danger-row">
         <p className="ws-panel-hint">
-          Sites you sign in to are remembered for this workspace only: its sessions share them, no
-          other workspace sees them, and neither does Consola. Clearing removes the cookies, site
-          storage, cache, visited pages and approved certificates.
+          Sites you sign in to are remembered for this workspace only, by each browser profile
+          apart: its sessions share them, no other workspace sees them, and neither does Consola.
+          Clearing removes the cookies, site storage and cache of every profile, the visited pages
+          and the approved certificates.
         </p>
         <button
           type="button"

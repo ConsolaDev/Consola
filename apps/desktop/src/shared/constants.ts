@@ -86,6 +86,12 @@ export const IPC_CHANNELS = {
   PREFERENCES_SET_LINK_TARGET: 'preferences:set-link-target', // where clicked links open: the default browser or Consola's
   PREFERENCES_SET_BROWSER_DEFAULT_VIEWPORT: 'preferences:set-browser-default-viewport', // the size a new browser tab's page starts at
   PREFERENCES_SET_CONVERSATION_RUNTIME_MODE: 'preferences:set-conversation-runtime-mode', // the person's last choice in a conversation's permissions switcher
+  // The in-app browser's profiles (Settings › Browser): main makes ids, names and partitions.
+  PREFERENCES_ADD_BROWSER_PROFILE: 'preferences:add-browser-profile',
+  PREFERENCES_RENAME_BROWSER_PROFILE: 'preferences:rename-browser-profile',
+  PREFERENCES_SET_BROWSER_DEFAULT_PROFILE: 'preferences:set-browser-default-profile',
+  PREFERENCES_CLEAR_BROWSER_PROFILE_DATA: 'preferences:clear-browser-profile-data', // a profile's cookies and cache, in every workspace
+  PREFERENCES_REMOVE_BROWSER_PROFILE: 'preferences:remove-browser-profile', // its tabs, then its data in every workspace, then the profile
   WORKTREE_CLEANUP_PREVIEW: 'worktree-cleanup:preview', // renderer -> main: what the rules would remove now, and why the rest stays
   WORKTREE_CLEANUP_RUN: 'worktree-cleanup:run', // renderer -> main: "Clean up now"; answers the report
   WORKTREE_CLEANUP_HISTORY: 'worktree-cleanup:history', // renderer -> main: what was removed and rebuilt, newest first

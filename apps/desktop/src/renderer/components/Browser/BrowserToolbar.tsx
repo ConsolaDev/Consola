@@ -5,7 +5,9 @@ import { ArrowLeft, ArrowRight, Camera, ExternalLink, RotateCw, X } from 'lucide
 import { isAllowedPageUrl } from '../../../shared/browser';
 import { isSizedViewport } from '../../../shared/browserViewport';
 import type { BrowserTabSnapshot } from '../../../shared/browser';
+import { profileBadge, tabProfileId } from '../../../shared/browserProfiles';
 import { browserBridge } from '../../services/browserBridge';
+import { usePreferencesStore } from '../../stores/preferencesStore';
 import { pasteIntoSession } from '../../utils/sessionActions';
 import { formatDroppedPaths } from '../Terminal/useTerminalFileDrop';
 import { AddressBar } from './AddressBar';
@@ -33,6 +35,9 @@ interface BrowserToolbarProps {
  * system browser. Every action goes to main by tab id: the page itself is
  * never touched from here. Key it by the tab, as `nextToolbarMount` does, so
  * an address being typed and a held error belong to one tab only.
+ *
+ * A tab in another profile than the one new tabs open in carries that
+ * profile's name before its address, as t3code's toolbar does.
  */
 export function BrowserToolbar({
   tab,
@@ -41,6 +46,14 @@ export function BrowserToolbar({
   cwd,
   onToggleDeviceToolbar,
 }: BrowserToolbarProps) {
+  const profile = usePreferencesStore((state) =>
+    tab
+      ? profileBadge(tabProfileId(tab), {
+          browserProfiles: state.browserProfiles,
+          browserDefaultProfileId: state.browserDefaultProfileId,
+        })
+      : null,
+  );
   const shownError = useShownError(tab);
   const address = addressText(tab, shownError);
   const loading = tab?.loading ?? false;
@@ -73,7 +86,7 @@ export function BrowserToolbar({
 
   return (
     <Tooltip.Provider delayDuration={300}>
-      <div className="browser-toolbar">
+      <div className="browser-toolbar" data-profile-badge={profile === null ? undefined : ''}>
         <ToolbarButton
           label="Back"
           disabled={!tab?.canGoBack}
@@ -99,6 +112,11 @@ export function BrowserToolbar({
         >
           {loading ? <X size={14} /> : <RotateCw size={14} />}
         </ToolbarButton>
+        {profile !== null && (
+          <span className="browser-toolbar-profile" title={`Profile: ${profile}`}>
+            {profile}
+          </span>
+        )}
         <AddressBar tabId={tab?.id ?? null} address={address} onOpen={onOpen} />
         <ToolbarButton
           label="Open in system browser"
