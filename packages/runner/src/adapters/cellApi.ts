@@ -41,7 +41,8 @@ import type { paths } from './api/apiContract.ts';
  *   as if the cell were away: a claim is given up (`giveUp`), and a renewal fails its session.
  * - **A status is a decision, or the cell is unreachable.** 409 `lease_taken` (a claim) is
  *   `'taken'`, 410 `'ended'`, 409 `lease_lost` `'lost'`; 204 is no work, `'applied'`, `'released'`,
- *   `'given-up'`.
+ *   `'given-up'`; and a give-up answered 404 or 405 is `'unknown'`, a cell older than the call,
+ *   which has no route for it and would answer the same however often it was sent.
  *   Any other status (401, 400, 413, 503, one the route does not declare) and every network
  *   failure or timeout is `CellUnreachable`. It is `refused` for 400 and 413 alone (the cell read
  *   the call and refused it, so the same call is never sent again), and the caller tries any other
@@ -104,8 +105,14 @@ export type CellApi = {
   batch(sessionId: string, call: BatchCall): Effect.Effect<RecordAnswer | 'lost', CellUnreachable>;
   seal(sessionId: string, call: SealCall): Effect.Effect<RecordAnswer | 'lost', CellUnreachable>;
   release(sessionId: string, call: LeaseCall): Effect.Effect<'released' | 'lost', CellUnreachable>;
-  /** Gives up a claim the runner could not read, saying why: the cell ends the session. */
-  giveUp(sessionId: string, call: GiveUpCall): Effect.Effect<'given-up' | 'lost', CellUnreachable>;
+  /**
+   * Gives up a claim the runner could not read, saying why: the cell ends the session. `unknown`:
+   * the cell has no such route (404, 405), being older than the call, so it was told nothing.
+   */
+  giveUp(
+    sessionId: string,
+    call: GiveUpCall,
+  ): Effect.Effect<'given-up' | 'lost' | 'unknown', CellUnreachable>;
 };
 
 export type CellApiOptions = {
@@ -372,6 +379,8 @@ export function makeCellApi(options: CellApiOptions): CellApi {
       );
       if (answered.status === 204) return 'given-up';
       if (answered.status === 409 && errorCode(answered.body) === 'lease_lost') return 'lost';
+      // A cell deployed before the call has no route for it: told again, it answers the same.
+      if (answered.status === 404 || answered.status === 405) return 'unknown';
       return yield* unexpected('give-up', answered.status);
     }),
   };

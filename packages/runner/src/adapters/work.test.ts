@@ -170,7 +170,10 @@ type Script = {
     sessionId: string,
     call: LeaseCall,
   ) => 'released' | 'lost' | Unreachable | Refused | 'hang';
-  giveUp: (sessionId: string, call: GiveUpCall) => 'given-up' | 'lost' | Unreachable | Refused;
+  giveUp: (
+    sessionId: string,
+    call: GiveUpCall,
+  ) => 'given-up' | 'lost' | 'unknown' | Unreachable | Refused;
 };
 
 /** A cell that records every call and answers as its script says. */
@@ -606,6 +609,32 @@ describe('the work: a start', () => {
       },
     );
   });
+
+  it('tells a cell that does not know the give-up once, and leaves the lease to run out there', () =>
+    withWork(
+      (rig) =>
+        Effect.gen(function* () {
+          rig.cell.script.works.push(startWork('s1', 3));
+          yield* until('given up', () =>
+            rig.logged.some((line) => line.includes('does not know the give-up')),
+          );
+          yield* pause(150);
+          // Never told again: a cell older than the call answers it the same every time.
+          expect(rig.cell.of('giveUp', 's1')).toHaveLength(1);
+          expect(rig.cell.of('claim', 's1')).toHaveLength(1);
+          expect(
+            rig.logged.filter((line) => line.includes('the claim of session s1')),
+          ).toHaveLength(1);
+          expect(rig.book.size()).toBe(0);
+          expect(rig.sessions.calls).toEqual([]);
+        }),
+      {
+        script: (script) => {
+          script.claim = () => UNREADABLE;
+          script.giveUp = () => 'unknown';
+        },
+      },
+    ));
 
   it('leaves the lease to run out at the cell when it cannot tell the cell in a lease term', () =>
     withWork(

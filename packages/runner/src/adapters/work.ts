@@ -792,7 +792,9 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
      * whose answer its reader refused, naming the field the reader named: the cell ends the session
      * `claim_unreadable`. Made again while the cell does not answer, for `claimForMs`; `lost` (the
      * lease is not this claim's now) or a refusal ends it, and past the window the lease is left
-     * to run out at the cell.
+     * to run out at the cell. So is a cell older than the call (`unknown`: no route for it), told
+     * once and never again: the lease runs out there, and its sweep ends the session `runner_lost`
+     * as before the call was made.
      */
     const giveUpClaim = Effect.fn('giveUpClaim')(function* (
       work: Extract<RunnerWork, { kind: 'start' }>,
@@ -808,7 +810,9 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           return yield* log(
             answer.success === 'given-up'
               ? `gave up the claim of session ${sessionId} at lease ${lease}: its answer could not be read, and the cell ends the session`
-              : `gave up the claim of session ${sessionId} at lease ${lease}: the cell holds it for this claim no more`,
+              : answer.success === 'lost'
+                ? `gave up the claim of session ${sessionId} at lease ${lease}: the cell holds it for this claim no more`
+                : `gave up the claim of session ${sessionId} at lease ${lease}: the cell does not know the give-up (it is older than this runner), so its lease runs out at the cell`,
           );
         }
         if (answer.failure.refused) {

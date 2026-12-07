@@ -346,14 +346,28 @@ describe('what each status means', () => {
         api.batch(SESSION, batch),
         api.seal(SESSION, seal),
         api.release(SESSION, LEASE),
-        api.giveUp(SESSION, { ...LEASE, reason: 'claim_unreadable' }),
       ];
+      // A give-up answered 404 is a cell older than the call (below).
+      if (status !== 404) calls.push(api.giveUp(SESSION, { ...LEASE, reason: 'claim_unreadable' }));
       for (const call of calls) {
         const failure = await unreachable(call);
         expect(failure.refused).toBe(status === 400 || status === 413);
         // Only a 2xx the reader refuses is unreadable.
         expect(failure.unreadable).toBeUndefined();
       }
+    }
+  });
+
+  it('reads a give-up answered 404 or 405 as a cell that does not know the call, logging nothing', async () => {
+    for (const status of [404, 405]) {
+      const { api, lines } = setUp(
+        await startCell(() => ({ status, json: { error: 'not_found' } })),
+      );
+      const call = { ...LEASE, reason: 'claim_unreadable', field: 'gitToken.token' } as const;
+      expect(await run(api.giveUp(SESSION, call))).toBe('unknown');
+      expect(lines).toEqual([]);
+      // Every other call keeps its rule: the cell is away.
+      await unreachable(api.release(SESSION, LEASE));
     }
   });
 

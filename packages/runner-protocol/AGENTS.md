@@ -761,7 +761,10 @@ the sender first. The order goes by direction, each on its own:
 
 - what the cloud app reads (the work query; the lease, update, batch, seal and
   give-up calls, with the messages they carry): the cloud app before the
-  runner;
+  runner. A runner that goes first anyway hears a 404 for a call the cloud
+  app has no route for yet; for the give-up, the one new call so far, it reads
+  that as a cloud app that does not know it (`packages/runner/AGENTS.md`), so
+  the claim's lease runs out there as it did before the call;
 - what the runner reads (the work, the claim, the renewal and a record's
   answers): the runner before the cloud app;
 - what the runner reads of its host (the host's lines, a record's lines among

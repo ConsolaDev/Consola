@@ -93,11 +93,12 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   Every 2xx body is read again with the protocol's reader, a refusal is
   `CellUnreachable` marked `unreadable`, with the field the reason named
   (`fieldOfReason`), and logged through `safeReason`; a 409 `lease_taken` is
-  `'taken'`, a 410 `'ended'`, a 409 `lease_lost` `'lost'`, and any other status,
-  a network failure or a timeout is `CellUnreachable`, which the caller tries
-  again, unless it is `refused` (a 400 or a 413: the cell read the call and
-  refused it, and the same call is answered the same). No line holds the
-  token. `work.ts` calls it: the long poll, the claims (each beside the poll,
+  `'taken'`, a 410 `'ended'`, a 409 `lease_lost` `'lost'`, a give-up's 404 or
+  405 `'unknown'` (a cell older than the call, with no route for it), and any
+  other status, a network failure or a timeout is `CellUnreachable`, which the
+  caller tries again, unless it is `refused` (a 400 or a 413: the cell read
+  the call and refused it, and the same call is answered the same). No line
+  holds the token. `work.ts` calls it: the long poll, the claims (each beside the poll,
   taking a slot, made again at its number for a lease term), each held lease's
   keeper (its renewals and its release) and the update sender (`makeWork`,
   `makeUpdateSender`, over one `LeaseBook`); a refused update is dropped, a
@@ -106,7 +107,10 @@ Imports point inward only; `src/boundary.test.ts` fails on any that does not.
   as if the cell were away, since the cell would answer the same: a claim's is
   given up at once and the cell told why (`giveUp`, the protocol's "A claim
   given up": `claim_unreadable` and the field, made again while the cell does
-  not answer, for a lease term, else its lease runs out at the cell). A
+  not answer, for a lease term, else its lease runs out at the cell; a cell
+  older than the call, `unknown`, is told once and never again, logged once,
+  and its lease runs out there, so its sweep ends the session `runner_lost`
+  as before the call was made). A
   renewal's landed at the cell, and a stop still comes by the long poll (a
   `stop` work), so what the runner misses is the renewal's expiry and any
   fresh git token in it: it is logged once per session, naming the field
@@ -1048,7 +1052,8 @@ session was claimed again with.
 `work.test.ts` holds the work over a stand-in cell and stand-in sessions: the
 claims, keepers, releases and update sender, a claim whose answer could not be
 read given up at once and the cell told why (again while it does not answer,
-until `lost`, or left to run out), a renewal that could not be read logged
+until `lost`, or left to run out; once alone to a cell that does not know the
+call), a renewal that could not be read logged
 once and renewed on, failing nothing while the git token held has time left or
 once a fresh one is read, and failing its session once, its lease still
 renewed, when that token is about to run out unheard, and the takeovers (one claimed
