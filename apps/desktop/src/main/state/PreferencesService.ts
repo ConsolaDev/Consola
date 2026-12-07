@@ -1,4 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import type { LinkTarget } from '../../shared/browser';
+import {
+  normalizeBrowserProfileSettings,
+  withDefaultProfile,
+  withNewProfile,
+  withProfileRemoved,
+  withProfileRenamed,
+} from '../../shared/browserProfiles';
+import type { BrowserProfile, BrowserProfileSettings } from '../../shared/browserProfiles';
 import {
   DEFAULT_PREFERENCES,
   isConversationRuntimeMode,
@@ -42,6 +51,7 @@ export function normalizePreferences(value: unknown): Preferences {
     conversationRuntimeMode: isConversationRuntimeMode(row.conversationRuntimeMode)
       ? row.conversationRuntimeMode
       : DEFAULT_PREFERENCES.conversationRuntimeMode,
+    ...normalizeBrowserProfileSettings(row),
   };
 }
 
@@ -75,6 +85,7 @@ export class PreferencesService {
       pendingAutoSettle: [...this.preferences.pendingAutoSettle],
       worktreeCleanup: { ...worktreeCleanup, runFinished: { ...worktreeCleanup.runFinished } },
       snoozePresets: this.preferences.snoozePresets.map((preset) => ({ ...preset })),
+      browserProfiles: this.preferences.browserProfiles.map((profile) => ({ ...profile })),
     };
   }
 
@@ -111,6 +122,35 @@ export class PreferencesService {
     this.update({ conversationRuntimeMode: mode });
   }
 
+  /**
+   * A blank browser profile, named "New profile" (with a number when that is taken), its id made
+   * here. Null at the cap. Its partitions are made when a tab first opens in it.
+   */
+  public addBrowserProfile(newId: () => string = randomUUID): BrowserProfile | null {
+    const added = withNewProfile(this.profileSettings(), newId());
+    if (!added) return null;
+    this.update(added.settings);
+    return { ...added.profile };
+  }
+
+  /** Renames one of the person's profiles; the built-in two keep their names. */
+  public renameBrowserProfile(id: unknown, name: unknown): void {
+    this.update(withProfileRenamed(this.profileSettings(), id, name));
+  }
+
+  /** The profile new tabs open in: Default or one of the person's. */
+  public setBrowserDefaultProfile(id: unknown): void {
+    this.update(withDefaultProfile(this.profileSettings(), id));
+  }
+
+  /**
+   * Forgets one of the person's profiles. Only the record: its tabs and data go first, in main
+   * (`browserProfileIpc`).
+   */
+  public removeBrowserProfile(id: unknown): void {
+    this.update(withProfileRemoved(this.profileSettings(), id));
+  }
+
   /** Apply a change from the person. Only the fields they can set. */
   public setAutoSettleDays(days: number): void {
     if (!Number.isFinite(days) || days < 0) return;
@@ -135,6 +175,11 @@ export class PreferencesService {
     return () => {
       this.listeners.delete(listener);
     };
+  }
+
+  private profileSettings(): BrowserProfileSettings {
+    const { browserProfiles, browserDefaultProfileId } = this.preferences;
+    return { browserProfiles, browserDefaultProfileId };
   }
 
   private update(patch: Partial<Preferences>): void {

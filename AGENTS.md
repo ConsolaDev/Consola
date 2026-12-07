@@ -1490,11 +1490,40 @@ leave a macOS guest blank for good. DevTools open in a window of their own
   `BrowserWindow` too, so "a Consola window" means one `createWindow`
   registered (`isConsolaContents`), and broadcasts go through
   `consolaWindows()`, never `BrowserWindow.getAllWindows()`.
-- **Logins are per workspace.** Its pages share the partition
-  `persist:consola-browser-<workspaceId>` (`browserPartitionFor`), whose
-  permission, device, screen-sharing and download rules `configurePartition`
-  (`sessionPolicy.ts`) sets once. Navigation and popups are guarded per guest
-  (`secureGuest`, `installPopupPolicy`), certificates per page.
+- **Logins are per workspace and profile.** Each browser profile has a
+  partition of its own in each workspace (`browserProfilePartition`):
+  Default keeps the workspace's `persist:consola-browser-<workspaceId>`
+  (`browserPartitionFor`), a profile of the person's has
+  `persist:consola-browser-<workspaceId>-p-<profileId>`, and Incognito
+  `consola-browser-<workspaceId>-incognito`, in memory only. Every partition
+  used gets the permission, device, screen-sharing and download rules
+  `configurePartition` (`sessionPolicy.ts`) sets once, one made only to be
+  cleared included. Navigation and popups are guarded per guest
+  (`secureGuest`, `installPopupPolicy`), certificates per page (approvals
+  are the workspace's, shared by its profiles).
+- **Profiles are t3code's, kept per workspace.** One list for the app
+  (`browserProfiles.ts`, in `preferences.json`: `browserProfiles`, at most
+  24, and `browserDefaultProfileId`), two built in (Default; Incognito, never
+  the default), made, renamed, set as the default, cleared and removed in
+  Settings › Browser (`BrowserProfilesOption`, `browserProfileIpc`). Main
+  makes every id and name and decides every partition: `decideAttach` takes
+  only a partition of a profile that exists, of the window's workspace (the
+  profiles reach it through `knowBrowserProfiles`), `did-attach-webview`
+  takes only one it vetted for that workspace, and binding to a tab only the
+  partition of the tab's own profile (`partitionForTab`,
+  `decideGuestBinding`). A tab's profile is fixed when it opens
+  (`BrowserTab.profileId`, absent for Default): a new tab, an agent's
+  included, opens in the person's default; the tab strip's "Open browser in
+  a profile" in any; a page's new tab in its opener's, as its popup window
+  is. The toolbar names a tab's profile when it is not the default
+  (`profileBadge`). Incognito tabs are never written to `browser-state.json`
+  nor their visits to the history, so a relaunch brings none back. "Clear
+  browsing data" clears every profile's partition of the workspace, and a
+  deleted workspace's go too. Clearing a profile clears its partition in
+  every workspace, its pages left open; removing one closes its tabs first,
+  clears its partition in every workspace, and only then forgets it, so a
+  failed clear can be tried again. A tab whose profile no run knows is
+  closed at launch.
 - **Electron says yes for a page unless told no.** Left alone it hands a
   page the first client certificate in the system store and the first
   matching Bluetooth device, and lets its `beforeunload` keep it.
@@ -1550,7 +1579,9 @@ leave a macOS guest blank for good. DevTools open in a window of their own
 
 An agent uses its session's tabs through the `consola_browser_*` tools, plain
 MCP tools, so nothing branches on a driver id; the tabs are the session's, so
-a harness switch leaves them alone.
+a harness switch leaves them alone. A tab an agent opens is in the person's
+default browser profile, as a new tab of theirs is; no tool names a profile
+yet.
 
 - **Tool authority comes from the endpoint.** The tools are on the session's
   own MCP server (`buildSessionServer`, `browserTools.addTo`), so the caller

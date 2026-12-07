@@ -146,6 +146,98 @@
   align-self: flex-start;
 }
 
+/* --- Settings → Browser → Browser profiles -----------------------------------
+
+   As t3code lays it out: the label and what it does beside "Add profile", then
+   one bordered list, a row per profile with its name, a Default badge and its
+   menu at the end. */
+.browser-profiles-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.browser-profiles-add {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.browser-profiles-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.browser-profile-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  background: var(--color-bg-primary);
+}
+
+.browser-profile-row + .browser-profile-row {
+  border-top: 1px solid var(--color-border);
+}
+
+.browser-profile-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+}
+
+.browser-profile-name-input.dialog-input {
+  width: 100%;
+  max-width: 224px;
+  height: 26px;
+}
+
+/* A literal radius: Radix's full radius is square inside its theme. */
+.browser-profile-badge {
+  flex-shrink: 0;
+  padding: 1px var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+
+.browser-profile-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+.browser-profile-more:hover,
+.browser-profile-more[data-state="open"] {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+/* The menu opens from inside the settings dialog, so it stacks above it. */
+.dropdown-content.browser-profile-menu {
+  z-index: calc(var(--z-modal) + 1);
+}
+
 /* --- Settings → Appearance → Remember the side panel's layout ---------------
 
    The checkbox beside the option's own label, level with its first line, and

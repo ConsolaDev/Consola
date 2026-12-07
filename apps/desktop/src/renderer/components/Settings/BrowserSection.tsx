@@ -1,3 +1,4 @@
+import { BrowserProfilesOption } from './BrowserProfilesOption';
 import { LinkTargetOption } from './LinkTargetOption';
 import './styles.css';
 
@@ -16,7 +17,7 @@ export function BrowserSection() {
       {/* Agent browser access */}
 
       <h3 className="settings-modal-group-title">Browsing</h3>
-      {/* Browser profiles */}
+      <BrowserProfilesOption />
       <LinkTargetOption />
       {/* Auto-show floating preview */}
       {/* Search engine */}

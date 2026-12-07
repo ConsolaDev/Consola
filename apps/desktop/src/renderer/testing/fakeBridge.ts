@@ -30,6 +30,13 @@ import type { AttentionState } from '../../shared/attention';
 import type { BranchFacts } from '../../shared/branchFacts';
 import type { BranchPullRequestAnswer } from '../../shared/branchPullRequest';
 import type { BrowserSnapshotMessage } from '../../shared/browser';
+import {
+  withDefaultProfile,
+  withNewProfile,
+  withProfileRemoved,
+  withProfileRenamed,
+} from '../../shared/browserProfiles';
+import type { BrowserProfileSettings } from '../../shared/browserProfiles';
 import { DEFAULT_DIMENSIONS } from '../../shared/constants';
 import type { Harness } from '../../shared/harness';
 import type { Labs } from '../../shared/labs';
@@ -250,6 +257,15 @@ export function installFakeBridge(target: Window = window): FakeBridge {
     change();
     emitTo('preferencesAPI', 'onChanged', [world.preferences]);
     return Promise.resolve();
+  }
+
+  /** Changes the browser profiles by main's own rules (`browserProfiles.ts`), then pushes them. */
+  function writeProfiles(
+    change: (settings: BrowserProfileSettings) => BrowserProfileSettings,
+  ): Promise<void> {
+    return writePreferences(() => {
+      Object.assign(world.preferences, change(world.preferences));
+    });
   }
 
   function defaults(): Bridge {
@@ -674,6 +690,19 @@ export function installFakeBridge(target: Window = window): FakeBridge {
           writePreferences(() => {
             world.preferences.conversationRuntimeMode = mode;
           }),
+        addBrowserProfile: async () => {
+          const added = withNewProfile(world.preferences, generateUuid());
+          if (!added) return null;
+          await writeProfiles(() => added.settings);
+          return structuredClone(added.profile);
+        },
+        renameBrowserProfile: (id, name) =>
+          writeProfiles((settings) => withProfileRenamed(settings, id, name)),
+        setBrowserDefaultProfile: (id) =>
+          writeProfiles((settings) => withDefaultProfile(settings, id)),
+        // Main clears each workspace's partition of it; the renderer only waits.
+        clearBrowserProfileData: async () => {},
+        removeBrowserProfile: (id) => writeProfiles((settings) => withProfileRemoved(settings, id)),
         onChanged: listen('preferencesAPI', 'onChanged'),
       },
       worktreeCleanupAPI: {

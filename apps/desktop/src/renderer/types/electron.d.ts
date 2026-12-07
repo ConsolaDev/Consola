@@ -8,6 +8,7 @@ import type {
 } from '../../shared/worktreeCleanup';
 import type { AppUpdateAPI } from '../../shared/appUpdates';
 import type { BrowserAPI, LinkTarget } from '../../shared/browser';
+import type { BrowserProfile } from '../../shared/browserProfiles';
 import type { OpenInAPI } from '../../shared/openIn';
 import type { ConversationAPI } from '../../shared/machineConversation';
 import type { Labs } from '../../shared/labs';
@@ -124,6 +125,15 @@ export interface PreferencesAPI {
   setSnoozeAtUsageLimit: (on: boolean) => Promise<void>;
   /** The access mode the person last chose in a conversation's switcher (new ones open in it). */
   setConversationRuntimeMode: (mode: Preferences['conversationRuntimeMode']) => Promise<void>;
+  /** A blank browser profile; main names it and makes its id. Null at the cap. */
+  addBrowserProfile: () => Promise<BrowserProfile | null>;
+  renameBrowserProfile: (id: string, name: string) => Promise<void>;
+  /** The profile new tabs open in. */
+  setBrowserDefaultProfile: (id: string) => Promise<void>;
+  /** Clears a profile's cookies and cache in every workspace; rejects when it could not. */
+  clearBrowserProfileData: (id: string) => Promise<void>;
+  /** Closes a profile's tabs, clears its data in every workspace, then removes it; rejects when the data stayed. */
+  removeBrowserProfile: (id: string) => Promise<void>;
   onChanged: (callback: (preferences: Preferences) => void) => () => void;
 }
 

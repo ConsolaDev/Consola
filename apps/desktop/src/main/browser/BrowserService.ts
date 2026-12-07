@@ -10,6 +10,15 @@ import type {
   BrowserTabLive,
   SessionBrowser,
 } from '../../shared/browser';
+import {
+  browserProfileIds,
+  browserProfilePartition,
+  DEFAULT_BROWSER_PROFILE_ID,
+  defaultBrowserProfileId,
+  INCOGNITO_BROWSER_PROFILE_ID,
+  tabProfileId,
+} from '../../shared/browserProfiles';
+import type { BrowserProfileSettings } from '../../shared/browserProfiles';
 import type { ZoomStep } from '../../shared/browserTools';
 import { IPC_CHANNELS } from '../../shared/constants';
 import type { BrowserStateStore } from './BrowserStateStore';
@@ -33,8 +42,13 @@ export interface BrowserServiceDeps {
   /** The window currently holding a workspace; at most one does. */
   findWindowForWorkspace(workspaceId: string): BrowserWindow | undefined;
   send(window: BrowserWindow, channel: string, payload: BrowserSnapshotMessage): void;
-  /** Wipes a workspace's cookies, storage and cache (its partition). */
+  /** Wipes a workspace's cookies, storage and cache (its partition of every profile). */
   clearPartition(workspaceId: string): Promise<void> | void;
+  /**
+   * The person's browser profiles and the one new tabs open in, read at each
+   * use. Defaults to the built-in two with Default the default, for tests.
+   */
+  browserProfiles?(): BrowserProfileSettings;
   /** Where certificate approvals live. Defaults to a fresh set, for tests. */
   certificates?: CertificateTrust;
   now?(): number;
@@ -81,6 +95,10 @@ interface LiveGuest {
   unsubscribe(): void;
 }
 
+function isIncognito(tab: BrowserTab): boolean {
+  return tabProfileId(tab) === INCOGNITO_BROWSER_PROFILE_ID;
+}
+
 type LiveFields = Pick<
   BrowserTabLive,
   'loading' | 'canGoBack' | 'canGoForward' | 'error' | 'favicon'
@@ -94,6 +112,11 @@ type LiveFields = Pick<
 export type PageAvailability = 'ready' | 'missing' | 'blank' | 'no-window';
 
 const IDLE: LiveFields = { loading: false, canGoBack: false, canGoForward: false };
+
+const NO_PROFILES: BrowserProfileSettings = {
+  browserProfiles: [],
+  browserDefaultProfileId: DEFAULT_BROWSER_PROFILE_ID,
+};
 
 /**
  * The in-app browser's tabs and the guests behind them.
@@ -171,19 +194,27 @@ export class BrowserService {
    * `keepActiveTab` opens it behind the tab showing, which it replaces only
    * when there is none: an agent's tab must not take the page the person is
    * looking at.
+   *
+   * `profileId` is the browser profile it opens in, fixed for its life: one
+   * that exists, else it is refused. Without one it opens in the person's
+   * default profile, as every agent's tab does.
    */
   public openTab(
     sessionId: string,
     url: string,
     openedBy: BrowserTab['openedBy'],
-    options: { keepActiveTab?: boolean } = {},
+    options: { keepActiveTab?: boolean; profileId?: string } = {},
   ): BrowserTab | null {
     if (!this.deps.workspaceIdForSession(sessionId)) return null;
     if (url !== '' && !isAllowedPageUrl(url)) return null;
+    const profileId = options.profileId ?? defaultBrowserProfileId(this.profiles());
+    if (!this.isProfile(profileId)) return null;
     const session = this.deps.store.getSession(sessionId) ?? { tabs: [], activeTabId: null };
     if (session.tabs.length >= MAX_TABS_PER_SESSION) return null;
 
     const tab: BrowserTab = { id: this.newId(), url, title: '', openedBy };
+    // Default is a tab with no profile named, as every tab was before profiles.
+    if (profileId !== DEFAULT_BROWSER_PROFILE_ID) tab.profileId = profileId;
     const activeTabId = options.keepActiveTab && session.activeTabId ? session.activeTabId : tab.id;
     this.deps.store.setSession(sessionId, { tabs: [...session.tabs, tab], activeTabId });
     this.pushSnapshot(sessionId);
@@ -240,7 +271,7 @@ export class BrowserService {
     return true;
   }
 
-  /** The page committed an address: remember it, and the visit. */
+  /** The page committed an address: remember it, and the visit, unless the tab is Incognito. */
   public recordCommit(tabId: string, url: string, title: string): void {
     const found = this.find(tabId);
     if (!found) return;
@@ -251,6 +282,8 @@ export class BrowserService {
     if (shown === 'unreachable' || shown === 'certificate') return;
     if (!isAllowedPageUrl(url)) return;
     this.updateTab(tabId, { url, title });
+    // An Incognito tab's visits are kept out of the history, as its data is kept off the disk.
+    if (isIncognito(found.tab)) return;
     const workspaceId = this.deps.workspaceIdForSession(found.sessionId);
     if (workspaceId && isAllowedPageUrl(url)) {
       this.deps.store.addHistory(workspaceId, { url, title, at: this.now() });
@@ -265,7 +298,7 @@ export class BrowserService {
   private titleLatestVisit(tabId: string, title: string): void {
     const found = this.find(tabId);
     const workspaceId = found && this.deps.workspaceIdForSession(found.sessionId);
-    if (!found || !workspaceId) return;
+    if (!found || !workspaceId || isIncognito(found.tab)) return;
     const latest = this.deps.store.getHistory(workspaceId)[0];
     if (latest && latest.url === found.tab.url && latest.title !== title) {
       this.deps.store.addHistory(workspaceId, { ...latest, title });
@@ -275,6 +308,41 @@ export class BrowserService {
   public tabBelongsToWorkspace(tabId: string, workspaceId: string): boolean {
     const found = this.find(tabId);
     return !!found && this.deps.workspaceIdForSession(found.sessionId) === workspaceId;
+  }
+
+  // --- Profiles ---
+
+  /**
+   * The partition a tab's page must live in: its profile's, in its workspace.
+   * Undefined for a tab of another workspace, or one whose profile is gone.
+   */
+  public partitionForTab(tabId: string, workspaceId: string): string | undefined {
+    const tab = this.find(tabId)?.tab;
+    if (!tab || !this.tabBelongsToWorkspace(tabId, workspaceId)) return undefined;
+    const profileId = tabProfileId(tab);
+    return this.isProfile(profileId) ? browserProfilePartition(workspaceId, profileId) : undefined;
+  }
+
+  /**
+   * Closes every tab, of every session, whose profile `gone` names, its page
+   * first: a profile removed (whose data is cleared next, and a live page
+   * would write it again), or tabs from a file whose profile no longer exists,
+   * whose page no partition would take.
+   */
+  public closeProfileTabs(gone: (profileId: string) => boolean): void {
+    for (const sessionId of this.deps.store.sessionIds()) {
+      for (const tab of this.deps.store.getSession(sessionId)?.tabs ?? []) {
+        if (gone(tabProfileId(tab))) this.closeTab(tab.id);
+      }
+    }
+  }
+
+  private profiles(): BrowserProfileSettings {
+    return this.deps.browserProfiles?.() ?? NO_PROFILES;
+  }
+
+  private isProfile(profileId: string): boolean {
+    return browserProfileIds(this.profiles()).includes(profileId);
   }
 
   // --- Guest actions ---

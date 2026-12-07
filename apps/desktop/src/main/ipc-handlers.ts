@@ -32,12 +32,18 @@ import { CaptureStore } from './browser/CaptureStore';
 import { LocalServers } from './browser/LocalServers';
 import { browserTools } from './browser/browserTools';
 import { registerBrowserHandlers } from './browser/browserIpc';
-import { onGuestAttached } from './browser/guestPolicy';
+import { registerBrowserProfileHandlers } from './browser/browserProfileIpc';
+import { knowBrowserProfiles, onGuestAttached } from './browser/guestPolicy';
+import {
+  browserProfileIds,
+  tabProfileId,
+  workspaceProfilePartitions,
+} from '../shared/browserProfiles';
 import { placePopupTab } from './browser/popupPolicy';
 import { installPopupPolicy } from './browser/popupWindows';
 import { exposeToTests, isBackgroundTest, isTest } from './test-mode';
 import { forwardGuestShortcuts } from './browser/guestShortcuts';
-import { clearBrowsingData, gateDownloads, partitionFor } from './browser/sessionPolicy';
+import { clearBrowsingData, configurePartition, gateDownloads } from './browser/sessionPolicy';
 import type { DownloadPlaces } from './browser/sessionPolicy';
 import { createDownloadGate, SessionDownloads } from './browser/downloadGate';
 import { PersonInput, watchPersonInput } from './browser/PersonInput';
@@ -392,6 +398,16 @@ export function setupIpcHandlers(): boolean {
   browserStore.load();
   // Screenshots sent to a session, as files its agent can read.
   const captures = new CaptureStore(path.join(app.getPath('userData'), 'browser-captures'));
+  // A browser partition's session, its rules set before anything uses it:
+  // the one a page attaches in, and one made only to be cleared.
+  const partitionSession = (partition: string) => {
+    const target = electronSession.fromPartition(partition);
+    configurePartition(partition, target);
+    return target;
+  };
+  // Which browser profiles exist: the guest policy refuses a page in any other's partition.
+  const profileIds = () => browserProfileIds(preferences.get());
+  knowBrowserProfiles(profileIds);
   const browser = new BrowserService({
     store: browserStore,
     workspaceIdForSession: (sessionId) =>
@@ -400,18 +416,27 @@ export function setupIpcHandlers(): boolean {
         .find((workspace) => workspace.sessions.some((session) => session.id === sessionId))?.id,
     findWindowForWorkspace: (workspaceId) => findWindowForWorkspace(workspaceId) ?? undefined,
     send: (window, channel, payload) => window.webContents.send(channel, payload),
-    // Logged and rethrown: a deleted workspace's caller already ignores the
-    // rejection, while "Clear browsing data" must tell the person it failed.
+    // Every profile's partition of the workspace. Logged and rethrown: a
+    // deleted workspace's caller already ignores the rejection, while "Clear
+    // browsing data" must tell the person it failed.
     clearPartition: async (workspaceId) => {
       try {
-        await clearBrowsingData(electronSession.fromPartition(partitionFor(workspaceId)));
+        await Promise.all(
+          workspaceProfilePartitions(workspaceId, profileIds()).map((partition) =>
+            clearBrowsingData(partitionSession(partition)),
+          ),
+        );
       } catch (error) {
         console.error(`Could not clear the browser data of workspace ${workspaceId}:`, error);
         throw error;
       }
     },
+    browserProfiles: () => preferences.get(),
   });
   browserService = browser;
+  // A tab kept from a run whose profiles this one does not have: no partition
+  // would take its page, so it goes.
+  browser.closeProfileTabs((profileId) => !profileIds().includes(profileId));
   // An agent's calls on a tab, and the Playwright connections behind them. A
   // connection ends with the page it drives.
   // A tab whose page an agent's call is what loads is in the agent's hands
@@ -533,7 +558,12 @@ export function setupIpcHandlers(): boolean {
           agentCallInFlight: opener?.agentActive ?? false,
           openerHands: openerTabId ? personInput.handsOf(openerTabId, openerOpenedBy) : 'person',
         });
-        void browser.openTab(sessionId, url, openedBy, { keepActiveTab: !activate });
+        // In its opener's profile, as a popup window is: a sign-in it starts sees the same cookies.
+        const placement: { keepActiveTab: boolean; profileId?: string } = {
+          keepActiveTab: !activate,
+        };
+        if (opener) placement.profileId = tabProfileId(opener);
+        void browser.openTab(sessionId, url, openedBy, placement);
       },
       popups: browser.popups,
       certificates: browser.certificates,
@@ -574,12 +604,21 @@ export function setupIpcHandlers(): boolean {
     },
     saveCapture: (sessionId, png) => captures.write(sessionId, png),
     webContentsFromId: (id) => electronWebContents.fromId(id),
-    sessionForWorkspace: (workspaceId) => electronSession.fromPartition(partitionFor(workspaceId)),
+    sessionForPartition: partitionSession,
     personNavigated: (tabId) => personInput.notePersonNavigation(tabId),
+  });
+  const profileHandlers = registerBrowserProfileHandlers({
+    ipc: ipcMain,
+    preferences,
+    browser,
+    workspaceIds: () => workspaces.getAll().map((workspace) => workspace.id),
+    clearPartition: (partition) => clearBrowsingData(partitionSession(partition)),
   });
   browserHandlers = {
     remove: () => {
       registered.remove();
+      profileHandlers.remove();
+      knowBrowserProfiles(null);
       stopWatchingGuests();
       stopForgettingPages();
       stopDetachingWindows();

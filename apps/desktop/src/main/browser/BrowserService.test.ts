@@ -2,8 +2,10 @@ import { EventEmitter } from 'node:events';
 import type { BrowserWindow, WebContents } from 'electron';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
-import { MAX_TABS_PER_SESSION } from '../../shared/browser';
+import { browserPartitionFor, MAX_TABS_PER_SESSION } from '../../shared/browser';
 import type { BrowserSessionSnapshot } from '../../shared/browser';
+import { browserProfilePartition, DEFAULT_BROWSER_PROFILE_ID } from '../../shared/browserProfiles';
+import type { BrowserProfileSettings } from '../../shared/browserProfiles';
 import { IPC_CHANNELS } from '../../shared/constants';
 import { BrowserService, CRASH_RETRY_LIMIT, CRASH_RETRY_WINDOW_MS } from './BrowserService';
 import { BrowserStateStore, MAX_STORED_ADDRESS_CHARS } from './BrowserStateStore';
@@ -1578,5 +1580,77 @@ describe('sign-in', () => {
     const waiting = ask(guest, URL_S);
     service.detachWindow(window);
     expect(waiting.callback).toHaveBeenCalledWith();
+  });
+});
+
+describe('profiles', () => {
+  let settings: BrowserProfileSettings;
+  let profiled: BrowserService;
+
+  beforeEach(() => {
+    settings = {
+      browserProfiles: [{ id: 'work', name: 'Work', kind: 'persistent' }],
+      browserDefaultProfileId: DEFAULT_BROWSER_PROFILE_ID,
+    };
+    profiled = new BrowserService({
+      store,
+      workspaceIdForSession: (id) => sessionWorkspace[id],
+      findWindowForWorkspace: (w) => (w === 'w1' ? winA : w === 'w2' ? winB : undefined),
+      send: () => {},
+      clearPartition,
+      browserProfiles: () => settings,
+      now: () => now,
+      newId: () => `tab${++ids}`,
+    });
+  });
+
+  it('opens a tab in the profile the person made the default, and an agent’s too', () => {
+    expect(profiled.openTab('s1', '', 'person')).not.toHaveProperty('profileId');
+    settings = { ...settings, browserDefaultProfileId: 'work' };
+    expect(profiled.openTab('s1', '', 'person')).toMatchObject({ profileId: 'work' });
+    expect(profiled.openTab('s1', 'https://a.com/', 'agent')).toMatchObject({ profileId: 'work' });
+  });
+
+  it('opens a tab in the profile named, and refuses one that does not exist', () => {
+    expect(profiled.openTab('s1', '', 'person', { profileId: 'work' })).toMatchObject({
+      profileId: 'work',
+    });
+    expect(profiled.openTab('s1', '', 'person', { profileId: 'incognito' })).toMatchObject({
+      profileId: 'incognito',
+    });
+    expect(profiled.openTab('s1', '', 'person', { profileId: 'gone' })).toBeNull();
+    expect(profiled.listFor('s1')).toHaveLength(2);
+  });
+
+  it("names the partition of a tab's own profile, in its own workspace only", () => {
+    profiled.openTab('s1', '', 'person', { profileId: 'work' });
+    profiled.openTab('s1', '', 'person');
+    expect(profiled.partitionForTab('tab1', 'w1')).toBe(browserProfilePartition('w1', 'work'));
+    expect(profiled.partitionForTab('tab2', 'w1')).toBe(browserPartitionFor('w1'));
+    expect(profiled.partitionForTab('tab1', 'w2')).toBeUndefined();
+    // A profile removed leaves its tab with no partition to live in.
+    settings = { ...settings, browserProfiles: [] };
+    expect(profiled.partitionForTab('tab1', 'w1')).toBeUndefined();
+  });
+
+  it("closes every session's tabs of a profile, its pages first, and leaves the rest", () => {
+    profiled.openTab('s1', 'https://a.com/', 'person', { profileId: 'work' });
+    profiled.openTab('s1', 'https://b.com/', 'person');
+    profiled.openTab('s3', 'https://c.com/', 'person', { profileId: 'work' });
+    const guest = new FakeGuest(11);
+    profiled.bindGuest('tab1', guest.asWebContents(), winA);
+    profiled.closeProfileTabs((profileId) => profileId === 'work');
+    blanked(guest);
+    expect(profiled.listFor('s1').map((tab) => tab.id)).toEqual(['tab2']);
+    expect(profiled.listFor('s3')).toEqual([]);
+  });
+
+  it("keeps an Incognito tab's visits out of the history", () => {
+    profiled.openTab('s1', 'https://a.com/', 'person', { profileId: 'incognito' });
+    profiled.openTab('s1', 'https://b.com/', 'person', { profileId: 'work' });
+    profiled.recordCommit('tab1', 'https://a.com/secret', 'Secret');
+    profiled.recordCommit('tab2', 'https://b.com/', 'B');
+    expect(profiled.listFor('s1')[0]).toMatchObject({ url: 'https://a.com/secret' });
+    expect(store.getHistory('w1').map((visit) => visit.url)).toEqual(['https://b.com/']);
   });
 });

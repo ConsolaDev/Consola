@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { browserPartitionFor } from '../../../shared/browser';
 import type { BrowserTabSnapshot } from '../../../shared/browser';
+import { browserProfilePartition, tabProfileId } from '../../../shared/browserProfiles';
 import { browserBridge } from '../../services/browserBridge';
 import {
   dropAuthRequest,
@@ -68,8 +68,8 @@ const NONE: ReadonlySet<string> = new Set();
  * panel hides or an overlay covers it, and remounts with every session
  * switch): they live here, in one parent, in the order they
  * were created (`hostOrder`), and are only ever added or removed. Each keeps
- * the address and partition it was created with; every later navigation goes
- * through main.
+ * the address and partition it was created with (its tab's profile's, in the
+ * workspace, which main checks); every later navigation goes through main.
  */
 export function BrowserHost() {
   const workspaceId = useNavigationStore((state) => state.activeWorkspaceId);
@@ -138,7 +138,7 @@ export function BrowserHost() {
             key={key}
             sessionId={hosted.sessionId}
             tab={hosted.tab}
-            partition={browserPartitionFor(workspaceId)}
+            partition={browserProfilePartition(workspaceId, tabProfileId(hosted.tab))}
             presence={pagePresence(hosted.tab.id, visible, mustKeepPainting(hosted.tab))}
             onRefused={refuse}
           />

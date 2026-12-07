@@ -17,9 +17,10 @@ export const BROWSER_PARTITION_PREFIX = 'persist:consola-browser-';
 
 /**
  * One persistent partition per workspace: cookies and logins are shared by
- * its sessions, and never by another workspace. The renderer needs the same
- * string for the `<webview partition>` attribute that main's guest policy
- * checks, so both build it here.
+ * its sessions, and never by another workspace. It is the Default profile's;
+ * every other profile has one of its own beside it (`browserProfilePartition`).
+ * The renderer needs the same string for the `<webview partition>` attribute
+ * that main's guest policy checks, so both build it here.
  */
 export function browserPartitionFor(workspaceId: string): string {
   return `${BROWSER_PARTITION_PREFIX}${workspaceId}`;
@@ -34,6 +35,11 @@ export interface BrowserTab {
   title: string;
   /** Who opened the page: an agent's page is flagged until the person looks. */
   openedBy: 'person' | 'agent';
+  /**
+   * The browser profile the tab opened in, fixed for its life (`browserProfiles.ts`). Absent for
+   * Default, as every tab was before profiles: read it with `tabProfileId`.
+   */
+  profileId?: string;
 }
 
 export interface SessionBrowser {
@@ -174,8 +180,11 @@ export interface BrowserCredentials {
  */
 export interface BrowserAPI {
   get(sessionId: string): Promise<BrowserSessionSnapshot>;
-  /** Opens a tab (empty `url` for a blank one) and makes it active. Null when refused. */
-  open(sessionId: string, url: string): Promise<BrowserTab | null>;
+  /**
+   * Opens a tab (empty `url` for a blank one) and makes it active, in the profile named, else the
+   * person's default one. Null when refused.
+   */
+  open(sessionId: string, url: string, profileId?: string): Promise<BrowserTab | null>;
   close(tabId: string): Promise<void>;
   activate(tabId: string): Promise<void>;
   /** False when the address is not a web address or the tab is not the window's. */
@@ -208,7 +217,7 @@ export interface BrowserAPI {
   continueCertificate(tabId: string): Promise<boolean>;
   /** Answers a sign-in request with credentials, or null to cancel it. */
   answerAuth(id: string, credentials: BrowserCredentials | null): Promise<void>;
-  /** Wipes the sender's workspace's cookies, storage, cache, history and certificate approvals. */
+  /** Wipes the sender's workspace's cookies, storage and cache in every profile, its history and certificate approvals. */
   clearData(): Promise<void>;
   /** Binds a mounted, attached `<webview>` (by its `getWebContentsId()`) to its tab. */
   attach(tabId: string, webContentsId: number): Promise<boolean>;

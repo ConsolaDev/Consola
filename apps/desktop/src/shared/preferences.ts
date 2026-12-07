@@ -1,5 +1,7 @@
 import type { AttentionRecord } from './attention';
 import type { LinkTarget } from './browser';
+import { DEFAULT_BROWSER_PROFILE_ID } from './browserProfiles';
+import type { BrowserProfile } from './browserProfiles';
 import { DEFAULT_WORKTREE_CLEANUP_RULES } from './worktreeCleanup';
 import type { WorktreeCleanupRules } from './worktreeCleanup';
 import { DEFAULT_SNOOZE_PRESETS } from './snooze';
@@ -38,6 +40,13 @@ export interface Preferences {
    * with every open; a conversation the host already holds keeps its own.
    */
   conversationRuntimeMode: ConversationRuntimeMode;
+  /**
+   * The person's own browser profiles (`browserProfiles.ts`), at most 24. Default and Incognito are
+   * built in and never stored.
+   */
+  browserProfiles: BrowserProfile[];
+  /** The profile a new tab opens in: Default or one of the person's, never Incognito. */
+  browserDefaultProfileId: string;
 }
 
 /**
@@ -85,6 +94,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   snoozeAtUsageLimit: false,
   linkTarget: 'system',
   conversationRuntimeMode: 'approval-required',
+  browserProfiles: [],
+  browserDefaultProfileId: DEFAULT_BROWSER_PROFILE_ID,
 };
 
 /**
