@@ -275,10 +275,29 @@ describe('scrubbing every line', () => {
     ],
     ['a Bearer credential', 'sent Bearer eyJhbGciOi.payload.sig-_~+/=', 'sent Bearer [redacted]'],
     ['a Basic credential', 'sent Basic dXNlcjpwYXNz==', 'sent Basic [redacted]'],
+    [
+      'the query of a URL glued to a long word',
+      `${'x'.repeat(40)}https://h.example/p?token=t1 done`,
+      `${'x'.repeat(40)}https://h.example/p?[redacted] done`,
+    ],
   ])('replaces %s', (_, message, scrubbed) => {
     const { log, lines } = memoryLog();
     log.info(message, { field: message });
     expect(lines()[0]).toMatchObject({ msg: scrubbed, field: scrubbed });
+  });
+
+  it.each([
+    ['a word', 'a'.repeat(512 * 1024)],
+    ['base64', 'Zm9v'.repeat(128 * 1024)],
+    ['scheme characters', 'ab+c.d-'.repeat(75 * 1024)],
+    ['one URL', `https://${'a'.repeat(512 * 1024)}`],
+    ['URLs end to end', 'a://'.repeat(128 * 1024)],
+  ])('scrubs half a mebibyte of %s with no space in it within a second', (_, message) => {
+    const { log, lines } = memoryLog();
+    const started = performance.now();
+    log.info(message);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(lines()).toHaveLength(1);
   });
 
   it('keeps the line valid JSON when a URL sits beside escaped characters', () => {

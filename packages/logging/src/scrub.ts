@@ -68,10 +68,13 @@ const CREDENTIAL_PARAMS = [
 // does, so a replacement never leaves an escape half done.
 const escaped = String.raw`\\(?:u[0-9a-fA-F]{4}|[\\/bf])`;
 const run = (stop: string) => `(?:[^\\s"\\\\${stop}]|${escaped})*`;
-const SCHEME = '[a-zA-Z][a-zA-Z0-9+.-]*://';
+// At most 32 characters, so a long run of letters with no `://` costs each position a few steps,
+// not the rest of the run: unbounded, a 32 KiB word took a second and 512 KiB minutes.
+const SCHEME = '[a-zA-Z][a-zA-Z0-9+.-]{0,31}://';
 
 const USER_INFO = new RegExp(`(${SCHEME})[^\\s"\\\\/?#@]+@`, 'g');
-const QUERY = new RegExp(`(${SCHEME}${run('?#')})\\?${run('')}`, 'g');
+// Every URL matches, its query string or not, so none is read again from a later position.
+const URL_WITH_QUERY = new RegExp(`(${SCHEME}${run('?#')})(\\?${run('')})?`, 'g');
 const CREDENTIAL_PARAM = new RegExp(`([?&](?:${CREDENTIAL_PARAMS.join('|')})=)${run('&#')}`, 'gi');
 const AUTH_SCHEME = /\b([Bb]earer|Basic)\s+[A-Za-z0-9._~+/-]+=*/g;
 
@@ -96,7 +99,9 @@ export function scrub(text: string, secrets: Iterable<string>): string {
   for (const form of formsOf(secrets)) out = out.split(form).join(REDACTED);
   return out
     .replaceAll(USER_INFO, `$1${REDACTED}@`)
-    .replaceAll(QUERY, `$1?${REDACTED}`)
+    .replaceAll(URL_WITH_QUERY, (url, beforeQuery: string, query?: string) =>
+      query === undefined ? url : `${beforeQuery}?${REDACTED}`,
+    )
     .replaceAll(CREDENTIAL_PARAM, `$1${REDACTED}`)
     .replaceAll(AUTH_SCHEME, `$1 ${REDACTED}`);
 }
