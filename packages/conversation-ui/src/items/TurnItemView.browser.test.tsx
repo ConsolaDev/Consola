@@ -139,10 +139,11 @@ describe('every item kind', () => {
       expect(row?.querySelector('.cui-notice'), status).not.toBeNull();
       expect(row?.textContent, status).toBe(words);
       expect(container.querySelector('.cui-command'), status).toBeNull();
+      expect(container.querySelector('.cui-log-label'), status).toBeNull();
     }
   });
 
-  it("draws an agent's command in the preparation's very words as a command, with its output", async () => {
+  it("draws an agent's command in the preparation's very words as a command", async () => {
     // An agent may run anything: its words never make it read as the host's quiet line.
     const command: OrchestrationV2TurnItem = {
       ...ITEM_FIXTURES.command_execution,
@@ -153,9 +154,8 @@ describe('every item kind', () => {
     };
     const { container } = await render(<TurnItemView item={command} />);
     expect(container.querySelector('.cui-notice')).toBeNull();
-    expect(container.querySelector('.cui-command')?.textContent).toBe('$ Preparing workspace');
-    expect(container.querySelector('.cui-disclosure summary')?.textContent).toBe('Output');
-    expect(container.querySelector('.cui-disclosure pre')?.textContent).toBe('rm -rf the checkout');
+    // A step of the work log, its title as its line, as any command's description is.
+    expect(container.querySelector('.cui-log-label')?.textContent).toBe('Workspace ready');
     expect(container.textContent).not.toContain('Set up a worktree');
   });
 

@@ -16,6 +16,8 @@ import type { ComponentProps } from 'react';
 import { userEvent } from 'vite-plus/test/browser';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 
+import { workspacePreparationTurnItemId } from '@consola/conversation/worktrees';
+
 import type { CommandOutputUpdate, ConversationItemSource } from '../items/itemSource.ts';
 import { contrastOf } from '../testing/contrast.ts';
 import { frames, render } from '../testing/render.tsx';
@@ -156,6 +158,40 @@ describe('a finished turn', () => {
   it('draws the same without a host: a stored record', async () => {
     const { container } = await draw(turn, { status: undefined, itemSource: undefined });
     expect(line(container, 'Worked for 12m 40s')).toBeDefined();
+  });
+
+  it("keeps the host's worktree preparation its own quiet line, never a step of the log", async () => {
+    // The orchestration records a first message's wait for its worktree as a command of the run,
+    // told apart by its id alone.
+    const preparation: OrchestrationV2TurnItem = {
+      ...command('preparation', 'Preparing workspace', { at: 1, title: 'Workspace ready' }),
+      id: workspacePreparationTurnItemId(RUN_1),
+    };
+    const { container } = await draw(
+      threadOf(
+        [
+          prompt('ask', 'Fix it.'),
+          preparation,
+          command('a', 'git status', { at: 2 }),
+          command('b', 'pnpm test', { at: 4 }),
+          answer('end', 'Fixed.', { at: 760 }),
+        ],
+        [run(RUN_1, 'completed', { from: 0, to: 760 })],
+      ),
+    );
+    const notice = () => container.querySelector('.cui-notice');
+    // The turn's fold hides its steps, never the line.
+    expect(notice()?.textContent).toBe('Set up a worktree');
+    await press(container, 'Worked for');
+    expect(container.textContent).toContain('Ran 2 commands');
+    expect(container.textContent).not.toContain('Ran 3 commands');
+    await press(container, 'Ran 2 commands');
+    const labels = [...container.querySelectorAll('.cui-log-label')].map(
+      (each) => each.textContent,
+    );
+    expect(labels).toContain('git status');
+    expect(labels.join(' ')).not.toContain('Preparing workspace');
+    expect(notice()?.textContent).toBe('Set up a worktree');
   });
 });
 
