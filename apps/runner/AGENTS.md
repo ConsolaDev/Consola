@@ -675,7 +675,7 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
   `version()` moves. `hostUrl` is the provider's
   address, checked as an origin, never the sandbox's text. Stdout stays empty.
 - **Logging.** The runner's log is one `@consola/logging` logger
-  (`runnerLog`, the root `AGENTS.md`'s "Logging"), made by `main` over the
+  (`runnerLog`; `packages/logging/AGENTS.md`), made by `main` over the
   one `SessionSecrets` it hands `parseRunnerArgs`, so every line is scrubbed
   of what the set holds as it is written: the pool's secret and the E2B key
   for good, and each held session's key, tokens and sandbox headers. Each

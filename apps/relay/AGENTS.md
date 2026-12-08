@@ -489,8 +489,8 @@ Every other path (`/healthz/more` too) is the door's.
 
 ## Logging
 
-The relay logs through `@consola/logging` (the root `AGENTS.md`,
-"Logging"): one JSON line per event on stdout, with its level, the request's
+The relay logs through `@consola/logging`
+(`packages/logging/AGENTS.md`): one JSON line per event on stdout, with its level, the request's
 id and the active span's ids. The use cases keep their own port, `Log` in
 `application/ports.ts` (`debug`, `info`, `warn`, `error`, `child`), and never
 import the logger. `main.ts` makes the one logger,

@@ -2451,8 +2451,8 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   (`httpSession: null`): each is the `404` of an unknown path. Its environment names the machine
   (`hostEnvironment`, `namesMachine: true`), its id the session's.
 - **Harness records become instances.** A record is the desktop's `Harness` launch fields
-  (`HarnessRecord`: `id`, `driverId`, `binaryPath?`, `configDir?`, `extraArgs`; root `AGENTS.md`,
-  "Harnesses Are Launch Descriptions"), handed in with each open. `harnessInstanceOf` makes it
+  (`HarnessRecord`: `id`, `driverId`, `binaryPath?`, `configDir?`, `extraArgs`;
+  `apps/desktop/docs/harnesses.md`, "Harnesses Are Launch Descriptions"), handed in with each open. `harnessInstanceOf` makes it
   t3's provider instance `harness-<id>` (never a default instance's id, which is a driver kind)
   on its CLI's driver (`claude` → `claudeAgent`, `codex` → `codex`; Antigravity's, whose harness
   the host does not register, is refused in words), with `binaryPath`, `homePath` (the config
@@ -2582,7 +2582,7 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
     is, is the owner's call.
 
   A session with a tool policy never reaches the machine host: those stay terminal sessions,
-  launched `--restricted` (root `AGENTS.md`, "Never Type Into a Confirmation Menu").
+  launched `--restricted` (`apps/desktop/docs/terminals.md`, "Never Type Into a Confirmation Menu").
 - **Settings of harnesses it does not register.** The settings file is the machine host's own, in
   its state folder, and only it writes instances there, from records of the drivers it runs: no
   instance of a harness it does not register is ever in it, so `HOST_SETTINGS_FORMS` (all five
@@ -2615,8 +2615,8 @@ consola-machine-host --state-dir <dir> [--socket <path, default <dir>/socket/hos
   holds its own), and `machineBundle.test.ts` runs a Claude turn from a stage. It refuses any
   `@anthropic-ai/claude-agent-sdk-<platform>`, and a folder that holds anything but an earlier
   stage. `package.json` names the run-time packages as its dependencies. The desktop's packaging
-  runs it once per architecture it packs (`apps/desktop/scripts/machine-host-pack.mjs`, root
-  `AGENTS.md`, "Build Outputs"), and the app carries the stage in
+  runs it once per architecture it packs (`apps/desktop/scripts/machine-host-pack.mjs`,
+  `apps/desktop/docs/architecture.md`, "Build Outputs"), and the app carries the stage in
   `Contents/Resources/machine-host/`, where Electron's own Node (`ELECTRON_RUN_AS_NODE`, Node 24
   in Electron 43) starts it.
 - **Tests.** `adapters/socketPath.test.ts` (the socket's modes, a socket admitted with no end, the
@@ -2705,8 +2705,8 @@ package's own `test` and `typecheck` through Turborepo do it for you, as `pnpm t
 
 No page draws a host on this Mac by itself any more: `@consola/agent-ui`'s dev page did, until
 42.55 (CON-223) removed it. A session host's conversation shows in the cloud web app ("Local
-cloud session demo", below), and the machine host's in the desktop app, which starts it (root
-`AGENTS.md`, "Conversations Run on the Machine Host").
+cloud session demo", below), and the machine host's in the desktop app, which starts it
+(`apps/desktop/docs/conversations.md`).
 
 ## Local cloud session demo
 

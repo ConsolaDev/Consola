@@ -437,7 +437,7 @@ Each part is built in rings, and imports point inward only.
 
 ### Logging
 
-The app logs through `@consola/logging` (the root `AGENTS.md`, "Logging"):
+The app logs through `@consola/logging` (`packages/logging/AGENTS.md`):
 one JSON line per event on stdout. Each part declares its own `Log` port in
 its `application/ports.ts` (`debug`, `info`, `warn`, `error`, `child`, each a
 message and its fields), and neither `domain` nor `application` imports the

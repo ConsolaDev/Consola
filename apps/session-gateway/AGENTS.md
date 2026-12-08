@@ -427,8 +427,8 @@ sandbox's headers go only to its host (or its link's port), never to the
 browser. A link's cookie goes to no sandbox: it is taken out of every request
 the gateway forwards there. Nor does the request's id (`x-request-id`).
 
-The gateway logs through `@consola/logging` (the root `AGENTS.md`,
-"Logging"): one JSON line per event, from the one logger `main.ts` makes with
+The gateway logs through `@consola/logging`
+(`packages/logging/AGENTS.md`): one JSON line per event, from the one logger `main.ts` makes with
 `createLog` and hands in as the core's `Log` port. A line names a session's id
 (and a link's port), what became of it, and a failure's cause as `err`, its
 message and stack whole. No line names the secret, a pass, a ticket, a grant,
