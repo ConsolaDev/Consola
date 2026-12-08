@@ -192,9 +192,10 @@ Then open `http://localhost:8080`.
 
   Without them, every request reads as the tunnel's, so every person shares
   one sign-in limit and every session records the tunnel's address.
-- **Postgres** keeps its data in the `consola-cloud-postgres` volume, the one
-  `compose.yaml` has always named. `docker compose up -d postgres` still
-  starts it alone, with no `.env` ("A real Postgres", below).
+- **Postgres** is 18, the version Consola's cloud runs (Cloud SQL), and keeps
+  its data in the `consola-cloud-postgres-18` volume.
+  `docker compose up -d postgres` still starts Postgres alone, with no `.env`
+  ("A real Postgres", below).
 - **The runner** joins with `docker compose --profile runner up`, once `.env`
   holds `E2B_API_KEY` and the session template is built on that E2B account
   (`packages/host/sandbox-template/README.md`). It shares the API's network,
