@@ -8,6 +8,7 @@ import { EnvironmentSection } from './EnvironmentSection';
 import { PullRequestSection } from './PullRequestSection';
 import { SubagentsSection } from './SubagentsSection';
 import { RunningSection } from './RunningSection';
+import { SideChatsSection } from './SideChatsSection';
 import { useKeyboardKeptOnLeaving } from './useKeyboardKeptOnLeaving';
 import './styles.css';
 
@@ -41,6 +42,7 @@ export function InfoPanel({ facts }: { facts: TabFacts }) {
       {pullRequest.kind !== 'hidden' && <PullRequestSection facts={facts} view={pullRequest} />}
       <SubagentsSection session={session} />
       <RunningSection session={session} />
+      <SideChatsSection session={session} />
     </aside>
   );
 }

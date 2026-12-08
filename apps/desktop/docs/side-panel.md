@@ -216,13 +216,18 @@ Between the conversation and the side panel sits the info panel
 runs, its branch and its pull request, said at a glance. Like the side
 panel it is view state, kept in the renderer.
 
-- **It is a glance.** Five sections in a fixed order (`INFO_SECTION_IDS`),
+- **It is a glance.** Six sections in a fixed order (`INFO_SECTION_IDS`),
   where a later section joins: Environment, Branch, Pull request, Lineage,
-  Background. Lineage, the conversation's subagents (t3's word for who started
-  whom), is there only while the session's conversation has any: a row each,
+  Background, Side chats. Lineage, the conversation's subagents (t3's word
+  for who started whom), is there only while the session's conversation has
+  any: a row each,
   which opens it in the conversation's place, or, inside one, its parent first,
   which goes back. It reads what the window holds (`useHeldSubagents`), and asks
-  the host nothing. A row with more behind it opens a tab
+  the host nothing. Side chats is there only while the conversation has any
+  too: a row each, oldest first, named as the Side chats tab names its tabs
+  (`sideChatLabels`), which chooses that side chat and opens the tab on it. It
+  reads the list the held conversation already follows (`useHeldSideChats`),
+  and asks the host nothing. A row with more behind it opens a tab
   (`openKind`, or `reveal` for a place inside the tab's view, such as the
   pane's merge card, which the view acts on once per `revealRequest.seq`);
   the Folder row copies its path, and its card, on hover or focus, explains

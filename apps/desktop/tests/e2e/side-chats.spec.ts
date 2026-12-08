@@ -104,6 +104,17 @@ test('/side starts a side chat shown in the side panel, and leaves the conversat
     await expect(composer).toHaveValue('');
     await expect(pane(page).locator('.cui-user-message')).toHaveCount(0);
     await expect(composer).toBeFocused();
+
+    // The info panel lists the side chat too, from what the window already holds. With the side
+    // panel hidden, its row brings the Side chats tab back on that side chat.
+    await page.getByRole('button', { name: /^Hide side panel/ }).click();
+    await expect(sideChats(page)).toBeHidden();
+    const section = page.locator('.info-section[data-section="side-chats"]');
+    await expect(section.locator('.info-row')).toHaveCount(1, { timeout: 30_000 });
+    await section.getByRole('button', { name: /Open Side chats$/ }).click();
+    await expect(sideChats(page).locator('.cui-user-message')).toContainText(QUESTION, {
+      timeout: 30_000,
+    });
   } finally {
     await app.close().catch(() => undefined);
     removeProfile(userDataDir);
