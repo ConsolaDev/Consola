@@ -1,6 +1,6 @@
 /**
  * A session's pane keeps its conversation through every change of the side
- * panel and the info panel (AGENTS.md, "The Side Panel Holds Tabs"): the
+ * panel and the info panel (`docs/side-panel.md`, "The Side Panel Holds Tabs"): the
  * conversation's panel stays the unconditional first child of `ContentView`'s
  * group, so showing, hiding, opening, splitting, maximizing and closing beside
  * it only resizes it. A remount would reattach the terminal at a captured size

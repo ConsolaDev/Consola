@@ -16,16 +16,13 @@ archive, `npx` or `uvx`) under its cache, starts it and speaks the protocol to
 it; it has no SDK.
 
 It is t3code's `provider-acp-registry`, forked out of the last copy of t3 (at
-t3's `c1bc3845`) by 42.8 (Linear CON-176) of project 42 ("The t3 fork"), with
-the other three harnesses built on the shared ACP adapter
-(`@consola/harness-acp`) in the same change: `@consola/harness-grok`,
-`@consola/harness-kiro` and `@consola/harness-fx`. `@consola/host` registers it
-(`src/runtime/drivers.ts`, behind the CLI-credentials guard), with its catalog's
-layer (`AcpRegistrySupport.layerFromHost`, `src/runtime/orchestration.ts`), as
-t3's lifted server did (`provider/builtInDrivers.ts`) until 42.14 (CON-182)
-made it the orchestration, which names no harness;
-`@consola/conversation-client` reads its client side (its
-`providerClients.ts`).
+t3's `c1bc3845`) with the other three harnesses built on the shared ACP adapter
+(`@consola/harness-acp`): `@consola/harness-grok`, `@consola/harness-kiro` and
+`@consola/harness-fx`. `@consola/host` registers it (`src/runtime/drivers.ts`,
+behind the CLI-credentials guard), with its catalog's layer
+(`AcpRegistrySupport.layerFromHost`, `src/runtime/orchestration.ts`); the
+orchestration names no harness, and `@consola/conversation-client` reads its
+client side (its `providerClients.ts`).
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 `AGENTS.md`, "Licensing").
@@ -90,13 +87,13 @@ these changes:
   `vite.config.ts` and `tsconfig.json` (below); `src/boundary.test.ts`
   (below).
 
-42.51 (CON-219) gave t3's names in it Consola's: identifiers, environment
-variables, log labels, messages, temporary folders' prefixes and the client
-names it gives an agent (`consola-provider-auth`, `consola-provider-test`,
-`consola-session-manager`). What keeps t3's name keeps it for a reason (root
-`AGENTS.md`, "The packages forked out of t3code"): above all the MCP server
-t3's adapters give an agent (`t3-code`) and its tools (`t3_thread_send`, …),
-which models are taught and records hold.
+Its names are Consola's: identifiers, environment variables, log labels,
+messages, temporary folders' prefixes and the client names it gives an agent
+(`consola-provider-auth`, `consola-provider-test`, `consola-session-manager`).
+What keeps t3's name keeps it for a reason (root `AGENTS.md`, "The packages
+forked out of t3code"): above all the MCP server t3's adapters give an agent
+(`t3-code`) and its tools (`t3_thread_send`, …), which models are taught and
+records hold.
 
 ## The rule
 
@@ -112,8 +109,7 @@ which models are taught and records hold.
   `modelShortName` and `shared/` entries, never `server/`), the modules of
   `effect` it lists (`CLIENT_EFFECT_MODULES`) and each other, and refers to no
   global that reaches the machine: it loads in a browser, as
-  `conversation-client` (42.24) will read it; nothing of the ACP adapter or the
-  protocol;
+  `conversation-client` reads it; nothing of the ACP adapter or the protocol;
 - **the server side** (every other source file) imports only those four,
   `effect`, `@noble/hashes` (an install's SHA-256), Node's builtins by their
   `node:` names and its own source files, never test code: it speaks ACP to its
@@ -158,8 +154,7 @@ Its tests need no agent: they run fake agents and fake installers
 (`server/testing/*.fixture.sh`, `@consola/harness-testing`'s fake CLIs).
 
 CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`), and
-`pnpm test` runs it. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it
-like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
-`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
-the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
+`pnpm test` runs it. Biome, Oxlint and CodeQL read it like Consola's own code
+(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules
+t3's code has a backlog of warn in the forks alone (`oxlint.config.mts`,
 `FORKS`).

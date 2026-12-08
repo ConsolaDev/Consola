@@ -616,7 +616,7 @@ Factories page lists them all.
   workspace and factory (`factorySessionDrafts.ts`, as `composerDrafts.ts`
   holds a session's), never in storage, and let go once a session starts.
   The page's words name the factory and say "session"; none says "agent".
-- **Factory definition** (`FactoryDefinitionPage`, CON-74, CON-133) is where
+- **Factory definition** (`FactoryDefinitionPage`) is where
   a factory's files are made and kept, in the browser, with no clone: files
   are added, renamed, removed and edited here, all a draft until Save. A
   factory is an agent team (`apps/cloud-api/AGENTS.md`, "Factories"): the
@@ -971,7 +971,7 @@ started, went on 2026-11-28; the API keeps nothing of it either
   person alone), completed, failed or cancelled; a word a newer API sends is
   said as it sent it, and drawn by its phase. A run starts on an event or by a
   person (`triggerWords`).
-- **A request from Slack** (CON-144) says so wherever its item would show: its
+- **A request from Slack** says so wherever its item would show: its
   item is the message (`kind: 'slack'`, its permalink and first line, no
   `repo` or `number`), its `triggerDetail` says how it came (`slack_mention`,
   `slack_dm`, `slack_reply`) and `startedBy` is the linked person. The run's
@@ -981,8 +981,8 @@ started, went on 2026-11-28; the API keeps nothing of it either
   a Slack thread" with Open in Slack,
   and the header's link opens the message. Its conversation says none of
   it again: the info panel's Sandbox section names the repository it works in
-  once the session is read, or "No repository" for a factory that names none
-  (CON-166), and its chat opens on what the person asked (see "Agent runs").
+  once the session is read, or "No repository" for a factory that names none,
+  and its chat opens on what the person asked (see "Agent runs").
   The run's record holds no repository for a Slack request (its item is the
   message), so the list's row names none.
 - **A request from the web app** (a session a person started from a
@@ -1130,7 +1130,7 @@ every status.
   the app has no view of a checkout, and every step is drawn: the app keeps no
   display settings of a person's. A step's images are `blob:` URLs, which the
   page's content security policy allows already.
-- **MCP apps** (42.45, CON-213). The chat hands the timeline an app host
+- **MCP apps.** The chat hands the timeline an app host
   (`appHostOf`, `SessionChat.tsx`): each app's document is drawn only from an
   address the API gives as its frame opens, asked anew each time
   (`cloudSessionsService.appDocumentAddress`:
@@ -1157,7 +1157,7 @@ every status.
   window over its port); this page adds no `message` listener of its own, and
   one it ever adds must check `event.source`, since an app can post to the
   page's window.
-- **Sandbox links** (42.49, CON-217). The agent asks for a link to a server it
+- **Sandbox links.** The agent asks for a link to a server it
   runs in the sandbox with Consola's `consola_sandbox_link` tool, and its row
   is drawn as `conversation-ui`'s card ("Sandbox links" in its `AGENTS.md`),
   from what this page hands the timeline (`sandboxLinks`,
@@ -1205,7 +1205,7 @@ every status.
   again). Once the session has ended there is no connection to speak of
   (`none`), and Try again on it does nothing.
 - **The composer** sends the person's messages and answers, and takes
-  attachments (`allowAttachments`: the session host stores uploads, CON-232),
+  attachments (`allowAttachments`: the session host stores uploads),
   picked, pasted or dropped anywhere on the chat (`.session-conversation` is
   `conversation-ui`'s `ConversationDropArea`, so a file dropped there never
   opens in the tab), each image a thumbnail from a `blob:` URL of the
@@ -1219,7 +1219,7 @@ every status.
   (`CONVERSATION_IMAGE_ORIGINS`), and the page's content security policy
   (`img-src`, `contentSecurity.ts`) holds the same behind the view's own
   policy, with the app's own sources (avatars) beside it.
-- **Side chats** (CON-262): `/side` or `/btw` and a question in the composer
+- **Side chats**: `/side` or `/btw` and a question in the composer
   start a side chat of the session's thread (`SessionChat.startSideChat`,
   `conversation-client`'s `startSideChat`, one at a time, in the thread's
   access mode and on the next message's model), and open the side chats'
@@ -1289,7 +1289,7 @@ every status.
   live, so the conversation on screen does not change; a record cut off short
   of what the page saw leaves the live view in place, and says so. A record
   holds the thread to its end, which the host stores as it stops, after the
-  page let it go (42.23): its provider session stopped, which the timeline
+  page let it go: its provider session stopped, which the timeline
   does not draw, and, for a session stopped mid-turn, the turn's end (the run
   `cancelled`, a request left open cancelled). Those rows change in place at
   the switch, keyed by their item as before, so none moves or remounts: the
@@ -1878,9 +1878,9 @@ create form) shows the same link at its foot.
 
 Settings' Connections page (`ui/ConnectionsPage.tsx`, with its own
 `ConnectionsPage.css`, at `#/settings/connections`) is a catalogue of every
-service Consola has or has planned, laid out as Devin's (CON-266, the Linear
-spec "Cloud · Spec: Connections as a catalogue, and MCP servers in Customize
-(CON-266)"), and each service a workspace can connect has a page of its own
+service Consola has or has planned, laid out as Devin's (the Linear spec
+"Cloud · Spec: Connections as a catalogue, and MCP servers in Customize"), and
+each service a workspace can connect has a page of its own
 there, where it is connected, configured and disconnected. MCP servers are no
 connection: they are Customize's (see "MCP connections"). The API is
 `cloud-api` (its `AGENTS.md`, "Connections"), and it decides everything: a
@@ -2064,8 +2064,8 @@ variables.
 
 ## Slack
 
-Slack is a connection of each factory's own (CON-144, the Linear design
-"Cloud · Design: Slack as a Connection (CON-144)"): every factory has a Slack
+Slack is a connection of each factory's own (the Linear design
+"Cloud · Design: Slack as a Connection"): every factory has a Slack
 app with its own `@handle`, which people mention, or message, to send the
 factory's orchestrator a request. The API is the authority on everything
 (`apps/cloud-api`'s Slack routes, `slackContract.ts`), reached through
@@ -2131,7 +2131,7 @@ plainly (`not-configured`).
 ## MCP connections
 
 Remote MCP servers an owner or admin connects by address and API key, for
-the workspace or one factory (CON-228, the Linear design "Cloud · Design: MCP
+the workspace or one factory (the Linear design "Cloud · Design: MCP
 connections for agents in sandboxes", §5.5). The API is the authority on
 everything (`apps/cloud-api`'s `mcpConnectionsContract.ts`), reached through
 `mcpConnectionsService`, which names the workspace as every service does. No

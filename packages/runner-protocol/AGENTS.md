@@ -25,7 +25,7 @@ side keeps its own copy:
 - the session pass both sides check: `PASS_AUDIENCE`, `PASS_TYPE` (the JWS
   `typ`), `PASS_MAX_LIFETIME_SECONDS`, `PassClaims`, `passClaims` (builds the
   claims, throws on a grant the reader would refuse) and `readPassClaims`;
-- an MCP app document's grant (`src/appDocumentGrant.ts`, 42.45, CON-213),
+- an MCP app document's grant (`src/appDocumentGrant.ts`),
   which the cloud app signs and the session gateway checks before it serves an
   ended session's saved document on its app origin: `APP_DOCUMENT_GRANT_TYPE`
   and `APP_DOCUMENT_GRANT_AUDIENCE`, a pass's neither, so no pass is ever read
@@ -36,7 +36,7 @@ side keeps its own copy:
   frame loads by address alone: `appDocumentUrl` (the origin, the attachment
   id as the path's one segment, the grant in `APP_DOCUMENT_GRANT_PARAM`) and
   `appDocumentOfPath`, which reads the id back;
-- a sandbox link's contract ("Sandbox links", below, 42.49, CON-217): the
+- a sandbox link's contract ("Sandbox links", below): the
   ports a link may name and how many, the runner's report of one, its grant
   and its address;
 - the lines a session's host prints on its stdout, `HostLine`, read with
@@ -81,7 +81,7 @@ package's top-level `main` and `types`, never `exports` or a subpath: so
 `package.json` names the root entry both ways, and main imports everything
 from the root (`@consola/runner-protocol`), which re-exports every module. At
 run time Electron's Node loads this ESM package with `require` (seen with
-Electron 43's Node 24.22.1). Desktop main depends on it (CON-205), so a
+Electron 43's Node 24.22.1). Desktop main depends on it, so a
 change here runs the desktop's jobs in CI, since Turborepo counts it.
 
 It signs nothing and verifies nothing. The cell signs a pass; the host checks
@@ -196,7 +196,7 @@ line becomes") says what each line moves.
 
 ## Sandbox links
 
-A sandbox link (42.49, CON-217, `src/sandboxLink.ts`) is a way into a server
+A sandbox link (`src/sandboxLink.ts`) is a way into a server
 something in a cloud session's sandbox runs on a port of its own (a dev server,
 a preview). The agent asks for one with Consola's `consola_sandbox_link` tool;
 the conversation shows it as a card. The sandbox stays locked: a browser
@@ -355,7 +355,7 @@ reason: no item and no text of the conversation.
   most `CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES`, 512 KiB of UTF-8, and
   `CONVERSATION_RECORD_APP_DOCUMENT_CHUNKS_MAX` of them), and the cell keeps
   them beside the record, so a document never has to fit in a part of the
-  record, and whoever serves it checks it against the hash (42.46, CON-214).
+  record, and whoever serves it checks it against the hash.
   A document is HTML saved as text, so its chunks joined are its text, whose
   UTF-8 is its bytes: no chunk needs an encoding of its own. `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES` is t3's cap on the
   tool's document (5 MiB) plus 72 KiB for the policy t3 writes into what it
@@ -426,7 +426,7 @@ session runs, in two hops, and none of them opens an event:
    (`{ sessionId, sequence, part }`) carries what the record gained since the
    last (`ConversationRecordPart`: the `head` in the first
    batch alone, then `events` and `appDocuments`, each a list, and
-   `appDocumentChunks`, the documents' chunks, a list that a part before 42.46
+   `appDocumentChunks`, the documents' chunks, a list that an older part
    left out and that a part's reader keeps only when it is there), and a
    `record.seal` (`{ sessionId, sequence, end }`) ends it. They are numbered
    from 0 per session, the seal last, so its `sequence` is the number of
@@ -733,7 +733,7 @@ parameter, never what it held.
 ## A folder's own settings
 
 A conversation on the Mac loads its folder's own settings, hooks and MCP
-servers only where the harness's CLI already trusts the folder (CON-203); the
+servers only where the harness's CLI already trusts the folder; the
 machine host enforces it (`packages/host/AGENTS.md`, "Folder trust"). Desktop
 main asks the person where the CLI does not, keeps the answer per folder, and
 sends it with every open in that folder as `folderAnswer`, a `FolderAnswer`
