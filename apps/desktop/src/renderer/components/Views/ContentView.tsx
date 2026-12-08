@@ -180,7 +180,7 @@ export function ContentView({ workspaceId, sessionId }: ContentViewProps) {
               key, so showing, hiding or resizing the info panel, and opening,
               closing or resizing the side panel, only resizes it: a remount
               would reattach the terminal at a captured size and could lose
-              the prompt's frame (AGENTS.md, "Terminals Outlive Their
+              the prompt's frame (docs/terminals.md, "Terminals Outlive Their
               Views"). A conversation on the machine host is drawn here in
               the terminal's place, by the same rule. */}
           <Panel id="agent" minSize={conversationMinSize}>

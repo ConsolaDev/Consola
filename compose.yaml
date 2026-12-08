@@ -1,7 +1,37 @@
-# A real Postgres for Consola Cloud's API, for when PGlite is not enough.
-# The credentials are local-development placeholders and the port is bound to
-# this machine only. Point the API at it with
-# DATABASE_URL=postgres://consola:consola@localhost:5432/consola_cloud
+# Consola Cloud on one machine: its Postgres, and every service built from this checkout.
+#
+#   node tools/compose-env.mjs                                  once: .env, with fresh local secrets
+#   CONSOLA_COMMIT=$(git rev-parse HEAD) docker compose up --build
+#
+# then open http://localhost:8080. apps/cloud-api/README.md, "Run the whole cloud with Docker",
+# says what each part needs and what to fill in. The runner joins with `--profile runner`, once
+# .env holds an E2B key and the session template is built.
+#
+# Settings come from one file, .env beside this one, which compose reads for itself and which
+# tools/compose-env.mjs writes and documents; never from the apps' own .env files, which are
+# `pnpm dev:cloud:all`'s. Each service gets only the variables it reads, and those the API and
+# the gateway share (GATEWAY_SECRET, SESSION_GATEWAY_URL, the pass key's halves) come from the
+# one file, so they cannot drift. CONSOLA_COMMIT is the commit the images are built from, named
+# in the shell as they are built: an image never names the wrong source, or none.
+#
+# Every port is bound to this machine only. The API's is not published at all: the browser
+# reaches it through the web app's origin, the one proxy it trusts.
+#
+# Postgres alone, for an API run with `pnpm dev:cloud`, is `docker compose up -d postgres`, then
+# DATABASE_URL=postgres://consola:<password>@localhost:5432/consola_cloud in apps/cloud-api/.env.
+# The password is .env's POSTGRES_PASSWORD, which tools/compose-env.mjs makes at random, or
+# `consola`, a local placeholder, when there is no .env. Postgres takes it only as its volume is
+# first made: a volume made with another keeps that one (README, "A real Postgres").
+#
+# The password is random because the API scrubs it from every log line: a guessable word such as
+# `consola` would be hidden wherever it appears, package names included.
+#
+# The project is `consola` whatever folder this checkout is in, so its containers, images and
+# volume are consola's (`consola-cloud-api-1`, `consola_consola-cloud-postgres`), never named
+# after a worktree's folder. Every checkout on a machine is that one project: `up` from another
+# checkout replaces these containers and keeps the volume. A second copy beside it takes a name
+# of its own (`docker compose -p <name> up`) and ports of its own (`compose.override.yaml`).
+name: consola
 services:
   postgres:
     image: postgres:17
@@ -9,11 +39,164 @@ services:
     environment:
       POSTGRES_DB: consola_cloud
       POSTGRES_USER: consola
-      POSTGRES_PASSWORD: consola
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-consola}
     ports:
       - '127.0.0.1:5432:5432'
     volumes:
       - consola-cloud-postgres:/var/lib/postgresql/data
+    # So the API starts once Postgres takes connections, not before.
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready --username consola --dbname consola_cloud']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  # apps/cloud-api: its migrations apply as it starts.
+  cloud-api:
+    build:
+      context: .
+      dockerfile: apps/cloud-api/Dockerfile
+      args:
+        CONSOLA_COMMIT: ${CONSOLA_COMMIT:-}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://consola:${POSTGRES_PASSWORD:-consola}@postgres:5432/consola_cloud
+      # The web app's address, which every browser opens.
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      # The web app's front door, at its fixed address on the edge network (below): the one proxy
+      # whose X-Forwarded-For the API reads a client's address from.
+      TRUSTED_PROXIES: 172.30.80.10
+      REGION: ${REGION:-}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_SIGN_IN_CLIENT_ID: ${GITHUB_SIGN_IN_CLIENT_ID:-}
+      GITHUB_SIGN_IN_CLIENT_SECRET: ${GITHUB_SIGN_IN_CLIENT_SECRET:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      # Consola's GitHub App. Its key is a file: mount it in compose.override.yaml and name its
+      # path inside the container here (apps/cloud-api/README.md, "Run the whole cloud with Docker").
+      GITHUB_APP_CLIENT_ID: ${GITHUB_APP_CLIENT_ID:-}
+      GITHUB_APP_CLIENT_SECRET: ${GITHUB_APP_CLIENT_SECRET:-}
+      GITHUB_APP_SLUG: ${GITHUB_APP_SLUG:-}
+      GITHUB_APP_PRIVATE_KEY_PATH: ${GITHUB_APP_PRIVATE_KEY_PATH:-}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:-}
+      CONNECTION_SECRETS_KEY: ${CONNECTION_SECRETS_KEY:-}
+      SLACK_PUBLIC_URL: ${SLACK_PUBLIC_URL:-}
+      RUNNER_SECRET: ${RUNNER_SECRET:-}
+      PASS_PRIVATE_KEY: ${PASS_PRIVATE_KEY:-}
+      SESSION_SECRETS_KEY: ${SESSION_SECRETS_KEY:-}
+      SHARED_POOL_MAX_SESSIONS: ${SHARED_POOL_MAX_SESSIONS:-}
+      SHARED_POOL_START_WAIT_MINUTES: ${SHARED_POOL_START_WAIT_MINUTES:-}
+      SANDBOX_HOST_SUFFIXES: ${SANDBOX_HOST_SUFFIXES:-}
+      GATEWAY_SECRET: ${GATEWAY_SECRET:-}
+      SESSION_GATEWAY_URL: ${SESSION_GATEWAY_URL:-}
+      APP_DOCUMENTS_URL: ${APP_DOCUMENTS_URL:-}
+      SANDBOX_LINKS_URL: ${SANDBOX_LINKS_URL:-}
+      RELAY_SECRET: ${RELAY_SECRET:-}
+      RELAY_URL: ${RELAY_URL:-}
+      # The relay's internal door, on the compose network alone, only when the relay is set up:
+      # the API takes the relay's three settings together or none.
+      RELAY_INTERNAL_URL: ${RELAY_SECRET:+http://relay:3301}
+    networks:
+      default:
+      edge:
+
+  # apps/cloud-web: the page, and /api handed to the API on the same origin.
+  cloud-web:
+    build:
+      context: .
+      dockerfile: apps/cloud-web/Dockerfile
+      args:
+        CONSOLA_COMMIT: ${CONSOLA_COMMIT:-}
+    restart: unless-stopped
+    depends_on:
+      cloud-api:
+        condition: service_healthy
+    environment:
+      API_UPSTREAM: cloud-api:3100
+    ports:
+      - '127.0.0.1:8080:8080'
+    networks:
+      edge:
+        ipv4_address: 172.30.80.10
+
+  # apps/session-gateway: each session at its own address, *.sessions.localhost here, which
+  # browsers send to this machine with no DNS.
+  session-gateway:
+    build:
+      context: .
+      dockerfile: apps/session-gateway/Dockerfile
+      args:
+        CONSOLA_COMMIT: ${CONSOLA_COMMIT:-}
+    restart: unless-stopped
+    depends_on:
+      cloud-api:
+        condition: service_started
+    environment:
+      API_URL: http://cloud-api:3100
+      GATEWAY_SECRET: ${GATEWAY_SECRET:-}
+      SESSION_GATEWAY_URL: ${SESSION_GATEWAY_URL:-}
+      PASS_PUBLIC_KEY: ${PASS_PUBLIC_KEY:-}
+      APP_DOCUMENTS_URL: ${APP_DOCUMENTS_URL:-}
+      SANDBOX_LINKS_URL: ${SANDBOX_LINKS_URL:-}
+      # The one page that may frame an app document, and where a link's visit is granted.
+      WEB_URL: ${PUBLIC_URL:-http://localhost:8080}
+    ports:
+      - '127.0.0.1:3200:3200'
+
+  # apps/relay: its run door for sandboxes on 3300, its internal door for the API on 3301, which
+  # is published nowhere. A sandbox on E2B cannot reach this machine: RELAY_URL names where it
+  # would (a tunnel's https address), and until then MCP connections are checked but not used.
+  relay:
+    build:
+      context: .
+      dockerfile: apps/relay/Dockerfile
+      args:
+        CONSOLA_COMMIT: ${CONSOLA_COMMIT:-}
+    restart: unless-stopped
+    depends_on:
+      cloud-api:
+        condition: service_started
+    environment:
+      API_URL: http://cloud-api:3100
+      RELAY_SECRET: ${RELAY_SECRET:-}
+      INTERNAL_HOST: 0.0.0.0
+    ports:
+      - '127.0.0.1:3300:3300'
+
+  # apps/runner, with `docker compose --profile runner up`: it runs each session on E2B, from the
+  # session template (packages/host/sandbox-template/README.md). It shares the API's network, so
+  # it reaches the API on loopback, the one plain-http address a runner takes.
+  runner:
+    profiles: [runner]
+    build:
+      context: .
+      dockerfile: apps/runner/Dockerfile
+      args:
+        CONSOLA_COMMIT: ${CONSOLA_COMMIT:-}
+    restart: unless-stopped
+    depends_on:
+      cloud-api:
+        condition: service_healthy
+    network_mode: service:cloud-api
+    environment:
+      CONSOLA_RUNNER_SECRET: ${RUNNER_SECRET:-}
+      E2B_API_KEY: ${E2B_API_KEY:-}
+      CONSOLA_SESSION_TEMPLATE: ${CONSOLA_SESSION_TEMPLATE:-consola-session}
+    command: ['--api-url', 'http://127.0.0.1:3100']
+
+networks:
+  # Where the web app's front door reaches the API, at an address the API trusts. Change the
+  # subnet if it clashes with another network here, with the address under cloud-web and the API's
+  # TRUSTED_PROXIES.
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.80.0/24
 
 volumes:
   consola-cloud-postgres:

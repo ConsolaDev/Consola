@@ -2,8 +2,61 @@
 
 This file guides coding agents working in `packages/logging`
 (`@consola/logging`). `CLAUDE.md` imports it with `@AGENTS.md`, so Claude Code
-reads it too. The root `AGENTS.md` ("Logging") says what the package is for.
-Paths below are relative to `packages/logging`.
+reads it too. Paths below are relative to `packages/logging`.
+
+## What it is for
+
+The cloud services (cloud-api, the session gateway, the relay and the runner)
+log through `packages/logging` (`@consola/logging`): one JSON line per event,
+written by pino, on stdout (the runner's on stderr, since its stdout stays
+empty). Each service makes one logger with `createLog` in
+its composition ring, naming itself and, where it holds secrets, a function
+that returns them (`secrets`, read for every line, so a set that changes, such
+as the runner's session secrets, counts). Its cores keep their own `Log` port,
+which that logger fills, and never import pino. A line carries its level
+(`LOG_LEVEL`, `info` when unset), time, service and message, the request's id
+inside `inRequest` (`requestIdFrom` keeps a caller's `x-request-id` when it is
+a plain token, else makes one), and the active span's `trace_id` and
+`span_id`. A failure's cause is logged as `err`: its class, the first line of
+its message, its code and its stack's frames, and its chain of causes; never
+its other properties or the rest of its message (an SDK's error can carry the
+request it sent, headers and all, and a query's error the values it was
+given).
+
+No line names a secret, and two layers in the package hold that, each tested:
+redact paths (`REDACT_PATHS`) replace credential keys (`authorization`,
+`cookie`, `headers`, `token`, `secret`, `password`, `apiKey`, `pass`,
+`grant`…) at the top level and one and two levels deep, and a scrub over each
+written line replaces every `secrets` value (raw, URL-encoded and
+JSON-escaped), a URL's query string, a credential query parameter on a bare
+path, URL user info, a `Bearer` or `Basic` credential, and a credential of a
+shape Consola handles, by its literal prefix, which no `secrets` need hold
+(a JWT, GitHub's tokens, Anthropic's and OpenAI's keys, Slack's tokens and
+E2B's keys: a runtime error can quote one before any logger holds it). So a
+cause is never dropped for what it might hold. Pass ids, kinds and counts as fields, never a
+header, a body, a token or a URL. A test reads what was logged with
+`@consola/logging/testing`'s `memoryLog`, which runs the same redaction and
+scrub.
+
+Tracing is OpenTelemetry, loaded before the service with
+`node --import @consola/logging/instrument` (each app's `start`, the runner's
+`start` and its dev start in `tools/dev-runner.mjs`). It starts only when
+`OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set
+and `OTEL_SDK_DISABLED` is not `true`; otherwise it loads no SDK module. It
+traces incoming and outgoing HTTP (`http`, and `undici`, which `fetch` runs
+on; never `/healthz` or `/api/health`), exported over OTLP HTTP as
+`OTEL_SERVICE_NAME`, else the package's name without `@consola/`. Every span is
+scrubbed as it ends, before it is exported: no query string, URL user info,
+header, parameter or `secrets` value, and no command line in its resource. A
+service that stops with `process.exit` (the gateway, the relay, the runner)
+awaits `flushTelemetry()` first, inside its forced-exit bound: `process.exit`
+emits no `beforeExit`, so the last batch would be dropped, and the flush
+takes 1.5 s at most. With `OTEL_LOG_LEVEL` set, the SDK's own diagnostics are
+JSON lines on stderr (`<service>-tracing`), scrubbed of every value of
+`OTEL_EXPORTER_OTLP_HEADERS` and `OTEL_EXPORTER_OTLP_TRACES_HEADERS`, never
+the console's unscrubbed lines on stdout.
+
+## Traps
 
 - **Relative imports name `.ts` files**, which `tsc` rewrites to `.js`
   (`rewriteRelativeImportExtensions`), so Node runs `src/instrument.ts` as it

@@ -77,8 +77,14 @@ jobs:
       # no other package (tools/closed-source-sdks.mjs).
       - name: Closed-source SDKs
         run: node .github/scripts/check-closed-source-sdks.mjs
+      # Every Dockerfile's Node, pnpm and Turborepo are the repository's pins
+      # among them (tools/docker-images.test.mjs).
       - name: Repository scripts' tests
         run: node --test '.github/scripts/*.test.mjs' 'tools/*.test.mjs' 'tools/*/*.test.mjs'
+      # The whole cloud's compose.yaml reads, with no .env, as compose reads
+      # it (it requires nothing at parse time, so `up -d postgres` needs none).
+      - name: Compose file
+        run: docker compose config --quiet
 
   # Fails a pull request that adds or updates a dependency with a known
   # vulnerability. Licences are checked by `lint`, from the installed tree.
@@ -229,6 +235,31 @@ jobs:
       # runs. Packages without the script skip it.
       - name: No closed-source SDK in a browser bundle
         run: pnpm --filter "$PACKAGE" run --if-present check:browser-bundle
+      # A package that ships as a container (a Dockerfile in its folder: the
+      # cloud's services) builds its image from this commit, from the
+      # repository's root, with buildx and GitHub's cache, and pushes it
+      # nowhere: publishing images is the deploy's, which this repository
+      # does not hold. Packages without a Dockerfile skip it.
+      - name: Image's Dockerfile
+        id: image
+        run: |
+          folder="$(pnpm --filter "$PACKAGE" exec pwd)"
+          if [[ -f "$folder/Dockerfile" ]]; then
+            echo "dockerfile=${folder#"$GITHUB_WORKSPACE/"}/Dockerfile" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Buildx
+        if: steps.image.outputs.dockerfile != ''
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Image
+        if: steps.image.outputs.dockerfile != ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ steps.image.outputs.dockerfile }}
+          push: false
+          build-args: CONSOLA_COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.package }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.package }}
 
   ci:
     name: CI

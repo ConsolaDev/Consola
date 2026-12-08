@@ -70,5 +70,10 @@ pnpm --filter @consola/session-gateway typecheck
 pnpm exec turbo run test --filter=@consola/cloud-session-e2e   # a session end to end through it
 ```
 
-Nothing is deployed from here yet: where it runs in production (a Node service, or a Cloudflare
-Worker after a spike) is CON-105's open question.
+## Run it in a container
+
+`Dockerfile` builds its image from the repository's root, and the root's `compose.yaml` runs it
+beside the rest of the cloud: `apps/cloud-api/README.md`, "Run the whole cloud with Docker". The
+image listens on `0.0.0.0:3200` and answers `GET /healthz`. Nothing is deployed from here: where
+it runs in production (a Node service, or a Cloudflare Worker after a spike) is CON-105's open
+question.

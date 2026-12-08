@@ -7,16 +7,13 @@ Paths below are relative to `packages/conversation-ui`.
 
 ## What it is
 
-A conversation's view, in Consola's look: the timeline (42.28, Linear
-CON-196 of project 42, "The t3 fork") and the composer below it (42.29,
-CON-197). The timeline draws every item of a thread from the projection
+A conversation's view, in Consola's look: the timeline and the composer below
+it. The timeline draws every item of a thread from the projection
 `@consola/conversation-client` keeps, live or folded from a stored record; the
 composer sends the person's messages and answers, as the client's commands,
 through a runner the app hands in. Neither opens a connection of its own.
-Consola's own item kinds join it in 42.30 (CON-198). An MCP app is drawn in a
-frame of its own (42.42, CON-210, "MCP apps" below). It replaced `@consola/agent-ui`, t3's
-copied chat, which 42.55 (CON-223) removed: cloud-web mounts it since 42.31 and 42.32 (CON-199,
-CON-200), the desktop's renderer since 42.39 (CON-207).
+Consola's own item kinds are drawn there too. An MCP app is drawn in a frame
+of its own ("MCP apps" below). Cloud-web and the desktop's renderer mount it.
 
 t3 has no view package to fork (its web app has `ChatView`, its mobile app
 `ThreadFeed`), so this is Consola's own code, AGPL (`package.json`; the root
@@ -780,7 +777,7 @@ run that carries it (`QueuedMessage`).
 - **Ended.** `phase` `ended` or `stored` draws no composer, only
   `ENDED_LINE`.
 - **Attachments**, where the app says the host stores uploads
-  (`allowAttachments`, off by default; `composer/attachments.tsx`, CON-232):
+  (`allowAttachments`, off by default; `composer/attachments.tsx`):
   Attach opens the page's file picker, and a file pasted into the box or
   dropped on the conversation is taken too (text pasted with it goes into the
   box). Each file is checked as it is attached with the wire's rules
@@ -901,7 +898,7 @@ attached to the top of the message box says so, as t3's chat drew one
 
 ## The menus
 
-`composer/menus.tsx` (CON-262): t3's chat's `/`, `$` and `@` menus, which an
+`composer/menus.tsx`: t3's chat's `/`, `$` and `@` menus, which an
 app turns on by handing the composer `menus` (`ComposerMenusSource`). What they
 list and do is `conversation-client`'s (`./composer-menu`: t3's trigger
 rules, scores, labels, words and inserted text); the view draws them and keeps
@@ -955,7 +952,7 @@ const menus: ComposerMenusSource = {
   `freshContext: true`, so the harness starts a new context in the same
   thread, the earlier messages still drawn. A message that carried the arm
   spends it.
-- **`/side` and `/btw`** (CON-262's second phase), where the app starts side
+- **`/side` and `/btw`**, where the app starts side
   chats (`menus.sideChat`, `ComposerSideChats`: why not now, t3's
   `sideChatDisabledReason`, or null, and `start`, which the app runs with
   `conversation-client`'s `startSideChat`): listed at a message's start only,
@@ -982,7 +979,7 @@ const menus: ComposerMenusSource = {
 
 ## Side chats
 
-`sideChats/SideChatView.tsx` (CON-262): a session's side chats as an app shows
+`sideChats/SideChatView.tsx`: a session's side chats as an app shows
 them beside its conversation (the desktop's side panel tab, cloud-web's panel
 beside the chat). t3 gave each side chat its own tab of its right panel
 (`RightPanelTabs.tsx`); here they are one view: a `tablist` with a tab per side
@@ -1142,7 +1139,7 @@ what the person picks.
   the chip, as Escape does. Each opening starts from the picked model, its
   search empty.
 - **Ultracode** sits in the Thinking Level column, under the levels after a
-  divider, as the Claude app's Effort menu has it (CON-262): its name (with
+  divider, as the Claude app's Effort menu has it: its name (with
   the workflow glyph the picker's chip shows for it) on the left and a Radix
   Themes `Switch` (`role="switch"`, named "Ultracode" by its label) on the
   right, the whole row its label, so a press anywhere on it toggles it; then a
@@ -1242,7 +1239,7 @@ check) and Full access (a shield struck through).
 ## The speed
 
 `modelPicker/SpeedControl.tsx`, in the model picker's foot, with
-its words and pages in `modelPicker/modes.ts` (CON-262): a model's speed,
+its words and pages in `modelPicker/modes.ts`: a model's speed,
 drawn the way the access mode's chip is ("The access mode" above). t3's chat drew it
 as a control in its foot; this puts it behind a chip with what each speed does. Ultracode is not here: it sits in the
 Thinking Level column ("The model picker" above), as the Claude app's Effort
@@ -1338,8 +1335,8 @@ Consola's window, and it can show text someone else wrote.
 ```
 
 - **Where the document comes from** is the embedding app's (`ConversationAppHost`,
-  `apps/appHost.ts`): desktop main's protocol (42.43, CON-211) or the session
-  gateway's app origin (42.45, CON-213), which answer every saved document with
+  `apps/appHost.ts`): desktop main's protocol or the session gateway's app
+  origin, which answer every saved document with
   `@consola/conversation/mcpApp`'s `mcpAppDocumentResponse` (the bridge's
   bootstraps, the frame's sandbox and the tool's policy as headers). The view
   draws only an absolute address on another origin than the page's and none of
@@ -1374,7 +1371,7 @@ Consola's window, and it can show text someone else wrote.
   leaves the tool's result out, which the frame hands the app; the frame keeps
   the call as last known and hands it to its bridge as the bridge is made, since
   the bridge is made only once the document's address comes, which can be after
-  the result: 42.47, CON-215), imported as a
+  the result), imported as a
   type, and the app's
   runner runs it with `mcpAppCommand`, as the composer's commands run. The host
   serves only an app of its session's thread, reaches only that app's own
@@ -1420,9 +1417,9 @@ Consola's window, and it can show text someone else wrote.
 ## Sandbox links
 
 In a cloud session the agent can ask for a link to a server it runs in its
-sandbox (a dev server, a preview) with Consola's `consola_sandbox_link` tool
-(42.49, Linear CON-217). The view draws Consola's own card in that tool's row's
-place (`links/SandboxLinkCard.tsx`), not an MCP app's frame: a live cloud
+sandbox (a dev server, a preview) with Consola's `consola_sandbox_link` tool.
+The view draws Consola's own card in that tool's row's place
+(`links/SandboxLinkCard.tsx`), not an MCP app's frame: a live cloud
 session draws no app (its documents are served only once its record is
 sealed), and the card shows facts the sandbox cannot be trusted with and offers
 a choice only the person may make.
