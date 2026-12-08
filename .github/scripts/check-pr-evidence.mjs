@@ -90,12 +90,16 @@ export function evidenceProblems({ body, files }) {
     );
   }
 
-  const agents = lines.map(agentValue).filter((value) => value !== null);
+  // A `<placeholder>` left in the line is no value: only the words outside one count.
+  const agents = lines
+    .map(agentValue)
+    .filter((value) => value !== null)
+    .map((value) => value.split(/<[^>]*>/).join(' '));
   if (agents.length === 0) {
     problems.push(
       `End the description with an \`Agent:\` line naming the model and harness that wrote the code, like ${AGENT_EXAMPLE}, or \`Agent: none\`.`,
     );
-  } else if (!agents.some((value) => hasWords(value.replaceAll(/<[^>]*>/g, '')))) {
+  } else if (!agents.some((value) => hasWords(value))) {
     problems.push(
       `The \`Agent:\` line is empty. Name the model and harness that wrote the code, like ${AGENT_EXAMPLE}, or write \`Agent: none\`.`,
     );
