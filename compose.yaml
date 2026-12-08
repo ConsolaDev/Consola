@@ -27,14 +27,15 @@
 # `consola` would be hidden wherever it appears, package names included.
 #
 # The project is `consola` whatever folder this checkout is in, so its containers, images and
-# volume are consola's (`consola-cloud-api-1`, `consola_consola-cloud-postgres`), never named
+# volume are consola's (`consola-cloud-api-1`, `consola_consola-cloud-postgres-18`), never named
 # after a worktree's folder. Every checkout on a machine is that one project: `up` from another
 # checkout replaces these containers and keeps the volume. A second copy beside it takes a name
 # of its own (`docker compose -p <name> up`) and ports of its own (`compose.override.yaml`).
 name: consola
 services:
   postgres:
-    image: postgres:17
+    # Postgres 18, the version Consola's cloud runs (Cloud SQL), so what passes here passes there.
+    image: postgres:18
     restart: unless-stopped
     environment:
       POSTGRES_DB: consola_cloud
@@ -42,11 +43,18 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-consola}
     ports:
       - '127.0.0.1:5432:5432'
+    # The volume is named for the major version that wrote it, since no major version opens the
+    # data another wrote: moving up is a dump and a restore into a new volume (README, "Moving up
+    # from Postgres 17"), and an older one is never mounted into a newer Postgres by mistake.
+    # Since 18 the image keeps its data under /var/lib/postgresql, and refuses to start with a
+    # volume at the old /var/lib/postgresql/data.
     volumes:
-      - consola-cloud-postgres:/var/lib/postgresql/data
-    # So the API starts once Postgres takes connections, not before.
+      - consola-cloud-postgres-18:/var/lib/postgresql
+    # So the API starts once Postgres takes connections, not before. The check asks over TCP: on a
+    # new volume the image first runs a Postgres on its socket alone to make the database, and a
+    # check on the socket passes while that one runs, before the server that stays is up.
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready --username consola --dbname consola_cloud']
+      test: ['CMD-SHELL', 'pg_isready --host 127.0.0.1 --username consola --dbname consola_cloud']
       interval: 2s
       timeout: 5s
       retries: 30
@@ -199,4 +207,4 @@ networks:
         - subnet: 172.30.80.0/24
 
 volumes:
-  consola-cloud-postgres:
+  consola-cloud-postgres-18:

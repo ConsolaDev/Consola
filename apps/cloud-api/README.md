@@ -192,9 +192,12 @@ Then open `http://localhost:8080`.
 
   Without them, every request reads as the tunnel's, so every person shares
   one sign-in limit and every session records the tunnel's address.
-- **Postgres** keeps its data in the `consola-cloud-postgres` volume, the one
-  `compose.yaml` has always named. `docker compose up -d postgres` still
-  starts it alone, with no `.env` ("A real Postgres", below).
+- **Postgres** is 18, the version Consola's cloud runs (Cloud SQL), and keeps
+  its data in the `consola-cloud-postgres-18` volume. Postgres 17's volume,
+  `consola-cloud-postgres`, is left as it was: 18 cannot open it, so its data
+  moves by a dump and a restore ("Moving up from Postgres 17", below).
+  `docker compose up -d postgres` still starts Postgres alone, with no `.env`
+  ("A real Postgres", below).
 - **The runner** joins with `docker compose --profile runner up`, once `.env`
   holds `E2B_API_KEY` and the session template is built on that E2B account
   (`packages/host/sandbox-template/README.md`). It shares the API's network,
@@ -741,6 +744,66 @@ docker compose exec postgres psql -U consola -d consola_cloud -c "ALTER USER con
 ```
 
 Or start over with `docker compose down -v`, which deletes the database.
+
+### Moving up from Postgres 17
+
+Compose runs Postgres 18, the version Consola's cloud runs, and keeps its
+data in a volume named for it, `consola-cloud-postgres-18`
+(`consola_consola-cloud-postgres-18` in Docker). No major version of Postgres
+opens the data another wrote, so each has a volume of its own, and a newer
+one never starts on an older one's data. A machine that ran compose's
+Postgres before it moved to 18 still has Postgres 17's volume,
+`consola_consola-cloud-postgres` (`docker volume ls` lists it). Compose leaves
+it as it was, and Postgres 18 starts empty beside it until its data is
+restored there.
+
+To bring the data over, from the repository's root: stop everything that
+uses the database (the stack, or an API you run with `pnpm dev:cloud`), dump
+it from a Postgres 17 of its own on the old volume, then restore it into
+Postgres 18 before the API starts, since the API migrates an empty database
+as it starts and the restore needs it empty.
+
+```bash
+docker compose stop
+
+docker run -d --rm --name consola-postgres-17 \
+  -v consola_consola-cloud-postgres:/var/lib/postgresql/data postgres:17
+until docker exec consola-postgres-17 pg_isready -U consola -d consola_cloud; do sleep 1; done
+docker exec consola-postgres-17 pg_dump -U consola -d consola_cloud > ~/consola-cloud-17.sql
+docker stop consola-postgres-17
+
+docker compose up -d --wait postgres
+docker compose exec -T postgres \
+  psql -U consola -d consola_cloud --single-transaction -v ON_ERROR_STOP=1 < ~/consola-cloud-17.sql
+```
+
+Then start the API as before (`CONSOLA_COMMIT=$(git rev-parse HEAD) docker
+compose up --build`, or `pnpm dev:cloud`). The restore is one transaction:
+one that fails leaves the database empty, and the steps can be run again.
+The dump goes outside the repository because it holds the database's
+contents.
+
+If the API started on Postgres 18 before the restore, it migrated the empty
+database, and the restore stops at the first thing it finds already there
+(`schema "drizzle" already exists`). Remove the new volume, which holds
+nothing yet but what the API made, and run the steps again:
+
+```bash
+docker compose down
+docker volume rm consola_consola-cloud-postgres-18
+```
+
+The new volume is made with `.env`'s `POSTGRES_PASSWORD`, or `consola` with
+no `.env`, whatever password the old one kept, since a dump carries no
+passwords. A `DATABASE_URL` in `apps/cloud-api/.env` names that one.
+
+Once the API runs on 18 with the data, remove Postgres 17's volume and the
+dump:
+
+```bash
+docker volume rm consola_consola-cloud-postgres
+rm ~/consola-cloud-17.sql
+```
 
 ## The schema
 

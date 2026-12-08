@@ -72,6 +72,15 @@ test('compose hands the API the password Postgres is made with, and `consola` wi
   );
 });
 
+test("Postgres keeps its data in its major version's own volume, where the image keeps it", () => {
+  const major = /^ {4}image: postgres:(\d+)\b/m.exec(COMPOSE)?.[1];
+  assert.ok(major, 'compose.yaml runs postgres:<major>');
+  // No major version opens the data another wrote, so moving up must never mount the old volume.
+  const volume = `consola-cloud-postgres-${major}`;
+  assert.match(COMPOSE, new RegExp(`^ {6}- ${volume}:/var/lib/postgresql$`, 'm'));
+  assert.match(COMPOSE, new RegExp(`^ {2}${volume}:$`, 'm'));
+});
+
 test("the gateway's key is the public half of the API's, and holds no private part", () => {
   const env = parseEnv(composeEnv());
   const privateJwk = JSON.parse(env.PASS_PRIVATE_KEY);
