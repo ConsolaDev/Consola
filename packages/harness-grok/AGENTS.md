@@ -13,13 +13,11 @@ starts `grok agent stdio` and speaks the Agent Client Protocol to it, with xAI's
 extensions to the protocol (subagents, background tasks, plans, rate limits); it
 has no SDK.
 
-It is t3code's `provider-grok`, forked out of the last copy of t3 by 42.8
-(Linear CON-176) of project 42 ("The t3 fork"), with the other three harnesses
-built on the shared ACP adapter (`@consola/harness-acp`) in the same change:
+It is t3code's `provider-grok`, forked out of the last copy of t3 with the other
+three harnesses built on the shared ACP adapter (`@consola/harness-acp`):
 `@consola/harness-kiro`, `@consola/harness-fx` and
 `@consola/harness-acp-registry`. `@consola/host` does not register it (the host
-offers Claude, Codex, OpenCode, Pi and the ACP registry; t3's lifted server did,
-in its `provider/builtInDrivers.ts`, until 42.14, CON-182), and
+offers Claude, Codex, OpenCode, Pi and the ACP registry), and
 `@consola/conversation-client` reads its client side (its
 `providerClients.ts`).
 
@@ -77,11 +75,11 @@ Every file of `provider-grok`, moved whole (`git mv`, its history follows) but
   `vite.config.ts` and `tsconfig.json` (below); `src/boundary.test.ts`
   (below).
 
-42.51 (CON-219) gave t3's names in it Consola's: identifiers, environment
-variables, log labels, messages and the client names. What keeps t3's name keeps
-it for a reason (root `AGENTS.md`, "The packages forked out of t3code"): above
-all the MCP server t3's adapters give an agent (`t3-code`) and its tools
-(`t3_thread_send`, …), which models are taught and records hold.
+Its names are Consola's: identifiers, environment variables, log labels,
+messages and the client names. What keeps t3's name keeps it for a reason (root
+`AGENTS.md`, "The packages forked out of t3code"): above all the MCP server t3's
+adapters give an agent (`t3-code`) and its tools (`t3_thread_send`, …), which
+models are taught and records hold.
 
 ## The rule
 
@@ -97,8 +95,7 @@ all the MCP server t3's adapters give an agent (`t3-code`) and its tools
   `modelShortName` and `shared/` entries, never `server/`), the modules of
   `effect` it lists (`CLIENT_EFFECT_MODULES`) and each other, and refers to no
   global that reaches the machine: it loads in a browser, as
-  `conversation-client` (42.24) will read it; nothing of the ACP adapter or the
-  protocol;
+  `conversation-client` reads it; nothing of the ACP adapter or the protocol;
 - **the server side** (every other source file) imports only those four,
   `effect`, Node's builtins by their `node:` names and its own source files,
   never test code: it speaks ACP to its CLI and has no SDK;
@@ -143,12 +140,11 @@ Its tests need no `grok`: they drive a fake agent over ACP
 contract) and fake CLIs from `@consola/harness-testing`.
 
 CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`), and
-`pnpm test` runs it. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it
-like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
-`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
-the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
-`FORKS`). CodeQL's ReDoS alerts in `provider-grok` (Linear CON-97) came back
-then, two: a model's bullet in `grok models`' output (`server/status.ts`,
-`bulletLine`) and a subagent's meta and result blocks
-(`server/xaiAcpExtension.ts`, `withoutTaggedSpans`) are now read in one pass,
-each answering as the expression it replaced did.
+`pnpm test` runs it. Biome, Oxlint and CodeQL read it like Consola's own code
+(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules
+t3's code has a backlog of warn in the forks alone (`oxlint.config.mts`,
+`FORKS`). CodeQL's two ReDoS alerts in `provider-grok`'s code are fixed: a
+model's bullet in `grok models`' output (`server/status.ts`, `bulletLine`) and a
+subagent's meta and result blocks (`server/xaiAcpExtension.ts`,
+`withoutTaggedSpans`) are read in one pass, each answering as the expression it
+replaced did.

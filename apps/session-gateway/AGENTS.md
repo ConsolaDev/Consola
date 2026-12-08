@@ -9,12 +9,10 @@ relative to `apps/session-gateway`.
 ## What it is
 
 A cloud session's chat reaches its host, in a sandbox, only through this
-gateway (Linear: "10.5 A session gateway: sandboxes stay private, the browser
-reaches the host through Consola", https://linear.app/consola/issue/CON-105).
-So a sandbox's ports stay locked (E2B asks every request for the sandbox's
-traffic token, which a browser's WebSocket cannot send), the host faces no
-one but the gateway, the browser never sees a sandbox's address, and there is
-one place that checks, limits and cuts a chat's connections.
+gateway. So a sandbox's ports stay locked (E2B asks every request for the
+sandbox's traffic token, which a browser's WebSocket cannot send), the host
+faces no one but the gateway, the browser never sees a sandbox's address, and
+there is one place that checks, limits and cuts a chat's connections.
 
 It is deployed apart from the API (`apps/cloud-api`), which deploys many times
 a day: whatever holds the open chats must be what changes least. So the
@@ -31,8 +29,8 @@ a secret of its own (`GATEWAY_SECRET`):
   session ended, or a person removed or no longer seeing it, closes theirs.
   While the API does not answer, every socket stays;
 - **an ended session's saved MCP app document**
-  (`GET /api/gateway/sessions/{id}/app-documents/{attachmentId}?personId=…`,
-  42.46, CON-214): the copy the runner carried out of the sandbox with the
+  (`GET /api/gateway/sessions/{id}/app-documents/{attachmentId}?personId=…`):
+  the copy the runner carried out of the sandbox with the
   session's record, which the API checked as it sealed it, for the person a
   grant names, answered only while that person still sees the session (the
   API reads `member` live, as for sockets). `createAppDocuments`
@@ -43,9 +41,9 @@ a secret of its own (`GATEWAY_SECRET`):
   `appDocumentMismatch`: its UTF-8's length, and its SHA-256 with WebCrypto):
   a document that is not the one its entry names is `refused`, never served.
   The gateway serves it on the session's app origin (below, "How an app
-  document goes", 42.45, CON-213);
+  document goes");
 - **a running session's sandbox link, for a person**
-  (`GET /api/gateway/sessions/{id}/links/{port}?personId=…`, 42.49, CON-217):
+  (`GET /api/gateway/sessions/{id}/links/{port}?personId=…`):
   the address the sandbox's provider exposed that port at and the headers it
   needs (its credential), answered only while the session runs and the person
   may open the link, read live (still a member of the session's workspace, and
@@ -185,11 +183,9 @@ the upgrade:
 An MCP app's document is untrusted HTML, and in the cloud the session's host
 runs in the sandbox, where the agent can change what it serves. So no browser
 loads one from the sandbox: the gateway serves the copy the runner carried out
-with the session's record, which the API keeps (42.46, CON-214), on an origin
-used for that session's app documents only (42.45, CON-213, Linear "42.45
-session gateway: serves a saved app document on an origin of its own",
-https://linear.app/consola/issue/CON-213): `APP_DOCUMENTS_URL` with the
-session's id and its address tag as the first label of the host
+with the session's record, which the API keeps, on an origin used for that
+session's app documents only: `APP_DOCUMENTS_URL` with the session's id and
+its address tag as the first label of the host
 (`https://<id>-<tag>.apps.<domain>`; `http://<id>-<tag>.apps.localhost:3200` in
 development, which browsers send to loopback with no DNS), under a host name
 the sessions' addresses never use (`config.ts` and the API's `config.ts` refuse
@@ -254,22 +250,20 @@ sealed, so the API gives no address for one, and its apps show as plain rows.
 
 ## How a sandbox link goes
 
-A sandbox link (42.49, CON-217, Linear "42.49 Consola's own tools as apps: a
-sandbox link card", https://linear.app/consola/issue/CON-217) is a server an
-agent runs in a running session's sandbox on a port of its own (a dev server,
-a preview), which it asked for with Consola's `consola_sandbox_link` tool and
-the conversation shows as a card. The sandbox stays locked: the browser
-reaches the port only here, on an origin of the link's own,
-`SANDBOX_LINKS_URL` with `<session id>-<port>` as the first label of the host
-(`https://<id>-<port>.links.<domain>`; `http://<id>-<port>.links.localhost:3200`
-in development), under a host name neither the sessions' addresses nor the app
-origins use (`config.ts` refuses either). So a link's page, which is the
-agent's to write and untrusted, reads no cookie or storage of the web app, a
-session's address, an app document or another link, and a link origin never
-reaches a session's host, nor a session's address a link
-(`createGateway`'s `handle`, by the host's suffix). The label needs no tag:
-nothing past it is reached without a grant or the gateway's cookie, both
-checked offline.
+A sandbox link is a server an agent runs in a running session's sandbox on a
+port of its own (a dev server, a preview), which it asked for with Consola's
+`consola_sandbox_link` tool and the conversation shows as a card. The sandbox
+stays locked: the browser reaches the port only here, on an origin of the
+link's own, `SANDBOX_LINKS_URL` with `<session id>-<port>` as the first label
+of the host (`https://<id>-<port>.links.<domain>`;
+`http://<id>-<port>.links.localhost:3200` in development), under a host name
+neither the sessions' addresses nor the app origins use (`config.ts` refuses
+either). So a link's page, which is the agent's to write and untrusted, reads
+no cookie or storage of the web app, a session's address, an app document or
+another link, and a link origin never reaches a session's host, nor a
+session's address a link (`createGateway`'s `handle`, by the host's suffix).
+The label needs no tag: nothing past it is reached without a grant or the
+gateway's cookie, both checked offline.
 
 A browser's visit carries no header, so a person's first visit carries a
 **grant** in its address (`SANDBOX_LINK_GRANT_PARAM`, `consola_link_grant`),
@@ -377,7 +371,7 @@ a link's origin:
    timers, a test's own), and stops when the answer ends either way.
 
 **Not yet**: a WebSocket through a link (a dev server's hot reload) is refused
-(404) at a link's origin; the page loads, and reloads by hand (CON-261).
+(404) at a link's origin; the page loads, and reloads by hand.
 
 **A separate site is required, not advised.** The links' host must be on a
 registrable domain of its own, or a name on the Public Suffix List, and never
@@ -560,7 +554,7 @@ the key:
   the web app's domain is ever sent to them; the gateway reads none anyway.
   They need a wildcard DNS name and certificate (`*.apps.<domain>`), and any
   access log in front of them must drop `?grant=` (above).
-- `SANDBOX_LINKS_URL` (optional, 42.49): the API's `SANDBOX_LINKS_URL`, whose
+- `SANDBOX_LINKS_URL` (optional): the API's `SANDBOX_LINKS_URL`, whose
   host after `{link}` is the suffix every link's origin ends with (never the
   sessions' or the app origins'; "How a sandbox link goes").
 - `WEB_URL`: the web app's origin (the API's `PUBLIC_URL`), required with
@@ -613,7 +607,7 @@ pass never taken for each other, a private key refused, the API's answers
 read strictly; a link's grant verifier, the cookie's key and MAC, and a link's
 route asked for its person).
 
-`src/sandboxLinks.test.ts` (42.49) drives sandbox links the same way, between
+`src/sandboxLinks.test.ts` drives sandbox links the same way, between
 a stand-in for a dev server in a locked sandbox, the stand-in API and a
 session's host, on a clock of the test's: a first visit with a grant answered
 `303` with the gateway's cookie and the same place without the grant, the API

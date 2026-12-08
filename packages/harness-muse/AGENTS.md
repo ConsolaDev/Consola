@@ -9,16 +9,14 @@ are relative to `packages/harness-muse`.
 
 Muse Code as a harness: its driver and run adapter over the Muse SDK
 (`@muse-code/sdk`, MIT), and what a browser shows of it. It is t3code's
-`provider-muse`, forked out of the last copy of t3 by 42.10 (Linear CON-178) of
-project 42 ("The t3 fork"), with Cursor's (`packages/harness-cursor`) in the
-same change.
+`provider-muse`, forked out of the last copy of t3 with Cursor's
+(`packages/harness-cursor`) in the same change.
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 `AGENTS.md`, "Licensing").
 
 The host does not register it, and its bundle holds no module of it
-(`packages/host/AGENTS.md`). t3's lifted server listed its driver
-(`provider/builtInDrivers.ts`) until 42.14 (CON-182).
+(`packages/host/AGENTS.md`).
 
 ## Two sides
 
@@ -27,9 +25,7 @@ The host does not register it, and its bundle holds no module of it
   form and icon, from harness-core's `defineProviderClient`) and `./settings`
   (`MuseSettings`, the instance settings, which the client's form and the
   driver share). It does no I/O and loads in a browser:
-  `conversation-client` reads it from here (its `providerClients.ts`), as t3's
-  chat read it through `client-runtime`'s provider registry until 42.55
-  (CON-223) removed both.
+  `conversation-client` reads it from here (its `providerClients.ts`).
 - **The Node side**, every other source file: `./server` (`MuseDriver`, the
   driver t3's server lists), `./server/usage` (the usage reader over Muse's
   session files) and `./testing` (the SDK host's launch helpers, the
@@ -57,7 +53,7 @@ with these changes:
   delay). `shared` keeps `deriveSubagentElapsedMs` in `orchestrationTiming.ts`,
   which t3's views read, and with it the views' own `formatDuration`
   (`shared`'s translated `orchestrationTimingCopy.ts`); neither reached
-  Consola, and both stayed with t3 in 42.54 (CON-222).
+  Consola, and both stayed with t3.
 - `driver.test.ts` hands the test host harness-core's
   `DEFAULT_PROVIDER_HOST_SETTINGS`, where it handed `contracts`'
   `DEFAULT_SERVER_SETTINGS`, so the package imports no `contracts`.
@@ -68,7 +64,7 @@ with these changes:
   `@consola/harness-testing/gitRepositoryEnv`), `vite.config.ts` and
   `tsconfig.json` (below), and `src/boundary.test.ts` (below).
 
-42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages,
+t3's names in it are Consola's: identifiers, messages,
 temporary folders' prefixes and the client name the SDK is told (`consola`,
 "Consola"). What keeps t3's name keeps it for a reason (root `AGENTS.md`, "The
 packages forked out of t3code"): above all the MCP server t3's adapters give an
@@ -108,12 +104,9 @@ Tests and `src/testing/` may also reach the machine and import the package's
 ## How it is imported
 
 By name, `@consola/harness-muse/<entry>`, with a `workspace:*` dependency:
-`@consola/conversation-client` (`providerClients.ts`, the client). In t3's
-copy, the lifted server (`t3`: `provider/builtInDrivers.ts` the driver,
-`policy/managedProviders.ts` and `settingsSecrets.ts` the client) and
-`client-runtime` (`providerClients.ts`, the client) imported it, until 42.14
-(CON-182) and 42.55 (CON-223). The orchestration names no harness, and the
-host registers its harnesses itself, never this one yet.
+`@consola/conversation-client` (`providerClients.ts`, the client). The
+orchestration names no harness, and the host registers its harnesses itself,
+never this one yet.
 
 ## The SDK and its patch
 
@@ -141,8 +134,7 @@ pnpm --filter @consola/harness-muse typecheck   # effect-tsgo tsrs --noEmit
 ```
 
 CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`), and
-`pnpm test` runs it. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it
-like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
-`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
-the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
+`pnpm test` runs it. Biome, Oxlint and CodeQL read it like Consola's own code
+(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules
+t3's code has a backlog of warn in the forks alone (`oxlint.config.mts`,
 `FORKS`).

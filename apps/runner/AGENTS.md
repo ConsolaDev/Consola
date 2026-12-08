@@ -27,9 +27,9 @@ the calls are the protocol's ("The pool's calls").
 
 It was a role of the host (`consola-host runner`) until the plan split it out
 (Linear: "Agent UI · Plan: Agent packages after the t3 fork", "Splitting the
-host", https://linear.app/consola/document/agent-ui-plan-agent-packages-after-the-t3-fork-a21c90624a08;
-CON-184). The three programs ship apart: the runner deploys to Consola's
-servers (where is CON-31), the session host ships inside the E2B template
+host", https://linear.app/consola/document/agent-ui-plan-agent-packages-after-the-t3-fork-a21c90624a08).
+The three programs ship apart: the runner deploys to Consola's servers (where
+is outside this repository), the session host ships inside the E2B template
 (`packages/host/sandbox-template/`), and the machine host with the desktop app.
 The messages are `@consola/runner-protocol`'s; read its `AGENTS.md` first.
 
@@ -387,9 +387,7 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
   approves included) needs the provider's credential, which no browser holds.
   The runner reports it with the host's address (`hostHeaders`), the cell keeps
   it sealed, and the session gateway (`apps/session-gateway`) adds it to the
-  browser's requests once it has checked their pass (Linear: "10.5 A session
-  gateway: sandboxes stay private, the browser reaches the host through
-  Consola", https://linear.app/consola/issue/CON-105). So a chat that does not
+  browser's requests once it has checked their pass. So a chat that does not
   go through the gateway reaches nothing. A second start for a session held is
   ignored; a start once the runner is stopping is `failed`, with no sandbox,
   since nothing would stop it. Every update is said through the work's update
@@ -458,7 +456,7 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
   keeps sealed and its callers add; an address or headers that cannot be had
   fail the session and stop its sandbox. `title` says the title, and
   `agent-run` the run's report (`agentRun`, below).
-  `sandbox-link` (42.49, CON-217; the protocol's "Sandbox links") exposes the
+  `sandbox-link` (the protocol's "Sandbox links") exposes the
   port it names, judged as the line is read (`sandboxLinkRefusal`): only after
   `ready` and before the session's end, never the host's own port, never one
   the sandbox provider's own services hold (its `Sandboxes.reservedPorts`, and
@@ -698,9 +696,9 @@ sessions whose runner went away (`takeovers: true`: its poll says so), as
 ## Copying a session's record out
 
 A cloud session's conversation lives in its sandbox's memory, and the sandbox
-stops. Its host prints the session's record on stdout as lines (from 42.23,
-CON-191), and the runner copies it out to the cell in numbered batches and
-seals it when the session ends; the cell keeps it and serves it back
+stops. Its host prints the session's record on stdout as lines, and the
+runner copies it out to the cell in numbered batches and seals it when the
+session ends; the cell keeps it and serves it back
 (`apps/cloud-api/AGENTS.md`, "An ended session's record"). The rule is the
 protocol's (`packages/runner-protocol/AGENTS.md`, "Copying a record out"),
 which is authoritative; this is the runner's side of it. The decisions are
@@ -724,7 +722,7 @@ in the runner's scope: a sender for each copy with something to send, and
   are the runner's `SessionSecrets`, which the copies follow as they change:
   a session's model key and git token from its claim, and a token a renewal
   rotated in, are taken out of every line read after they came.
-- **A document's chunks are never changed** (42.46, CON-214): the cell checks a
+- **A document's chunks are never changed**: the cell checks a
   document's bytes against its hash, so a scrub would only spoil them. A chunk
   that holds a secret, alone or joined to the end of the chunk before it of
   the same bytes (the tail, as long as a secret's longest form,

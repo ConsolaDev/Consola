@@ -270,8 +270,8 @@ door bounds the whole probe by `LIMITS.connectMs`. The `Hasher` it takes
 `application/runDoor.ts` is the use case, `adapters/mcp/runServer.ts` the MCP
 server an agent's CLI talks to. Per MCP session the relay is a server to the
 CLI and a client to the server (`openUpstream`), never a byte pipe. What it
-holds to, as Claude's CLI was seen to behave against it (Linear CON-227's
-spike: `server/discover` first, never a `DELETE`, a 404 answered by a new
+holds to, as Claude's CLI was seen to behave against it in a spike
+(`server/discover` first, never a `DELETE`, a 404 answered by a new
 session, a 401 marking the server failed):
 
 - **`/mcp/{server}` alone**, a name files give a server
@@ -400,8 +400,8 @@ which the session's host reads through the agent's CLI's own MCP connection
 (Claude's `mcp_read_resource`, `packages/harness-claude/AGENTS.md`, "MCP
 apps") and saves, and the app calls tools back through the same connection
 (the CLI's `mcp_call`). In a cloud run that connection is the run door's, so
-an app reaches its server only as its agent does (Linear CON-212; "Cloud ·
-Research: MCP connections for agents in sandboxes", principle 13):
+an app reaches its server only as its agent does ("Cloud · Research: MCP
+connections for agents in sandboxes", principle 13):
 
 - **A granted tool's app passes as the server wrote it.** A list passes each
   definition whole, `_meta` included, so the CLI sees a tool's
@@ -448,7 +448,7 @@ Not done here, and why:
 
 - **A document is not pinned by hash** with the tool definitions. Pinning is
   not built for definitions either (the design's non-goals), and the
-  document's pinning waits for it (Linear CON-250). The probe's `toolsHash`
+  document's pinning waits for it. The probe's `toolsHash`
   covers a tool's `_meta`, so a changed `resourceUri` or `visibility` reads
   as a changed tool, but the document's bytes are not hashed.
 - **A call is not logged with the app as its caller.** The owner dropped this
