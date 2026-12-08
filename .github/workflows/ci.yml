@@ -238,8 +238,8 @@ jobs:
       # A package that ships as a container (a Dockerfile in its folder: the
       # cloud's services) builds its image from this commit, from the
       # repository's root, with buildx and GitHub's cache, and pushes it
-      # nowhere: publishing images is the deploy's, which this repository
-      # does not hold. Packages without a Dockerfile skip it.
+      # nowhere: images.yml pushes main's, from the same cache. Packages
+      # without a Dockerfile skip it.
       - name: Image's Dockerfile
         id: image
         run: |
