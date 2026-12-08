@@ -198,6 +198,11 @@ so don't rename it without a plan for whatever reads it:
 - The desktop's E2E suite runs in `desktop-e2e.yml`: on every push to main,
   and on a pull request only while it carries the `e2e` label. It does not
   block a merge.
+- An outside contributor's runs wait for a maintainer's approval until
+  their first pull request merges. `pr-evidence.yml` checks their
+  descriptions. `cla.yml` runs on `pull_request_target`, which the
+  repository's Actions policy must allow: otherwise it fails to start and
+  leaves no check.
 
 ## Working here
 
@@ -207,6 +212,9 @@ so don't rename it without a plan for whatever reads it:
   asks.
 - Commit titles are conventional, in plain words:
   `feat(cloud-web): draw the sandbox coming up`.
+- A pull request's description follows `.github/pull_request_template.md`:
+  what you verified and saw, screenshots for a UI change, and the `Agent:`
+  line.
 - Run the narrowest checks first: the package's tests and typecheck, then
   `pnpm run lint`. CI runs the rest.
 - Prefer the smallest design that makes the right behaviour unsurprising.
