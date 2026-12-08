@@ -195,6 +195,10 @@ so don't rename it without a plan for whatever reads it:
   pair like that to `ci-scope.mjs`.
 - The lint job also checks licences, that `@consola/harness-testing` is
   only ever a devDependency, and where the closed-source SDKs are.
+- `images.yml` pushes the image of every service that runs on Google Cloud
+  on each push to main, inside the `images` environment, and tells the
+  private infrastructure repository, which decides what runs. A new such
+  service joins its matrix.
 - The desktop's E2E suite runs in `desktop-e2e.yml`: on every push to main,
   and on a pull request only while it carries the `e2e` label. It does not
   block a merge.
