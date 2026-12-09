@@ -774,3 +774,15 @@ pnpm --filter @consola/cloud-api typecheck
 ```
 
 The tests run on PGlite, and sign people in without Google, GitHub or Resend.
+
+CI runs the HTTP suites again on Postgres 18 (`AGENTS.md`, "Tests"). To run them
+so here, start a throwaway Postgres of your own, never compose's, and name it in
+`TEST_DATABASE_URL` for that command alone:
+
+```bash
+docker run --rm -d --name cloud-api-test-pg -p 127.0.0.1:55432:5432 \
+  -e POSTGRES_PASSWORD=sprocket-test-only postgres:18
+TEST_DATABASE_URL=postgres://postgres:sprocket-test-only@localhost:55432/postgres \
+  pnpm --filter @consola/cloud-api test:postgres
+docker rm -f cloud-api-test-pg
+```

@@ -3568,11 +3568,27 @@ The runner's routes are tested on a real server on port 0 (`@hono/node-server`'s
 links). `runnerPoolApp.test.ts` checks, for every test, that nothing logged
 holds a pool token, a model key, a host's credential or a git token.
 
+CI's `API on Postgres` job runs the HTTP suites again on Postgres 18, the
+major version production runs (`test:postgres`, with `TEST_DATABASE_URL`
+naming the job's own server), since PGlite accepts some SQL Postgres refuses,
+and the `pg` driver reads some values otherwise (a `bigint`, `count(*)`
+among them, as a string). With `TEST_DATABASE_URL` set, Vitest's global setup
+migrates a template database through `openDatabase` and `migrateDatabase`,
+as `main.ts` migrates production's, and `startApi` gives each app a database
+of its own, copied from it and dropped when the harness closes
+(`testing/postgres.ts`). It refuses any server but one on this machine,
+since it makes and drops `cloud_api_*` databases there: point it only at a
+throwaway Postgres, never compose's (`README.md`, "Tests and types").
+Without it, everything runs on PGlite, and `testing/postgres.test.ts` skips
+its checks of the server's version and of the chain on an empty database. A
+test that reads a raw result must hold on both. The store tests run on
+PGlite alone.
+
 PGlite runs one transaction at a time, so a test of what concurrent
-transactions do proves something only on a real Postgres. A compare-and-set
-is therefore also tested directly, on the store, and the locks of members and
-invites ("Members") are right by reading: a real-Postgres two-connection test
-is not part of the suite yet.
+transactions do proves something only on Postgres. A compare-and-set is
+therefore also tested directly, on the store, and the locks of members and
+invites ("Members") are right by reading: no test yet holds two connections
+to show one waiting on the other.
 
 ## Generated files
 
