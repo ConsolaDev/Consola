@@ -231,7 +231,15 @@ Then open `http://localhost:8080`.
   doors' `RUN_PORT` and `INTERNAL_PORT`, with `INTERNAL_HOST=0.0.0.0` where
   its internal door runs as a service of its own; the runner listens on
   none. Each stops on SIGTERM, which Cloud Run sends before it stops an
-  instance.
+  instance. The relay's internal door there admits the API's service account
+  alone, so the API runs with `RELAY_INTERNAL_ID_TOKEN=google`: each call to
+  it also carries the API's Google ID token for `RELAY_INTERNAL_URL` (the
+  door's run.app address, an audience Cloud Run takes by default), from the
+  metadata server, in `X-Serverless-Authorization`, which Cloud Run checks;
+  `Authorization: Bearer <RELAY_SECRET>` reaches the relay unchanged. The
+  session gateway sees its own run.app name in `Host`, so it runs with
+  `FORWARDED_HOST_HEADER=x-consola-host`, the header the Worker names the
+  browser's host in (`apps/session-gateway/README.md`).
 - **What an image is built from is pinned** (`tools/docker-images.test.mjs`
   holds each pin). Every base image and the Dockerfiles' frontend
   (`# syntax=`) name an exact tag and its digest, the same digest in every

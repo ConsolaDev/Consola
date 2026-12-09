@@ -357,8 +357,10 @@ Each part is built in rings, and imports point inward only.
     its sandbox needs (`hostChannel.ts`), to an address the deployment calls
     (`SANDBOX_HOST_SUFFIXES`, `LOCAL_SANDBOXES`; below, "Agent runs");
   - `relay/` is the `RelayProbe`, the relay's internal door over `fetch`, at
-    `RELAY_INTERNAL_URL` alone (`relayProbe.ts`), and a run's relay tokens
-    with `node:crypto` (`relayTokens.ts`; below, "The relay").
+    `RELAY_INTERNAL_URL` alone (`relayProbe.ts`), the Google ID tokens it
+    signs its calls with on Cloud Run, from the metadata server
+    (`googleIdTokens.ts`), and a run's relay tokens with `node:crypto`
+    (`relayTokens.ts`; below, "The relay").
 
 ### The composition ring
 
@@ -423,7 +425,8 @@ Each part is built in rings, and imports point inward only.
   `GATEWAY_SECRET`, `RELAY_SECRET` and `RESEND_API_KEY`). `config.test.ts`
   fails when a setting named like a secret is not among them, unless it names
   why it is not one (`privateKeyPath`, a path; `passPrivateKey`, an object
-  whose private part is listed). It parses `REGION` too (one of
+  whose private part is listed; the relay's `internalIdToken`, a kind of
+  token). It parses `REGION` too (one of
   `REGIONS`, `eu` when unset). It is shared configuration that any adapter may
   read, so it stays a pure parser with no I/O, and imports only `shared/`,
   whose regions it checks `REGION` against. So it reads addresses (`API_HOST`,
@@ -3244,6 +3247,12 @@ call out for MCP is the relay's internal door.
   `RUNNER_SECRET` (the app refuses to start), or the internet-facing gateway
   could use the relay's routes. A `RELAY_INTERNAL_URL` that is not loopback must
   be https or on a private network: the probe's body carries a customer's key.
+  `RELAY_INTERNAL_ID_TOKEN` (optional, `google` or unset, and only beside
+  `RELAY_INTERNAL_URL`; anything else and the app refuses to start) is for an
+  internal door on Cloud Run that only the API's service account may invoke,
+  as in Consola's own cloud: Cloud Run reads a caller's ID token from
+  `X-Serverless-Authorization` and passes `Authorization` through, so the
+  relay's secret works there as anywhere.
   `RELAY_SECRET` is also the root of every run token's tag (below, "A run's
   token"), so changing it makes the relay refuse every live run's token: this
   app and the relay change it together, and live sessions lose their
@@ -3258,7 +3267,16 @@ call out for MCP is the relay's internal door.
   message }`. No redirect is followed, the answer is read up to 4 MiB, the
   call gives up after `RELAY_PROBE_TIMEOUT_MS` (15 s), and every failure is
   `relay_unavailable`, reported in one line that quotes nothing the relay
-  sent.
+  sent. With `RELAY_INTERNAL_ID_TOKEN=google`, each call also carries
+  `X-Serverless-Authorization: Bearer <ID token>` (`createGoogleIdTokens`,
+  the probe's `IdTokens`): the metadata server's token for the door's own
+  origin (its run.app URL, which Cloud Run takes as an audience by default),
+  kept until five minutes before its `exp` (read from its payload, never
+  verified: Cloud Run verifies it), one fetch shared by every caller who asks
+  meanwhile, and added to the logger's secrets while it is held. With no token
+  (no metadata server, a refusal, an answer that is no live JWT), the door is
+  not called: `relay_unavailable`, and the line says why. A 401 or 403 then
+  says it may be Cloud Run's refusal.
 - **A run's token** (`relay_token`; `adapters/relay/relayTokens.ts`,
   `createRelayTokens`): `base64url(random || tag)`, 48 bytes in 64 letters,
   where `random` is 32 random bytes and `tag` the first 16 bytes of
@@ -3332,7 +3350,9 @@ call out for MCP is the relay's internal door.
 - **Tests.** `src/relayApp.test.ts` drives both routes through `composeApi`,
   with the internal door stood in for by a `node:http` server on loopback;
   `application/relayRuns.test.ts` the use cases on the real stores;
-  `adapters/relay/relayProbe.test.ts` the probe against a stand-in;
+  `adapters/relay/relayProbe.test.ts` the probe against a stand-in, and
+  `adapters/relay/googleIdTokens.test.ts` the ID tokens against a stand-in
+  metadata server (Google's is never asked);
   `domain/relay.test.ts` the report's reader; and
   `adapters/http/secretAdmission.test.ts` the constant-time comparison.
 

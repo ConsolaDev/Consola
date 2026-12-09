@@ -37,6 +37,21 @@ const LINK = { sessionId: SESSION, port: PORT };
 const NOW = 1_800_000_000;
 const SANDBOX = 'https://5173-sbx.e2b.app';
 
+/** What the edge (Cloudflare) and Cloud Run add to a request, with what a proxy says of the client. */
+const EDGE_ADDED = {
+  'cf-connecting-ip': '203.0.113.7',
+  'cf-ipcountry': 'SE',
+  'cf-ray': '8f1c2d3e4f5a6b7c-ARN',
+  'cf-visitor': '{"scheme":"https"}',
+  'cdn-loop': 'cloudflare; loops=1',
+  'x-serverless-authorization': 'Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJlZGdlIn0',
+  'x-cloud-trace-context': '105445aa7843bc8bf206b12000100000/1;o=1',
+  forwarded: 'for=203.0.113.7;proto=https',
+  'x-forwarded-for': '203.0.113.7',
+  'x-forwarded-proto': 'https',
+  'x-real-ip': '203.0.113.7',
+};
+
 describe("a link's address", () => {
   it('reads the links template with its own placeholder', () => {
     expect(hostSuffixOf('http://{link}.links.localhost:3200', '{link}')).toBe('.links.localhost');
@@ -173,6 +188,14 @@ describe("what crosses a link's way", () => {
       authorization: 'Basic cGFnZTpvd24=',
       cookie: 'theme=dark',
       'e2b-traffic-access-token': 'tok-sprocket',
+      'accept-encoding': 'identity',
+    });
+  });
+
+  it('carries nothing the edge or Cloud Run added, nor what a proxy says of the client', () => {
+    const incoming = new Headers({ accept: 'text/html', ...EDGE_ADDED });
+    expect(Object.fromEntries(towardLink(incoming, {}))).toEqual({
+      accept: 'text/html',
       'accept-encoding': 'identity',
     });
   });
