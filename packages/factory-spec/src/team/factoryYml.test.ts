@@ -920,6 +920,14 @@ describe('completedFactoryYmlText', () => {
       `# Nothing yet.\n${newFactoryYmlText(factory)}`,
     );
     expect(completedFactoryYmlText('', { factory })).toBe(newFactoryYmlText(factory));
+    // The newlines after the comments become one, in one pass however many there are.
+    expect(completedFactoryYmlText('# Nothing yet.\n\n\n', { factory })).toBe(
+      `# Nothing yet.\n${newFactoryYmlText(factory)}`,
+    );
+    const many = `# Nothing yet.${'\n'.repeat(200_000)}`;
+    expect(completedFactoryYmlText(many, { factory })).toBe(
+      `# Nothing yet.\n${newFactoryYmlText(factory)}`,
+    );
   });
 
   it('never throws, even for a name or an alias factory.yml does not take', () => {

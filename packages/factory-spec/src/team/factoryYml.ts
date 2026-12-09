@@ -430,6 +430,16 @@ export function factoryYmlNames(
  */
 const scalar = (value: string) => stringify(value, { lineWidth: 0 }).replace(/\n$/, '');
 
+/**
+ * `text` with the newlines at its end taken off, in one pass. A regular expression such as
+ * `/\n*$/` would retry at every newline, which is quadratic on a file of a great many of them.
+ */
+function withoutTrailingNewlines(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '\n') end -= 1;
+  return text.slice(0, end);
+}
+
 /** A new `factory.yml`'s text for `name` and `alias`, as `newFactoryYmlText` writes it, unchecked. */
 function newText(name: string, alias: string): string {
   return [
@@ -574,7 +584,7 @@ export function completedFactoryYmlText(
   if (doc.errors.length > 0) return text;
   if (root === null || (isScalar(root) && root.value === null)) {
     // Comments a person wrote in a file with nothing else stay above what is written.
-    const kept = root === null && text.trim() !== '' ? text.replace(/\n*$/, '\n') : '';
+    const kept = root === null && text.trim() !== '' ? `${withoutTrailingNewlines(text)}\n` : '';
     return `${kept}${completedFactoryYmlText(newText(fill.factory.name.trim(), fill.factory.alias), fill)}`;
   }
   if (!isMap(root)) return text;
