@@ -1,8 +1,10 @@
 import type { FactoryFile, FactoryVersion } from './factories';
+import { FACTORY_YML, templateFactoryYml, withRenameCarried } from './factoryYml';
+import type { FactoryIdentity } from './factoryYml';
 
 /**
  * A person's changes to a factory's files, over the version they were made from: files edited,
- * added (one by one, or a template's at once, `withFiles`), renamed and removed, all kept until
+ * added (one by one, or a template's at once, `withTemplate`), renamed and removed, all kept until
  * Save sends the whole set as the next version.
  *
  * Every file the person sees is a `DraftFile`: its text, where it is now, and the saved path it
@@ -354,6 +356,29 @@ export function withFiles(
 }
 
 /**
+ * The draft with a template's `files` merged in (`withFiles`), the factory keeping its identity:
+ * the template's `factory.yml` never replaces the factory's own, whose name, alias and
+ * repositories stand, and gives it only the defaults it sets none of, a harness and its model
+ * together or neither; a factory with no `factory.yml` is given one naming it
+ * (`templateFactoryYml`). Every other file merges as `withFiles` merges it.
+ */
+export function withTemplate(
+  draft: FactoryDraft,
+  files: ReadonlyArray<{ path: string; content: string }>,
+  factory: FactoryIdentity,
+): WithFiles {
+  const own = contentOf(draft, FACTORY_YML);
+  return withFiles(
+    draft,
+    files.map((file) =>
+      file.path === FACTORY_YML
+        ? { path: file.path, content: templateFactoryYml(own, file.content, factory) }
+        : file,
+    ),
+  );
+}
+
+/**
  * What bringing a newer version into a draft came to: the draft over it, and every file where
  * what the person did meets a change of theirs, by where it is now, so the person can check it
  * before saving.
@@ -391,7 +416,9 @@ function skillFolderOf(path: string): string | null {
  * named (`BroughtIn`).
  *
  * - A file the person did not touch takes their version, their adds and removals included.
- * - A file both changed keeps the person's text. One the person removed stays removed.
+ * - A file both changed keeps the person's text. One the person removed stays removed. In
+ *   `factory.yml`, a rename theirs made (from Settings, say) is carried into the person's text
+ *   wherever they left the name or alias as it was (`withRenameCarried`).
  * - A rename is followed as a rename: a file the person only renamed takes their text at its new
  *   name; one they renamed and edited keeps the person's text.
  * - A skill's folder renamed or removed takes the files their version adds inside it along.
@@ -434,8 +461,12 @@ export function broughtIn(draft: FactoryDraft, latest: Version): BroughtIn {
     } else if (there === saved) {
       live.push(file);
     } else if (edited) {
-      live.push(file);
-      if (file.content !== there) said.bothChanged.push(file.path);
+      const content =
+        file.path === FACTORY_YML && file.from === FACTORY_YML && saved !== undefined
+          ? withRenameCarried(file.content, saved, there)
+          : file.content;
+      live.push(content === file.content ? file : { ...file, content });
+      if (content !== there) said.bothChanged.push(file.path);
     } else {
       live.push({ ...file, content: there });
       said.followed.push(file.path);

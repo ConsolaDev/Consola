@@ -1,5 +1,4 @@
 import { createHmac, generateKeyPairSync, randomBytes } from 'node:crypto';
-import { CODE_REVIEW_TEAM_FILES } from '@consola/factory-spec';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ZodType } from 'zod';
 import { getCloudSession, getRun } from './company/adapters/http/contract.js';
@@ -12,6 +11,7 @@ import type { CloudSession } from './company/domain/cloudSession.js';
 import { createSecretSealer } from './company/adapters/sealing/secretSealer.js';
 import { startApi } from './testing/harness.js';
 import type { Harness, Member } from './testing/harness.js';
+import { codeReviewTeamIn, factoryMaking } from './company/domain/factory.test-helpers.js';
 
 // Slack's events through the whole API, as `main.ts` composes it, with Slack on: the front door
 // (which leaves the route outside the origin check), the real stores, the sealer, the signature
@@ -34,11 +34,10 @@ beforeEach(async () => {
   const { teams, factories } = createDrizzleStores(harness.db.company);
   const [first] = await teams.list(owner.workspaceId);
   if (!first) throw new Error('The workspace has no first team');
-  const made = await factories.create(owner.workspaceId, {
-    name: 'Code review',
-    teamId: first.id,
-    personId: owner.personId,
-  });
+  const made = await factories.create(
+    owner.workspaceId,
+    factoryMaking('Code review', first.id, owner.personId),
+  );
   if (typeof made === 'string') throw new Error(made);
   factoryId = made.id;
 });
@@ -256,10 +255,7 @@ describe('a mention of the bot, through the whole API', () => {
     const { factories } = createDrizzleStores(harness.db.company);
     const saved = await factories.save(owner.workspaceId, factoryId, {
       baseVersion: 1,
-      files: [
-        ...CODE_REVIEW_TEAM_FILES,
-        { path: 'factory.yml', content: 'version: 1\nrepos: [sprocket/catalog-portal]\n' },
-      ],
+      files: codeReviewTeamIn(['sprocket/catalog-portal']),
       personId: owner.personId,
     });
     expect(saved.kind).toBe('saved');

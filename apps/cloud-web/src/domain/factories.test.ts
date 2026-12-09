@@ -1,18 +1,22 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { components } from './apiContract';
 import {
+  checkFactoryAlias,
   checkFactoryName,
   checkNewFactory,
+  FACTORY_ALIAS_MAX,
   FACTORY_NAME_MAX,
   fileGroups,
   firstFile,
-  isFactoryNameProblem,
+  isFactoryFieldProblem,
   isMove,
   newFactoryDraft,
   owningTeam,
   SOURCE_OPTIONS,
+  withFactoryAlias,
+  withFactoryName,
 } from './factories';
-import type { Factory, FactoryNameProblem, FactorySourceKind } from './factories';
+import type { Factory, FactoryFieldProblem, FactorySourceKind } from './factories';
 import {
   messageForFactoryProblem,
   messagesForFactoryChange,
@@ -44,6 +48,7 @@ const platform: Team = {
 const releases: Factory = {
   id: 'f-1',
   name: 'Releases',
+  alias: 'releases',
   teamId: 't-1',
   source: { kind: 'stored' },
   latestVersion: 1,
@@ -53,7 +58,7 @@ const releases: Factory = {
 
 describe("the API's contract", () => {
   it('is what the page names: the problems, the sources and the factory', () => {
-    expectTypeOf<FactoryNameProblem>().toEqualTypeOf<
+    expectTypeOf<FactoryFieldProblem>().toEqualTypeOf<
       Schemas['InvalidFactory']['problems'][number]
     >();
     expectTypeOf<FactorySourceKind>().toEqualTypeOf<Schemas['FactorySource']['kind']>();
@@ -76,47 +81,111 @@ describe('checkFactoryName', () => {
   });
 });
 
-describe('isFactoryNameProblem', () => {
+describe('checkFactoryAlias', () => {
+  it('takes an alias, trimmed', () => {
+    expect(checkFactoryAlias(' code-review_2 ')).toEqual({ ok: true, alias: 'code-review_2' });
+    expect(checkFactoryAlias('a'.repeat(FACTORY_ALIAS_MAX)).ok).toBe(true);
+  });
+
+  it("names every problem the API would, as factory.yml's rule does", () => {
+    expect(checkFactoryAlias('  ')).toEqual({ ok: false, problems: ['alias_missing'] });
+    expect(checkFactoryAlias('a'.repeat(FACTORY_ALIAS_MAX + 1))).toEqual({
+      ok: false,
+      problems: ['alias_too_long'],
+    });
+    for (const alias of ['Code', '-a', '_a', 'a b', 'a.b', 'é']) {
+      expect(checkFactoryAlias(alias), alias).toEqual({ ok: false, problems: ['alias_invalid'] });
+    }
+    expect(checkFactoryAlias(`${'a'.repeat(FACTORY_ALIAS_MAX)}!`)).toEqual({
+      ok: false,
+      problems: ['alias_too_long', 'alias_invalid'],
+    });
+  });
+});
+
+describe('isFactoryFieldProblem', () => {
   it('is true only for the problems the API names', () => {
-    expect(isFactoryNameProblem('name_taken')).toBe(false);
-    expect(isFactoryNameProblem('name_invalid')).toBe(true);
-    expect(isFactoryNameProblem('toString')).toBe(false);
-    expect(isFactoryNameProblem(3)).toBe(false);
+    expect(isFactoryFieldProblem('name_taken')).toBe(false);
+    expect(isFactoryFieldProblem('name_invalid')).toBe(true);
+    expect(isFactoryFieldProblem('alias_invalid')).toBe(true);
+    expect(isFactoryFieldProblem('toString')).toBe(false);
+    expect(isFactoryFieldProblem(3)).toBe(false);
   });
 });
 
 describe('a new factory', () => {
+  const blank = { name: '', alias: '', aliasEdited: false };
+
   it('chooses the team for the person only when the API lists one', () => {
-    expect(newFactoryDraft([general])).toEqual({ name: '', teamId: 't-1' });
-    expect(newFactoryDraft([general, platform])).toEqual({ name: '', teamId: null });
-    expect(newFactoryDraft([])).toEqual({ name: '', teamId: null });
+    expect(newFactoryDraft([general])).toEqual({ ...blank, teamId: 't-1' });
+    expect(newFactoryDraft([general, platform])).toEqual({ ...blank, teamId: null });
+    expect(newFactoryDraft([])).toEqual({ ...blank, teamId: null });
   });
 
-  it('starts from the name typed where no factory matched it, when there is one', () => {
-    expect(newFactoryDraft([general], 'Releases')).toEqual({ name: 'Releases', teamId: 't-1' });
+  it('starts from the name typed where no factory matched it, its alias suggested', () => {
+    expect(newFactoryDraft([general], 'Code review team')).toEqual({
+      name: 'Code review team',
+      alias: 'code-review-team',
+      aliasEdited: false,
+      teamId: 't-1',
+    });
   });
 
-  it('is a good name and one of the teams the API lists for the person', () => {
-    expect(checkNewFactory({ name: ' Releases ', teamId: 't-2' }, [general, platform])).toEqual({
+  it('suggests the alias from the name as it is typed, and none for no name', () => {
+    let draft = newFactoryDraft([general]);
+    draft = withFactoryName(draft, 'Café');
+    expect(draft.alias).toBe('cafe');
+    draft = withFactoryName(draft, 'Café reviews');
+    expect(draft.alias).toBe('cafe-reviews');
+    expect(withFactoryName(draft, '  ').alias).toBe('');
+    // A name with nothing an alias can hold still gets one factory.yml takes.
+    expect(withFactoryName(draft, '🚀').alias).toBe('factory');
+  });
+
+  it('keeps the alias the person typed, lowercased, until they empty it', () => {
+    let draft = withFactoryName(newFactoryDraft([general]), 'Releases');
+    draft = withFactoryAlias(draft, 'Ship');
+    expect(draft).toMatchObject({ alias: 'ship', aliasEdited: true });
+    draft = withFactoryName(draft, 'Releases and deploys');
+    expect(draft.alias).toBe('ship');
+    // Emptying it hands it back to the name.
+    draft = withFactoryAlias(draft, '');
+    expect(draft).toMatchObject({ alias: '', aliasEdited: false });
+    expect(withFactoryName(draft, 'Deploys').alias).toBe('deploys');
+  });
+
+  it('is a good name, a good alias and one of the teams the API lists for the person', () => {
+    expect(
+      checkNewFactory(
+        { name: ' Releases ', alias: ' releases ', aliasEdited: true, teamId: 't-2' },
+        [general, platform],
+      ),
+    ).toEqual({
       ok: true,
-      factory: { name: 'Releases', teamId: 't-2' },
+      factory: { name: 'Releases', alias: 'releases', teamId: 't-2' },
     });
   });
 
   it('names every problem at once', () => {
-    expect(checkNewFactory({ name: '', teamId: null }, [general])).toEqual({
+    expect(checkNewFactory({ ...blank, teamId: null }, [general])).toEqual({
       ok: false,
-      problems: ['name_missing', 'team_missing'],
+      problems: ['name_missing', 'alias_missing', 'team_missing'],
     });
+    expect(
+      checkNewFactory({ name: 'Releases', alias: 'Re leases', aliasEdited: true, teamId: 't-1' }, [
+        general,
+      ]),
+    ).toEqual({ ok: false, problems: ['alias_invalid'] });
   });
 
   it('never offers a team the API does not list for the person', () => {
+    const named = { name: 'Releases', alias: 'releases', aliasEdited: false };
     // A team the person is not in, or one gone since the list was read.
-    expect(checkNewFactory({ name: 'Releases', teamId: 't-9' }, [general, platform])).toEqual({
+    expect(checkNewFactory({ ...named, teamId: 't-9' }, [general, platform])).toEqual({
       ok: false,
       problems: ['team_missing'],
     });
-    expect(checkNewFactory({ name: 'Releases', teamId: 't-1' }, [])).toEqual({
+    expect(checkNewFactory({ ...named, teamId: 't-1' }, [])).toEqual({
       ok: false,
       problems: ['team_missing'],
     });
@@ -279,6 +348,14 @@ describe('the sentences', () => {
       team: 'Choose the team that owns it.',
     });
     expect(messagesForFactoryProblems([])).toEqual({});
+    expect(messagesForFactoryProblems(['name_missing', 'alias_invalid'])).toEqual({
+      name: 'Give the factory a name.',
+      alias:
+        'Use lowercase letters, digits, dashes and underscores, starting with a letter or a digit.',
+    });
+    expect(messagesForFactoryProblems(['alias_missing', 'alias_too_long'])).toEqual({
+      alias: `Give the factory an alias. Keep the alias to ${FACTORY_ALIAS_MAX} characters.`,
+    });
   });
 
   it("say each of the API's answers where it belongs", () => {
@@ -302,9 +379,37 @@ describe('the sentences', () => {
     expect(messagesForFactoryChange({ kind: 'switched' }).form).toMatch(/another workspace/);
   });
 
-  it('never leave an invalid name unexplained', () => {
+  it('say a refused alias under the alias', () => {
+    expect(messagesForFactoryChange({ kind: 'invalid', problems: ['alias_missing'] })).toEqual({
+      alias: 'Give the factory an alias.',
+    });
+    expect(messagesForFactoryChange({ kind: 'alias-taken' })).toEqual({
+      alias: 'Another factory already has that alias.',
+    });
+  });
+
+  it('say what stands in the way of a rename', () => {
+    const issue = { message: 'This factory.yml is version 1.', file: 'factory.yml', path: '' };
+    expect(messagesForFactoryChange({ kind: 'invalid-files', issues: [issue] })).toEqual({
+      form: 'This factory’s definition has a problem to fix before it can be renamed.',
+    });
+    expect(
+      messagesForFactoryChange({
+        kind: 'invalid-files',
+        issues: [issue, { ...issue, file: 'agents/lead/agent.md' }],
+      }).form,
+    ).toBe('This factory’s definition has 2 problems to fix before it can be renamed.');
+    expect(messagesForFactoryChange({ kind: 'version-moved', latestVersion: 4 })).toEqual({
+      form: 'Someone saved this factory as it was being renamed, so nothing changed. Try again.',
+    });
+  });
+
+  it('never leave an invalid name or alias unexplained', () => {
     expect(messagesForFactoryChange({ kind: 'invalid', problems: [] }).name).toBe(
       'That name can’t be used.',
+    );
+    expect(messagesForFactoryChange({ kind: 'invalid', problems: [] }, 'alias').alias).toBe(
+      'That alias can’t be used.',
     );
   });
 });

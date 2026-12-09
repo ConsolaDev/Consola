@@ -65,6 +65,8 @@ export function factoryRoutes(
         return c.json({ error: 'team_not_found' } as const, 404);
       case 'name-taken':
         return c.json({ error: 'name_taken' } as const, 409);
+      case 'alias-taken':
+        return c.json({ error: 'alias_taken' } as const, 409);
     }
   });
 
@@ -98,12 +100,21 @@ export function factoryRoutes(
         return c.json(withStar(answer.factory, await factoryStarsOf(stars, c.var.caller)), 200);
       case 'invalid':
         return c.json({ error: 'invalid_factory', problems: answer.problems } as const, 400);
+      case 'invalid-files':
+        return c.json({ error: 'invalid_files', issues: answer.issues } as const, 400);
       case 'not-found':
         return c.json(FACTORY_NOT_FOUND, 404);
       case 'team-not-found':
         return c.json({ error: 'team_not_found' } as const, 404);
       case 'name-taken':
         return c.json({ error: 'name_taken' } as const, 409);
+      case 'alias-taken':
+        return c.json({ error: 'alias_taken' } as const, 409);
+      case 'moved':
+        return c.json(
+          { error: 'version_moved', latestVersion: answer.latestVersion } as const,
+          409,
+        );
     }
   });
 
@@ -178,6 +189,10 @@ export function factoryRoutes(
             { error: 'version_moved', latestVersion: answer.latestVersion } as const,
             409,
           );
+        case 'name-taken':
+          return c.json({ error: 'name_taken' } as const, 409);
+        case 'alias-taken':
+          return c.json({ error: 'alias_taken' } as const, 409);
       }
     },
   );

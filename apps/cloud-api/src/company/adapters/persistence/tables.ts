@@ -113,9 +113,11 @@ export const invitationTeams = pgTable(
 /**
  * A workspace's factories (`domain/factory.ts`), each owned by one of its teams: the team is
  * pointed at through both ids, so it is always a team of the factory's own workspace, and a team
- * that owns a factory cannot be deleted. Names are unique in a workspace whatever their case.
- * `latest_version` is the number of its latest version, which a save moves by a compare-and-set.
- * The app gives a factory its id. `source` says where its files come from: `stored`, here.
+ * that owns a factory cannot be deleted. `name` and `alias` are a copy of its latest version's
+ * `factory.yml`, written with that version; names are unique in a workspace whatever their case,
+ * and aliases (lowercase already) as they are. `latest_version` is the number of its latest
+ * version, which a save moves by a compare-and-set. The app gives a factory its id. `source` says
+ * where its files come from: `stored`, here.
  */
 export const factories = pgTable(
   'factory',
@@ -124,6 +126,7 @@ export const factories = pgTable(
     workspaceId: text('workspace_id').notNull(),
     teamId: text('team_id').notNull(),
     name: text('name').notNull(),
+    alias: text('alias').notNull(),
     source: text('source').$type<FactorySource['kind']>().notNull().default('stored'),
     latestVersion: integer('latest_version').notNull().default(1),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -132,6 +135,7 @@ export const factories = pgTable(
     // What a version's row points at, so a version is always of a factory of its workspace.
     unique('factory_workspace_id_factory_id_unique').on(table.workspaceId, table.factoryId),
     uniqueIndex('factory_name_unique').on(table.workspaceId, sql`lower(${table.name})`),
+    uniqueIndex('factory_alias_unique').on(table.workspaceId, table.alias),
     // No action on delete: a team that owns a factory stays.
     foreignKey({
       name: 'factory_team_fk',

@@ -45,21 +45,27 @@ The app is built in layers, and imports point inward only.
   `inviteMessages.ts`; teams (`teams.ts`:
   `Team`, `WorkspaceMember`, `checkTeamName`, `memberOf`, `addableTo`,
   `TeamsState`, `TeamChange`) and their sentences (`teamMessages.ts`);
-  factories (`factories.ts`: `Factory`, `checkFactoryName`, `checkNewFactory`,
-  `newFactoryDraft`, `owningTeam`, `isMove`, `SOURCE_OPTIONS`,
-  `FactoriesState`, `FactoryChange`, `FactoryRead`, `FactorySave`,
-  `fileGroups`, `listedFiles` and `firstFile`), what is wrong with a
-  factory's files (`factoryProblems.ts`: `FactoryProblem`, `problemOf`,
+  factories (`factories.ts`: `Factory`, `checkFactoryName`, `checkFactoryAlias`,
+  `checkNewFactory`, the create form's `newFactoryDraft` with
+  `withFactoryName` and `withFactoryAlias`, `owningTeam`, `isMove`,
+  `SOURCE_OPTIONS`, `FactoriesState`, `FactoryChange`, `FactoryRead`,
+  `FactorySave`, `fileGroups`, `listedFiles` and `firstFile`), what is wrong
+  with a factory's files (`factoryProblems.ts`: `FactoryProblem`, `problemOf`,
   `problemPath`, `problemCounts`, `ownProblems`, `sortedProblems`,
-  `messageParts`) and the check that finds it as the person edits
-  (`factoryCheck.ts`, factory-spec's `checkAgentTeamFiles`: see "Factories"), a person's
+  `messageParts`, and a save's taken name or alias, `takenProblem`) and the
+  check that finds it as the person edits (`factoryCheck.ts`, factory-spec's
+  `checkAgentTeamFiles`: see "Factories"), its `factory.yml` as the page
+  changes it (`factoryYml.ts`: `identityOf`, `factoryYmlFor`,
+  `templateFactoryYml`, `factoryYmlFixOf`, `withRenameCarried`), a person's
   changes over a version (`factoryDraft.ts`: `FactoryDraft`, `draftOf`,
-  `withEdit`, `withFileAdded`, `withFiles` (a template's files),
+  `withEdit`, `withFileAdded`, `withFiles`, `withTemplate` (a template's
+  files),
   `withRenamed`, `withSkillRenamed`, `withRemoved`, `withSkillRemoved`, `withRestored`, `discarded`, `filesOf`,
   `fileMarks`, `changeSummary`, `pathMoves`, `broughtIn`, `afterSave`), the
-  kinds of file a factory holds, their names and skeletons
+  kinds of file a factory holds, their names, skeletons and menus
   (`factoryKinds.ts`: `NAME_RULE`, `pathFor`, `holdsAgent`, `skeletonFor`,
-  `checkNaming`, `NamingTarget`), the files open as tabs (`factoryTabs.ts`) and how a
+  `fileActionsOf`, `checkNaming`, `NamingTarget`), the files open as tabs
+  (`factoryTabs.ts`) and how a
   Markdown file is shown and edited drawn (`markdownView.ts`: `MarkdownView`,
   `MARKDOWN_VIEWS`, `isMarkdownPath`, a list item's line, `listLineOf`, with
   what Enter and Backspace do there, `listContinuation` and `listMarkerAt`,
@@ -147,7 +153,8 @@ The app is built in layers, and imports point inward only.
   hidden as storage keeps it, `readPanelText` and `panelText`, its shortcut,
   `isPanelShortcut`, and its toggle's words, `panelToggleWords`). It is plain
   TypeScript, with no browser I/O and no package but `@consola/factory-spec`
-  (`factoryCheck.ts` alone). `apiContract.ts` holds the API's types,
+  (the rules a factory's files, name and alias are kept by). `apiContract.ts`
+  holds the API's types,
   generated from `apps/cloud-api/openapi.json` (see "The API's contract").
 - `src/services/` is everything that talks to something outside the page: the
   API (`api.ts`: `loadSignInMethods`, `loadMe`, `loadWorkspaces`, `createWorkspace`,
@@ -467,7 +474,13 @@ Factories page lists them all.
   (`Dashboard`) reads `GET /api/factories` and `GET /api/teams` together, so
   the panel, the picker, the breadcrumb bar, the Factories page
   (`factoriesContext.ts`) and the factory page open always agree, and reads
-  them again after any create, rename or move.
+  them again after any create, rename, move or save: a save whose
+  `factory.yml` names the factory anew renames it.
+- **An alias may be unknown.** An API not yet migrated to aliases (a moment
+  of a rolling deploy) lists none, so the service reads a missing one as `''`
+  and the list still shows. The page then shows no alias, sends none back (a
+  rename sends only the field typed, checked first), and writes the one the
+  name suggests into a `factory.yml` it makes (`identityOf`).
 - **The API decides who sees which factory**: owners and admins every
   factory, a member the factories of the teams they are in. The page shows
   the list exactly as it comes and never filters it; nothing on the page
@@ -555,12 +568,14 @@ Factories page lists them all.
   Agents panel's pages), after Entire's Projects page: "Search factories…" at
   the top left (`/` puts the keyboard there, as on Runs) and New factory at
   the right, then a row for each factory the API lists, in its order: its
-  tile, its name over its team, and quiet facts at the right that the list
+  tile, its name (its alias beside it, quiet, in the code face) over its
+  team, and quiet facts at the right that the list
   itself says (where its files come from, its latest version and when that was
   saved), which give way first when the column is narrow. No count of its
   runs: that would take a read of Runs per factory. A row opens the factory's
-  definition. The search narrows the rows by a factory's name or its team's
-  (`factoriesMatching`), the part that matched marked. Its states: loading
+  definition. The search narrows the rows by a factory's name, its alias or
+  its team's name (`factoriesMatching`), the part that matched marked. Its
+  states: loading
   (still rows), unavailable with Try again, no factory yet (what a factory is,
   and New factory), and no match (New factory named “…”, and Clear search).
 - **A factory has three pages, and only those**, at
@@ -575,7 +590,8 @@ Factories page lists them all.
   `#/factories` alone is the Factories page, and so is an id that cannot be
   read; every factory address made before still opens its page.
 - **A factory's page** (`FactoryView`) sets its tile and name over a row of
-  its facts (its team, where its files come from), then the page; New session
+  its facts (its alias, its team, where its files come from), then the page;
+  New session
   and the definition lay themselves out on the whole sheet
   (`factoryLayout`). A factory the list no longer holds is gone, or now
   another team's, and the page says so.
@@ -645,7 +661,9 @@ Factories page lists them all.
     one that tells it apart, and its file's name after it is quieter and gives
     way first when the row is narrow; a file deeper in a skill
     (`refs/queries.md`) sets its inner folder quieter instead, and that gives
-    way first. A factory with no files shows its empty folders, and offers New
+    way first. A factory with no files (every factory is born with its
+    `factory.yml`, so only one made before that has none) shows its empty
+    folders, and offers New
     agent, New automation, `factory.yml` and Add a template where the editor
     would be, under a line that says the first agent leads the factory.
   - **New by kind, never by path** (`factoryKinds.ts`). The + at the tree's
@@ -664,17 +682,21 @@ Factories page lists them all.
     `holdsAgent`), a later one an agent it dispatches (`CUSTOM`); an
     automation's skeleton names no `agent:`, so it goes to the orchestrator,
     takes an opened pull request, and is `enabled: false`, so it starts no
-    run until the person turns it on; `factory.yml`'s holds `version: 1` and
-    an empty `repos:`, said in a comment. Each passes the checker, but an
+    run until the person turns it on. `factory.yml` is no kind a person
+    names: it is offered only to a factory that has none, and is
+    factory-spec's `newFactoryYmlText` for the factory's name and alias as the
+    list holds them (`factoryYmlFor`), never a fixed skeleton, so saving it
+    renames nothing. Each passes the checker beside a `factory.yml`, but an
     automation in a factory with no orchestrator yet, which the problems say.
     The name rule is the narrowest of factory-spec's (an agent's or
-    automation's folder and a skill's), copied and pinned by
-    `factoryKinds.test.ts` through the checker, so the page's bundle never
-    loads factory-spec early.
+    automation's folder and a skill's), so one name is good for every kind,
+    and `factoryKinds.test.ts` pins it through the checker.
   - **Rename and delete** from each file's ⋯, also on a right-click, and F2
-    and Delete on the row (`factory.yml` deletes only, and so does any file
-    the team does not read, a steps file among them; a skill's `SKILL.md`
-    neither, its skill's ⋯ acting on the folder). Renaming an agent or an
+    and Delete on the row, as `fileActionsOf` says: `factory.yml` neither,
+    since every factory holds it and it names the factory; a file the team
+    does not read, a steps file among them, deletes only; a skill's
+    `SKILL.md` neither, its skill's ⋯ acting on the folder. Renaming an agent
+    or an
     automation renames its folder (`agents/ [reviewer] /agent.md`). A rename
     keeps the file's text and its tab's place, and renaming it back leaves no
     change; renaming a skill moves its folder and its `SKILL.md`'s `name:`,
@@ -719,14 +741,24 @@ Factories page lists them all.
   - **Problems as the person types.** `factoryCheck.ts` runs factory-spec's
     `checkAgentTeamFiles` over the set shortly after typing stops: the very
     function the API's `checkFactoryFiles` checks a save with, so the two
-    never drift. It reads `factory.yml` (`version: 1`, `repos:`), every
+    never drift. It reads `factory.yml` (its `version`, `name`, `alias`,
+    `repos:` and `defaults:`), every
     agent, automation and skill and the references across them, and says of
     any other path what it is: a file in the old steps format
     (`automations/<name>.yaml`, `agents/<name>.md`, `environments/…`,
     `factory.yml`'s `automations:` and `mcpServers:`) says where the team
     keeps the same thing, so a factory saved before the design was dropped
     opens with its steps files named as problems, each to move or delete. A
-    blank factory, or one with `factory.yml` alone, has none. It is loaded
+    factory with its `factory.yml` alone has none. One with no
+    `factory.yml`, or a version 1 file, has the problem factory-spec words
+    (what to add, how to move it), shown as any other, and under the panel's
+    head, folded or not, the change that answers it, on a press
+    (`factoryYmlFixOf`, `factoryYmlFixWords`): Add factory.yml, naming the
+    factory, or Move to version 2, which adds its name and alias where the
+    file has none and keeps its repositories, comments and every other key.
+    Settings' refusal to rename leads here. The page never rewrites the
+    person's file to quiet it: it changes only when they edit it, press that,
+    or add a template, and only in the draft, which they read and save. It is loaded
     with `import()` once the page opens: it carries YAML and zod. factory-spec is built as CommonJS, so
     `vite.config.ts` has the dev server pre-bundle it and the build convert
     it (`COMMONJS_LINKED`). A problem shows in the panel under the
@@ -741,13 +773,24 @@ Factories page lists them all.
     renames and removals being only a different set: no service, route or
     contract knows of them. The API checks again and is the authority:
     what it finds that the page did not (its limits on the set) shows in the
-    same panel, "nothing was saved". Someone else's save in between
-    (`version_moved`, or a newer version the sidebar's list read) is said in
+    same panel, "nothing was saved", and so does a `factory.yml` that gives the
+    factory a name or alias another factory of the workspace has (409
+    `name_taken`, `alias_taken`), one problem on that key's line
+    (`takenProblem`). The name and alias are the file's, so a save renames the
+    factory when its `factory.yml` names it anew, and the list read again
+    after it shows the new name in the panel, the picker, the breadcrumb bar
+    and the pages. Someone else's save in between
+    (`version_moved`, or a newer version the sidebar's list read, a rename
+    from Settings included) is said in
     a strip with "Bring in version N" (`broughtIn`), by one rule: what the
     person did stands, and every file where it meets a change of theirs is
     named. A file they did not touch takes the newer version (added and
     removed files included); one both changed keeps the person's text; one
-    the person removed stays removed; one they only renamed takes the newer
+    the person removed stays removed; in `factory.yml`, which both changed, a
+    rename theirs made is carried into the person's text wherever they left
+    the name or alias as it was (`withRenameCarried`), whatever else is wrong
+    with their file, so bringing in a rename keeps both; one they only renamed
+    takes the newer
     text at its new name; a skill's folder renamed or removed takes the
     newer version's files inside it along. What the person does while a
     save is on its way is kept (`afterSave`), and what it removed leaves
@@ -756,8 +799,16 @@ Factories page lists them all.
   - **Add a template**, in the bar (and in a factory with no files), reads
     `GET /api/factory-templates` as it opens and lists each template, agent
     teams alone (today the code review team), with Add, which merges its files into
-    the draft (`withFiles`): a file at the same path takes the template's
-    text, a path the draft lacks is a new file, and one the person removed
+    the draft (`withTemplate`): a file at the same path takes the template's
+    text, but `factory.yml`, where the factory keeps its identity: its name,
+    alias and repositories never change, and it takes each of the template's
+    defaults only where its file sets none, the harness and its model only
+    together, to a file that sets neither, since a model is its harness's
+    (factory-spec's `completedFactoryYmlText`, which keeps the person's
+    comments and every other key; a factory with no `factory.yml` is given one
+    naming it first,
+    and a version 1 file is moved to the current version, its repositories
+    kept). A path the draft lacks is a new file, and one the person removed
     stays under "Removed on save". A strip says how many were added,
     replaced and left alone (`templateAddedLine`). Nothing is saved until
     Save; Discard drops them with every other change.
@@ -771,12 +822,27 @@ Factories page lists them all.
     chosen and the file settles into it; a task's box fills and its tick
     draws itself as it is ticked, never as a file opens on ticked boxes. None
     plays under `prefers-reduced-motion`.
-- **Settings** (`FactorySettingsPage`): Name, renamed in place; Team, moved
-  to another of the person's teams by Move, which asks first, in place,
+- **Settings** (`FactorySettingsPage`): Name and Alias, each renamed in
+  place (the alias in the code face, with its rule said under it); Team,
+  moved to another of the person's teams by Move, which asks first, in place,
   since it changes who sees the factory; and Files, the source shown and not
   changeable yet (`SourceChoice`). Whoever sees a factory may rename and move
   it, so there is no `canManage` to read; each sends
   `PATCH /api/factories/{factoryId}` with its one field. There is no delete.
+  - **A rename is a save.** The name and alias are `factory.yml`'s, so the
+    API saves a new one as the factory's next version, by the person, and
+    refuses it while the latest files have problems (`invalid_files`: "This
+    factory’s definition has N problems to fix before it can be renamed.",
+    with Open the definition, where they show) or when others kept saving
+    meanwhile (`version_moved`: try again, the list read again). A taken name
+    or alias is said under its field. A move alone writes no version.
+  - **Unsaved edits are never lost to a rename.** While the definition has
+    unsaved changes in this tab (`useHasUnsavedEdits`), a changed Name or
+    Alias says they stay. The rename lands as a version under them, so the
+    definition opens with its "Bring in version N" strip and Save off until
+    it is brought in (`broughtIn`, which carries the rename into an edited
+    `factory.yml`): the person's next save meets `version_moved`'s handling,
+    never undoes the rename, and loses none of their work.
 - **Slack** (`FactorySlackSection`, under Settings; see "Slack") is the
   factory's own Slack app.
 - **MCP servers** (`FactoryMcpSection`, under Slack; see "MCP connections")
@@ -786,10 +852,17 @@ Factories page lists them all.
   native modal `<dialog>` drawn as the desktop's dialogs), opened from the
   group's +, the picker's foot, the Factories page, or a name typed that no
   factory has (filled in, `newFactoryDraft`), the keyboard in the name: a name
-  (`checkFactoryName`, the API's rule), the team that owns it (chosen for
-  the person when they are in one only) and where its files come from:
-  stored by Consola, with a GitHub repository shown as coming later and never
-  chosen. Every problem is said under its field (`messagesForFactoryChange`).
+  (`checkFactoryName`), its alias (`checkFactoryAlias`, `factory.yml`'s rule,
+  said under the field), the team that owns it (chosen for the person when
+  they are in one only) and where its files come from: stored by Consola,
+  with a GitHub repository shown as coming later and never chosen. The alias
+  follows the name (factory-spec's `suggestFactoryAlias`, none while there is
+  no name) until the person types one of their own, lowercased as typed, and
+  emptying it hands it back to the name, as a new workspace's slug does
+  (`withFactoryName`, `withFactoryAlias`). Its first version's `factory.yml`
+  holds both. Every problem is said under its field
+  (`messagesForFactoryChange`), a taken name or alias included, never as a
+  code.
   Someone the API lists in no team is told to ask an owner or admin to add
   them to one. Once made, it closes, the list is read again, and the new
   factory, now the current one, opens on its definition.
@@ -868,10 +941,14 @@ started, went on 2026-11-28; the API keeps nothing of it either
     picker reads them (`ui/chatFacts.ts`, over `conversation-ui`'s
     `thinkingLevelsOf`, `modelModesOf` and `RUNTIME_MODE_WORDS`). What a file
     asks for is never said as what ran: before a turn reports its model, the
-    row says the thread's or the agent file's model with "· requested"
-    (`RunDetail.agents`, the API's reading of the version the run executed),
-    and once one does, a note says what the file asked for when that is not
-    what ran, and the models earlier turns ran on. A level nothing set is
+    row says the thread's or the agent's model with "· requested"
+    (`RunDetail.agents`, the API's reading of the version the run executed:
+    the model its file sets, else `factory.yml`'s defaults' when the run's
+    harness is theirs, `modelFrom` saying which, and the row's tip says so;
+    the harness is the session's, `CloudSession.harness`, so the run's answer
+    does not repeat it), and once one does, a note says
+    what the file or the defaults asked for when that is not what ran, and
+    the models earlier turns ran on. A level nothing set is
     "Default", the harness's listed default named only in its `title`.
   - **Usage**: the thread's turns (one per message it worked on), how long
     they took together, the tokens its ended turns used ("At least" when one
@@ -883,7 +960,9 @@ started, went on 2026-11-28; the API keeps nothing of it either
     request's run checks out (a link) or "Default branch" (which commit is not
     recorded) or "Empty folder", and where it runs.
   - **Agents**: what the runner reported of each dispatched agent (below,
-    "The agents it dispatched"), with the model its file asks for.
+    "The agents it dispatched"), with the model it is asked to run on: its
+    file's, or the factory's defaults' where its file names none and the run
+    is on their harness (`askedModelWords`).
   - **Live, then ended.** The chat reads the facts from the thread it shows,
     live or from the record (`SessionChatView.facts`, kept as one object
     until it says something new, so a reply streaming changes nothing), and
@@ -1374,18 +1453,21 @@ write in it as it runs, its answer in its conversation.
   "Sent by Consola", never the person's.
 - The service reads `origin` strictly (the page links what it names) and the
   report leniently: one it cannot read is none, and the session still shows.
-- **Its model is its file's, said and not offered.** Its agents run on the
-  models their agent files set (`model:` in `agents/<name>/agent.md`, the
-  harness's default where a file sets none), part of the factory version
-  people saved and approved. So its composer's bottom row has no picker:
-  `SessionConversation` hands the chat the agent that takes the first turn
-  (`origin.agent`), and the chat puts `conversation-ui`'s `ModelLabel` there
-  instead, the thread's model and where it is set ("Opus 5.5 · set in
-  agents/orchestrator/agent.md", `agentModelNote`, with `AGENT_MODEL_WORDS`
-  for the pointer and a screen reader), and sends no `modelSelection`. The
-  host runs an agent on its harness's default when the harness offers no
-  model the file names, so the info panel says the model its turns reported,
-  beside what the file asked for ("How a run ran").
+- **Its model is its files', said and not offered.** Its agents run on the
+  models their files set (`model:` in `agents/<name>/agent.md`, else
+  `factory.yml`'s `defaults.model` when the run is on `defaults.harness`,
+  else the harness's default), part of the
+  factory version people saved and approved. So its composer's bottom row has
+  no picker: `SessionConversation` hands the chat the agent that takes the
+  first turn (`origin.agent`) and where its model is set (the run's
+  `agents[].modelFrom`, from `RunPane`), and the chat puts
+  `conversation-ui`'s `ModelLabel` there instead, the thread's model and where
+  it is set ("Opus 5.5 · set in agents/orchestrator/agent.md", "· set in
+  factory.yml’s defaults" or "· the harness’s default", `agentModelNote`,
+  with `AGENT_MODEL_WORDS` for the pointer and a screen reader), and sends no
+  `modelSelection`. The host runs an agent on its harness's default when the
+  harness offers no model the files name, so the info panel says the model
+  its turns reported, beside what was asked for ("How a run ran").
 - **No closed-source agent SDK reaches the bundle.** `vite.config.ts` runs
   `browserBundleGuard` (`tools/closed-source-sdks.mjs`, the rule every browser
   build of Consola's runs) first among its plugins, and in `worker.plugins`:

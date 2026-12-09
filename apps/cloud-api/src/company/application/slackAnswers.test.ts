@@ -1,9 +1,10 @@
-import { CODE_REVIEW_TEAM_FILES, SLACK_NO_REPLY } from '@consola/factory-spec';
+import { SLACK_NO_REPLY } from '@consola/factory-spec';
 import type { AgentRunReport } from '@consola/runner-protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { memoryLog } from '@consola/logging/testing';
 import type { MemoryLog } from '@consola/logging/testing';
 import type { Database } from '../adapters/persistence/database.js';
+import { codeReviewTeamIn } from '../domain/factory.test-helpers.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import { createSlackStores } from '../adapters/persistence/slackStores.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
@@ -60,10 +61,7 @@ let statusMemory: SlackStatusMemory;
 beforeEach(async () => {
   ({ db, close } = await openTestDatabase());
   membership = fakeMembership();
-  ({ factory } = await holdSprocket(db, membership, [
-    ...CODE_REVIEW_TEAM_FILES,
-    { path: 'factory.yml', content: 'version: 1\nrepos: [sprocket/catalog-portal]\n' },
-  ]));
+  ({ factory } = await holdSprocket(db, membership, codeReviewTeamIn(['sprocket/catalog-portal'])));
   app = await installSlackApp(db, factory);
   await linkSlackUser(db, 'U0FAY', 'person-fay');
   slack = fakeSlackApi();

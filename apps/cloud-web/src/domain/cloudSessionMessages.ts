@@ -131,16 +131,24 @@ export function appsNotKeptWords(count: number): string {
 }
 
 /**
- * Where an agent run's model is set, beside its name in the composer: its agent's file, part of
- * the factory version people saved, so the page offers no other.
+ * Where an agent run's model is set, beside its name in the composer, part of the factory version
+ * people saved, so the page offers no other: its agent's file, or `factory.yml`'s defaults where
+ * the file sets none and the run is on their harness (`modelFrom`, the run's reading of its
+ * agents), or the harness's default where neither does. Its file while the run's agents are not
+ * read yet.
  */
-export function agentModelNote(agent: string): string {
+export function agentModelNote(
+  agent: string,
+  modelFrom: 'agent' | 'defaults' | null = 'agent',
+): string {
+  if (modelFrom === 'defaults') return 'set in factory.yml’s defaults';
+  if (modelFrom === null) return 'the harness’s default';
   return `set in agents/${agent}/agent.md`;
 }
 
 /** Why an agent run's model is said and not offered, for the pointer's hover and a screen reader. */
 export const AGENT_MODEL_WORDS =
-  "An agent run's agents run on the models their files set (the harness's default where a file sets none), in the factory version people saved.";
+  "An agent run's agents run on the models their files set: an agent's own file, else factory.yml's defaults when the run is on their harness, else the harness's default, in the factory version people saved.";
 
 type Failed = Pick<CloudSession, 'error' | 'errorCode' | 'repository' | 'harness'>;
 

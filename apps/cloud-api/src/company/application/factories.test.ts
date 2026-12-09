@@ -1,3 +1,4 @@
+import { newFactoryYmlText, suggestFactoryAlias } from '@consola/factory-spec';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../adapters/persistence/database.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
@@ -61,23 +62,40 @@ async function acme(): Promise<{ general: Team; platform: Team }> {
   return { general, platform: withFay };
 }
 
-async function made(who: Caller, name: string, teamId: string): Promise<Factory> {
-  const answer = await createFactory(teams, factories, who, { name, teamId });
+async function made(
+  who: Caller,
+  name: string,
+  teamId: string,
+  alias = suggestFactoryAlias(name),
+): Promise<Factory> {
+  const answer = await createFactory(teams, factories, who, { name, alias, teamId });
   if (answer.kind !== 'created') throw new Error(`${name} was not made: ${answer.kind}`);
   return answer.factory;
 }
 
+/** A factory.yml naming a factory, with a comment and the repository it works in. */
+const ymlOf = (name: string, alias = suggestFactoryAlias(name)) =>
+  `# Deploys the catalog.\nversion: 2\nname: ${name} # as people see it\nalias: ${alias}\nrepos: [sprocket/catalog-portal]\n`;
+
 const AGENT = '---\ndescription: Reviews pull requests.\n---\nYou review pull requests.\n';
 const FILES: FactoryFile[] = [
-  { path: 'factory.yml', content: 'version: 1\nrepos: [sprocket/catalog-portal]\n' },
+  { path: 'factory.yml', content: ymlOf('Deploys') },
   { path: 'agents/reviewer/agent.md', content: AGENT },
 ];
 
+/** The latest files of the factory, by path. */
+async function latestFiles(factoryId: string): Promise<FactoryFile[]> {
+  const factory = await factories.get('acme', factoryId);
+  if (!factory) throw new Error(`no factory ${factoryId}`);
+  return (await factories.version('acme', factoryId, factory.latestVersion))?.files ?? [];
+}
+
 describe('createFactory', () => {
-  it('makes a blank factory that names its owning team, its files stored here', async () => {
+  it('makes a factory that names its owning team, its first version a factory.yml naming it', async () => {
     const { platform } = await acme();
     const answer = await createFactory(teams, factories, dana(), {
       name: ' Deploys ',
+      alias: ' deploys ',
       teamId: platform.id,
     });
     expect(answer).toEqual({
@@ -85,10 +103,25 @@ describe('createFactory', () => {
       factory: {
         id: expect.any(String),
         name: 'Deploys',
+        alias: 'deploys',
         teamId: platform.id,
         source: { kind: 'stored' },
         latestVersion: 1,
         updatedAt: expect.any(String),
+      },
+    });
+    const id = answer.kind === 'created' ? answer.factory.id : '';
+    expect(await readFactoryVersion(teams, factories, dana(), id, 1)).toMatchObject({
+      kind: 'found',
+      version: {
+        version: 1,
+        savedBy: 'person-dana',
+        files: [
+          {
+            path: 'factory.yml',
+            content: newFactoryYmlText({ name: 'Deploys', alias: 'deploys' }),
+          },
+        ],
       },
     });
   });
@@ -96,78 +129,328 @@ describe('createFactory', () => {
   it('lets a member make one for a team they are in, and no other', async () => {
     const { platform } = await acme();
     expect(
-      await createFactory(teams, factories, fay(), { name: 'Deploys', teamId: platform.id }),
+      await createFactory(teams, factories, fay(), {
+        name: 'Deploys',
+        alias: 'deploys',
+        teamId: platform.id,
+      }),
     ).toMatchObject({ kind: 'created' });
     expect(
-      await createFactory(teams, factories, gus(), { name: 'Reviews', teamId: platform.id }),
+      await createFactory(teams, factories, gus(), {
+        name: 'Reviews',
+        alias: 'reviews',
+        teamId: platform.id,
+      }),
     ).toEqual({ kind: 'team-not-found' });
   });
 
   it("refuses a team that is not the workspace's", async () => {
     await acme();
     expect(
-      await createFactory(teams, factories, dana(), { name: 'Deploys', teamId: 'no-such-team' }),
+      await createFactory(teams, factories, dana(), {
+        name: 'Deploys',
+        alias: 'deploys',
+        teamId: 'no-such-team',
+      }),
     ).toEqual({ kind: 'team-not-found' });
   });
 
-  it('names every problem with a name, and keeps names unique whatever their case', async () => {
-    const { general } = await acme();
+  it('names every problem with a name and an alias at once, before anything is read', async () => {
     expect(
-      await createFactory(teams, factories, dana(), { name: '  ', teamId: general.id }),
-    ).toEqual({ kind: 'invalid', problems: ['name_missing'] });
+      await createFactory(teams, factories, dana(), { name: '  ', alias: 'Ops!', teamId: 'x' }),
+    ).toEqual({ kind: 'invalid', problems: ['name_missing', 'alias_invalid'] });
+    expect(
+      await createFactory(teams, factories, dana(), { name: 'Ops', alias: '', teamId: 'x' }),
+    ).toEqual({ kind: 'invalid', problems: ['alias_missing'] });
+  });
+
+  it('keeps names unique whatever their case, and aliases too', async () => {
+    const { general } = await acme();
     await made(dana(), 'Deploys', general.id);
     expect(
-      await createFactory(teams, factories, eli(), { name: 'deploys', teamId: general.id }),
+      await createFactory(teams, factories, eli(), {
+        name: 'deploys',
+        alias: 'other',
+        teamId: general.id,
+      }),
     ).toEqual({ kind: 'name-taken' });
+    expect(
+      await createFactory(teams, factories, eli(), {
+        name: 'Ship it',
+        alias: 'deploys',
+        teamId: general.id,
+      }),
+    ).toEqual({ kind: 'alias-taken' });
+    expect((await factories.list('acme')).map((factory) => factory.name)).toEqual(['Deploys']);
   });
 });
 
 describe('changeFactory', () => {
-  it('renames a factory, trimmed, leaving its team, versions and when it was saved', async () => {
+  it('renames a factory, trimmed, by saving its latest files as the next version with factory.yml renamed', async () => {
     const { platform } = await acme();
     const deploys = await made(fay(), 'Deploys', platform.id);
     await saveFactoryFiles(teams, factories, fay(), deploys.id, { baseVersion: 1, files: FILES });
-    const [saved] = await factories.list('acme');
 
-    const answer = await changeFactory(teams, factories, fay(), deploys.id, { name: ' Ship it ' });
-    expect(answer).toEqual({ kind: 'changed', factory: { ...saved, name: 'Ship it' } });
-    expect((await factories.version('acme', deploys.id, 2))?.files).toHaveLength(2);
+    const answer = await changeFactory(teams, factories, gus(), deploys.id, {
+      name: ' Ship it ',
+    });
+    expect(answer).toEqual({ kind: 'not-found' });
+    const renamed = await changeFactory(teams, factories, eli(), deploys.id, {
+      name: ' Ship it ',
+    });
+    expect(renamed).toEqual({
+      kind: 'changed',
+      factory: {
+        ...deploys,
+        name: 'Ship it',
+        latestVersion: 3,
+        updatedAt: expect.any(String),
+      },
+    });
+    const version = await factories.version('acme', deploys.id, 3);
+    // Saved by whoever renamed it, every other file and line as it was.
+    expect(version?.savedBy).toBe('person-eli');
+    expect(version?.files).toEqual([
+      FILES[1],
+      { path: 'factory.yml', content: ymlOf('Deploys').replace('name: Deploys', 'name: Ship it') },
+    ]);
+    expect(await factories.get('acme', deploys.id)).toMatchObject({
+      name: 'Ship it',
+      alias: 'deploys',
+      teamId: platform.id,
+    });
   });
 
-  it('takes a new case of its own name, and refuses another factory’s', async () => {
+  it('gives a factory another alias, or both at once, the same way', async () => {
+    const { general } = await acme();
+    const deploys = await made(dana(), 'Deploys', general.id);
+    expect(
+      await changeFactory(teams, factories, fay(), deploys.id, { alias: ' ship ' }),
+    ).toMatchObject({
+      kind: 'changed',
+      factory: { name: 'Deploys', alias: 'ship', latestVersion: 2 },
+    });
+    expect(
+      await changeFactory(teams, factories, fay(), deploys.id, {
+        name: 'Ship it',
+        alias: 'ship-it',
+      }),
+    ).toMatchObject({
+      kind: 'changed',
+      factory: { name: 'Ship it', alias: 'ship-it', latestVersion: 3 },
+    });
+    // Born with a factory.yml, renamed twice, each a version, comments and all kept.
+    expect(await latestFiles(deploys.id)).toEqual([
+      {
+        path: 'factory.yml',
+        content: newFactoryYmlText({ name: 'Ship it', alias: 'ship-it' }),
+      },
+    ]);
+  });
+
+  it('writes nothing for the name and alias the factory has already', async () => {
+    const { general } = await acme();
+    const deploys = await made(dana(), 'Deploys', general.id);
+    expect(
+      await changeFactory(teams, factories, dana(), deploys.id, {
+        name: ' Deploys ',
+        alias: 'deploys',
+      }),
+    ).toEqual({ kind: 'changed', factory: deploys });
+    expect(await factories.version('acme', deploys.id, 2)).toBeNull();
+  });
+
+  it('takes a new case of its own name, and refuses another factory’s name or alias, saving nothing', async () => {
     const { general } = await acme();
     const deploys = await made(dana(), 'Deploys', general.id);
     await made(dana(), 'Reviews', general.id);
     expect(
       await changeFactory(teams, factories, dana(), deploys.id, { name: 'DEPLOYS' }),
-    ).toMatchObject({ kind: 'changed', factory: { name: 'DEPLOYS' } });
+    ).toMatchObject({ kind: 'changed', factory: { name: 'DEPLOYS', latestVersion: 2 } });
     expect(await changeFactory(teams, factories, dana(), deploys.id, { name: 'reviews' })).toEqual({
       kind: 'name-taken',
     });
+    expect(await changeFactory(teams, factories, dana(), deploys.id, { alias: 'reviews' })).toEqual(
+      { kind: 'alias-taken' },
+    );
+    expect(await factories.get('acme', deploys.id)).toMatchObject({
+      name: 'DEPLOYS',
+      alias: 'deploys',
+      latestVersion: 2,
+    });
   });
 
-  it('names every problem with a name before anything is read', async () => {
+  it('refuses to rename a factory whose latest files cannot be saved, as a save would, changing nothing', async () => {
+    const { general, platform } = await acme();
+    const deploys = await made(dana(), 'Deploys', general.id);
+    // A version saved before every factory.yml named its factory: none, then version 1.
+    for (const files of [
+      [{ path: 'agents/reviewer/agent.md', content: AGENT }],
+      [
+        { path: 'factory.yml', content: 'version: 1\nrepos: [sprocket/catalog-portal]\n' },
+        { path: 'agents/reviewer/agent.md', content: AGENT },
+      ],
+    ]) {
+      const before = await factories.get('acme', deploys.id);
+      if (!before) throw new Error('Deploys is gone');
+      await factories.save('acme', deploys.id, {
+        baseVersion: before.latestVersion,
+        personId: 'person-dana',
+        files,
+      });
+      const latest = await factories.get('acme', deploys.id);
+      for (const change of [
+        { name: 'Ship it' },
+        { alias: 'ship' },
+        { name: 'Ship', teamId: platform.id },
+      ]) {
+        const answer = await changeFactory(teams, factories, dana(), deploys.id, change);
+        expect(answer).toEqual({
+          kind: 'invalid-files',
+          issues: [expect.objectContaining({ file: 'factory.yml' })],
+        });
+      }
+      expect(await factories.get('acme', deploys.id)).toEqual(latest);
+    }
+    // A move alone is no rename: it changes no file.
+    expect(
+      await changeFactory(teams, factories, dana(), deploys.id, { teamId: platform.id }),
+    ).toMatchObject({
+      kind: 'changed',
+      factory: { name: 'Deploys', teamId: platform.id, latestVersion: 3 },
+    });
+  });
+
+  it('renames on top of a save that landed first, and gives up only after it keeps losing', async () => {
+    const { general } = await acme();
+    const deploys = await made(dana(), 'Deploys', general.id);
+    let saves = 0;
+    // Someone saves the factory each time the rename reads it, the first `losses` times.
+    const racing = (losses: number): typeof factories => ({
+      ...factories,
+      async version(workspaceId, factoryId, version) {
+        const read = await factories.version(workspaceId, factoryId, version);
+        if (saves < losses) {
+          saves += 1;
+          await factories.save(workspaceId, factoryId, {
+            baseVersion: version,
+            personId: 'person-eli',
+            files: [{ path: 'factory.yml', content: ymlOf('Deploys') }],
+          });
+        }
+        return read;
+      },
+    });
+
+    expect(
+      await changeFactory(teams, racing(2), dana(), deploys.id, { name: 'Ship it' }),
+    ).toMatchObject({ kind: 'changed', factory: { name: 'Ship it', latestVersion: 4 } });
+    // Renamed on top of what the other saved: its repository is there.
+    expect(await latestFiles(deploys.id)).toEqual([
+      { path: 'factory.yml', content: ymlOf('Deploys').replace('name: Deploys', 'name: Ship it') },
+    ]);
+
+    saves = 0;
+    expect(await changeFactory(teams, racing(3), dana(), deploys.id, { name: 'Shipped' })).toEqual({
+      kind: 'moved',
+      latestVersion: 7,
+    });
+    expect(await factories.get('acme', deploys.id)).toMatchObject({ name: 'Ship it' });
+  });
+
+  it('writes nothing more when the save that landed first made the same rename', async () => {
+    const { general, platform } = await acme();
+    const deploys = await made(dana(), 'Deploys', general.id);
+    // Eli renames it to Ship it from another tab just as Dana's rename to the same reads it.
+    let raced = false;
+    const racing: typeof factories = {
+      ...factories,
+      async version(workspaceId, factoryId, version) {
+        const read = await factories.version(workspaceId, factoryId, version);
+        if (!raced) {
+          raced = true;
+          await factories.save(workspaceId, factoryId, {
+            baseVersion: version,
+            personId: 'person-eli',
+            files: [{ path: 'factory.yml', content: ymlOf('Ship it', 'deploys') }],
+            identity: { name: 'Ship it', alias: 'deploys' },
+          });
+        }
+        return read;
+      },
+    };
+
+    expect(
+      await changeFactory(teams, racing, dana(), deploys.id, { name: 'Ship it' }),
+    ).toMatchObject({ kind: 'changed', factory: { name: 'Ship it', latestVersion: 2 } });
+    expect(await factories.version('acme', deploys.id, 3)).toBeNull();
+
+    // A move asked with it still moves, and writes no file.
+    raced = false;
+    const other = await made(dana(), 'Reviews', general.id);
+    const racingOther: typeof factories = {
+      ...racing,
+      async version(workspaceId, factoryId, version) {
+        const read = await factories.version(workspaceId, factoryId, version);
+        if (!raced) {
+          raced = true;
+          await factories.save(workspaceId, factoryId, {
+            baseVersion: version,
+            personId: 'person-eli',
+            files: [{ path: 'factory.yml', content: ymlOf('Triage', 'reviews') }],
+            identity: { name: 'Triage', alias: 'reviews' },
+          });
+        }
+        return read;
+      },
+    };
+    expect(
+      await changeFactory(teams, racingOther, dana(), other.id, {
+        name: 'Triage',
+        teamId: platform.id,
+      }),
+    ).toMatchObject({
+      kind: 'changed',
+      factory: { name: 'Triage', teamId: platform.id, latestVersion: 2 },
+    });
+    expect(await factories.version('acme', other.id, 3)).toBeNull();
+  });
+
+  it('names every problem with a name and an alias before anything is read', async () => {
     expect(await changeFactory(teams, factories, dana(), 'x', { name: '\t' })).toEqual({
       kind: 'invalid',
       problems: ['name_missing'],
     });
     expect(
-      await changeFactory(teams, factories, dana(), 'x', { name: `${'a'.repeat(65)}\u0007` }),
-    ).toEqual({ kind: 'invalid', problems: ['name_too_long', 'name_invalid'] });
+      await changeFactory(teams, factories, dana(), 'x', {
+        name: `${'a'.repeat(65)}\u0007`,
+        alias: 'A b',
+      }),
+    ).toEqual({ kind: 'invalid', problems: ['name_too_long', 'name_invalid', 'alias_invalid'] });
   });
 
   it('moves a factory to another team, renaming it in the same change when asked', async () => {
     const { general, platform } = await acme();
     const deploys = await made(dana(), 'Deploys', general.id);
     expect(
+      await changeFactory(teams, factories, eli(), deploys.id, { teamId: platform.id }),
+    ).toEqual({ kind: 'changed', factory: { ...deploys, teamId: platform.id } });
+    expect(
       await changeFactory(teams, factories, eli(), deploys.id, {
         name: 'Platform deploys',
-        teamId: platform.id,
+        teamId: general.id,
       }),
     ).toEqual({
       kind: 'changed',
-      factory: { ...deploys, name: 'Platform deploys', teamId: platform.id },
+      factory: {
+        ...deploys,
+        name: 'Platform deploys',
+        teamId: general.id,
+        latestVersion: 2,
+        updatedAt: expect.any(String),
+      },
     });
+    await changeFactory(teams, factories, eli(), deploys.id, { teamId: platform.id });
     // Gus is not in Platform, so the factory is gone from his sight.
     expect(await readFactory(teams, factories, gus(), deploys.id)).toEqual({ kind: 'not-found' });
   });
@@ -230,7 +513,7 @@ describe('changeFactory', () => {
     ).toEqual({ kind: 'team-not-found' });
     expect(
       await changeFactory(teams, factories, demoted, deploys.id, { name: 'Still mine' }),
-    ).toMatchObject({ kind: 'changed' });
+    ).toMatchObject({ kind: 'changed', factory: { name: 'Still mine' } });
   });
 
   it('finds no team that is gone, or another workspace’s, to move to', async () => {
@@ -300,10 +583,16 @@ describe('saving and reading files', () => {
     const { general } = await acme();
     const deploys = await made(dana(), 'Deploys', general.id);
     await saveFactoryFiles(teams, factories, dana(), deploys.id, { baseVersion: 1, files: FILES });
-    await saveFactoryFiles(teams, factories, eli(), deploys.id, { baseVersion: 2, files: [] });
+    await saveFactoryFiles(teams, factories, eli(), deploys.id, {
+      baseVersion: 2,
+      files: [FILES[0]],
+    });
 
     const first = await readFactoryVersion(teams, factories, gus(), deploys.id, 1);
-    expect(first).toMatchObject({ kind: 'found', version: { version: 1, files: [] } });
+    expect(first).toMatchObject({
+      kind: 'found',
+      version: { version: 1, files: [{ path: 'factory.yml' }] },
+    });
     const second = await readFactoryVersion(teams, factories, gus(), deploys.id, 2);
     expect(second).toMatchObject({
       kind: 'found',
@@ -324,6 +613,7 @@ describe('saving and reading files', () => {
     const answer = await saveFactoryFiles(teams, factories, dana(), deploys.id, {
       baseVersion: 1,
       files: [
+        FILES[0],
         { path: 'agents/reviewer/agent.md', content: '---\ncolour: blue\n---\nYou review.\n' },
         { path: 'agents/checker.md', content: AGENT },
       ],
@@ -352,7 +642,7 @@ describe('saving and reading files', () => {
     const deploys = await made(dana(), 'Deploys', general.id);
     await saveFactoryFiles(teams, factories, dana(), deploys.id, { baseVersion: 1, files: FILES });
     expect(
-      await saveFactoryFiles(teams, factories, eli(), deploys.id, { baseVersion: 1, files: [] }),
+      await saveFactoryFiles(teams, factories, eli(), deploys.id, { baseVersion: 1, files: FILES }),
     ).toEqual({ kind: 'moved', latestVersion: 2 });
   });
 
@@ -361,9 +651,64 @@ describe('saving and reading files', () => {
     const deploys = await made(dana(), 'Deploys', general.id);
     const answer = await saveFactoryFiles(teams, factories, dana(), deploys.id, {
       baseVersion: 1,
-      files: [{ path: 'factory.yml', content: 'version: 1\nrepos: [sprocket/catalog-portal]\n' }],
+      files: [FILES[0]],
     });
     expect(answer).toEqual({ kind: 'saved', version: expect.objectContaining({ version: 2 }) });
+  });
+
+  it('refuses files with no factory.yml, or one that does not name the factory, saving nothing', async () => {
+    const { general } = await acme();
+    const deploys = await made(dana(), 'Deploys', general.id);
+    for (const files of [
+      [],
+      [FILES[1]],
+      [
+        { path: 'factory.yml', content: 'version: 1\nrepos: [sprocket/catalog-portal]\n' },
+        FILES[1],
+      ],
+      [{ path: 'factory.yml', content: 'version: 2\nname: Deploys\n' }, FILES[1]],
+    ]) {
+      expect(
+        await saveFactoryFiles(teams, factories, dana(), deploys.id, { baseVersion: 1, files }),
+      ).toMatchObject({
+        kind: 'invalid',
+        issues: [expect.objectContaining({ file: 'factory.yml' })],
+      });
+    }
+    expect(await factories.get('acme', deploys.id)).toEqual(deploys);
+  });
+
+  it('renames the factory as its factory.yml says, with the version', async () => {
+    const { general } = await acme();
+    const deploys = await made(dana(), 'Deploys', general.id);
+    const renamed = [{ path: 'factory.yml', content: ymlOf('Ship it', 'ship') }, FILES[1]];
+    expect(
+      await saveFactoryFiles(teams, factories, fay(), deploys.id, {
+        baseVersion: 1,
+        files: renamed,
+      }),
+    ).toMatchObject({ kind: 'saved', version: { version: 2 } });
+    expect(await readFactory(teams, factories, fay(), deploys.id)).toMatchObject({
+      factory: { name: 'Ship it', alias: 'ship', latestVersion: 2 },
+    });
+  });
+
+  it('refuses files whose factory.yml names the factory as another is named, saving nothing', async () => {
+    const { general } = await acme();
+    const deploys = await made(dana(), 'Deploys', general.id);
+    await made(dana(), 'Reviews', general.id);
+    const naming = (name: string, alias: string) => ({
+      baseVersion: 1,
+      files: [{ path: 'factory.yml', content: ymlOf(name, alias) }, FILES[1]],
+    });
+    expect(
+      await saveFactoryFiles(teams, factories, dana(), deploys.id, naming('REVIEWS', 'deploys')),
+    ).toEqual({ kind: 'name-taken' });
+    expect(
+      await saveFactoryFiles(teams, factories, dana(), deploys.id, naming('Deploys', 'reviews')),
+    ).toEqual({ kind: 'alias-taken' });
+    expect(await factories.get('acme', deploys.id)).toEqual(deploys);
+    expect(await factories.version('acme', deploys.id, 2)).toBeNull();
   });
 });
 
@@ -429,11 +774,15 @@ describe('who sees a factory', () => {
     expect(
       await saveFactoryFiles(teams, factories, sprocketOwner, deploys.id, {
         baseVersion: 1,
-        files: [],
+        files: FILES,
       }),
     ).toEqual({ kind: 'not-found' });
     expect(
-      await createFactory(teams, factories, sprocketOwner, { name: 'Mine', teamId: general.id }),
+      await createFactory(teams, factories, sprocketOwner, {
+        name: 'Mine',
+        alias: 'mine',
+        teamId: general.id,
+      }),
     ).toEqual({ kind: 'team-not-found' });
   });
 });

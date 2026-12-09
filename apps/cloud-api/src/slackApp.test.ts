@@ -1,4 +1,5 @@
 import { inspect } from 'node:util';
+import { suggestFactoryAlias } from '@consola/factory-spec';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSlackInstallStateSigner } from './company/adapters/slack/installStateSigner.js';
@@ -92,7 +93,7 @@ async function factoryOf(owner: Member, name = 'Code review') {
   const made = await harness.app.request('/api/factories', {
     method: 'POST',
     headers: owner.headers,
-    body: JSON.stringify({ name, teamId: first?.id }),
+    body: JSON.stringify({ name, alias: suggestFactoryAlias(name), teamId: first?.id }),
   });
   expect(made.status).toBe(201);
   return { ...((await made.json()) as { id: string; name: string }), teamId: first?.id ?? '' };

@@ -1226,6 +1226,33 @@
   font-size: var(--font-size-sm);
 }
 
+/* A change offered to bring factory.yml up to date: its words, and the press beside them. */
+.problems-fix {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 2px 12px 8px 32px;
+}
+
+.problems-fix-words {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.problems-fix-words code {
+  padding: 0 3px;
+  border-radius: var(--radius-sm);
+  background: var(--hover);
+  font-size: 0.95em;
+}
+
+.problems-fix .button {
+  flex: none;
+}
+
 .problems-list {
   margin: 0;
   padding: 0 0 6px;

@@ -27,18 +27,17 @@ import {
   restoreBlocker,
   withEdit,
   withFileAdded,
-  withFiles,
   withRemoved,
   withRenamed,
   withRestored,
   withSkillRemoved,
   withSkillRenamed,
+  withTemplate,
 } from '../domain/factoryDraft';
 import type { FactoryDraft } from '../domain/factoryDraft';
 import {
   bodyLine,
   checkNaming,
-  FACTORY_YML_SKELETON,
   holdsAgent,
   nameFactsOf,
   namingStart,
@@ -55,6 +54,7 @@ import {
   discardQuestion,
   FACTORY_GONE,
   FACTORY_PAGE_LABELS,
+  factoryYmlFixWords,
   fixToSave,
   messageForFactoriesState,
   messageForSave,
@@ -78,10 +78,12 @@ import {
   problemOf,
   problemPath,
   sortedProblems,
+  takenProblem,
 } from '../domain/factoryProblems';
 import type { FactoryProblem } from '../domain/factoryProblems';
 import { closeTab, keptTabs, NO_TABS, openTab, renamedTabs } from '../domain/factoryTabs';
 import type { FactoryTabs } from '../domain/factoryTabs';
+import { FACTORY_YML, factoryYmlFixOf, factoryYmlFor } from '../domain/factoryYml';
 import { isMarkdownPath, markdownViewSaid, otherView } from '../domain/markdownView';
 import type { MarkdownView } from '../domain/markdownView';
 import type { MyWorkspace } from '../domain/workspace';
@@ -103,10 +105,11 @@ import './FactoryDefinition.css';
  * version, what Save will do, "Add a template" and Save; the banner, until hidden; then the files
  * beside the editor, its tabs and the problems under it. A Markdown file opens rendered, edited
  * as it reads, or as source, as this browser last chose (`MarkdownViewToggle`). Files are added by kind (an agent,
- * an automation, a skill, a file inside a skill, `factory.yml`: an agent team's) or from a
- * template, renamed and removed in the tree, and edited in the editor, all a draft until Save sends
- * the whole set as the next version. A factory with no files offers the first ones where the
- * editor would be.
+ * an automation, a skill, a file inside a skill: an agent team's) or from a template, renamed and
+ * removed in the tree, and edited in the editor, all a draft until Save sends the whole set as the
+ * next version. `factory.yml` names the factory, so it is edited and never renamed or removed; a
+ * save whose `factory.yml` names it anew renames it, and the list is read again so every place
+ * shows the new name. A factory with no files offers the first ones where the editor would be.
  *
  * The files are read from the API as the page opens (`GET /api/factories/{factoryId}`). A
  * factory the API no longer shows the person reads the panel's list again (`onChanged`), which
@@ -294,7 +297,17 @@ function Workbench({
     [draft],
   );
   const facts = useMemo(() => nameFactsOf(draft), [draft]);
-  const canAddFactoryYml = !heldPaths(draft).has('factory.yml');
+  // Every factory holds one now; one made before that is offered it.
+  const canAddFactoryYml = !heldPaths(draft).has(FACTORY_YML);
+  // A factory.yml from before every factory named itself in one is offered its move, on a press.
+  const ownYml = paths.includes(FACTORY_YML) ? contentOf(draft, FACTORY_YML) : undefined;
+  const ymlFix = useMemo(
+    () =>
+      ownYml !== undefined || canAddFactoryYml
+        ? factoryYmlFixOf(ownYml, { name: factory.name, alias: factory.alias })
+        : null,
+    [ownYml, canAddFactoryYml, factory.name, factory.alias],
+  );
   const problems = useMemo(
     () => sortedProblems(fromApi ?? checked, paths),
     [fromApi, checked, paths],
@@ -419,6 +432,16 @@ function Workbench({
         setMoved({ latestVersion: answer.latestVersion, latest: null });
         setSaving('idle');
         return;
+      case 'name-taken':
+      case 'alias-taken': {
+        // factory.yml names the factory as another is named: said on that line of the file.
+        const which = answer.kind === 'name-taken' ? 'name' : 'alias';
+        setFromApi([takenProblem(which, contentOf(sent, FACTORY_YML))]);
+        setProblemsOpen(true);
+        setSaving('idle');
+        setSaid(problemsCount(1));
+        return;
+      }
       default:
         setSaveError(messageForSave(answer));
         setSaving('idle');
@@ -537,12 +560,14 @@ function Workbench({
   };
 
   /**
-   * Merges a template's files into the files being edited, as unsaved changes (`withFiles`): a
-   * file at the same path takes the template's text. The first file it changed opens, and the
-   * page says how many it added and replaced; the person saves them with Save.
+   * Merges a template's files into the files being edited, as unsaved changes (`withTemplate`): a
+   * file at the same path takes the template's text, but `factory.yml`, which keeps naming this
+   * factory and takes only the defaults it sets none of, a harness and its model together or
+   * neither. The first file it changed opens, and the page says how many it added and replaced;
+   * the person saves them with Save.
    */
   const addTemplate = (template: FactoryTemplate) => {
-    const result = withFiles(draftRef.current, template.files);
+    const result = withTemplate(draftRef.current, template.files, factory);
     apply(() => result.draft);
     const touched = [...result.added, ...result.replaced];
     const first = firstFile(fileGroups(touched.map((path) => ({ path }))));
@@ -590,10 +615,27 @@ function Workbench({
     }
   };
 
+  /** A factory made before every factory had a `factory.yml` is given one naming it. */
   const addFactoryYml = () => {
     setNaming(null);
-    apply((current) => withFileAdded(current, 'factory.yml', FACTORY_YML_SKELETON));
-    openMade('factory.yml', FACTORY_YML_SKELETON);
+    const text = factoryYmlFor(factory);
+    apply((current) => withFileAdded(current, FACTORY_YML, text));
+    openMade(FACTORY_YML, text);
+  };
+
+  /**
+   * The change offered for a factory.yml from before every factory named itself in one: added, or
+   * moved to the current version, in the draft alone, opened for the person to read and save.
+   */
+  const fixFactoryYml = () => {
+    if (!ymlFix) return;
+    if (ymlFix.kind === 'add') {
+      addFactoryYml();
+    } else {
+      apply((current) => withEdit(current, FACTORY_YML, ymlFix.text));
+      open(FACTORY_YML);
+    }
+    setSaid(factoryYmlFixWords(ymlFix).done);
   };
 
   const remove = (path: string) => {
@@ -874,6 +916,7 @@ function Workbench({
             nudge={nudge}
             fromApi={fromApi !== null}
             checkFailed={checker === 'failed'}
+            fix={ymlFix && { ...factoryYmlFixWords(ymlFix), onFix: fixFactoryYml }}
             onToggle={() => setProblemsOpen((shown) => !shown)}
             onReveal={revealProblem}
           />

@@ -2,10 +2,11 @@ import { AGENT_RUN_STATES, DISPATCHED_AGENT_STATUSES, HARNESSES } from '@consola
 import { createRoute, z } from '@hono/zod-openapi';
 import { CELL_FAILURE_CODES, CLOUD_SESSION_STATUSES } from '../../domain/cloudSession.js';
 import {
+  FACTORY_ALIAS_MAX,
   FACTORY_BYTES_MAX,
   FACTORY_FILES_MAX,
   FACTORY_NAME_MAX,
-  FACTORY_NAME_PROBLEMS,
+  FACTORY_PROBLEMS,
 } from '../../domain/factory.js';
 import { ITEM_KINDS, PHASES, RUN_STATUSES, RUN_TRIGGERS, TITLE_MAX } from '../../domain/run.js';
 import { WAITING_REASONS } from '../../domain/runnerLease.js';
@@ -247,7 +248,8 @@ const VersionNumber = z
   .regex(/^[1-9][0-9]{0,8}$/)
   .openapi({
     param: { name: 'version', in: 'path' },
-    description: "A version's number: 1 for the blank version a factory is made with.",
+    description:
+      "A version's number: 1 for the version a factory is made with, its `factory.yml` alone.",
   });
 
 export const FactorySource = z
@@ -260,12 +262,19 @@ export const FactorySource = z
 export const Factory = z
   .strictObject({
     id: z.string(),
-    name: z.string(),
+    name: z.string().openapi({
+      description:
+        "Its name, as its latest version's `factory.yml` gives it (or as it was before a version named it), unique in the workspace whatever its case.",
+    }),
+    alias: z.string().openapi({
+      description:
+        "Its short handle, as its latest version's `factory.yml` gives it (or as Consola made it from the name before a version named it), unique in the workspace.",
+    }),
     teamId: z.string().openapi({ description: 'The team that owns it.' }),
     source: FactorySource,
     latestVersion: z.number().int().openapi({
       description:
-        "Its latest version's number: 1 until its files are first saved, and one more with each save.",
+        "Its latest version's number: 1 for the `factory.yml` it is made with, and one more with each save and each rename.",
     }),
     updatedAt: z
       .string()
@@ -340,9 +349,12 @@ export const SavedFactoryVersion = z
 const InvalidFactory = z
   .strictObject({
     error: z.literal('invalid_factory'),
-    problems: z.array(z.enum(FACTORY_NAME_PROBLEMS)),
+    problems: z.array(z.enum(FACTORY_PROBLEMS)),
   })
-  .openapi('InvalidFactory', { description: 'Every problem with the name, at once.' });
+  .openapi('InvalidFactory', {
+    description:
+      'Every problem with the name (`name_…`) and the alias (`alias_…`) sent, at once. Nothing is changed.',
+  });
 
 const InvalidFiles = z
   .strictObject({ error: z.literal('invalid_files'), issues: z.array(FactoryIssue) })
@@ -351,9 +363,31 @@ const InvalidFiles = z
       'Files that are not an agent team factory-spec reads with no problem: every problem, each naming its file. Nothing is saved.',
   });
 
-export const NewFactory = z.object({ name: z.string(), teamId: z.string() }).openapi('NewFactory', {
-  description: `A name (trimmed, 1 to ${FACTORY_NAME_MAX} characters, no control characters), unique in the workspace whatever its case, and the id of the team that owns it.`,
-});
+const NAME_RULE = `trimmed, 1 to ${FACTORY_NAME_MAX} characters, no control characters`;
+const ALIAS_RULE = `trimmed, 1 to ${FACTORY_ALIAS_MAX} lowercase letters, digits, \`-\` and \`_\`, starting with a letter or a digit`;
+
+/** A save's compare-and-set lost: a save's, or a rename's, which is one. */
+const VersionMoved = z
+  .strictObject({ error: z.literal('version_moved'), latestVersion: z.number().int() })
+  .openapi('VersionMoved', {
+    description:
+      'The latest version is no longer the one the change was made from: someone saved since. Nothing is saved.',
+  });
+
+export const NewFactory = z
+  .object({
+    name: z.string().openapi({
+      description: `Its name (${NAME_RULE}), unique in the workspace whatever its case.`,
+    }),
+    alias: z.string().openapi({
+      description: `Its short handle (${ALIAS_RULE}), unique in the workspace. The web app suggests one from the name (factory-spec's \`suggestFactoryAlias\`).`,
+    }),
+    teamId: z.string().openapi({ description: 'The id of the team that owns it.' }),
+  })
+  .openapi('NewFactory', {
+    description:
+      'A new factory: its name and alias, which its first version’s `factory.yml` holds, and its team.',
+  });
 
 export const FactoryChange = z
   .object({
@@ -361,18 +395,25 @@ export const FactoryChange = z
       .string()
       .optional()
       .openapi({
-        description: `Its new name (trimmed, 1 to ${FACTORY_NAME_MAX} characters, no control characters), unique in the workspace whatever its case.`,
+        description: `Its new name (${NAME_RULE}), unique in the workspace whatever its case.`,
       }),
+    alias: z
+      .string()
+      .optional()
+      .openapi({ description: `Its new alias (${ALIAS_RULE}), unique in the workspace.` }),
     teamId: z
       .string()
       .optional()
       .openapi({ description: 'The id of the team that owns it from now on.' }),
   })
-  .refine((change) => change.name !== undefined || change.teamId !== undefined)
+  .refine(
+    (change) =>
+      change.name !== undefined || change.alias !== undefined || change.teamId !== undefined,
+  )
   .openapi('FactoryChange', {
     minProperties: 1,
     description:
-      'What changes, at least one of the two: both at once is one change, made whole or not at all. Its files and where they come from are not changed here.',
+      "What changes, at least one: all at once is one change, made whole or not at all. A new name or alias is saved as the factory's next version, its latest files with `factory.yml` renamed, by the caller; a move alone changes no file.",
   });
 
 export const NewFactoryVersion = z
@@ -400,24 +441,25 @@ export const listFactories = createRoute({
 export const postFactory = createRoute({
   method: 'post',
   path: '/api/factories',
-  summary: 'Make a blank factory, owned by a team',
+  summary: 'Make a factory, owned by a team',
   description:
-    'Its files are stored in Consola, and its first version holds none. Owners and admins may make one for any team, a member for a team they are in.',
+    'Its files are stored in Consola, and its first version holds a `factory.yml` naming it, alone. Owners and admins may make one for any team, a member for a team they are in.',
   request: body(NewFactory),
   responses: {
     ...changeFailures,
     201: json(Factory, 'The factory made.'),
     400: badRequest(
       z.union([InvalidFactory, failure('invalid_request')]),
-      'The rules refuse the name, or the body is not what the route takes.',
+      'The rules refuse the name or the alias, or the body is not what the route takes.',
     ),
     404: json(
       failure('team_not_found'),
       'The workspace has no team with that id that the caller sees: none, or one a member is not in.',
     ),
     409: conflict(
-      'Another factory of the workspace has the name, in any case (`name_taken`).',
+      'Another factory of the workspace has the name, in any case (`name_taken`), or the alias (`alias_taken`).',
       failure('name_taken'),
+      failure('alias_taken'),
     ),
     415: unsupportedMediaType,
   },
@@ -440,16 +482,16 @@ export const getFactory = createRoute({
 export const patchFactory = createRoute({
   method: 'patch',
   path: '/api/factories/{factoryId}',
-  summary: 'Rename a factory, or move it to another team',
+  summary: 'Rename a factory, give it another alias, or move it to another team',
   description:
-    'Whoever sees the factory may rename it. Moving it needs the caller to see the team it moves to as well: owners and admins any team, a member a team they are in. Its versions stay as they are.',
+    "Whoever sees the factory may rename it or change its alias: the caller saves its next version, the latest files with `factory.yml`'s `name` and `alias` changed and every other line kept, checked as any save is. Latest files that cannot be saved so (no `factory.yml` in the current version, or another problem) are refused with their problems, and nothing changes. A name and alias it has already write no version. Moving it needs the caller to see the team it moves to as well: owners and admins any team, a member a team they are in; a move alone writes no version.",
   request: { params: factoryParams, ...body(FactoryChange) },
   responses: {
     ...changeFailures,
-    200: json(Factory, 'The factory, changed.'),
+    200: json(Factory, 'The factory, changed: with its new latest version when it was renamed.'),
     400: badRequest(
-      z.union([InvalidFactory, failure('invalid_request')]),
-      'The rules refuse the name, or the body is not what the route takes: neither a name nor a team is one.',
+      z.union([InvalidFactory, InvalidFiles, failure('invalid_request')]),
+      'The rules refuse the name or the alias (`invalid_factory`), the latest files cannot be saved with `factory.yml` renamed (`invalid_files`, each problem naming its file: fix the definition first), or the body is not what the route takes: neither a name, an alias nor a team is one.',
     ),
     404: {
       content: {
@@ -461,8 +503,10 @@ export const patchFactory = createRoute({
         'The caller sees no such factory (`factory_not_found`), or no such team to move it to (`team_not_found`): none, or one a member is not in.',
     },
     409: conflict(
-      'Another factory of the workspace has the name, in any case (`name_taken`).',
+      'Another factory of the workspace has the name, in any case (`name_taken`), or the alias (`alias_taken`); or others kept saving the factory as it was renamed (`version_moved`).',
       failure('name_taken'),
+      failure('alias_taken'),
+      VersionMoved,
     ),
     415: unsupportedMediaType,
   },
@@ -521,7 +565,7 @@ export const postFactoryVersion = createRoute({
   path: '/api/factories/{factoryId}/versions',
   summary: "Save a factory's files as its next version",
   description:
-    "The files must be an agent team factory-spec's `checkAgentTeamFiles` finds no problem in (`factory.yml`, `agents/<name>/agent.md`, `automations/<name>/automation.md`, `skills/<name>/…`; a file of the old steps format is refused), and `baseVersion` must still be the latest version. Whoever sees the factory may save it.",
+    "The files must be an agent team factory-spec's `checkAgentTeamFiles` finds no problem in (`factory.yml`, which every version holds, naming the factory; `agents/<name>/agent.md`, `automations/<name>/automation.md`, `skills/<name>/…`; a file of the old steps format is refused), and `baseVersion` must still be the latest version. The factory takes the name and alias its `factory.yml` gives, with the version. Whoever sees the factory may save it.",
   request: { params: factoryParams, ...body(NewFactoryVersion) },
   responses: {
     ...changeFailures,
@@ -532,13 +576,10 @@ export const postFactoryVersion = createRoute({
     ),
     404: factoryNotFound,
     409: conflict(
-      'The factory has a newer version than the one the files were edited from (`version_moved`).',
-      z
-        .strictObject({ error: z.literal('version_moved'), latestVersion: z.number().int() })
-        .openapi('VersionMoved', {
-          description:
-            'The latest version is no longer `baseVersion`: someone saved since. Nothing is saved.',
-        }),
+      'The factory has a newer version than the one the files were edited from (`version_moved`), or `factory.yml` gives a name (`name_taken`, in any case) or an alias (`alias_taken`) another factory of the workspace has. Nothing is saved.',
+      VersionMoved,
+      failure('name_taken'),
+      failure('alias_taken'),
     ),
     413: json(failure('too_large'), 'The body is larger than any factory’s files can be.'),
     415: unsupportedMediaType,
@@ -552,7 +593,7 @@ export const FactoryTemplate = z
     description: z.string(),
     files: z.array(FactoryFile).openapi({
       description:
-        "Its files, by path inside a factory's folder, to merge into a factory through the ordinary save.",
+        "Its files, by path inside a factory's folder, as the template writes them, its own `factory.yml` (naming the template) included: to merge into a factory through the ordinary save.",
     }),
   })
   .openapi('FactoryTemplate', {
@@ -663,7 +704,11 @@ export const RunAgent = z
     file: z.string().openapi({ description: 'The file that defines it, in the factory.' }),
     model: z.string().nullable().openapi({
       description:
-        'The model its file asks for, as written: never what it ran on. Null when its file names none, so it runs on its harness’s default.',
+        "The model the files ask it to run on, on the harness the run's session runs on, as written: its own file's `model:`, else `factory.yml`'s `defaults.model` when the run is on `defaults.harness`. Never what it ran on. Null otherwise, so it runs on its harness’s default.",
+    }),
+    modelFrom: z.enum(['agent', 'defaults']).nullable().openapi({
+      description:
+        "Where `model` is set: `agent`, its own file; `defaults`, `factory.yml`'s `defaults.model`, on `defaults.harness`. Null when `model` is.",
     }),
   })
   .openapi('RunAgent', {

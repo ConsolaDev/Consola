@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CODE_REVIEW_TEAM_FILES } from './codeReviewTeam.generated';
 import { parseFactory, storedFactoryFiles } from '../factory';
-import { agentFileOf, hasAgentTeam, parseAgentTeam } from './parse';
+import { agentFileOf, agentHarnessOf, agentModelOf, hasAgentTeam, parseAgentTeam } from './parse';
+import { checkAgentTeamFiles } from './stored';
 import type { TeamFile } from './types';
 
 const file = (path: string, content: string): TeamFile => ({ path, content });
@@ -36,7 +37,8 @@ describe('parseAgentTeam', () => {
     const { team, issues } = parseAgentTeam(CODE_REVIEW_TEAM_FILES);
     expect(issues).toEqual([]);
     expect(team.orchestrator?.name).toBe('orchestrator');
-    expect(team.orchestrator?.model).toBe('claude-sonnet-5-5');
+    expect(team.orchestrator?.model).toBeUndefined();
+    expect(team.defaults).toEqual({ harness: 'claude', model: 'claude-sonnet-5-5' });
     const review = team.agents.find((a) => a.name === 'review');
     expect(review).toMatchObject({ agentType: 'REVIEW', model: 'claude-opus-5-5' });
     expect(team.automations).toHaveLength(1);
@@ -232,6 +234,33 @@ describe('parseAgentTeam', () => {
     ]);
   });
 
+  it("refuses servers on an agent that runs on Codex by factory.yml's defaults, and not on a Claude one", () => {
+    const yml = (harness: string) =>
+      file(
+        'factory.yml',
+        `version: 2\nname: Sprocket\nalias: sprocket\ndefaults:\n  harness: ${harness}\n`,
+      );
+    const servers = 'mcpServers:\n  - linear';
+    expect(parseAgentTeam([yml('codex'), ORCHESTRATOR, agent('triage', servers)]).issues).toEqual([
+      {
+        file: 'agents/triage/agent.md',
+        message:
+          "This agent runs on `codex`, factory.yml's `defaults.harness`, and only Claude agents reach MCP servers in the cloud for now: set `harness: claude`, or remove `mcpServers`.",
+      },
+    ]);
+    for (const files of [
+      [yml('codex'), ORCHESTRATOR, agent('triage', `harness: claude\n${servers}`)],
+      [yml('claude'), ORCHESTRATOR, agent('triage', servers)],
+      [ORCHESTRATOR, agent('triage', servers)],
+    ]) {
+      const { team, issues } = parseAgentTeam(files);
+      expect(issues).toEqual([]);
+      expect(team.agents.find((a) => a.name === 'triage')?.mcpServers).toEqual([
+        { name: 'linear' },
+      ]);
+    }
+  });
+
   it('writes an agent’s servers back the way it read them', () => {
     const servers = [
       { name: 'sentry' },
@@ -267,6 +296,25 @@ describe('parseAgentTeam', () => {
     ]);
   });
 
+  it('refuses a model a run cannot carry, as factory.yml’s defaults are refused', () => {
+    for (const model of ['claude sonnet', '-claude', '""', `${'a'.repeat(129)}`]) {
+      const { team, issues } = parseAgentTeam([
+        agent('orchestrator', `agentType: ORCHESTRATOR\nmodel: ${model}`),
+      ]);
+      expect(team.orchestrator, model).toBeUndefined();
+      expect(
+        issues.map(({ message }) => message),
+        model,
+      ).toEqual([
+        'Expected `model` to be a model id: a letter or a digit, then letters, digits, `.`, `_`, `:`, `/` or `-`, at most 128 characters, e.g. `claude-sonnet-5-5`.',
+      ]);
+    }
+    const { team } = parseAgentTeam([
+      agent('orchestrator', 'agentType: ORCHESTRATOR\nmodel: us.anthropic.claude-opus-5-5:0'),
+    ]);
+    expect(team.orchestrator?.model).toBe('us.anthropic.claude-opus-5-5:0');
+  });
+
   it("ignores files outside the three trees and the steps design's files", () => {
     const { team, issues } = parseAgentTeam([
       ORCHESTRATOR,
@@ -279,12 +327,14 @@ describe('parseAgentTeam', () => {
     expect(team.agents.map((a) => a.name)).toEqual(['orchestrator']);
     expect(team.skills).toEqual([]);
     expect(team.repositories).toEqual([]);
+    expect(team.defaults).toEqual({});
   });
 });
 
 describe("parseAgentTeam's repositories", () => {
   const yml = (text: string) => file('factory.yml', text);
-  const REPOS = 'version: 1\nrepos: [sprocket/catalog-portal, sprocket/catalog-api]\n';
+  const HEAD = 'version: 2\nname: Sprocket\nalias: sprocket\n';
+  const REPOS = `${HEAD}repos: [sprocket/catalog-portal, sprocket/catalog-api]\n`;
 
   it("reads factory.yml's repos:, in the order written", () => {
     const { team, issues } = parseAgentTeam([ORCHESTRATOR, yml(REPOS)]);
@@ -294,50 +344,175 @@ describe("parseAgentTeam's repositories", () => {
 
   it('has none without a factory.yml, or with one that lists none', () => {
     expect(parseAgentTeam(CODE_REVIEW_TEAM_FILES).team.repositories).toEqual([]);
-    expect(parseAgentTeam([ORCHESTRATOR, yml('version: 1\n')]).team.repositories).toEqual([]);
+    expect(parseAgentTeam([ORCHESTRATOR]).team.repositories).toEqual([]);
+    expect(parseAgentTeam([ORCHESTRATOR, yml(HEAD)]).team.repositories).toEqual([]);
     expect(parseAgentTeam([ORCHESTRATOR, yml('')]).team.repositories).toEqual([]);
   });
 
-  it("keeps them when a steps entry of factory.yml has a problem: that is the entry's", () => {
-    const text = `${REPOS}automations:\n  - name: broken\n    on: { cron: nonsense }\n`;
+  it('reads a version 1 file as it always did, with no issue of the team', () => {
+    const files = [ORCHESTRATOR, yml('version: 1\nrepos: [sprocket/catalog-portal]\n')];
+    const { team, issues } = parseAgentTeam(files);
+    expect(issues).toEqual([]);
+    expect(team.repositories).toEqual(['sprocket/catalog-portal']);
+    expect(team.defaults).toEqual({});
+  });
+
+  it("keeps them when a version 1 file holds the steps design's keys, as it always did", () => {
+    const text =
+      'version: 1\nrepos: [sprocket/catalog-portal]\nautomations:\n  - name: broken\n    on: { cron: nonsense }\n';
     expect(parseAgentTeam([ORCHESTRATOR, yml(text)]).team.repositories).toEqual([
       'sprocket/catalog-portal',
-      'sprocket/catalog-api',
     ]);
   });
 
   it.each([
-    ['repos: that is no list', 'version: 1\nrepos: sprocket/catalog-portal\n'],
-    [
-      'an entry that is not owner/name',
-      'version: 1\nrepos: [sprocket/catalog-portal, catalog-api]\n',
-    ],
-    [
-      'an entry listed twice',
-      'version: 1\nrepos: [sprocket/catalog-portal, Sprocket/Catalog-Portal]\n',
-    ],
-    ['a factory.yml that does not parse', 'version: 1\nrepos: [sprocket/catalog-portal\n'],
+    ['repos: that is no list', `${HEAD}repos: sprocket/catalog-portal\n`],
+    ['an entry that is not owner/name', `${HEAD}repos: [sprocket/catalog-portal, catalog-api]\n`],
+    ['an entry listed twice', `${HEAD}repos: [sprocket/catalog-portal, Sprocket/Catalog-Portal]\n`],
+    ['a factory.yml that does not parse', `${HEAD}repos: [sprocket/catalog-portal\n`],
     ['a factory.yml with a key it does not take', `${REPOS}colour: blue\n`],
-  ])('has none for %s, and leaves the issue to the steps parser', (_kind, text) => {
+    ['a factory.yml of a version this Consola does not read', 'version: 3\nrepos: [a/b]\n'],
+  ])('has none for %s, and leaves the issue to the stored check', (_kind, text) => {
     const files = [ORCHESTRATOR, yml(text)];
     const { team, issues } = parseAgentTeam(files);
     expect(team.repositories).toEqual([]);
+    expect(team.defaults).toEqual({});
     expect(issues).toEqual([]);
-    const steps = parseFactory(storedFactoryFiles([yml(text)]));
-    expect(steps.issues.length).toBeGreaterThan(0);
-    expect(steps.issues.every((issue) => issue.file === 'factory.yml')).toBe(true);
+    const stored = checkAgentTeamFiles(files);
+    expect(stored.length).toBeGreaterThan(0);
+    expect(stored.every((issue) => issue.file === 'factory.yml')).toBe(true);
   });
 
-  it('reads them as the steps design does, from the same files', () => {
+  it('reads a version 1 file as the steps design does, from the same files', () => {
     for (const text of [
-      REPOS,
+      'version: 1\nrepos: [sprocket/catalog-portal, sprocket/catalog-api]\n',
       'version: 1\n',
       'version: 1\nrepos: [sprocket/.github]\n',
-      `${REPOS}automations:\n  - name: broken\n`,
+      'version: 1\nrepos: [sprocket/catalog-portal]\nautomations:\n  - name: broken\n',
     ]) {
       const files = [ORCHESTRATOR, yml(text)];
       const steps = parseFactory(storedFactoryFiles([yml(text)]));
       expect(parseAgentTeam(files).team.repositories).toEqual(steps.repos);
     }
+  });
+});
+
+describe("parseAgentTeam's defaults", () => {
+  const yml = (text: string) => file('factory.yml', text);
+  const HEAD = 'version: 2\nname: Sprocket\nalias: sprocket\n';
+
+  it("reads factory.yml's defaults: onto the team", () => {
+    const { team, issues } = parseAgentTeam([
+      ORCHESTRATOR,
+      yml(`${HEAD}defaults:\n  harness: codex\n  model: gpt-5.1-codex\n`),
+    ]);
+    expect(issues).toEqual([]);
+    expect(team.defaults).toEqual({ harness: 'codex', model: 'gpt-5.1-codex' });
+  });
+
+  it('has none without a factory.yml, with a version 1 file, or with one that cannot be read', () => {
+    for (const files of [
+      [ORCHESTRATOR],
+      [ORCHESTRATOR, yml('version: 1\nrepos: []\n')],
+      [ORCHESTRATOR, yml(`${HEAD}defaults:\n  harness: claude\n  colour: blue\n`)],
+      [ORCHESTRATOR, yml(`${HEAD}defaults:\n  harness: gemini\n`)],
+      [ORCHESTRATOR, yml('version: 1\ndefaults:\n  harness: codex\n')],
+    ]) {
+      const { team, issues } = parseAgentTeam(files);
+      expect(issues).toEqual([]);
+      expect(team.defaults).toEqual({});
+    }
+  });
+
+  it('reads a model with no harness beside it, which no agent is given, and leaves its issue to the stored check', () => {
+    const files = [ORCHESTRATOR, yml(`${HEAD}defaults:\n  model: claude-opus-5-5\n`)];
+    const { team, issues } = parseAgentTeam(files);
+    expect(issues).toEqual([]);
+    expect(team.defaults).toEqual({ model: 'claude-opus-5-5' });
+    const lead = team.agents[0];
+    for (const harness of ['claude', 'codex'] as const) {
+      expect(agentModelOf(team, lead, harness)).toBeUndefined();
+    }
+    expect(checkAgentTeamFiles(files).map(({ file: at }) => at)).toEqual(['factory.yml']);
+  });
+
+  it("leaves each agent's own model and harness as its file writes them", () => {
+    const { team } = parseAgentTeam([
+      agent('lead', 'agentType: ORCHESTRATOR'),
+      agent('helper', 'model: claude-haiku-5-5\nharness: claude'),
+      yml(`${HEAD}defaults:\n  harness: codex\n  model: gpt-5.1-codex\n`),
+    ]);
+    expect(team.agents.map((a) => [a.model, a.harness])).toEqual([
+      ['claude-haiku-5-5', 'claude'],
+      [undefined, undefined],
+    ]);
+  });
+});
+
+describe('agentHarnessOf', () => {
+  const lead = parseAgentTeam([agent('lead', 'agentType: ORCHESTRATOR')]).team.agents[0];
+  const onCodex = parseAgentTeam([agent('coder', 'harness: codex')]).team.agents[0];
+
+  it("is the agent's own harness, whatever factory.yml's default says", () => {
+    expect(agentHarnessOf({ defaults: { harness: 'claude' } }, onCodex)).toBe('codex');
+    expect(agentHarnessOf({ defaults: {} }, onCodex)).toBe('codex');
+  });
+
+  it("is factory.yml's default for an agent that names none", () => {
+    expect(agentHarnessOf({ defaults: { harness: 'codex' } }, lead)).toBe('codex');
+    const { team } = parseAgentTeam([
+      agent('lead', 'agentType: ORCHESTRATOR'),
+      file(
+        'factory.yml',
+        'version: 2\nname: Sprocket\nalias: sprocket\ndefaults:\n  harness: codex\n',
+      ),
+    ]);
+    expect(agentHarnessOf(team, team.agents[0])).toBe('codex');
+  });
+
+  it('is claude with neither', () => {
+    expect(agentHarnessOf({ defaults: {} }, lead)).toBe('claude');
+    expect(agentHarnessOf({ defaults: { model: 'claude-opus-5-5' } }, lead)).toBe('claude');
+  });
+});
+
+describe('agentModelOf', () => {
+  const lead = parseAgentTeam([agent('lead', 'agentType: ORCHESTRATOR')]).team.agents[0];
+  const pinned = parseAgentTeam([agent('pinned', 'model: claude-haiku-5-5')]).team.agents[0];
+  const onCodex = { defaults: { harness: 'codex', model: 'gpt-5.1-codex' } } as const;
+
+  it("is the agent's own model, on any harness, wherever factory.yml's default points", () => {
+    for (const harness of ['claude', 'codex'] as const) {
+      expect(agentModelOf(onCodex, pinned, harness)).toEqual({
+        model: 'claude-haiku-5-5',
+        from: 'agent',
+      });
+      expect(agentModelOf({ defaults: {} }, pinned, harness)).toEqual({
+        model: 'claude-haiku-5-5',
+        from: 'agent',
+      });
+    }
+  });
+
+  it("is factory.yml's default for an agent that names none, on the default's harness", () => {
+    expect(agentModelOf(onCodex, lead, 'codex')).toEqual({
+      model: 'gpt-5.1-codex',
+      from: 'defaults',
+    });
+  });
+
+  it("is none on another harness, so that harness's default runs", () => {
+    expect(agentModelOf(onCodex, lead, 'claude')).toBeUndefined();
+    expect(
+      agentModelOf({ defaults: { harness: 'claude', model: 'claude-opus-5-5' } }, lead, 'codex'),
+    ).toBeUndefined();
+  });
+
+  it("is none with no default, or a default model no harness is named for, so the harness's default runs", () => {
+    expect(agentModelOf({ defaults: {} }, lead, 'claude')).toBeUndefined();
+    expect(agentModelOf({ defaults: { harness: 'claude' } }, lead, 'claude')).toBeUndefined();
+    expect(
+      agentModelOf({ defaults: { model: 'claude-opus-5-5' } }, lead, 'claude'),
+    ).toBeUndefined();
   });
 });

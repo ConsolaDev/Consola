@@ -24,8 +24,10 @@ import {
   withRestored,
   withSkillRemoved,
   withSkillRenamed,
+  withTemplate,
 } from './factoryDraft';
 import type { FactoryDraft } from './factoryDraft';
+import { factoryYmlFor } from './factoryYml';
 
 const V3 = {
   version: 3,
@@ -402,6 +404,49 @@ describe('withFiles (a template’s files, merged in)', () => {
   });
 });
 
+describe('withTemplate (a template merged in, the factory keeping its identity)', () => {
+  const catalog = { name: 'Catalog reviews', alias: 'catalog-reviews' };
+  const OWN = factoryYmlFor(catalog).replace('repos: []', 'repos: [sprocket/catalog-portal]');
+  const TEMPLATE = [
+    {
+      path: 'factory.yml',
+      content:
+        'version: 2\nname: Code review team\nalias: code-review-team\nrepos: []\ndefaults:\n  harness: claude\n  model: claude-sonnet-5-5\n',
+    },
+    { path: 'agents/orchestrator/agent.md', content: 'orchestrator' },
+  ];
+  const ours = draftOf({ version: 2, files: [{ path: 'factory.yml', content: OWN }] });
+
+  it('keeps the factory’s name, alias and repositories, and takes the defaults it sets none of', () => {
+    const { draft, added, replaced } = withTemplate(ours, TEMPLATE, catalog);
+    expect(contentOf(draft, 'factory.yml')).toBe(
+      `${OWN}defaults:\n  harness: claude\n  model: claude-sonnet-5-5\n`,
+    );
+    expect(added).toEqual(['agents/orchestrator/agent.md']);
+    expect(replaced).toEqual(['factory.yml']);
+  });
+
+  it('leaves a factory.yml that sets its harness, with a model of it or alone, as it is', () => {
+    for (const defaults of [
+      'defaults:\n  harness: claude\n  model: claude-opus-5-5\n',
+      'defaults:\n  harness: codex\n',
+    ]) {
+      const set = withEdit(ours, 'factory.yml', `${OWN}${defaults}`);
+      const { draft, replaced } = withTemplate(set, TEMPLATE, catalog);
+      expect(replaced, defaults).toEqual([]);
+      expect(contentOf(draft, 'factory.yml'), defaults).toBe(`${OWN}${defaults}`);
+    }
+  });
+
+  it('gives a factory with no factory.yml one naming it, never the template', () => {
+    const { draft, added } = withTemplate(draftOf({ version: 1, files: [] }), TEMPLATE, catalog);
+    expect(added).toEqual(['factory.yml', 'agents/orchestrator/agent.md']);
+    const made = contentOf(draft, 'factory.yml') ?? '';
+    expect(made.startsWith(factoryYmlFor(catalog))).toBe(true);
+    expect(made).not.toContain('Code review team');
+  });
+});
+
 describe('broughtIn', () => {
   const V4 = {
     version: 4,
@@ -445,6 +490,25 @@ describe('broughtIn', () => {
     );
     expect(isChanged(draft)).toBe(false);
     expect(bothChanged).toEqual([]);
+  });
+
+  it('carries a rename saved meanwhile into the person’s own edit of factory.yml', () => {
+    const base = factoryYmlFor({ name: 'Catalog reviews', alias: 'catalog-reviews' });
+    const renamed = base.replace('name: Catalog reviews', 'name: Storefront reviews');
+    const mine = base.replace('repos: []', 'repos: [sprocket/catalog-portal]');
+    const { draft, bothChanged } = broughtIn(
+      withEdit(
+        draftOf({ version: 2, files: [{ path: 'factory.yml', content: base }] }),
+        'factory.yml',
+        mine,
+      ),
+      { version: 3, files: [{ path: 'factory.yml', content: renamed }] },
+    );
+    expect(contentOf(draft, 'factory.yml')).toBe(
+      renamed.replace('repos: []', 'repos: [sprocket/catalog-portal]'),
+    );
+    // Theirs and the person's both changed it: the person checks it before saving.
+    expect(bothChanged).toEqual(['factory.yml']);
   });
 
   it('keeps an edited file the newer version took away, so nothing typed is lost', () => {

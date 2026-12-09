@@ -3,6 +3,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FACTORY_ALIAS_PATTERN, suggestFactoryAlias } from '@consola/factory-spec';
 import { memoryLog } from '@consola/logging/testing';
 import { PGlite } from '@electric-sql/pglite';
 import { generateDrizzleJson, generateMigration } from 'drizzle-kit/api';
@@ -441,6 +442,173 @@ describe('invitation', () => {
       expect(rows).toEqual([{ id: 'i-1' }, { id: 'i-2' }]);
     } finally {
       await database.close();
+    }
+  });
+});
+
+describe('factory', () => {
+  const team = (workspace: string) =>
+    `insert into team (team_id, workspace_id, name, is_first) values ('team-${workspace}', '${workspace}', 'General', true)`;
+  // Each made a minute after the one before, in the order given.
+  const factories = (workspace: string, names: string[]) =>
+    names.map(
+      (name, n) =>
+        `insert into factory (factory_id, workspace_id, team_id, name, created_at) values ('${workspace}-${n}', '${workspace}', 'team-${workspace}', '${name.replaceAll("'", "''")}', timestamptz '2026-11-01T10:00:00Z' + interval '${n} minutes')`,
+    );
+  const aliases = async (client: PGlite) =>
+    (
+      await client.query<{ name: string; alias: string; workspace_id: string }>(
+        'select workspace_id, name, alias from factory order by workspace_id, created_at',
+      )
+    ).rows;
+
+  it('gives every factory an alias from its name, as suggestFactoryAlias does', async () => {
+    const { client, migrateTheRest } = await migratedAsFarAs('0019_person_preferences');
+    const long = `${'word '.repeat(12)}and more words past what an alias holds`;
+    const sprocket = [
+      'Code review team',
+      'Café Ops',
+      'Straße & Æsir',
+      'ALL CAPS',
+      "release_bot v2: it's ours",
+      long,
+      'x'.repeat(64),
+      '日本語',
+    ];
+    try {
+      for (const statement of [team('sprocket'), ...factories('sprocket', sprocket)]) {
+        await client.exec(statement);
+      }
+      await migrateTheRest();
+      const rows = await aliases(client);
+      expect(rows.map((row) => [row.name, row.alias])).toEqual(
+        sprocket.map((name) => [name, suggestFactoryAlias(name)]),
+      );
+      expect(rows.map((row) => row.alias)).toContain('factory');
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('takes every name apart before it lowercases it, as suggestFactoryAlias does, whatever its letters', async () => {
+    const { client, migrateTheRest } = await migratedAsFarAs('0019_person_preferences');
+    // Each name with the alias both give it. Each in a workspace of its own, so none is numbered.
+    const awkward: Array<[string, string]> = [
+      ['𝐁old', 'bold'],
+      ['℃ heat', 'c-heat'],
+      ['ǣ', 'ae'],
+      ['ǢON', 'aeon'],
+      ['ＦＵＬＬ ｗｉｄｔｈ', 'full-width'],
+      ['ẞTRASSE ØL ÐATA ŁÓDŹ ÞING', 'sstrasse-ol-data-lodz-thing'],
+      ['Ærø Œuvre ðþ ł đ', 'aero-oeuvre-dth-l-d'],
+      ['İstanbul ıi', 'istanbul-ii'],
+      ['Åström', 'astrom'],
+      ['ﬁle ﬂow', 'file-flow'],
+      ['①②③ steps', '123-steps'],
+      ['Ⅻ x²', 'xii-x2'],
+      ['cafe\u0301 e\u20dd', 'cafe-e'],
+      // A mark outside the blocks both take accents from parts the words around it, in both.
+      ['a\u0903b a\u05b0b', 'a-b-a-b'],
+      ['日本 review', 'review'],
+      ['日本語', 'factory'],
+    ];
+    try {
+      const statements = awkward.flatMap(([name], n) => [
+        team(`w${n}`),
+        ...factories(`w${n}`, [name]),
+      ]);
+      for (const statement of statements) await client.exec(statement);
+      await migrateTheRest();
+      const rows = await client.query<{ name: string; alias: string }>(
+        'select name, alias from factory order by (substr(workspace_id, 2))::int',
+      );
+      expect(rows.rows.map((row) => [row.name, row.alias])).toEqual(awkward);
+      expect(awkward.map(([name]) => [name, suggestFactoryAlias(name)])).toEqual(awkward);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('numbers the later of factories whose aliases collide, the oldest keeping its own, in each workspace apart', async () => {
+    const { client, migrateTheRest } = await migratedAsFarAs('0019_person_preferences');
+    try {
+      for (const statement of [
+        team('sprocket'),
+        team('globex'),
+        ...factories('sprocket', [
+          'Code review team',
+          'Code review team!',
+          'Code review team 2',
+          'code-review team',
+          '日本語',
+          '!!!',
+          'a'.repeat(63),
+          `${'a'.repeat(63)}!`,
+          `${'a'.repeat(54)}-b`,
+          `${'a'.repeat(54)}-b!`,
+        ]),
+        ...factories('globex', ['Code review team']),
+      ]) {
+        await client.exec(statement);
+      }
+      await migrateTheRest();
+      const rows = await aliases(client);
+      expect(rows.map((row) => [row.workspace_id, row.alias])).toEqual([
+        ['globex', 'code-review-team'],
+        ['sprocket', 'code-review-team'],
+        ['sprocket', 'code-review-team_2'],
+        // Its own alias, which no older factory had, and no number takes.
+        ['sprocket', 'code-review-team-2'],
+        ['sprocket', 'code-review-team_3'],
+        ['sprocket', 'factory'],
+        ['sprocket', 'factory_2'],
+        ['sprocket', 'a'.repeat(63)],
+        ['sprocket', `${'a'.repeat(54)}_2`],
+        ['sprocket', `${'a'.repeat(54)}-b`],
+        // Cut to the same text as the long one before: numbered after it.
+        ['sprocket', `${'a'.repeat(54)}_3`],
+      ]);
+      for (const { alias } of rows) {
+        expect(FACTORY_ALIAS_PATTERN.test(alias), alias).toBe(true);
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('holds one factory per alias in a workspace, and an alias on every factory', async () => {
+    const database = openDatabase('pglite:memory', log);
+    try {
+      await migrateDatabase(database);
+      const insert = (id: string, workspace: string, name: string, alias: string | null) =>
+        database.accounts.execute(
+          sql.raw(
+            `insert into factory (factory_id, workspace_id, team_id, name, alias) values ('${id}', '${workspace}', 'team-${workspace}', '${name}', ${alias === null ? 'null' : `'${alias}'`})`,
+          ),
+        );
+      await database.accounts.execute(sql.raw(team('sprocket')));
+      await database.accounts.execute(sql.raw(team('globex')));
+      await insert('f-1', 'sprocket', 'Deploys', 'deploys');
+      await expect(insert('f-2', 'sprocket', 'Ship it', 'deploys')).rejects.toThrow();
+      await expect(insert('f-3', 'sprocket', 'Ship it', null)).rejects.toThrow();
+      await insert('f-4', 'globex', 'Deploys', 'deploys');
+      const rows = await rowsOf<{ factory_id: string }>(
+        database,
+        sql`select factory_id from factory order by factory_id`,
+      );
+      expect(rows).toEqual([{ factory_id: 'f-1' }, { factory_id: 'f-4' }]);
+    } finally {
+      await database.close();
+    }
+  });
+
+  it('migrates a workspace with no factory, and an empty table, as any other', async () => {
+    const { client, migrateTheRest } = await migratedAsFarAs('0019_person_preferences');
+    try {
+      await migrateTheRest();
+      expect(await aliases(client)).toEqual([]);
+    } finally {
+      await client.close();
     }
   });
 });

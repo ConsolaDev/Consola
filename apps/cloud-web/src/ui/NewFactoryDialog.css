@@ -80,6 +80,11 @@
   font-size: var(--font-size-md);
 }
 
+/* An alias is a handle, so it is set as code is. */
+.factory-dialog-alias {
+  font-family: var(--font-mono);
+}
+
 .factory-dialog .actions {
   margin-top: 4px;
 }

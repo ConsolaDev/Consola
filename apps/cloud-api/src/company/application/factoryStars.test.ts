@@ -1,3 +1,4 @@
+import { suggestFactoryAlias } from '@consola/factory-spec';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from '../adapters/persistence/database.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
@@ -54,7 +55,11 @@ async function acme(): Promise<{ deploys: Factory; reviews: Factory }> {
 }
 
 async function made(who: Caller, name: string, teamId: string): Promise<Factory> {
-  const answer = await createFactory(teams, factories, who, { name, teamId });
+  const answer = await createFactory(teams, factories, who, {
+    name,
+    alias: suggestFactoryAlias(name),
+    teamId,
+  });
   if (answer.kind !== 'created') throw new Error(`${name} was not made: ${answer.kind}`);
   return answer.factory;
 }

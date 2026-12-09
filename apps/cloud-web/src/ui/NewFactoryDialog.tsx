@@ -1,9 +1,15 @@
 import { X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { checkNewFactory, newFactoryDraft } from '../domain/factories';
+import {
+  checkNewFactory,
+  newFactoryDraft,
+  withFactoryAlias,
+  withFactoryName,
+} from '../domain/factories';
 import type { Factory, FactoryDraft } from '../domain/factories';
 import {
+  ALIAS_HINT,
   FACTORIES_ACCESS_NOTE,
   FACTORIES_INTRO,
   messagesForFactoryChange,
@@ -20,8 +26,10 @@ import './NewFactoryDialog.css';
 
 /**
  * New factory, a modal dialog over the dashboard, opened from the Factory group's +, the picker,
- * or the Factories page: a name (the one typed where no factory had it, `initialName`), the team
- * that owns it, and where its files come from. The teams offered are the ones the API lists for
+ * or the Factories page: a name (the one typed where no factory had it, `initialName`), its alias,
+ * which follows the name (`suggestFactoryAlias`) until the person types one of their own, the
+ * team that owns it, and where its files come from. Its first version's `factory.yml` holds the
+ * name and the alias. The teams offered are the ones the API lists for
  * the person, exactly the teams it lets them make a factory for; someone it lists in no team is
  * told to ask to be added to one. Its files are stored by Consola; a GitHub repository is shown
  * as coming later, and cannot be chosen.
@@ -54,6 +62,7 @@ export function NewFactoryDialog({
   const [messages, setMessages] = useState<FactoryFormMessages>({});
   const [pending, setPending] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
+  const aliasInput = useRef<HTMLInputElement>(null);
   const teamSelect = useRef<HTMLSelectElement>(null);
 
   // A modal dialog, so the dashboard behind it is inert; it opens on the person's own click, so
@@ -84,7 +93,7 @@ export function NewFactoryDialog({
   /** Shows what is wrong, and takes the person to the first field it is about. */
   function refuse(next: FactoryFormMessages) {
     setMessages(next);
-    const field = next.name ? nameInput : next.team ? teamSelect : null;
+    const field = next.name ? nameInput : next.alias ? aliasInput : next.team ? teamSelect : null;
     field?.current?.focus();
   }
 
@@ -168,11 +177,42 @@ export function NewFactoryDialog({
               aria-invalid={messages.name ? true : undefined}
               aria-describedby={described(!!messages.name && `${id}-name-error`)}
               disabled={pending}
-              onChange={(event) => change({ ...draft, name: event.target.value })}
+              onChange={(event) => change(withFactoryName(draft, event.target.value))}
             />
             {messages.name && (
               <p id={`${id}-name-error`} className="error">
                 {messages.name}
+              </p>
+            )}
+          </div>
+
+          <div className="field">
+            <label className="label" htmlFor={`${id}-alias`}>
+              Alias
+            </label>
+            <input
+              ref={aliasInput}
+              id={`${id}-alias`}
+              className="input factory-dialog-alias"
+              value={draft.alias}
+              placeholder="releases"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-invalid={messages.alias ? true : undefined}
+              aria-describedby={described(
+                `${id}-alias-hint`,
+                !!messages.alias && `${id}-alias-error`,
+              )}
+              disabled={pending}
+              onChange={(event) => change(withFactoryAlias(draft, event.target.value))}
+            />
+            <p id={`${id}-alias-hint`} className="hint">
+              {ALIAS_HINT}
+            </p>
+            {messages.alias && (
+              <p id={`${id}-alias-error`} className="error">
+                {messages.alias}
               </p>
             )}
           </div>

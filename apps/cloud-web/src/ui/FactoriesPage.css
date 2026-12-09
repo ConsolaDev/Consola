@@ -198,6 +198,16 @@
   font-size: var(--font-size-sm);
 }
 
+/* Its alias beside its name, quiet and set as code: the first to give way when narrow, since the
+   row's name is cut at its end. */
+.factories-row-alias {
+  margin-left: 8px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-normal);
+}
+
 .factories-row-facts {
   display: flex;
   flex: none;

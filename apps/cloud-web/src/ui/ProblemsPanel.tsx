@@ -10,7 +10,8 @@ import type { FactoryProblem } from '../domain/factoryProblems';
  * is fixed the head says so with a check that draws itself (`cleared`), once.
  *
  * What the API found on a save, and the page's own check did not, is said over the list
- * (`fromApi`).
+ * (`fromApi`). A `factory.yml` from before every factory named itself in one has a change offered
+ * under the head (`fix`), folded or not, so a person sent here to rename the factory finds it.
  */
 export function ProblemsPanel({
   problems,
@@ -20,6 +21,7 @@ export function ProblemsPanel({
   nudge,
   fromApi,
   checkFailed,
+  fix,
   onToggle,
   onReveal,
 }: {
@@ -32,6 +34,8 @@ export function ProblemsPanel({
   nudge: number;
   fromApi: boolean;
   checkFailed: boolean;
+  /** The change offered to bring `factory.yml` up to date, its words and its press; or none. */
+  fix: { words: string; label: string; onFix: () => void } | null;
   onToggle: () => void;
   onReveal: (problem: FactoryProblem, path: string) => void;
 }) {
@@ -69,6 +73,19 @@ export function ProblemsPanel({
         )}
       </button>
       {checkFailed && <p className="problems-note">{CHECK_UNAVAILABLE}</p>}
+      {fix && (
+        <div className="problems-fix">
+          <p className="problems-fix-words">
+            {messageParts(fix.words).map((part, at) =>
+              // biome-ignore lint/suspicious/noArrayIndexKey: a message's parts never move.
+              part.code ? <code key={at}>{part.text}</code> : <span key={at}>{part.text}</span>,
+            )}
+          </p>
+          <button type="button" className="button primary" onClick={fix.onFix}>
+            {fix.label}
+          </button>
+        </div>
+      )}
       {listed && (
         <>
           {fromApi && <p className="problems-note">{API_FOUND_PROBLEMS}</p>}

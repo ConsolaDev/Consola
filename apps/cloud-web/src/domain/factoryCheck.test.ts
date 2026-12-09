@@ -25,9 +25,13 @@ triggers:
 A pull request was opened: review it.
 `;
 
+/** The `factory.yml` that names the factory, as every factory holds one. */
+const FACTORY_YML =
+  'version: 2\nname: Catalog reviews\nalias: catalog-reviews\nrepos: [sprocket/catalog-portal]\n';
+
 /** A small agent team that keeps the rules, as a person would make one on the page. */
 const FACTORY = [
-  { path: 'factory.yml', content: 'version: 1\nrepos: [sprocket/catalog-portal]\n' },
+  { path: 'factory.yml', content: FACTORY_YML },
   { path: 'agents/orchestrator/agent.md', content: ORCHESTRATOR },
   { path: 'agents/reviewer/agent.md', content: REVIEWER },
   { path: 'automations/nightly/automation.md', content: NIGHTLY },
@@ -43,14 +47,43 @@ describe('checkFactory', () => {
     expect(checkFactory(FACTORY)).toEqual([]);
   });
 
-  it('finds nothing wrong with a blank factory, or one with factory.yml alone', () => {
-    expect(checkFactory([])).toEqual([]);
+  it('finds nothing wrong with a factory that has its factory.yml alone', () => {
     expect(checkFactory(FACTORY.slice(0, 1))).toEqual([]);
+  });
+
+  it('says a factory with no factory.yml needs one, as a problem of the whole set', () => {
+    for (const files of [[], FACTORY.slice(1)]) {
+      const problems = checkFactory(files);
+      expect(problems).toEqual([
+        expect.objectContaining({
+          file: 'factory.yml',
+          cause: null,
+          message: expect.stringContaining('Every factory needs a factory.yml'),
+        }),
+      ]);
+      // The set holds no factory.yml, so the panel lists it first, on no file.
+      expect(
+        problemCounts(
+          problems,
+          files.map((file) => file.path),
+        ).size,
+      ).toBe(0);
+    }
+  });
+
+  it('says a version 1 factory.yml must move to the current version, naming the factory', () => {
+    expect(checkFactory(editing('factory.yml', 'version: 1\nrepos: []\n'))).toEqual([
+      expect.objectContaining({
+        file: 'factory.yml',
+        line: 1,
+        message: 'This factory.yml is version 1. Set `version: 2` and add `name` and `alias`.',
+      }),
+    ]);
   });
 
   it('says a YAML mistake in factory.yml on its file and line', () => {
     const problems = checkFactory(
-      editing('factory.yml', 'version: 1\nrepos: [sprocket/catalog-portal\n'),
+      editing('factory.yml', FACTORY_YML.replace('catalog-portal]', 'catalog-portal')),
     );
     expect(problems.length).toBeGreaterThan(0);
     expect(problems.every((problem) => problem.file === 'factory.yml')).toBe(true);
@@ -58,16 +91,14 @@ describe('checkFactory', () => {
   });
 
   it("pins factory.yml's problems to the line of their key", () => {
-    expect(checkFactory(editing('factory.yml', 'version: 1\nrepos: []\nmcpServers: {}\n'))).toEqual(
-      [
-        expect.objectContaining({
-          file: 'factory.yml',
-          line: 3,
-          cause: null,
-          message: expect.stringContaining('`mcpServers:` is in the old steps format'),
-        }),
-      ],
-    );
+    expect(checkFactory(editing('factory.yml', `${FACTORY_YML}mcpServers: {}\n`))).toEqual([
+      expect.objectContaining({
+        file: 'factory.yml',
+        line: 5,
+        cause: null,
+        message: expect.stringContaining('`mcpServers:` is in the old steps format'),
+      }),
+    ]);
   });
 
   it('says an agent’s problem on its own file', () => {
@@ -146,6 +177,7 @@ describe('checkFactory on the code review team', () => {
       'agents/orchestrator/agent.md',
       'agents/review/agent.md',
       'automations/review-pull-requests/automation.md',
+      'factory.yml',
       'skills/code-quality/SKILL.md',
       'skills/code-review/SKILL.md',
       'skills/github/SKILL.md',

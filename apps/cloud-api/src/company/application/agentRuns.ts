@@ -145,8 +145,8 @@ export async function connectionsProblem(
  * automation and pull request. A run whose agents name an MCP server that does not resolve is
  * recorded `failed`, `connections_unresolved` (the problems in its error): it is checked first,
  * before the pool is asked anything, and starts no token, no sandbox and no message to a runner.
- * Otherwise it needs the pool's facts to take the event's repository and the first agent's harness
- * (`claude` when it names none; `startRefusal`), and a start the protocol reads
+ * Otherwise it needs the pool's facts to take the event's repository and the harness the first
+ * agent runs on (`agentRunHarness`; `startRefusal`), and a start the protocol reads
  * (`agentRunStart`); short of any of them, the row is recorded `failed` with the app's code for it
  * (`REFUSAL_CODES`: `runner_unavailable`, `github_unavailable`, `repository_not_offered`,
  * `no_model_key`, `harness_not_offered`; or `agent_run_invalid`, whose reason is logged), and

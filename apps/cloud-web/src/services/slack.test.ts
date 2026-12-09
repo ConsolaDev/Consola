@@ -85,13 +85,14 @@ const request: SlackLinkRequest = {
 const codeReview: Factory = {
   id: 'f-1',
   name: 'Code review',
+  alias: 'code-review',
   teamId: 't-1',
   source: { kind: 'stored' },
   latestVersion: 2,
   updatedAt: '2026-11-27T09:00:00.000Z',
   starredAt: null,
 };
-const releases: Factory = { ...codeReview, id: 'f-2', name: 'Releases' };
+const releases: Factory = { ...codeReview, id: 'f-2', name: 'Releases', alias: 'releases' };
 
 type Reply = { status: number; body?: unknown };
 type Seen = { method: string; path: string; workspace: string | null; body: string };

@@ -9,7 +9,7 @@ Two files of the code review team are adapted from Warp's factory examples,
 - `code-review-team/agents/review/agent.md`, from
   `examples/00-warp-default-agents/agents/review/agent.md`
 
-The skills and the automation under `code-review-team/` are Consola's own.
+`factory.yml`, the skills and the automation under `code-review-team/` are Consola's own.
 
 This notice sits outside `code-review-team/` on purpose: `scripts/embed-templates.mjs`
 embeds every file in that folder into the template a factory is seeded with.

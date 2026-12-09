@@ -15,6 +15,7 @@ import { fakeMembership } from './membership.test-helpers.js';
 import { receiveSlackEvent } from './slackEvents.js';
 import type { SlackEventPorts, SlackEventRequest } from './slackEvents.js';
 import type { SecretSealer } from './slackPorts.js';
+import { factoryMaking } from '../domain/factory.test-helpers.js';
 
 const NOW = 1_795_000_000;
 const SIGNING_SECRET = 'sprocketsigningsecret0123456789ab';
@@ -39,11 +40,10 @@ beforeEach(async () => {
   const { teams, factories } = createDrizzleStores(db);
   const [first] = await teams.list('sprocket');
   if (!first) throw new Error('Sprocket has no first team');
-  const made = await factories.create('sprocket', {
-    name: 'Code review',
-    teamId: first.id,
-    personId: 'person-dana',
-  });
+  const made = await factories.create(
+    'sprocket',
+    factoryMaking('Code review', first.id, 'person-dana'),
+  );
   if (typeof made === 'string') throw new Error(made);
   factory = made;
   tasks = [];

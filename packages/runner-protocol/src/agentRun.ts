@@ -65,7 +65,13 @@ export type AgentRunReport = {
 };
 
 const AGENT_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
-const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
+/**
+ * A model's name as a run carries it (the run's `model`, each agent's): a letter or a digit, then
+ * letters, digits, `.`, `_`, `:`, `/` and `-`, at most 128 characters. factory-spec keeps a copy
+ * (`MODEL_ID_PATTERN`), which a factory's save is checked by, so no run fails on a model its saved
+ * files name; cloud-api's `factoryModels.test.ts` holds the two to one rule.
+ */
+export const AGENT_RUN_MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const CHECKOUT_REF = /^refs\/(pull\/[1-9][0-9]{0,9}\/head|heads\/[A-Za-z0-9._/-]{1,200})$/;
 const SHA = /^[0-9a-f]{40}$/;
 
@@ -75,7 +81,8 @@ const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is
 const isAgentName = (value: unknown): value is string =>
   typeof value === 'string' && AGENT_NAME.test(value);
 
-const isModel = (value: unknown): value is string => typeof value === 'string' && MODEL.test(value);
+const isModel = (value: unknown): value is string =>
+  typeof value === 'string' && AGENT_RUN_MODEL_PATTERN.test(value);
 
 /** Text with something in it, up to `max` characters. */
 const isText = (value: unknown, max: number): value is string => isId(value) && value.length <= max;

@@ -2682,8 +2682,8 @@ export interface paths {
         };
         put?: never;
         /**
-         * Make a blank factory, owned by a team
-         * @description Its files are stored in Consola, and its first version holds none. Owners and admins may make one for any team, a member for a team they are in.
+         * Make a factory, owned by a team
+         * @description Its files are stored in Consola, and its first version holds a `factory.yml` naming it, alone. Owners and admins may make one for any team, a member for a team they are in.
          */
         post: {
             parameters: {
@@ -2707,7 +2707,7 @@ export interface paths {
                         "application/json": components["schemas"]["Factory"];
                     };
                 };
-                /** @description The rules refuse the name, or the body is not what the route takes. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                /** @description The rules refuse the name or the alias, or the body is not what the route takes. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -2758,7 +2758,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description Another factory of the workspace has the name, in any case (`name_taken`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description Another factory of the workspace has the name, in any case (`name_taken`), or the alias (`alias_taken`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2767,6 +2767,9 @@ export interface paths {
                         "application/json": {
                             /** @enum {string} */
                             error: "name_taken";
+                        } | {
+                            /** @enum {string} */
+                            error: "alias_taken";
                         } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
@@ -2895,8 +2898,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Rename a factory, or move it to another team
-         * @description Whoever sees the factory may rename it. Moving it needs the caller to see the team it moves to as well: owners and admins any team, a member a team they are in. Its versions stay as they are.
+         * Rename a factory, give it another alias, or move it to another team
+         * @description Whoever sees the factory may rename it or change its alias: the caller saves its next version, the latest files with `factory.yml`'s `name` and `alias` changed and every other line kept, checked as any save is. Latest files that cannot be saved so (no `factory.yml` in the current version, or another problem) are refused with their problems, and nothing changes. A name and alias it has already write no version. Moving it needs the caller to see the team it moves to as well: owners and admins any team, a member a team they are in; a move alone writes no version.
          */
         patch: {
             parameters: {
@@ -2913,7 +2916,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description The factory, changed. */
+                /** @description The factory, changed: with its new latest version when it was renamed. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -2922,13 +2925,13 @@ export interface paths {
                         "application/json": components["schemas"]["Factory"];
                     };
                 };
-                /** @description The rules refuse the name, or the body is not what the route takes: neither a name nor a team is one. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
+                /** @description The rules refuse the name or the alias (`invalid_factory`), the latest files cannot be saved with `factory.yml` renamed (`invalid_files`, each problem naming its file: fix the definition first), or the body is not what the route takes: neither a name, an alias nor a team is one. Or (`invalid_request`): No `x-consola-workspace` header: the request does not say which workspace its page shows. */
                 400: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["InvalidFactory"] | {
+                        "application/json": components["schemas"]["InvalidFactory"] | components["schemas"]["InvalidFiles"] | {
                             /** @enum {string} */
                             error: "invalid_request";
                         };
@@ -2976,7 +2979,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description Another factory of the workspace has the name, in any case (`name_taken`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description Another factory of the workspace has the name, in any case (`name_taken`), or the alias (`alias_taken`); or others kept saving the factory as it was renamed (`version_moved`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2986,6 +2989,9 @@ export interface paths {
                             /** @enum {string} */
                             error: "name_taken";
                         } | {
+                            /** @enum {string} */
+                            error: "alias_taken";
+                        } | components["schemas"]["VersionMoved"] | {
                             /** @enum {string} */
                             error: "no_active_workspace";
                         } | {
@@ -3218,7 +3224,7 @@ export interface paths {
                 header?: never;
                 path: {
                     factoryId: string;
-                    /** @description A version's number: 1 for the blank version a factory is made with. */
+                    /** @description A version's number: 1 for the version a factory is made with, its `factory.yml` alone. */
                     version: string;
                 };
                 cookie?: never;
@@ -3321,7 +3327,7 @@ export interface paths {
         put?: never;
         /**
          * Save a factory's files as its next version
-         * @description The files must be an agent team factory-spec's `checkAgentTeamFiles` finds no problem in (`factory.yml`, `agents/<name>/agent.md`, `automations/<name>/automation.md`, `skills/<name>/…`; a file of the old steps format is refused), and `baseVersion` must still be the latest version. Whoever sees the factory may save it.
+         * @description The files must be an agent team factory-spec's `checkAgentTeamFiles` finds no problem in (`factory.yml`, which every version holds, naming the factory; `agents/<name>/agent.md`, `automations/<name>/automation.md`, `skills/<name>/…`; a file of the old steps format is refused), and `baseVersion` must still be the latest version. The factory takes the name and alias its `factory.yml` gives, with the version. Whoever sees the factory may save it.
          */
         post: {
             parameters: {
@@ -3398,13 +3404,19 @@ export interface paths {
                         };
                     };
                 };
-                /** @description The factory has a newer version than the one the files were edited from (`version_moved`). Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
+                /** @description The factory has a newer version than the one the files were edited from (`version_moved`), or `factory.yml` gives a name (`name_taken`, in any case) or an alias (`alias_taken`) another factory of the workspace has. Nothing is saved. Or: The session has no workspace active (`no_active_workspace`), or another than the page shows (`workspace_switched`): another tab switched it. Loading the page again is the fix. */
                 409: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": components["schemas"]["VersionMoved"] | {
+                            /** @enum {string} */
+                            error: "name_taken";
+                        } | {
+                            /** @enum {string} */
+                            error: "alias_taken";
+                        } | {
                             /** @enum {string} */
                             error: "no_active_workspace";
                         } | {
@@ -10118,11 +10130,14 @@ export interface components {
         };
         Factory: {
             id: string;
+            /** @description Its name, as its latest version's `factory.yml` gives it (or as it was before a version named it), unique in the workspace whatever its case. */
             name: string;
+            /** @description Its short handle, as its latest version's `factory.yml` gives it (or as Consola made it from the name before a version named it), unique in the workspace. */
+            alias: string;
             /** @description The team that owns it. */
             teamId: string;
             source: components["schemas"]["FactorySource"];
-            /** @description Its latest version's number: 1 until its files are first saved, and one more with each save. */
+            /** @description Its latest version's number: 1 for the `factory.yml` it is made with, and one more with each save and each rename. */
             latestVersion: number;
             /** @description When its latest version was saved, as an ISO 8601 time. */
             updatedAt: string;
@@ -10134,15 +10149,19 @@ export interface components {
             /** @enum {string} */
             kind: "stored";
         };
-        /** @description Every problem with the name, at once. */
+        /** @description Every problem with the name (`name_…`) and the alias (`alias_…`) sent, at once. Nothing is changed. */
         InvalidFactory: {
             /** @enum {string} */
             error: "invalid_factory";
-            problems: ("name_missing" | "name_too_long" | "name_invalid")[];
+            problems: ("name_missing" | "name_too_long" | "name_invalid" | "alias_missing" | "alias_too_long" | "alias_invalid")[];
         };
-        /** @description A name (trimmed, 1 to 64 characters, no control characters), unique in the workspace whatever its case, and the id of the team that owns it. */
+        /** @description A new factory: its name and alias, which its first version’s `factory.yml` holds, and its team. */
         NewFactory: {
+            /** @description Its name (trimmed, 1 to 64 characters, no control characters), unique in the workspace whatever its case. */
             name: string;
+            /** @description Its short handle (trimmed, 1 to 63 lowercase letters, digits, `-` and `_`, starting with a letter or a digit), unique in the workspace. The web app suggests one from the name (factory-spec's `suggestFactoryAlias`). */
+            alias: string;
+            /** @description The id of the team that owns it. */
             teamId: string;
         };
         /** @description A factory, and its latest version with its files. */
@@ -10167,17 +10186,6 @@ export interface components {
             /** @description Its text. */
             content: string;
         };
-        /** @description What changes, at least one of the two: both at once is one change, made whole or not at all. Its files and where they come from are not changed here. */
-        FactoryChange: {
-            /** @description Its new name (trimmed, 1 to 64 characters, no control characters), unique in the workspace whatever its case. */
-            name?: string;
-            /** @description The id of the team that owns it from now on. */
-            teamId?: string;
-        };
-        /** @description The version saved. */
-        SavedFactoryVersion: {
-            version: components["schemas"]["FactoryVersion"];
-        };
         /** @description Files that are not an agent team factory-spec reads with no problem: every problem, each naming its file. Nothing is saved. */
         InvalidFiles: {
             /** @enum {string} */
@@ -10198,11 +10206,24 @@ export interface components {
             /** @description The file (or skill's folder) whose own problems this one only shows through, where it names one: the problem is counted there. */
             cause?: string;
         };
-        /** @description The latest version is no longer `baseVersion`: someone saved since. Nothing is saved. */
+        /** @description The latest version is no longer the one the change was made from: someone saved since. Nothing is saved. */
         VersionMoved: {
             /** @enum {string} */
             error: "version_moved";
             latestVersion: number;
+        };
+        /** @description What changes, at least one: all at once is one change, made whole or not at all. A new name or alias is saved as the factory's next version, its latest files with `factory.yml` renamed, by the caller; a move alone changes no file. */
+        FactoryChange: {
+            /** @description Its new name (trimmed, 1 to 64 characters, no control characters), unique in the workspace whatever its case. */
+            name?: string;
+            /** @description Its new alias (trimmed, 1 to 63 lowercase letters, digits, `-` and `_`, starting with a letter or a digit), unique in the workspace. */
+            alias?: string;
+            /** @description The id of the team that owns it from now on. */
+            teamId?: string;
+        };
+        /** @description The version saved. */
+        SavedFactoryVersion: {
+            version: components["schemas"]["FactoryVersion"];
         };
         NewFactoryVersion: {
             /** @description The version the files were edited from, which must still be the latest: a save never undoes one it did not see. */
@@ -10219,7 +10240,7 @@ export interface components {
             id: string;
             name: string;
             description: string;
-            /** @description Its files, by path inside a factory's folder, to merge into a factory through the ordinary save. */
+            /** @description Its files, by path inside a factory's folder, as the template writes them, its own `factory.yml` (naming the template) included: to merge into a factory through the ordinary save. */
             files: components["schemas"]["FactoryFile"][];
         };
         /** @description The runs the caller sees, newest first: every run for owners and admins, the runs of their teams’ factories for a member, and a private run for its person alone. */
@@ -10339,8 +10360,13 @@ export interface components {
             name: string;
             /** @description The file that defines it, in the factory. */
             file: string;
-            /** @description The model its file asks for, as written: never what it ran on. Null when its file names none, so it runs on its harness’s default. */
+            /** @description The model the files ask it to run on, on the harness the run's session runs on, as written: its own file's `model:`, else `factory.yml`'s `defaults.model` when the run is on `defaults.harness`. Never what it ran on. Null otherwise, so it runs on its harness’s default. */
             model: string | null;
+            /**
+             * @description Where `model` is set: `agent`, its own file; `defaults`, `factory.yml`'s `defaults.model`, on `defaults.harness`. Null when `model` is.
+             * @enum {string|null}
+             */
+            modelFrom: "agent" | "defaults" | null;
         };
         /** @description Where a new session in the workspace can start, and with what: the repositories the workspace's GitHub installations cover, and the harnesses a runner of the shared pool runs. */
         CloudSessionOptions: {

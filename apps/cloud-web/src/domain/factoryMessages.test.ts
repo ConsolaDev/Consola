@@ -5,6 +5,7 @@ import {
   DEFINITION_BANNER_TEXT,
   discardQuestion,
   FACTORY_GONE,
+  factoryYmlFixWords,
   fixToSave,
   messageForSave,
   NAME_HINT,
@@ -46,6 +47,22 @@ describe('adding a template', () => {
     );
     expect(templateFilesCount(1)).toBe('1 file');
     expect(templateFilesCount(6)).toBe('6 files');
+  });
+});
+
+describe('bringing factory.yml up to date', () => {
+  it('says why the move is offered, what it keeps, and that the person saves it', () => {
+    expect(factoryYmlFixWords({ kind: 'move', from: 1, to: 2, text: '' })).toEqual({
+      words:
+        'factory.yml is version 1, from before every factory named itself in it. Moving it to version 2 adds this factory’s name and alias, and keeps its repositories and comments.',
+      label: 'Move to version 2',
+      done: 'factory.yml moved to version 2. Review it, then save.',
+    });
+    expect(factoryYmlFixWords({ kind: 'add', text: '' })).toEqual({
+      words: 'This factory has no factory.yml, which names it. Add one with its name and alias.',
+      label: 'Add factory.yml',
+      done: 'factory.yml added, naming this factory. Save to keep it.',
+    });
   });
 });
 

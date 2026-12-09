@@ -22,6 +22,7 @@ import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { CloudSessionStore } from './ports.js';
 import { createRelayRuns } from './relayRuns.js';
 import type { RelayRunPorts } from './relayRuns.js';
+import { factoryMaking } from '../domain/factory.test-helpers.js';
 
 const W = 'sprocket';
 const KEY = Buffer.alloc(32, 7).toString('base64');
@@ -135,11 +136,7 @@ beforeEach(async () => {
   const general = (await stores.teams.list(W)).find((team) => team.first);
   if (!general) throw new Error('no first team');
   const make = async (name: string) => {
-    const made = await stores.factories.create(W, {
-      name,
-      teamId: general.id,
-      personId: 'person-dana',
-    });
+    const made = await stores.factories.create(W, factoryMaking(name, general.id, 'person-dana'));
     if (typeof made === 'string') throw new Error(`${name} was not made: ${made}`);
     return made;
   };

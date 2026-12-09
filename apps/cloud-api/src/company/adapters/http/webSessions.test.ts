@@ -1,4 +1,3 @@
-import { CODE_REVIEW_TEAM_FILES } from '@consola/factory-spec';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
@@ -37,12 +36,10 @@ import {
 } from './contract.js';
 import { runRoutes } from './runs.js';
 import { webSessionRoutes } from './webSessions.js';
+import { codeReviewTeamIn, factoryMaking } from '../../domain/factory.test-helpers.js';
 
 const NOW = 1_795_000_000;
-const TEAM_IN_A_REPOSITORY = [
-  ...CODE_REVIEW_TEAM_FILES,
-  { path: 'factory.yml', content: 'version: 1\nrepos: [sprocket/catalog-portal]\n' },
-];
+const TEAM_IN_A_REPOSITORY = codeReviewTeamIn(['sprocket/catalog-portal']);
 
 let db: Database;
 let close: () => Promise<void>;
@@ -227,11 +224,10 @@ describe('POST /api/factories/{factoryId}/sessions', () => {
       message: 'Linear is not connected.',
     });
     serverProblems.clear();
-    const bare = await app.stores.factories.create('sprocket', {
-      name: 'Bare',
-      teamId: factory.teamId,
-      personId: 'person-dana',
-    });
+    const bare = await app.stores.factories.create(
+      'sprocket',
+      factoryMaking('Bare', factory.teamId, 'person-dana'),
+    );
     if (typeof bare === 'string') throw new Error(bare);
     await answered(`/api/factories/${bare.id}/sessions`, 409, { error: 'no_orchestrator' });
     // None of them left a session behind.

@@ -1,32 +1,48 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { checkFactoryName, FACTORY_NAME_MAX, isMove, owningTeam } from '../domain/factories';
-import type { Factory } from '../domain/factories';
 import {
+  checkFactoryAlias,
+  checkFactoryName,
+  FACTORY_ALIAS_MAX,
+  FACTORY_NAME_MAX,
+  isMove,
+  owningTeam,
+} from '../domain/factories';
+import type { Factory, FactoryChange } from '../domain/factories';
+import {
+  ALIAS_HINT,
   MOVE_HINT,
-  messageForFactoryProblem,
   messagesForFactoryChange,
+  messagesForFactoryProblems,
   moveQuestion,
   NO_OTHER_TEAM,
+  OPEN_DEFINITION,
+  RENAME_OVER_EDITS,
   teamLabel,
 } from '../domain/factoryMessages';
 import type { FactoryFormMessages } from '../domain/factoryMessages';
+import { hashOfFactoryPage } from '../domain/factoryNav';
 import type { Team } from '../domain/teams';
 import type { MyWorkspace } from '../domain/workspace';
 import { factoriesService } from '../services/factories';
+import { useHasUnsavedEdits } from './factoryDrafts';
 import { FactoryMcpSection } from './FactoryMcpSection';
 import { FactorySlackSection } from './FactorySlackSection';
 import { SourceChoice } from './SourceChoice';
 
 /**
- * A factory's Settings (`#/factories/<id>/settings`): Name, renamed in place; Team, given to
- * another of the teams the API lists for the person by Move, which asks first, since it changes
- * who sees the factory; and Files, where they come from, shown and not changeable yet. Whoever
- * sees a factory may rename and move it, so there is no `canManage` to read.
+ * A factory's Settings (`#/factories/<id>/settings`): Name and Alias, each renamed in place;
+ * Team, given to another of the teams the API lists for the person by Move, which asks first,
+ * since it changes who sees the factory; and Files, where they come from, shown and not
+ * changeable yet. Whoever sees a factory may rename and move it, so there is no `canManage` to
+ * read.
  *
- * Every change reads the list again (`onChanged`), so the panel and this page show what the
- * API holds. Under it, the factory's Slack app (`FactorySlackSection`), which only owners and
- * admins set up, and its MCP servers (`FactoryMcpSection`), with what its agents' files ask of them.
+ * A name and an alias are what the factory's `factory.yml` says, so a rename is saved as the
+ * factory's next version, `factory.yml` renamed, by the person: refused while the latest files
+ * have problems, which the definition shows. Every change reads the list again (`onChanged`), so
+ * the panel and this page show what the API holds. Under it, the factory's Slack app
+ * (`FactorySlackSection`), which only owners and admins set up, and its MCP servers
+ * (`FactoryMcpSection`), with what its agents' files ask of them.
  */
 export function FactorySettingsPage({
   factory,
@@ -46,8 +62,16 @@ export function FactorySettingsPage({
           Settings
         </h2>
         <div className="group-box factory-settings">
-          <NameSetting
-            key={factory.name}
+          <IdentitySetting
+            key={`name:${factory.name}`}
+            field="name"
+            factory={factory}
+            workspace={workspace}
+            onChanged={onChanged}
+          />
+          <IdentitySetting
+            key={`alias:${factory.alias}`}
+            field="alias"
             factory={factory}
             workspace={workspace}
             onChanged={onChanged}
@@ -70,33 +94,49 @@ export function FactorySettingsPage({
   );
 }
 
-/** The factory's name, renamed in place. */
-function NameSetting({
+/** What a refused rename says, and whether it waits on the definition (`invalid-files`). */
+type Refused = { messages: FactoryFormMessages; definition: boolean };
+
+/**
+ * The factory's name or its alias, renamed in place: sent alone (`PATCH`), which the API saves
+ * as the next version with `factory.yml` renamed. While the definition has unsaved changes in this
+ * tab, a changed field says they stay, to be brought in over the rename before they are saved.
+ */
+function IdentitySetting({
+  field,
   factory,
   workspace,
   onChanged,
 }: {
+  field: 'name' | 'alias';
   factory: Factory;
   workspace: MyWorkspace;
   onChanged: () => Promise<void>;
 }) {
   const id = useId();
-  const [name, setName] = useState(factory.name);
+  const saved = factory[field];
+  const [value, setValue] = useState(saved);
   const [pending, setPending] = useState(false);
-  const [messages, setMessages] = useState<FactoryFormMessages>({});
-  const unchanged = name.trim() === factory.name;
+  const [refused, setRefused] = useState<Refused | null>(null);
+  const hasEdits = useHasUnsavedEdits(workspace.id, factory.id);
+  const unchanged = value.trim() === saved;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const checked = checkFactoryName(name);
+    const checked = field === 'name' ? checkFactoryName(value) : checkFactoryAlias(value);
     if (!checked.ok) {
-      setMessages({ name: checked.problems.map(messageForFactoryProblem).join(' ') });
+      setRefused({ messages: messagesForFactoryProblems(checked.problems), definition: false });
       return;
     }
-    if (checked.name === factory.name) return;
+    const next = 'name' in checked ? checked.name : checked.alias;
+    if (next === saved) return;
     setPending(true);
-    setMessages({});
-    const answer = await factoriesService.renameFactory(workspace, factory.id, checked.name);
+    setRefused(null);
+    const answer: FactoryChange = await factoriesService.renameFactory(
+      workspace,
+      factory.id,
+      field === 'name' ? { name: next } : { alias: next },
+    );
     if (answer.kind === 'changed') {
       // The list read again names the factory anew, which starts this field again.
       await onChanged();
@@ -104,39 +144,75 @@ function NameSetting({
       return;
     }
     setPending(false);
-    setMessages(messagesForFactoryChange(answer));
-    if (answer.kind === 'factory-not-found') await onChanged();
+    setRefused({
+      messages: messagesForFactoryChange(answer, field),
+      definition: answer.kind === 'invalid-files',
+    });
+    // Gone, or saved meanwhile: the list read again says so, and holds its latest version.
+    if (answer.kind === 'factory-not-found' || answer.kind === 'version-moved') await onChanged();
   }
 
-  const message = messages.name ?? messages.team ?? messages.form;
+  const said = refused?.messages;
+  const message = said && (said[field] ?? said.form ?? said.name ?? said.alias ?? said.team);
+  const errorId = `${id}-error`;
+  const hintId = `${id}-hint`;
+  const noteId = `${id}-note`;
+  const noted = hasEdits && !unchanged;
+  const describedBy =
+    [field === 'alias' && hintId, noted && noteId, message && errorId].filter(Boolean).join(' ') ||
+    undefined;
 
   return (
     <form className="factory-setting" noValidate onSubmit={(event) => void submit(event)}>
-      <label className="label" htmlFor={`${id}-name`}>
-        Name
+      <label className="label" htmlFor={`${id}-${field}`}>
+        {field === 'name' ? 'Name' : 'Alias'}
       </label>
       <div className="factory-setting-row">
         <input
-          id={`${id}-name`}
-          className="input factory-setting-input"
-          value={name}
-          maxLength={FACTORY_NAME_MAX * 2}
+          id={`${id}-${field}`}
+          className={`input factory-setting-input${field === 'alias' ? ' factory-setting-alias' : ''}`}
+          value={value}
+          maxLength={(field === 'name' ? FACTORY_NAME_MAX : FACTORY_ALIAS_MAX) * 2}
           autoComplete="off"
+          autoCapitalize={field === 'alias' ? 'none' : undefined}
+          spellCheck={field === 'alias' ? false : undefined}
           aria-invalid={message ? true : undefined}
-          aria-describedby={message ? `${id}-name-error` : undefined}
+          aria-describedby={describedBy}
           disabled={pending}
           onChange={(event) => {
-            setName(event.target.value);
-            setMessages({});
+            const typed = event.target.value;
+            setValue(field === 'alias' ? typed.toLowerCase() : typed);
+            setRefused(null);
           }}
         />
         <button type="submit" className="button" disabled={pending || unchanged}>
           {pending ? 'Saving…' : 'Save'}
         </button>
       </div>
+      {field === 'alias' && (
+        <p id={hintId} className="hint">
+          {ALIAS_HINT}
+        </p>
+      )}
+      {noted && (
+        <p id={noteId} className="hint">
+          {RENAME_OVER_EDITS}
+        </p>
+      )}
       {message && (
-        <p id={`${id}-name-error`} className="error" role="alert">
+        <p id={errorId} className="error" role="alert">
           {message}
+          {refused?.definition && (
+            <>
+              {' '}
+              <a
+                className="factory-setting-link"
+                href={hashOfFactoryPage(factory.id, 'definition')}
+              >
+                {OPEN_DEFINITION}
+              </a>
+            </>
+          )}
         </p>
       )}
     </form>

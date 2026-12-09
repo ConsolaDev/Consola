@@ -114,6 +114,25 @@
   font-size: var(--font-size-sm);
 }
 
+/* An alias is a handle, so it is set as code is. */
+.factory-setting-alias {
+  font-family: var(--font-mono);
+}
+
+/* The way to the definition, beside why a rename waits on it. */
+.factory-setting-link {
+  color: inherit;
+  font-weight: var(--font-weight-medium);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.factory-setting-link:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 /* Move asks first, in place, as Disconnect does. */
 .factory-confirm {
   display: flex;
