@@ -3763,6 +3763,130 @@ describe('the session cookie', () => {
   });
 });
 
+/**
+ * A browser's cookies, as it keeps them: each one a response sets, until its `Max-Age` (or else
+ * its `Expires`) runs out by the clock, a later one of the same name replacing it.
+ */
+function cookieJar() {
+  const kept = new Map<string, { pair: string; until: number }>();
+  const attribute = (attributes: string[], name: string) =>
+    attributes.find((part) => part.toLowerCase().startsWith(`${name}=`))?.slice(name.length + 1);
+  return {
+    keep(setCookies: string[]) {
+      for (const setCookie of setCookies) {
+        const [pair = '', ...attributes] = setCookie.split(';').map((part) => part.trim());
+        const name = pair.slice(0, pair.indexOf('='));
+        const maxAge = attribute(attributes, 'max-age');
+        const expires = attribute(attributes, 'expires');
+        let until = Number.POSITIVE_INFINITY;
+        if (maxAge !== undefined) until = Date.now() + Number(maxAge) * 1000;
+        else if (expires !== undefined) until = Date.parse(expires);
+        if (until <= Date.now()) kept.delete(name);
+        else kept.set(name, { pair, until });
+      }
+    },
+    /** The `Cookie` header it sends now: every cookie whose time has not run out. */
+    cookie(): string {
+      return [...kept.values()]
+        .flatMap((each) => (each.until > Date.now() ? [each.pair] : []))
+        .join('; ');
+    },
+  };
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+
+describe('a session in use', () => {
+  let signedInAt: number;
+  let browser: ReturnType<typeof cookieJar>;
+
+  /** The clock, `days` after signing in. */
+  const onDay = (days: number) => vi.setSystemTime(signedInAt + days * DAY);
+
+  /** `path` asked as the browser asks it now, which keeps what the answer sets. */
+  async function visit(path: string) {
+    const response = await harness.app.request(path, { headers: { cookie: browser.cookie() } });
+    browser.keep(response.headers.getSetCookie());
+    return response;
+  }
+
+  beforeEach(async () => {
+    // Only `Date` is faked, so the days go by in a moment while every timer runs as ever.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    signedInAt = Date.parse('2026-12-01T09:00:00Z');
+    vi.setSystemTime(signedInAt);
+    // Signed in for real, with an emailed code, so the browser holds the cookie sign-in sets.
+    const mailer = recordingMailer();
+    await restart({}, mailer);
+    const email = 'dana@sprocket.test';
+    await toAuth('/email-otp/send-verification-otp', { email, type: 'sign-in' });
+    const otp = /\b(\d{6})\b/.exec(mailer.sent.at(-1)?.text ?? '')?.[1] ?? '';
+    const signedIn = await toAuth('/sign-in/email-otp', { email, otp });
+    expect(signedIn.status).toBe(200);
+    browser = cookieJar();
+    browser.keep(signedIn.headers.getSetCookie());
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('outlives its first 7 days while it is used every day', async () => {
+    const statuses: number[] = [];
+    for (let day = 1; day <= 14; day += 1) {
+      onDay(day);
+      statuses.push((await visit('/api/me')).status);
+    }
+    expect(statuses).toEqual(Array.from({ length: 14 }, () => 200));
+  });
+
+  it('used on day 6, still works on day 10', async () => {
+    onDay(6);
+    expect((await visit('/api/me')).status).toBe(200);
+    onDay(10);
+    expect((await visit('/api/me')).status).toBe(200);
+  });
+
+  it('sends the renewed cookie, with its new expiry, on the answer that extends it', async () => {
+    const context = await harness.auth.$context;
+    const { name } = context.authCookies.sessionToken;
+    const { expiresIn } = context.sessionConfig;
+    const before = browser.cookie();
+
+    onDay(2);
+    const response = await visit('/api/me');
+    expect(response.status).toBe(200);
+    // The session's cookie alone, for 7 days from now.
+    const setCookies = response.headers.getSetCookie();
+    expect(setCookies.map((setCookie) => setCookie.slice(0, setCookie.indexOf('=')))).toEqual([
+      name,
+    ]);
+    expect(setCookieNamed(setCookies, name)).toContain(`Max-Age=${expiresIn}`);
+    // The same session, extended: the cookie holds the same token, and the row lasts as long.
+    expect(browser.cookie()).toBe(before);
+    const stored = await db().select({ expiresAt: schema.session.expiresAt }).from(schema.session);
+    expect(stored).toEqual([{ expiresAt: new Date(Date.now() + expiresIn * 1000) }]);
+  });
+
+  it('sends no cookie on an answer that extends nothing', async () => {
+    // Better Auth extends a session in use about once a day.
+    onDay(0.5);
+    const unchanged = await visit('/api/me');
+    expect(unchanged.status).toBe(200);
+    expect(unchanged.headers.getSetCookie()).toEqual([]);
+
+    // Nor when the session has ended: its cookie is left to run out.
+    onDay(2);
+    await db().delete(schema.session);
+    const ended = await visit('/api/me');
+    expect(ended.status).toBe(401);
+    expect(ended.headers.getSetCookie()).toEqual([]);
+
+    // Nor to someone with no cookie at all.
+    expect((await harness.app.request('/api/me')).headers.getSetCookie()).toEqual([]);
+  });
+});
+
 describe('health', () => {
   it('health answers ok, with no session', async () => {
     expect(await get('/api/health')).toEqual({ status: 200, body: { ok: true } });
