@@ -278,17 +278,21 @@ The app is built in layers, and imports point inward only.
   that `vite.config.ts` defines: `CONSOLA_COMMIT` when the build is handed
   one, a whole commit id or the build stops, as the app's `Dockerfile` hands
   it (a Docker build has no `.git`), else git's HEAD (`build/commit.ts`).
+  Turborepo hands a task only the variables it declares, so `turbo.json`
+  declares it for `build`: without it, a build through Turborepo stamps git's
+  HEAD whatever it is handed, and a cached page can name another commit.
   There is no version constant: the cloud runs a commit, not a release.
 - `Dockerfile` and `Caddyfile` are the app's container: the page built from
   the repository's root, served by Caddy with `/api` handed to the API on the
   same origin (`apps/cloud-api/README.md`, "Run the whole cloud with
   Docker"), for `docker compose` and a cloud on one machine. Consola's own
-  cloud serves the page from a Cloudflare Worker instead ("Cloud · Plan:
-  Going live with Cloudflare in front and GCP behind", in Linear), which must
-  keep every rule `build/frontDoor.test.ts` holds the Caddyfile to: the
+  cloud serves the page from a Cloudflare Worker instead (`apps/edge`), which
+  must keep every rule `build/frontDoor.test.ts` holds the Caddyfile to: the
   frame-refusal headers on every answer, `/api` alone to the API, the
   client's one address in `X-Forwarded-For`, no token in a log, and an asset
-  kept for good only once it is there.
+  kept for good only once it is there. Its own `src/frontDoor.test.ts` reads
+  the Caddyfile and `FRAME_REFUSAL_HEADERS`, so a rule changed here fails
+  there until the Worker follows.
 
 ## The dependency rule
 

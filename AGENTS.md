@@ -66,6 +66,7 @@ pnpm run build
 | `apps/website` | The website. Its demo runs the desktop's renderer over a stand-in bridge |
 | `apps/cloud-api` | The cloud's one API and database: accounts, workspaces, factories, runs, sessions |
 | `apps/cloud-web` | The cloud's web app |
+| `apps/edge` | The cloud's edge: a Cloudflare Worker, the only way from the internet to its services, which also serves the web app's page |
 | `apps/session-gateway` | The only way from a browser to a cloud session's host |
 | `apps/relay` | The only way from a cloud run to the MCP servers its factory connects |
 | `apps/runner` | A runner of the shared pool: starts each cloud session's sandbox |
@@ -113,10 +114,13 @@ pnpm run build
 - **Workspace data is fenced.** Every company table in cloud-api carries a
   not-null `workspace_id`, and company data refers to people only by id.
   `apps/cloud-api/src/rules.test.ts` and its boundary test hold both.
-- **The cloud services log through `@consola/logging`** and nothing else.
-  Log ids, kinds and counts, never a header, a body, a token or a URL.
+- **The cloud services log through `@consola/logging`** and nothing else,
+  but the edge, a Worker that package cannot run on, which logs JSON lines
+  on the console under the same rule. Log ids, kinds and counts, never a
+  header, a body, a token or a URL.
 - **Every cloud service builds as a container image** from a `Dockerfile` in
-  its folder, built from the repository's root. An image is the workspace
+  its folder, built from the repository's root, but the edge, which is a
+  Cloudflare Worker that wrangler bundles and deploys. An image is the workspace
   pruned to its package (`turbo prune`), never `pnpm deploy`ed: the forks
   ship TypeScript, which Node strips only outside `node_modules`. It holds no
   secret or `.env`, runs as a user that is not root, and takes every setting

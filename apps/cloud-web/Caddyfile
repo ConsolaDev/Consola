@@ -3,9 +3,8 @@
 # One origin for both, so the session cookie is first-party and the API needs no CORS.
 #
 # It is the front door of `docker compose` and of a cloud hosted on one machine. Consola's own
-# cloud serves the page from a Cloudflare Worker instead ("Cloud · Plan: Going live with Cloudflare
-# in front and GCP behind", in Linear), which must keep the rules build/frontDoor.test.ts holds this
-# file to.
+# cloud serves the page from a Cloudflare Worker instead, apps/edge, which keeps the rules
+# build/frontDoor.test.ts holds this file to: its own src/frontDoor.test.ts reads this file.
 #
 # Its settings are environment variables, each with its default:
 #   PORT               where it listens (8080)
