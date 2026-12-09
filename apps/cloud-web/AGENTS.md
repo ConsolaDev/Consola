@@ -56,7 +56,7 @@ The app is built in layers, and imports point inward only.
   `messageParts`) and the check that finds it as the person edits
   (`factoryCheck.ts`, factory-spec's `checkAgentTeamFiles`: see "Factories"), a person's
   changes over a version (`factoryDraft.ts`: `FactoryDraft`, `draftOf`,
-  `withEdit`, `withFileAdded`, `withFiles` (a template's files),
+  `withEdit`, `withFileAdded`,
   `withRenamed`, `withSkillRenamed`, `withRemoved`, `withSkillRemoved`, `withRestored`, `discarded`, `filesOf`,
   `fileMarks`, `changeSummary`, `pathMoves`, `broughtIn`, `afterSave`), the
   kinds of file a factory holds, their names and skeletons
@@ -648,8 +648,7 @@ Factories page lists them all.
   (`factoryLayout`) and loads only when it opens (`React.lazy`), since it
   carries the editor. A bar under the breadcrumb bar, which names the
   factory and the page ("Version N, saved <when>", "by you" when it was the
-  person, `savedWords`; what Save will do, `changeLine`; Add a template,
-  Discard and Save), the banner until it is
+  person, `savedWords`; what Save will do, `changeLine`; Discard and Save), the banner until it is
   hidden for good in this browser, then the files beside the editor:
   - **The files** (`FactoryFileTree`) as the folder holds them
     (`fileGroups`): `factory.yml`, then `agents/`, `automations/` and
@@ -663,7 +662,7 @@ Factories page lists them all.
     way first when the row is narrow; a file deeper in a skill
     (`refs/queries.md`) sets its inner folder quieter instead, and that gives
     way first. A factory with no files shows its empty folders, and offers New
-    agent, New automation, `factory.yml` and Add a template where the editor
+    agent, New automation and `factory.yml` where the editor
     would be, under a line that says the first agent leads the factory.
   - **New by kind, never by path** (`factoryKinds.ts`). The + at the tree's
     top offers New agent, New automation, New skill, and `factory.yml` while
@@ -770,15 +769,6 @@ Factories page lists them all.
     save is on its way is kept (`afterSave`), and what it removed leaves
     "Removed on save". Discard returns to the saved version: new files go,
     removed ones come back, renames are undone.
-  - **Add a template**, in the bar (and in a factory with no files), reads
-    `GET /api/factory-templates` as it opens and lists each template, agent
-    teams alone (the code review team, Codebase Q&A and the bug fixer), with
-    Add, which merges its files into the draft (`withFiles`): a file at the
-    same path takes the template's
-    text, a path the draft lacks is a new file, and one the person removed
-    stays under "Removed on save". A strip says how many were added,
-    replaced and left alone (`templateAddedLine`). Nothing is saved until
-    Save; Discard drops them with every other change.
   - **Unsaved edits** stay in the page's memory per workspace and factory
     while the person moves around the dashboard (`factoryDrafts.ts`), with a
     dot on the sidebar's Factory definition row; closing or reloading the tab
