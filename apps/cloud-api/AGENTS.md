@@ -397,8 +397,8 @@ Each part is built in rings, and imports point inward only.
   lost connections it logs at `warn` with their cause) and
   migrates the one chain (`migrateDatabase`). A query that gets no
   connection in `CONNECT_TIMEOUT_MS` (Postgres not answering, or the pool's
-  ten all busy) fails, `Could not get a connection to the database.` with
-  pg's error as its cause, so its request answers 500 in seconds instead of
+  ten all busy) fails as `Could not get a database connection: …`, naming
+  both, with pg's error as its cause (a query's and a transaction's alike), so its request answers 500 in seconds instead of
   waiting out Cloud Run's request timeout, and a start that cannot reach the
   database fails in seconds too. Nothing bounds a query once it has its
   connection: there is no statement or query timeout. Each part gets its Drizzle

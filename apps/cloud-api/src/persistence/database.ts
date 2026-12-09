@@ -72,7 +72,10 @@ type Connected = (
 ) => void;
 
 const noConnection = (cause: unknown) =>
-  new Error('Could not get a connection to the database.', { cause });
+  new Error(
+    'Could not get a database connection: the database is not answering, or every pooled connection is busy.',
+    { cause },
+  );
 
 /**
  * pg's pool, but a connection it cannot get, in `CONNECT_TIMEOUT_MS` or at all, fails in words,

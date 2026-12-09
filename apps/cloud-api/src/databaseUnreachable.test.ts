@@ -6,6 +6,10 @@ import { composeApi } from './compose.js';
 import { loadConfig } from './config.js';
 import { CONNECT_TIMEOUT_MS, openDatabase } from './persistence/database.js';
 
+/** What a query or a transaction that gets no connection fails with. */
+const NO_CONNECTION =
+  'Could not get a database connection: the database is not answering, or every pooled connection is busy.';
+
 /** A stand-in password, never a real one, which no line may quote. */
 const PASSWORD = 'sprocket-db-password-0123456789abcdef';
 
@@ -60,11 +64,25 @@ describe('a database that never answers', () => {
         expect(line).toMatchObject({
           level: 'error',
           route: '/api/invitations/:token',
-          err: { cause: { message: 'Could not get a connection to the database.' } },
+          err: { cause: { message: NO_CONNECTION } },
         });
       }
       expect(logged.text()).not.toContain(PASSWORD);
       expect(logged.text()).not.toContain(postgres.url);
+    } finally {
+      await db.close();
+      await postgres.close();
+    }
+  });
+
+  it('fails a transaction the same way: it takes its connection apart from a query', async () => {
+    const postgres = await silentPostgres();
+    const db = openDatabase(postgres.url, memoryLog({ service: 'cloud-api' }).log);
+    try {
+      await expect(db.accounts.transaction(async () => {})).rejects.toMatchObject({
+        message: NO_CONNECTION,
+        cause: expect.any(Error),
+      });
     } finally {
       await db.close();
       await postgres.close();
