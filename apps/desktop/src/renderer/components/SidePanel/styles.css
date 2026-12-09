@@ -19,6 +19,10 @@
 .side-panel-split-handle[data-separator="active"] {
   background: var(--color-accent);
 }
+/* Its lit fill is the focus indicator, as on `.resize-handle`. */
+.side-panel-split-handle:focus-visible {
+  outline: none;
+}
 
 /* One group: its tab bar, then the tab in front */
 .side-panel-group {
