@@ -1,5 +1,5 @@
 {
-  "id": "3c4f6aed-24da-4ab1-8959-7b1b456e8905",
+  "id": "f73ffd61-f636-4358-8ca8-a69e5ff56e9b",
   "prevId": "68d19bd2-ad3a-4200-888c-16a9f6fda024",
   "version": "7",
   "dialect": "postgresql",
@@ -1446,12 +1446,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "alias": {
-          "name": "alias",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
         "source": {
           "name": "source",
           "type": "text",
@@ -1488,27 +1482,6 @@
               "expression": "lower(\"name\")",
               "asc": true,
               "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "factory_alias_unique": {
-          "name": "factory_alias_unique",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "alias",
-              "isExpression": false,
-              "asc": true,
               "nulls": "last"
             }
           ],

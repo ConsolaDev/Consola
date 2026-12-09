@@ -100,8 +100,9 @@ or `Session` record.
   takes the keyboard only on the person's own request (`takeFocusRequest`).
   `openKind`, `openNewTab`, `pressShortcut`, `bringToFront` and
   `choosePlaceholder` set a request only when the tab was not in front in
-  that session's panel before and is after; a launch, a session switch or a
-  return from an overlay sets no request by itself, so keys meant for
+  that session's panel before and is after; a launch, a session switch, a
+  return from an overlay or a page an agent opened (`showKind`, "Agents Use
+  Pages Without Taking Them") sets no request by itself, so keys meant for
   Claude never land in a shell. A request names its session
   and its tab, and only that tab's view in that session takes it: a shell in
   front in another session never takes the keyboard after a switch. The "+" list takes the

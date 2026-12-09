@@ -7,7 +7,9 @@ import type {
   WorktreeCleanupRules,
 } from '../../shared/worktreeCleanup';
 import type { AppUpdateAPI } from '../../shared/appUpdates';
-import type { BrowserAPI, TerminalLinkRule } from '../../shared/browser';
+import type { BrowserAPI, BrowserAppearance, LinkTarget } from '../../shared/browser';
+import type { BrowserViewport } from '../../shared/browserViewport';
+import type { BrowserProfile } from '../../shared/browserProfiles';
 import type { OpenInAPI } from '../../shared/openIn';
 import type { ConversationAPI } from '../../shared/machineConversation';
 import type { Labs } from '../../shared/labs';
@@ -116,13 +118,37 @@ export interface WorktreeCleanupAPI {
 export interface PreferencesAPI {
   get: () => Promise<Preferences>;
   setWorktreeCleanup: (rules: WorktreeCleanupRules) => Promise<void>;
-  setTerminalLinks: (rule: TerminalLinkRule) => Promise<void>;
+  /** Where clicked links open: the default browser or the session's Browser tab. */
+  setLinkTarget: (target: LinkTarget) => Promise<void>;
+  /** The size a new browser tab's page starts at: the panel, Responsive or a device. */
+  setBrowserDefaultViewport: (viewport: BrowserViewport) => Promise<void>;
+  /** Whether a page an agent opens brings its session's Browser tab forward. */
+  setAutoShowBrowser: (on: boolean) => Promise<void>;
+  /** The zoom a new browser tab opens at, one of `BROWSER_ZOOM_LEVELS`. */
+  setBrowserDefaultZoom: (zoom: number) => Promise<void>;
+  /** The colour scheme a new browser tab's pages are told to prefer. */
+  setBrowserDefaultAppearance: (appearance: BrowserAppearance) => Promise<void>;
   setAutoSettleDays: (days: number) => Promise<void>;
   acknowledgeAutoSettle: () => Promise<void>;
   setSnoozePresets: (presets: SnoozePresetSetting[]) => Promise<void>;
   setSnoozeAtUsageLimit: (on: boolean) => Promise<void>;
   /** The access mode the person last chose in a conversation's switcher (new ones open in it). */
   setConversationRuntimeMode: (mode: Preferences['conversationRuntimeMode']) => Promise<void>;
+  /** A blank browser profile; main names it and makes its id. Null at the cap. */
+  addBrowserProfile: () => Promise<BrowserProfile | null>;
+  renameBrowserProfile: (id: string, name: string) => Promise<void>;
+  /** The profile new tabs open in. */
+  setBrowserDefaultProfile: (id: string) => Promise<void>;
+  /** Clears a profile's cookies and cache in every workspace; rejects when it could not. */
+  clearBrowserProfileData: (id: string) => Promise<void>;
+  /** Closes a profile's tabs, clears its data in every workspace, then removes it; rejects when the data stayed. */
+  removeBrowserProfile: (id: string) => Promise<void>;
+  /** Whether agents may use the browser in every workspace that follows the app. */
+  setAgentBrowserAccess: (on: boolean) => Promise<void>;
+  /** What the address bar searches with when the text is not an address. */
+  setBrowserSearchEngine: (engine: Preferences['browserSearchEngine']) => Promise<void>;
+  /** The Custom engine's search URL, `%s` where the terms go. */
+  setBrowserCustomSearchUrl: (url: string) => Promise<void>;
   onChanged: (callback: (preferences: Preferences) => void) => () => void;
 }
 

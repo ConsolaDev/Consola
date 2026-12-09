@@ -168,7 +168,7 @@ Each part is built in rings, and imports point inward only.
 ### accounts
 
 - `accounts/domain/` holds the rules and the types they speak of: who may join
-  (`mayJoin`), the ways to sign in and which a deployment offers
+  (`joinRule.ts`: `joinRefusal`, `domainMayJoin`), the ways to sign in and which a deployment offers
   (`signInMethods.ts`: `SIGN_IN_METHODS`, `offeredSignInMethods`, an emailed
   code's length, life and tries), a new account's name (`nameForNewAccount`
   in `person.ts`), a sign-in code's email (`signInCodeEmail.ts`), whom a
@@ -186,8 +186,8 @@ Each part is built in rings, and imports point inward only.
   TypeScript, with no I/O and no package.
 - `accounts/application/` holds the use cases (`createWorkspace`,
   `listMyWorkspaces`, `setActiveWorkspace`, `setWorkspaceIcon`,
-  `listActiveWorkspaceMembers`, `workspaceForNewSession`, `mayCreateAccount`,
-  `accountToCreate`, `mayStartSession`, `sendSignInCode`, `describeMe`,
+  `listActiveWorkspaceMembers`, `workspaceForNewSession`,
+  `accountToCreate`, `sessionRefusal`, `sendSignInCode`, `describeMe`,
   `readPreferences`, `setTheme`, `checkHealth`) and, in `ports.ts`, the
   stores and probes they need. A use case is a plain function that takes its
   ports first, and is handed what it cannot read itself: `createWorkspace` is
@@ -395,7 +395,13 @@ Each part is built in rings, and imports point inward only.
 - `src/persistence/database.ts` opens the one database (`openDatabase`:
   `pglite:memory`, `pglite:<folder>`, or `postgres://` through a pool, whose
   lost connections it logs at `warn` with their cause) and
-  migrates the one chain (`migrateDatabase`). Each part gets its Drizzle
+  migrates the one chain (`migrateDatabase`). A query that gets no
+  connection in `CONNECT_TIMEOUT_MS` (Postgres not answering, or the pool's
+  ten all busy) fails as `Could not get a database connection: …`, naming
+  both, with pg's error as its cause (a query's and a transaction's alike), so its request answers 500 in seconds instead of
+  waiting out Cloud Run's request timeout, and a start that cannot reach the
+  database fails in seconds too. Nothing bounds a query once it has its
+  connection: there is no statement or query timeout. Each part gets its Drizzle
   instance on the same client (`AppDatabase`: `accounts`, `company`), and
   types its stores over its own tables alone. The one schema (`SCHEMA`) is put
   together only here, where both parts' tables are visible, and this is where
@@ -691,7 +697,28 @@ provider says the address is verified.
   `sendSignInCode`. The plugin answers every send alike, so a send that fails
   is only reported, in a line naming neither the address nor the code.
 
-Every new account goes through `accountToCreate`: `mayJoin` first, then its
+**Who may join** (`joinRefusal`): a verified address, and during early access
+one at a domain `ALLOWED_EMAIL_DOMAINS` lists (`config.allowedEmailDomains`,
+lowercase, matched exactly; unset lets every verified address in). It is asked
+before an account is made (`accountToCreate`) and before every new session
+(`sessionRefusal`), so every way to sign in meets it, an account made before
+the rule included. A refusal goes back as its code, `email_not_verified` or
+`early_access_only`, which the web app words. Two more places hold the domain
+alone, since nothing is verified yet or the session predates the rule:
+
+- **No code goes to another domain.** A global `before` hook
+  (`codesOnlyForAllowedDomains`) answers
+  `POST /api/auth/email-otp/send-verification-otp` 403 `early_access_only`
+  before a code is made. The plugin's own `sendVerificationOTP` cannot refuse:
+  Better Auth swallows what it throws. The answer says what the deployment
+  allows, never whether the address has an account.
+- **An open session at another domain reaches nothing.** `currentSessionOf`
+  reads such a session as none, so every route, company's included through
+  `whoIsAsking`, answers 401 `signed_out` from the next request on, without
+  deleting a row, and its cookie is not renewed. A session whose address stopped being verified stays, as
+  invites expect (`judgeAcceptance`).
+
+Every new account goes through `accountToCreate`: `joinRefusal` first, then its
 name, `nameForNewAccount` (the provider's, or the one typed on the sign-up
 form, cleaned and cut to 80 characters; with none, the address before the
 `@`). `GET /api/sign-in/methods` (`offeredSignInMethods`) says which ways the
@@ -702,6 +729,35 @@ succeeds (`LAST_SIGN_IN_COOKIE`, `rememberedSignIn`): readable by the page (not
 httpOnly), the session cookie's other attributes, 30 days, holding only the
 way (`google`, `github` or `email`, `signInMethodOf`). Nothing of it is
 written to the database, and signing out leaves it.
+
+**The tokens a sign-in hands over are never kept.** Nothing in the app calls
+Google or GitHub as the person, so `account` keeps none of their access,
+refresh or ID tokens: the `account` hooks null all three on every write
+(`NO_PROVIDER_TOKENS`). A kept token would work for anyone with a copy of the
+database, and Google's ID token signs its person in here until it expires.
+Better Auth's own routes that hand a session its tokens, refresh them or call
+the provider with them are closed (`PROVIDER_TOKEN_PATHS`), so a stolen
+session yields no provider token.
+
+- A feature that needs to act as the person asks the provider for a token of
+  its own, with its own scopes. It does not start keeping these.
+- Migration `0020` cleared the tokens earlier builds kept. One written by an
+  older build while a deploy rolls out still signs in, and the person's next
+  sign-in clears it.
+
+**A session in use outlives its 7 days.** Better Auth extends a session in
+the database about once a day while it is used, and renews its cookie only on
+the answer to the request that extended it. So every read of a session hands
+on what it sets (`SessionReader`: `currentSessionOf`, `whoIsAskingOf`), and
+the routes put each `Set-Cookie` line on their answer: accounts' through
+`sessionOf`, company's through `requireCaller` and the GitHub callback
+(`answerSetting`). A reader that dropped them would leave the browser's cookie
+to run out 7 days after sign-in, however often the session is used. A read
+with no live session sets nothing, not even the clearing of a dead cookie: an
+answer to a request sent before a new sign-in would clear the new cookie. The
+contract declares no `Set-Cookie`, as it declares no `x-request-id`: any
+answer that read a session may carry one, and the edge passes it on as it
+came.
 
 **Whom the rate limit counts.** Better Auth limits sign-in per client address
 (three tries every ten seconds), which it reads from `x-forwarded-for`, a
@@ -3624,11 +3680,27 @@ The runner's routes are tested on a real server on port 0 (`@hono/node-server`'s
 links). `runnerPoolApp.test.ts` checks, for every test, that nothing logged
 holds a pool token, a model key, a host's credential or a git token.
 
+CI's `API on Postgres` job runs the HTTP suites again on Postgres 18, the
+major version production runs (`test:postgres`, with `TEST_DATABASE_URL`
+naming the job's own server), since PGlite accepts some SQL Postgres refuses,
+and the `pg` driver reads some values otherwise (a `bigint`, `count(*)`
+among them, as a string). With `TEST_DATABASE_URL` set, Vitest's global setup
+migrates a template database through `openDatabase` and `migrateDatabase`,
+as `main.ts` migrates production's, and `startApi` gives each app a database
+of its own, copied from it and dropped when the harness closes
+(`testing/postgres.ts`). It refuses any server but one on this machine,
+since it makes and drops `cloud_api_*` databases there: point it only at a
+throwaway Postgres, never compose's (`README.md`, "Tests and types").
+Without it, everything runs on PGlite, and `testing/postgres.test.ts` skips
+its checks of the server's version and of the chain on an empty database. A
+test that reads a raw result must hold on both. The store tests run on
+PGlite alone.
+
 PGlite runs one transaction at a time, so a test of what concurrent
-transactions do proves something only on a real Postgres. A compare-and-set
-is therefore also tested directly, on the store, and the locks of members and
-invites ("Members") are right by reading: a real-Postgres two-connection test
-is not part of the suite yet.
+transactions do proves something only on Postgres. A compare-and-set is
+therefore also tested directly, on the store, and the locks of members and
+invites ("Members") are right by reading: no test yet holds two connections
+to show one waiting on the other.
 
 ## Generated files
 

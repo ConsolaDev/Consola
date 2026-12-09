@@ -400,6 +400,41 @@ describe('member', () => {
   });
 });
 
+describe('account', () => {
+  it('clears the sign-in tokens an older build stored in plain text, and keeps the account', async () => {
+    const { client, migrateTheRest } = await migratedAsFarAs('0019_person_preferences');
+    try {
+      await client.exec(
+        `insert into "user" (id, name, email, email_verified) values ('dana', 'Dana Ortiz', 'dana@sprocket.test', true)`,
+      );
+      await client.exec(
+        `insert into account (id, account_id, provider_id, user_id, access_token, refresh_token, id_token, scope, updated_at)
+         values ('a-1', 'google-dana', 'google', 'dana', 'ya29.sprocket-access', '1//sprocket-refresh', 'eyJ.sprocket.id', 'openid,email,profile', now())`,
+      );
+
+      await migrateTheRest();
+
+      const { rows } = await client.query(
+        'select id, account_id, provider_id, user_id, access_token, refresh_token, id_token, scope from account',
+      );
+      expect(rows).toEqual([
+        {
+          id: 'a-1',
+          account_id: 'google-dana',
+          provider_id: 'google',
+          user_id: 'dana',
+          access_token: null,
+          refresh_token: null,
+          id_token: null,
+          scope: 'openid,email,profile',
+        },
+      ]);
+    } finally {
+      await client.close();
+    }
+  });
+});
+
 describe('invitation', () => {
   const person = `insert into "user" (id, name, email, email_verified) values ('dana', 'dana', 'dana@sprocket.test', true)`;
   const workspace = `insert into organization (id, name, slug, region, created_at) values ('ws-1', 'Sprocket', 'sprocket', 'eu', now())`;

@@ -2,7 +2,8 @@
  * An item's text as Markdown, the way t3 draws a chat's: GitHub-flavoured Markdown, raw HTML
  * parsed (`rehype-raw`) and then cleaned with GitHub's allowlist (`sanitizeSchema.ts`), images
  * held to the app's policy (`rehypeImagePolicy.ts`, then again as each is drawn), and links that
- * say where they go and open apart from the page (`rel="noopener noreferrer"`). The tree becomes
+ * say where they go and open apart from the page (`rel="noopener noreferrer"`), unless the app
+ * takes the click (`onOpenLink`), with the app's menu on a web link (`linkMenu`). The tree becomes
  * React elements (`react-markdown`), never an HTML string set on the page.
  */
 import type { Element, ElementContent } from 'hast';
@@ -16,6 +17,8 @@ import type { MarkdownChips } from '../composer/chips.tsx';
 import { useConversationView } from '../context.ts';
 import { CopyAction } from '../copy/IconAction.tsx';
 import { DrawBoundary, PlainText } from '../items/DrawBoundary.tsx';
+import { useLinkClick } from '../links/linkClick.ts';
+import { WithLinkMenu } from '../links/linkMenu.tsx';
 import { fenceOf } from './fence.ts';
 import { allowedSrcset, imageHost, imageSourceAllowed, localImagePath } from './imagePolicy.ts';
 import { isLiveAddress, linkHostHint } from './linkHost.ts';
@@ -69,6 +72,8 @@ type LinkProps = ComponentProps<'a'> &
   };
 
 function MarkdownLink({ node, href, children, id, ...rest }: LinkProps) {
+  // The app may take a click on a web link (`onOpenLink`); never on a fragment or an email.
+  const onClick = useLinkClick(href);
   if (href?.startsWith('#')) {
     const footnote =
       rest['data-footnote-ref'] !== undefined || rest['data-footnote-backref'] !== undefined;
@@ -89,15 +94,18 @@ function MarkdownLink({ node, href, children, id, ...rest }: LinkProps) {
   }
   if (rest['data-blocked-image'] !== undefined) {
     return (
-      <a
-        className="cui-blocked-image"
-        data-blocked-image=""
-        href={href}
-        rel="noopener noreferrer"
-        target="_blank"
-      >
-        {children}
-      </a>
+      <WithLinkMenu href={href}>
+        <a
+          className="cui-blocked-image"
+          data-blocked-image=""
+          href={href}
+          onClick={onClick}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          {children}
+        </a>
+      </WithLinkMenu>
     );
   }
   // A link goes only to an address written out in full, or to an email: a relative one, or one
@@ -110,11 +118,21 @@ function MarkdownLink({ node, href, children, id, ...rest }: LinkProps) {
     );
   }
   const hint = linkHostHint(textOf(node).trim(), href);
+  // A web link has the app's menu (`linkMenu`); an email has none.
   return (
-    <a className="cui-link" href={href} rel="noopener noreferrer" target="_blank" title={href}>
-      {children}
-      {hint === null ? null : <span className="cui-link-host">{hint}</span>}
-    </a>
+    <WithLinkMenu href={href}>
+      <a
+        className="cui-link"
+        href={href}
+        onClick={onClick}
+        rel="noopener noreferrer"
+        target="_blank"
+        title={href}
+      >
+        {children}
+        {hint === null ? null : <span className="cui-link-host">{hint}</span>}
+      </a>
+    </WithLinkMenu>
   );
 }
 

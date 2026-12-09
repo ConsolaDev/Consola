@@ -69,6 +69,16 @@ export async function startFixtureServer(): Promise<FixtureServer> {
         return send(200, page('Find again', 'rgb(230,230,230)', '<p>needle</p><p>needle</p>'));
       case '/b.html':
         return send(200, page('Page B', 'rgb(0,0,255)'));
+      case '/scheme.html':
+        // Counts each change of the colour scheme it prefers, from its first script on.
+        return send(
+          200,
+          page(
+            'Scheme',
+            'rgb(200,200,200)',
+            `<script>window.__schemeChanges = 0; matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => window.__schemeChanges++);</script>`,
+          ),
+        );
       case '/c.html':
         return send(200, page('Page C', 'rgb(0,255,0)'));
       case '/opener.html':

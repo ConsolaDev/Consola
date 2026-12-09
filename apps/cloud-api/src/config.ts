@@ -138,6 +138,12 @@ export type CloudConfig = {
   trustedProxies: string[];
   /** The deployment's region (`REGION`), which every new workspace is made in. */
   region: Region;
+  /**
+   * `ALLOWED_EMAIL_DOMAINS`: during early access, the domains whose addresses may sign in,
+   * lowercase, each matched exactly (accounts' `joinRefusal`). Null when unset: then every
+   * verified address may.
+   */
+  allowedEmailDomains: readonly string[] | null;
   google: { clientId: string; clientSecret: string };
   /**
    * The GitHub OAuth app people sign in with (`GITHUB_SIGN_IN_CLIENT_ID`,
@@ -372,6 +378,17 @@ const oneSpelling = (address: string) =>
 
 /** An IPv4 address written as IPv6 (`::ffff:10.0.0.1`), in its one spelling (`::ffff:a00:1`). */
 const IPV4_AS_IPV6 = /^::ffff:[^:]+:[^:]+$/;
+
+/** A domain as an address ends: dotted labels of letters, digits and inner hyphens. */
+const EMAIL_DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+
+/** One entry of `ALLOWED_EMAIL_DOMAINS`, lowercase, or what is wrong with it. */
+function readEmailDomain(entry: string): { domain: string } | { problem: string } {
+  const domain = entry.toLowerCase();
+  if (domain.includes('@')) return { problem: 'is an address: write its domain alone' };
+  if (!EMAIL_DOMAIN.test(domain)) return { problem: 'is not a domain such as example.com' };
+  return { domain };
+}
 
 /** One entry of `TRUSTED_PROXIES`, in its one spelling, or what is wrong with it. */
 function readTrustedProxy(entry: string): { proxy: string } | { problem: string } {
@@ -642,6 +659,29 @@ const rawEnv = z.object({
       });
     })
     .optional(),
+  ALLOWED_EMAIL_DOMAINS: z
+    .string()
+    .transform((value, context) => {
+      const entries = value
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== '');
+      if (entries.length === 0) {
+        context.addIssue({
+          code: 'custom',
+          message:
+            'names no domain: list one at least, or leave it unset to let every verified address in',
+        });
+        return z.NEVER;
+      }
+      return entries.flatMap((entry) => {
+        const read = readEmailDomain(entry);
+        if ('domain' in read) return [read.domain];
+        context.addIssue({ code: 'custom', message: `"${entry}" ${read.problem}` });
+        return [];
+      });
+    })
+    .optional(),
   PORT: z.coerce
     .number({ error: 'must be a whole number' })
     .int('must be a whole number')
@@ -807,6 +847,7 @@ const OPTIONAL = [
   'REGION',
   'API_HOST',
   'TRUSTED_PROXIES',
+  'ALLOWED_EMAIL_DOMAINS',
   'PORT',
   ...RUNNER_SETTINGS,
   // Read only to be refused: a blank one, as an older `.env` leaves it, is unset.
@@ -1068,6 +1109,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     port: parsed.PORT ?? DEFAULT_PORT,
     trustedProxies: parsed.TRUSTED_PROXIES ?? [],
     region: parsed.REGION ?? DEFAULT_REGION,
+    allowedEmailDomains: parsed.ALLOWED_EMAIL_DOMAINS ?? null,
     google: { clientId: parsed.GOOGLE_CLIENT_ID, clientSecret: parsed.GOOGLE_CLIENT_SECRET },
     githubSignIn:
       gitHubSignInId !== undefined && gitHubSignInSecret !== undefined

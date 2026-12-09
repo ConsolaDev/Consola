@@ -10,7 +10,14 @@
  *     documentUrl: (app) => `consola-app://${sessionId}/${app.attachmentId}`,
  *     run: (command) => runtime.runPromise(conversation.command(mcpAppCommand(command))),
  *     pageOrigin: window.location.origin,
- *     openLink: (url) => openApart(url),
+ *     // Called only while the app's frame holds the page's focus; opens only on the click's
+ *     // activation, as t3's chat does.
+ *     openLink: (url) => {
+ *       if (!navigator.userActivation.isActive) {
+ *         throw new Error('Links open only from a click in the app.');
+ *       }
+ *       window.open(url, '_blank', 'noopener,noreferrer');
+ *     },
  *   };
  */
 import type { McpAppReference } from '@consola/conversation/mcpApp';
@@ -39,7 +46,14 @@ export interface ConversationAppHost {
   readonly run: McpAppCommandRunner;
   /** The page's own origin, which the app reads as its host's (the document link's `origin`). */
   readonly pageOrigin: string;
-  /** Opens a link the person let an app open, apart from the page. Without it, apps open none. */
+  /**
+   * Opens a link an app asked to open (`ui/open-link`, an http or https address), apart from the
+   * page, as t3's chat does: no question is put to the person. The view calls it only while the
+   * app's frame holds the page's focus, which it does once the person clicked in the app. It opens
+   * the link only while the page holds the transient user activation that click gave
+   * (`navigator.userActivation.isActive`, which the view may not read), and otherwise throws with
+   * its reason, which the app is told. Without it, apps open no link.
+   */
   readonly openLink?: ((url: string) => void) | undefined;
   /** What the app is told its host runs on. By default, the web. */
   readonly platform?: 'web' | 'desktop' | undefined;

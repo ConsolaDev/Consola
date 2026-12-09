@@ -24,7 +24,7 @@ src/shared/         → Shared types and IPC channel constants
 - `harnessSwitch/` - Moves a session onto another harness: plan, handoff documents, `HarnessSwitcher`
 - `sessionTitles/` - Names sessions automatically: `SessionNamer`, title text and prompts
 - `worktreeCleanup/` - Removes Consola's worktrees when their work is done, and rebuilds them: `policy.judge`, `WorktreeExecutor`, `WorktreeRebuilder`, the sweep
-- `browser/` - The in-app browser's tabs and pages, and the agent's tools on them: `BrowserService`, `guestPolicy`, `PageDriver` over `CdpRelay`, `browserTools`
+- `browser/` - The in-app browser's tabs and pages, and the agent's tools on them: `BrowserService`, `guestPolicy`, `PageDebuggers`, `PageDriver` over `CdpRelay`, `browserTools`
 - `machineHost/` - Starts the machine host and relays each window's port to one session's socket: `MachineHostProcess`, `ConversationService`, `relay`, `FolderAnswerStore`; and follows each conversation open there for main itself: `ConversationFollowers`, the bundled `follower/`
 
 ## Renderer Organization

@@ -139,6 +139,11 @@ export interface PageDriverDeps {
   startTimer?(ms: number, fire: () => void): () => void;
   /** An agent's connection to this page has ended, for whatever reason. */
   disconnected?(guest: WebContents): void;
+  /**
+   * Makes sure main holds the page's debugger, which the relay shares
+   * (`PageDebuggers.attachAgain`).
+   */
+  holdDebugger?(guest: WebContents): void;
 }
 
 function messageOf(error: unknown): string {
@@ -164,6 +169,7 @@ async function connectPlaywright(relay: DriverRelay): Promise<Browser> {
 
 interface ConnectionOptions {
   openRelay(guest: RelayGuest, options: CdpRelayOptions): DriverRelay;
+  holdDebugger?(guest: WebContents): void;
   connect(relay: DriverRelay): Promise<Browser>;
   now(): number;
   /** Entries dated at or before this were already reported for the tab. */
@@ -212,7 +218,10 @@ class Connection {
     // enabling them replays what the page logged before anyone connected.
     this.pageDebugger.on('message', this.onMessage);
     try {
-      this.relay = options.openRelay(guest, { onClose: (reason) => this.onRelayClosed(reason) });
+      this.relay = options.openRelay(guest, {
+        onClose: (reason) => this.onRelayClosed(reason),
+        ensureAttached: () => options.holdDebugger?.(guest),
+      });
     } catch (error) {
       this.pageDebugger.removeListener('message', this.onMessage);
       throw error;
@@ -237,7 +246,7 @@ class Connection {
     if (this.focusHolders === 1) await this.relay.setFocusEmulation(true);
   }
 
-  /** One call is done with focus emulation: the last turns it off, unless the connection is gone (detaching ended it). */
+  /** One call is done with focus emulation: the last turns it off, unless the connection is gone (its session's end ended it). */
   public async releaseFocus(): Promise<void> {
     if (this.focusHolders === 0) return;
     this.focusHolders -= 1;
@@ -473,7 +482,7 @@ export class PageDriver {
   /**
    * Closes the agent's connection to a tab's page, for `reason` (its session
    * may no longer use the browser): a call still on the page fails with it,
-   * and the debugger is free again, for the person's DevTools among others.
+   * and the agent's session on the page ends, taking what it set up there.
    */
   public disconnect(tabId: string, reason: string): void {
     this.connections.get(tabId)?.close(reason);
@@ -586,6 +595,7 @@ export class PageDriver {
     if (this.reported.get(tabId)?.guest !== guest) this.reported.delete(tabId);
     const connection = new Connection(guest, {
       openRelay: this.openRelay,
+      holdDebugger: this.deps.holdDebugger,
       connect: this.connect,
       now: this.now,
       reportedUntil: () => this.reportedUntil(tabId, guest),

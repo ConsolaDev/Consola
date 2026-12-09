@@ -111,6 +111,211 @@
   color: var(--color-text-tertiary);
 }
 
+/* --- Settings → Browser → Open links in --------------------------------
+
+   The reset follows the label on its line, a small icon button as t3code's,
+   and the list is sized to what it holds. */
+.link-target-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 20px;
+}
+
+.link-target-reset {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+.link-target-reset:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.link-target-select {
+  width: auto;
+  align-self: flex-start;
+}
+
+/* --- Settings → Browser → Browser profiles -----------------------------------
+
+   As t3code lays it out: the label and what it does beside "Add profile", then
+   one bordered list, a row per profile with its name, a Default badge and its
+   menu at the end. */
+.browser-profiles-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.browser-profiles-add {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.browser-profiles-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.browser-profile-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  background: var(--color-bg-primary);
+}
+
+.browser-profile-row + .browser-profile-row {
+  border-top: 1px solid var(--color-border);
+}
+
+.browser-profile-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+}
+
+.browser-profile-name-input.dialog-input {
+  width: 100%;
+  max-width: 224px;
+  height: 26px;
+}
+
+/* A literal radius: Radix's full radius is square inside its theme. */
+.browser-profile-badge {
+  flex-shrink: 0;
+  padding: 1px var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+
+.browser-profile-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+.browser-profile-more:hover,
+.browser-profile-more[data-state="open"] {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+/* The menu opens from inside the settings dialog, so it stacks above it. */
+.dropdown-content.browser-profile-menu {
+  z-index: calc(var(--z-modal) + 1);
+}
+
+/* --- Settings → Browser → Show the browser when an agent opens a page -------
+
+   t3code's row: what it does on the left, the reset after the label as in
+   "Open links in", and the switch on the right, level with the label. */
+.auto-show-browser-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.auto-show-browser-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 20px;
+}
+
+.auto-show-browser-reset {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+}
+
+.auto-show-browser-reset:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.auto-show-browser-switch {
+  margin: 3px 0 0;
+  accent-color: var(--color-accent);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+/* --- Settings → Browser → Agent browser access and Search engine -------------
+
+   The switch beside its label, level with its first line, as the checkbox
+   rows are; the label alone is its click target, since the reset beside it
+   is a button of its own. The custom search URL's field is as wide as a URL
+   needs, and its warning reads as one. */
+.settings-switch-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.settings-switch-option input[type="checkbox"] {
+  margin: 4px 0 0;
+  accent-color: var(--color-accent);
+  flex-shrink: 0;
+}
+
+.settings-switch-option label {
+  cursor: pointer;
+}
+
+.search-url-input {
+  width: 100%;
+  max-width: 400px;
+  font-family: var(--font-mono);
+}
+
+.search-url-warning {
+  margin-top: calc(-1 * var(--space-2));
+  font-size: var(--font-size-xs);
+  color: var(--color-warning);
+}
+
 /* --- Settings → Appearance → Remember the side panel's layout ---------------
 
    The checkbox beside the option's own label, level with its first line, and
@@ -389,6 +594,92 @@
 @media (prefers-reduced-motion: reduce) {
   .session-rows-card-preview,
   .session-rows-card-radio {
+    transition: none;
+  }
+}
+
+/* --- Settings → Browser: its groups (Agent access, Browsing, Advanced) --------
+
+   A quiet heading over the rows of one group, as t3code's Browser page groups
+   them; the page's own title stays the one heading of its size. */
+.settings-modal-group-title {
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-tertiary);
+}
+
+/* --- Settings → Browser → Default browser viewport ----------------------------
+
+   The list, then a chosen size's width and height with rotate beside them, on
+   one line that wraps when the dialog is narrow. */
+.browser-viewport-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.browser-viewport-size {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.browser-viewport-input {
+  width: 80px;
+  font-variant-numeric: tabular-nums;
+}
+
+.browser-viewport-times {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+}
+
+.browser-viewport-rotate {
+  width: 24px;
+  height: 24px;
+}
+
+/* --- Settings → Browser → Advanced --------------------------------------------
+
+   What a new tab starts with, folded under one line as t3code's Browser page
+   folds it, drawn as the workspace's Advanced in its Sessions page
+   (`.ws-card-advanced-trigger`), level with the rows above it. */
+.settings-advanced-trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.settings-advanced-trigger:hover {
+  color: var(--color-text-primary);
+}
+
+.settings-advanced-chevron {
+  transition: transform 120ms ease;
+}
+
+.settings-advanced-trigger[data-state="open"] .settings-advanced-chevron {
+  transform: rotate(90deg);
+}
+
+.settings-advanced-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding-top: var(--space-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-advanced-chevron {
     transition: none;
   }
 }

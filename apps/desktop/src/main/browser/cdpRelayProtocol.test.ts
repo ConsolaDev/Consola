@@ -366,9 +366,14 @@ describe('what the page’s own sessions may not do', () => {
     const { command, reply } = await announced(send);
     command(50, 'Emulation.setEmulatedMedia', { media: '', features: [] }, PAGE_SESSION_ID);
     command(51, 'Emulation.setEmulatedMedia', { media: 'print' }, CHILD);
+    // Nor its colour scheme, which is the tab's (`PageDebuggers`), not the agent's.
+    const scheme = { features: [{ name: 'prefers-color-scheme', value: 'light' }] };
+    command(52, 'Emulation.setEmulatedMedia', scheme, PAGE_SESSION_ID);
+    command(53, 'Emulation.setEmulatedMedia', scheme, CHILD);
     await settle();
-    expect(reply(50)).toHaveProperty('result');
-    expect(reply(51)).toHaveProperty('result');
+    for (const id of [50, 51, 52, 53]) {
+      expect(reply(id)).toEqual(expect.objectContaining({ result: {} }));
+    }
     expect(send).not.toHaveBeenCalled();
   });
 

@@ -5,6 +5,7 @@ import type {
   BrowserTab,
   LocalServer,
 } from '../../shared/browser';
+import { DEFAULT_BROWSER_ZOOM } from '../../shared/browserTools';
 import type { ZoomStep } from '../../shared/browserTools';
 import { isLoopbackHost } from '../../shared/browser';
 import { IPC_CHANNELS } from '../../shared/constants';
@@ -25,8 +26,8 @@ export interface BrowserIpcDeps {
   /** Where a capture is written; answers the file's path. */
   saveCapture(sessionId: string, png: Buffer): Promise<string>;
   webContentsFromId(id: number): WebContents | undefined;
-  /** The Electron session of a workspace's browser partition. */
-  sessionForWorkspace(workspaceId: string): unknown;
+  /** The Electron session of a browser partition, its rules set (`configurePartition`). */
+  sessionForPartition(partition: string): unknown;
   /**
    * The person moved a tab from Consola's toolbar: their input on it, as a
    * press in its page is (`PersonInput.notePersonNavigation`). Only these
@@ -65,6 +66,7 @@ const CHANNELS = [
   IPC_CHANNELS.BROWSER_FIND,
   IPC_CHANNELS.BROWSER_STOP_FIND,
   IPC_CHANNELS.BROWSER_ZOOM,
+  IPC_CHANNELS.BROWSER_SET_VIEWPORT,
   IPC_CHANNELS.BROWSER_DEVTOOLS,
   IPC_CHANNELS.BROWSER_HISTORY,
   IPC_CHANNELS.BROWSER_CERTIFICATE_CONTINUE,
@@ -105,12 +107,18 @@ export function registerBrowserHandlers(deps: BrowserIpcDeps): { remove(): void 
       ownedSession(event, sessionId) ? service.snapshotFor(sessionId) : EMPTY,
   );
 
+  // A profile named by the window is only a request: main opens the tab in it
+  // only if it exists (`openTab`), and in the person's default when none is named.
   ipc.handle(
     IPC_CHANNELS.BROWSER_OPEN,
-    (event, sessionId: string, url: string): BrowserTab | null =>
-      ownedSession(event, sessionId)
-        ? service.openTab(sessionId, String(url ?? ''), 'person')
-        : null,
+    (event, sessionId: string, url: string, profileId?: unknown): BrowserTab | null => {
+      if (!ownedSession(event, sessionId)) return null;
+      if (profileId === undefined || profileId === null) {
+        return service.openTab(sessionId, String(url ?? ''), 'person');
+      }
+      if (typeof profileId !== 'string') return null;
+      return service.openTab(sessionId, String(url ?? ''), 'person', { profileId });
+    },
   );
 
   ipc.handle(IPC_CHANNELS.BROWSER_CLOSE, (event, tabId: string) => {
@@ -160,7 +168,15 @@ export function registerBrowserHandlers(deps: BrowserIpcDeps): { remove(): void 
     if (ownedTab(event, tabId)) service.stopFind(tabId);
   });
   ipc.handle(IPC_CHANNELS.BROWSER_ZOOM, (event, tabId: string, step: ZoomStep | 'get'): number =>
-    ownedTab(event, tabId) ? service.zoom(tabId, step) : 0,
+    ownedTab(event, tabId) ? service.zoom(tabId, step) : DEFAULT_BROWSER_ZOOM,
+  );
+  // How the window draws the tab's page, checked like every tab-scoped call.
+  // Not the person's input on the tab: the page neither moves nor loads, so an
+  // agent's hands on it are not taken.
+  ipc.handle(
+    IPC_CHANNELS.BROWSER_SET_VIEWPORT,
+    (event, tabId: string, viewport: unknown): boolean =>
+      ownedTab(event, tabId) ? service.setViewport(tabId, viewport) : false,
   );
   ipc.handle(IPC_CHANNELS.BROWSER_DEVTOOLS, (event, tabId: string) => {
     if (ownedTab(event, tabId)) service.openDevTools(tabId);
@@ -218,12 +234,16 @@ export function registerBrowserHandlers(deps: BrowserIpcDeps): { remove(): void 
       // bindGuest reads navigation history, which throws on a destroyed guest.
       if (!guest || guest.isDestroyed()) return false;
 
+      // The partition of the tab's own profile, in this workspace: undefined
+      // for a tab that is not the workspace's or whose profile is gone.
+      const partition = service.partitionForTab(tabId, workspaceId);
       const decision = decideGuestBinding({
         destroyed: false,
         type: guest.getType(),
         hostIsSender: guest.hostWebContents === event.sender,
-        inWorkspacePartition: guest.session === deps.sessionForWorkspace(workspaceId),
         tabInWorkspace: service.tabBelongsToWorkspace(tabId, workspaceId),
+        inTabPartition:
+          partition !== undefined && guest.session === deps.sessionForPartition(partition),
       });
       if (!decision.ok) {
         console.warn(`Refused to bind a page to tab ${tabId}: ${decision.reason}`);

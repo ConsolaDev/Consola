@@ -22,6 +22,7 @@ import type { CloudConfig } from '../config.js';
 import { migrateDatabase, openDatabase, openPgliteDatabase } from '../persistence/database.js';
 import type { OpenDatabase } from '../persistence/database.js';
 import type { WorkspaceRole } from '../shared/workspaceRole.js';
+import { TEST_DATABASE_URL, testDatabase } from './postgres.js';
 
 /** Stand-ins, never real credentials: the least a configuration needs. */
 const TEST_ENVIRONMENT = {
@@ -208,7 +209,9 @@ function migratedData(): Promise<File | Blob> {
 
 /**
  * The app, built through `composeApi` with Better Auth's `testUtils`, on a fresh in-memory
- * database migrated with the one chain. `environment` overrides the stand-in configuration, and
+ * database migrated with the one chain, or, when TEST_DATABASE_URL names a Postgres, on a database
+ * of its own there, copied from one the chain migrated (`testing/postgres.ts`) and dropped when the
+ * harness closes. `environment` overrides the stand-in configuration, and
  * `mailer` is the invitations' mailer (`recordingMailer`), here and after every `restart`: with
  * none, the app has none, as with no email configured, so no test ever reaches Resend. With
  * `pool`, the app runs the shared pool (`poolEnvironment`, under `environment`), here and after
@@ -222,9 +225,13 @@ export async function startApi(
     pool?: boolean;
   } = {},
 ): Promise<Harness> {
+  // Named before the configuration is read, and made only once it reads, so a suite that expects
+  // a configuration to be refused leaves no database behind.
+  const postgres = TEST_DATABASE_URL ? testDatabase(TEST_DATABASE_URL) : null;
   const base = options.pool
     ? { ...TEST_ENVIRONMENT, ...poolEnvironment() }
     : { ...TEST_ENVIRONMENT };
+  if (postgres) base.DATABASE_URL = postgres.url;
   const config = loadConfig({ ...base, ...options.environment });
   const mailer = options.mailer ?? null;
   // Every logger the app makes writes into memory, with the secrets compose hands it, and so does
@@ -237,6 +244,7 @@ export async function startApi(
     return memory.log;
   };
   const logged = loggedIn(logs, new Map());
+  await postgres?.create();
   const db =
     config.databaseUrl === TEST_ENVIRONMENT.DATABASE_URL
       ? openPgliteDatabase(new PGlite({ loadDataDir: await migratedData() }))
@@ -351,6 +359,7 @@ export async function startApi(
       // Held polls and a sweep in flight end before the database does.
       for (const each of composed) await each.pool?.close();
       await db.close();
+      await postgres?.drop();
     })();
     return closing;
   }

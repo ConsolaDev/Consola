@@ -39,6 +39,25 @@
   border-bottom: 1px solid var(--color-border);
 }
 
+/* A tab of another profile than the default names it before its address. */
+.browser-toolbar[data-profile-badge] {
+  grid-template-columns: auto auto auto auto minmax(0, 1fr) auto auto auto;
+}
+
+/* A literal radius: Radix's full radius is square inside its theme. */
+.browser-toolbar-profile {
+  max-width: 112px;
+  margin-left: var(--space-1);
+  padding: 1px var(--space-2);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .browser-toolbar-button {
   display: flex;
   align-items: center;
@@ -140,6 +159,116 @@
   color: var(--color-text-tertiary);
   text-align: right;
   white-space: nowrap;
+}
+
+/* --- Device toolbar --- */
+
+/*
+ * In flow above the slot, as tall as t3's (`BROWSER_DEVICE_TOOLBAR_HEIGHT`):
+ * the page drawn over the slot moves down to make room. A container, so a
+ * narrow panel drops the label rather than measuring.
+ */
+.browser-device-toolbar {
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 38px;
+  flex-shrink: 0;
+  padding: 0 var(--space-2);
+  background: var(--color-bg-secondary);
+  border-bottom: 1px solid var(--color-border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.browser-device-label {
+  flex-shrink: 0;
+  margin-right: 2px;
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  color: var(--color-text-tertiary);
+}
+
+@container (max-width: 559px) {
+  .browser-device-label {
+    display: none;
+  }
+}
+
+.browser-device-select,
+.browser-device-input {
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-xs);
+  outline: none;
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.browser-device-select {
+  flex-shrink: 0;
+  width: 144px;
+  padding: 0 var(--space-1);
+  font-family: inherit;
+}
+
+.browser-device-select:hover:not(:disabled),
+.browser-device-input:hover:not(:disabled) {
+  background: var(--color-bg-hover);
+}
+
+.browser-device-select:focus-visible,
+.browser-device-input:focus {
+  border-color: var(--color-accent);
+  background: var(--color-bg-primary);
+}
+
+.browser-device-size {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+}
+
+.browser-device-input {
+  width: 56px;
+  padding: 0 var(--space-1);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  appearance: textfield;
+}
+
+.browser-device-input::-webkit-inner-spin-button,
+.browser-device-input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.browser-device-input[aria-invalid="true"] {
+  border-color: var(--color-error);
+}
+
+.browser-device-times {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+}
+
+.browser-device-toolbar .browser-toolbar-button[aria-pressed="true"] {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+/* × keeps to the end, as t3's does. */
+.browser-device-close {
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 /* --- More menu --- */
@@ -283,11 +412,55 @@
   pointer-events: none;
 }
 
+/*
+ * Holds the page, fill or not, so the element is never moved: filling the
+ * box, or, for a sized page, the frame the scaled page is seen in.
+ */
+.browser-page-frame {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
 /* The element keeps its own `display: flex`; only its size is set here. */
 .browser-page-webview {
   flex: 1;
   width: 100%;
   height: 100%;
+}
+
+/*
+ * A sized page (the device toolbar's): laid out at its own size, so the page
+ * reads that size as its viewport, scaled down to fit and centred. The
+ * numbers come from `resolveBrowserViewportLayout`, as custom properties on
+ * the page's box.
+ */
+.browser-page[data-viewport="sized"] {
+  background: var(--color-bg-secondary);
+}
+
+.browser-page[data-viewport="sized"] .browser-page-frame {
+  position: absolute;
+  left: var(--viewport-x);
+  top: var(--viewport-y);
+  flex: none;
+  width: var(--viewport-shown-width);
+  height: var(--viewport-shown-height);
+  box-shadow: 0 0 0 1px var(--color-border);
+}
+
+/* What keeps a page an agent reads at full detail while scaled (`resolveBrowserViewportTransform`). */
+.browser-page[data-viewport="sized"][data-full-detail] .browser-page-frame {
+  transform-style: preserve-3d;
+}
+
+.browser-page[data-viewport="sized"] .browser-page-webview {
+  flex: none;
+  width: var(--viewport-page-width);
+  height: var(--viewport-page-height);
+  transform: var(--viewport-transform);
+  transform-origin: top left;
 }
 
 /* Over the error too, so a retry under way is visible. */
@@ -507,6 +680,23 @@
 .browser-tab-new:disabled {
   color: var(--color-text-disabled);
   cursor: default;
+}
+
+/* The `+`'s chevron: a tab in a profile the person picks. */
+.browser-tab-new.browser-tab-new-profile {
+  width: 16px;
+  margin-left: -4px;
+}
+
+.browser-profile-picker {
+  max-width: 224px;
+}
+
+.browser-profile-picker-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* --- Empty tab: servers running from the session's folder, recent pages --- */

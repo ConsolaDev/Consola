@@ -6,8 +6,8 @@ const ok: GuestFacts = {
   type: 'webview',
   destroyed: false,
   hostIsSender: true,
-  inWorkspacePartition: true,
   tabInWorkspace: true,
+  inTabPartition: true,
 };
 
 describe('decideGuestBinding', () => {
@@ -19,7 +19,7 @@ describe('decideGuestBinding', () => {
     ['is already destroyed', { destroyed: true }],
     ['is not a webview (a window or devtools contents)', { type: 'window' }],
     ['belongs to another window', { hostIsSender: false }],
-    ['lives in another partition', { inWorkspacePartition: false }],
+    ["lives in another partition than its tab's profile's", { inTabPartition: false }],
     ['is for a tab of another workspace', { tabInWorkspace: false }],
   ])('refuses a guest that %s', (_label, change) => {
     expect(decideGuestBinding({ ...ok, ...change }).ok).toBe(false);

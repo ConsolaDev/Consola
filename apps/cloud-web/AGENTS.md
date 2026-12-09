@@ -1525,7 +1525,9 @@ account a code makes.
 - **A provider's button** sends the person there and back to `returnTo`
   (`signInWith`), and says "Opening Google…" meanwhile; a failure returns as
   `?error=`, said by `messageForSignInError`, which cannot tell which provider
-  it was and so names none.
+  it was and so names none. During early access, a domain the API does not let
+  in yet comes back as `early_access_only`, and an emailed code to one is
+  refused before it is sent, said under the address field.
 - **An emailed code** is two steps. The address (and, signing up, the name) is
   checked as the API would take it (`emailProblem`, `nameProblem`), the code
   asked for (`sendSignInCode`), and the screen's title becomes "Check your

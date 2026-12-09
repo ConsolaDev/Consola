@@ -53,6 +53,10 @@ export async function sendSignInCode(email: string): Promise<SendCodeAnswer> {
     if (status === 400 && code === 'INVALID_EMAIL') {
       return { kind: 'refused', reason: 'invalid-email' };
     }
+    // The API's own code: no code goes to an address whose domain may not sign in yet.
+    if (status === 403 && code === 'early_access_only') {
+      return { kind: 'refused', reason: 'early-access-only' };
+    }
     return { kind: 'refused', reason: 'unavailable' };
   } catch {
     return { kind: 'refused', reason: 'unavailable' };

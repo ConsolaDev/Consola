@@ -388,6 +388,83 @@ describe('an MCP app in its frame', () => {
     );
   });
 
+  describe('a link it asks to open', () => {
+    const LINK = 'https://catalog-portal.sprocket.test/reports/7';
+    /** The app asks to open `LINK`: when its button is pressed, at once, or as it loses focus. */
+    const asksToOpen = (when: 'press' | 'at once' | 'blur') => `
+      const { send, report } = window.__app;
+      const open = () => send('ui/open-link', { url: ${JSON.stringify(LINK)} })
+        .then(() => report('link', 'opened'), (error) => report('link', error.message));
+      ${
+        when === 'press'
+          ? "document.getElementById('press').addEventListener('click', open);"
+          : when === 'blur'
+            ? "addEventListener('blur', open, { once: true });"
+            : 'open();'
+      }
+      report('ready', 'yes');
+    `;
+
+    /** Draws the app with the embedding app's `openLink` (or none). */
+    async function drawLinkApp(scenario: string, openLink: ConversationAppHost['openLink']) {
+      const fake = fakeHost(await served(scenario));
+      const rendered = await render(
+        withApps({ ...fake.host, openLink }, <TurnItemView item={MCP_APP_TOOL} />),
+        { height: 900 },
+      );
+      await fake.said('host: consola');
+      await fake.said('ready: yes');
+      return { ...fake, ...rendered };
+    }
+
+    it('opens from a click in the app, asking the person nothing, while the page holds the click', async () => {
+      const opened: Array<{ readonly url: string; readonly activation: boolean }> = [];
+      const { container, said } = await drawLinkApp(asksToOpen('press'), (url) => {
+        opened.push({ url, activation: navigator.userActivation.isActive });
+      });
+      await userEvent.click(appFrame());
+      await said('link: opened');
+      // The embedding app is asked while the page still holds the activation the click gave.
+      expect(opened).toEqual([{ url: LINK, activation: true }]);
+      expect(container.querySelector('[data-app-ask]')).toBeNull();
+    });
+
+    it('is refused when the person did not click in the app', async () => {
+      const opened: string[] = [];
+      const { container, said } = await drawLinkApp(asksToOpen('at once'), (url) => {
+        opened.push(url);
+      });
+      await said('link: Links open only from a click in the app.');
+      expect(opened).toEqual([]);
+      expect(container.querySelector('[data-app-ask]')).toBeNull();
+    });
+
+    it('is refused once the person clicked away from the app, though the page holds that click', async () => {
+      const opened: string[] = [];
+      const { said } = await drawLinkApp(asksToOpen('blur'), (url) => {
+        opened.push(url);
+      });
+      await userEvent.click(appFrame());
+      await userEvent.click(page.getByText('sprocket · show_dashboard'));
+      await said('link: Links open only from a click in the app.');
+      expect(opened).toEqual([]);
+    });
+
+    it("is refused in the embedding app's words when it does not open it", async () => {
+      const { said } = await drawLinkApp(asksToOpen('press'), () => {
+        throw new Error('The window holds no click to open it with.');
+      });
+      await userEvent.click(appFrame());
+      await said('link: The window holds no click to open it with.');
+    });
+
+    it('is refused where the embedding app opens no links', async () => {
+      const { said } = await drawLinkApp(asksToOpen('press'), undefined);
+      await userEvent.click(appFrame());
+      await said('link: Links cannot be opened here.');
+    });
+  });
+
   it('puts no question to the person sooner than a second after the last', async () => {
     const { ran, said } = await drawApp(`
       const { send, report } = window.__app;

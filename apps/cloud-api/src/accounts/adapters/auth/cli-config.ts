@@ -23,6 +23,7 @@ const placeholder: AuthSettings = {
   google: { clientId: 'placeholder', clientSecret: 'placeholder' },
   githubSignIn: null,
   trustedProxies: [],
+  allowedEmailDomains: null,
 };
 
 const { db } = openMemoryDatabase();
