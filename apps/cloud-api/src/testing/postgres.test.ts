@@ -37,6 +37,9 @@ describe("the tests' Postgres", () => {
     for (const elsewhere of [
       'postgres://ci:ci@db.sprocket.test:5432/consola_cloud',
       'postgres://ci:ci@10.0.0.5/consola_cloud',
+      // `pg` would connect to the query's host, not the address's.
+      'postgres://ci:ci@localhost/postgres?host=db.sprocket.test',
+      'postgres://ci:ci@localhost/postgres?hostaddr=10.0.0.5',
       'pglite:memory',
     ]) {
       expect(() => localServer(elsewhere), elsewhere).toThrow(/on this machine/);

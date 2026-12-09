@@ -22,16 +22,18 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /**
  * The server `url` names, which must be a Postgres on this machine: the tests make and drop
- * databases there, so they never reach one anywhere else, production's least of all.
+ * databases there, so they never reach one anywhere else, production's least of all. It takes no
+ * query, since `pg` reads a `host` or `hostaddr` there over the address's own host.
  */
 export function localServer(url: string): URL {
   const parsed = new URL(url);
   if (
     !['postgres:', 'postgresql:'].includes(parsed.protocol) ||
-    !LOCAL_HOSTS.has(parsed.hostname)
+    !LOCAL_HOSTS.has(parsed.hostname) ||
+    parsed.search !== ''
   ) {
     throw new Error(
-      'TEST_DATABASE_URL must be a postgres:// address on this machine (localhost), since the tests make and drop databases there.',
+      'TEST_DATABASE_URL must be a postgres:// address on this machine (localhost), with no query, since the tests make and drop databases there.',
     );
   }
   return parsed;
