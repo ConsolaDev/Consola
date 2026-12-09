@@ -18,6 +18,13 @@ export interface LaunchOptions {
    * no binary). Without it, only a refused launch fails the spec.
    */
   strictLaunches?: boolean;
+  /**
+   * The colour scheme Playwright's own connection tells every page to prefer,
+   * the in-app browser's pages included: light unless given (Playwright's
+   * default). A spec of the browser's colour scheme sets the one opposite to
+   * what it expects, so only the app's own can make it pass.
+   */
+  colorScheme?: 'light' | 'dark';
 }
 
 /** The chord for a new window, matching useKeyboardShortcuts on this platform. */
@@ -145,6 +152,7 @@ export async function launchElectron(
       CONSOLA_FACTORY_DIR: path.join(profile, 'factories'),
       ...(options.env ?? {}),
     },
+    ...(options.colorScheme ? { colorScheme: options.colorScheme } : {}),
   });
 
   failOnStrayLaunches(app, options.strictLaunches === true);

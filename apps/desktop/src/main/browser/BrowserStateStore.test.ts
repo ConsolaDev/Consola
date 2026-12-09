@@ -83,6 +83,52 @@ describe('normalizeSessionBrowser', () => {
     expect(s?.tabs[0].url).toBe('https://long.example.com/');
   });
 
+  it('keeps a tab’s viewport, and lets one out of bounds go so the tab fills the panel', () => {
+    const se = { kind: 'preset', width: 375, height: 667, presetId: 'iphone-se' };
+    const session = normalizeSessionBrowser({
+      tabs: [
+        { id: 'a', url: 'https://a.com', title: '', openedBy: 'person', viewport: se },
+        {
+          id: 'b',
+          url: 'https://b.com',
+          title: '',
+          openedBy: 'agent',
+          viewport: { kind: 'freeform', width: 99_999, height: 800 },
+        },
+        {
+          id: 'c',
+          url: 'https://c.com',
+          title: '',
+          openedBy: 'person',
+          viewport: { kind: 'fill' },
+        },
+      ],
+      activeTabId: 'a',
+    });
+    expect(session?.tabs.map((tab) => tab.viewport)).toEqual([se, undefined, undefined]);
+    expect(session?.tabs[1]).not.toHaveProperty('viewport');
+    expect(session?.tabs[2]).not.toHaveProperty('viewport');
+  });
+
+  it('keeps a tab’s zoom on a level and its appearance, and leaves out what it cannot read', () => {
+    const s = normalizeSessionBrowser({
+      tabs: [
+        tab('a', { zoom: 1.25, appearance: 'dark' }),
+        tab('b', { zoom: 1.24, appearance: 'sepia' }),
+        tab('c', { zoom: 'big' }),
+        tab('d'),
+      ],
+      activeTabId: 'a',
+    });
+    expect(s?.tabs.map(({ id, zoom, appearance }) => ({ id, zoom, appearance }))).toEqual([
+      { id: 'a', zoom: 1.25, appearance: 'dark' },
+      { id: 'b', zoom: 1.25, appearance: undefined },
+      { id: 'c', zoom: 1, appearance: undefined },
+      { id: 'd', zoom: undefined, appearance: undefined },
+    ]);
+    expect(s?.tabs[3]).not.toHaveProperty('zoom');
+  });
+
   it('falls a dangling activeTabId to the first tab', () => {
     expect(
       normalizeSessionBrowser({ tabs: [tab('a'), tab('b')], activeTabId: 'gone' })?.activeTabId,
@@ -271,6 +317,76 @@ describe('BrowserStateStore', () => {
     stored = writes.at(-1);
     store.load();
     expect(store.getSession('s1')?.tabs[0].url).toBe('https://long.example.com/');
+  });
+
+  it("keeps a tab's profile, and writes no Incognito tab, so a relaunch brings none back", () => {
+    store.setSession('s1', {
+      tabs: [
+        { ...tab('a'), openedBy: 'person', profileId: 'work-1' },
+        { ...tab('b'), openedBy: 'person', profileId: 'incognito' },
+      ],
+      activeTabId: 'b',
+    });
+    store.setSession('s2', {
+      tabs: [{ ...tab('c'), openedBy: 'person', profileId: 'incognito' }],
+      activeTabId: 'c',
+    });
+    // In memory for the rest of the run.
+    expect(store.getSession('s1')?.tabs).toHaveLength(2);
+    store.flush();
+    const written = writes.at(-1);
+    expect(written?.sessions.s1.tabs.map((t) => [t.id, t.profileId])).toEqual([['a', 'work-1']]);
+    expect(written?.sessions).not.toHaveProperty('s2');
+
+    stored = written;
+    store.load();
+    expect(store.getSession('s1')).toMatchObject({
+      tabs: [{ id: 'a', profileId: 'work-1' }],
+      activeTabId: 'a',
+    });
+    expect(store.getSession('s2')).toBeUndefined();
+  });
+
+  it("brings back a profile's tab whole, its size, zoom and appearance, and no Incognito tab", () => {
+    const se = { kind: 'preset', width: 375, height: 667, presetId: 'iphone-se' } as const;
+    const responsive = { kind: 'freeform', width: 1024, height: 768 } as const;
+    const work = { openedBy: 'person', profileId: 'work-1', viewport: se } as const;
+    store.setSession('s1', {
+      tabs: [
+        { ...tab('a'), ...work, zoom: 1.5, appearance: 'dark' },
+        { ...tab('b'), openedBy: 'agent', profileId: 'work-1', viewport: responsive, zoom: 0.5 },
+        { ...tab('c'), ...work, profileId: 'incognito', zoom: 2, appearance: 'light' },
+      ],
+      activeTabId: 'a',
+    });
+    store.flush();
+
+    stored = writes.at(-1);
+    store.load();
+    expect(store.getSession('s1')?.tabs).toEqual([
+      { ...tab('a'), ...work, zoom: 1.5, appearance: 'dark' },
+      { ...tab('b'), openedBy: 'agent', profileId: 'work-1', viewport: responsive, zoom: 0.5 },
+    ]);
+  });
+
+  it('brings back no Incognito tab a file holds, and reads a tab with no profile as Default', () => {
+    stored = {
+      sessions: {
+        s: {
+          tabs: [
+            tab('a', { profileId: 'incognito' }),
+            tab('b'),
+            tab('c', { profileId: 'not a profile id' }),
+          ],
+          activeTabId: 'a',
+        },
+      },
+      history: {},
+    };
+    store.load();
+    const tabs = store.getSession('s')?.tabs ?? [];
+    expect(tabs.map((t) => t.id)).toEqual(['b', 'c']);
+    for (const kept of tabs) expect(kept).not.toHaveProperty('profileId');
   });
 
   it('prunes sessions and workspaces that are gone', () => {

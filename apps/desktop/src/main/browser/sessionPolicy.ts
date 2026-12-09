@@ -271,7 +271,9 @@ export function configurePartition(partition: string, session: Session): void {
  * own (neither of the others empties it), and open connections (one set up
  * under a certificate the person approved would skip the check that approval
  * no longer passes). Rejects when a step fails, so the person is told.
- * Per-site zoom levels and HSTS state stay: Electron clears neither.
+ * HSTS state stays, and so do the per-site zoom levels an earlier Consola
+ * left, which no page reads any more (each tab keeps its own zoom): Electron
+ * clears neither.
  */
 export async function clearBrowsingData(
   target: Pick<

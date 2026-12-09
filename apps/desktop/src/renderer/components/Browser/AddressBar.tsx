@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { resolveAddressInput } from '../../../shared/browser';
+import { resolveAddressInput, searchUrlTemplateFor } from '../../../shared/browser';
 import type { BrowserHistoryEntry } from '../../../shared/browser';
 import { suggestFromHistory } from '../../../shared/browserTools';
 import { browserBridge } from '../../services/browserBridge';
+import { usePreferencesStore } from '../../stores/preferencesStore';
 import {
   addressFocusAnswer,
   settleAddressFocus,
@@ -21,9 +22,10 @@ interface AddressBarProps {
 
 /**
  * The address bar. Enter turns what was typed into a page or a search
- * (`resolveAddressInput`); anything else with a scheme is refused here, with
- * the reason under the bar, and never reaches a page. Escape or leaving the
- * bar puts the page's own address back.
+ * (`resolveAddressInput`), with the engine the person chose in Settings ›
+ * Browser, read as they press it; anything else with a scheme is refused
+ * here, with the reason under the bar, and never reaches a page. Escape or
+ * leaving the bar puts the page's own address back.
  *
  * While typing, pages this workspace visited that match are suggested
  * (arrow keys move, Enter opens the highlighted one). History is read when the
@@ -79,7 +81,10 @@ export function AddressBar({ tabId, address, onOpen }: AddressBarProps) {
   };
 
   const submit = async () => {
-    const resolution = resolveAddressInput(draft ?? address);
+    const resolution = resolveAddressInput(
+      draft ?? address,
+      searchUrlTemplateFor(usePreferencesStore.getState()),
+    );
     if (resolution.kind === 'rejected') {
       setMessage(resolution.reason);
       return;

@@ -18,7 +18,7 @@ export function ClearBrowsingDataDialog({ open, onOpenChange }: ClearBrowsingDat
       open={open}
       onOpenChange={onOpenChange}
       title="Clear browsing data?"
-      description="Signs you out of every site in this workspace and removes its cookies, site storage, cache, visited pages and approved certificates. Open pages stay open, with their zoom reset. Other workspaces are not touched."
+      description="Signs you out of every site in this workspace, in every browser profile, and removes its cookies, site storage, cache, visited pages and approved certificates. Open pages stay open. Other workspaces are not touched."
       confirmLabel="Clear browsing data"
       destructive
       onConfirm={() => browserBridge.clearData()}

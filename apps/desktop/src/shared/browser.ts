@@ -5,6 +5,7 @@
  */
 
 import type { FindResult, ZoomStep } from './browserTools';
+import type { BrowserViewport } from './browserViewport';
 import type { ForwardedShortcut } from './shortcuts';
 
 /** A session can hold this many pages; more would keep too many guests alive. */
@@ -17,9 +18,10 @@ export const BROWSER_PARTITION_PREFIX = 'persist:consola-browser-';
 
 /**
  * One persistent partition per workspace: cookies and logins are shared by
- * its sessions, and never by another workspace. The renderer needs the same
- * string for the `<webview partition>` attribute that main's guest policy
- * checks, so both build it here.
+ * its sessions, and never by another workspace. It is the Default profile's;
+ * every other profile has one of its own beside it (`browserProfilePartition`).
+ * The renderer needs the same string for the `<webview partition>` attribute
+ * that main's guest policy checks, so both build it here.
  */
 export function browserPartitionFor(workspaceId: string): string {
   return `${BROWSER_PARTITION_PREFIX}${workspaceId}`;
@@ -34,6 +36,40 @@ export interface BrowserTab {
   title: string;
   /** Who opened the page: an agent's page is flagged until the person looks. */
   openedBy: 'person' | 'agent';
+  /**
+   * The size the page is laid out at, for the person and agents alike
+   * (`shared/browserViewport.ts`). Absent while it fills the panel.
+   */
+  viewport?: BrowserViewport;
+  /**
+   * The browser profile the tab opened in, fixed for its life (`browserProfiles.ts`). Absent for
+   * Default, as every tab was before profiles: read it with `tabProfileId`.
+   */
+  profileId?: string;
+  /**
+   * The tab's own zoom factor, one of `BROWSER_ZOOM_LEVELS`: the person's
+   * default when it opened, then whatever its zoom controls set. Absent on a
+   * tab from before tabs kept one, which is at 100%.
+   */
+  zoom?: number;
+  /**
+   * The colour scheme the tab's pages are told to prefer, the person's default
+   * when it opened. Absent on a tab from before tabs kept one: `system`.
+   */
+  appearance?: BrowserAppearance;
+}
+
+/**
+ * The colour scheme a tab's pages are told to prefer (`prefers-color-scheme`):
+ * the computer's own (`system`), or `light` or `dark` whatever it is set to.
+ */
+export type BrowserAppearance = 'system' | 'light' | 'dark';
+
+/** Every appearance, for validating what main reads or is sent. */
+export const BROWSER_APPEARANCES: readonly BrowserAppearance[] = ['system', 'light', 'dark'];
+
+export function isBrowserAppearance(value: unknown): value is BrowserAppearance {
+  return BROWSER_APPEARANCES.some((appearance) => appearance === value);
 }
 
 export interface SessionBrowser {
@@ -118,6 +154,12 @@ export interface LocalServer {
 export interface BrowserSnapshotMessage {
   sessionId: string;
   snapshot: BrowserSessionSnapshot;
+  /**
+   * The tab an agent just opened with `consola_browser_open` and did not ask to keep behind
+   * (`open: false`), on the push that adds it and no other. The window brings the session's
+   * Browser tab forward on it while the person's setting allows (`Preferences.autoShowBrowser`).
+   */
+  reveal?: string;
 }
 
 /**
@@ -174,8 +216,11 @@ export interface BrowserCredentials {
  */
 export interface BrowserAPI {
   get(sessionId: string): Promise<BrowserSessionSnapshot>;
-  /** Opens a tab (empty `url` for a blank one) and makes it active. Null when refused. */
-  open(sessionId: string, url: string): Promise<BrowserTab | null>;
+  /**
+   * Opens a tab (empty `url` for a blank one) and makes it active, in the profile named, else the
+   * person's default one. Null when refused.
+   */
+  open(sessionId: string, url: string, profileId?: string): Promise<BrowserTab | null>;
   close(tabId: string): Promise<void>;
   activate(tabId: string): Promise<void>;
   /** False when the address is not a web address or the tab is not the window's. */
@@ -195,8 +240,15 @@ export interface BrowserAPI {
   /** Starts or continues a search of the page. `forward` false steps back; `next` continues the same text. */
   find(tabId: string, text: string, options: { forward: boolean; next: boolean }): Promise<void>;
   stopFind(tabId: string): Promise<void>;
-  /** Steps, resets or reads (`get`) the tab's zoom level, resolving the level now in force. */
+  /** Steps, resets or reads (`get`) the tab's own zoom, resolving its factor (1 is 100%). */
   zoom(tabId: string, step: ZoomStep | 'get'): Promise<number>;
+  /**
+   * This window's own zoom factor (View › Zoom In; 1 is 100%), read at once: a sized page's
+   * element is drawn at its tab's zoom over this one, so the page lays out at its viewport.
+   */
+  windowZoomFactor(): number;
+  /** Sizes the tab's page (the device toolbar). False when the viewport or the tab is refused. */
+  setViewport(tabId: string, viewport: BrowserViewport): Promise<boolean>;
   openDevTools(tabId: string): Promise<void>;
   /** Pages the sender's workspace visited, newest first. */
   history(): Promise<BrowserHistoryEntry[]>;
@@ -208,7 +260,7 @@ export interface BrowserAPI {
   continueCertificate(tabId: string): Promise<boolean>;
   /** Answers a sign-in request with credentials, or null to cancel it. */
   answerAuth(id: string, credentials: BrowserCredentials | null): Promise<void>;
-  /** Wipes the sender's workspace's cookies, storage, cache, history and certificate approvals. */
+  /** Wipes the sender's workspace's cookies, storage and cache in every profile, its history and certificate approvals. */
   clearData(): Promise<void>;
   /** Binds a mounted, attached `<webview>` (by its `getWebContentsId()`) to its tab. */
   attach(tabId: string, webContentsId: number): Promise<boolean>;
@@ -259,7 +311,97 @@ export type AddressResolution =
   | { kind: 'search'; url: string }
   | { kind: 'rejected'; reason: string };
 
-const SEARCH_URL = 'https://duckduckgo.com/?q=';
+// --- Search ---
+
+/**
+ * What the address bar, and an agent's `consola_browser_open`, search with
+ * when the text is not an address, as t3code's setting has it. `custom` uses
+ * the person's own template (`Preferences.browserCustomSearchUrl`).
+ */
+export type BrowserSearchEngine =
+  | 'duckduckgo'
+  | 'google'
+  | 'bing'
+  | 'brave'
+  | 'kagi'
+  | 'ecosia'
+  | 'custom';
+
+/** Every engine, in the order Settings lists them. */
+export const BROWSER_SEARCH_ENGINES: readonly BrowserSearchEngine[] = [
+  'duckduckgo',
+  'google',
+  'bing',
+  'brave',
+  'kagi',
+  'ecosia',
+  'custom',
+];
+
+export function isBrowserSearchEngine(value: unknown): value is BrowserSearchEngine {
+  return BROWSER_SEARCH_ENGINES.some((engine) => engine === value);
+}
+
+export const DEFAULT_BROWSER_SEARCH_ENGINE: BrowserSearchEngine = 'duckduckgo';
+
+/** A custom search URL holds at most this many characters. */
+export const BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH = 2048;
+
+/** Each engine's search URL, t3code's: `%s` is where the encoded terms go. */
+export const BROWSER_SEARCH_URL_TEMPLATES: Readonly<
+  Record<Exclude<BrowserSearchEngine, 'custom'>, string>
+> = {
+  duckduckgo: 'https://duckduckgo.com/?q=%s',
+  google: 'https://www.google.com/search?q=%s',
+  bing: 'https://www.bing.com/search?q=%s',
+  brave: 'https://search.brave.com/search?q=%s',
+  kagi: 'https://kagi.com/search?q=%s',
+  ecosia: 'https://www.ecosia.org/search?q=%s',
+};
+
+/** The person's choice of engine, as `Preferences` holds it. */
+export interface BrowserSearchSettings {
+  browserSearchEngine: BrowserSearchEngine;
+  browserCustomSearchUrl: string;
+}
+
+/** A search URL for `terms`: the terms, URI-encoded, in every `%s`. */
+export function fillSearchUrlTemplate(template: string, terms: string): string {
+  return template.split('%s').join(encodeURIComponent(terms));
+}
+
+/**
+ * Whether a custom search URL can be searched with: an http or https URL with
+ * `%s` where the terms go. `%s` in the host or the credentials is refused: the
+ * terms would never reach a search page, and terms with spaces would make the
+ * host unreachable.
+ */
+export function isValidSearchUrlTemplate(template: string): boolean {
+  if (!template.includes('%s')) return false;
+  try {
+    // Two searches land on different hosts or credentials only when `%s` sits before the path.
+    const authority = (url: URL) => `${url.username}:${url.password}@${url.host}`;
+    const one = new URL(fillSearchUrlTemplate(template, 'a'));
+    const other = new URL(fillSearchUrlTemplate(template, 'b'));
+    return (
+      (one.protocol === 'http:' || one.protocol === 'https:') && authority(one) === authority(other)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The search URL template the person's choice comes to. A custom one that is
+ * not valid yet falls back to DuckDuckGo, so typed words always search.
+ */
+export function searchUrlTemplateFor(settings: BrowserSearchSettings): string {
+  if (settings.browserSearchEngine !== 'custom') {
+    return BROWSER_SEARCH_URL_TEMPLATES[settings.browserSearchEngine];
+  }
+  const custom = settings.browserCustomSearchUrl.trim();
+  return isValidSearchUrlTemplate(custom) ? custom : BROWSER_SEARCH_URL_TEMPLATES.duckduckgo;
+}
 
 /** `scheme://`, or `scheme:` not followed by a port (so `localhost:3000` is no scheme). */
 const EXPLICIT_SCHEME = /^([a-z][a-z0-9+.-]*):(?:\/\/|(?!\d+(?:[/?#]|$)))/i;
@@ -267,9 +409,11 @@ const EXPLICIT_SCHEME = /^([a-z][a-z0-9+.-]*):(?:\/\/|(?!\d+(?:[/?#]|$)))/i;
 /**
  * Turns what a person typed into a page to open or a search to run. A web
  * address opens as typed; anything else with a scheme is refused rather than
- * searched, so a pasted `javascript:` or `file:` link does nothing.
+ * searched, so a pasted `javascript:` or `file:` link does nothing. A search
+ * goes to `searchUrlTemplate` (`searchUrlTemplateFor` the person's choice),
+ * read at each search.
  */
-export function resolveAddressInput(input: string): AddressResolution {
+export function resolveAddressInput(input: string, searchUrlTemplate: string): AddressResolution {
   const text = input.trim();
   if (!text) return { kind: 'rejected', reason: 'Type an address or a search.' };
 
@@ -288,7 +432,7 @@ export function resolveAddressInput(input: string): AddressResolution {
 
   const search = (): AddressResolution => ({
     kind: 'search',
-    url: SEARCH_URL + encodeURIComponent(text),
+    url: fillSearchUrlTemplate(searchUrlTemplate, text),
   });
   if (/\s/.test(text)) return search();
 
@@ -307,22 +451,57 @@ export function resolveAddressInput(input: string): AddressResolution {
   return { kind: 'url', url: loopback ? host.href : new URL(`https://${text}`).href };
 }
 
-// --- Terminal links ---
-
-/** Where a link clicked in a terminal opens: Consola's browser, or the system's. */
-export type TerminalLinkRule = 'local' | 'all' | 'never';
+// --- Agent access ---
 
 /**
- * Chooses where a terminal link opens. `local` keeps the person's own dev
- * servers in Consola and everything else outside; Shift flips the choice for
- * one click. A link that is not a web page never goes into a page.
+ * A workspace's own answer to whether its agents may use its browser
+ * (`Workspace.browserAgentAccess`). Absent, it follows the app's setting
+ * (`Preferences.agentBrowserAccess`), as t3code's projects follow its own.
  */
-export function routeTerminalLink(
-  uri: string,
-  rule: TerminalLinkRule,
-  shiftKey: boolean,
-): 'consola' | 'system' {
-  if (!isAllowedPageUrl(uri)) return 'system';
-  const inConsola = rule === 'all' || (rule === 'local' && isLoopbackHost(new URL(uri).hostname));
-  return inConsola !== shiftKey ? 'consola' : 'system';
+export type BrowserAgentAccessOverride = 'on' | 'off';
+
+/**
+ * Whether a workspace's agents may use its browser: its own answer, or the
+ * app's when it gives none. `browserRefusal`, the one access rule, reads it.
+ */
+export function agentBrowserAccessFor(
+  appAllows: boolean,
+  override: BrowserAgentAccessOverride | undefined,
+): boolean {
+  if (override === 'on') return true;
+  if (override === 'off') return false;
+  return appAllows;
+}
+
+// --- Where links open ---
+
+/**
+ * Where a link the person clicks opens: their default browser (`system`), or
+ * the session's Browser tab (`consola`). One setting for every link, in a
+ * conversation or a terminal, as t3code has it.
+ */
+export type LinkTarget = 'system' | 'consola';
+
+/** The parts of a click that choose where its link opens, as a `MouseEvent` has them. */
+export interface LinkClick {
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  shiftKey?: boolean;
+  altKey?: boolean;
+  button?: number;
+}
+
+/**
+ * Chooses where a clicked link opens, by t3code's rule. ⌘, Ctrl, Shift or Alt
+ * held, or a middle-click, sends it to the default browser whatever the
+ * setting. Otherwise it follows the person's choice, except that a link that
+ * is not a web page never goes into a page.
+ */
+export function linkTargetFor(url: string, preference: LinkTarget, click: LinkClick): LinkTarget {
+  if (click.metaKey || click.ctrlKey || click.shiftKey || click.altKey || click.button === 1) {
+    return 'system';
+  }
+  if (preference !== 'consola') return 'system';
+  if (!isAllowedPageUrl(url)) return 'system';
+  return 'consola';
 }

@@ -83,8 +83,21 @@ export const IPC_CHANNELS = {
   PREFERENCES_SET_SNOOZE_AT_USAGE_LIMIT: 'preferences:set-snooze-at-usage-limit',
   PREFERENCES_CHANGED: 'preferences:changed', // main -> renderer: the full preferences, to every window
   PREFERENCES_SET_WORKTREE_CLEANUP: 'preferences:set-worktree-cleanup',
-  PREFERENCES_SET_TERMINAL_LINKS: 'preferences:set-terminal-links',
+  PREFERENCES_SET_LINK_TARGET: 'preferences:set-link-target', // where clicked links open: the default browser or Consola's
+  PREFERENCES_SET_BROWSER_DEFAULT_VIEWPORT: 'preferences:set-browser-default-viewport', // the size a new browser tab's page starts at
+  PREFERENCES_SET_AUTO_SHOW_BROWSER: 'preferences:set-auto-show-browser', // whether a page an agent opens brings the Browser tab forward
   PREFERENCES_SET_CONVERSATION_RUNTIME_MODE: 'preferences:set-conversation-runtime-mode', // the person's last choice in a conversation's permissions switcher
+  // The in-app browser's profiles (Settings › Browser): main makes ids, names and partitions.
+  PREFERENCES_ADD_BROWSER_PROFILE: 'preferences:add-browser-profile',
+  PREFERENCES_RENAME_BROWSER_PROFILE: 'preferences:rename-browser-profile',
+  PREFERENCES_SET_BROWSER_DEFAULT_PROFILE: 'preferences:set-browser-default-profile',
+  PREFERENCES_CLEAR_BROWSER_PROFILE_DATA: 'preferences:clear-browser-profile-data', // a profile's cookies and cache, in every workspace
+  PREFERENCES_REMOVE_BROWSER_PROFILE: 'preferences:remove-browser-profile', // its tabs, then its data in every workspace, then the profile
+  PREFERENCES_SET_AGENT_BROWSER_ACCESS: 'preferences:set-agent-browser-access', // whether agents may use the browser where a workspace follows the app
+  PREFERENCES_SET_BROWSER_SEARCH_ENGINE: 'preferences:set-browser-search-engine', // what the address bar searches with
+  PREFERENCES_SET_BROWSER_CUSTOM_SEARCH_URL: 'preferences:set-browser-custom-search-url', // the Custom engine's search URL, %s for the terms
+  PREFERENCES_SET_BROWSER_DEFAULT_ZOOM: 'preferences:set-browser-default-zoom', // the zoom a new browser tab opens at
+  PREFERENCES_SET_BROWSER_DEFAULT_APPEARANCE: 'preferences:set-browser-default-appearance', // the colour scheme a new browser tab's pages prefer
   WORKTREE_CLEANUP_PREVIEW: 'worktree-cleanup:preview', // renderer -> main: what the rules would remove now, and why the rest stays
   WORKTREE_CLEANUP_RUN: 'worktree-cleanup:run', // renderer -> main: "Clean up now"; answers the report
   WORKTREE_CLEANUP_HISTORY: 'worktree-cleanup:history', // renderer -> main: what was removed and rebuilt, newest first
@@ -233,7 +246,8 @@ export const IPC_CHANNELS = {
   BROWSER_HARD_RELOAD: 'browser:hard-reload', // Reload a tab ignoring its cache
   BROWSER_FIND: 'browser:find', // Search a tab's page for text
   BROWSER_STOP_FIND: 'browser:stop-find', // Clear a tab's find highlights
-  BROWSER_ZOOM: 'browser:zoom', // Step, reset or read a tab's zoom level
+  BROWSER_ZOOM: 'browser:zoom', // Step, reset or read a tab's own zoom factor
+  BROWSER_SET_VIEWPORT: 'browser:set-viewport', // Size a tab's page: the panel, Responsive or a device (the device toolbar)
   BROWSER_DEVTOOLS: 'browser:devtools', // Open a tab's DevTools in their own window
   BROWSER_HISTORY: 'browser:history', // The sender's workspace's visited pages, newest first
   BROWSER_CERTIFICATE_CONTINUE: 'browser:certificate-continue', // Trust a refused loopback certificate and reload

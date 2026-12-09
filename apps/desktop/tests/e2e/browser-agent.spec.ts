@@ -248,17 +248,22 @@ test.describe('who is offered the browser tools', () => {
     const url = fixtures.url('/agent-act.html?t=gate');
     const tabId = await openTab(before, url);
     expect((await before.call('consola_browser_snapshot', { tabId })).isError).toBe(false);
-    const debuggerAttached = () =>
-      app.evaluate(
-        ({ webContents }, prefix) =>
-          webContents
-            .getAllWebContents()
-            .find((c) => c.getType() === 'webview' && c.getURL().startsWith(prefix))
-            ?.debugger.isAttached(),
-        url,
-      );
+    // Whether the agent's connection is on the page: a session of its own
+    // through main's attachment, which lasts as long as the page.
+    const agentConnected = () =>
+      app.evaluate(({ webContents }, prefix) => {
+        const guest = webContents
+          .getAllWebContents()
+          .find((c) => c.getType() === 'webview' && c.getURL().startsWith(prefix));
+        const { driver } = (
+          globalThis as unknown as {
+            __consolaTest: { browserAgent: { driver: { isConnected(g: unknown): boolean } } };
+          }
+        ).__consolaTest.browserAgent;
+        return !!guest && driver.isConnected(guest);
+      }, url);
     // The agent's connection holds the page between calls.
-    expect(await debuggerAttached()).toBe(true);
+    expect(await agentConnected()).toBe(true);
 
     await page.evaluate(
       (id) => window.workspaceAPI.updateWorkspace(id, { browserAgentAccess: 'off' }),
@@ -294,8 +299,84 @@ test.describe('who is offered the browser tools', () => {
     });
     const tabs = await page.evaluate((id) => window.browserAPI.get(id), agentId);
     expect(tabs.tabs.map((tab) => tab.id)).toEqual([tabId]);
-    // Its hold on the page went with its access: the debugger is free for the person.
-    await expect.poll(debuggerAttached).toBe(false);
+    // Its hold on the page went with its access: its session on the page ended.
+    await expect.poll(agentConnected).toBe(false);
+    await before.close();
+  });
+});
+
+test.describe("the app's agent access, which a workspace follows unless it answers itself", () => {
+  let workspace: AgentWorkspace;
+
+  test.beforeAll(async () => {
+    workspace = await launchAgentWorkspace('Follow', ['Follow agent']);
+  });
+
+  test.afterAll(async () => {
+    await closeAgentWorkspace(workspace);
+  });
+
+  test("off in the app stops a following workspace's agents at once, and On in the workspace gives them back", async () => {
+    const { app, page, workspaceId } = workspace;
+    const agentId = workspace.sessions['Follow agent'];
+    const url = fixtures.url('/agent-act.html?t=follow');
+    // Whether the agent's connection is on the page: a session of its own
+    // through main's attachment, which lasts as long as the page.
+    const agentConnected = () =>
+      app.evaluate(({ webContents }, prefix) => {
+        const guest = webContents
+          .getAllWebContents()
+          .find((c) => c.getType() === 'webview' && c.getURL().startsWith(prefix));
+        const { driver } = (
+          globalThis as unknown as {
+            __consolaTest: { browserAgent: { driver: { isConnected(g: unknown): boolean } } };
+          }
+        ).__consolaTest.browserAgent;
+        return !!guest && driver.isConnected(guest);
+      }, url);
+    const appAccess = () =>
+      page.evaluate(async () => (await window.preferencesAPI.get()).agentBrowserAccess);
+    const workspaceAccess = () =>
+      page.evaluate(async (id) => {
+        const { workspaces } = await window.workspaceAPI.getSnapshot();
+        return workspaces.find((candidate) => candidate.id === id)?.browserAgentAccess ?? 'app';
+      }, workspaceId);
+
+    // On by default, and the workspace follows the app: the agent holds a page.
+    expect(await appAccess()).toBe(true);
+    expect(await workspaceAccess()).toBe('app');
+    const before = await connectAgent(app, agentId);
+    expect(browserToolsIn(await before.toolNames())).toEqual(BROWSER_TOOLS);
+    const tabId = await openTab(before, url);
+    expect((await before.call('consola_browser_snapshot', { tabId })).isError).toBe(false);
+    expect(await agentConnected()).toBe(true);
+
+    // The app's setting goes off: the agent lets go of its page at once, before any call.
+    await page.evaluate(() => window.preferencesAPI.setAgentBrowserAccess(false));
+    await expect.poll(appAccess).toBe(false);
+    await expect.poll(agentConnected).toBe(false);
+
+    // A connection made now is offered no browser tool, and the open one is refused.
+    const off = await connectAgent(app, agentId);
+    const offTools = await off.toolNames();
+    expect(offTools).toContain('consola_list_sessions');
+    expect(browserToolsIn(offTools)).toEqual([]);
+    await off.close();
+    expect(await before.call('consola_browser_snapshot', { tabId })).toMatchObject({
+      isError: true,
+      text: "Agents may not use this workspace's browser; the person turned that off for every workspace in Consola's settings.",
+    });
+
+    // The workspace says On: a new connection has the tools again, and uses them.
+    await page.evaluate(
+      (id) => window.workspaceAPI.updateWorkspace(id, { browserAgentAccess: 'on' }),
+      workspaceId,
+    );
+    await expect.poll(workspaceAccess).toBe('on');
+    const on = await connectAgent(app, agentId);
+    expect(browserToolsIn(await on.toolNames())).toEqual(BROWSER_TOOLS);
+    expect((await on.call('consola_browser_snapshot', { tabId })).isError).toBe(false);
+    await on.close();
     await before.close();
   });
 });
