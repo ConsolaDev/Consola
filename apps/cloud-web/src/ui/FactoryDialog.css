@@ -1,4 +1,5 @@
-/* New factory, as the desktop app draws a dialog (`Dialogs/styles.css`: `.dialog-content`): a
+/* A plain dialog, as the desktop app draws one (`Dialogs/styles.css`: `.dialog-content`), which
+   New factory was before its onboarding and the MCP connection dialog still is: a
    bordered 8px panel at most 460px wide, 20px inside, over a half-dark backdrop, its title 16px
    semibold and its close button a 28px square at the corner. It rises in once as it opens, and
    not at all under reduced motion. Every class here is `factory-dialog*`. */

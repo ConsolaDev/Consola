@@ -1,3 +1,4 @@
+import { AGENT_TYPES } from '@consola/factory-spec';
 import { AGENT_RUN_STATES, DISPATCHED_AGENT_STATUSES, HARNESSES } from '@consola/runner-protocol';
 import { createRoute, z } from '@hono/zod-openapi';
 import { CELL_FAILURE_CODES, CLOUD_SESSION_STATUSES } from '../../domain/cloudSession.js';
@@ -7,6 +8,7 @@ import {
   FACTORY_NAME_MAX,
   FACTORY_NAME_PROBLEMS,
 } from '../../domain/factory.js';
+import { CONNECTION_USES } from '../../domain/factoryTemplates.js';
 import { ITEM_KINDS, PHASES, RUN_STATUSES, RUN_TRIGGERS, TITLE_MAX } from '../../domain/run.js';
 import { WAITING_REASONS } from '../../domain/runnerLease.js';
 import { HOST_VIAS } from '../../domain/sessionGateway.js';
@@ -545,11 +547,38 @@ export const postFactoryVersion = createRoute({
   },
 });
 
+const ConnectionUse = z.enum(CONNECTION_USES).openapi('ConnectionUse', {
+  description:
+    'How a template uses a connection: `required`, it cannot work without it; `optional`, it works without it and does more with it; `unused`, it never uses it.',
+});
+
 export const FactoryTemplate = z
   .strictObject({
     id: z.string().openapi({ description: 'The template’s id, such as `code-review-team`.' }),
     name: z.string(),
+    summary: z.string().openapi({
+      description: 'One short line for a list row, such as `Reviews every pull request`.',
+    }),
     description: z.string(),
+    connections: z
+      .strictObject({ github: ConnectionUse, slack: ConnectionUse })
+      .openapi({ description: 'How the template uses each connection.' }),
+    agents: z
+      .array(
+        z.strictObject({
+          name: z.string().openapi({ description: 'Its folder’s name, as in `agents/<name>/`.' }),
+          description: z.string(),
+          agentType: z.enum(AGENT_TYPES),
+        }),
+      )
+      .openapi({
+        description:
+          'The agents its files define, as their `agent.md` describes them: the orchestrator first, then the others in file order.',
+      }),
+    starts: z.array(z.strictObject({ provider: z.string(), event: z.string() })).openapi({
+      description:
+        'The events its enabled automations start a run on, each once, in file order, such as `github` `pull_request_opened`. Empty when only a request starts one (from Slack, or a New session).',
+    }),
     files: z.array(FactoryFile).openapi({
       description:
         "Its files, by path inside a factory's folder, to merge into a factory through the ordinary save.",

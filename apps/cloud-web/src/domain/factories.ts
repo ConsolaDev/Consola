@@ -55,18 +55,8 @@ export function checkFactoryName(
   return problems.length === 0 ? { ok: true, name: trimmed } : { ok: false, problems };
 }
 
-/** The create form as the person has filled it. `teamId` is null until a team is chosen. */
+/** A new factory's name and team as the person has filled them. `teamId` is null until chosen. */
 export type FactoryDraft = { name: string; teamId: string | null };
-
-/**
- * A new factory's draft before anything is typed: no name, or the one the person typed where no
- * factory matched it (the picker's "New factory named …"), and the team chosen for the person
- * when there is only one they could choose.
- */
-export function newFactoryDraft(teams: readonly Team[], name = ''): FactoryDraft {
-  const [only, ...others] = teams;
-  return { name, teamId: only && others.length === 0 ? only.id : null };
-}
 
 /**
  * A new factory, when the API would take it: a good name and one of `teams` to own it. A team

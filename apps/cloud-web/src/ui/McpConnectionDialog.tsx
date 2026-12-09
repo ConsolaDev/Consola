@@ -50,7 +50,7 @@ import type {
 } from '../domain/mcpConnections';
 import { mcpConnectionsService } from '../services/mcpConnections';
 import { ToolList, Words } from './McpConnections';
-import './NewFactoryDialog.css';
+import './FactoryDialog.css';
 import './McpConnections.css';
 
 /**

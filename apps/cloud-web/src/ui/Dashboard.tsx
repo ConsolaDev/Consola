@@ -21,8 +21,9 @@ import { runsHashOfOldSession } from '../domain/runsRoute';
 import { chooseSection, hashOfSection, sectionIdOfHash } from '../domain/sections';
 import { SETTINGS_SECTION_ID } from '../domain/settings';
 import { pagesOf, panelToggleWords, railSectionOf } from '../domain/shell';
-import type { FactoriesState } from '../domain/factories';
+import type { FactoriesState, Factory } from '../domain/factories';
 import type { MyInvitation } from '../domain/invites';
+import type { Team } from '../domain/teams';
 import type { MyWorkspace } from '../domain/workspace';
 import { currentHash, openHash, replaceHash } from '../services/address';
 import { onEscape, onPanelShortcut } from '../services/keyboard';
@@ -31,11 +32,11 @@ import { readPickedFactory, writePickedFactory } from '../services/pickedFactory
 import { onRunsAddressChange } from '../services/runsAddress';
 import { isNarrowWindow, onNarrowWindowChange } from '../services/viewport';
 import { Crumbs } from './Crumbs';
+import { FactoryOnboarding } from './FactoryOnboarding';
 import { FactoriesContext } from './factoriesContext';
 import type { HeldFactories } from './factoriesContext';
 import { FactoryGroup } from './FactoryGroup';
 import { FactoryView, factoryLayout } from './FactoryView';
-import { NewFactoryDialog } from './NewFactoryDialog';
 import { PanelToggle } from './PanelToggle';
 import { Rail } from './Rail';
 import { RAIL_SECTIONS } from './railSections';
@@ -114,8 +115,10 @@ function usePickedFactory(workspaceId: string): [string | null, (factoryId: stri
  *
  * The factories are read once here (`useFactories`) for the panel, the bar, the Factories page
  * (`FactoriesContext`) and a factory's page alike, so they always agree, and read again after any
- * create, rename or move. New factory is a dialog over the dashboard, opened from the group's +,
- * the picker, the Factories page, or a name typed that no factory has.
+ * create, rename or move. New factory is a dialog over the dashboard (`FactoryOnboarding`), opened
+ * from the group's +, the picker, the Factories page, or a name typed that no factory has. The
+ * list is read again as soon as the factory is made, so the panel shows it behind the dialog, and
+ * once made, closing the dialog picks it and opens the page the dialog names.
  *
  * Stars are the person's own and come with the list (`starredAt`). A press of one shows at once
  * everywhere (`useFactoryStars`, laid over the list with `shownWithPresses`) until the list read
@@ -175,8 +178,19 @@ export function Dashboard({
         : factories.state,
     [factories.state, stars.presses],
   );
-  const [creating, setCreating] = useState<{ name: string } | null>(null);
+  // New factory open, with the name it opened with, and the factory once it is made.
+  const [creating, setCreating] = useState<{ name: string; made: Factory | null } | null>(null);
   const listed = shownState?.kind === 'listed' ? shownState : null;
+  // The teams the list last named in this workspace. New factory keeps them while a read fails
+  // (the one it asks for after a refused create, say), rather than close and lose the draft.
+  const [listedTeams, setListedTeams] = useState<{ workspaceId: string; teams: Team[] } | null>(
+    null,
+  );
+  if (listed && (listedTeams?.teams !== listed.teams || listedTeams.workspaceId !== workspace.id)) {
+    setListedTeams({ workspaceId: workspace.id, teams: listed.teams });
+  }
+  const teams =
+    listed?.teams ?? (listedTeams?.workspaceId === workspace.id ? listedTeams.teams : null);
 
   // Which factory is current, and the rows and crumbs that follow from it.
   const run = useRunKnown(workspace.id, place.kind === 'run' ? place.runId : null);
@@ -197,7 +211,7 @@ export function Dashboard({
     run,
   });
 
-  const create = (name?: string) => setCreating({ name: name ?? '' });
+  const create = (name?: string) => setCreating({ name: name ?? '', made: null });
   const pickFactory = (factory: NamedFactory) => {
     keepPicked(factory.id);
     openHash(destinationOfPick(place, factory.id));
@@ -357,19 +371,24 @@ export function Dashboard({
           }
         />
       )}
-      {creating && listed && (
-        <NewFactoryDialog
+      {creating && (teams || creating.made) && (
+        <FactoryOnboarding
           key={workspace.id}
-          teams={listed.teams}
+          teams={teams ?? []}
           workspace={workspace}
           initialName={creating.name}
+          firstRun={listed?.factories.length === 0}
           onStale={factories.reload}
-          onClose={() => setCreating(null)}
-          onCreated={async (factory) => {
-            await factories.reload();
+          onMade={(factory) => {
+            setCreating((last) => last && { ...last, made: factory });
+            void factories.reload();
+          }}
+          onClose={(destination) => {
+            const { made } = creating;
             setCreating(null);
-            keepPicked(factory.id);
-            openHash(hashOfFactoryPage(factory.id));
+            if (made === null) return;
+            keepPicked(made.id);
+            openHash(destination ?? hashOfFactoryPage(made.id));
           }}
         />
       )}

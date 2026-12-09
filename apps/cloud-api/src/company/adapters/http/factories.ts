@@ -184,12 +184,22 @@ export function factoryRoutes(
 
   app.openapi(behindCaller(caller, listFactoryTemplates), (c) =>
     c.json(
-      factoryTemplates().map(({ id, name, description, files }) => ({
-        id,
-        name,
-        description,
-        files: files.map(({ path, content }) => ({ path, content })),
-      })),
+      factoryTemplates().map(
+        ({ id, name, summary, description, connections, agents, starts, files }) => ({
+          id,
+          name,
+          summary,
+          description,
+          connections: { github: connections.github, slack: connections.slack },
+          agents: agents.map(({ name, description, agentType }) => ({
+            name,
+            description,
+            agentType,
+          })),
+          starts: starts.map(({ provider, event }) => ({ provider, event })),
+          files: files.map(({ path, content }) => ({ path, content })),
+        }),
+      ),
       200,
     ),
   );

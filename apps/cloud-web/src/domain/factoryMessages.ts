@@ -16,13 +16,6 @@ import { messageForTeamsState } from './teamMessages';
 
 /** What the Factories section says, for each rule and each answer. */
 
-export const FACTORIES_INTRO =
-  'A factory holds automations, agents and skills as files. Its team sees it and changes it.';
-
-/** Who sees which factories, said under the intro to everyone, whatever their role. */
-export const FACTORIES_ACCESS_NOTE =
-  'Owners and admins see every factory. Everyone else sees their teams’ factories.';
-
 /** Said in the panel's Factory group when the person sees none. */
 export const NO_FACTORIES = 'No factories yet';
 

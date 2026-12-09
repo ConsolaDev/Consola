@@ -1,5 +1,4 @@
-export { CODE_REVIEW_TEAM_FILES } from './codeReviewTeam.generated';
-export { hasAgentTeam, parseAgentTeam } from './parse';
+export { AGENT_TYPES, hasAgentTeam, parseAgentTeam } from './parse';
 export { checkAgentTeamFiles } from './stored';
 export {
   planAgentRun,
@@ -9,6 +8,7 @@ export {
   SLACK_PLAIN_REPLY_RULE,
 } from './plan';
 export { matchPullRequestAutomations, pullRequestEventOf } from './pullRequest';
+export { BUG_FIXER_FILES, CODE_REVIEW_TEAM_FILES, CODEBASE_QA_FILES } from './templates';
 export type {
   AgentRunPlaces,
   AgentRunPlan,

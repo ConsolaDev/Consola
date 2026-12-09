@@ -14,6 +14,8 @@ import {
 } from './connectionMessages';
 import {
   accountKind,
+  ADDRESS_AHEAD_REFRESH_MS,
+  addressAfterRead,
   afterQuietRead,
   avatarUrl,
   CONNECTIONS_REFRESH_MIN_MS,
@@ -33,6 +35,7 @@ import {
 import type {
   ChoiceState,
   ChooseAnswer,
+  ConnectAnswer,
   ConnectionsState,
   GitHubCandidate,
   GitHubConnection,
@@ -370,5 +373,36 @@ describe("an account's row on whether agents may change workflow files", () => {
 
   it('says nothing of an installation GitHub no longer has, which only Disconnect helps', () => {
     expect(workflowsNote(account('pending', { kind: 'gone' }))).toBeNull();
+  });
+});
+
+describe('a link fetched ahead of its press', () => {
+  const install = 'https://github.com/apps/consola/installations/new';
+  const started: ConnectAnswer = {
+    kind: 'started',
+    url: 'https://github.com/login/oauth/authorize?state=a',
+    installUrl: `${install}?state=a`,
+  };
+  const later: ConnectAnswer = {
+    kind: 'started',
+    url: 'https://github.com/login/oauth/authorize?state=b',
+    installUrl: `${install}?state=b`,
+  };
+  const unavailable: ConnectAnswer = { kind: 'unavailable' };
+
+  it('takes each new address', () => {
+    expect(addressAfterRead<ConnectAnswer>(started, later)).toBe(later);
+    expect(addressAfterRead<ConnectAnswer>(null, started)).toBe(started);
+  });
+
+  it('keeps the address it holds through a read that did not answer, and nothing else', () => {
+    expect(addressAfterRead<ConnectAnswer>(started, unavailable)).toBe(started);
+    expect(addressAfterRead<ConnectAnswer>(null, unavailable)).toBe(unavailable);
+    const refused: ConnectAnswer = { kind: 'not-allowed' };
+    expect(addressAfterRead<ConnectAnswer>(started, refused)).toBe(refused);
+  });
+
+  it('is read again well inside the ten minutes its state lasts', () => {
+    expect(ADDRESS_AHEAD_REFRESH_MS).toBeLessThan(10 * 60_000);
   });
 });

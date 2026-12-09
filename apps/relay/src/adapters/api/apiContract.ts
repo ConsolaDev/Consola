@@ -10218,10 +10218,35 @@ export interface components {
             /** @description The template’s id, such as `code-review-team`. */
             id: string;
             name: string;
+            /** @description One short line for a list row, such as `Reviews every pull request`. */
+            summary: string;
             description: string;
+            /** @description How the template uses each connection. */
+            connections: {
+                github: components["schemas"]["ConnectionUse"];
+                slack: components["schemas"]["ConnectionUse"];
+            };
+            /** @description The agents its files define, as their `agent.md` describes them: the orchestrator first, then the others in file order. */
+            agents: {
+                /** @description Its folder’s name, as in `agents/<name>/`. */
+                name: string;
+                description: string;
+                /** @enum {string} */
+                agentType: "CUSTOM" | "ORCHESTRATOR" | "TRIAGE" | "SPEC" | "IMPLEMENT" | "REVIEW" | "VERIFY";
+            }[];
+            /** @description The events its enabled automations start a run on, each once, in file order, such as `github` `pull_request_opened`. Empty when only a request starts one (from Slack, or a New session). */
+            starts: {
+                provider: string;
+                event: string;
+            }[];
             /** @description Its files, by path inside a factory's folder, to merge into a factory through the ordinary save. */
             files: components["schemas"]["FactoryFile"][];
         };
+        /**
+         * @description How a template uses a connection: `required`, it cannot work without it; `optional`, it works without it and does more with it; `unused`, it never uses it.
+         * @enum {string}
+         */
+        ConnectionUse: "required" | "optional" | "unused";
         /** @description The runs the caller sees, newest first: every run for owners and admins, the runs of their teams’ factories for a member, and a private run for its person alone. */
         RunList: {
             runs: components["schemas"]["RunSummary"][];
