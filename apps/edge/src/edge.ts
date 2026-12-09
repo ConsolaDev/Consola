@@ -44,8 +44,22 @@ export const KEPT_FOR_GOOD = 'public, max-age=31536000, immutable';
  */
 export const ASKED_AGAIN = 'no-cache';
 
-/** Headers no caller may send on: each is the edge's own to write, or none. */
-const DROPPED = ['host', 'x-forwarded-for', 'x-serverless-authorization', GATEWAY_HOST_HEADER];
+/**
+ * Headers no caller's value may travel on in: the ones the edge writes itself, the host the URL
+ * names, and every other header that names an address. With them goes every header of
+ * Cloudflare's (`cf-`): the gateway passes most headers on to a sandbox, whose pages are
+ * untrusted code.
+ */
+const DROPPED = new Set([
+  'host',
+  'x-forwarded-for',
+  'x-serverless-authorization',
+  GATEWAY_HOST_HEADER,
+  'forwarded',
+  'x-real-ip',
+  'true-client-ip',
+]);
+const isDropped = (name: string) => DROPPED.has(name) || name.startsWith('cf-');
 
 /** The address Cloudflare saw the caller connect from (`CF-Connecting-IP`), as it writes one. */
 const CLIENT_ADDRESS = /^[0-9a-f.:]{2,45}$/i;
@@ -167,8 +181,10 @@ async function forward(
   const target = new URL(origin);
   target.pathname = url.pathname;
   target.search = url.search;
+  // `CF-Connecting-IP` was read above; it goes with the rest of Cloudflare's. Names come
+  // lowercase, and are read whole before any is deleted.
   const headers = new Headers(request.headers);
-  for (const name of DROPPED) headers.delete(name);
+  for (const name of [...headers.keys()]) if (isDropped(name)) headers.delete(name);
   // The client's address alone: the API trusts Cloudflare's addresses to name the client, so a
   // caller's own X-Forwarded-For passed on would let it choose its address.
   headers.set('x-forwarded-for', client);

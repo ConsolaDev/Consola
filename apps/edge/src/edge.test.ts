@@ -137,6 +137,56 @@ describe('what a forwarded request carries', () => {
     expect(sent.headers.get('x-forwarded-for')).toBe(CLIENT_IP);
   });
 
+  it("drops every header of Cloudflare's, on every route, once the client is named", async () => {
+    const cloudflare = {
+      'cf-ipcountry': 'SE',
+      'CF-Ray': '8f1c2d3e4f5a6b7c-ARN',
+      'cf-visitor': '{"scheme":"https"}',
+      'CF-IPCity': 'Stockholm',
+      'cf-worker': 'consola.dev',
+      'cf-access-jwt-assertion': 'eyJ.forged.jwt',
+      'cf-ew-via': '15',
+    };
+    for (const url of [
+      'https://app.consola.dev/api/me',
+      'https://relay.consola.dev/mcp',
+      'https://abc.consola.dev/chat',
+      'https://abc-5173.onconsola.dev/',
+    ]) {
+      const { forwarded } = await world();
+      const { sent } = await forwarded(incoming(url, { headers: cloudflare }));
+      expect(
+        [...sent.headers.keys()].filter((name) => name.startsWith('cf-')),
+        url,
+      ).toEqual([]);
+      expect(sent.headers.get('x-forwarded-for'), url).toBe(CLIENT_IP);
+    }
+  });
+
+  it('drops every address header a caller wrote, but the X-Forwarded-For the edge sets', async () => {
+    const { forwarded } = await world();
+    const { sent } = await forwarded(
+      incoming('https://abc.consola.dev/chat', {
+        headers: {
+          forwarded: 'for=198.51.100.1;proto=https',
+          'X-Real-IP': '198.51.100.2',
+          'True-Client-IP': '198.51.100.3',
+          'x-forwarded-for': '198.51.100.4',
+          'accept-language': 'sv',
+          'x-cfg-version': '3',
+        },
+      }),
+    );
+    for (const name of ['forwarded', 'x-real-ip', 'true-client-ip']) {
+      expect(sent.headers.has(name), name).toBe(false);
+    }
+    expect(sent.headers.get('x-forwarded-for')).toBe(CLIENT_IP);
+    expect(JSON.stringify([...sent.headers])).not.toMatch(/198\.51\.100\./);
+    // Only Cloudflare's own prefix goes: other headers are the caller's to send.
+    expect(sent.headers.get('accept-language')).toBe('sv');
+    expect(sent.headers.get('x-cfg-version')).toBe('3');
+  });
+
   it('sends a Google ID token in X-Serverless-Authorization, never one the caller sent', async () => {
     const { forwarded, google } = await world();
     const { sent } = await forwarded(

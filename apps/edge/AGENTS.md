@@ -41,6 +41,14 @@ Worker to them, so a rule changed on one side fails until the other follows.
   `x-consola-host` is the edge's alone: whatever a caller sent of either is
   dropped first. `Authorization`, cookies, `Origin`, the method and the body
   go on untouched: each service checks its own credentials.
+- **No other address header, and nothing of Cloudflare's, goes on.** Once
+  `CF-Connecting-IP` is read, every incoming `cf-` header is dropped, and so
+  are `Forwarded`, `X-Real-IP` and `True-Client-IP`: the gateway passes most
+  headers on to a sandbox, whose pages are untrusted code, and no
+  caller-written address may survive beside the `X-Forwarded-For` the edge
+  sets. The runtime still adds its own `CF-Worker` to the request it sends,
+  which no Worker can take out, so the gateway must not trust or pass on a
+  `cf-` header either.
 - **The target is the origin with the request's path set on it**, never a
   path resolved against the origin: `new URL('//elsewhere/x', origin)` names
   another host, and the ID token would go with it.
