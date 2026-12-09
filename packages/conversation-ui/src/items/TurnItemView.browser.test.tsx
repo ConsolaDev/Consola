@@ -116,13 +116,19 @@ describe('every item kind', () => {
   it("draws the host's worktree preparation as one quiet line, never as a command", async () => {
     // The orchestration records a first message's wait for its worktree as a command item of the
     // run, in its own words, though no command ran.
+    // Each state with what its item adds: the exit code and output a finished one carries.
     const states = [
-      ['running', 'Preparing worktree', 'Setting up a worktree'],
-      ['completed', 'Workspace ready', 'Set up a worktree'],
-      ['failed', 'Workspace preparation failed', 'The worktree could not be set up'],
-      ['cancelled', 'Workspace preparation cancelled', 'The worktree setup was cancelled'],
+      ['running', 'Preparing worktree', 'Setting up a worktree', {}],
+      ['completed', 'Workspace ready', 'Set up a worktree', { exitCode: 0, outputOmitted: true }],
+      [
+        'failed',
+        'Workspace preparation failed',
+        'The worktree could not be set up',
+        { exitCode: 1, output: 'git worktree add failed' },
+      ],
+      ['cancelled', 'Workspace preparation cancelled', 'The worktree setup was cancelled', {}],
     ] as const;
-    for (const [status, title, words] of states) {
+    for (const [status, title, words, outcome] of states) {
       const base = itemBase(`workspace-preparation-${status}`, 1, status);
       const preparation: OrchestrationV2TurnItem = {
         ...base,
@@ -131,8 +137,7 @@ describe('every item kind', () => {
         type: 'command_execution',
         title,
         input: 'Preparing workspace',
-        ...(status === 'completed' ? { exitCode: 0, outputOmitted: true } : {}),
-        ...(status === 'failed' ? { exitCode: 1, output: 'git worktree add failed' } : {}),
+        ...outcome,
       };
       const { container } = await render(<TurnItemView item={preparation} />);
       const row = container.querySelector('[data-item-kind="command_execution"]');

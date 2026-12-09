@@ -173,7 +173,7 @@ export const machineCommand = (
               const session = sessions?.get(threadId);
               return session === undefined ? null : conversationFolder(session);
             },
-            ...(worktreeTools === undefined ? {} : { extra: worktreeTools }),
+            extra: worktreeTools,
           }),
         );
         yield* mcp.setPort(listening.port);

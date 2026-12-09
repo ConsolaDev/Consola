@@ -25,8 +25,9 @@
  * folder, where the test writes what Claude's commands print.
  */
 import { appendFileSync } from 'node:fs';
-import type { RuntimeMode } from '@consola/conversation';
+import { RuntimeMode } from '@consola/conversation';
 import * as Effect from 'effect/Effect';
+import * as Schema from 'effect/Schema';
 import { machineCommand, runMachineProcess } from '../machine/bin.ts';
 import {
   makeMachineSessions,
@@ -53,6 +54,10 @@ import {
 import { readReplayToolCalls, withToolCalls } from './toolCallReplay.ts';
 
 const [asked = '', mode = 'default', ...argv] = process.argv.slice(2);
+const isRuntimeMode = Schema.is(RuntimeMode);
+if (mode !== 'default' && !isRuntimeMode(mode)) {
+  throw new Error(`The replay's mode must be a runtime mode or "default", not "${mode}".`);
+}
 const outboundFile = process.env.CONSOLA_TEST_OUTBOUND_FILE;
 const recordOutbound =
   outboundFile === undefined || outboundFile === ''
@@ -123,7 +128,7 @@ runMachineProcess(
                 ]),
                 // `--worktrees-dir` as the machine host takes it (the desktop's
                 // `tests/fixtures/machine-host-replay.cjs` forwards main's).
-                { ...machine, ...(mode === 'default' ? {} : { runtimeMode: mode as RuntimeMode }) },
+                isRuntimeMode(mode) ? { ...machine, runtimeMode: mode } : machine,
               ),
             { consolaApps: liveConsolaServer },
           );

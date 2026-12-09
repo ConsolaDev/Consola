@@ -78,6 +78,7 @@ import * as Layer from 'effect/Layer';
 import * as Schema from 'effect/Schema';
 import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
+import type * as Types from 'effect/Types';
 import * as HttpMiddleware from 'effect/http/HttpMiddleware';
 import * as HttpServerRequest from 'effect/http/HttpServerRequest';
 import * as HttpServerResponse from 'effect/http/HttpServerResponse';
@@ -468,21 +469,22 @@ export const hostEnvironment = (options: {
   readonly worktrees?: boolean;
 }): ExecutionEnvironmentDescriptor => {
   const named = options.namesMachine;
+  const capabilities: Types.Mutable<ExecutionEnvironmentDescriptor['capabilities']> = {
+    repositoryIdentity: false,
+    inlineMessageContext: true,
+    freshContext: true,
+    commandOutputStreaming: true,
+  };
+  if (options.sideChats) capabilities.sideChats = true;
+  if (options.subagentThreads) capabilities.subagentThreads = true;
+  if (options.worktrees === true) capabilities.worktrees = true;
   return {
     environmentId: EnvironmentId.make(options.sessionId),
     label: 'Consola host',
     platform: named ? { os: platformOs(), arch: platformArch() } : { os: 'unknown', arch: 'other' },
     serverVersion: named ? HOST_VERSION : GENERIC_SERVER_VERSION,
     orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
-    capabilities: {
-      repositoryIdentity: false,
-      inlineMessageContext: true,
-      freshContext: true,
-      commandOutputStreaming: true,
-      ...(options.sideChats ? { sideChats: true } : {}),
-      ...(options.subagentThreads ? { subagentThreads: true } : {}),
-      ...(options.worktrees === true ? { worktrees: true } : {}),
-    },
+    capabilities,
   };
 };
 

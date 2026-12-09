@@ -7,6 +7,7 @@ import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
+import type * as Types from 'effect/Types';
 
 import * as ProviderInstanceRegistry from '../provider/ProviderInstanceRegistry.ts';
 import * as ProviderAdapter from '@consola/harness-core/server/ProviderAdapter';
@@ -185,14 +186,15 @@ export const layerFromProjectStore: Layer.Layer<
               ),
             ),
           );
-        return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        const policy: Types.Mutable<ProviderAdapter.ProviderAdapterV2RuntimePolicy> = {
           runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
           interactionMode: input.thread.interactionMode,
           cwd,
-          ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
-          ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
-          ...(input.thread.worktreePath === null ? {} : { projectRoot }),
-        });
+        };
+        if (maxRuntimeMode !== undefined) policy.maxRuntimeMode = maxRuntimeMode;
+        if (workspace !== undefined && workspace.folders.length > 0) policy.workspace = workspace;
+        if (input.thread.worktreePath !== null) policy.projectRoot = projectRoot;
+        return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make(policy);
       }),
     });
   }),

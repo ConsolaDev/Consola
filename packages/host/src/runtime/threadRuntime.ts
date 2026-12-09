@@ -836,7 +836,7 @@ export interface OpenPolicy {
    * started with a worktrees folder. Absent, a message that defers its start for a worktree is
    * refused (`WorkspaceStartRefused`) and the handle offers no setup (`worktrees` null).
    */
-  readonly worktrees?: OpenWorktrees;
+  readonly worktrees?: OpenWorktrees | undefined;
   /** For tests: the stream that keeps the snapshot current ends after this many stored events. */
   readonly endEventsAfter?: number;
 }

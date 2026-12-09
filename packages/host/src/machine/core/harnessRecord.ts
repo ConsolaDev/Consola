@@ -38,8 +38,8 @@ type MachineHarness = {
   readonly folderGate: FolderGate;
   /** With `folderGate: 'host'`: what an instance that loads nothing from its folder adds. */
   readonly withoutFolder?: Readonly<Record<string, unknown>>;
-  /** What every instance of the CLI adds, whatever it takes of its folder. */
-  readonly everyInstance?: Readonly<Record<string, unknown>>;
+  /** The CLI's tools every instance turns off, whatever it takes of its folder. */
+  readonly disallowedTools?: readonly string[];
   /**
    * With `folderGate: 'cli'`: the first CLI version whose own gate was seen to keep an untrusted
    * folder out. An older one opens only in a folder its record trusts (`decideCliGate`).
@@ -64,7 +64,7 @@ export const MACHINE_HARNESSES: Readonly<Record<string, MachineHarness>> = {
     driver: 'claudeAgent',
     folderGate: 'host',
     withoutFolder: { settingSources: ['user'] },
-    everyInstance: { disallowedTools: CLAUDE_DISALLOWED_TOOLS },
+    disallowedTools: CLAUDE_DISALLOWED_TOOLS,
   },
   // `codex app-server` keeps an untrusted folder's `.codex` layer out itself (seen with codex-cli
   // 0.172.0, CON-234); an older Codex may not, so it opens only where its record trusts the folder.
@@ -174,6 +174,12 @@ export function harnessInstanceOf(
   if (!Schema.is(ProviderInstanceId)(instanceId)) {
     return { refused: `Harness ${record.id}'s id is too long for an instance id.` };
   }
+  const onRecord = {
+    binaryPath: record.binaryPath ?? '',
+    homePath: record.configDir ?? '',
+    launchArgs: launchArgsOf(record.extraArgs),
+  };
+  const settings = folderSettings === 'none' ? { ...onRecord, ...known.withoutFolder } : onRecord;
   return {
     harness: known.harness,
     instanceId: ProviderInstanceId.make(instanceId),
@@ -182,25 +188,14 @@ export function harnessInstanceOf(
       driver: ProviderDriverKind.make(known.driver),
       displayName: record.id,
       enabled: true,
-      config: {
-        binaryPath: record.binaryPath ?? '',
-        homePath: record.configDir ?? '',
-        launchArgs: launchArgsOf(record.extraArgs),
-        ...(folderSettings === 'none' ? known.withoutFolder : {}),
-        ...(known.everyInstance === undefined ? {} : cloneSettings(known.everyInstance)),
-      },
+      // Each instance its own copy of the list, so no two share one.
+      config:
+        known.disallowedTools === undefined
+          ? settings
+          : { ...settings, disallowedTools: [...known.disallowedTools] },
     },
   };
 }
-
-/** Whether a setting's value is a list. */
-const isList = (value: unknown): value is readonly unknown[] => Array.isArray(value);
-
-/** A copy of settings to write into an instance, its lists copied, so no two instances share one. */
-const cloneSettings = (settings: Readonly<Record<string, unknown>>): Record<string, unknown> =>
-  Object.fromEntries(
-    Object.entries(settings).map(([key, value]) => [key, isList(value) ? [...value] : value]),
-  );
 
 /** What a record's sessions on `instanceId` take of their folders, or null for another's. */
 export function folderSettingsOfInstance(

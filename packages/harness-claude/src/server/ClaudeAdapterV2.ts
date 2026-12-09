@@ -2654,7 +2654,7 @@ export function makeClaudeQueryOptions(input: {
    * session loads its project configuration from there (`projectConfigRoot`), never from the
    * worktree's branch.
    */
-  readonly projectRoot?: string;
+  readonly projectRoot?: string | undefined;
   /** The thread's other folders: listed in the system prompt and granted as directories. */
   readonly workspace?: ProviderAdapter.ProviderAdapterV2RuntimePolicy['workspace'];
   readonly attachmentsDir?: string;
@@ -2824,8 +2824,6 @@ export function makeClaudeQueryOptions(input: {
     ...threadIdentity,
     ...(input.resumeSessionAt === undefined ? {} : { resumeSessionAt: input.resumeSessionAt }),
     ...(input.allowedTools === undefined ? {} : { allowedTools: [...input.allowedTools] }),
-    ...(disallowedTools === undefined ? {} : { disallowedTools }),
-    ...(projectConfigRoot === undefined ? {} : { projectConfigRoot }),
     ...(input.canUseTool === undefined ? {} : { canUseTool: input.canUseTool }),
     ...(input.allowDangerouslySkipPermissions === true
       ? { allowDangerouslySkipPermissions: true }
@@ -2895,6 +2893,8 @@ export function makeClaudeQueryOptions(input: {
       : { plugins: pluginDirectories.map((path) => ({ type: 'local' as const, path })) }),
     ...(Object.keys(extraArgs).length === 0 ? {} : { extraArgs }),
   };
+  if (disallowedTools !== undefined) options.disallowedTools = disallowedTools;
+  if (projectConfigRoot !== undefined) options.projectConfigRoot = projectConfigRoot;
   const additionalDirectories = [
     ...(input.cwd === null ? [] : [input.cwd]),
     ...(input.workspace?.extraRoots ?? []),
@@ -14784,9 +14784,7 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
             resume: shouldResume,
             ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
             cwd: turnInput.runtimePolicy.cwd,
-            ...(turnInput.runtimePolicy.projectRoot === undefined
-              ? {}
-              : { projectRoot: turnInput.runtimePolicy.projectRoot }),
+            projectRoot: turnInput.runtimePolicy.projectRoot,
             ...(turnInput.runtimePolicy.workspace === undefined
               ? {}
               : { workspace: turnInput.runtimePolicy.workspace }),

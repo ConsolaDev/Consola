@@ -462,7 +462,7 @@ const makeSessions = (
             textModel: 'none',
             stop: 'commands',
             running: 'machine',
-            ...(worktrees === null ? {} : { worktrees: worktrees.open }),
+            worktrees: worktrees === null ? undefined : worktrees.open,
           }).pipe(
             Scope.provide(scope),
             Effect.onError(() => Scope.close(scope, Exit.void)),

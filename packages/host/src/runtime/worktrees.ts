@@ -54,10 +54,12 @@ import * as Fiber from 'effect/Fiber';
 import * as FileSystem from 'effect/FileSystem';
 import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
+import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
 import type * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
 import * as Stream from 'effect/Stream';
+import type * as Types from 'effect/Types';
 import * as Orchestrator from '@consola/orchestration/orchestration-v2/Orchestrator.ts';
 import * as ProjectionStore from '@consola/orchestration/orchestration-v2/ProjectionStore.ts';
 import * as WorktreeSetupTracker from '@consola/orchestration/project/WorktreeSetupTracker.ts';
@@ -90,6 +92,34 @@ import {
 } from '../core/worktrees.ts';
 import type { Composition, OpenWorktrees, ThreadHandle } from './threadRuntime.ts';
 import type { ExtraTools } from './consolaMcp.ts';
+
+/** Whether a cause is an interruption alone, which then carries none of the effect's failures. */
+const interruptsOnly = <E>(cause: Cause.Cause<E>): cause is Cause.Cause<never> =>
+  Cause.hasInterruptsOnly(cause);
+
+/** Passes every cause to its handler but an interruption alone, which goes on as it is. */
+const exceptInterrupts = <E>(
+  cause: Cause.Cause<E>,
+): Result.Result<Cause.Cause<E>, Cause.Cause<never>> =>
+  interruptsOnly(cause) ? Result.fail(cause) : Result.succeed(cause);
+
+/** A thread's binding to its worktree, as the host dispatches it. */
+type ThreadMetadataUpdate = Extract<OrchestrationV2Command, { type: 'thread.metadata.update' }>;
+
+/** What a preparation made and did, which a failure takes back. */
+interface PreparationMade {
+  folder: string | null;
+  branch: string | null;
+  claimed: string | null;
+  bound: string | null;
+  released: boolean;
+}
+
+/** What a handoff made, and whether it handed the folder over to the move. */
+interface HandoffMade {
+  folder: string | null;
+  handedOver: boolean;
+}
 
 /** One open session, as the worktree host reads it: its thread, its folder and its handle. */
 export interface WorktreeSession {
@@ -228,13 +258,11 @@ export const renameTemporaryBranch = <E1, E2>(
       Effect.tap((taken) => Effect.sync(() => ports.renamed(taken))),
       Effect.uninterruptible,
       Effect.map((taken): string | null => taken),
-      Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.failCause(cause as Cause.Cause<never>)
-          : Effect.logWarning(
-              `A worktree keeps its temporary branch: it could not be renamed to ${named}.`,
-              cause,
-            ).pipe(Effect.as(null)),
+      Effect.catchCauseFilter(exceptInterrupts, (cause) =>
+        Effect.logWarning(
+          `A worktree keeps its temporary branch: it could not be renamed to ${named}.`,
+          cause,
+        ).pipe(Effect.as(null)),
       ),
     );
     if (branch === null) return null;
@@ -395,10 +423,8 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
     orchestrator
       .dispatch(command)
       .pipe(
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.failCause(cause as Cause.Cause<never>)
-            : Effect.fail(new WorktreeStepFailed({ words: wordsOf(cause) })),
+        Effect.catchCauseFilter(exceptInterrupts, (cause) =>
+          Effect.fail(new WorktreeStepFailed({ words: wordsOf(cause) })),
         ),
       );
 
@@ -430,12 +456,10 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
         Effect.provideContext(context),
         Effect.timeoutOption(BRANCH_NAME_TIMEOUT),
         Effect.map((named) => (Option.isSome(named) ? consolaBranch(named.value.branch) : null)),
-        Effect.catchCause((cause) =>
-          Cause.hasInterruptsOnly(cause)
-            ? Effect.failCause(cause as Cause.Cause<never>)
-            : Effect.logWarning('A worktree branch name could not be generated.', cause).pipe(
-                Effect.as(null),
-              ),
+        Effect.catchCauseFilter(exceptInterrupts, (cause) =>
+          Effect.logWarning('A worktree branch name could not be generated.', cause).pipe(
+            Effect.as(null),
+          ),
         ),
       );
 
@@ -603,14 +627,13 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
         yield* unbind(bound, 'unbind-missing');
       }
 
-      /** What this preparation made and did, which a failure takes back. */
-      const made: {
-        folder: string | null;
-        branch: string | null;
-        claimed: string | null;
-        bound: string | null;
-        released: boolean;
-      } = { folder: null, branch: null, claimed: null, bound: null, released: false };
+      const made: PreparationMade = {
+        folder: null,
+        branch: null,
+        claimed: null,
+        bound: null,
+        released: false,
+      };
       const bind = (worktreePath: string, branch: string | null) =>
         dispatch({
           type: 'thread.metadata.update',
@@ -1037,7 +1060,7 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
         cwd: projection.thread.worktreePath ?? session.projectRoot,
         refKind: 'local',
         limit: read.limit,
-        ...(read.query === undefined ? {} : { query: read.query }),
+        query: read.query,
       }),
     );
     return listAnswer({
@@ -1070,7 +1093,7 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
     readonly session: WorktreeSession;
     readonly folder: string;
     readonly branch: string;
-    readonly continuation?: string;
+    readonly continuation?: string | undefined;
     readonly before: ReadonlySet<string>;
   }) => {
     const { session, folder, branch } = input;
@@ -1083,24 +1106,21 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
         Effect.timeoutOption(HANDOFF_SETTLE_TIMEOUT),
       );
       const handoffId = randomUUID();
-      yield* dispatch({
+      const update: Types.Mutable<ThreadMetadataUpdate> = {
         type: 'thread.metadata.update',
         commandId: CommandId.make(hostCommandId(threadId, `worktree-handoff:${handoffId}`)),
         threadId,
         worktreePath: folder,
         branch,
         expectedWorktreePath: null,
-        ...(input.continuation === undefined
-          ? {}
-          : {
-              continuation: {
-                messageId: MessageId.make(
-                  hostMessageId(threadId, `worktree-continuation:${handoffId}`),
-                ),
-                text: input.continuation,
-              },
-            }),
-      }).pipe(Effect.uninterruptible);
+      };
+      if (input.continuation !== undefined) {
+        update.continuation = {
+          messageId: MessageId.make(hostMessageId(threadId, `worktree-continuation:${handoffId}`)),
+          text: input.continuation,
+        };
+      }
+      yield* dispatch(update).pipe(Effect.uninterruptible);
       bound = true;
     }).pipe(
       Effect.catchCause((cause) =>
@@ -1191,10 +1211,7 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
               startPoint(projectRoot, baseRef, read.startFromOrigin ?? true),
             );
             const folder = yield* claimFolder(projectRoot, branch);
-            const made: { folder: string | null; handedOver: boolean } = {
-              folder: null,
-              handedOver: false,
-            };
+            const made: HandoffMade = { folder: null, handedOver: false };
             const moved = yield* Effect.gen(function* () {
               yield* restore(
                 noHooks(
@@ -1233,9 +1250,7 @@ export const makeWorktreeHost = Effect.fn('makeWorktreeHost')(function* (
                 session,
                 folder,
                 branch,
-                ...(read.continuationPrompt === undefined
-                  ? {}
-                  : { continuation: read.continuationPrompt }),
+                continuation: read.continuationPrompt,
                 before: handoffItemIds(session.handle.snapshot()),
               }).pipe(Effect.forkIn(hostScope));
               return handoffAnswer({

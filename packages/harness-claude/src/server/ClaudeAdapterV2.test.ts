@@ -447,15 +447,18 @@ describe('ClaudeAdapterV2 runtime query policy', () => {
   });
 
   it("refuses the instance's own disallowed tools beside the turn's", () => {
-    const query = (settings: typeof DEFAULT_CLAUDE_SETTINGS, disallowedTools?: string[]) =>
-      ClaudeAdapterV2.makeClaudeQueryOptions({
+    const query = (settings: typeof DEFAULT_CLAUDE_SETTINGS, disallowedTools?: string[]) => {
+      const input = {
         modelSelection: CLAUDE_TEST_MODEL_SELECTION,
         nativeThreadId: 'disallowed-tools',
         resume: false,
         cwd: '/workspace',
         settings,
-        ...(disallowedTools === undefined ? {} : { disallowedTools }),
-      });
+      };
+      return ClaudeAdapterV2.makeClaudeQueryOptions(
+        disallowedTools === undefined ? input : { ...input, disallowedTools },
+      );
+    };
     assert.isUndefined(query(DEFAULT_CLAUDE_SETTINGS).disallowedTools);
     const host = { ...DEFAULT_CLAUDE_SETTINGS, disallowedTools: ['EnterWorktree', 'ExitWorktree'] };
     assert.deepEqual(query(host).disallowedTools, ['EnterWorktree', 'ExitWorktree']);
@@ -475,7 +478,7 @@ describe('ClaudeAdapterV2 runtime query policy', () => {
         resume: false,
         cwd,
         settings: DEFAULT_CLAUDE_SETTINGS,
-        ...(projectRoot === undefined ? {} : { projectRoot }),
+        projectRoot,
       });
     const inWorktree = query('/worktrees/catalog-portal-1a2b3c4d', '/workspace/catalog-portal');
     assert.equal(inWorktree.cwd, '/worktrees/catalog-portal-1a2b3c4d');
@@ -6225,7 +6228,7 @@ describe('ClaudeAdapterV2 background wake turns', () => {
                     runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
                       ...CLAUDE_TEST_RUNTIME_POLICY,
                       cwd: worktree,
-                      ...(projectRoot === undefined ? {} : { projectRoot }),
+                      projectRoot,
                     }),
                   }),
                 );

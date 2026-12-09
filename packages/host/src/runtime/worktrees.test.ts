@@ -439,9 +439,9 @@ describe('a conversation’s own worktree', () => {
           // Nothing under the orchestration's own worktrees folder, and its setting never written.
           const own = Context.get(session.context, ServerConfig.ServerConfig).worktreesDir;
           expect(existsSync(own) ? readdirSync(own) : []).toEqual([]);
-          const settings = JSON.parse(
+          const settings: unknown = JSON.parse(
             readFileSync(join(session.stateDir, 'userdata', 'settings.json'), 'utf8'),
-          ) as Record<string, unknown>;
+          );
           expect(settings).not.toHaveProperty('worktreesDirectory');
           // A second first message is no first message.
           const again = yield* handle

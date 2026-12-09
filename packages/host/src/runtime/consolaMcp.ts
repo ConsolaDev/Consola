@@ -222,7 +222,7 @@ export type ExtraTools = {
 export const consolaToolServer = (options: {
   readonly mcp: Pick<ConsolaMcp, 'threadForToken' | 'expectedHost'>;
   readonly folderOf: (threadId: ThreadId) => string | null;
-  readonly extra?: ExtraTools;
+  readonly extra?: ExtraTools | undefined;
 }): McpToolServer => ({
   tools: [...CONSOLA_APP_TOOLS, ...(options.extra?.tools ?? [])],
   resources: CONSOLA_APP_RESOURCES,

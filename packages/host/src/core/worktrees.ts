@@ -19,6 +19,7 @@ import {
 import type { BranchNamingOptions } from '@consola/harness-core';
 import { formatGeneratedBranchName } from '@consola/harness-core/shared/git';
 import * as Duration from 'effect/Duration';
+import type * as Types from 'effect/Types';
 import type { ToolAnswer, ToolListing } from './mcpProtocol.ts';
 
 /** A temporary branch: `consola/` and eight hex digits. */
@@ -275,7 +276,18 @@ const WORKTREE_TOOL_NAMES: ReadonlySet<string> = new Set(WORKTREE_TOOLS.map((too
 /** Whether `name` is one of the worktree tools. */
 export const isWorktreeTool = (name: string): boolean => WORKTREE_TOOL_NAMES.has(name);
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+/** The fields a worktree tool's arguments may hold, each still to be read. */
+interface ToolArgFields {
+  readonly branch?: unknown;
+  readonly baseRef?: unknown;
+  readonly startFromOrigin?: unknown;
+  readonly continuationPrompt?: unknown;
+  readonly query?: unknown;
+  readonly limit?: unknown;
+}
+
+/** Whether the arguments are an object, whose fields are then read one by one. */
+const isArgObject = (value: unknown): value is ToolArgFields =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** What a handoff asked for, read from its arguments. */
@@ -292,7 +304,7 @@ export function readHandoffArgs(
   args: unknown,
 ): HandoffArgs | { readonly ok: false; readonly error: string } {
   if (args === undefined || args === null) return { ok: true };
-  if (!isRecord(args)) return { ok: false, error: `${WORKTREE_HANDOFF_TOOL} takes an object.` };
+  if (!isArgObject(args)) return { ok: false, error: `${WORKTREE_HANDOFF_TOOL} takes an object.` };
   const { branch, baseRef, startFromOrigin, continuationPrompt } = args;
   if (branch !== undefined && (typeof branch !== 'string' || branch.length > 200)) {
     return { ok: false, error: '`branch` must be a branch name, as text.' };
@@ -314,15 +326,12 @@ export function readHandoffArgs(
       error: `\`continuationPrompt\` must be a message of at most ${CONTINUATION_MAX_LENGTH} characters.`,
     };
   }
-  return {
-    ok: true,
-    ...(typeof branch === 'string' && branch.trim() !== ''
-      ? { branch: consolaBranch(branch) }
-      : {}),
-    ...(typeof baseRef === 'string' ? { baseRef } : {}),
-    ...(typeof startFromOrigin === 'boolean' ? { startFromOrigin } : {}),
-    ...(typeof continuationPrompt === 'string' ? { continuationPrompt } : {}),
-  };
+  const read: Types.Mutable<HandoffArgs> = { ok: true };
+  if (typeof branch === 'string' && branch.trim() !== '') read.branch = consolaBranch(branch);
+  if (typeof baseRef === 'string') read.baseRef = baseRef;
+  if (typeof startFromOrigin === 'boolean') read.startFromOrigin = startFromOrigin;
+  if (typeof continuationPrompt === 'string') read.continuationPrompt = continuationPrompt;
+  return read;
 }
 
 /** A list's arguments, or why they cannot be read, in words. */
@@ -331,7 +340,7 @@ export function readListArgs(
 ):
   | { readonly ok: true; readonly query?: string; readonly limit: number }
   | { readonly ok: false; readonly error: string } {
-  const fields = isRecord(args) ? args : {};
+  const fields: ToolArgFields = isArgObject(args) ? args : {};
   const { query, limit = LIST_DEFAULT_LIMIT } = fields;
   if (query !== undefined && (typeof query !== 'string' || query.length > 256)) {
     return { ok: false, error: '`query` must be text of at most 256 characters.' };
@@ -345,7 +354,7 @@ export function readListArgs(
     return { ok: false, error: `\`limit\` must be a whole number from 1 to ${LIST_MAX_LIMIT}.` };
   }
   const trimmed = typeof query === 'string' ? query.trim() : '';
-  return { ok: true, ...(trimmed === '' ? {} : { query: trimmed }), limit };
+  return trimmed === '' ? { ok: true, limit } : { ok: true, query: trimmed, limit };
 }
 
 /** What of a thread decides when a handoff may move it (`handoffSettled`). */

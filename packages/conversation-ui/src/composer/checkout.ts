@@ -203,6 +203,12 @@ export function lockedWords(where: ComposerCheckoutWhere): LockedWords {
   };
 }
 
+/** The branches a base search shows, and how many more it matched. */
+export interface BaseMatches {
+  readonly shown: readonly string[];
+  readonly more: number;
+}
+
 /**
  * The branches whose names hold `query` (any case, each word of it), in the app's order, at most
  * `limit` of them, and how many more matched.
@@ -211,7 +217,7 @@ export function matchingBases(
   bases: readonly string[],
   query: string,
   limit = BASES_SHOWN,
-): { readonly shown: readonly string[]; readonly more: number } {
+): BaseMatches {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matched = bases.filter((base) => {
     const name = base.toLowerCase();
