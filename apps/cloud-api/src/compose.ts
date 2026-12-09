@@ -60,6 +60,7 @@ import { createSlackStores } from './company/adapters/persistence/slackStores.js
 import { createBoundSealer, createSecretSealer } from './company/adapters/sealing/secretSealer.js';
 import { createConnectionStore } from './company/adapters/persistence/connections.js';
 import { createRelayTokenStore } from './company/adapters/persistence/relayTokenStore.js';
+import { createGoogleIdTokens } from './company/adapters/relay/googleIdTokens.js';
 import { createRelayProbe } from './company/adapters/relay/relayProbe.js';
 import { createRelayTokens } from './company/adapters/relay/relayTokens.js';
 import { createSlackInstallStateSigner } from './company/adapters/slack/installStateSigner.js';
@@ -446,11 +447,23 @@ export async function composeApi(
   // only with a relay configured; with none, a connection is saved `unchecked`.
   const connectionStore = createConnectionStore(db.company);
   const { relay } = config;
+  // On Cloud Run, the internal door admits only the API's service account: each call carries its
+  // Google ID token, kept a while, so the logger scrubs it while it is held.
+  const relayIdTokens =
+    relay?.internalIdToken === 'google'
+      ? createGoogleIdTokens({ audience: relay.internalUrl, clock: systemClock })
+      : undefined;
+  if (relayIdTokens) held.push(() => relayIdTokens.heldTokens());
   const mcpConnections = createMcpConnections({
     store: connectionStore,
     sealer: boundSealer,
     probe: relay
-      ? createRelayProbe({ internalUrl: relay.internalUrl, secret: relay.secret, log })
+      ? createRelayProbe({
+          internalUrl: relay.internalUrl,
+          secret: relay.secret,
+          idTokens: relayIdTokens,
+          log,
+        })
       : null,
     teams: company.teams,
     factories: company.factories,

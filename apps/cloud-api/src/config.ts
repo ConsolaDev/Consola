@@ -90,7 +90,8 @@ export type GatewayConfig = {
  * The relay (`apps/relay`), which carries a cloud run's MCP calls out to the servers its factory
  * connects, with their credentials: the secret it presents to the app's relay routes and the app
  * presents to its internal door, where its run door is, and where its internal door is. None is
- * set without the others. The secret is never logged.
+ * set without the others. The secret is never logged. Beside them, how the app signs its calls to
+ * the internal door when the platform in front of it asks (`RELAY_INTERNAL_ID_TOKEN`).
  */
 export type RelayConfig = {
   /** `RELAY_SECRET`: what the relay presents (`Authorization: Bearer`), and the app presents it. */
@@ -99,6 +100,14 @@ export type RelayConfig = {
   url: string;
   /** `RELAY_INTERNAL_URL`: the internal door's origin, the one address the app calls for MCP. */
   internalUrl: string;
+  /**
+   * `RELAY_INTERNAL_ID_TOKEN`: `google` when the internal door is a Cloud Run service that only the
+   * API's service account may invoke. Then every call to it also carries a Google ID token from
+   * the metadata server, for the door's own origin, in `X-Serverless-Authorization`, beside
+   * `Authorization: Bearer <RELAY_SECRET>`. Null when unset: the calls carry the secret alone. It
+   * names a kind of token and holds none.
+   */
+  internalIdToken: 'google' | null;
 };
 
 /**
@@ -514,6 +523,19 @@ function relaySettingProblems(values: Record<RelaySetting, string | undefined>):
 }
 
 /**
+ * One problem when `RELAY_INTERNAL_ID_TOKEN` is set with no `RELAY_INTERNAL_URL`: it says how the
+ * app signs its calls to the relay's internal door, so it means nothing without one.
+ */
+function relayIdTokenProblems(input: Record<string, string | undefined>): string[] {
+  if (input.RELAY_INTERNAL_ID_TOKEN === undefined || input.RELAY_INTERNAL_URL !== undefined) {
+    return [];
+  }
+  return [
+    "RELAY_INTERNAL_ID_TOKEN: needs RELAY_INTERNAL_URL (and the relay's other two settings): it says how the API signs its calls to the relay's internal door",
+  ];
+}
+
+/**
  * One problem when `RELAY_SECRET` is the very value of another caller's secret: the gateway faces
  * the internet and the runner a sandbox, and a shared value would let either use the relay's
  * routes. Never quotes a value.
@@ -727,6 +749,12 @@ const rawEnv = z.object({
     )
     .transform((value) => originOf(value) as string)
     .optional(),
+  RELAY_INTERNAL_ID_TOKEN: z
+    .enum(['google'], {
+      error:
+        "must be google (each call to the relay's internal door then carries the API's Google ID token, for a relay on Cloud Run), or unset",
+    })
+    .optional(),
   SESSION_GATEWAY_URL: z
     .string()
     .transform((value, context) => {
@@ -786,6 +814,7 @@ const OPTIONAL = [
   ...POOL_SETTINGS,
   ...GATEWAY_SETTINGS,
   ...RELAY_SETTINGS,
+  'RELAY_INTERNAL_ID_TOKEN',
   ...EMAIL_SETTINGS,
   ...GITHUB_SIGN_IN_SETTINGS,
   'CONNECTION_SECRETS_KEY',
@@ -963,7 +992,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     RELAY_URL: input.RELAY_URL,
     RELAY_INTERNAL_URL: input.RELAY_INTERNAL_URL,
   });
-  const relayShared = relaySecretProblems(input);
+  const relayWrong = [...relaySecretProblems(input), ...relayIdTokenProblems(input)];
   const runnerPool = [...poolProblems(input), ...previousSecretProblems(input)];
   const appDocumentsWrong = appDocumentsProblems(input);
   const sandboxLinksWrong = sandboxLinksProblems(input);
@@ -984,7 +1013,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     runnerMissing.length > 0 ||
     gatewayMissing.length > 0 ||
     relayMissing.length > 0 ||
-    relayShared.length > 0 ||
+    relayWrong.length > 0 ||
     runnerPool.length > 0 ||
     appDocumentsWrong.length > 0 ||
     sandboxLinksWrong.length > 0 ||
@@ -1001,7 +1030,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
       ...runnerMissing,
       ...gatewayMissing,
       ...relayMissing,
-      ...relayShared,
+      ...relayWrong,
       ...runnerPool,
       ...appDocumentsWrong,
       ...sandboxLinksWrong,
@@ -1072,7 +1101,12 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
         : null,
     relay:
       relaySecret !== undefined && relayUrl !== undefined && relayInternalUrl !== undefined
-        ? { secret: relaySecret, url: relayUrl, internalUrl: relayInternalUrl }
+        ? {
+            secret: relaySecret,
+            url: relayUrl,
+            internalUrl: relayInternalUrl,
+            internalIdToken: parsed.RELAY_INTERNAL_ID_TOKEN ?? null,
+          }
         : null,
     email:
       resendApiKey !== undefined && emailFrom !== undefined
