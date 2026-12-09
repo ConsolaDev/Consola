@@ -17,7 +17,7 @@ import {
 import { SLACK_VIA_WORDS } from './runWords';
 
 /**
- * Cloud sessions as the web app sees them: each a sandbox the workspace's runner runs, with an
+ * Cloud sessions as the web app sees them: each a sandbox a runner of Consola's pool runs, with an
  * agent CLI working in it. The page shows one as its run's conversation (Runs): an agent run,
  * started by an automation of a factory's agent team when a pull request opens, by a request from
  * Slack, or by a person from a factory's New session page (`origin` names what started it,

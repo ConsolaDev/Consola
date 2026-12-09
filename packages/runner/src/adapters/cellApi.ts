@@ -3,6 +3,7 @@ import {
   readRenewal,
   readRunnerWork,
   readSessionClaim,
+  SESSION_CLAIM_MAX_BYTES,
   WORK_POLL_SECONDS,
 } from '@consola/runner-protocol';
 import type {
@@ -40,8 +41,10 @@ import type { paths } from './api/apiContract.ts';
  *   failure or timeout is `CellUnreachable`. It is `refused` for 400 and 413 alone (the cell read
  *   the call and refused it, so the same call is never sent again), and the caller tries any other
  *   again.
- * - **A body is read up to `ANSWER_MAX_BYTES`**, whatever its status, by the one `fetch` the
- *   client is given. A redirect is never followed, so the token goes to the cell alone.
+ * - **A body is read up to `ANSWER_MAX_BYTES`**, whatever its status, by the `fetch` the client
+ *   is given; a claim's up to the protocol's `SESSION_CLAIM_MAX_BYTES`, since it carries its
+ *   session's whole start. Past it the cell is unreachable. A redirect is never followed, so the
+ *   token goes to the cell alone.
  * - **A session's id is one encoded path segment**, whatever it holds.
  * - **No line holds the token, a body, a key or a git token**: it names a route and a status, or
  *   a reader's reason (which names a field, never its contents).
@@ -67,7 +70,10 @@ export const WORK_CALL_TIMEOUT = Duration.seconds(WORK_POLL_SECONDS + 10);
 /** Every other call is short. */
 export const CELL_CALL_TIMEOUT = Duration.seconds(30);
 
-/** The most of an answer read: a claim or a record answer is small. */
+/**
+ * The most of an answer read but a claim's: the work, a renewal and a record's answer are small.
+ * A claim's is read up to `SESSION_CLAIM_MAX_BYTES`.
+ */
 const ANSWER_MAX_BYTES = 1024 * 1024;
 
 export type CellApi = {
@@ -136,38 +142,42 @@ function isChunk(value: unknown): value is Chunk {
   return value.done === true || ('value' in value && value.value instanceof Uint8Array);
 }
 
-/** `fetch`, with the body read up to `ANSWER_MAX_BYTES` and handed back whole. */
-async function cappedFetch(request: Request): Promise<Response> {
-  // @effect-diagnostics-next-line globalFetch:off - `openapi-fetch` takes a `fetch`; this one caps the body
-  const response = await fetch(request);
-  if (response.body === null || response.status === 204) {
-    return new Response(null, { status: response.status, headers: response.headers });
-  }
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const next: unknown = await reader.read();
-    if (!isChunk(next)) throw new CellUnreachable({ problem: 'answer unreadable', refused: false });
-    if (next.done) break;
-    const value = next.value;
-    size += value.byteLength;
-    if (size > ANSWER_MAX_BYTES) {
-      await reader.cancel();
-      throw new CellUnreachable({ problem: 'answer too large', refused: false });
+/** `fetch`, with the body read up to `maxBytes` and handed back whole. */
+const cappedFetch =
+  (maxBytes: number) =>
+  async (request: Request): Promise<Response> => {
+    // @effect-diagnostics-next-line globalFetch:off - `openapi-fetch` takes a `fetch`; this one caps the body
+    const response = await fetch(request);
+    if (response.body === null || response.status === 204) {
+      return new Response(null, { status: response.status, headers: response.headers });
     }
-    chunks.push(value);
-  }
-  return new Response(Buffer.concat(chunks), {
-    status: response.status,
-    headers: response.headers,
-  });
-}
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const next: unknown = await reader.read();
+      if (!isChunk(next)) {
+        throw new CellUnreachable({ problem: 'answer unreadable', refused: false });
+      }
+      if (next.done) break;
+      const value = next.value;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel();
+        throw new CellUnreachable({ problem: 'answer too large', refused: false });
+      }
+      chunks.push(value);
+    }
+    return new Response(Buffer.concat(chunks), {
+      status: response.status,
+      headers: response.headers,
+    });
+  };
 
 export function makeCellApi(options: CellApiOptions): CellApi {
   const client = createClient<paths>({
     baseUrl: options.apiUrl,
-    fetch: cappedFetch,
+    fetch: cappedFetch(ANSWER_MAX_BYTES),
     redirect: 'error',
     headers: { authorization: `Bearer ${options.token}`, accept: 'application/json' },
   });
@@ -237,6 +247,8 @@ export function makeCellApi(options: CellApiOptions): CellApi {
           params: pathOf(sessionId),
           body: call,
           signal,
+          // A claim carries its session's whole start: an agent run's prompt and files among it.
+          fetch: cappedFetch(SESSION_CLAIM_MAX_BYTES),
           ...bearer,
         }),
       );

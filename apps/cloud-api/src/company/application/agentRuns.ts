@@ -235,8 +235,8 @@ async function teamServers(
  * 4. the protocol refuses its start (`agent_run_invalid`, its reason logged).
  *
  * The start carries the skills of the installed plugins that fit; the others are named in one log
- * line. The run is then recorded `starting`, on the runner the pool assigns (none in the shared
- * pool), and queued with its way to its agents' servers (`handAgentRun`, then `queueOnPool`), as a
+ * line. The run is then recorded `starting`, with no runner (the runner that claims its lease runs
+ * it), and queued with its way to its agents' servers (`handAgentRun`, then `queueOnPool`), as a
  * person's session is.
  */
 export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promise<CloudSession> {
@@ -248,7 +248,7 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
 
   let code: CellFailureCode | null = null;
   let error: string | null = null;
-  let facts: (StartFacts & { assignedRunner: string | null }) | null = null;
+  let facts: StartFacts | null = null;
   const planned = (skills: InstalledSkills) => agentRunStart(team, automation, event, id, skills);
   // Who is in the run does not turn on its skills, so its servers are checked before they are read.
   const bare = planned(installedSkillsOf([]));
@@ -298,7 +298,7 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
     hostUrl: null,
     error,
     errorCode: code,
-    runnerId: code === null ? (facts?.assignedRunner ?? null) : null,
+    runnerId: null,
     createdAt: now,
     endedAt: code === null ? null : now,
     origin: agentRunOrigin(factory, automation, event),
@@ -350,10 +350,10 @@ export async function recordAgentRun(
  * change that lands (`update`'s compare-and-set won), the session is read again and, for an agent
  * run, its run recorded again from what the run already holds (its factory version, its text and
  * when it was made) and the session as it is now. Every writer of a session goes through it (a
- * runner's update, its `hello`, a person's stop, a start handed over), so none can move a session
- * without its run. A run the app holds no record of is left alone and logged: the record made as
- * the session started is the only one that may create it. Who started the run (the person who
- * asked in Slack) is the run's own, kept from that first record.
+ * runner's update, the pool's sweep, a person's stop, a start handed over), so none can move a
+ * session without its run. A run the app holds no record of is left alone and logged: the record
+ * made as the session started is the only one that may create it. Who started the run (the person
+ * who asked in Slack) is the run's own, kept from that first record.
  */
 export function keepingRunsInStep(
   sessions: CloudSessionStore,

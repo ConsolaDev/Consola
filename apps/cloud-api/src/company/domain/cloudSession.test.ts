@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  belongsToRunner,
-  endReported,
   isSeenBy,
   nextStatus,
   readStartRequest,
@@ -21,7 +19,7 @@ const session = (status: CloudSessionStatus): CloudSession => ({
   hostUrl: null,
   error: null,
   errorCode: null,
-  runnerId: 'runner-1',
+  runnerId: null,
   createdAt: 100,
   endedAt: null,
   origin: null,
@@ -72,22 +70,6 @@ describe('transition', () => {
   });
 });
 
-describe('endReported', () => {
-  it.each([
-    // A live session takes the end a runner reported, `starting` included: its `running` may have
-    // been lost while the runner's socket was down.
-    ['starting', 'stopped', 'stopped'],
-    ['starting', 'failed', 'failed'],
-    ['running', 'stopped', 'stopped'],
-    ['running', 'failed', 'failed'],
-    // An ended session keeps its own end.
-    ['stopped', 'failed', 'stopped'],
-    ['failed', 'stopped', 'failed'],
-  ] as const)('%s reported %s is %s', (current, reported, expected) => {
-    expect(endReported(current, reported)).toBe(expected);
-  });
-});
-
 describe('runnerFailure', () => {
   it("keeps the runner's message, with no code of the app's", () => {
     expect(runnerFailure('clone-failed')).toEqual({ error: 'clone-failed', errorCode: null });
@@ -95,16 +77,6 @@ describe('runnerFailure', () => {
 
   it("gives a failure the runner left unexplained the app's code, so it is never neither", () => {
     expect(runnerFailure(undefined)).toEqual({ error: null, errorCode: 'runner_failed' });
-  });
-});
-
-describe('belongsToRunner', () => {
-  it('is true only for the runner the row names, in its workspace', () => {
-    const row = session('running');
-    expect(belongsToRunner(row, { workspaceId: 'acme', runnerId: 'runner-1' })).toBe(true);
-    expect(belongsToRunner(row, { workspaceId: 'acme', runnerId: 'runner-2' })).toBe(false);
-    // Runners name themselves, so one id can serve two workspaces: the workspace decides too.
-    expect(belongsToRunner(row, { workspaceId: 'globex', runnerId: 'runner-1' })).toBe(false);
   });
 });
 

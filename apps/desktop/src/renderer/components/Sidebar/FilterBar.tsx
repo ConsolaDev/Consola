@@ -17,7 +17,6 @@ import { tildePath } from '../../utils/displayPath';
 const SEARCH_THRESHOLD = 8;
 
 const FACET_TITLES: Record<Exclude<FacetKey, 'readOnly'>, string> = {
-  harness: 'Harness',
   model: 'Model',
   automation: 'Started by',
   repo: 'Repository',
@@ -25,8 +24,8 @@ const FACET_TITLES: Record<Exclude<FacetKey, 'readOnly'>, string> = {
 
 /**
  * The one filter control for the session list: facets derived from fields a
- * session already has (scope, harness, model, the automation that started
- * it, its work item's repo, read-only). Scope is one facet among the rest;
+ * session already has (scope, model, the automation that started it, its
+ * work item's repo, read-only). Scope is one facet among the rest;
  * ScopesPanel is where scopes are managed.
  *
  * It sits under Automations, inside the part of the sidebar it filters,

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import {
+  AGENT_RUN_FILES_MAX,
+  AGENT_RUN_FILES_MAX_BYTES,
+  AGENT_RUN_MAX_BYTES,
+  AGENT_RUN_PROMPT_MAX,
+  readAgentRun,
+} from './agentRun.js';
 import { conversationRecordEnd, conversationRecordHead } from './conversationRecord.js';
 import { EMPTY_RECORD_COPY_POINT } from './conversationRecordCopy.js';
+import { SESSION_CLAIM_MAX_BYTES } from './messages.js';
 import {
   isModelKey,
   isRunnerId,
@@ -397,7 +405,10 @@ describe('the claim', () => {
     ['a token without a repository', { ...claimNoRepository, gitToken: claim.gitToken }],
     ['a repository without a token', { ...claim, gitToken: null }],
     ['a start for another session', { ...claim, start: { ...start, sessionId: 'other' } }],
-    ['a start that is a stop', { ...claim, start: { type: 'session.stop', sessionId: SESSION } }],
+    [
+      'a start that is an ack',
+      { ...claim, start: { type: 'record.ack', sessionId: SESSION, sequence: 0 } },
+    ],
     ['a start with an unknown field', { ...claim, start: { ...start, extra: 1 } }],
     ['a key of 7 characters', { ...claim, modelKey: 'sk-1234' }],
     ['a key with a space', { ...claim, modelKey: 'sk-test 0123456789' }],
@@ -457,11 +468,11 @@ describe('the claim', () => {
       ok: false,
       reason: '`start.sessionId` is not the session the claim is for',
     });
-    const stop = readSessionClaim(
-      wire({ ...claim, start: { type: 'session.stop', sessionId: SESSION } }),
+    const ack = readSessionClaim(
+      wire({ ...claim, start: { type: 'record.ack', sessionId: SESSION, sequence: 0 } }),
       SESSION,
     );
-    expect(stop).toEqual({ ok: false, reason: '`start` is not a session start' });
+    expect(ack).toEqual({ ok: false, reason: '`start` is not a session start' });
     const bad = readSessionClaim(wire({ ...claim, start: { ...start, harness: 'x' } }), SESSION);
     expect(bad.ok).toBe(false);
     if (!bad.ok) expect(bad.reason).toMatch(/^`start` is not a session start: /);
@@ -502,6 +513,70 @@ describe('the claim', () => {
         expect(result.reason).not.toContain(TOKEN);
       }
     }
+  });
+
+  describe('the largest claim the readers take', () => {
+    /** Text JSON writes in six bytes a character: a control character, `\u0001`. */
+    const wide = (length: number) => '\u0001'.repeat(length);
+    /** A path may hold no control character, but a lone surrogate, `\ud800`, is six bytes too. */
+    const widePath = (index: number) => `p${index}`.padEnd(300, '\ud800');
+    const agentName = (index: number) => `agent-${String(index).padStart(2, '0')}`.padEnd(63, 'a');
+    const model = 'm'.padEnd(128, 'x');
+    const agent = (index: number) => ({
+      name: agentName(index),
+      description: wide(1000),
+      instructions: wide(AGENT_RUN_PROMPT_MAX),
+      model,
+    });
+    const file = (index: number) => ({
+      path: widePath(index),
+      content: index === 0 ? wide(AGENT_RUN_FILES_MAX_BYTES) : '',
+    });
+    const agentRun = {
+      agent: agentName(99),
+      prompt: wide(AGENT_RUN_PROMPT_MAX),
+      model,
+      checkout: { ref: `refs/heads/${'b'.repeat(200)}`, sha: 'c'.repeat(40) },
+      agents: Array.from({ length: 16 }, (_, index) => agent(index)),
+      // 128 at their longest paths: all 512 there would weigh past `AGENT_RUN_MAX_BYTES`.
+      files: Array.from({ length: 128 }, (_, index) => file(index)),
+    };
+    const largest = {
+      ...claim,
+      start: { ...start, agentRun },
+      modelKey: 'k'.repeat(512),
+      gitToken: { token: 't'.repeat(255), expiresAt: 1_790_003_600 },
+      takeover: { sandboxId: 's'.repeat(128), startedAt: 1_789_999_000, copy: null },
+    };
+
+    it('fills every cap the agent run has but its files, within its weight: one more of any is refused', () => {
+      expect(readAgentRun(wire(agentRun)).ok).toBe(true);
+      expect(Buffer.byteLength(JSON.stringify(agentRun))).toBeLessThanOrEqual(AGENT_RUN_MAX_BYTES);
+      const files = (count: number) =>
+        Array.from({ length: count }, (_, index) => ({ path: `f${index}`, content: '' }));
+      expect(readAgentRun(wire({ ...agentRun, files: files(AGENT_RUN_FILES_MAX) })).ok).toBe(true);
+      const over = [
+        { ...agentRun, prompt: wide(AGENT_RUN_PROMPT_MAX + 1) },
+        { ...agentRun, agents: [...agentRun.agents, agent(16)] },
+        { ...agentRun, agents: [{ ...agent(0), instructions: wide(AGENT_RUN_PROMPT_MAX + 1) }] },
+        { ...agentRun, agents: [{ ...agent(0), description: wide(1001) }] },
+        { ...agentRun, files: files(AGENT_RUN_FILES_MAX + 1) },
+        { ...agentRun, files: [{ path: `${widePath(0)}x`, content: '' }] },
+        {
+          ...agentRun,
+          files: [{ path: 'factory.yml', content: wide(AGENT_RUN_FILES_MAX_BYTES + 1) }],
+        },
+      ];
+      for (const value of over) expect(readAgentRun(wire(value)).ok).toBe(false);
+    });
+
+    it('is read whole, and its JSON fits in a claim answer with 8 MiB to spare', () => {
+      const json = JSON.stringify(largest);
+      expect(readSessionClaim(JSON.parse(json), SESSION).ok).toBe(true);
+      const bytes = Buffer.byteLength(json);
+      expect(bytes).toBeGreaterThan(31 * 1024 * 1024);
+      expect(SESSION_CLAIM_MAX_BYTES - bytes).toBeGreaterThan(8 * 1024 * 1024);
+    });
   });
 });
 

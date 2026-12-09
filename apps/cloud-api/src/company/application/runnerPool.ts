@@ -178,11 +178,11 @@ export async function renewHeldLease(
 }
 
 /**
- * Applies what the runner holding a session's lease says of it, as the socket applies a
- * `session.update`, for that one session (`applyRunnerUpdate`, and `keepSandboxLink` for a link
- * the update carries): first the sandbox the session runs in, when the call names one, kept on the
- * lease at its number (`setSandbox`). `lost`, with nothing changed, when the runner does not hold
- * the lease at that number.
+ * Applies what the runner holding a session's lease says of it, its `session.update`, for that
+ * one session (`applyRunnerUpdate`, and `keepSandboxLink` for a link the update carries): first
+ * the sandbox the session runs in, when the call names one, kept on the lease at its number
+ * (`setSandbox`). `lost`, with nothing changed, when the runner does not hold the lease at that
+ * number.
  *
  * Known and accepted: the lease is checked (`heldBy`) before the update applies, not in its
  * transaction, so an update that races a takeover by milliseconds can still land, an end
@@ -212,8 +212,8 @@ export async function applyLeasedUpdate(
 }
 
 /**
- * A record's batch or seal from the runner holding the session's lease, kept as the socket keeps
- * one (`receiveRecordMessage`), under the lease's number, which each write checks again in its own
+ * A record's batch or seal from the runner holding the session's lease, kept
+ * (`receiveRecordMessage`) under the lease's number, which each write checks again in its own
  * transaction. `lost` when the runner does not hold the lease at that number, checked first so a
  * runner cut off by a takeover never has the app put a record together for a seal it resends;
  * null when nothing is answered (the copy moved, and the runner sends it again).
@@ -224,9 +224,8 @@ export async function receiveLeasedRecord(
   call: BatchCall | SealCall,
 ): Promise<RecordAnswer | 'lost' | null> {
   if ((await ports.leases.heldBy(sessionId, call.runnerId, call.lease)) === null) return 'lost';
-  const writer = { holds: (session: CloudSession) => session.id === sessionId, lease: call.lease };
   const message = 'batch' in call ? call.batch : call.seal;
-  const answer = await receiveRecordMessage(ports, writer, message);
+  const answer = await receiveRecordMessage(ports, { lease: call.lease }, message);
   return answer === 'lease-lost' ? 'lost' : answer;
 }
 
@@ -392,10 +391,10 @@ type Act = Exclude<SweepStep, { kind: 'none' }>;
 const codeOf = (act: Act): string => (act.kind === 'end' ? act.code : act.kind);
 
 /**
- * The shared pool's sweep at `now`, which the composition runs on a timer, through `createPoolSweeper`, in pool mode alone: a runner's
- * socket serves sessions with no lease, which this would end and seal. In this order, each item on
- * its own: one that fails is reported by its ids and its code, never what a record holds, and left
- * to the next sweep, and this one goes on to the next item.
+ * The shared pool's sweep at `now`, which the composition runs on a timer, through
+ * `createPoolSweeper`. In this order, each item on its own: one that fails is reported by its ids
+ * and its code, never what a record holds, and left to the next sweep, and this one goes on to the
+ * next item.
  *
  * 1. Every lease of the shared pool, with its session (read in one `findMany`), by `sweepStep`.
  *    `offer-takeover` is `offerTakeover` at the number and the expiry read, counted only when it

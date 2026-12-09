@@ -2894,6 +2894,8 @@ describe('routes', () => {
       'POST /api/factories',
       'GET /api/factories/:factoryId',
       'PATCH /api/factories/:factoryId',
+      'PUT /api/factories/:factoryId/star',
+      'DELETE /api/factories/:factoryId/star',
       'GET /api/factories/:factoryId/versions/:version',
       'POST /api/factories/:factoryId/versions',
       'GET /api/factory-templates',
@@ -2970,7 +2972,6 @@ describe('routes', () => {
       'POST /api/runner/sessions/:sessionId/record/seal',
       'POST /api/runner/sessions/:sessionId/release',
       'GET /api/health',
-      'GET /api/runner',
     ]);
   });
 

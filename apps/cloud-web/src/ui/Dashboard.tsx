@@ -4,6 +4,7 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -15,6 +16,7 @@ import { FACTORY_PAGE_LABELS } from '../domain/factoryMessages';
 import { FACTORIES_ID, factoryRouteOfHash, hashOfFactoryPage } from '../domain/factoryNav';
 import type { FactoryPageId } from '../domain/factoryNav';
 import { currentFactoryOf, destinationOfPick } from '../domain/factoryPicker';
+import { shownWithPresses, starredOf } from '../domain/factoryStars';
 import { pluginsHashOfOldPart } from '../domain/pluginsRoute';
 import { runsHashOfOldSession } from '../domain/runsRoute';
 import { chooseSection, hashOfSection, sectionIdOfHash } from '../domain/sections';
@@ -43,7 +45,9 @@ import { SectionPanel } from './SectionPanel';
 import { SECTIONS } from './sections';
 import type { Section, SectionProps } from './sections';
 import { SettingsDialog } from './SettingsDialog';
+import { StarredGroup } from './StarredGroup';
 import { useFactories } from './useFactories';
+import { useFactoryStars } from './useFactoryStars';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 
 /**
@@ -114,6 +118,11 @@ function usePickedFactory(workspaceId: string): [string | null, (factoryId: stri
  * create, rename or move. New factory is a dialog over the dashboard, opened from the group's +,
  * the picker, the Factories page, or a name typed that no factory has.
  *
+ * Stars are the person's own and come with the list (`starredAt`). A press of one shows at once
+ * everywhere (`useFactoryStars`, laid over the list with `shownWithPresses`) until the list read
+ * after it agrees. The Starred group, above the Factory group, lists them; choosing one picks it
+ * by the picker's rule.
+ *
  * A page is keyed by the workspace too, so switching workspaces starts it again rather than
  * showing what it loaded for the last one.
  *
@@ -156,8 +165,20 @@ export function Dashboard({
     factoryRoute ? { kind: 'factory' } : { kind: 'page', rail: section.rail },
   );
   const factories = useFactories(workspace.id);
+  const stars = useFactoryStars(workspace.id, factories.reload);
+  // The list with the person's presses of stars on their way, which every place shows.
+  const shownState = useMemo(
+    () =>
+      factories.state?.kind === 'listed'
+        ? {
+            ...factories.state,
+            factories: shownWithPresses(factories.state.factories, stars.presses),
+          }
+        : factories.state,
+    [factories.state, stars.presses],
+  );
   const [creating, setCreating] = useState<{ name: string } | null>(null);
-  const listed = factories.state?.kind === 'listed' ? factories.state : null;
+  const listed = shownState?.kind === 'listed' ? shownState : null;
 
   // Which factory is current, and the rows and crumbs that follow from it.
   const run = useRunKnown(workspace.id, place.kind === 'run' ? place.runId : null);
@@ -184,7 +205,13 @@ export function Dashboard({
     openHash(destinationOfPick(place, factory.id));
   };
   const showAllFactories = () => openHash(hashOfSection(FACTORIES_ID));
-  const held: HeldFactories = { state: factories.state, reload: factories.reload, create };
+  const held: HeldFactories = {
+    state: shownState,
+    reload: factories.reload,
+    create,
+    setStar: stars.setStar,
+    starFailure: stars.failure,
+  };
 
   const openFactory = factoryRoute;
   const openName = listed?.factories.find((factory) => factory.id === openFactory?.factoryId)?.name;
@@ -255,15 +282,26 @@ export function Dashboard({
         panelRef={panel}
       >
         {rail.factories && (
+          <StarredGroup
+            starred={listed ? starredOf(listed.factories) : []}
+            currentId={current?.id ?? null}
+            hrefOf={(factory) => destinationOfPick(place, factory.id)}
+            onChoose={(factory) => keepPicked(factory.id)}
+            onStar={stars.setStar}
+            failure={stars.failure}
+          />
+        )}
+        {rail.factories && (
           <FactoryGroup
             workspaceId={workspace.id}
-            state={factories.state}
+            state={shownState}
             current={current}
             open={settingsOpen ? null : open.factory}
             onPick={pickFactory}
             onAll={showAllFactories}
             onNew={create}
             onRetry={() => void factories.reload()}
+            onStar={stars.setStar}
           />
         )}
       </SectionPanel>

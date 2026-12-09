@@ -18,7 +18,7 @@ import type {
   Repository,
   WorkQuery,
 } from '@consola/runner-protocol';
-import type { CloudSession, CloudSessionStatus, RunnerIdentity } from '../domain/cloudSession.js';
+import type { CloudSession, CloudSessionStatus } from '../domain/cloudSession.js';
 import type { HostAddressPolicy } from '../domain/hostAddress.js';
 import type {
   GitPin,
@@ -157,6 +157,23 @@ export type FactoryStore = {
 };
 
 /**
+ * The factories each person starred in a workspace (`factory_star`). Every call is scoped by the
+ * workspace and the person, so a person's stars are theirs alone. Every call throws when the
+ * database does not answer.
+ */
+export type FactoryStarStore = {
+  /** When the person starred each factory they starred, by the factory's id, as ISO 8601 times. */
+  starredBy(workspaceId: string, personId: string): Promise<ReadonlyMap<string, string>>;
+  /**
+   * Stars the factory for the person; one already starred keeps when it was first starred.
+   * `not-found` when the workspace has no such factory (gone since it was looked up).
+   */
+  star(workspaceId: string, personId: string, factoryId: string): Promise<'starred' | 'not-found'>;
+  /** Takes the person's star off the factory. One not starred changes nothing. */
+  unstar(workspaceId: string, personId: string, factoryId: string): Promise<void>;
+};
+
+/**
  * Which of a workspace's runs the list reads. Only runs of `factoryIds` are ever read:
  * the use case names the factories the caller sees, narrowed by the query's factory and team. A
  * private run (a request from the web app, `isPrivateRun`) is read only for its starter: the
@@ -224,52 +241,15 @@ export type RunStore = {
   get(workspaceId: string, runId: string, viewerId: string | null): Promise<RunFound | null>;
 };
 
-export type { RunnerIdentity };
-
-/** What a connected runner offers a workspace: where it can start a session, and with what. */
-export type Offer = {
-  runnerId: string;
-  repositories: Repository[];
-  harnesses: Harness[];
-};
-
-/** What the app asks a runner to start, in the app's terms (the socket adds the pass key). */
-export type SessionStartRequest = {
-  sessionId: string;
-  workspaceId: string;
-  /** Null for a session with no repository: the start then names none. */
-  repository: Repository | null;
-  harness: Harness;
-  /** For an agent run: its first agent, prompt, agents, files and checkout. */
-  agentRun?: AgentRun;
-};
-
 /**
- * The runner's socket, as the socket's adapter of the `SessionPool` reaches it (`socketPool`):
- * the one runner that serves a workspace while the socket remains.
- */
-export type RunnerChannel = {
-  /** What the workspace's connected runner offers, or null when none is connected. */
-  connected(workspaceId: string): Offer | null;
-  /** Hands a start to the runner. Rejects when it cannot be delivered. */
-  startSession(runnerId: string, request: SessionStartRequest): Promise<void>;
-  /** Hands a stop to the runner. Rejects when it cannot be delivered. */
-  stopSession(runnerId: string, sessionId: string): Promise<void>;
-};
-
-/**
- * Whoever runs a workspace's sessions, as every start, stop and option read sees it: the runner's
- * socket while it remains (`socketPool`), or the shared pool of runners that lease each session
- * (`createLeasedPool`; "Cloud · Design: Shared runner pools",
- * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38). A start is
- * checked against `startFacts` (`startRefusal`) before anything is recorded or sent.
+ * Whoever runs a workspace's sessions, as every start, stop and option read sees it: the shared
+ * pool of runners that lease each session (`createLeasedPool`; "Cloud · Design: Shared runner
+ * pools", https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38). A
+ * start is checked against `startFacts` (`startRefusal`) before anything is recorded or sent.
  */
 export type SessionPool = {
-  /**
-   * What a start in the workspace may ask for now. `assignedRunner` is the socket's runner, which
-   * the session's row names; null in the pool, where the runner that claims its lease runs it.
-   */
-  startFacts(workspaceId: string): Promise<StartFacts & { assignedRunner: string | null }>;
+  /** What a start in the workspace may ask for now. */
+  startFacts(workspaceId: string): Promise<StartFacts>;
   /**
    * Hands a recorded `starting` session on (`agentRun` for an agent run); rejects when it can't,
    * and the caller ends the session `failed`, `runner_unreachable` (`queueOnPool`).
@@ -331,8 +311,6 @@ export type CloudSessionStore = {
   listOwn(workspaceId: string, personId: string): Promise<CloudSession[]>;
   /** Every session the person started in the workspace, whatever its origin, newest first. */
   listOwned(workspaceId: string, personId: string): Promise<CloudSession[]>;
-  /** The runner's sessions in its workspace that have not ended: `starting` or `running`. */
-  listLive(runner: RunnerIdentity): Promise<CloudSession[]>;
   /**
    * One session by id, whoever's, with its host's sealed headers: for the app's own calls to a
    * host (a follow-up) and the gateway's route to it, never for a person's request.
@@ -515,8 +493,8 @@ export type RunnerUpdatePorts = Pick<CloudSessionPorts, 'sessions' | 'clock' | '
  * moved keeps nothing (`moved`). A write under a lease (`lease`, its number, from a pool's runner)
  * first locks the session's lease, held at that number, in its transaction, and keeps nothing when
  * no runner holds it there (`lease-lost`), so a runner cut off by a takeover never lands a batch
- * or a seal; with none (`null`, the runner's socket) no lease is read. Every method throws when
- * the database does not answer.
+ * or a seal; with none (`null`: the app's own seal, `sealUnfinished`) no lease is read. Every
+ * method throws when the database does not answer.
  */
 export type ConversationRecordStore = {
   /** The copy of the session's record the app holds, or null while it holds none. */
@@ -559,13 +537,9 @@ export type ConversationRecordStore = {
    * while the app holds none, null once it is sealed.
    */
   pointOf(sessionId: string): Promise<RecordCopyPoint | null>;
-  /** The copies the app holds unsealed of the runner's sessions, in its workspace. */
-  listUnsealed(runner: RunnerIdentity): Promise<HeldCopy[]>;
   /**
    * The copies the app holds unsealed of sessions with no runner lease, in every workspace: those
-   * no pool's runner will seal, for the pool's sweep. A session a runner's socket serves never has
-   * a lease, so its records are listed too: the sweep runs only in pool mode, where no socket
-   * serves a session and nothing else will seal them, so sealing them there is right.
+   * no runner will seal, for the pool's sweep.
    */
   listUnleasedUnsealed(): Promise<HeldCopy[]>;
   /**
@@ -707,9 +681,8 @@ export type RunnerLeaseStore = {
   ofPool(pool: string): Promise<RunnerLease[]>;
   /**
    * Every `starting` or `running` session with no lease, in every workspace and pool, oldest
-   * first: in pool mode, a start not put in line yet (or never), or a session whose lease went
-   * without its end being written, for the pool's sweep. A session a runner's socket serves has no
-   * lease either, so the sweep runs only in pool mode.
+   * first: a start not put in line yet (or never), or a session whose lease went without its end
+   * being written, for the pool's sweep.
    */
   unleasedLive(): Promise<CloudSession[]>;
   liveSlots(workspaceId: string, pool: string): Promise<number>; // takesSlot, counted in SQL

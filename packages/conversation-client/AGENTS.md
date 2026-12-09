@@ -434,9 +434,9 @@ and `followAgain`.
   supervisor disconnects (there is no host left: no attempt is made, so no
   pass is asked for), and the record is read at once, then every `interval`
   (5 s, `RECORD_READ_INTERVAL`) while it answers `none` or `copying`, until
-  `grace` (5 minutes, `RECORD_READ_GRACE`) after the end. Either can stay so
-  for good (no batch was ever kept, or the runner never said `hello` again),
-  so past the grace the reads stop and the record is `never-kept`; a read that
+  `grace` (5 minutes, `RECORD_READ_GRACE`) after the end. Either can outlast
+  it (no batch was ever kept, or the copy was not sealed in time), so past
+  the grace the reads stop and the record is `never-kept`; a read that
   keeps failing then is `unavailable`. A read that takes longer than
   `readTimeout` (30 s, `RECORD_READ_TIMEOUT`) fails, so a stalled request
   holds neither the reads past the grace nor a person's Retry

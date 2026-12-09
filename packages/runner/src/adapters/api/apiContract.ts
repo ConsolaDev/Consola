@@ -70,7 +70,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read. */
                 401: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -162,7 +162,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read. */
                 401: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -308,7 +308,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read. */
                 401: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -397,7 +397,7 @@ export interface paths {
         put?: never;
         /**
          * A runner reports a session it holds
-         * @description Applied as the runner socket's `session.update` is, for the session the path names alone, with the sandbox it runs in kept on its lease when the call names one.
+         * @description The runner's `session.update`, applied for the session the path names alone, with the sandbox it runs in kept on its lease when the call names one.
          */
         post: {
             parameters: {
@@ -438,7 +438,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read. */
                 401: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -527,7 +527,7 @@ export interface paths {
         put?: never;
         /**
          * A runner copies out a numbered batch of a session's record
-         * @description Kept as the runner socket keeps one, under the lease, which is checked again in the write: a runner the session was taken from never lands one.
+         * @description Kept under the lease, which is checked again in the write: a runner the session was taken from never lands one.
          */
         post: {
             parameters: {
@@ -545,7 +545,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description The app's answer, as the runner's socket gives it. */
+                /** @description The app's answer. */
                 200: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -570,7 +570,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read. */
                 401: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -659,7 +659,7 @@ export interface paths {
         put?: never;
         /**
          * A runner seals a session's record
-         * @description Kept as a batch is: as the runner socket keeps a seal, under the lease.
+         * @description Kept as a batch is, under the lease.
          */
         post: {
             parameters: {
@@ -677,7 +677,7 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description The app's answer, as the runner's socket gives it. */
+                /** @description The app's answer. */
                 200: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -702,7 +702,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read. */
                 401: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -832,7 +832,7 @@ export interface paths {
                         };
                     };
                 };
-                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read. */
+                /** @description No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read. */
                 401: {
                     headers: {
                         /** @description Never kept by a cache. */
@@ -920,7 +920,7 @@ export interface components {
             runnerId: string;
             /** @description The lease's number: it moves on with every claim and every offer for takeover, so a call at a number the lease left changes nothing. */
             lease: number;
-            /** @description A `record.batch`, as the protocol's runner socket carries one: its `part` is read as the record's reader reads it. */
+            /** @description A `record.batch`, as the protocol's reader reads one: its `part` is read as the record's reader reads it. */
             batch: {
                 [key: string]: unknown;
             };
@@ -943,7 +943,7 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** @description What the app answers a batch or a seal, the protocol's `RecordAnswer`, as the runner's socket answers it: `record.ack` (held up to `sequence`), `record.resend` (send again from `sequence`) or `record.refused` (the app keeps no more of the record). */
+        /** @description What the app answers a batch or a seal, the protocol's `RecordAnswer`: `record.ack` (held up to `sequence`), `record.resend` (send again from `sequence`) or `record.refused` (the app keeps no more of the record). */
         RunnerRecordAnswer: {
             /** @enum {string} */
             type: "record.ack";
@@ -978,7 +978,7 @@ export interface components {
             runnerId: string;
             /** @description The lease's number: it moves on with every claim and every offer for takeover, so a call at a number the lease left changes nothing. */
             lease: number;
-            /** @description A `record.seal`, as the protocol's runner socket carries one: its `end` says how the record ends. */
+            /** @description A `record.seal`, as the protocol's reader reads one: its `end` says how the record ends. */
             seal: {
                 [key: string]: unknown;
             };
@@ -1039,7 +1039,7 @@ export interface components {
             lease: number;
             /** @description The sandbox the session runs in, once the runner has made it. */
             sandboxId?: string;
-            /** @description A `session.update`, as the protocol's runner socket carries one. */
+            /** @description A `session.update`, as the protocol's reader reads one. */
             update: {
                 [key: string]: unknown;
             };

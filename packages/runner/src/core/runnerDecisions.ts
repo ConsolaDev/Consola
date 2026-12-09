@@ -19,7 +19,7 @@ import {
 import type {
   AgentRun,
   AgentRunReport,
-  EndedSession,
+  EndedStatus,
   Harness,
   SessionStart,
   SessionUpdate,
@@ -107,6 +107,21 @@ export function sessionSecretValuesOf(start: SessionStart): string[] {
  * (`packages/host/sandbox-template/consola-session-start`), which runs the host.
  */
 export const SESSION_START_ARGV: readonly string[] = ['consola-session-start'];
+
+/**
+ * The command a runner that takes a session over runs in its sandbox: the template's follow script
+ * (`packages/host/sandbox-template/consola-session-follow`), which runs `consola-host follow` at the
+ * socket the start script gave the host, and copies the host's lines, from the point
+ * `FOLLOW_FROM_VARIABLE` names, to its stdout. A template made before it has no such script
+ * (exit 127).
+ */
+export const SESSION_FOLLOW_ARGV: readonly string[] = ['consola-session-follow'];
+
+/**
+ * The variable `consola-host follow` reads its point from: a `RecordCopyPoint` as JSON, where the
+ * session's record is read again from.
+ */
+export const FOLLOW_FROM_VARIABLE = 'CONSOLA_FOLLOW_FROM';
 
 /**
  * The command that asks a session's host to finish before its sandbox is stopped: the template's
@@ -232,8 +247,8 @@ export function utf8Length(text: string): number {
 
 /**
  * The longest record line a sandbox may print that the runner reads, in bytes of UTF-8 without its
- * newline: the protocol's (`CONVERSATION_RECORD_LINE_MAX_BYTES`, the protocol's frame limit less
- * 64 KiB), since each of a record's events comes in a line of its own.
+ * newline: the protocol's (`CONVERSATION_RECORD_LINE_MAX_BYTES`, a batch's limit less 64 KiB),
+ * since each of a record's events comes in a line of its own.
  */
 export const MAX_LINE_BYTES = CONVERSATION_RECORD_LINE_MAX_BYTES;
 
@@ -772,8 +787,11 @@ export function scrubUpdate(update: SessionUpdate, secrets: readonly string[]): 
   return scrubbed;
 }
 
+/** A session's end, as an update says it: how it ended, and the runner's words for a failure. */
+export type SessionEnd = { sessionId: string; status: EndedStatus; error?: string };
+
 /** How a session ended, or null for an update that is no end: the end a runner says once. */
-export function endOf(update: SessionUpdate): EndedSession | null {
+export function endOf(update: SessionUpdate): SessionEnd | null {
   if (update.status !== 'stopped' && update.status !== 'failed') return null;
   return update.error === undefined
     ? { sessionId: update.sessionId, status: update.status }

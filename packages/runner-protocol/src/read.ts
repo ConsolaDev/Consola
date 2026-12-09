@@ -73,8 +73,8 @@ export function fieldProblem(
 }
 
 /**
- * How many bytes `text` takes in UTF-8, as a socket or a pipe carries it. A lone surrogate counts
- * as the three bytes of U+FFFD, which is what an encoder writes in its place.
+ * How many bytes `text` takes in UTF-8, as a request's body or a pipe carries it. A lone
+ * surrogate counts as the three bytes of U+FFFD, which is what an encoder writes in its place.
  */
 export function utf8Length(text: string): number {
   let bytes = 0;

@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import type { CloudSessionChanges, CloudSessionStore, Ids } from '../../application/ports.js';
-import { LIVE_STATUSES } from '../../domain/cloudSession.js';
 import type { CloudSession } from '../../domain/cloudSession.js';
 import type { Database } from './database.js';
 import { createRunStore } from './runs.js';
@@ -95,19 +94,6 @@ export function createCloudSessionStore(db: Database): CloudSessionStore {
         .from(cloudSessions)
         .where(ownedBy(workspaceId, personId))
         .orderBy(desc(cloudSessions.createdAt), desc(cloudSessions.id));
-      return rows.map(toSession);
-    },
-    async listLive({ workspaceId, runnerId }) {
-      const rows = await db
-        .select()
-        .from(cloudSessions)
-        .where(
-          and(
-            eq(cloudSessions.workspaceId, workspaceId),
-            eq(cloudSessions.runnerId, runnerId),
-            inArray(cloudSessions.status, [...LIVE_STATUSES]),
-          ),
-        );
       return rows.map(toSession);
     },
     async findWithHost(sessionId) {

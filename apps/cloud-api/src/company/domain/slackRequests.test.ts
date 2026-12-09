@@ -232,7 +232,7 @@ describe('what Consola says in the thread', () => {
     });
     const coded = session({ status: 'failed', endedAt: 2, errorCode: 'runner_unavailable' });
     expect(slackAnswerFor('stopped', coded, url).text).toBe(
-      `The run stopped: no runner was connected for this workspace, so nothing ran. ${url}`,
+      `The run stopped: no runner of Consola's pool was online, so nothing ran. ${url}`,
     );
     const named = session({ status: 'failed', endedAt: 2, error: 'E2B refused the sandbox.' });
     expect(slackAnswerFor('stopped', named, url).text).toBe(

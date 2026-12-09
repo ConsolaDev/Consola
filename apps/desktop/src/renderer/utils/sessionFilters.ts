@@ -6,15 +6,9 @@ import type { Session } from '../../shared/workspace';
  * to"). Every one is derived from fields a session already has, so none
  * needs upkeep and none can be stale.
  */
-export type FacetKey = 'harness' | 'model' | 'automation' | 'repo' | 'readOnly';
+export type FacetKey = 'model' | 'automation' | 'repo' | 'readOnly';
 
-export const FACET_KEYS: readonly FacetKey[] = [
-  'harness',
-  'model',
-  'automation',
-  'repo',
-  'readOnly',
-];
+export const FACET_KEYS: readonly FacetKey[] = ['model', 'automation', 'repo', 'readOnly'];
 
 /** Selected values per facet. Values within a facet are OR'd; facets are AND'd. */
 export type SessionFilters = Partial<Record<FacetKey, string[]>>;
@@ -30,8 +24,6 @@ export const READ_ONLY_VALUE = 'read-only';
 /** What a session has for a facet. */
 export function facetValuesOf(session: Session, key: FacetKey): string[] {
   switch (key) {
-    case 'harness':
-      return [session.harnessId];
     case 'model':
       return session.model ? [session.model] : [];
     case 'automation':
@@ -45,7 +37,7 @@ export function facetValuesOf(session: Session, key: FacetKey): string[] {
 
 /** Every value each facet takes across these sessions, with counts, in first-seen order. */
 export function deriveFacets(sessions: readonly Session[]): Record<FacetKey, FacetValue[]> {
-  const derived = { harness: [], model: [], automation: [], repo: [], readOnly: [] } as Record<
+  const derived = { model: [], automation: [], repo: [], readOnly: [] } as Record<
     FacetKey,
     FacetValue[]
   >;

@@ -25,20 +25,17 @@ export type PoolConfig = {
 };
 
 /**
- * The runners' secrets and the key its sessions' passes are signed with. Neither a secret nor a
- * key is ever logged.
+ * The shared pool's runners: their tokens, what the pool is held to, and the key its sessions'
+ * passes are signed with. Neither a token nor a key is ever logged.
  */
 export type RunnerConfig = {
   /**
    * `RUNNER_SECRET` first, then `RUNNER_SECRET_PREVIOUS` while it is rotated out: the pool's
-   * tokens. The runner's socket compares the first alone.
+   * tokens.
    */
   secrets: readonly [string, ...string[]];
-  /**
-   * While the socket remains: `RUNNER_WORKSPACE_ID` set is the old socket, for that one
-   * workspace; unset is the shared pool.
-   */
-  mode: { kind: 'socket'; workspaceId: string } | { kind: 'pool'; pool: PoolConfig };
+  /** The shared pool's settings, each at its default when unset. */
+  pool: PoolConfig;
   /**
    * `PASS_PRIVATE_KEY`, the JSON object it holds. This parser checks no more than that, since it
    * may use no cryptography; `company/adapters/token` refuses one that is not an Ed25519 private
@@ -49,8 +46,8 @@ export type RunnerConfig = {
    * `SESSION_SECRETS_KEY`: 32 bytes in base64, the AES-256-GCM key that seals what a session's
    * host needs to be reached (a locked sandbox's credential, which its runner reports). A key of
    * its own, not `CONNECTION_SECRETS_KEY`: a sandbox's credential lives as long as its session,
-   * and its runner reports it again after every `hello`, so this key can change at any restart at
-   * no lasting cost, where changing that one loses every factory's Slack app. Never logged.
+   * so changing this key costs at most the sessions running then, where changing that one loses
+   * every factory's Slack app. Never logged.
    */
   sessionSecretsKey: string;
 };
@@ -170,7 +167,7 @@ export type CloudConfig = {
    * `github.com` (sign-in, the install page, the code exchange).
    */
   githubApiUrl: string | null;
-  /** Null when none of the runner's settings is set: then no runner connects, nor session starts. */
+  /** Null when none of the runner's settings is set: no runner is admitted, nor session starts. */
   runner: RunnerConfig | null;
   /**
    * Null when neither of the gateway's settings is set: then no gateway is admitted, and a pass
@@ -274,11 +271,8 @@ const MAKE_A_SECRETS_KEY = '`pnpm --filter @consola/cloud-api secrets-key:genera
 const RUNNER_SETTINGS = ['RUNNER_SECRET', 'PASS_PRIVATE_KEY', 'SESSION_SECRETS_KEY'] as const;
 type RunnerSetting = (typeof RUNNER_SETTINGS)[number];
 
-/**
- * What only the shared pool reads, so `RUNNER_WORKSPACE_ID` (the runner's socket) refuses each,
- * rather than leave it silently unused.
- */
-const POOL_ONLY_SETTINGS = [
+/** The shared pool's own settings, read beside the runner's three. */
+const POOL_SETTINGS = [
   'RUNNER_SECRET_PREVIOUS',
   'SHARED_POOL_MAX_SESSIONS',
   'SHARED_POOL_START_WAIT_MINUTES',
@@ -420,26 +414,17 @@ function runnerSettingProblems(values: Record<RunnerSetting, string | undefined>
 }
 
 /**
- * The problems of the runner's mode: a pool-only setting beside `RUNNER_WORKSPACE_ID`, a previous
- * secret with no current one, and (in pool mode, with a runner) no `CONNECTION_SECRETS_KEY`, which
- * opens each claim's sealed model key. Never quotes a value.
+ * The problems of the shared pool's settings: a leftover `RUNNER_WORKSPACE_ID`, which nothing
+ * reads, a previous secret with no current one, and, with a runner, no `CONNECTION_SECRETS_KEY`,
+ * which opens each claim's sealed model key. Never quotes a value.
  */
-function runnerModeProblems(input: Record<string, string | undefined>): string[] {
-  if (input.RUNNER_WORKSPACE_ID !== undefined) {
-    const alone = RUNNER_SETTINGS.every((name) => input[name] === undefined)
-      ? [
-          "RUNNER_WORKSPACE_ID: is set, so the runner's socket needs RUNNER_SECRET, PASS_PRIVATE_KEY and SESSION_SECRETS_KEY",
-        ]
-      : [];
-    return [
-      ...alone,
-      ...POOL_ONLY_SETTINGS.filter((name) => input[name] !== undefined).map(
-        (name) =>
-          `${name}: only the shared pool reads it, and RUNNER_WORKSPACE_ID is set: unset one`,
-      ),
-    ];
-  }
+function poolProblems(input: Record<string, string | undefined>): string[] {
   const problems: string[] = [];
+  if (input.RUNNER_WORKSPACE_ID !== undefined) {
+    problems.push(
+      'RUNNER_WORKSPACE_ID: no longer read: the shared pool serves every workspace (remove it)',
+    );
+  }
   if (input.RUNNER_SECRET_PREVIOUS !== undefined && input.RUNNER_SECRET === undefined) {
     problems.push(
       'RUNNER_SECRET_PREVIOUS: is required beside RUNNER_SECRET: it is the one rotated out',
@@ -448,7 +433,7 @@ function runnerModeProblems(input: Record<string, string | undefined>): string[]
   const runnerSet = RUNNER_SETTINGS.every((name) => input[name] !== undefined);
   if (runnerSet && input.CONNECTION_SECRETS_KEY === undefined) {
     problems.push(
-      "CONNECTION_SECRETS_KEY: is required by the shared pool (RUNNER_WORKSPACE_ID is unset): each claim opens its workspace's sealed model key",
+      "CONNECTION_SECRETS_KEY: is required beside the runner's settings: each claim of the shared pool opens its workspace's sealed model key",
     );
   }
   return problems;
@@ -726,7 +711,6 @@ const rawEnv = z.object({
       'must be printable ASCII with no spaces, since a runner sends it in a header',
     )
     .optional(),
-  RUNNER_WORKSPACE_ID: z.string().optional(),
   SHARED_POOL_MAX_SESSIONS: z.coerce
     .number({ error: 'must be a whole number' })
     .int('must be a whole number')
@@ -867,8 +851,9 @@ const OPTIONAL = [
   'TRUSTED_PROXIES',
   'PORT',
   ...RUNNER_SETTINGS,
+  // Read only to be refused: a blank one, as an older `.env` leaves it, is unset.
   'RUNNER_WORKSPACE_ID',
-  ...POOL_ONLY_SETTINGS,
+  ...POOL_SETTINGS,
   ...GATEWAY_SETTINGS,
   ...RELAY_SETTINGS,
   ...EMAIL_SETTINGS,
@@ -1064,7 +1049,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     RELAY_INTERNAL_URL: input.RELAY_INTERNAL_URL,
   });
   const relayShared = relaySecretProblems(input);
-  const runnerMode = [...runnerModeProblems(input), ...previousSecretProblems(input)];
+  const runnerPool = [...poolProblems(input), ...previousSecretProblems(input)];
   const appDocumentsWrong = appDocumentsProblems(input);
   const sandboxLinksWrong = sandboxLinksProblems(input);
   const emailMissing = emailSettingProblems({
@@ -1087,7 +1072,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     relayMissing.length > 0 ||
     relayShared.length > 0 ||
     relayUnreachable.length > 0 ||
-    runnerMode.length > 0 ||
+    runnerPool.length > 0 ||
     appDocumentsWrong.length > 0 ||
     sandboxLinksWrong.length > 0 ||
     emailMissing.length > 0 ||
@@ -1105,7 +1090,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
       ...relayMissing,
       ...relayShared,
       ...relayUnreachable,
-      ...runnerMode,
+      ...runnerPool,
       ...appDocumentsWrong,
       ...sandboxLinksWrong,
       ...emailMissing,
@@ -1120,7 +1105,6 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
   const {
     RUNNER_SECRET: secret,
     RUNNER_SECRET_PREVIOUS: previousSecret,
-    RUNNER_WORKSPACE_ID: workspaceId,
     PASS_PRIVATE_KEY: passPrivateKey,
     SESSION_SECRETS_KEY: sessionSecretsKey,
     GATEWAY_SECRET: gatewaySecret,
@@ -1157,20 +1141,12 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
             secrets: previousSecret === undefined ? [secret] : [secret, previousSecret],
             passPrivateKey,
             sessionSecretsKey,
-            mode:
-              workspaceId !== undefined
-                ? { kind: 'socket', workspaceId }
-                : {
-                    kind: 'pool',
-                    pool: {
-                      maxSessionsPerWorkspace:
-                        parsed.SHARED_POOL_MAX_SESSIONS ?? DEFAULT_POOL_MAX_SESSIONS,
-                      startWaitSeconds:
-                        (parsed.SHARED_POOL_START_WAIT_MINUTES ?? DEFAULT_POOL_START_WAIT_MINUTES) *
-                        60,
-                      leaseSeconds: parsed.RUNNER_LEASE_SECONDS ?? DEFAULT_LEASE_SECONDS,
-                    },
-                  },
+            pool: {
+              maxSessionsPerWorkspace: parsed.SHARED_POOL_MAX_SESSIONS ?? DEFAULT_POOL_MAX_SESSIONS,
+              startWaitSeconds:
+                (parsed.SHARED_POOL_START_WAIT_MINUTES ?? DEFAULT_POOL_START_WAIT_MINUTES) * 60,
+              leaseSeconds: parsed.RUNNER_LEASE_SECONDS ?? DEFAULT_LEASE_SECONDS,
+            },
           }
         : null,
     gateway:

@@ -48,6 +48,7 @@ const releases: Factory = {
   source: { kind: 'stored' },
   latestVersion: 1,
   updatedAt: '2026-11-22T10:00:00.000Z',
+  starredAt: null,
 };
 
 describe("the API's contract", () => {

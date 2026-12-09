@@ -47,7 +47,7 @@ export function shownSession(session: CloudSession, gateway: SessionGateway | nu
 /**
  * A session as every answer a person reads says it (a start, the list, a read, a stop): its host
  * named by `shownAddress`, and why its start still waits in the pool's line (`waiting`, null for
- * a session that is not `starting`, and always on the runner's socket).
+ * a session that is not `starting`).
  */
 export type ShownSession = CloudSession & { waiting: Waiting };
 
@@ -134,8 +134,8 @@ const PERSON_REFUSALS = {
 /**
  * Starts a session for the caller. Nothing is recorded or sent unless the pool's facts take it
  * (`startRefusal`: a runner online, the repository covered, a model key for the harness, a runner
- * that runs it). The row is recorded `starting`, with the repository as the facts spell it and the
- * runner the pool assigns (none in the shared pool), before it is queued, so its first update
+ * that runs it). The row is recorded `starting`, with the repository as the facts spell it and no
+ * runner (the runner that claims its lease runs it), before it is queued, so its first update
  * finds it. When the pool cannot take it, the row ends `failed` with the app's own code, and what
  * the transport said is never kept (`queueOnPool`). The answer says why it still waits.
  */
@@ -160,7 +160,7 @@ export async function startSession(
     hostUrl: null,
     error: null,
     errorCode: null,
-    runnerId: facts.assignedRunner,
+    runnerId: null,
     createdAt: ports.clock.nowSeconds(),
     endedAt: null,
     origin: null,
@@ -233,12 +233,9 @@ export async function getSession(
 /**
  * Ends a session the caller sees (their own, or an agent run of the workspace) at once, whether
  * or not its runner is there: the row becomes `stopped`, and only then is the pool asked to stop
- * it (`SessionPool.stop`, which never fails the stop). On the runner's socket, the runner is told
- * only if it is the session's own runner and connected; a runner that is away, or that cannot be
- * told, still holds the sandbox, but the row is ended, so when its `hello` lists the session the
- * app answers with a stop (`runnerConnected`). In the shared pool, a start still in line is taken
- * out of it, and a held lease's runner hears `stop` (`askToStop`). A stop of an ended session
- * changes and sends nothing.
+ * it (`SessionPool.stop`, which never fails the stop): a start still in line is taken out of it,
+ * and a held lease's runner hears `stop` on its next poll or renewal (`askToStop`). A stop of an
+ * ended session changes and sends nothing.
  */
 export async function stopSession(
   ports: CloudSessionPorts,
@@ -328,8 +325,7 @@ function changesOf(
 
 /**
  * Applies what a runner said of a session. It counts only for a session the runner holds
- * (`holds`: on the runner's socket, the runner the row names, in the workspace that runner serves,
- * `belongsToRunner`; for a pool's runner, the session its lease holds), and never changes an ended
+ * (`holds`: the session its lease holds, which its call's path names), and never changes an ended
  * row. A runner's failure keeps its own message in `error`, or gets the app's `runner_failed` when
  * it gave none; a title and a host address are stored as given. The write is a compare-and-set on
  * the status it read, so a late update never overwrites an end. One that loses to another change

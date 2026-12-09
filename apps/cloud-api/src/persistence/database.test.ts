@@ -340,8 +340,8 @@ describe('the migration chain and the schema', () => {
 });
 
 describe('the migrations of MCP servers in runs, sign-ins and plugins', () => {
-  it('take a database at 0022: a key, a sign-in and one begun stay as they were, at version 0', async () => {
-    const { client, migrateTheRest } = await migratedAsFarAs('0022_link_checked');
+  it('take a database at 0023: a key, a sign-in and one begun stay as they were, at version 0', async () => {
+    const { client, migrateTheRest } = await migratedAsFarAs('0023_link_checked');
     try {
       const at = "'2026-12-01T09:00:00.000Z'";
       const signIn =
@@ -384,10 +384,10 @@ describe('the migrations of MCP servers in runs, sign-ins and plugins', () => {
       readFileSync(new URL('../../drizzle/meta/_journal.json', import.meta.url), 'utf8'),
     ) as { entries: Array<{ tag: string; when: number }> };
     try {
-      expect(journal.entries.slice(17, 20).map((entry) => entry.tag)).toEqual([
-        '0017_relay_token_agents',
-        '0018_mcp_sign_in',
-        '0019_plugins',
+      expect(journal.entries.slice(18, 21).map((entry) => entry.tag)).toEqual([
+        '0018_relay_token_agents',
+        '0019_mcp_sign_in',
+        '0020_plugins',
       ]);
       // Drizzle applies what is newer than the last applied, so their times must rise too.
       const times = journal.entries.map((entry) => entry.when);
@@ -529,7 +529,7 @@ describe('plugin sources', () => {
     `insert into public_plugin_entry (repository_id, ref_key, name, state, checked_at) values (${repositoryId}, '', '${name}', 'refused', '2026-12-01')`;
 
   it('keeps every plugin source as it was, with no time its list was checked', async () => {
-    const { client, migrateTheRest } = await migratedAsFarAs('0021_plugin_lists');
+    const { client, migrateTheRest } = await migratedAsFarAs('0022_plugin_lists');
     try {
       await client.exec(marketplace('w1', 'link', 5));
       await client.exec(marketplace('w1', 'own', 6, { ref: 'main', isPrivate: true }));
@@ -543,7 +543,7 @@ describe('plugin sources', () => {
   });
 
   it('keeps each list’s plugins word for word as rows of their own, and what was read of them', async () => {
-    const { client, migrateTheRest } = await migratedAsFarAs('0020_single_plugins');
+    const { client, migrateTheRest } = await migratedAsFarAs('0021_single_plugins');
     try {
       const plugins = [
         {
@@ -628,7 +628,7 @@ describe('plugin sources', () => {
   });
 
   it('gives the kept lists their own ids, and every install keeps its source', async () => {
-    const { client, migrateTheRest } = await migratedAsFarAs('0019_plugins');
+    const { client, migrateTheRest } = await migratedAsFarAs('0020_plugins');
     try {
       for (const statement of [
         marketplace('ws-1', 'm-consola', CONSOLA),

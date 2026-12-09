@@ -13,11 +13,13 @@ import {
   UNSAVED_EDITS,
 } from '../domain/factoryMessages';
 import { hashOfFactoryPage } from '../domain/factoryNav';
+import { isStarred } from '../domain/factoryStars';
 import { hashOfFactoryRuns } from '../domain/factoryPicker';
 import type { FactoryRowId, NamedFactory } from '../domain/dashboardPlace';
 import { useHasUnsavedEdits } from './factoryDrafts';
 import { FactoryPicker, PickerTrigger } from './FactoryPicker';
 import { FactoryTile } from './FactoryTile';
+import { StarButton } from './StarButton';
 
 /** The rows under the picker, in the panel's order, each with its icon from the desktop's set. */
 const ROWS: ReadonlyArray<{ id: FactoryRowId; label: string; icon: LucideIcon }> = [
@@ -29,8 +31,9 @@ const ROWS: ReadonlyArray<{ id: FactoryRowId; label: string; icon: LucideIcon }>
 
 /**
  * The Agents panel's Factory group, after Entire's: its heading, with + for a new factory, then
- * the picker's trigger (the current factory's tile and name, `currentFactoryOf`), and under it
- * only that factory's rows: New session, its Runs (the Runs list narrowed to it), Factory
+ * the picker's trigger (the current factory's tile and name, `currentFactoryOf`, and its star,
+ * where Entire puts its heart: beside the trigger, never inside it), and under it only that
+ * factory's rows: New session, its Runs (the Runs list narrowed to it), Factory
  * definition and Settings. Picking another factory is the picker's (`FactoryPicker`); the
  * dashboard decides where it leads.
  *
@@ -46,6 +49,7 @@ export function FactoryGroup({
   onAll,
   onNew,
   onRetry,
+  onStar,
 }: {
   workspaceId: string;
   state: FactoriesState | null;
@@ -57,6 +61,8 @@ export function FactoryGroup({
   onAll: () => void;
   onNew: (name?: string) => void;
   onRetry: () => void;
+  /** Stars the factory for the person, or takes their star off it. */
+  onStar: (factory: NamedFactory, starred: boolean) => void;
 }) {
   const headingId = useId();
   const listed = state?.kind === 'listed' ? state : null;
@@ -107,25 +113,39 @@ export function FactoryGroup({
 
       {listed && current && (
         <>
-          <FactoryPicker
-            factories={listed.factories}
-            current={current}
-            onPick={onPick}
-            onAll={onAll}
-            onNew={onNew}
-          >
-            <PickerTrigger>
-              <button
-                type="button"
-                className="factory-trigger"
-                aria-label={pickerTriggerLabel(current.name)}
-                title={current.name}
-              >
-                <TriggerFace factory={current} />
-                <ChevronsUpDown className="factory-trigger-chevron" size={14} aria-hidden="true" />
-              </button>
-            </PickerTrigger>
-          </FactoryPicker>
+          <div className="factory-trigger-row">
+            <FactoryPicker
+              factories={listed.factories}
+              current={current}
+              onPick={onPick}
+              onAll={onAll}
+              onNew={onNew}
+            >
+              <PickerTrigger>
+                <button
+                  type="button"
+                  className="factory-trigger"
+                  aria-label={pickerTriggerLabel(current.name)}
+                  title={current.name}
+                >
+                  <TriggerFace factory={current} />
+                  {/* The star's room, so a name never runs under it. */}
+                  <span className="factory-trigger-star-room" aria-hidden="true" />
+                  <ChevronsUpDown
+                    className="factory-trigger-chevron"
+                    size={14}
+                    aria-hidden="true"
+                  />
+                </button>
+              </PickerTrigger>
+            </FactoryPicker>
+            <StarButton
+              factory={current}
+              starred={isStarred(current)}
+              onStar={onStar}
+              className="factory-trigger-star"
+            />
+          </div>
           <ul className="nav-list factory-rows" aria-label={current.name}>
             {ROWS.map((row) => (
               <FactoryRow

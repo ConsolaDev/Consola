@@ -61,9 +61,7 @@ const server = serve({ fetch: api.app.fetch, hostname: config.host, port: config
   console.log(
     config.runner === null
       ? 'No runner is configured: RUNNER_SECRET, PASS_PRIVATE_KEY and SESSION_SECRETS_KEY are unset.'
-      : config.runner.mode.kind === 'socket'
-        ? `Runners: the runner's socket, for workspace ${config.runner.mode.workspaceId} (RUNNER_WORKSPACE_ID).`
-        : 'Runners: the shared pool (RUNNER_WORKSPACE_ID is unset).',
+      : 'Runners: the shared pool.',
   );
   console.log(
     config.gateway === null
@@ -71,11 +69,8 @@ const server = serve({ fetch: api.app.fetch, hostname: config.host, port: config
       : `Session hosts are reached through the gateway, at ${config.gateway.addressTemplate}.`,
   );
 });
-// The runner's socket (`GET /api/runner`) is a WebSocket upgrade, which never reaches `fetch`.
-api.injectWebSocket(server);
 // The plugin marketplaces' daily round, every few minutes, one sync at a time.
 const stopPluginSyncs = api.startPluginSyncs();
-
 // Only a failure to start listening (the port in use, say); later server errors are not this.
 function cannotListen(error: Error) {
   const reason = describeStartupFailure(error, config);
@@ -99,11 +94,9 @@ function stop() {
   stopping = true;
   clearInterval(sweeping);
   stopPluginSyncs();
-  // The server waits for every open socket, a runner's included, before it closes; the database
-  // goes last, once nothing is left to ask it, a token's refresh under way included.
-  api.closeRunnerSockets();
   // Held polls are answered 204 and the sweep's run in flight ends first, or a runner's poll would
-  // hold the server open and a sweep would meet a closed database.
+  // hold the server open and a sweep would meet a closed database. The database goes last, once
+  // nothing is left to ask it, a token's refresh under way included.
   const poolClosed = api.pool?.close() ?? Promise.resolve();
   server.close(() => {
     void Promise.all([poolClosed, api.settled()]).then(() => database.close());

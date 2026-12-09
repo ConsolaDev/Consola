@@ -38,7 +38,12 @@ import {
   RUNNER_SECRET_VARIABLES,
   scrubSecrets,
 } from './core/runnerDecisions.ts';
-import { MACHINE_VARIABLES, STAND_IN_HOST } from './testing/localProvider.ts';
+import {
+  LocalProvider,
+  MACHINE_VARIABLES,
+  SANDBOX_RECORD_FILE,
+  STAND_IN_HOST,
+} from './testing/localProvider.ts';
 import { StandInCell } from './testing/standInCell.ts';
 import type { CellCall, StandInClaim } from './testing/standInCell.ts';
 import { STAND_IN_RECORD_STARTED_AT, standInRecordEvents } from './testing/standInRecord.ts';
@@ -221,19 +226,13 @@ const standInCell = Effect.acquireRelease(
 
 /**
  * A folder of the test's own, given to the runner as its `TMPDIR`: the local sandboxes are made in
- * it (`consola-local-sandbox-*`), so the test can read what the runner wrote into one.
+ * it (`consola-local-sandbox-*`), so the test can read what the runner wrote into one. Its name is
+ * short: each sandbox's follow socket goes in it too, and its path must take under 100 bytes.
  */
 const temporaryFolder = Effect.acquireRelease(
-  Effect.sync(() => mkdtempSync(join(tmpdir(), 'consola-runner-test-'))),
+  Effect.sync(() => mkdtempSync(join(tmpdir(), 'crt-'))),
   (folder) => Effect.sync(() => rmSync(folder, { recursive: true, force: true })),
 );
-
-/** The one local sandbox made in `folder`: the session's. */
-const sandboxFolderIn = (folder: string): string => {
-  const made = readdirSync(folder).filter((name) => name.startsWith('consola-local-sandbox-'));
-  expect(made).toHaveLength(1);
-  return join(folder, made[0] ?? '');
-};
 
 /** A session's claim on `sprocket/catalog-portal`, with the made-up key and token. */
 const claimOf = (sessionId: string): StandInClaim => {
@@ -342,21 +341,21 @@ const SPOILING_HOST = JSON.stringify([
 
 describe('consola-runner', () => {
   it(
-    "runs a session from its claim in a local sandbox: polls with the pool's token, claims at the number offered, names the sandbox, writes the git token's file, says running at the host's address and copies the record out; on SIGTERM says stopped, seals the record, lets the lease go, exits 0 and leaves nothing",
+    "runs a session from its claim in a local sandbox: polls with the pool's token, claims at the number offered, names the sandbox, writes the git token's file, says running at the host's address and copies the record out; on SIGTERM leaves it running for another runner to take over, saying no end, sealing nothing, letting no lease go, and exits 0",
     () =>
       Effect.gen(function* () {
         const cell = yield* standInCell;
         const folder = yield* temporaryFolder;
+        // Its sandboxes are on a root another provider reaches, as another runner's would.
+        const root = join(folder, 'sandboxes');
         const runner = yield* startRunner(
           LOCAL_RUNNER,
           ['--api-url', cell.url, '--runner-id', RUNNER_ID, '--idle-minutes', '5'],
-          // A sandbox's stop ends the host at once, as E2B's does: the record is whole only
-          // because the runner asks the host to finish first.
           {
             ...RUNNER_ENV,
             TMPDIR: folder,
+            CONSOLA_TEST_SANDBOX_ROOT: root,
             CONSOLA_TEST_SESSION_HOST: RECORDING_HOST,
-            CONSOLA_TEST_SANDBOX_STOP: 'kills',
           },
         );
         // The long poll, with the pool's token: the cell refuses a call without it.
@@ -368,7 +367,7 @@ describe('consola-runner', () => {
           runnerId: RUNNER_ID,
           slots: 10,
           harnesses: ['claude', 'codex'],
-          takeovers: false,
+          takeovers: true,
         });
 
         const sessionId = 'session-sprocket-runner-1';
@@ -389,11 +388,12 @@ describe('consola-runner', () => {
         expect(updatesOf(cell, sessionId)[0]).toEqual({
           runnerId: RUNNER_ID,
           lease: 3,
-          sandboxId: 'local-1',
+          sandboxId: expect.stringMatching(/^local-[0-9a-f]{8}$/),
           update: { type: 'session.update', sessionId },
         });
         // The claim's token is in the sandbox's file, moved into place whole.
-        const sandbox = sandboxFolderIn(folder);
+        const sandboxId = updatesOf(cell, sessionId)[0]?.sandboxId ?? '';
+        const sandbox = join(root, sandboxId);
         expect(readFileSync(join(sandbox, GIT_TOKEN_FILE), 'utf8')).toBe(`${CLAIM_GIT_TOKEN}\n`);
         expect(existsSync(join(sandbox, GIT_TOKEN_NEXT_FILE))).toBe(false);
 
@@ -421,25 +421,34 @@ describe('consola-runner', () => {
         });
         const inSandbox = descendantsOf(runner.pid);
         expect(inSandbox.length).toBeGreaterThan(0);
+        // Whatever happens below, the test ends what ran in the sandbox.
+        yield* Effect.addFinalizer(() =>
+          Effect.promise(() => new LocalProvider({ root }).stop(sandboxId)),
+        );
 
         runner.signal('SIGTERM');
         expect(yield* runner.exited).toEqual({ code: 0, signal: null });
-        // Its end, its record sealed whole (the host was asked to finish), then its lease let go.
+        // Left for another runner: no end said, no seal, its lease not let go (it runs out at the
+        // cell, which offers the session for takeover).
+        const said = callsAbout(cell, sessionId);
+        expect(said.slice(0, 2)).toEqual(['claim', 'sandbox']);
+        expect(said.slice(2).sort()).toEqual(['batch', 'running']);
         expect(updatesOf(cell, sessionId).map((call) => call.update.status)).toEqual([
           undefined,
           'running',
-          'stopped',
         ]);
+        expect(runner.stderr()).toContain(
+          `consola-runner: session ${sessionId}: left for another runner to take over; its sandbox ${sandboxId} is left running`,
+        );
+        // Its host runs on, and its sandbox was never stopped.
+        expect(yield* statusOf(`${hostUrl}/.well-known/consola/environment`)).toBe(200);
+        expect(inSandbox.some(isAlive)).toBe(true);
         expect(
-          yield* awaitCall(cell, 'the seal', (call) =>
-            call.route === 'seal' ? call.call : undefined,
-          ),
-        ).toMatchObject({
-          runnerId: RUNNER_ID,
-          lease: 3,
-          seal: { type: 'record.seal', sessionId, sequence: 1, end: { cutOff: null } },
-        });
-        expectSaid(cell, sessionId, ['running', 'batch', 'stopped', 'seal']);
+          JSON.parse(readFileSync(join(sandbox, SANDBOX_RECORD_FILE), 'utf8')) as unknown,
+        ).toMatchObject({ id: sandboxId, stopped: false });
+
+        // Stopped by its id, as the runner that takes it over would, nothing of it is left.
+        yield* Effect.promise(() => new LocalProvider({ root }).stop(sandboxId));
         yield* waitFor(() => inSandbox.every((pid) => !isAlive(pid)), 'no process left');
         expectNoSecret(runner, cell);
       }).pipe(Effect.scoped, Effect.runPromise),
@@ -447,7 +456,7 @@ describe('consola-runner', () => {
   );
 
   it(
-    "says the session's end on SIGTERM, lets its lease go and exits 0 within its 15 s grace, though a sandbox never stops",
+    "asks no sandbox to stop on SIGTERM: it leaves its session and exits 0 at once, though a sandbox's stop would never return",
     () =>
       Effect.gen(function* () {
         const cell = yield* standInCell;
@@ -467,6 +476,7 @@ describe('consola-runner', () => {
           }),
         );
 
+        const signalledAt = yield* Clock.currentTimeMillis;
         runner.signal('SIGTERM');
         const exited = yield* runner.exited.pipe(
           Effect.timeoutOrElse({
@@ -475,23 +485,18 @@ describe('consola-runner', () => {
               Effect.die(new Error(`the runner did not exit; stderr:\n${runner.stderr()}`)),
           }),
         );
-        // Exit 0, with no word of the forced exit: it stopped within its grace.
+        // Exit 0, long before its grace: it waited on no stop, and on no lease.
         expect(exited).toEqual({ code: 0, signal: null });
+        expect((yield* Clock.currentTimeMillis) - signalledAt).toBeLessThan(10_000);
         expect(runner.stderr()).not.toMatch(/did not stop in time/);
-        expect(callsAbout(cell, sessionId)).toEqual([
-          'claim',
-          'sandbox',
-          'running',
-          'stopped',
-          'release',
-        ]);
+        expect(callsAbout(cell, sessionId)).toEqual(['claim', 'sandbox', 'running']);
         expectNoSecret(runner, cell);
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );
 
   it(
-    "waits for its leases to be let go until 13 s into its stop, then leaves what it holds to the cell's sweep and exits 0 within its grace",
+    "waits for the lease of a session that ended to be let go until 13 s into its stop, then leaves it to the cell's sweep and exits 0 within its grace",
     () =>
       Effect.gen(function* () {
         const cell = yield* standInCell;
@@ -505,6 +510,12 @@ describe('consola-runner', () => {
         yield* updateWith(cell, sessionId, 'running');
         // The cell keeps no release: the lease stays the runner's, however often it asks.
         cell.unavailable.add('release');
+        // Its session ended before the runner stops: its lease is the one left to let go.
+        cell.stop(sessionId);
+        yield* updateWith(cell, sessionId, 'stopped');
+        yield* awaitCall(cell, 'a release', (call) =>
+          call.route === 'release' ? call : undefined,
+        );
 
         const signalledAt = yield* Clock.currentTimeMillis;
         runner.signal('SIGTERM');
@@ -534,7 +545,7 @@ describe('consola-runner', () => {
   );
 
   it(
-    'exits 1 past its 15 s grace, saying so, when a sandbox it asked for is never made',
+    'exits 0 at once on SIGTERM though a sandbox it asked for is never made: the create is left to finish',
     () =>
       Effect.gen(function* () {
         const cell = yield* standInCell;
@@ -550,8 +561,42 @@ describe('consola-runner', () => {
           'the runner to start making the sandbox',
         );
 
-        // Its create outlasts the grace (it is bounded by the 60 s a provider's call gets), so
-        // only the forced exit ends the process.
+        // Its create would outlast the grace (it is bounded by the 60 s a provider's call gets),
+        // but the runner leaves it, waiting for nothing.
+        const signalledAt = yield* Clock.currentTimeMillis;
+        runner.signal('SIGTERM');
+        const exited = yield* runner.exited.pipe(
+          Effect.timeoutOrElse({
+            duration: Duration.seconds(40),
+            orElse: () =>
+              Effect.die(new Error(`the runner did not exit; stderr:\n${runner.stderr()}`)),
+          }),
+        );
+        expect(exited).toEqual({ code: 0, signal: null });
+        expect((yield* Clock.currentTimeMillis) - signalledAt).toBeLessThan(10_000);
+        expect(runner.stderr()).toContain(
+          `consola-runner: session ${sessionId}: left for another runner to take over before its sandbox was made`,
+        );
+        expect(callsAbout(cell, sessionId)).toEqual(['claim']);
+        expectNoSecret(runner, cell);
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'exits 1 past its 15 s grace, saying so, when stopping never ends',
+    () =>
+      Effect.gen(function* () {
+        // The runner's process around a program that, interrupted, never ends: the forced exit is
+        // all that ends it.
+        const program = [
+          `const { runRunnerProcess } = await import(${JSON.stringify(pathToFileURL(join(SRC, 'bin.ts')).href)});`,
+          "const Effect = await import('effect/Effect');",
+          "process.stderr.write('ready');",
+          'runRunnerProcess(Effect.never.pipe(Effect.onInterrupt(() => Effect.never)));',
+        ].join('\n');
+        const runner = yield* startRunner('--input-type=module', ['--eval', program], {}, []);
+        yield* waitFor(() => runner.stderr().includes('ready'), 'the program to run');
         const signalledAt = yield* Clock.currentTimeMillis;
         runner.signal('SIGTERM');
         const exited = yield* runner.exited.pipe(
@@ -566,7 +611,6 @@ describe('consola-runner', () => {
         expect(runner.stderr()).toContain('consola-runner: the runner did not stop in time.');
         expect(tookMs).toBeGreaterThan(14_000);
         expect(tookMs).toBeLessThan(25_000);
-        expectNoSecret(runner, cell);
       }).pipe(Effect.scoped, Effect.runPromise),
     TEST_TIMEOUT_MS,
   );

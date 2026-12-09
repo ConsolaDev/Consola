@@ -11,7 +11,7 @@ import {
   readCellMessage,
   readRunnerMessage,
 } from '@consola/runner-protocol';
-import type { RecordBatch, RecordSeal, RunnerHello } from '@consola/runner-protocol';
+import type { RecordBatch, RecordSeal } from '@consola/runner-protocol';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCloudSessionStore } from '../adapters/persistence/cloudSessions.js';
@@ -33,10 +33,9 @@ import { gatewayAppDocument } from './gateway.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import {
   getSessionRecord,
-  NOT_THE_RUNNERS_SESSION,
+  NO_SUCH_SESSION,
   receiveRecordMessage,
-  sealUnclaimedRecords,
-  socketWriter,
+  sealUnfinished,
 } from './sessionRecords.js';
 import type { RecordWriter } from './sessionRecords.js';
 
@@ -47,9 +46,8 @@ let records: ConversationRecordStore;
 let lines: string[];
 let ports: RecordCopyPorts;
 
-const RUNNER = { workspaceId: 'acme', runnerId: 'runner-1' };
-/** What runner-1's socket writes as. */
-const SOCKET = socketWriter(RUNNER);
+/** A writer under no lease: the rules hold the same under one (below, "under a lease"). */
+const UNLEASED: RecordWriter = { lease: null };
 /** 2026-11-28T10:20:00Z, in seconds. */
 const NOW = 1_795_861_200;
 
@@ -89,7 +87,7 @@ async function holds(id: string, status: CloudSessionStatus, over: Partial<Cloud
     hostUrl: null,
     error: null,
     errorCode: null,
-    runnerId: 'runner-1',
+    runnerId: null,
     createdAt: NOW - 1200,
     endedAt: status === 'stopped' || status === 'failed' ? NOW - 300 : null,
     origin: null,
@@ -133,17 +131,8 @@ function seal(
 /** The session's record, in Acme, as the route answers it. */
 const answered = (id: string) => answeredRecord(records, 'acme', id);
 
-const receive = (message: RecordBatch | RecordSeal) => receiveRecordMessage(ports, SOCKET, message);
-
-const hello = (over: Partial<RunnerHello> = {}): RunnerHello => ({
-  type: 'hello',
-  runnerId: 'runner-1',
-  repositories: ['sprocket/catalog-portal'],
-  harnesses: ['claude'],
-  runningSessionIds: [],
-  endedSessions: [],
-  ...over,
-});
+const receive = (message: RecordBatch | RecordSeal) =>
+  receiveRecordMessage(ports, UNLEASED, message);
 
 describe('receiveRecordMessage', () => {
   it('keeps each batch with its copy, acknowledges it, and puts the record together at the seal', async () => {
@@ -212,18 +201,16 @@ describe('receiveRecordMessage', () => {
     expect((await records.copyOf('s-1'))?.copy).toMatchObject({ held: 2, sealed: false });
   });
 
-  it("refuses a message for a session that is not the runner's own, and touches no copy", async () => {
-    await holds('s-other-runner', 'running', { runnerId: 'runner-2' });
-    await holds('s-other-workspace', 'running', { workspaceId: 'globex' });
-    for (const id of ['s-other-runner', 's-other-workspace', 's-unknown']) {
-      expect(await receive(batch(id, 0))).toEqual({
+  it('refuses a message for a session the app does not hold, and touches no copy', async () => {
+    for (const writer of [UNLEASED, { lease: 1 }]) {
+      expect(await receiveRecordMessage(ports, writer, batch('s-unknown', 0))).toEqual({
         type: 'record.refused',
-        sessionId: id,
+        sessionId: 's-unknown',
         sequence: 0,
-        reason: NOT_THE_RUNNERS_SESSION,
+        reason: NO_SUCH_SESSION,
       });
-      expect(await records.copyOf(id)).toBeNull();
     }
+    expect(await records.copyOf('s-unknown')).toBeNull();
     // The answers read as a runner reads them.
     expect(readCellMessage(await receive(batch('s-unknown', 0))).ok).toBe(true);
   });
@@ -334,8 +321,8 @@ describe('receiveRecordMessage', () => {
         }),
       },
     };
-    expect(await receiveRecordMessage(stale, SOCKET, batch('s-1', 1))).toBeNull();
-    expect(await receiveRecordMessage(stale, SOCKET, seal('s-1', 1))).toBeNull();
+    expect(await receiveRecordMessage(stale, UNLEASED, batch('s-1', 1))).toBeNull();
+    expect(await receiveRecordMessage(stale, UNLEASED, seal('s-1', 1))).toBeNull();
     expect((await records.copyOf('s-1'))?.copy).toMatchObject({ held: 2, sealed: false });
     expect(await records.partsOf('s-1')).toHaveLength(2);
   });
@@ -403,11 +390,8 @@ describe('receiveRecordMessage under a lease', () => {
     startWaitSeconds: 600,
     sweepFrom: 0,
   };
-  /** A pool runner's writer: the session its call's path names, at the lease it holds. */
-  const under = (lease: number): RecordWriter => ({
-    holds: (session) => session.id === 's-1',
-    lease,
-  });
+  /** A pool runner's writer, at the lease it holds. */
+  const under = (lease: number): RecordWriter => ({ lease });
   const ack = (sequence: number) => ({ type: 'record.ack', sessionId: 's-1', sequence });
 
   /** s-1, queued in the shared pool and claimed by runner-old: its lease is held at 1. */
@@ -476,18 +460,6 @@ describe('receiveRecordMessage under a lease', () => {
     );
     expect(await answered('s-1')).toEqual({ state: 'copying' });
     expect(await records.partsOf('s-1')).toHaveLength(2);
-  });
-
-  it('refuses a message for a session its writer does not hold, under a lease too', async () => {
-    await leased();
-    const elsewhere: RecordWriter = { holds: () => false, lease: 1 };
-    expect(await receiveRecordMessage(ports, elsewhere, batch('s-1', 0))).toEqual({
-      type: 'record.refused',
-      sessionId: 's-1',
-      sequence: 0,
-      reason: NOT_THE_RUNNERS_SESSION,
-    });
-    expect(await records.copyOf('s-1')).toBeNull();
   });
 });
 
@@ -677,7 +649,7 @@ describe("a record's MCP app documents", () => {
 
   it('seals a record whose entries name ids no text column keeps exactly, and names them', async () => {
     // Postgres refuses U+0000 and keeps a lone surrogate as U+FFFD, so two would clash: had any
-    // reached the seal's write, it would fail on every resend and hello, and never seal.
+    // reached the seal's write, it would fail on every resend and sweep, and never seal.
     await holds('s-1', 'stopped');
     const odd = ['s-1-html-\u0000', 's-1-html-\ud800', 's-1-html-\udbff'];
     await receive(
@@ -789,78 +761,45 @@ describe("a record's MCP app documents", () => {
   });
 });
 
-describe('sealUnclaimedRecords', () => {
-  it("seals, unfinished, the runner's records its hello lists in neither list, and only those", async () => {
-    for (const id of ['running', 'copying', 'lost', 'sealed']) await holds(id, 'running');
+describe('sealUnfinished', () => {
+  it("seals what the app holds, unfinished, by Consola, at the session's end or now", async () => {
+    await holds('running', 'running');
     await holds('ended', 'stopped');
-    await holds('another-runner', 'running', { runnerId: 'runner-2' });
-    for (const id of ['running', 'copying', 'lost', 'sealed', 'ended']) {
-      await receive(batch(id, 0));
+    for (const id of ['running', 'ended']) await receive(batch(id, 0));
+
+    for (const [id, endedAt] of [
+      ['running', null],
+      ['ended', NOW - 300],
+    ] as const) {
+      const held = await records.copyOf(id);
+      if (held === null) throw new Error(`no copy of ${id}`);
+      expect(await sealUnfinished(ports, held, endedAt)).toMatchObject({ kind: 'record' });
     }
-    await receive(seal('sealed', 1));
-    await receiveRecordMessage(
-      ports,
-      socketWriter({ workspaceId: 'acme', runnerId: 'runner-2' }),
-      batch('another-runner', 0),
-    );
-
-    await sealUnclaimedRecords(
-      ports,
-      RUNNER,
-      hello({ runningSessionIds: ['running'], copyingSessionIds: ['copying'] }),
-    );
-
-    const state = async (id: string) => answered(id);
-    expect(await state('running')).toEqual({ state: 'copying' });
-    expect(await state('copying')).toEqual({ state: 'copying' });
-    expect(await state('another-runner')).toEqual({ state: 'copying' });
-    expect(await state('sealed')).toMatchObject({ state: 'sealed', sealedBy: 'runner' });
-    expect(await state('lost')).toMatchObject({
+    expect(await answered('running')).toMatchObject({
       state: 'sealed',
       sealedBy: 'consola',
       refusal: null,
       // Still running as far as the app knows: it ends now.
       record: { cutOff: 'unfinished', endedAt: '2026-11-28T10:20:00.000Z' },
     });
-    expect(await state('ended')).toMatchObject({
+    expect(await answered('ended')).toMatchObject({
       sealedBy: 'consola',
       // When the session ended.
       record: { cutOff: 'unfinished', endedAt: '2026-11-28T10:15:00.000Z' },
     });
 
-    // The runner's seal, still in flight for one of them, is refused: the record is sealed.
-    expect(await receive(seal('lost', 1))).toMatchObject({ type: 'record.refused' });
+    // The runner's seal, still in flight, is refused: the record is sealed.
+    expect(await receive(seal('running', 1))).toMatchObject({ type: 'record.refused' });
   });
 
-  it('leaves a record it cannot seal now for the next hello, and seals the others', async () => {
+  it('seals nothing when the copy moved since it was read', async () => {
     await holds('s-1', 'running');
-    await holds('s-2', 'running');
     await receive(batch('s-1', 0));
-    await receive(batch('s-2', 0));
-    const failing = {
-      ...ports,
-      records: {
-        ...records,
-        seal: async (...args: Parameters<ConversationRecordStore['seal']>) => {
-          if (args[0].sessionId === 's-1') throw new Error('the database did not answer');
-          return records.seal(...args);
-        },
-      },
-    };
-    await sealUnclaimedRecords(failing, RUNNER, hello());
+    const read = await records.copyOf('s-1');
+    if (read === null) throw new Error('no copy of s-1');
+    await receive(batch('s-1', 1));
+    expect(await sealUnfinished(ports, read, null)).toBeNull();
     expect(await answered('s-1')).toEqual({ state: 'copying' });
-    expect(await answered('s-2')).toMatchObject({ sealedBy: 'consola' });
-    expect(lines.join('\n')).toMatch(/could not seal session s-1's record/);
-
-    await sealUnclaimedRecords(ports, RUNNER, hello());
-    expect(await answered('s-1')).toMatchObject({ sealedBy: 'consola' });
-  });
-
-  it('seals everything of an older runner, which names no copyingSessionIds', async () => {
-    await holds('s-1', 'running');
-    await receive(batch('s-1', 0));
-    await sealUnclaimedRecords(ports, RUNNER, hello());
-    expect(await answered('s-1')).toMatchObject({ sealedBy: 'consola' });
   });
 });
 

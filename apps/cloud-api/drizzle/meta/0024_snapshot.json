@@ -1,6 +1,6 @@
 {
-  "id": "f4fc3b7b-ee0c-495d-b010-e6e632268cf0",
-  "prevId": "dcf22b9e-dc86-40d9-ae09-84fe19855787",
+  "id": "dcf22b9e-dc86-40d9-ae09-84fe19855787",
+  "prevId": "952585d4-9919-4bc4-b57c-c23ee5a16c75",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1531,6 +1531,59 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.factory_star": {
+      "name": "factory_star",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "factory_id": {
+          "name": "factory_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "starred_at": {
+          "name": "starred_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "factory_star_factory_fk": {
+          "name": "factory_star_factory_fk",
+          "tableFrom": "factory_star",
+          "tableTo": "factory",
+          "columnsFrom": ["workspace_id", "factory_id"],
+          "columnsTo": ["workspace_id", "factory_id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "factory_star_workspace_id_person_id_factory_id_pk": {
+          "name": "factory_star_workspace_id_person_id_factory_id_pk",
+          "columns": ["workspace_id", "person_id", "factory_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.factory_version": {
       "name": "factory_version",
       "schema": "",
@@ -2987,12 +3040,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "issued_at": {
-          "name": "issued_at",
-          "type": "timestamp (3) with time zone",
-          "primaryKey": false,
-          "notNull": false
         },
         "expires_at": {
           "name": "expires_at",

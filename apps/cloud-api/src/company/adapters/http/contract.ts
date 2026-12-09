@@ -270,6 +270,10 @@ export const Factory = z
     updatedAt: z
       .string()
       .openapi({ description: 'When its latest version was saved, as an ISO 8601 time.' }),
+    starredAt: z.string().nullable().openapi({
+      description:
+        'When the caller starred it, as an ISO 8601 time, or null when they have not: stars are each person’s own.',
+    }),
   })
   .openapi('Factory');
 
@@ -461,6 +465,33 @@ export const patchFactory = createRoute({
       failure('name_taken'),
     ),
     415: unsupportedMediaType,
+  },
+});
+
+export const putFactoryStar = createRoute({
+  method: 'put',
+  path: '/api/factories/{factoryId}/star',
+  summary: 'Star a factory, for the caller alone',
+  description:
+    'A factory starred already keeps when it was first starred. Every answer about a factory says when the caller starred it (`starredAt`).',
+  request: { params: factoryParams },
+  responses: {
+    ...changeFailures,
+    204: { description: 'The factory is starred.' },
+    404: factoryNotFound,
+  },
+});
+
+export const deleteFactoryStar = createRoute({
+  method: 'delete',
+  path: '/api/factories/{factoryId}/star',
+  summary: "Take the caller's star off a factory",
+  description: 'A factory the caller has not starred changes nothing.',
+  request: { params: factoryParams },
+  responses: {
+    ...changeFailures,
+    204: { description: 'The factory is not starred.' },
+    404: factoryNotFound,
   },
 });
 
@@ -761,8 +792,8 @@ export const getRun = createRoute({
   },
 });
 
-// Cloud sessions: a person's sandboxes, and the agent runs automations start, run by the
-// workspace's runner (`domain/cloudSession.ts`).
+// Cloud sessions: a person's sandboxes, and the agent runs automations start, run by the shared
+// pool's runners (`domain/cloudSession.ts`).
 
 const sessionNotFound = json(
   failure('not_found'),
@@ -770,7 +801,7 @@ const sessionNotFound = json(
 );
 
 /** A route's 503: no runner to reach. */
-const noRunner = (description: string) => json(failure('no_runner'), description);
+const runnerMissing = (description: string) => json(failure('no_runner'), description);
 
 /** A start's 503: no runner online, or GitHub not answering when the repository needs it. */
 const cannotStart = (description: string) =>
@@ -918,7 +949,7 @@ export const CloudSession = z
     }),
     runnerId: z.string().nullable().openapi({
       description:
-        "The runner the start was handed to on the runner's socket; null in the shared pool, where the runner that claims the session's lease runs it and none is named here, and for an agent run that ended as it was recorded.",
+        "Null: the runner that claims the session's lease runs it, and none is named here. A session of an older deployment may name the runner its start went to.",
     }),
     createdAt: z.number().int().openapi({ description: 'When it was started, in epoch seconds.' }),
     endedAt: z
@@ -935,12 +966,12 @@ export const CloudSession = z
     }),
     waiting: z.enum(WAITING_REASONS).nullable().openapi({
       description:
-        'Why a `starting` session’s start still waits in the shared pool’s line: `workspace_cap`, the workspace runs as many sessions at once as the pool allows it, and this one starts when one of them ends; `runner_room`, no runner has had room for it yet. Null for any other session, and for every session on a runner’s socket.',
+        'Why a `starting` session’s start still waits in the shared pool’s line: `workspace_cap`, the workspace runs as many sessions at once as the pool allows it, and this one starts when one of them ends; `runner_room`, no runner has had room for it yet. Null for any other session.',
     }),
   })
   .openapi('CloudSession', {
     description:
-      "A cloud session: a sandbox the workspace's runner runs for a person, or an agent run an automation started, which nobody types into.",
+      "A cloud session: a sandbox a runner of Consola's pool runs for a person, or an agent run an automation started, which nobody types into.",
   });
 
 export const CloudSessionOptions = z
@@ -952,14 +983,14 @@ export const CloudSessionOptions = z
   })
   .openapi('CloudSessionOptions', {
     description:
-      "Where a new session in the workspace can start, and with what: the runner's offer on its socket, or the repositories the workspace's GitHub installations cover in the shared pool.",
+      "Where a new session in the workspace can start, and with what: the repositories the workspace's GitHub installations cover, and the harnesses a runner of the shared pool runs.",
   });
 
 export const NewCloudSession = z
   .strictObject({
     repository: z.string().openapi({
       description:
-        "One the options list, as `owner/name`, in any case: the runner's offer on its socket, or one the workspace's GitHub installations cover in the shared pool. Its name may not start with a dot.",
+        "One the options list, as `owner/name`, in any case: one the workspace's GitHub installations cover. Its name may not start with a dot.",
     }),
     harness: Harness,
   })
@@ -1152,7 +1183,7 @@ export const postCloudSessionStop = createRoute({
   path: '/api/cloud-sessions/{sessionId}/stop',
   summary: 'Stop one of the caller’s own cloud sessions, or one of the workspace’s agent runs',
   description:
-    'The session ends at once, whether or not a runner holds it or can be told. The runner that holds it is told: on the runner’s socket when it is connected, in the shared pool on its next poll or renewal; a start still in line leaves the line. Stopping an ended session changes nothing.',
+    'The session ends at once, whether or not a runner holds it or can be told. The runner that holds it is told on its next poll or renewal; a start still in line leaves the line. Stopping an ended session changes nothing.',
   request: { params: sessionParams },
   responses: {
     ...changeFailures,
@@ -1179,7 +1210,7 @@ export const postCloudSessionPass = createRoute({
       ),
       headers: noStore,
     },
-    503: noRunner('Consola has no pass key here, and so no runner (`no_runner`).'),
+    503: runnerMissing('Consola has no pass key here, and so no runner (`no_runner`).'),
   },
 });
 

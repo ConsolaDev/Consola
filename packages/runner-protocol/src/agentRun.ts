@@ -22,13 +22,14 @@ export const AGENT_RUN_FILES_MAX = 512;
 /** The longest path one of an agent run's files may have, in characters. */
 export const AGENT_RUN_FILE_PATH_MAX = 300;
 /**
- * The most an agent run may weigh as JSON, in bytes of UTF-8: the socket's frame
- * (`RUNNER_SOCKET_FRAME_LIMIT_BYTES`, 4 MiB) less 64 KiB for the rest of the `session.start` that
- * carries it, so a run the reader takes fits one frame. The caps on its texts alone do not see to
- * that: a character can weigh six bytes in JSON (`\u0001`), and every agent's instructions are a
- * prompt of their own.
+ * The most an agent run may weigh as JSON, in bytes of UTF-8: a claim's answer
+ * (`SESSION_CLAIM_MAX_BYTES`, 40 MiB) less the 8 MiB of room it keeps for the rest of the claim, so
+ * a run the reader takes always reaches its runner whole. The caps on its texts alone do not see to
+ * that: a character can weigh six bytes in JSON (`\u0001`), every agent's instructions are a prompt
+ * of their own, and with `AGENT_RUN_FILES_MAX` files at their longest paths, every cap at once
+ * weighs about 32.5 MiB.
  */
-export const AGENT_RUN_MAX_BYTES = 4 * 1024 * 1024 - 64 * 1024;
+export const AGENT_RUN_MAX_BYTES = 32 * 1024 * 1024;
 /** The most characters a report's `summary`, or a dispatched agent's, may hold. */
 export const AGENT_RUN_SUMMARY_MAX = 16_000;
 /** What the host cuts a dispatched agent's `summary` to, so a run of many still fits one report. */

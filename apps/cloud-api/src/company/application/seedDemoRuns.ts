@@ -22,7 +22,7 @@ import type { TemplateSeed } from './seedTemplates.js';
  * Each workspace gets the code review team on its first team (`seedCodeReviewTeam`), and runs of
  * it, each a cloud session and its run as the app records them (`agentRunRecord`): a finished one
  * (`seedDemoAgentRun`), and two that never ran, so nothing claims a conversation that is not
- * there: one that failed because no runner was connected, and one a person stopped while it was
+ * there: one that failed because no runner was online, and one a person stopped while it was
  * starting. Ids are fixed per workspace (`demo-agent-run-<workspace>…`), so seeding again records
  * nothing new; a session already there is left as it is.
  */
@@ -46,7 +46,7 @@ type Unstarted = {
   /** How long before now it was started, in minutes. */
   ago: number;
   item: AutomationOrigin['item'];
-  /** How it ended: no runner connected (`failed`), or stopped by a person while starting. */
+  /** How it ended: no runner online (`failed`), or stopped by a person while starting. */
   ended: 'no-runner' | 'stopped';
 };
 
@@ -80,21 +80,21 @@ async function seedUnstartedRun(
   if (await ports.sessions.find(id)) return 'unchanged';
   const createdAt = Math.floor(nowMs / 1000) - plan.ago * 60;
   const automation = 'review-pull-requests';
-  const noRunner = plan.ended === 'no-runner';
+  const noneOnline = plan.ended === 'no-runner';
   const session: CloudSession = {
     id,
     workspaceId,
     personId: null,
     repository: plan.item.repository,
     harness: 'claude',
-    status: noRunner ? 'failed' : 'stopped',
+    status: noneOnline ? 'failed' : 'stopped',
     title: `${automation} · ${plan.item.repository}#${plan.item.number} ${plan.item.title}`,
     hostUrl: null,
     error: null,
-    errorCode: noRunner ? CELL_FAILURE_CODES.runnerUnavailable : null,
-    runnerId: noRunner ? null : 'demo-runner',
+    errorCode: noneOnline ? CELL_FAILURE_CODES.runnerUnavailable : null,
+    runnerId: null,
     createdAt,
-    endedAt: noRunner ? createdAt : createdAt + 40,
+    endedAt: noneOnline ? createdAt : createdAt + 40,
     origin: {
       kind: 'automation',
       factoryId: factory.id,

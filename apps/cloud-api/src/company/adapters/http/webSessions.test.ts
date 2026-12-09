@@ -8,19 +8,19 @@ import { keepingRunsInStep } from '../../application/agentRuns.js';
 import { checkGatewaySockets } from '../../application/gateway.js';
 import { fakeMembership } from '../../application/membership.test-helpers.js';
 import type { FakeMembership } from '../../application/membership.test-helpers.js';
-import type { Offer, PassSigner, RunnerChannel, SessionPool } from '../../application/ports.js';
+import type { PassSigner } from '../../application/ports.js';
 import { fakePool, REFUSED_BY } from '../../application/sessionPool.test-helpers.js';
+import type { FakeFacts } from '../../application/sessionPool.test-helpers.js';
 import { holdSprocket } from '../../application/slack.test-helpers.js';
 import type { WebSessionPorts } from '../../application/webSessions.js';
 import type { SignedInPerson } from '../../domain/caller.js';
 import type { Factory } from '../../domain/factory.js';
 import type { ResolvedServer, ServerProblem } from '../../domain/mcpConnections.js';
-import type { StartRefusal } from '../../domain/runnerLease.js';
+import type { StartRefusal, Waiting } from '../../domain/runnerLease.js';
 import { RUN_SERVERS_WORDS } from '../../domain/runServers.js';
 import type { Database } from '../persistence/database.js';
 import { openTestDatabase } from '../persistence/database.test-helpers.js';
 import { createDrizzleStores } from '../persistence/stores.js';
-import { socketPool } from '../runner/socketPool.js';
 import type { COMPANY_ROUTES } from './app.js';
 import { requireCaller, WORKSPACE_HEADER } from './caller.js';
 import { cloudSessionRoutes } from './cloudSessions.js';
@@ -101,25 +101,16 @@ function frontDoor(): OpenAPIHono {
   return app;
 }
 
-const offer: Offer = {
-  runnerId: 'runner-1',
-  repositories: ['sprocket/catalog-portal'],
-  harnesses: ['claude'],
-};
-
 const passes: PassSigner = { sign: async (claims) => `pass-for-${claims.sid}` };
 
-function build(connected: Offer | null = offer, onPool?: SessionPool) {
+/** The routes over a fake pool that answers `facts`, and says `waiting` of its ids. */
+function build(facts: Partial<FakeFacts> = {}, waiting = new Map<string, Waiting>()) {
   let next = 0;
   const stores = createDrizzleStores(db);
   const clock = { nowSeconds: () => NOW };
   const report = () => {};
-  const runners: RunnerChannel = {
-    connected: () => connected,
-    startSession: async () => {},
-    stopSession: async () => {},
-  };
-  const pool = onPool ?? socketPool(runners);
+  const held = fakePool(facts, waiting);
+  const { pool } = held;
   const sessions = keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, report });
   const ports: WebSessionPorts = {
     sessions,
@@ -179,6 +170,7 @@ function build(connected: Offer | null = offer, onPool?: SessionPool) {
     return router.request(path, { ...init, headers });
   };
   return {
+    ...held,
     stores,
     sessions,
     as(personId: string) {
@@ -229,12 +221,12 @@ describe('POST /api/factories/{factoryId}/sessions', () => {
       expect(await answerOf(postFactorySession, response)).toEqual(error);
     };
     await answered('/api/factories/nothing/sessions', 404, { error: 'factory_not_found' });
-    await answered(startPath(), 503, { error: 'no_runner' }, build(null));
+    await answered(startPath(), 503, { error: 'no_runner' }, build(REFUSED_BY.runners_offline));
     await answered(
       startPath(),
       400,
       { error: 'repository_not_offered' },
-      build({ ...offer, repositories: [] }),
+      build({ repositories: [] }),
     );
     serverProblems.set('orchestrator', [
       { server: 'linear', code: 'not_connected', message: 'Linear is not connected.' },
@@ -393,8 +385,8 @@ describe('POST /api/factories/{factoryId}/sessions, through the session pool', (
     ['harness_not_run', 400, { error: 'harness_not_offered' }],
   ];
   it.each(refused)('answers %s with %i %o, leaving no row', async (refusal, status, body) => {
-    const { pool, queued } = fakePool(REFUSED_BY[refusal]);
-    const app = build(offer, pool);
+    const app = build(REFUSED_BY[refusal]);
+    const { queued } = app;
     const response = await app.post(startPath(), { text: 'Price the catalog.' });
     expect(response.status).toBe(status);
     expect(await answerOf(postFactorySession, response)).toEqual(body);
@@ -403,8 +395,9 @@ describe('POST /api/factories/{factoryId}/sessions, through the session pool', (
   });
 
   it('answers the session with why it waits', async () => {
-    const { pool } = fakePool({}, new Map([['session-1', 'runner_room']]));
-    const response = await build(offer, pool).post(startPath(), { text: 'Price the catalog.' });
+    const response = await build({}, new Map([['session-1', 'runner_room']])).post(startPath(), {
+      text: 'Price the catalog.',
+    });
     expect(response.status).toBe(201);
     expect(await answerOf(postFactorySession, response)).toMatchObject({
       status: 'starting',

@@ -156,10 +156,10 @@ export function readLeaseCall(json: unknown): ReadResult<LeaseCall> {
 }
 
 /**
- * Reads the message a call carries under `field`, as the socket's reader reads it, and checks it is
- * the `type` the call is for and that it speaks of the session the call's path names.
+ * Reads the message a call carries under `field`, as `readRunnerMessage` reads it, and checks it
+ * is the `type` the call is for and that it speaks of the session the call's path names.
  */
-function readInner<T extends Exclude<RunnerMessage, { type: 'hello' }>>(
+function readInner<T extends RunnerMessage>(
   value: unknown,
   field: string,
   type: T['type'],
@@ -246,7 +246,7 @@ export function readSealCall(json: unknown, sessionId: string): ReadResult<SealC
   return read({ ...lease.value, seal: seal.value });
 }
 
-/** What cloud-api answers a batch or a seal: the cell's answers over the socket, as they are. */
+/** What cloud-api answers a batch or a seal: an ack, a resend or a refusal of the record. */
 export type RecordAnswer = RecordAck | RecordResend | RecordRefusal;
 
 /** Reads an answer to a batch or a seal, for the session the call was about. */

@@ -16,10 +16,12 @@ import {
 } from '../domain/factoryMessages';
 import { hashOfFactoryPage } from '../domain/factoryNav';
 import { factoriesMatching, newFactoryNameOf } from '../domain/factoryPicker';
+import { isStarred } from '../domain/factoryStars';
 import { fullTime } from '../domain/runWords';
 import { useHeldFactories } from './factoriesContext';
 import { FactoryTile } from './FactoryTile';
 import { Highlighted } from './Highlighted';
+import { StarButton } from './StarButton';
 import { useNow } from './usePoll';
 import './FactoriesPage.css';
 
@@ -29,7 +31,9 @@ import './FactoriesPage.css';
  * its tile, its name over its team, and quiet facts at the right that the list itself says (where
  * its files come from, its latest version and when that was saved; no count of its runs, which
  * would cost a read of Runs per factory). A row opens the factory's
- * definition. The search narrows the rows as it is typed, by a factory's name or its team's
+ * definition. Its star, at its end, beside the link and never inside it, shows filled while the
+ * person starred the factory, and otherwise while the row is pointed at or holds the keyboard; a
+ * press that did not hold is said above the rows. The search narrows the rows as it is typed, by a factory's name or its team's
  * (`factoriesMatching`), the part that matched marked; `/` from anywhere on the page puts the
  * keyboard there, as on Runs.
  *
@@ -38,7 +42,7 @@ import './FactoriesPage.css';
  * (inviting the first), or holds none that matches (offering one by the name typed).
  */
 export function FactoriesPage() {
-  const { state, reload, create } = useHeldFactories();
+  const { state, reload, create, setStar, starFailure } = useHeldFactories();
   const [query, setQuery] = useState('');
   const search = useRef<HTMLInputElement>(null);
   const now = useNow(60_000);
@@ -95,6 +99,15 @@ export function FactoriesPage() {
           {NEW_FACTORY}
         </button>
       </div>
+
+      {starFailure && (
+        <p className="factories-star-failure" role="alert">
+          {starFailure.line}{' '}
+          <button type="button" className="factories-star-retry" onClick={starFailure.retry}>
+            Try again
+          </button>
+        </p>
+      )}
 
       {state === null ? (
         <div className="factories-skeleton" role="status" aria-busy="true">
@@ -153,7 +166,7 @@ export function FactoriesPage() {
           {shown.map((factory) => {
             const saved = whenSaved(factory.updatedAt, new Date(now));
             return (
-              <li key={factory.id}>
+              <li key={factory.id} className="factories-item">
                 <a className="factories-row" href={hashOfFactoryPage(factory.id)}>
                   <FactoryTile factory={factory} size={32} />
                   <span className="factories-row-text">
@@ -183,6 +196,12 @@ export function FactoriesPage() {
                     </span>
                   </span>
                 </a>
+                <StarButton
+                  factory={factory}
+                  starred={isStarred(factory)}
+                  onStar={setStar}
+                  className="factories-star"
+                />
               </li>
             );
           })}

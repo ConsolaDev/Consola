@@ -2,8 +2,9 @@
  * The runner's copies of its sessions' records (`core/recordCopies.ts` decides; this acts): the
  * record lines each session's sandbox prints reach its own copy (`take`, from
  * `sandboxSessions.ts`, keyed by the sandbox's session), a line it could not read ends what the
- * copy takes (`broken`), its end seals it (`end`), and a session let go to another runner drops
- * it without a word to the cell (`drop`). Each copy's messages go to the cell over the pool's
+ * copy takes and seals it at once (`broken`), its end seals it (`end`), a session taken over from
+ * another runner goes on from where the cell holds its copy (`resume`), and a session let go to
+ * another runner drops it without a word to the cell (`drop`). Each copy's messages go to the cell over the pool's
  * calls (`CellApi.batch` and `seal`, "Cloud · Design: Shared runner pools",
  * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38) by a sender
  * of its own: one message at a time, in order, each call carrying the session's lease
@@ -20,7 +21,7 @@
  * most: it starts when the copy has a message to send and ends once it has none.
  */
 import { readRunnerMessage } from '@consola/runner-protocol';
-import type { RecordBatch, RecordSeal } from '@consola/runner-protocol';
+import type { RecordBatch, RecordCopyPoint, RecordSeal } from '@consola/runner-protocol';
 import * as Clock from 'effect/Clock';
 import * as DateTime from 'effect/DateTime';
 import * as Duration from 'effect/Duration';
@@ -66,16 +67,28 @@ export type RecordCopier = {
   /**
    * `sessionId`'s sandbox printed a record line the runner could not read (`reason`, which the
    * runner makes safe before it logs it): its copy takes nothing more, and is sealed
-   * `copy-fell-behind` (`RecordCopies.broken`).
+   * `copy-fell-behind` now, its end the break's (`RecordCopies.broken`).
    */
   readonly broken: (sessionId: string, reason: string) => Effect.Effect<void>;
+  /**
+   * `sessionId` is taken over from another runner: its copy goes on from `point`, where the cell's
+   * copy stands (`RecordCopies.resume`).
+   */
+  readonly resume: (sessionId: string, point: RecordCopyPoint) => Effect.Effect<void>;
   /** `sessionId`'s session ended, now: its record is sealed. */
   readonly end: (sessionId: string) => Effect.Effect<void>;
   /**
-   * `sessionId`'s session was let go (its lease is another runner's): its copy is dropped, with no
-   * seal and no word to the cell, and nothing more of it is sent (`RecordCopies.abandon`).
+   * `sessionId`'s session was let go (its lease is another runner's, or left for one): its copy is
+   * dropped, with no seal and no word to the cell, and nothing more of it is sent, logged with
+   * `why` when it held one (`RecordCopies.abandon`).
    */
-  readonly drop: (sessionId: string) => Effect.Effect<void>;
+  readonly drop: (sessionId: string, why?: string) => Effect.Effect<void>;
+  /**
+   * `sessionId`'s session is left as the runner stops: a copy that holds its seal goes on until
+   * the cell acknowledges it; any other is dropped as `drop` drops it, logged with `why`
+   * (`RecordCopies.leave`).
+   */
+  readonly leave: (sessionId: string, why: string) => Effect.Effect<void>;
   /** Where `sessionId`'s copy stands: the work lets its lease go once it is not `copying`. */
   readonly done: (sessionId: string) => CopyState;
   /** Every `tick`, for as long as it runs: fork it for the runner's life. */
@@ -160,8 +173,21 @@ export const makeRecordCopier = (
               ? cell.batch(sessionId, { ...lease, batch: message })
               : cell.seal(sessionId, { ...lease, seal: message }),
           );
+          // Answered once the book no longer holds the lease the call carried: the answer is that
+          // lease's, and moves nothing. With no lease now the copy is dropped next (`unleased`);
+          // with another (the session lost, then claimed again since, as a takeover) this sender
+          // goes on with the copy the session has now.
+          const now = leases.leaseOf(sessionId);
+          if (now?.lease !== lease.lease) {
+            if (now !== null) {
+              yield* log(
+                `session ${sessionId}: an answer about its record's copy under lease ${lease.lease} came once it held lease ${now.lease}; it moves nothing`,
+              );
+            }
+            continue;
+          }
           if (Result.isSuccess(answer)) {
-            if (answer.success === 'lost') leases.lose(sessionId);
+            if (answer.success === 'lost') leases.lose(sessionId, lease.lease);
             yield* after(copies.answered(sessionId, answer.success));
           } else if (answer.failure.refused) {
             yield* after(copies.refused(sessionId));
@@ -222,7 +248,14 @@ export const makeRecordCopier = (
         ),
       broken: (sessionId, reason) =>
         step(
-          () => copies.broken(sessionId, reason),
+          (nowMs) =>
+            copies.broken(sessionId, reason, DateTime.formatIso(DateTime.makeUnsafe(nowMs)), nowMs),
+          () => [sessionId],
+        ),
+      resume: (sessionId, point) => Effect.sync(() => copies.resume(sessionId, point)),
+      leave: (sessionId, why) =>
+        step(
+          () => copies.leave(sessionId, why),
           () => [],
         ),
       end: (sessionId) =>
@@ -230,9 +263,9 @@ export const makeRecordCopier = (
           (nowMs) => copies.end(sessionId, DateTime.formatIso(DateTime.makeUnsafe(nowMs)), nowMs),
           () => [sessionId],
         ),
-      drop: (sessionId) =>
+      drop: (sessionId, why) =>
         step(
-          () => copies.abandon(sessionId),
+          () => copies.abandon(sessionId, why),
           () => [],
         ),
       done: (sessionId) => copies.done(sessionId),

@@ -37,7 +37,6 @@ export function workspaceFixture(overrides: Partial<Workspace> = {}): Workspace 
     defaultHarnessId: harnessFixture().id,
     scopes: [scopeFixture()],
     groups: [],
-    labels: [],
     actions: [],
     sectionDefaults: {},
     sessions: [],

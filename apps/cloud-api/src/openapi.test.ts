@@ -81,10 +81,6 @@ const OUTSIDE_THE_CONTRACT = [
   // The front door's origin check every change passes (`app.use`), which answers only 403
   // `bad_origin`.
   'ALL /api/*',
-  // The runner's socket (`company/adapters/runner`): a WebSocket upgrade, which OpenAPI does not
-  // describe, behind the runner's secret rather than a session. No client calls it through the
-  // contract: only a runner opens it, and what it says over it is `@consola/runner-protocol`'s.
-  'GET /api/runner',
 ];
 
 describe('the contract', () => {

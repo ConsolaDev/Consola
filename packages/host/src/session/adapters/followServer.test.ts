@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - It talks to the host's follow socket as a follower does.
 import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
-import { connect } from 'node:net';
+import { connect, createServer } from 'node:net';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -430,4 +430,25 @@ describe('followSessionHost', () => {
       expect(failed.message).toBe(`no session host is listening at ${socketPath}.`);
       expect(out.text()).toBe('');
     }).pipe(Effect.scoped, Effect.runPromise));
+
+  it(
+    'fails when the host closes the socket before sending anything',
+    () =>
+      Effect.gen(function* () {
+        const socketPath = join(dirname(dirname(yield* socketFolder)), 'closing.sock');
+        const server = createServer((connection) => connection.end());
+        yield* Effect.callback<void>((resume) => {
+          server.listen(socketPath, () => resume(Effect.void));
+        });
+        yield* Effect.addFinalizer(() => Effect.sync(() => server.close()));
+        const out = collectingStream();
+        const failed = yield* Effect.flip(
+          followSessionHost({ socketPath, from: POINT, out: out.stream }),
+        );
+        expect(failed).toBeInstanceOf(FollowFailed);
+        expect(failed.message).toBe('the session host closed the socket before it sent anything.');
+        expect(out.text()).toBe('');
+      }).pipe(Effect.scoped, Effect.runPromise),
+    TEST_TIMEOUT_MS,
+  );
 });

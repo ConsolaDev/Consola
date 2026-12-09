@@ -1,17 +1,22 @@
 /**
  * The runner's work over the shared pool: it asks the cell for work by long poll, claims the
- * starts it is offered, keeps each lease it holds (renewing it, stopping its session when told,
- * handing a fresh git token to its sandbox), says each session's updates, and lets the lease go
- * once its session ended and its record's copy is done. The decisions are `core/leases.ts`; the
- * calls are `cellApi.ts`'s. The design is "Cloud · Design: Shared runner pools",
+ * starts it is offered (a session whose runner went away among them, which it takes over), keeps
+ * each lease it holds (renewing it, stopping its session when told, handing a fresh git token to
+ * its sandbox), says each session's updates, and lets the lease go once its session ended and its
+ * record's copy is done. The decisions are `core/leases.ts`; the calls are `cellApi.ts`'s. The
+ * design is "Cloud · Design: Shared runner pools",
  * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38, and the
  * protocol's "The pool's calls".
  *
  * - **A lease's book is the one truth.** Every call about a session carries the book's lease
- *   (`LeaseBook.leaseOf`), and any call the cell answers `lost` marks it lost (`lose`), so nothing
- *   more names the session. Its keeper then abandons it within `lookMs`: the sessions stop
- *   reading and copying it and leave its sandbox running (another runner holds it now), and its
- *   secrets are forgotten. A lost session is never stopped and never released.
+ *   (`LeaseBook.leaseOf`), and any call the cell answers `lost` marks that lease lost (`lose`, by
+ *   its number), so nothing more names the session. Its keeper then abandons it within `lookMs`:
+ *   the sessions stop reading and copying it, let go of its command and leave its sandbox running
+ *   (another runner holds it now), and its secrets are forgotten. A lost session is never stopped
+ *   and never released.
+ * - **A session said no end of is let go another way** (`SandboxSessions.endsUnsaid`): a takeover
+ *   that could not run is released at once, so the cell ends it; one left as the runner stops is
+ *   forgotten with no call, so its lease runs out and the cell offers it to another runner.
  * - **Secrets live from the claim to the release.** A claim's model key and git token, and every
  *   token a renewal brings, join `SessionSecrets` at once, and are forgotten only at the release
  *   or the abandon. A release waits for the session's last line to be read and its record ended
@@ -46,6 +51,7 @@ import type {
   RunnerWork,
   SessionClaim,
   SessionUpdate,
+  Takeover,
   UpdateCall,
 } from '@consola/runner-protocol';
 import * as Clock from 'effect/Clock';
@@ -70,24 +76,60 @@ import type { CellApi } from './cellApi.ts';
 export type { Held } from '../core/leases.ts';
 
 /**
+ * How a session's path ended when it said no end (`SandboxSessions.endsUnsaid`): `release`, a
+ * takeover that could not run, whose lease is let go at once, so the cell ends the session
+ * (`runner_lost`) and seals what it holds of its record; `leave`, a session left as the runner
+ * stops (`leaveAll`), whose lease is forgotten without a word, so it runs out and the cell offers
+ * the session to another runner.
+ */
+export type UnsaidEnd = 'release' | 'leave';
+
+/**
  * The sessions as the work sees them (`sandboxSessions.ts` implements it): a claimed session to
- * start, one to stop, one lost to another runner, a fresh git token for a sandbox, and the runner's
- * own stop.
+ * start, one to take over from a runner that went away, one to stop, one lost to another runner, a
+ * fresh git token for a sandbox, and the runner's own stop, which leaves them all.
  */
 export type SandboxSessions = {
   start(claim: SessionClaim): Effect.Effect<void>;
+  /**
+   * Takes over a session whose runner went away: attaches to its sandbox (`takeover.sandboxId`) and
+   * follows its host again from where the cell's copy of its record stands (`takeover.copy`).
+   */
+  takeOver(claim: SessionClaim & { readonly takeover: Takeover }): Effect.Effect<void>;
   stop(sessionId: string): Effect.Effect<void>;
-  /** Stops reading and copying the session, leaving its sandbox running: another runner may hold it now. */
+  /**
+   * Stops reading and copying the session, letting go of its command and leaving its sandbox
+   * running: another runner may hold it now.
+   */
   abandon(sessionId: string): Effect.Effect<void>;
   writeGitToken(sessionId: string, token: string): Effect.Effect<void>;
-  stopAll: Effect.Effect<void>;
+  /**
+   * The runner is stopping: every session it holds is left for another runner to take over. Each
+   * is read no more, its command let go of, its sandbox's lifetime renewed no more and its record's
+   * copy dropped with no seal, but a seal on its way, which goes on; no end is said and no sandbox
+   * stopped (`endsUnsaid`: `leave`). A sandbox still being made, whose id no runner has, is stopped
+   * once made. Returns once every session's path here is over.
+   */
+  leaveAll: Effect.Effect<void>;
   /**
    * Whether the session's path is over: its command's last line read and its record ended, or it
    * never started, or it was let go. Its end can be said while its command still runs (a failed
-   * clone, the runner's shutdown), and what is read after must still be scrubbed of its secrets,
-   * so its lease is let go (and its secrets forgotten) only once this holds.
+   * clone), and what is read after must still be scrubbed of its secrets, so its lease is let go
+   * (and its secrets forgotten) only once this holds.
    */
   settled(sessionId: string): boolean;
+  /**
+   * How the session's path ended, once it is over, when it said no end (`UnsaidEnd`); null for
+   * every other session.
+   */
+  endsUnsaid(sessionId: string): UnsaidEnd | null;
+  /**
+   * The work holds a new claim of the session (lost or let go here before, and claimed again):
+   * what its path before left (`endsUnsaid`, its path over) is forgotten before its keeper first
+   * looks, so the new lease is never let go for the old path's end, and an ask that comes before
+   * its start or takeover begins is kept for it.
+   */
+  claimed(sessionId: string): void;
 };
 
 /**
@@ -172,7 +214,11 @@ export type UpdateSenderOptions = {
   readonly random?: () => number;
 };
 
-type Said = { readonly update: SessionUpdate; readonly sandboxId?: string };
+/**
+ * An update waiting its turn, with the lease the book held as it was said: it goes out under that
+ * lease alone, never under one the runner claimed since (the session lost, then taken back).
+ */
+type Said = { readonly update: SessionUpdate; readonly sandboxId?: string; readonly lease: number };
 
 /** A session's updates not yet sent, in order, and whether this outage dropped some already. */
 type Waiting = { readonly items: Said[]; overflowed: boolean };
@@ -190,12 +236,15 @@ const replaceable = (said: Said): boolean =>
 /**
  * The runner's one way to say a session's updates. Per session they go out one at a time, in the
  * order said, each made again after a jittered wait (doubling to 30 s) while the cell does not
- * answer, until it is taken, refused or `lost`. One said with no lease held (`leaseOf` null: not
- * claimed, released, or lost) is dropped, with a line. An end (`endOf`) marks the book `said` as it
- * goes out, then `applied`; a refused one counts as `applied`, so the session is let go (the cell
- * ends a session whose lease goes without its end). Any other refused update is dropped, with a
- * line naming the session alone. `lost` marks the lease lost (`LeaseBook.lose`), which its keeper
- * abandons.
+ * answer, until it is taken, refused or `lost`. Each goes under the lease the book held as it was
+ * said: one said with no lease held (`leaseOf` null: not claimed, released, or lost), or whose
+ * lease the book no longer holds as it goes (lost, and the session claimed again since), is
+ * dropped, with a line, and its wait ends as its lease goes; an answer that comes once the book no
+ * longer holds the call's lease moves nothing. An end (`endOf`) marks the book `said` as it goes
+ * out, then `applied`; a refused one counts as `applied`, so the session is let go (the cell ends
+ * a session whose lease goes without its end). Any other refused update is dropped, with a line
+ * naming the session alone. `lost` marks the lease lost (`LeaseBook.lose`, by its number), which
+ * its keeper abandons.
  * At most `UPDATES_HELD_MAX` of a session's updates that are not its end wait their turn; past it
  * the oldest replaceable one goes (a title, a report), else the oldest that is not an end, with one
  * line per session until its line empties. An end is never dropped.
@@ -213,6 +262,16 @@ export const makeUpdateSender = (
     /** Each session's updates not yet sent, in order: there while its sender runs. */
     const waiting = new Map<string, Waiting>();
 
+    /** Whether the book still holds the lease `lease` of the session, not lost. */
+    const holds = (sessionId: string, lease: number): boolean =>
+      book.leaseOf(sessionId)?.lease === lease;
+
+    /** Completes once the book no longer holds the lease `lease` of the session. */
+    const untilLeaseGone = (sessionId: string, lease: number): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        while (holds(sessionId, lease)) yield* Effect.sleep(Duration.millis(timing.lookMs));
+      });
+
     const sendOne = (sessionId: string, said: Said): Effect.Effect<void> =>
       Effect.gen(function* () {
         const isEnd = endOf(said.update) !== null;
@@ -221,18 +280,27 @@ export const makeUpdateSender = (
           if (lease === null) {
             return yield* log(`dropped an update of session ${sessionId}: it holds no lease of it`);
           }
+          if (lease.lease !== said.lease) {
+            return yield* log(
+              `dropped an update of session ${sessionId}: it was said under lease ${said.lease}, and it holds lease ${lease.lease}`,
+            );
+          }
           if (isEnd) book.endSaid(sessionId);
           const call: UpdateCall =
             said.sandboxId === undefined
               ? { ...lease, update: said.update }
               : { ...lease, sandboxId: said.sandboxId, update: said.update };
           const answer = yield* Effect.result(cell.update(sessionId, call));
+          // An answer that comes once the book no longer holds the lease the update went under
+          // (lost meanwhile, or the session lost and claimed again since) takes no end of the
+          // lease held now.
+          const stillHeld = holds(sessionId, said.lease);
           if (Result.isSuccess(answer)) {
             if (answer.success === 'lost') {
-              book.lose(sessionId);
+              book.lose(sessionId, lease.lease);
               return yield* log(`the cell answered an update of session ${sessionId}: lease lost`);
             }
-            if (isEnd) book.endApplied(sessionId);
+            if (isEnd && stillHeld) book.endApplied(sessionId);
             return;
           }
           if (answer.failure.refused) {
@@ -241,15 +309,25 @@ export const makeUpdateSender = (
                 `the cell refused an update of session ${sessionId}: it is dropped`,
               );
             }
+            if (!stillHeld) {
+              return yield* log(
+                `the cell refused the end of session ${sessionId} said under lease ${said.lease}, which it holds no more: it is dropped`,
+              );
+            }
             book.endApplied(sessionId);
             return yield* log(
               `the cell refused the end of session ${sessionId}: it is taken as said, and the session let go`,
             );
           }
-          yield* Effect.sleep(
-            Duration.millis(
-              retryDelayMs(failures, random(), timing.retryFirstMs, timing.retryMaxMs),
+          // Its wait ends as its lease goes, so a lease lost while it waits holds up nothing said
+          // under the next.
+          yield* Effect.raceFirst(
+            Effect.sleep(
+              Duration.millis(
+                retryDelayMs(failures, random(), timing.retryFirstMs, timing.retryMaxMs),
+              ),
             ),
+            untilLeaseGone(sessionId, said.lease),
           );
         }
       });
@@ -289,7 +367,12 @@ export const makeUpdateSender = (
           if (update.sessionId !== sessionId) {
             return log(`dropped an update said for session ${sessionId} about another session`);
           }
-          const said: Said = sandboxId === undefined ? { update } : { update, sandboxId };
+          const lease = book.leaseOf(sessionId)?.lease;
+          if (lease === undefined) {
+            return log(`dropped an update of session ${sessionId}: it holds no lease of it`);
+          }
+          const said: Said =
+            sandboxId === undefined ? { update, lease } : { update, sandboxId, lease };
           const queued = waiting.get(sessionId);
           if (queued !== undefined) {
             if (!hold(queued, said) || queued.overflowed) return Effect.void;
@@ -320,7 +403,10 @@ export type WorkOptions = {
   readonly slots: number;
   /** What the runner runs: it says so in every poll, and fails a claim for anything else. */
   readonly harnesses: readonly Harness[];
-  /** Whether it takes over sessions whose runner went away: false until they can be. */
+  /**
+   * Whether it takes over sessions whose runner went away: it says so in every poll, and a claim
+   * that carries a takeover is taken over (`SandboxSessions.takeOver`); with false, neither.
+   */
   readonly takeovers: boolean;
   readonly log: (line: string) => Effect.Effect<void>;
   readonly timing?: Partial<WorkTiming>;
@@ -382,13 +468,27 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         return Effect.forkIn(sessions.stop(sessionId), scope).pipe(Effect.asVoid);
       });
 
-    /** Writes a session's fresh token once the one before it is written: never two at once. */
-    const writeToken = (sessionId: string, token: string): Effect.Effect<void> =>
+    /**
+     * Writes a session's fresh token, heard under lease `lease`, once the one before it is
+     * written: never two at once. One whose lease the book no longer holds by then (lost, and the
+     * session claimed again since) is not written: the session's path now has a token of its own.
+     */
+    const writeToken = (sessionId: string, lease: number, token: string): Effect.Effect<void> =>
       Effect.uninterruptible(
         Effect.gen(function* () {
           const before = lastTokenWrite.get(sessionId);
           const write = (before === undefined ? Effect.void : Fiber.await(before)).pipe(
-            Effect.andThen(sessions.writeGitToken(sessionId, token)),
+            Effect.andThen(
+              Effect.suspend(() => {
+                const now = book.leaseOf(sessionId)?.lease;
+                if (now === lease) return sessions.writeGitToken(sessionId, token);
+                return now === undefined
+                  ? Effect.void
+                  : log(
+                      `session ${sessionId}: a fresh git token heard under lease ${lease} is not written: it holds lease ${now}`,
+                    );
+              }),
+            ),
           );
           lastTokenWrite.set(sessionId, yield* Effect.forkIn(write, scope));
         }),
@@ -462,7 +562,7 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         }
         const renewal = answer.success;
         if (renewal === 'lost') {
-          book.lose(sessionId);
+          book.lose(sessionId, lease.lease);
           return { at: nowMs, late: 0 };
         }
         book.renewed(sessionId, renewal.leaseExpiresAt);
@@ -476,7 +576,7 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           const token = renewal.gitToken.token;
           // Held before it is written, so a line that echoes it is scrubbed from the start.
           secrets.add(sessionId, [token]);
-          yield* writeToken(sessionId, token);
+          yield* writeToken(sessionId, lease.lease, token);
         }
         if (renewal.stop) yield* askStop(sessionId);
         // A second at least, as after a failure: an expiry at or before this runner's clock (a
@@ -490,6 +590,8 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
     /**
      * Lets a session's lease go, until the cell takes it, refuses it or answers `lost`. A `lose`
      * heard meanwhile (by its call or its wait) abandons it within `lookMs`, as a renewal's does.
+     * A release of a session whose end the cell has not taken (a takeover that could not run)
+     * has the cell end it.
      */
     const release = (sessionId: string): Effect.Effect<void> =>
       Effect.gen(function* () {
@@ -505,7 +607,7 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           if (answer === LOST) continue;
           if (Result.isSuccess(answer)) {
             if (answer.success === 'lost') {
-              book.lose(sessionId);
+              book.lose(sessionId, lease.lease);
               return yield* abandon(sessionId, lostLine(sessionId));
             }
             yield* log(`released session ${sessionId} at lease ${lease.lease}`);
@@ -525,8 +627,12 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
 
     /**
      * A held lease's keeper: renews it when due, abandons it once lost, and lets it go once its
-     * end is taken, its session's path is over (`settled`) and its record's copy is over. Nothing
-     * else ends it.
+     * end is taken, its session's path is over (`settled`) and its record's copy is over. A
+     * session whose path ended saying no end (`endsUnsaid`) is let go at once (`release`: a
+     * takeover that could not run) or forgotten with no call (`leave`: left as the runner stops,
+     * so its lease runs out at the cell), once a seal its copy holds is answered. Once the runner
+     * stops taking work, a session whose end is not said and whose path here is over is being
+     * left: its lease is renewed no more, so the cell offers it the sooner. Nothing else ends it.
      */
     const keeper = (sessionId: string): Effect.Effect<void> =>
       Effect.gen(function* () {
@@ -536,16 +642,27 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
           const state = book.endStateOf(sessionId);
           if (state === null) return;
           if (state === 'lost') return yield* abandon(sessionId, lostLine(sessionId));
+          const unsaid = sessions.endsUnsaid(sessionId);
+          // Its seal, should its copy hold one, goes on under the lease first.
+          if (unsaid === 'leave' && COPY_OVER.has(copies.done(sessionId))) {
+            yield* log(
+              `session ${sessionId} is left for another runner to take over: its lease runs out at the cell`,
+            );
+            return yield* forget(sessionId);
+          }
           if (
-            state === 'applied' &&
+            (state === 'applied' || unsaid === 'release') &&
             sessions.settled(sessionId) &&
             COPY_OVER.has(copies.done(sessionId))
           ) {
             return yield* release(sessionId);
           }
           const nowMs = yield* Clock.currentTimeMillis;
-          if (nowMs < next.at) {
-            yield* Effect.sleep(Duration.millis(Math.min(timing.lookMs, next.at - nowMs)));
+          const beingLeft =
+            state === 'none' && sessions.settled(sessionId) && (yield* Deferred.isDone(stopping));
+          if (beingLeft || nowMs < next.at) {
+            const waitMs = beingLeft ? timing.lookMs : Math.min(timing.lookMs, next.at - nowMs);
+            yield* Effect.sleep(Duration.millis(waitMs));
             continue;
           }
           next = yield* renew(sessionId, next.late);
@@ -589,9 +706,13 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
       }
     });
 
-    /** A claim the cell granted: held, its secrets kept, its session started, its keeper forked. */
+    /**
+     * A claim the cell granted: held, its secrets kept (a takeover's model key and git token as a
+     * start's), its session started or taken over, its keeper forked.
+     */
     const holdClaim = Effect.fn('holdClaim')(function* (sessionId: string, claim: SessionClaim) {
-      if (claim.takeover !== null && !takeovers) {
+      const { takeover } = claim;
+      if (takeover !== null && !takeovers) {
         // Neither started, renewed nor released: a release would end a session that runs on.
         return yield* log(
           `session ${sessionId}'s claim at lease ${claim.lease} is a takeover, which this runner does not take: its lease is left to run out`,
@@ -602,6 +723,8 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         leaseExpiresAt: claim.leaseExpiresAt,
         repository: claim.start.repository !== undefined,
       });
+      // Before its keeper first looks: what its path here before left is not this lease's.
+      sessions.claimed(sessionId);
       secrets.add(sessionId, [
         claim.modelKey,
         ...(claim.gitToken === null ? [] : [claim.gitToken.token]),
@@ -610,7 +733,10 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
       ]);
       const harness = claim.start.harness;
       if (harnesses.includes(harness)) {
-        yield* Effect.forkIn(sessions.start(claim), scope);
+        yield* Effect.forkIn(
+          takeover === null ? sessions.start(claim) : sessions.takeOver({ ...claim, takeover }),
+          scope,
+        );
       } else {
         yield* log(`session ${sessionId} runs on ${harness}, which this runner does not run`);
         yield* say(sessionId, {
@@ -633,6 +759,10 @@ export const makeWork = (options: WorkOptions): Effect.Effect<Work, never, Scope
         return yield* log(
           `ignored a takeover of session ${sessionId}: this runner takes none over`,
         );
+      }
+      // Lost here and offered again before its path here is over: the cell offers it again.
+      if (!sessions.settled(sessionId)) {
+        return yield* log(`ignored a start of session ${sessionId}: its path here is not over`);
       }
       // Beside the poll, which goes on (a pool whose runner stops asking reads as offline), and
       // taking a slot until it is held or given up.

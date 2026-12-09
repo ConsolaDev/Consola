@@ -54,7 +54,7 @@ describe('the sentences', () => {
     expect(said({ code: 'harness_not_offered' })).toBe(
       'No runner runs the harness Code review’s orchestrator runs on right now, so this can’t start.',
     );
-    expect(said({ code: 'no_runner' })).toContain('No runner is connected');
+    expect(said({ code: 'no_runner' })).toContain('No runner of Consola’s pool is online');
     expect(said({ code: 'plugins_unread' })).toBe(
       'The plugins installed for this workspace couldn’t be read, so nothing started. Try again.',
     );

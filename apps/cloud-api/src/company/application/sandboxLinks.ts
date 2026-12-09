@@ -29,8 +29,8 @@ import type { GatewayPorts, SandboxLinkPorts, SandboxLinkReportPorts } from './p
 
 /**
  * Keeps a runner's report of a link (`session.update`'s `link`): only for a session the runner
- * holds (`holds`: on the runner's socket, the session's own runner, `belongsToRunner`; for a
- * pool's runner, the session its lease holds), for a person's session that runs
+ * holds (`holds`: the session its lease holds, which its call's path names), for a person's
+ * session that runs
  * (`keepsSandboxLinks`), and at most `SANDBOX_LINKS_PER_SESSION_MAX` ports a session. A port
  * reported again keeps who may open it: nothing a runner says changes that. The sandbox's headers
  * are sealed under `SESSION_SECRETS_KEY`, as a host's are. A report that is not kept is logged by

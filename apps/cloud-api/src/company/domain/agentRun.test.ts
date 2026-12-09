@@ -304,11 +304,12 @@ describe("an agent run's start, with the plugins installed for its workspace", (
   });
 
   it('takes the skills that leave room for the checkout and the relay, and the run still reads', () => {
-    // Each of these texts weighs six bytes a character in JSON, so the weight is what runs out.
+    // Each of these texts weighs six bytes a character in JSON, but a run's files hold
+    // `AGENT_RUN_FILES_MAX_BYTES` characters, which run out long before its weight: three fit.
     const heavy = (name: string) =>
       installed(name, {
         'skills/one/SKILL.md': skill,
-        'skills/one/heavy.md': '\u0001'.repeat(200_000),
+        'skills/one/heavy.md': '\u0001'.repeat(300_000),
       });
     const start = agentRunStart(
       team,

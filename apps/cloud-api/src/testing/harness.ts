@@ -29,15 +29,15 @@ const TEST_ENVIRONMENT = {
   GOOGLE_CLIENT_SECRET: 'sprocket-test-client-secret',
 };
 
-/** The shared pool's runner tokens in the pool mode's configuration: stand-ins, never real ones. */
+/** The shared pool's runner tokens in the pool's configuration: stand-ins, never real ones. */
 export const POOL_RUNNER_SECRET = 'sprocket-pool-runner-secret-0123456789abcdef';
 export const POOL_RUNNER_SECRET_PREVIOUS = 'sprocket-pool-runner-secret-previous-0123456789';
 
 /**
- * The shared pool's configuration, as a deployment with no `RUNNER_WORKSPACE_ID` has it: the
- * runner's three settings (a pass key made for this run alone), the previous token while it is
- * rotated out, the pool's three settings at their defaults, and `CONNECTION_SECRETS_KEY`, which
- * the pool needs to open a workspace's model key.
+ * The shared pool's configuration, as a deployment with runners has it: the runner's three
+ * settings (a pass key made for this run alone), the previous token while it is rotated out, the
+ * pool's three settings at their defaults, and `CONNECTION_SECRETS_KEY`, which the pool needs to
+ * open a workspace's model key.
  */
 function poolEnvironment() {
   const passKey = generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' });
@@ -97,7 +97,7 @@ export type Member = {
 /** The app composed again on the harness's database, with a configuration of its own. */
 export type Restarted = {
   app: OpenAPIHono;
-  /** The rest of what `composeApi` built: the runner socket's hooks. */
+  /** The rest of what `composeApi` built: the shared pool's control. */
   api: Api;
   config: CloudConfig;
 };
@@ -108,7 +108,7 @@ export type Harness = {
   /** The one database the app runs on, migrated, for a test that reads or writes it directly. */
   db: OpenDatabase;
   config: CloudConfig;
-  /** The rest of what `composeApi` built: the runner socket's hooks. */
+  /** The rest of what `composeApi` built: the shared pool's control. */
   api: Api;
   /** Makes a person with a verified email and signs them in. */
   signIn(email: string, name: string): Promise<SignedInAs>;
@@ -126,14 +126,14 @@ export type Harness = {
   setRole(personId: string, workspaceId: string, role: WorkspaceRole): Promise<void>;
   /**
    * The app composed again on the same database, as a restart with `environment` added to the
-   * configuration would compose it: for a setting that names something a test makes first (the
-   * workspace a runner serves, say). Everyone signed in and every workspace made so far are still
+   * configuration would compose it: for a setting a test changes once it has made what it needs
+   * (a stand-in GitHub's address, say). Everyone signed in and every workspace made so far are still
    * there, their cookies still sign them in, and `app` keeps answering too.
    */
   restart(environment: Record<string, string | undefined>): Promise<Restarted>;
   /**
-   * Closes every runner's socket of every app composed, then the database. Closing again does
-   * nothing, so a test that closed the database itself (to see what a route answers without one)
+   * Ends the held polls and the sweep of every app composed, then closes the database. Closing
+   * again does nothing, so a test that closed the database itself (to see what a route answers without one)
    * leaves nothing for the next to trip on.
    */
   close(): Promise<void>;
@@ -167,8 +167,8 @@ function migratedData(): Promise<File | Blob> {
  * `mailer` is the invitations' mailer (`recordingMailer`), here and after every `restart`: with
  * none, the app has none, as with no email configured, so no test ever reaches Resend. With
  * `pool`, the app runs the shared pool (`poolEnvironment`, under `environment`), here and after
- * every `restart`; every other suite runs as a deployment with no runner, or with the runner's
- * socket it names itself.
+ * every `restart`; every other suite runs as a deployment with no runner, unless it names the
+ * runner's settings itself.
  */
 export async function startApi(
   options: {
@@ -189,7 +189,7 @@ export async function startApi(
   await migrateDatabase(db);
   const api = await composeApi({ db, config, mailer }, [testUtils()]);
   const { app, auth } = api;
-  /** Every app composed on `db`, whose runner sockets `close` closes. */
+  /** Every app composed on `db`, whose pools `close` closes. */
   const composed: Api[] = [api];
   // The plugin is passed in at runtime, so the type of `$context` does not know about it.
   const test = ((await auth.$context) as unknown as { test: TestHelpers }).test;
@@ -291,7 +291,6 @@ export async function startApi(
   let closing: Promise<void> | null = null;
   function close(): Promise<void> {
     closing ??= (async () => {
-      for (const each of composed) each.closeRunnerSockets();
       // Held polls and a sweep in flight end before the database does.
       for (const each of composed) await each.pool?.close();
       await db.close();

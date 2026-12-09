@@ -25,6 +25,7 @@ const releases: Factory = {
   source: { kind: 'stored' },
   latestVersion: 1,
   updatedAt: '2026-11-22T10:00:00.000Z',
+  starredAt: null,
 };
 const docs: Factory = { ...releases, id: 'f-2', name: 'Docs', teamId: 't-2', latestVersion: 3 };
 
@@ -381,5 +382,42 @@ describe('loadTemplates', () => {
   it('is switched for a workspace the session no longer has open', async () => {
     const { service } = harness({ [TEMPLATES]: SWITCHED_ANSWER });
     expect(await service.loadTemplates(ACME)).toEqual({ kind: 'switched' });
+  });
+});
+
+describe('setStar', () => {
+  const STAR = 'PUT /api/factories/f-1/star';
+  const UNSTAR = 'DELETE /api/factories/f-1/star';
+
+  it('stars with a PUT and unstars with a DELETE, for the workspace the page shows', async () => {
+    const { service, seen } = harness({ [STAR]: { status: 204 }, [UNSTAR]: { status: 204 } });
+    expect(await service.setStar(ACME, 'f-1', true)).toEqual({ kind: 'done' });
+    expect(await service.setStar(ACME, 'f-1', false)).toEqual({ kind: 'done' });
+    expect(seen.map(({ method, url, workspace }) => [method, url, workspace])).toEqual([
+      ['PUT', 'http://web.test/api/factories/f-1/star', 'ws-acme'],
+      ['DELETE', 'http://web.test/api/factories/f-1/star', 'ws-acme'],
+    ]);
+  });
+
+  it('says a factory gone or out of sight, and the caller’s refusals', async () => {
+    const answers: Array<[Answer, unknown]> = [
+      [{ status: 404, body: { error: 'factory_not_found' } }, { kind: 'not-found' }],
+      [SWITCHED_ANSWER, { kind: 'switched' }],
+      [{ status: 401, body: { error: 'signed_out' } }, { kind: 'signed-out' }],
+      [{ status: 404, body: { error: 'not_found' } }, { kind: 'unavailable' }],
+      [{ status: 200, body: {} }, { kind: 'unavailable' }],
+    ];
+    for (const [answer, expected] of answers) {
+      const { service } = harness({ [STAR]: answer });
+      expect(await service.setStar(ACME, 'f-1', true)).toEqual(expected);
+    }
+  });
+
+  it('is unavailable when the API does not answer', async () => {
+    const service = createFactoriesService({
+      baseUrl: 'http://web.test',
+      fetch: () => Promise.reject(new Error('offline')),
+    });
+    expect(await service.setStar(ACME, 'f-1', true)).toEqual({ kind: 'unavailable' });
   });
 });

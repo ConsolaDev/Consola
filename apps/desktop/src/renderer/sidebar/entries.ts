@@ -24,8 +24,8 @@ export const idOfKey = (key: EntryKey): string => key.slice(key.indexOf(':') + 1
  * up by id — so a new source (slice 6's runs) is another provider and a
  * registry line, with nothing here or in bucketing to edit.
  *
- * Facets are the auto-derived ones (`harness`, `model`, `automation`, `repo`,
- * `readOnly`) plus `scope`. They use `FacetKey` spellings so that a selection
+ * Facets are the auto-derived ones (`model`, `automation`, `repo`, `readOnly`)
+ * plus `scope`. They use `FacetKey` spellings so that a selection
  * from the filter bar is a selection over entries with no renaming.
  */
 export function sessionEntries(

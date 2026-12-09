@@ -119,7 +119,7 @@ describe('describeStartupFailure', () => {
       ...config,
       runner: {
         secrets: [secret, previous],
-        mode: { kind: 'socket', workspaceId: 'acme' },
+        pool: { maxSessionsPerWorkspace: 5, startWaitSeconds: 900, leaseSeconds: 90 },
         passPrivateKey: { kty: 'OKP', crv: 'Ed25519', x: 'public-part', d },
         sessionSecretsKey,
       },

@@ -12,7 +12,7 @@ import {
   readAgentRunReport,
 } from './agentRun.js';
 import type { AgentRun } from './agentRun.js';
-import { readCellMessage, RUNNER_SOCKET_FRAME_LIMIT_BYTES } from './messages.js';
+import { readCellMessage, SESSION_CLAIM_MAX_BYTES } from './messages.js';
 
 /** What the other side really sends: the value after `JSON.stringify` and `JSON.parse`. */
 const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
@@ -273,9 +273,11 @@ describe("an agent run's relay", () => {
   });
 });
 
-describe('an agent run in one frame', () => {
-  /** What a socket carries of a value: its JSON, in bytes of UTF-8. */
+describe('an agent run in one claim', () => {
+  /** What a claim's answer carries of a value: its JSON, in bytes of UTF-8. */
   const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
+  /** The room a claim's answer keeps for all of it but the agent run. */
+  const ROOM = 8 * 1024 * 1024;
   /** A `session.start` as long as a real one gets: GitHub's longest names, an RSA-4096 key's PEM. */
   const startWith = (agentRun: unknown) => ({
     type: 'session.start',
@@ -294,13 +296,36 @@ describe('an agent run in one frame', () => {
       content: fill.repeat(each),
     }));
   };
+  /** Text JSON writes in six bytes a character: a control character, `\u0001`. */
+  const wide = (length: number) => '\u0001'.repeat(length);
+  /** A path may hold no control character, but a lone surrogate, `\ud800`, is six bytes too. */
+  const widePath = (index: number) => `p${index}`.padEnd(AGENT_RUN_FILE_PATH_MAX, '\ud800');
+  /** Content JSON writes in exactly `bytes` bytes, in as few characters as it can. */
+  const contentOf = (bytes: number) => wide(Math.floor(bytes / 6)) + 'x'.repeat(bytes % 6);
+  /**
+   * A run at every cap but its files' content, six bytes a character: its prompt, 16 agents'
+   * instructions and descriptions, and 512 files at their longest paths, the first one empty.
+   */
+  const heaviest = (content: string): AgentRun => ({
+    agent: 'orchestrator',
+    prompt: wide(AGENT_RUN_PROMPT_MAX),
+    agents: Array.from({ length: 16 }, (_, index) => ({
+      name: `agent-${index}`,
+      description: wide(1000),
+      instructions: wide(AGENT_RUN_PROMPT_MAX),
+    })),
+    files: Array.from({ length: AGENT_RUN_FILES_MAX }, (_, index) => ({
+      path: widePath(index),
+      content: index === 0 ? content : '',
+    })),
+  });
 
-  it('leaves room in the frame for the rest of a session.start', () => {
-    expect(AGENT_RUN_MAX_BYTES).toBe(RUNNER_SOCKET_FRAME_LIMIT_BYTES - 64 * 1024);
+  it("leaves a claim's answer its room for the rest of it", () => {
+    expect(AGENT_RUN_MAX_BYTES).toBe(SESSION_CLAIM_MAX_BYTES - ROOM);
     expect(bytesOf(startWith(null))).toBeLessThan(4 * 1024);
   });
 
-  it('takes the most files at their caps in characters of three bytes, and they fit one frame', () => {
+  it('takes the most files at their caps in characters of three bytes', () => {
     const run: AgentRun = {
       agent: 'orchestrator',
       prompt: 'Go.',
@@ -310,30 +335,18 @@ describe('an agent run in one frame', () => {
     expect(readAgentRun(wire(run)).ok).toBe(true);
     const start = startWith(run);
     expect(readCellMessage(wire(start)).ok).toBe(true);
-    expect(bytesOf(start)).toBeLessThanOrEqual(RUNNER_SOCKET_FRAME_LIMIT_BYTES);
+    expect(bytesOf(start)).toBeLessThanOrEqual(AGENT_RUN_MAX_BYTES);
   });
 
-  it('takes a run of exactly its weight in bytes, refuses one byte more, and each fits one frame', () => {
-    const wide = '字'.repeat(AGENT_RUN_PROMPT_MAX);
-    const base: AgentRun = {
-      agent: 'orchestrator',
-      prompt: wide,
-      agents: Array.from({ length: 4 }, (_, index) => ({
-        name: `agent-${index}`,
-        description: '',
-        instructions: wide,
-      })),
-      files: [{ path: 'pad.md', content: '' }],
-    };
-    const room = AGENT_RUN_MAX_BYTES - bytesOf(base);
+  it('takes a run of exactly its weight in bytes, refuses one byte more, and a claim keeps its room', () => {
+    const room = AGENT_RUN_MAX_BYTES - bytesOf(heaviest(''));
     expect(room).toBeGreaterThan(0);
-    expect(room).toBeLessThanOrEqual(AGENT_RUN_FILES_MAX_BYTES);
-    const exact: AgentRun = { ...base, files: [{ path: 'pad.md', content: 'x'.repeat(room) }] };
+    expect(contentOf(room).length).toBeLessThanOrEqual(AGENT_RUN_FILES_MAX_BYTES);
+    const exact = heaviest(contentOf(room));
     expect(bytesOf(exact)).toBe(AGENT_RUN_MAX_BYTES);
     expect(readAgentRun(wire(exact)).ok).toBe(true);
-    expect(bytesOf(startWith(exact))).toBeLessThanOrEqual(RUNNER_SOCKET_FRAME_LIMIT_BYTES);
-    const over = { ...exact, files: [{ path: 'pad.md', content: 'x'.repeat(room + 1) }] };
-    expect(readAgentRun(wire(over))).toEqual({
+    expect(SESSION_CLAIM_MAX_BYTES - bytesOf(startWith(exact))).toBeGreaterThan(ROOM - 4 * 1024);
+    expect(readAgentRun(wire(heaviest(contentOf(room + 1))))).toEqual({
       ok: false,
       reason: `the agent run weighs more than ${AGENT_RUN_MAX_BYTES} bytes as JSON`,
     });
@@ -344,49 +357,18 @@ describe('an agent run in one frame', () => {
       url: 'https://relay.sprocket.dev',
       agents: [{ agent: 'orchestrator', token: 't'.repeat(64), servers: ['tracker'] }],
     };
-    const wide = '字'.repeat(AGENT_RUN_PROMPT_MAX);
-    const base: AgentRun = {
-      agent: 'orchestrator',
-      prompt: wide,
-      agents: Array.from({ length: 4 }, (_, index) => ({
-        name: `agent-${index}`,
-        description: '',
-        instructions: wide,
-      })),
-      files: [{ path: 'pad.md', content: '' }],
-      relay,
-    };
-    const padded = (room: number) => ({
-      ...base,
-      files: [{ path: 'pad.md', content: 'x'.repeat(room) }],
-    });
-    const room = AGENT_RUN_MAX_BYTES - bytesOf(base);
+    const padded = (bytes: number): AgentRun => ({ ...heaviest(contentOf(bytes)), relay });
+    const room = AGENT_RUN_MAX_BYTES - bytesOf(padded(0));
     expect(readAgentRun(wire(padded(room)))).toMatchObject({ ok: true, value: { relay } });
-    expect(bytesOf(startWith(padded(room)))).toBeLessThanOrEqual(RUNNER_SOCKET_FRAME_LIMIT_BYTES);
     expect(readAgentRun(wire(padded(room + 1))).ok).toBe(false);
     // The same run with no servers to reach is under its weight.
     expect(readAgentRun(wire({ ...padded(room + 1), relay: undefined })).ok).toBe(true);
   });
 
-  it('refuses the caps at their heaviest, which would not fit one frame', () => {
-    // A control character is six bytes in JSON, so 1 MiB of them is 6 MiB.
-    const heavy: AgentRun = {
-      agent: 'orchestrator',
-      prompt: 'Go.',
-      agents: [],
-      files: filesOf('\u0001').map((file, index) => ({ ...file, path: `f/${index}` })),
-    };
-    expect(bytesOf(startWith(heavy))).toBeGreaterThan(RUNNER_SOCKET_FRAME_LIMIT_BYTES);
-    expect(readAgentRun(wire(heavy)).ok).toBe(false);
-    // So are sixteen agents whose instructions are each a whole prompt of three-byte characters.
-    const agents = Array.from({ length: 16 }, (_, index) => ({
-      name: `agent-${index}`,
-      description: '',
-      instructions: '字'.repeat(AGENT_RUN_PROMPT_MAX),
-    }));
-    const many: AgentRun = { agent: 'orchestrator', prompt: 'Go.', agents, files: [] };
-    expect(bytesOf(startWith(many))).toBeGreaterThan(RUNNER_SOCKET_FRAME_LIMIT_BYTES);
-    expect(readAgentRun(wire(many)).ok).toBe(false);
+  it('refuses every cap at once, which would leave a claim less than its room', () => {
+    const all = heaviest(wide(AGENT_RUN_FILES_MAX_BYTES));
+    expect(bytesOf(all)).toBeGreaterThan(AGENT_RUN_MAX_BYTES);
+    expect(readAgentRun(wire(all)).ok).toBe(false);
   });
 });
 

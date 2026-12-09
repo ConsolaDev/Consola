@@ -22,8 +22,8 @@ import {
  * `@consola/runner-protocol`'s to read (`readWorkQuery`, `readLeaseCall`, `readUpdateCall`,
  * `readBatchCall`, `readSealCall`), which refuses a field it does not name, so the schemas leave
  * every field to it. A message a call carries (a `session.update`, a `record.batch` or a
- * `record.seal`) is an open object here, read as the runner's socket reads it. Answers are strict
- * objects, built from the protocol's types and read back with its readers by the runner.
+ * `record.seal`) is an open object here, read with the protocol's `readRunnerMessage`. Answers are
+ * strict objects, built from the protocol's types and read back with its readers by the runner.
  */
 
 export const RUNNER_PATH_PREFIX = '/api/runner/';
@@ -46,7 +46,7 @@ const json = <Schema extends z.ZodType>(schema: Schema, description: string) => 
 
 const refused = json(
   failure('runner_refused'),
-  "No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (the runner socket's mode, or no runner configured). Answered before anything else is read.",
+  'No `Authorization: Bearer <a pool token>`, another token, or no shared pool on this deployment (no runner configured). Answered before anything else is read.',
 );
 
 const invalid = json(
@@ -172,7 +172,7 @@ const UpdateCall = z
       description: 'The sandbox the session runs in, once the runner has made it.',
     }),
     update: z.record(z.string(), z.unknown()).openapi({
-      description: "A `session.update`, as the protocol's runner socket carries one.",
+      description: "A `session.update`, as the protocol's reader reads one.",
     }),
   })
   .openapi('RunnerUpdateCall', { description: "The runner's report of a session it holds." });
@@ -183,7 +183,7 @@ const BatchCall = z
     lease: Lease,
     batch: z.record(z.string(), z.unknown()).openapi({
       description:
-        "A `record.batch`, as the protocol's runner socket carries one: its `part` is read as the record's reader reads it.",
+        "A `record.batch`, as the protocol's reader reads one: its `part` is read as the record's reader reads it.",
     }),
   })
   .openapi('RunnerBatchCall', { description: "A numbered batch of a session's record." });
@@ -194,7 +194,7 @@ const SealCall = z
     lease: Lease,
     seal: z.record(z.string(), z.unknown()).openapi({
       description:
-        "A `record.seal`, as the protocol's runner socket carries one: its `end` says how the record ends.",
+        "A `record.seal`, as the protocol's reader reads one: its `end` says how the record ends.",
     }),
   })
   .openapi('RunnerSealCall', { description: "A session's record's seal." });
@@ -307,7 +307,7 @@ export const RunnerRecordAnswer = z
   ])
   .openapi('RunnerRecordAnswer', {
     description:
-      "What the app answers a batch or a seal, the protocol's `RecordAnswer`, as the runner's socket answers it: `record.ack` (held up to `sequence`), `record.resend` (send again from `sequence`) or `record.refused` (the app keeps no more of the record).",
+      "What the app answers a batch or a seal, the protocol's `RecordAnswer`: `record.ack` (held up to `sequence`), `record.resend` (send again from `sequence`) or `record.refused` (the app keeps no more of the record).",
   });
 
 // --- The routes ---------------------------------------------------------------------------------
@@ -355,7 +355,7 @@ export const postRunnerUpdate = createRoute({
   path: '/api/runner/sessions/{sessionId}/update',
   summary: 'A runner reports a session it holds',
   description:
-    "Applied as the runner socket's `session.update` is, for the session the path names alone, with the sandbox it runs in kept on its lease when the call names one.",
+    "The runner's `session.update`, applied for the session the path names alone, with the sandbox it runs in kept on its lease when the call names one.",
   request: { params, ...body(UpdateCall) },
   responses: {
     204: { description: 'Applied.', headers: noStore },
@@ -370,10 +370,10 @@ export const postRunnerRecordBatch = createRoute({
   path: '/api/runner/sessions/{sessionId}/record/batches',
   summary: "A runner copies out a numbered batch of a session's record",
   description:
-    'Kept as the runner socket keeps one, under the lease, which is checked again in the write: a runner the session was taken from never lands one.',
+    'Kept under the lease, which is checked again in the write: a runner the session was taken from never lands one.',
   request: { params, ...body(BatchCall) },
   responses: {
-    200: json(RunnerRecordAnswer, "The app's answer, as the runner's socket gives it."),
+    200: json(RunnerRecordAnswer, "The app's answer."),
     ...bodyFailures,
     409: lost,
     503: json(
@@ -387,10 +387,10 @@ export const postRunnerRecordSeal = createRoute({
   method: 'post',
   path: '/api/runner/sessions/{sessionId}/record/seal',
   summary: "A runner seals a session's record",
-  description: 'Kept as a batch is: as the runner socket keeps a seal, under the lease.',
+  description: 'Kept as a batch is, under the lease.',
   request: { params, ...body(SealCall) },
   responses: {
-    200: json(RunnerRecordAnswer, "The app's answer, as the runner's socket gives it."),
+    200: json(RunnerRecordAnswer, "The app's answer."),
     ...bodyFailures,
     409: lost,
     503: json(

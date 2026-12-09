@@ -1,6 +1,6 @@
 {
-  "id": "eda73fad-7eab-4a59-aceb-c5377054084b",
-  "prevId": "50241fdc-2d4b-429a-a1d2-22bec914b0f8",
+  "id": "50241fdc-2d4b-429a-a1d2-22bec914b0f8",
+  "prevId": "82326dec-3043-4a85-9731-be6494026f27",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1524,6 +1524,59 @@
         "factory_file_workspace_id_factory_id_version_path_pk": {
           "name": "factory_file_workspace_id_factory_id_version_path_pk",
           "columns": ["workspace_id", "factory_id", "version", "path"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.factory_star": {
+      "name": "factory_star",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "factory_id": {
+          "name": "factory_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "starred_at": {
+          "name": "starred_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "factory_star_factory_fk": {
+          "name": "factory_star_factory_fk",
+          "tableFrom": "factory_star",
+          "tableTo": "factory",
+          "columnsFrom": ["workspace_id", "factory_id"],
+          "columnsTo": ["workspace_id", "factory_id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "factory_star_workspace_id_person_id_factory_id_pk": {
+          "name": "factory_star_workspace_id_person_id_factory_id_pk",
+          "columns": ["workspace_id", "person_id", "factory_id"]
         }
       },
       "uniqueConstraints": {},
@@ -4267,13 +4320,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "path": {
-          "name": "path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
         "private": {
           "name": "private",
           "type": "boolean",
@@ -4304,25 +4350,7 @@
               "nulls": "last"
             },
             {
-              "expression": "private",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
               "expression": "repository_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "coalesce(\"ref\", '')",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "path",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -4420,13 +4448,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "list_path": {
-          "name": "list_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
         "name": {
           "name": "name",
           "type": "text",
@@ -4500,8 +4521,8 @@
           "name": "public_plugin_entry_listing_fk",
           "tableFrom": "public_plugin_entry",
           "tableTo": "public_plugin_listing",
-          "columnsFrom": ["repository_id", "ref_key", "list_path"],
-          "columnsTo": ["repository_id", "ref_key", "list_path"],
+          "columnsFrom": ["repository_id", "ref_key"],
+          "columnsTo": ["repository_id", "ref_key"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -4509,7 +4530,7 @@
       "compositePrimaryKeys": {
         "public_plugin_entry_pk": {
           "name": "public_plugin_entry_pk",
-          "columns": ["repository_id", "ref_key", "list_path", "name"]
+          "columns": ["repository_id", "ref_key", "name"]
         }
       },
       "uniqueConstraints": {},
@@ -4647,13 +4668,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "list_path": {
-          "name": "list_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
         "ref": {
           "name": "ref",
           "type": "text",
@@ -4744,7 +4758,7 @@
       "compositePrimaryKeys": {
         "public_plugin_listing_pk": {
           "name": "public_plugin_listing_pk",
-          "columns": ["repository_id", "ref_key", "list_path"]
+          "columns": ["repository_id", "ref_key"]
         }
       },
       "uniqueConstraints": {},

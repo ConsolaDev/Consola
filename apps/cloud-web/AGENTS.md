@@ -72,7 +72,10 @@ The app is built in layers, and imports point inward only.
   `hashOfFactoryRuns`, finding one by what is typed, `factoriesNamed`,
   `factoriesMatching` and `matchIn`, a new one by that name,
   `newFactoryNameOf`, and the one last picked as this browser keeps it,
-  `readPickedText`) and their sentences (`factoryMessages.ts`); where the
+  `readPickedText`) and their sentences (`factoryMessages.ts`); the factories
+  the person starred (`factoryStars.ts`: `StarAnswer`, a press shown before
+  the list agrees, `StarPress`, `pressed`, `settled` and `shownWithPresses`,
+  and `starredOf` and `isStarred`; see "Factories"); where the
   dashboard is (`dashboardPlace.ts`: `DashboardPlace`, `placeOf`, the factory
   the address names, `factoryNamedBy`, and the panel's row for the page on
   screen, `openRowsOf`) and the breadcrumb bar it shows (`crumbs.ts`: `Crumb`,
@@ -176,7 +179,8 @@ The app is built in layers, and imports point inward only.
   (`workspaceCalls.ts`: `workspaceCalls`, the way every service of a
   workspace's calls the API, naming the workspace and reading the caller's
   refusals; `teams.ts`: `teamsService`;
-  `factories.ts`: `factoriesService`, a factory's files saved included; `runs.ts`: `runsService`;
+  `factories.ts`: `factoriesService`, a factory's files saved and its star
+  (`setStar`) included; `runs.ts`: `runsService`;
   `cloudSessions.ts`: `cloudSessionsService`; `sessionChat.ts`:
   `openSessionChat`, a running session's chat over
   `@consola/conversation-client`, kept across its end, and
@@ -236,7 +240,7 @@ The app is built in layers, and imports point inward only.
   the switch and the invites' answers both workspace menus share,
   `useWorkspaceSwitch.ts` and `useInviteAnswers.ts`), its list
   of sections `sections.tsx` with each section's page, such as
-  `OverviewPage.tsx` with `OverviewRuns`, `RegionMap` and `CopySlug`, and `RunsSection.tsx`
+  `OverviewPage.tsx` with `OverviewRuns` and `CopySlug`, and `RunsSection.tsx`
   with the list and a run's page (see "Runs"), which holds a run's session
   through `useCloudSession`, stops it with `RunStop` and shows it with
   `SessionConversation`, whose chat, `SessionChat` (with the per-session drafts
@@ -254,7 +258,9 @@ The app is built in layers, and imports point inward only.
   `SkillsPage.tsx`; see
   "Plugins"), and
   the breadcrumb bar on every page, `Crumbs.tsx`, with what it knows of each
-  run, `runCrumbs.ts`; the Agents panel's Factory group `FactoryGroup.tsx`,
+  run, `runCrumbs.ts`; the Agents panel's Starred group `StarredGroup.tsx`,
+  with a factory's star wherever it shows, `StarButton.tsx`, and the
+  person's presses of stars, `useFactoryStars.ts`; its Factory group `FactoryGroup.tsx`,
   with the picker,
   `FactoryPicker.tsx`, `FactoryTile`, `Highlighted` (the part of a name that
   matched), `useFactories`, the list handed to the pages that show it,
@@ -485,6 +491,38 @@ Factories page lists them all.
   quiet line under the heading (loading, Consola Cloud not answering, another
   workspace open, signed out), with Try again where it helps; no factory is
   "No factories yet", with New factory beside it and + still there.
+- **Stars are the person's own, kept on their account** (the API's
+  `factory_star`: `apps/cloud-api/AGENTS.md`, "Factories"), so they follow
+  them to every browser. The list says on every factory when the person
+  starred it (`starredAt`), so the one read is every place's. A factory's star
+  (`StarButton`, a toggle named "Star <name>" whose `aria-pressed` says
+  whether it is starred, its tip what a press does) sits beside the picker's
+  trigger, before its chevrons, where Entire puts its heart (the trigger
+  keeps its room, so a name never runs under it), and at the end of each row
+  of the Factories page, never inside the trigger or a row's link. It shows
+  filled while the factory is starred, and otherwise while its place is
+  pointed at or holds the keyboard (always, with no pointer to hover);
+  starring it pops it once. A press shows at once everywhere
+  (`useFactoryStars`, laid over the list with `shownWithPresses`) and is
+  sent (`factoriesService.setStar`: `PUT` or `DELETE
+  /api/factories/{factoryId}/star`); a factory's presses go one after
+  another, so the API ends as the last says, the list is read again once the
+  API took it, and only then is the press let go (`settled`), so nothing
+  blinks. A press the API refused goes back at once and is said in one line
+  (`starFailureLine`) with Try again, in the Starred group and above the
+  Factories page's rows, until the next press. Presses never cross to
+  another workspace.
+- **The Starred group** (`StarredGroup`), between Factories and the Factory
+  group, after Entire's Favorites, shows only while something is starred (or
+  a press failed): the heading Starred over a row per starred factory, in the
+  order starred (`starredOf`), its 16px tile and name. A row is a link to
+  where the picker would lead (`destinationOfPick`), so choosing it picks
+  that factory in the Factory group under it and keeps the kind of page; the
+  current factory's row keeps a quiet fill (`aria-current`), lighter than an
+  open page's. A row's star, at its end while the row is pointed at or holds
+  the keyboard, takes it out; with the keyboard on it, the keyboard goes to
+  the next row's star (or the one before), or to the picker's trigger once
+  none is left.
 - **The current factory** (`currentFactoryOf`) is the one the address names
   (`factoryNamedBy`): a factory's page, the Runs list narrowed to one
   factory, or a run once its record (or the list that showed it) says its
@@ -1435,8 +1473,8 @@ and the page sits on a sheet beside it:
   panel's divider, so everything in it centres there.
 - **The panel** (`SectionPanel`) beside the rail lists the open rail
   section's pages, laid out as the desktop's sidebar: for Agents, Overview,
-  Runs and Factories, then the Factory group, the picker and the current
-  factory's rows (see "Factories"); for
+  Runs and Factories, then the Starred group, then the Factory group, the
+  picker and the current factory's rows (see "Factories"); for
   Customize, Plugins, Skills (see "Plugins") and MCPs (see "MCP
   connections"); under a head
   row that holds the toggle's place and the section's name. A hairline parts
@@ -1586,10 +1624,9 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   `domain/overview.ts`), from one read of `GET /api/runs` with no filter
   through `runsService`, read again as the Runs list is
   (`overviewPollDelay`: every 5 s while a run it lists or counts can change,
-  every 30 s once none can, never while the tab is hidden); then its region
-  on a map of dots (`RegionMap`, from the hand-editable mask in
-  `ui/worldDots.ts`), the region's own lit in the accent; then the person,
-  with their role.
+  every 30 s once none can, never while the tab is hidden). Nothing follows
+  them: the region is a fact in the row under the name, and the person and
+  their role are in the rail's menu.
   - **The tiles** (`OVERVIEW_TILES`) are one strip, parted by hairlines:
     Running, Needs you, Completed and Failed, each the API's count for its
     phase, the glyph its runs wear in the list, and a link to the Runs list
@@ -1644,8 +1681,7 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   uppercase group labels and the smallest metadata (a monospace fact row, a
   chip, the footer). Nothing is smaller. The sidebar's rows, and Settings'
   list of pages, run at the desktop sidebar's 13px (`--sidebar-font-size`).
-  The one size outside the scale is the Overview's, 24px: its region code and
-  its runs' counts. Its shapes too: 3px rows, 6px controls, 12px groups drawn as
+  The one size outside the scale is the Overview's, 24px: its runs' counts. Its shapes too: 3px rows, 6px controls, 12px groups drawn as
   Connections draws them (`.group`, `.group-label`, `.group-box`). A
   rail or sidebar icon is never coloured, the open one's included: it is marked by
   `--active` alone. A factory's tile is the one colour in the sidebar, as
@@ -1669,9 +1705,8 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   `ui/ApprovalCard.css`, `ui/RequestAutomations.css`, `ui/SessionConversation.css`,
   `ui/SignIn.css`),
   imported by the page.
-- **Motion plays once, or answers the person.** The map's region ripples on as
-  the page opens, an Overview count rolls up or down as a read moves it and a
-  run that arrives slides into its Recent runs, the panel slides shut or open
+- **Motion plays once, or answers the person.** An Overview count rolls up or
+  down as a read moves it and a run that arrives slides into its Recent runs, the panel slides shut or open
   as the toggle is pressed (the sheet and the breadcrumb bar gliding with
   it, and the toggle's pane filling or draining in step),
   a rail section's bar stands up as it opens, another factory's tile and name
@@ -1913,9 +1948,9 @@ says the key is used only for this workspace's sessions, is kept sealed, and
 that the agent in a session can read it, since its CLI needs it inside the
 sandbox. It reads `GET /api/model-keys` through `services/modelKeys.ts`
 (`load`, `set` and `remove`), which answers in domain types and never throws.
-In the shared pool a runner's claim reads the key (`cloud-api`'s `AGENTS.md`,
-"Model keys"); on the runner's socket the runner holds its own, and no session
-reads the workspace's.
+A runner's claim of a session reads the key (`cloud-api`'s `AGENTS.md`,
+"Model keys"), which the runner puts among that session's sandbox's
+variables.
 
 - **Only an owner or admin changes a key** (the server's `canManage`, and the
   server refuses anyone else whatever the page shows). They get a password

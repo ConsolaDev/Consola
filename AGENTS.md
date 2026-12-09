@@ -111,8 +111,8 @@ forked out of t3's lifted server),
 forked out of t3's lifted server), `packages/orchestration`
 (`@consola/orchestration`, MIT, t3's orchestration, what was left of its lifted
 server, naming no harness), `packages/runner` (`@consola/runner`, AGPL, a
-workspace's runner, which starts every cloud session's sandbox), `packages/host`
-(`@consola/host`, AGPL), `packages/cloud-session-e2e`
+runner of the shared pool, which starts every cloud session's sandbox),
+`packages/host` (`@consola/host`, AGPL), `packages/cloud-session-e2e`
 (`@consola/cloud-session-e2e`, a cloud session end to end: the built cloud
 app, the session gateway, the runner on local sandboxes and
 `conversation-client`, with no credential), and the two protocol clients
@@ -259,8 +259,9 @@ of its own), invisible to users. Code holds `Sandboxes` from
 `sandboxesFrom(provider)`, which checks every request before a provider sees
 it, and checks a capability (`pausing`, `snapshots`, `keepAlive`) by its
 member, never by which provider it has. A sandbox's lifetime is a hard
-maximum and the only thing that stops one whose runner died, so long work
-renews it (`keepAlive`) rather than setting a long one. Its core does no
+maximum and the only thing that stops one whose runner died, unless another
+runner takes it over (it can renew it and stop it), so long work renews it
+(`keepAlive`) rather than setting a long one. Its core does no
 I/O, which its `boundary.test.ts` proves; every provider passes its contract
 (`src/contract.test.ts`, against real E2B when `E2B_API_KEY` is set in
 `packages/sandbox/.env`), and its in-memory `FakeProvider` is what other
@@ -345,13 +346,10 @@ outside it. Two callers are no person. GitHub's webhooks
 (`POST /api/github/webhooks`) are signed with `GITHUB_WEBHOOK_SECRET`. A
 runner is admitted, for the POC until runners are enrolled, by a shared secret
 (`RUNNER_SECRET`, and `RUNNER_SECRET_PREVIOUS` while it is rotated out),
-compared in constant time, that admits a runner and no person: on the shared
-pool's runner routes (`/api/runner/…`, which every runner calls), and on the
-runner's old socket (`GET /api/runner`, one runner for one workspace, which no
-runner dials any more). The app signs each session's pass with a key of its
-own (`PASS_PRIVATE_KEY`), and only `company/adapters/token` imports `jose`;
-the runner's socket (`company/adapters/runner`) may use `hono` and
-`@hono/node-ws`.
+compared in constant time, that admits a runner and no person, on the shared
+pool's runner routes (`/api/runner/…`), which every runner calls for every
+workspace. The app signs each session's pass with a key of its own
+(`PASS_PRIVATE_KEY`), and only `company/adapters/token` imports `jose`.
 Slack is a third (CON-144): each factory has a Slack app of its own. Slack's
 redirect after "Add to Slack" (`GET /api/slack/oauth/callback`) needs no
 cookie, since its state is signed for the workspace, the factory and the
@@ -459,12 +457,13 @@ the desktop, the website, the other app or `packages/*`, with four
 exceptions. `cloud-api`'s `company` part, and only it (with the ring's own
 tests, which drive it as a runner would), imports
 `packages/runner-protocol` (`@consola/runner-protocol`, MIT), what the app
-and its runners say to each other: the runner socket's messages, the readers
-of a repository and a harness, the session pass's claims, the lines a session
-host prints for its runner, a follow-up the app sends an agent run's host, and
-the frame of an ended session's record, which the app keeps without opening
-its items and serves back (`GET /api/cloud-sessions/{sessionId}/record`), with
-the numbered batches, acks and seal that copy it out of the sandbox. The
+and its runners say to each other: the shared pool's requests and answers,
+the readers of a repository and a harness, the session pass's claims, the
+lines a session host prints for its runner, a follow-up the app sends an
+agent run's host, and the frame of an ended session's record, which the app
+keeps without opening its items and serves back
+(`GET /api/cloud-sessions/{sessionId}/record`), with the numbered batches,
+acks and seal that copy it out of the sandbox. The
 protocol does no I/O, so any layer of `company` may import it; before
 changing it, read `packages/runner-protocol/AGENTS.md`. No file of the app
 imports a conversation package (`@consola/conversation`, `harness-*`…: its

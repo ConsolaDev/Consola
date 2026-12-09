@@ -31,15 +31,15 @@ export type FactorySessionRefusal =
   /** Consola could not compose a start the runner reads from its files. */
   | { code: 'agent_run_invalid' }
   /**
-   * Neither the workspace's runner nor its GitHub connection offers the repository its
-   * `factory.yml` names.
+   * The workspace's GitHub connection does not cover the repository its `factory.yml`
+   * names.
    */
   | { code: 'repository_not_offered' }
   /** No runner runs the agent CLI its orchestrator runs on. */
   | { code: 'harness_not_offered' }
   /** The workspace has no model key for the harness its orchestrator runs on, which it names. */
   | { code: 'no_model_key'; harness: Harness }
-  /** No runner is connected for the workspace. */
+  /** No runner of Consola's pool is online. */
   | { code: 'no_runner' }
   /** The plugins installed for the workspace could not be read: nothing starts without them. */
   | { code: 'plugins_unread' }

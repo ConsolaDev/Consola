@@ -6,7 +6,6 @@ import {
   sealConversationRecord,
 } from './conversationRecord.js';
 import {
-  CONVERSATION_RECORD_GIVE_UP_MS,
   CONVERSATION_RECORD_LINE_MAX_BYTES,
   CONVERSATION_RECORD_MAX_BYTES,
   CONVERSATION_RECORD_RESENDS_MAX,
@@ -419,12 +418,17 @@ describe('the caps and the bound', () => {
     ).toBeGreaterThan(utf8Length(line));
   });
 
+  it('leaves 64 KiB of a batch for the rest of its message beside the longest line', () => {
+    expect(CONVERSATION_RECORD_LINE_MAX_BYTES).toBe(
+      CONVERSATION_RECORD_BATCH_MAX_BYTES - 64 * 1024,
+    );
+  });
+
   it('holds a record of several full batches, and bounds what a runner keeps of its copies', () => {
     expect(CONVERSATION_RECORD_MAX_BYTES).toBeGreaterThanOrEqual(
       8 * CONVERSATION_RECORD_BATCH_MAX_BYTES,
     );
-    // A stalled copy is given up after an hour connected, or after its oldest message's 60th send.
-    expect(CONVERSATION_RECORD_GIVE_UP_MS).toBe(60 * 60 * 1000);
+    // A stalled copy is given up after its oldest message's 60th send.
     expect(CONVERSATION_RECORD_RESENDS_MAX).toBe(60);
     // What a runner holds of all its copies: room for eight whole records, never less than one.
     expect(CONVERSATION_RECORD_RUNNER_HOLDS_MAX_BYTES).toBe(8 * CONVERSATION_RECORD_MAX_BYTES);

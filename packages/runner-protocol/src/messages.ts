@@ -21,12 +21,6 @@ import {
 import type { ReadResult } from './read.js';
 import { isLinkPort } from './sandboxLink.js';
 
-/**
- * The largest frame either side of the runner's socket sends or reads, in bytes: room for a
- * `session.start` carrying an agent run's prompt and files. Past it the socket closes with 1009.
- */
-export const RUNNER_SOCKET_FRAME_LIMIT_BYTES = 4 * 1024 * 1024;
-
 /** The agent CLIs a runner can start a session with. */
 export const HARNESSES = ['claude', 'codex'] as const;
 export type Harness = (typeof HARNESSES)[number];
@@ -35,7 +29,7 @@ export function isHarness(value: unknown): value is Harness {
   return typeof value === 'string' && (HARNESSES as readonly string[]).includes(value);
 }
 
-/** A repository as `owner/name`, the way a runner offers it and a session asks for it. */
+/** A repository as `owner/name`, the way a session's start names it. */
 export type Repository = string;
 
 const REPOSITORY = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
@@ -68,35 +62,27 @@ export const SESSION_STATUSES = ['running', ...ENDED_STATUSES] as const;
 export type SessionStatus = (typeof SESSION_STATUSES)[number];
 
 /**
- * A session that ended while the runner's socket was down. `hello` carries them, so the cell
- * records the real end and never takes the session for one lost in a restart.
+ * The most an update call's body may take, in bytes (`POST /api/runner/sessions/{id}/update`):
+ * room for an agent run's report (`AgentRunReport`). The cloud app reads no more of an update's
+ * body.
  */
-export type EndedSession = { sessionId: string; status: EndedStatus; error?: string };
+export const SESSION_UPDATE_MAX_BYTES = 4 * 1024 * 1024;
 
-/** The first message on a runner's socket: what it offers and what it still holds. */
-export type RunnerHello = {
-  type: 'hello';
-  runnerId: string;
-  repositories: Repository[];
-  harnesses: Harness[];
-  /** The sessions whose sandboxes the runner still has. */
-  runningSessionIds: string[];
-  /** The sessions that ended since the runner last spoke to the cell. */
-  endedSessions: EndedSession[];
-  /**
-   * The sessions whose record the runner is still copying out (`RecordBatch`). A runner lists a
-   * session in `copyingSessionIds` from, at the latest, the moment it leaves `runningSessionIds`,
-   * until the cell acknowledges its seal or the runner drops its copy (refused, or given up).
-   *
-   * As it judges a `hello`, and only then, the cell seals a record it holds unsealed whose session
-   * that `hello` lists in neither `runningSessionIds` nor `copyingSessionIds`: no runner will seal
-   * it, so the cell seals it itself, `unfinished`. Never at another moment: a session started
-   * after that `hello` is in neither list, and a cell that sealed a record at its session's end
-   * would seal it mid-copy and refuse the runner's own seal. Absent from a runner that copies no
-   * records.
-   */
-  copyingSessionIds?: string[];
-};
+/**
+ * The most a claim's answer may take, in bytes of its JSON in UTF-8
+ * (`POST /api/runner/sessions/{id}/claim`, read with `readSessionClaim`): the runner reads no more
+ * of it. A claim carries its session's whole start, whose agent run weighs at most
+ * `AGENT_RUN_MAX_BYTES` (32 MiB) as JSON. Its caps alone would let it weigh a little more: every
+ * text at its cap, each character one JSON writes in six bytes (`\u0001`), so an agent run's
+ * `prompt` and its 16 agents' `instructions` at `AGENT_RUN_PROMPT_MAX` characters each (about
+ * 25 MiB of it), `AGENT_RUN_FILES_MAX_BYTES` characters of files' content, `AGENT_RUN_FILES_MAX`
+ * paths of 300 characters and 16 descriptions of 1,000, about 32.5 MiB, which the reader refuses
+ * by its weight. The model key and the git token add less than a KiB. The start's `workspaceId`,
+ * `passPublicKeyPem` and `repository` have no cap in the protocol: the cell's own are short (an id,
+ * an Ed25519 key's PEM, a GitHub repository's name), and the 8 MiB of room above the run holds
+ * them.
+ */
+export const SESSION_CLAIM_MAX_BYTES = 40 * 1024 * 1024;
 
 /** A session's change, as the runner learned of it. */
 export type SessionUpdate = {
@@ -115,7 +101,8 @@ export type SessionUpdate = {
   agentRun?: AgentRunReport;
   /**
    * A port the runner exposed because the session's host asked for a link to it (42.49,
-   * CON-217): the provider's address and headers for that port, said again after every `hello`.
+   * CON-217): the provider's address and headers for that port, said again by a runner that takes
+   * the session over.
    */
   link?: SandboxLinkReport;
 };
@@ -157,10 +144,10 @@ export function readSandboxLinkReport(value: unknown): ReadResult<SandboxLinkRep
  * MCP app documents in every batch, in the order the host printed them. The record is these parts
  * put together in order, then the seal's end (`sealConversationRecordParts`).
  *
- * The events are JSON values the socket never opens, and so, until the record is put together,
- * are the documents: the record's reader reads each document then, leaving out one it cannot keep
- * and naming it (`droppedAppDocuments`), so no batch is ever refused for a document. A field a part
- * does not name is left out, as the record's reader leaves one out.
+ * The events are JSON values neither the runner nor the cell ever opens, and so, until the record
+ * is put together, are the documents: the record's reader reads each document then, leaving out
+ * one it cannot keep and naming it (`droppedAppDocuments`), so no batch is ever refused for a
+ * document. A field a part does not name is left out, as the record's reader leaves one out.
  *
  * `appDocumentChunks` are the documents' bytes (`ConversationRecordAppDocumentChunk`), which are
  * not the record's: the cell gathers them by hash as it puts the record together
@@ -182,9 +169,8 @@ export type ConversationRecordPart = {
  *
  * A runner reads every batch it builds back as the cell will (`readRunnerMessage` of its JSON)
  * before it sends it, and ends the copy when that refuses it: the agent can print a head that
- * names another session's thread, and a batch the cell's reader refuses is dropped unanswered,
- * so every later message would be answered with a resend from 0, and resent, for as long as the
- * runner keeps the copy.
+ * names another session's thread, which the cell refuses (a 400), and the same call is answered
+ * the same every time it is sent.
  */
 export type RecordBatch = {
   readonly type: 'record.batch';
@@ -205,7 +191,8 @@ export type RecordSeal = {
   readonly end: ConversationRecordEnd;
 };
 
-export type RunnerMessage = RunnerHello | SessionUpdate | RecordBatch | RecordSeal;
+/** What a runner's calls carry to the cell: an update call's, a batch call's or a seal call's. */
+export type RunnerMessage = SessionUpdate | RecordBatch | RecordSeal;
 
 export type SessionStart = {
   type: 'session.start';
@@ -224,8 +211,6 @@ export type SessionStart = {
   agentRun?: AgentRun;
 };
 
-export type SessionStop = { type: 'session.stop'; sessionId: string };
-
 /**
  * The cell holds every numbered message of the session's record up to and including `sequence`,
  * kept where it keeps records: cumulative, and sent only once the message is kept (the message and
@@ -243,8 +228,9 @@ export type RecordAck = {
  * The cell holds every message of the session's record below `sequence` and none from it on: a
  * message came past the next one it takes (one before it was lost, a store that failed, say), so
  * the runner sends every message from `sequence` again, in order. It is how a gap is answered:
- * nothing was refused, and the copy goes on. Several can come for one gap, one for each message
- * the cell read past it; a runner resends once per gap.
+ * nothing was refused, and the copy goes on. A runner sends one message at a time, so a resend
+ * answers the one it sent: the runner lets go every message below `sequence`, which the cell
+ * holds, and sends from it.
  */
 export type RecordResend = {
   readonly type: 'record.resend';
@@ -265,78 +251,14 @@ export type RecordRefusal = {
   readonly reason: string;
 };
 
-export type CellMessage = SessionStart | SessionStop | RecordAck | RecordResend | RecordRefusal;
+/**
+ * What the cell hands a runner: a session's start, in a claim's answer, and its answers to a
+ * batch or a seal.
+ */
+export type CellMessage = SessionStart | RecordAck | RecordResend | RecordRefusal;
 
 const isOneOf = <T extends string>(list: readonly T[], value: unknown): value is T =>
   typeof value === 'string' && (list as readonly string[]).includes(value);
-
-/** Reads each item of an array field, naming the field (never the item) on a refusal. */
-function readList<T>(
-  value: unknown,
-  field: string,
-  isItem: (item: unknown) => item is T,
-): ReadResult<T[]> {
-  if (!Array.isArray(value)) return refused(`\`${field}\` is not a list`);
-  if (!value.every(isItem)) return refused(`\`${field}\` holds an item that is not valid`);
-  return read([...value]);
-}
-
-const ENDED_FIELDS = ['sessionId', 'status', 'error'] as const;
-
-function isEndedSession(value: unknown): value is EndedSession {
-  if (!isRecord(value)) return false;
-  const { sessionId, status, error } = value;
-  const known = Object.keys(value).every((key) =>
-    (ENDED_FIELDS as readonly string[]).includes(key),
-  );
-  return (
-    known &&
-    isId(sessionId) &&
-    isOneOf(ENDED_STATUSES, status) &&
-    (error === undefined || isId(error))
-  );
-}
-
-const HELLO = [
-  'type',
-  'runnerId',
-  'repositories',
-  'harnesses',
-  'runningSessionIds',
-  'endedSessions',
-] as const;
-
-function readHello(message: Record<string, unknown>): ReadResult<RunnerHello> {
-  const copying = Object.hasOwn(message, 'copyingSessionIds');
-  const fields = fieldProblem(
-    message,
-    [...HELLO, ...(copying ? ['copyingSessionIds'] : [])],
-    'the hello',
-  );
-  if (fields !== null) return refused(fields);
-  const { runnerId } = message;
-  if (!isId(runnerId)) return refused("`runnerId` is not a runner's id");
-  const repositories = readList(message.repositories, 'repositories', isRepository);
-  if (!repositories.ok) return repositories;
-  const harnesses = readList(message.harnesses, 'harnesses', isHarness);
-  if (!harnesses.ok) return harnesses;
-  const running = readList(message.runningSessionIds, 'runningSessionIds', isId);
-  if (!running.ok) return running;
-  const ended = readList(message.endedSessions, 'endedSessions', isEndedSession);
-  if (!ended.ok) return ended;
-  const hello: RunnerHello = {
-    type: 'hello',
-    runnerId,
-    repositories: repositories.value,
-    harnesses: harnesses.value,
-    runningSessionIds: running.value,
-    endedSessions: ended.value,
-  };
-  if (!copying) return read(hello);
-  const copyingIds = readList(message.copyingSessionIds, 'copyingSessionIds', isId);
-  if (!copyingIds.ok) return copyingIds;
-  return read({ ...hello, copyingSessionIds: copyingIds.value });
-}
 
 const UPDATE_FIELDS = [
   'type',
@@ -398,18 +320,19 @@ function readUpdate(message: Record<string, unknown>): ReadResult<SessionUpdate>
 
 /**
  * The most a record's batch may take, in bytes: the whole message as `JSON.stringify` writes it,
- * in UTF-8 (`conversationRecordBatchBytes`). It is the socket's frame limit, so a batch always
- * fits in one frame.
+ * in UTF-8 (`conversationRecordBatchBytes`). A batch goes whole in one call
+ * (`POST /api/runner/sessions/{id}/record/batches`), whose body the cloud app reads with room for
+ * the call around the batch.
  */
-export const CONVERSATION_RECORD_BATCH_MAX_BYTES = RUNNER_SOCKET_FRAME_LIMIT_BYTES;
+export const CONVERSATION_RECORD_BATCH_MAX_BYTES = 4 * 1024 * 1024;
 
 /** The longest reason a refusal of a record carries, in characters. */
 export const RECORD_REFUSAL_REASON_MAX = 1000;
 
 /**
- * What a batch takes on the socket, in bytes, as `CONVERSATION_RECORD_BATCH_MAX_BYTES` and the
- * record's size cap count it: the message as `JSON.stringify` writes it, in UTF-8. A value JSON
- * cannot write (one an engine cannot walk) counts as larger than any cap. Never throws.
+ * What a batch takes, in bytes, as `CONVERSATION_RECORD_BATCH_MAX_BYTES` and the record's size
+ * cap count it: the message as `JSON.stringify` writes it, in UTF-8. A value JSON cannot write
+ * (one an engine cannot walk) counts as larger than any cap. Never throws.
  */
 export function conversationRecordBatchBytes(batch: RecordBatch): number {
   let text: string;
@@ -525,7 +448,6 @@ function readSeal(message: Record<string, unknown>): ReadResult<RecordSeal> {
  */
 export function readRunnerMessage(json: unknown): ReadResult<RunnerMessage> {
   if (!isRecord(json)) return refused('the message is not an object');
-  if (json.type === 'hello') return readHello(json);
   if (json.type === 'session.update') return readUpdate(json);
   if (json.type === 'record.batch') return readBatch(json);
   if (json.type === 'record.seal') return readSeal(json);
@@ -570,14 +492,6 @@ function readStart(message: Record<string, unknown>): ReadResult<SessionStart> {
     start.agentRun = run.value;
   }
   return read(start);
-}
-
-function readStop(message: Record<string, unknown>): ReadResult<SessionStop> {
-  const fields = fieldProblem(message, ['type', 'sessionId'], 'the stop');
-  if (fields !== null) return refused(fields);
-  const { sessionId } = message;
-  if (!isId(sessionId)) return refused("`sessionId` is not a session's id");
-  return read({ type: 'session.stop', sessionId });
 }
 
 /** An ack or a resend: a session and a message's number, both answers of the same shape. */
@@ -625,7 +539,6 @@ function readRefusal(message: Record<string, unknown>): ReadResult<RecordRefusal
 export function readCellMessage(json: unknown): ReadResult<CellMessage> {
   if (!isRecord(json)) return refused('the message is not an object');
   if (json.type === 'session.start') return readStart(json);
-  if (json.type === 'session.stop') return readStop(json);
   if (json.type === 'record.ack') return readAck(json);
   if (json.type === 'record.resend') return readResend(json);
   if (json.type === 'record.refused') return readRefusal(json);

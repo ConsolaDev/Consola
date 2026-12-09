@@ -783,6 +783,10 @@ export const runHostProcess = <E>(program: Effect.Effect<void, E>): void => {
   };
   process.once('SIGTERM', armForcedExit);
   process.once('SIGINT', armForcedExit);
+  // A runner that goes away takes stderr's reader with it, as it takes stdout's (a local
+  // sandbox's pipes are its runner's): a log written then meets a broken pipe, which with no
+  // listener is an unhandled 'error' that ends the host. With this one the log is dropped.
+  process.stderr.on('error', () => {});
   NodeRuntime.runMain(
     program.pipe(
       Effect.provideService(Logger.LogToStderr, true),

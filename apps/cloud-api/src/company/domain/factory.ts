@@ -40,6 +40,17 @@ export type Factory = {
   readonly updatedAt: string;
 };
 
+/** A factory as one person reads it: with when they starred it, or null for not starred. */
+export type StarredFactory = Factory & { readonly starredAt: string | null };
+
+/**
+ * `factory` as the person whose stars `stars` holds reads it (`FactoryStarStore.starredBy`: when
+ * they starred each factory, by its id).
+ */
+export function withStar(factory: Factory, stars: ReadonlyMap<string, string>): StarredFactory {
+  return { ...factory, starredAt: stars.get(factory.id) ?? null };
+}
+
 /** One file of a factory: its path inside the factory's folder, and its text. */
 export type FactoryFile = { readonly path: string; readonly content: string };
 

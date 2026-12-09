@@ -275,6 +275,60 @@ describe('E2BProvider', () => {
     await orphan.kill();
   });
 
+  it('releases a command by disconnecting, never killing: no more output, and its result never settles', async () => {
+    const { sandbox } = stubbed();
+    const { handle, inner } = await sandbox();
+    const heard: string[] = [];
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => void unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const running = await handle.start({
+        argv: ['sleep', '600'],
+        onStdout: (c) => heard.push(c),
+      });
+      inner.last.print('before\n');
+      await running.release();
+      expect(inner.last.disconnects).toBe(1);
+      expect(inner.last.kills).toBe(0);
+      inner.last.print('after\n');
+      expect(heard).toEqual(['before\n']);
+
+      let settled = false;
+      running.wait().then(
+        () => (settled = true),
+        () => (settled = true),
+      );
+      await running.kill();
+      await running.release();
+      await handle.stop();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(settled).toBe(false);
+      expect(inner.last.kills).toBe(0);
+      expect(inner.last.disconnects).toBe(1);
+      expect(inner.isRunning).not.toHaveBeenCalled();
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('releases nothing for a command that ended or whose sandbox stopped', async () => {
+    const { sandbox } = stubbed();
+    const { handle, inner } = await sandbox();
+    const ended = await handle.start({ argv: ['true'] });
+    inner.last.exit(0);
+    await ended.wait();
+    await ended.release();
+    expect(inner.last.disconnects).toBe(0);
+
+    const running = await handle.start({ argv: ['sleep', '600'] });
+    await handle.stop();
+    const disconnects = inner.last.disconnects;
+    await running.release();
+    expect(inner.last.disconnects).toBe(disconnects);
+  });
+
   it('stops once: ends its commands with null, kills the sandbox, then refuses work without asking E2B', async () => {
     const { sandbox } = stubbed();
     const { handle, inner } = await sandbox();
