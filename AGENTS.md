@@ -199,6 +199,8 @@ so don't rename it without a plan for whatever reads it:
   pair like that to `ci-scope.mjs`.
 - The lint job also checks licences, that `@consola/harness-testing` is
   only ever a devDependency, and where the closed-source SDKs are.
+- When the API is affected, `API on Postgres` runs its HTTP suites again on
+  Postgres 18, production's version (`apps/cloud-api/AGENTS.md`, "Tests").
 - `images.yml` pushes the image of every service that runs on Google Cloud
   on each push to main, inside the `images` environment, and tells the
   private infrastructure repository, which decides what runs. A new such
