@@ -703,6 +703,21 @@ httpOnly), the session cookie's other attributes, 30 days, holding only the
 way (`google`, `github` or `email`, `signInMethodOf`). Nothing of it is
 written to the database, and signing out leaves it.
 
+**The tokens a sign-in stores.** Nothing in the app reads the tokens Google
+and GitHub hand over, so a copy of the database must hold none it could use.
+`account` keeps the access and refresh tokens encrypted with
+`BETTER_AUTH_SECRET` (`account.encryptOAuthTokens`), and never the ID token,
+which Better Auth's encryption leaves out and which, from Google, signs its
+person in here until it expires (the `account` hooks null it).
+
+- **Changing `BETTER_AUTH_SECRET` makes every stored token unreadable**, and
+  ends every session. Each person's next sign-in stores new tokens, so nothing
+  breaks today; code that comes to read one must expect a token it cannot
+  read.
+- A token in plain text (one an older build wrote while a deploy rolled out)
+  still signs in, since signing in only writes the tokens, and the person's
+  next sign-in replaces it encrypted.
+
 **Whom the rate limit counts.** Better Auth limits sign-in per client address
 (three tries every ten seconds), which it reads from `x-forwarded-for`, a
 header any caller can write. So each request from a socket reaches Better Auth

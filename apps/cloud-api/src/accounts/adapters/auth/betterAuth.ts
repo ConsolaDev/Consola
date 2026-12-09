@@ -223,10 +223,20 @@ export function createAuth(
     },
     onAPIError: { errorURL: config.publicUrl },
     database: drizzleAdapter(db, { provider: 'pg', schema }),
+    // The tokens Google and GitHub hand over at sign-in, which nothing here reads, are no use to
+    // anyone with a copy of the database: the access and refresh tokens are stored encrypted with
+    // the auth secret, so changing that secret makes them unreadable. The ID token, which this
+    // option leaves alone, is never stored (the `account` hooks below): Google's signs its person
+    // in here until it expires.
+    account: { encryptOAuthTokens: true },
     disabledPaths,
     socialProviders,
     plugins: [tables, rememberedSignIn(), ...(codes ? [codes] : []), ...extraPlugins],
     databaseHooks: {
+      account: {
+        create: { before: async (account) => ({ data: { ...account, idToken: null } }) },
+        update: { before: async (account) => ({ data: { ...account, idToken: null } }) },
+      },
       user: {
         create: {
           before: async (user) => {

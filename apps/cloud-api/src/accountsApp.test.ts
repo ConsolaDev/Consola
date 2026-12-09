@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { inspect } from 'node:util';
+import { symmetricDecrypt } from 'better-auth/crypto';
 import { organization } from 'better-auth/plugins';
 import type { TestHelpers } from 'better-auth/plugins';
 import { eq, sql } from 'drizzle-orm';
@@ -116,6 +117,7 @@ function stubGoogleToken(claims: Record<string, unknown>) {
     }
     return Response.json({
       access_token: 'sprocket-access-token',
+      refresh_token: 'sprocket-refresh-token',
       token_type: 'Bearer',
       expires_in: 3600,
       scope: 'openid email profile',
@@ -3210,6 +3212,33 @@ describe('a workspace written straight into the tables', () => {
   });
 });
 
+/** The tokens stored for the account a person signs in with through `providerId`, as stored. */
+async function storedTokens(providerId: string) {
+  const rows = await db()
+    .select({
+      accessToken: schema.account.accessToken,
+      refreshToken: schema.account.refreshToken,
+      idToken: schema.account.idToken,
+    })
+    .from(schema.account)
+    .where(eq(schema.account.providerId, providerId));
+  expect(rows).toHaveLength(1);
+  return rows[0];
+}
+
+/** A stored token read with the deployment's auth secret, as Better Auth reads one. */
+function decrypted(stored: string | null | undefined) {
+  expect(stored).toEqual(expect.any(String));
+  return symmetricDecrypt({ key: harness.config.authSecret, data: stored ?? '' });
+}
+
+/** Tokens as a build before their encryption stored them: in plain text. */
+const PLAIN_TOKENS = {
+  accessToken: 'ya29.sprocket-plain-access-token',
+  refreshToken: '1//sprocket-plain-refresh-token',
+  idToken: 'eyJhbGciOiJub25lIn0.sprocket-plain-id-token.',
+};
+
 describe('Google sign-in', () => {
   it('starting Google sign-in points Google back at the web origin', async () => {
     const response = await startGoogleSignIn();
@@ -3322,6 +3351,54 @@ describe('Google sign-in', () => {
     expect(location?.searchParams.get('error')).toBe('state_mismatch');
     expect(await db().select().from(schema.user)).toEqual([]);
     stateLogged();
+  });
+
+  it("stores Google's access and refresh tokens encrypted with the auth secret, and no ID token", async () => {
+    stubGoogleToken({
+      sub: 'google-dana',
+      email: 'dana@sprocket.test',
+      email_verified: true,
+      name: 'Dana Ortiz',
+    });
+    const back = await returnFromGoogle(await beginGoogleSignIn());
+    expect(back.location?.searchParams.get('error')).toBeNull();
+
+    const stored = await storedTokens('google');
+    expect(stored.accessToken).not.toContain('sprocket-access-token');
+    expect(stored.refreshToken).not.toContain('sprocket-refresh-token');
+    expect(stored.idToken).toBeNull();
+    expect(await decrypted(stored.accessToken)).toBe('sprocket-access-token');
+    expect(await decrypted(stored.refreshToken)).toBe('sprocket-refresh-token');
+  });
+
+  it('signs a person in again over tokens stored in plain text, or cleared, and encrypts the new ones', async () => {
+    stubGoogleToken({
+      sub: 'google-dana',
+      email: 'dana@sprocket.test',
+      email_verified: true,
+      name: 'Dana Ortiz',
+    });
+    const first = await returnFromGoogle(await beginGoogleSignIn());
+    const me = await get('/api/me', new Headers({ cookie: cookiesOf(first.setCookies) }));
+
+    // As a build before encryption left them, and as the migration that clears them does.
+    const empty = { accessToken: null, refreshToken: null, idToken: null };
+    for (const before of [PLAIN_TOKENS, empty]) {
+      await db().update(schema.account).set(before);
+      clientIp = nextClient();
+
+      const again = await returnFromGoogle(await beginGoogleSignIn());
+
+      expect(again.status).toBe(302);
+      expect(again.location?.searchParams.get('error')).toBeNull();
+      const signedIn = await get('/api/me', new Headers({ cookie: cookiesOf(again.setCookies) }));
+      expect(signedIn.body.user.id).toBe(me.body.user.id);
+      const stored = await storedTokens('google');
+      expect(await decrypted(stored.accessToken)).toBe('sprocket-access-token');
+      expect(await decrypted(stored.refreshToken)).toBe('sprocket-refresh-token');
+      expect(stored.idToken).toBeNull();
+    }
+    expect(await db().select().from(schema.user)).toHaveLength(1);
   });
 
   it("Better Auth's own error page sends people to the web app", async () => {
@@ -3559,6 +3636,33 @@ describe('GitHub sign-in', () => {
     expect(
       (await db().select().from(schema.account)).map((account) => account.providerId).sort(),
     ).toEqual(['github', 'google']);
+  });
+
+  it('links GitHub to a person whose Google tokens are in plain text, storing GitHub’s encrypted', async () => {
+    stubGoogleToken({
+      sub: 'google-dana',
+      email: 'dana@sprocket.test',
+      email_verified: true,
+      name: 'Dana Ortiz',
+    });
+    const fromGoogle = await returnFromGoogle(await beginGoogleSignIn());
+    const first = await get('/api/me', new Headers({ cookie: cookiesOf(fromGoogle.setCookies) }));
+    vi.restoreAllMocks();
+    await db()
+      .update(schema.account)
+      .set(PLAIN_TOKENS)
+      .where(eq(schema.account.providerId, 'google'));
+
+    stubGitHub(dana, verified);
+    const fromGitHub = await returnFromGitHub(await beginGitHubSignIn());
+
+    expect(fromGitHub.location?.searchParams.get('error')).toBeNull();
+    const again = await get('/api/me', new Headers({ cookie: cookiesOf(fromGitHub.setCookies) }));
+    expect(again.body.user.id).toBe(first.body.user.id);
+    const github = await storedTokens('github');
+    expect(github.accessToken).not.toContain('sprocket-github-access-token');
+    expect(await decrypted(github.accessToken)).toBe('sprocket-github-access-token');
+    expect(github.idToken).toBeNull();
   });
 
   it('never logs the sign-in app’s secret or what GitHub answered', async () => {
