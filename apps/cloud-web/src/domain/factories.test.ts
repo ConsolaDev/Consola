@@ -10,7 +10,7 @@ import {
   firstFile,
   isFactoryFieldProblem,
   isMove,
-  newFactoryDraft,
+  newFactoryNaming,
   owningTeam,
   SOURCE_OPTIONS,
   withFactoryAlias,
@@ -114,25 +114,17 @@ describe('isFactoryFieldProblem', () => {
 });
 
 describe('a new factory', () => {
-  const blank = { name: '', alias: '', aliasEdited: false };
-
-  it('chooses the team for the person only when the API lists one', () => {
-    expect(newFactoryDraft([general])).toEqual({ ...blank, teamId: 't-1' });
-    expect(newFactoryDraft([general, platform])).toEqual({ ...blank, teamId: null });
-    expect(newFactoryDraft([])).toEqual({ ...blank, teamId: null });
-  });
-
-  it('starts from the name typed where no factory matched it, its alias suggested', () => {
-    expect(newFactoryDraft([general], 'Code review team')).toEqual({
+  it('starts from a name, its alias suggested, and from none with no alias', () => {
+    expect(newFactoryNaming()).toEqual({ name: '', alias: '', aliasEdited: false });
+    expect(newFactoryNaming('Code review team')).toEqual({
       name: 'Code review team',
       alias: 'code-review-team',
       aliasEdited: false,
-      teamId: 't-1',
     });
   });
 
   it('suggests the alias from the name as it is typed, and none for no name', () => {
-    let draft = newFactoryDraft([general]);
+    let draft = newFactoryNaming();
     draft = withFactoryName(draft, 'Café');
     expect(draft.alias).toBe('cafe');
     draft = withFactoryName(draft, 'Café reviews');
@@ -143,7 +135,7 @@ describe('a new factory', () => {
   });
 
   it('keeps the alias the person typed, lowercased, until they empty it', () => {
-    let draft = withFactoryName(newFactoryDraft([general]), 'Releases');
+    let draft = withFactoryName(newFactoryNaming(), 'Releases');
     draft = withFactoryAlias(draft, 'Ship');
     expect(draft).toMatchObject({ alias: 'ship', aliasEdited: true });
     draft = withFactoryName(draft, 'Releases and deploys');
@@ -154,12 +146,17 @@ describe('a new factory', () => {
     expect(withFactoryName(draft, 'Deploys').alias).toBe('deploys');
   });
 
+  it('keeps whatever else the draft holds', () => {
+    const draft = { ...newFactoryNaming(), teamId: 't-1' };
+    expect(withFactoryAlias(withFactoryName(draft, 'Releases'), 'ship').teamId).toBe('t-1');
+  });
+
   it('is a good name, a good alias and one of the teams the API lists for the person', () => {
     expect(
-      checkNewFactory(
-        { name: ' Releases ', alias: ' releases ', aliasEdited: true, teamId: 't-2' },
-        [general, platform],
-      ),
+      checkNewFactory({ name: ' Releases ', alias: ' releases ', teamId: 't-2' }, [
+        general,
+        platform,
+      ]),
     ).toEqual({
       ok: true,
       factory: { name: 'Releases', alias: 'releases', teamId: 't-2' },
@@ -167,19 +164,17 @@ describe('a new factory', () => {
   });
 
   it('names every problem at once', () => {
-    expect(checkNewFactory({ ...blank, teamId: null }, [general])).toEqual({
+    expect(checkNewFactory({ name: '', alias: '', teamId: null }, [general])).toEqual({
       ok: false,
       problems: ['name_missing', 'alias_missing', 'team_missing'],
     });
     expect(
-      checkNewFactory({ name: 'Releases', alias: 'Re leases', aliasEdited: true, teamId: 't-1' }, [
-        general,
-      ]),
+      checkNewFactory({ name: 'Releases', alias: 'Re leases', teamId: 't-1' }, [general]),
     ).toEqual({ ok: false, problems: ['alias_invalid'] });
   });
 
   it('never offers a team the API does not list for the person', () => {
-    const named = { name: 'Releases', alias: 'releases', aliasEdited: false };
+    const named = { name: 'Releases', alias: 'releases' };
     // A team the person is not in, or one gone since the list was read.
     expect(checkNewFactory({ ...named, teamId: 't-9' }, [general, platform])).toEqual({
       ok: false,

@@ -1,4 +1,5 @@
-/* New factory, as the desktop app draws a dialog (`Dialogs/styles.css`: `.dialog-content`): a
+/* A plain dialog, as the desktop app draws one (`Dialogs/styles.css`: `.dialog-content`), which
+   New factory was before its onboarding and the MCP connection dialog still is: a
    bordered 8px panel at most 460px wide, 20px inside, over a half-dark backdrop, its title 16px
    semibold and its close button a 28px square at the corner. It rises in once as it opens, and
    not at all under reduced motion. Every class here is `factory-dialog*`. */
@@ -78,12 +79,6 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
   font-size: var(--font-size-md);
-}
-
-/* An alias is a handle, so it is set as code is. With `.input`, so it outweighs that rule's
-   `font: inherit`, which styles.css sets after this sheet. */
-.input.factory-dialog-alias {
-  font-family: var(--font-mono);
 }
 
 .factory-dialog .actions {

@@ -1,4 +1,3 @@
-export { CODE_REVIEW_TEAM_FILES } from './codeReviewTeam.generated';
 export {
   FACTORY_ALIAS_PATTERN,
   FACTORY_YML_VERSION,
@@ -17,7 +16,13 @@ export {
   type FactoryYmlRead,
 } from './factoryYml';
 export { MODEL_ID_PATTERN } from '../names';
-export { agentHarnessOf, agentModelOf, hasAgentTeam, parseAgentTeam } from './parse';
+export {
+  AGENT_TYPES,
+  agentHarnessOf,
+  agentModelOf,
+  hasAgentTeam,
+  parseAgentTeam,
+} from './parse';
 export { checkAgentTeamFiles } from './stored';
 export {
   planAgentRun,
@@ -27,6 +32,7 @@ export {
   SLACK_PLAIN_REPLY_RULE,
 } from './plan';
 export { matchPullRequestAutomations, pullRequestEventOf } from './pullRequest';
+export { BUG_FIXER_FILES, CODE_REVIEW_TEAM_FILES, CODEBASE_QA_FILES } from './templates';
 export type {
   AgentHarness,
   AgentModel,

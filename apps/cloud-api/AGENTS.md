@@ -2060,13 +2060,22 @@ in `company/domain/agentRun.ts`, the use cases in
   the pass nor the text.
 - **Templates.** `GET /api/factory-templates` (`listFactoryTemplates`)
   answers `FACTORY_TEMPLATES` (`domain/factoryTemplates.ts`), agent teams
-  alone, as factory-spec writes them: today one, `code-review-team`,
-  `CODE_REVIEW_TEAM_FILES`, its own `factory.yml` naming the template
-  included. The web app merges its files into a factory through the ordinary
-  save, which checks them as any others; since a save takes the name and
-  alias its `factory.yml` gives, how the template's file meets the factory's
-  is the web app's to decide. The demo seed installs it too (above, "Runs"),
-  through `checkFactoryFiles` first.
+  alone, as factory-spec writes them, in the order the web app lists them:
+  `code-review-team`, `codebase-qa` and `bug-fixer`, factory-spec's
+  `CODE_REVIEW_TEAM_FILES`, `CODEBASE_QA_FILES` and `BUG_FIXER_FILES`, each
+  with its own `factory.yml` naming the template. Each carries what New
+  factory shows before anything is made: a `summary` for its row, how it uses
+  GitHub and Slack (`connections`: `required`, `optional` or `unused`, written
+  by hand beside its files), and its `agents` (the orchestrator first) and
+  `starts` (its enabled automations' triggers, each once), both read from its
+  files with `parseAgentTeam` as the module loads (`factoryTemplate`), so they
+  never drift from what a run reads. `factoryTemplates.test.ts` fails unless
+  every template's files save as they are (`checkFactoryFiles`), named as the
+  template is. The web app merges a template's files into a factory through
+  the ordinary save, which checks them as any others; since a save takes the
+  name and alias its `factory.yml` gives, how the template's file meets the
+  factory's is the web app's to decide. The demo seed installs the code review
+  team too (above, "Runs"), through `checkFactoryFiles` first.
 - **Firing a real pull request locally.**
   `scripts/deliver-pull-request-event.mjs` sends the API the delivery GitHub
   would, with no GitHub and no tunnel. It reads the pull request with your

@@ -10,7 +10,7 @@ is MIT and does no I/O: callers hand it texts.
 
 - **The team module runs in the browser.** cloud-web checks a factory as the
   person types with `checkAgentTeamFiles`, so nothing under `src/team/`
-  imports a Node builtin (`codeReviewTeam.test.ts` holds it).
+  imports a Node builtin (`templates.test.ts` holds it).
 - **Each design reads its own `factory.yml`.** The steps parser
   (`parseFactoryYml`) and the team's reader (`team/factoryYml.ts`) share no
   schema, so the desktop's file and the cloud's change apart. Never make one
@@ -61,16 +61,21 @@ config: `version` is a required whole number.
   issue says how to move it; a newer one's says which versions this Consola
   reads.
 - **To bump it**, add the new version's reader and its step in `upgraded`,
-  raise `FACTORY_YML_VERSION` and `FACTORY_YML_VERSIONS`, move the template
+  raise `FACTORY_YML_VERSION` and `FACTORY_YML_VERSIONS`, move the templates
   and `newFactoryYmlText` to it, and keep a test that every older file still
   gives a run what it gave before.
 
-## The template
+## The templates
 
-`templates/code-review-team/` ships as data in
-`src/team/codeReviewTeam.generated.ts`: run
-`pnpm --filter @consola/factory-spec templates:embed` after changing a file
-there, and `codeReviewTeam.test.ts` fails while the two differ. It must pass
-`checkAgentTeamFiles` with no issue. Every file in that folder is embedded,
-so `templates/NOTICE.md`, the notice for the files adapted from Warp's
-examples, sits outside it.
+Each folder under `templates/` ships as data in
+`src/team/templates.generated.ts`, and `src/team/templates.ts` makes the
+templates of them, a template that takes another's skills naming them there.
+Run `pnpm --filter @consola/factory-spec templates:embed` after changing a
+file there, and `templates.test.ts` fails while the two differ. Every
+template is a whole factory: it passes `checkAgentTeamFiles` with no issue,
+and its `factory.yml`, in the current version, names it (its alias
+`suggestFactoryAlias`'s for its name) and sets `defaults.harness` and
+`defaults.model`, which its orchestrator runs on, so an agent names a
+`model:` of its own only when it differs. Every file in a template's folder
+is embedded, so `templates/NOTICE.md`, the notice for the files adapted from
+Warp's examples, sits outside them.

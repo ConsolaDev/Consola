@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CODE_REVIEW_TEAM_FILES } from './codeReviewTeam.generated';
+import { CODE_REVIEW_TEAM_FILES } from './templates';
 import { parseFactory, storedFactoryFiles } from '../factory';
 import { agentFileOf, agentHarnessOf, agentModelOf, hasAgentTeam, parseAgentTeam } from './parse';
 import { checkAgentTeamFiles } from './stored';

@@ -94,47 +94,37 @@ export function checkFactoryAlias(
 }
 
 /**
- * The create form as the person has filled it. The alias follows the name (`suggestFactoryAlias`)
- * until the person types one of their own (`aliasEdited`). `teamId` is null until a team is
- * chosen.
+ * What names a new factory as the person fills it in: its name, and its alias, which follows the
+ * name (`suggestFactoryAlias`) until the person types one of their own (`aliasEdited`).
  */
-export type FactoryDraft = {
-  name: string;
-  alias: string;
-  aliasEdited: boolean;
-  teamId: string | null;
-};
+export type FactoryNaming = { name: string; alias: string; aliasEdited: boolean };
 
 /** The alias a name suggests: none while there is no name, else factory-spec's suggestion. */
 function suggestedAlias(name: string): string {
   return name.trim() === '' ? '' : suggestFactoryAlias(name);
 }
 
-/**
- * A new factory's draft before anything is typed: no name, or the one the person typed where no
- * factory matched it (the picker's "New factory named …") with the alias it suggests, and the
- * team chosen for the person when there is only one they could choose.
- */
-export function newFactoryDraft(teams: readonly Team[], name = ''): FactoryDraft {
-  const [only, ...others] = teams;
-  return {
-    name,
-    alias: suggestedAlias(name),
-    aliasEdited: false,
-    teamId: only && others.length === 0 ? only.id : null,
-  };
+/** A new factory's naming before the person types an alias: `name`, and the alias it suggests. */
+export function newFactoryNaming(name = ''): FactoryNaming {
+  return { name, alias: suggestedAlias(name), aliasEdited: false };
 }
 
-/** The draft with a new name; the alias follows it unless the person typed their own. */
-export function withFactoryName(draft: FactoryDraft, name: string): FactoryDraft {
+/** The naming with a new name; the alias follows it unless the person typed their own. */
+export function withFactoryName<D extends FactoryNaming>(draft: D, name: string): D {
   return { ...draft, name, alias: draft.aliasEdited ? draft.alias : suggestedAlias(name) };
 }
 
-/** The draft with an alias the person typed, lowercased. Emptying it hands it back to the name. */
-export function withFactoryAlias(draft: FactoryDraft, alias: string): FactoryDraft {
+/** The naming with an alias the person typed, lowercased. Emptying it hands it back to the name. */
+export function withFactoryAlias<D extends FactoryNaming>(draft: D, alias: string): D {
   const lowered = alias.toLowerCase();
   return { ...draft, alias: lowered, aliasEdited: lowered !== '' };
 }
+
+/**
+ * A new factory's name, alias and team as the person has filled them. `teamId` is null until
+ * chosen.
+ */
+export type FactoryDraft = { name: string; alias: string; teamId: string | null };
 
 /**
  * A new factory, when the API would take it: a good name and alias, and one of `teams` to own it.

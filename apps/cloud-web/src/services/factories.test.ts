@@ -437,7 +437,14 @@ describe('loadTemplates', () => {
   const team = {
     id: 'code-review-team',
     name: 'Code review team',
+    summary: 'Reviews every pull request',
     description: 'An orchestrator that reviews every pull request with a review agent.',
+    connections: { github: 'required', slack: 'optional' },
+    agents: [
+      { name: 'orchestrator', description: 'Leads.', agentType: 'ORCHESTRATOR' },
+      { name: 'review', description: 'Reviews.', agentType: 'REVIEW' },
+    ],
+    starts: [{ provider: 'github', event: 'pull_request_opened' }],
     files: [
       { path: 'agents/orchestrator/agent.md', content: '---\ndescription: Leads.\n---\nLead.\n' },
       { path: 'skills/code-review/SKILL.md', content: 'Review well.\n' },
@@ -453,6 +460,16 @@ describe('loadTemplates', () => {
   it.each([
     [{ status: 200, body: { templates: [team] } }],
     [{ status: 200, body: [{ ...team, files: [{ path: 'a.md' }] }] }],
+    [{ status: 200, body: [{ ...team, summary: undefined }] }],
+    [{ status: 200, body: [{ ...team, connections: { github: 'required' } }] }],
+    [{ status: 200, body: [{ ...team, connections: { github: 'maybe', slack: 'unused' } }] }],
+    [
+      {
+        status: 200,
+        body: [{ ...team, agents: [{ name: 'a', description: 'b', agentType: 'BOSS' }] }],
+      },
+    ],
+    [{ status: 200, body: [{ ...team, starts: [{ provider: 'github' }] }] }],
     [{ status: 503, body: { error: 'unavailable' } }],
     [{ status: 404, body: { error: 'not_found' } }],
   ])('is unavailable for %j', async (answer) => {

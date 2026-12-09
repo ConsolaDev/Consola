@@ -1,0 +1,2028 @@
+/* New factory's onboarding, drawn as the desktop's New workspace dialog
+   (`Dialogs/new-workspace-dialog.css`), on this app's tokens: the step on the left, a picture of
+   what it shapes on the right over a soft accent glow, 14px corners and a deep shadow. Its
+   controls speak that dialog's vocabulary: 44px fields on a blended surface, 8px to 10px radii,
+   cyan only for what is chosen. Every class here is `fo-`. Motion plays once and only where the
+   person has not asked for less (`prefers-reduced-motion`), at the foot. */
+
+.fo {
+  --fo-field-bg: color-mix(in oklch, var(--bg-sidebar) 70%, var(--bg-pop));
+  --fo-gutter: 44px;
+  --fo-hairline-hover: color-mix(in oklch, var(--ink) 24%, transparent);
+  box-sizing: border-box;
+  width: calc(100vw - 40px);
+  max-width: 920px;
+  height: min(620px, calc(100vh - 40px));
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg-pop);
+  color: var(--text);
+  box-shadow: 0 32px 80px -24px rgba(0, 0, 0, 0.55);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-normal);
+}
+
+[data-theme="light"] .fo {
+  box-shadow: 0 32px 80px -24px rgba(17, 17, 17, 0.28);
+}
+
+/* A dialog closed is the browser's `display: none`; only an open one is laid out. Its one row is
+   the dialog's height, however tall the step, which scrolls inside it. */
+.fo[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 404px);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.fo::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+}
+
+/* --- the step ------------------------------------------------------------ */
+
+/* The column: the progress bar, the step, which scrolls, and the actions pinned under it on the
+   dialog's surface. Nothing in the step ever runs under the actions. */
+.fo-form {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 40px var(--fo-gutter) 0;
+  overflow: hidden;
+}
+
+.fo-progress {
+  display: flex;
+  flex-shrink: 0;
+  gap: 5px;
+  margin-bottom: 30px;
+}
+
+.fo-progress > span {
+  position: relative;
+  width: 22px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+
+/* A segment fills from its left as its step is reached, and quietens once it is done. */
+.fo-progress > span::after {
+  position: absolute;
+  inset: 0;
+  background: var(--text);
+  transform: scaleX(0);
+  transform-origin: left;
+  content: "";
+}
+
+.fo-progress > span[data-state="current"]::after {
+  transform: scaleX(1);
+}
+
+.fo-progress > span[data-state="done"]::after {
+  background: var(--text-2);
+  transform: scaleX(1);
+}
+
+/* The step's body scrolls in the column's whole width, so its scrollbar sits at the column's edge
+   and the keyboard's outlines have room inside it. */
+.fo-step {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0 calc(-1 * var(--fo-gutter));
+  padding: 4px var(--fo-gutter) 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.fo-step-content {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+}
+
+/* The intro's slide sits in the middle of the column, its actions still at the foot. */
+.fo-step[data-step="intro"] > .fo-step-content {
+  margin-block: auto;
+  padding-bottom: 24px;
+}
+
+/* The one size outside the scale, the desktop dialog's: a step's title, 24px. */
+.fo-title {
+  margin: 0 0 10px;
+  color: var(--text);
+  font-size: 24px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.4px;
+  line-height: var(--line-height-tight);
+  text-wrap: balance;
+}
+
+.fo-lede {
+  max-width: 44ch;
+  margin: 0 0 24px;
+  color: var(--text-2);
+  font-size: var(--font-size-md);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.fo-quiet {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  text-wrap: pretty;
+}
+
+.fo-error {
+  margin: 12px 0 0;
+  color: var(--danger);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.field .fo-error {
+  margin-top: 0;
+}
+
+.fo-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--fo-field-bg);
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.fo-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+/* A literal radius: --radius-full is 0px wherever Radix Themes reaches. */
+.fo-badge {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--active);
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: 16px;
+}
+
+.fo-link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--cyan-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.fo-link:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fo-link:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.fo-bone {
+  display: block;
+  border-radius: 6px;
+  background: var(--gray-a3);
+}
+
+.fo-bone-line {
+  width: 96px;
+  height: 10px;
+  margin-top: 4px;
+}
+
+.fo-bone-button {
+  width: 180px;
+  height: 36px;
+}
+
+.fo-bone-card {
+  height: 76px;
+  border-radius: 10px;
+}
+
+/* --- the intro --------------------------------------------------------------- */
+
+.fo-dots {
+  display: flex;
+  gap: 6px;
+}
+
+.fo-dots > span {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  transition:
+    width 240ms var(--ease-out-quart),
+    background 240ms var(--ease-out-quart);
+}
+
+.fo-dots > span[data-on] {
+  width: 18px;
+  background: var(--text);
+}
+
+/* --- the goal: a search over a listbox -------------------------------------- */
+
+.fo-search {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--fo-field-bg);
+  color: var(--text-3);
+  transition:
+    border-color 160ms ease-out,
+    box-shadow 160ms ease-out;
+}
+
+.fo-search:hover {
+  border-color: var(--fo-hairline-hover);
+}
+
+.fo-search:focus-within {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 3px var(--cyan-muted);
+}
+
+.fo-search-small {
+  height: 36px;
+  margin-bottom: 8px;
+}
+
+.fo-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-md);
+}
+
+/* The wrapper draws the one ring (`:focus-within`); the field inside draws none of its own. */
+.fo-search-input:focus,
+.fo-search-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.fo-search-input::placeholder {
+  color: var(--text-3);
+}
+
+.fo-goals {
+  display: flex;
+  flex-direction: column;
+  margin-top: 10px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--fo-field-bg);
+}
+
+.fo-goals:empty {
+  display: none;
+}
+
+.fo-goal {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 10px 6px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 120ms ease-out;
+}
+
+.fo-goal:not([data-disabled]):not([data-selected]):hover {
+  background: var(--hover);
+}
+
+.fo-goal[data-selected] {
+  background: color-mix(in oklch, var(--cyan) 12%, transparent);
+}
+
+.fo-goal[data-disabled] {
+  cursor: default;
+}
+
+.fo-goal-text {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.fo-goal-name {
+  flex-shrink: 0;
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+}
+
+.fo-goal-summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fo-goal[data-disabled] .fo-goal-name {
+  color: var(--text-2);
+}
+
+.fo-goal[data-disabled] .fo-goal-summary {
+  color: var(--text-3);
+}
+
+.fo-goal-check {
+  color: var(--cyan-text);
+}
+
+.fo-goal-bones {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 10px 6px 48px;
+}
+
+.fo-goal-bones > .fo-bone {
+  width: 60%;
+  height: 12px;
+}
+
+.fo-goal-bones > .fo-bone + .fo-bone {
+  width: 44%;
+}
+
+/* A template's tile: its icon on the colour its id picks, as a factory's tile is drawn. */
+.fo-template-tile {
+  color: #fff;
+}
+
+.fo-template-tile[data-quiet] {
+  border: 1px dashed var(--line-strong);
+  background: transparent;
+  color: var(--text-3);
+}
+
+/* --- choices drawn as cards ------------------------------------------------- */
+
+.fo-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fo-group-label {
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+/* A fieldset's legend sits outside its flex flow, so it keeps its own space under it. */
+legend.fo-group-label {
+  margin-bottom: 10px;
+  padding: 0;
+}
+
+.fo-choice {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--fo-field-bg);
+  transition:
+    background 160ms ease-out,
+    border-color 160ms ease-out;
+}
+
+.fo-choice-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px 14px 14px;
+  cursor: pointer;
+}
+
+.fo-choice[data-disabled] .fo-choice-row {
+  cursor: default;
+}
+
+/* What the chosen card asks for, under its words: inset to them, or edge to edge. */
+.fo-choice-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 16px 16px 64px;
+}
+
+.fo-choice-body[data-flush] {
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+.fo-choice:not([data-disabled]):not([data-checked]):hover {
+  border-color: var(--fo-hairline-hover);
+  background: var(--hover);
+}
+
+.fo-choice[data-checked] {
+  --fo-choice-bg: color-mix(in oklch, var(--cyan) 7%, var(--bg-pop));
+  border-color: var(--cyan);
+  background: var(--fo-choice-bg);
+}
+
+.fo-choice:has(.fo-choice-input:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+/* Not yet: a dashed outline says "coming", and the words stay readable. */
+.fo-choice[data-disabled] {
+  border-style: dashed;
+  background: transparent;
+}
+
+.fo-choice-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.fo-choice-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--hover);
+  color: var(--text-2);
+  transition:
+    background 160ms ease-out,
+    color 160ms ease-out;
+}
+
+.fo-choice[data-checked] .fo-choice-icon {
+  background: color-mix(in oklch, var(--cyan) 16%, transparent);
+  color: var(--cyan-text);
+}
+
+/* A harness's own mark keeps its owner's colours, chosen or not: Claude's orange, OpenAI's in the
+   text's colour. The card's border and wash say which is chosen. */
+.fo-choice-icon:has(.fo-brand-mark),
+.fo-choice[data-checked] .fo-choice-icon:has(.fo-brand-mark) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.fo-brand-mark {
+  display: flex;
+}
+
+.fo-choice-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.fo-choice-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
+}
+
+.fo-choice-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.fo-choice-mark {
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--fo-hairline-hover);
+  border-radius: 50%;
+  transition:
+    border-color 160ms ease-out,
+    box-shadow 160ms var(--ease-out-quart);
+}
+
+.fo-choice[data-checked] .fo-choice-mark {
+  border-color: var(--cyan);
+  box-shadow:
+    inset 0 0 0 3.5px var(--fo-choice-bg),
+    inset 0 0 0 8px var(--cyan);
+}
+
+.fo-key-state {
+  color: var(--text-3);
+}
+
+.fo-key-state[data-state="set"] {
+  color: var(--success);
+}
+
+.fo-key-state[data-state="not_set"],
+.fo-key-state[data-state="needs_entering"] {
+  color: var(--warning-text);
+}
+
+/* What follows a choice: what that choice asks for. */
+.fo-who {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.fo-who-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.fo-who > .fo-who-body {
+  margin-top: 0;
+}
+
+.fo-who-body:empty {
+  display: none;
+}
+
+/* Who to ask, for someone who may not do it, over what to send them. */
+.fo-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fo-ask > .fo-note {
+  margin: 0;
+}
+
+/* --- fields ------------------------------------------------------------------ */
+
+.fo-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.fo-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  outline: none;
+  background: var(--fo-field-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-md);
+  transition:
+    border-color 160ms ease-out,
+    box-shadow 160ms ease-out;
+}
+
+.fo-input:hover {
+  border-color: var(--fo-hairline-hover);
+}
+
+.fo-input:focus {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 3px var(--cyan-muted);
+}
+
+/* Its ring is the box-shadow above: no outline of the page's beside it. */
+.fo-input:focus-visible {
+  outline: none;
+}
+
+.fo-input::placeholder {
+  color: var(--text-3);
+}
+
+.fo-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+/* An alias is a handle, so it is set as code is. With `.fo-input`, so it outweighs that rule's
+   `font: inherit` wherever the two are declared. */
+.fo-input.fo-alias-input {
+  font-family: var(--font-mono);
+}
+
+.fo-select {
+  padding-right: 34px;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 14px center;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
+.fo-key .fo-row {
+  flex-wrap: nowrap;
+}
+
+.fo-key-input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+
+.fo-key .button {
+  flex-shrink: 0;
+  height: 44px;
+}
+
+.fo-saved {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--success);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+/* --- a service's card, and the repositories --------------------------------- */
+
+.fo-service {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--fo-field-bg);
+}
+
+.fo-service[data-connected] {
+  color: var(--success);
+}
+
+.fo-service-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--bg-pop);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
+}
+
+.fo-service-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.fo-service-name {
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
+}
+
+.fo-service-status {
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.fo-service[data-connected] .fo-service-status {
+  color: var(--success);
+}
+
+.fo-repos {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.fo-repo-list {
+  max-height: 188px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--fo-field-bg);
+}
+
+.fo-repo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.fo-repo:hover {
+  background: var(--hover);
+}
+
+.fo-repo-box {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--cyan);
+}
+
+.fo-repo-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fo-repo-empty {
+  padding: 8px;
+}
+
+.fo-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.fo-copied-icon {
+  color: var(--success);
+}
+
+/* The factory's own Slack section, inside the step: no heading of its own over the choice, and
+   inside a card, no box of its own either. */
+.fo-slack .group {
+  margin: 0;
+}
+
+.fo-slack .group-label {
+  display: none;
+}
+
+.fo-choice-body .fo-slack .group-box {
+  border: 0;
+  border-radius: 0 0 10px 10px;
+  background: transparent;
+}
+
+/* --- Ready --------------------------------------------------------------------- */
+
+.fo-ready-tile {
+  display: inline-flex;
+  margin-bottom: 18px;
+}
+
+.fo-ready-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--fo-field-bg);
+}
+
+.fo-ready-item {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+}
+
+.fo-ready-item + .fo-ready-item {
+  border-top: 1px solid var(--line);
+}
+
+.fo-ready-mark {
+  display: flex;
+  color: var(--text-3);
+}
+
+.fo-ready-item[data-state="connected"] .fo-ready-mark,
+.fo-ready-item[data-state="set"] .fo-ready-mark {
+  color: var(--success);
+}
+
+.fo-ready-warn {
+  color: var(--warning-text);
+}
+
+.fo-ready-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.fo-ready-label {
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
+}
+
+.fo-ready-words {
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.fo-ready-item[data-missing] .fo-ready-words {
+  color: var(--warning-text);
+}
+
+/* A check that draws itself: its circle, then its tick. */
+.fo-check {
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* --- the actions -------------------------------------------------------------- */
+
+/* Continue stays put from step to step; Back and the rest appear beside it, quietly. A hairline
+   over the row shows only while the step has more scrolled under it. */
+.fo-actions {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 0 28px;
+  background: var(--bg-pop);
+}
+
+.fo-actions::before {
+  position: absolute;
+  top: 0;
+  right: calc(-1 * var(--fo-gutter));
+  left: calc(-1 * var(--fo-gutter));
+  height: 1px;
+  background: var(--line);
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+  content: "";
+}
+
+.fo-actions[data-scrolled-under]::before {
+  opacity: 1;
+}
+
+.fo-next {
+  min-height: 36px;
+  padding-inline: 16px;
+  border-radius: 7px;
+  transition:
+    background 160ms ease-out,
+    border-color 160ms ease-out,
+    opacity 160ms ease-out;
+}
+
+.fo-next[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.fo-next[aria-disabled="true"]:hover {
+  border-color: var(--cyan);
+  background: var(--cyan);
+}
+
+.fo-next[data-busy] {
+  opacity: 0.8;
+  cursor: progress;
+}
+
+.fo-next-arrow {
+  transition: transform 160ms var(--ease-out-quart);
+}
+
+.fo-next:not([aria-disabled="true"]):hover .fo-next-arrow {
+  transform: translateX(2px);
+}
+
+.fo-back {
+  padding: 8px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 160ms ease-out;
+}
+
+.fo-back:hover {
+  color: var(--text);
+}
+
+.fo-actions-end {
+  display: flex;
+  gap: 16px;
+  margin-left: auto;
+}
+
+.fo-next:focus-visible,
+.fo-back:focus-visible,
+.fo-link:focus-visible,
+.fo-close:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+.fo-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background 100ms ease,
+    color 100ms ease;
+}
+
+.fo-close:hover:not([aria-disabled="true"]) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.fo-close[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* --- the preview ------------------------------------------------------------- */
+
+.fo-preview {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  border-left: 1px solid var(--line);
+  background:
+    radial-gradient(
+      90% 70% at 100% 100%,
+      color-mix(in oklch, var(--cyan) 13%, transparent),
+      transparent 72%
+    ),
+    color-mix(in oklch, var(--bg-pop) 55%, var(--bg));
+  color: var(--text);
+  font-size: var(--font-size-sm);
+  pointer-events: none;
+  user-select: none;
+}
+
+[data-theme="light"] .fo-preview {
+  background:
+    radial-gradient(
+      90% 70% at 100% 100%,
+      color-mix(in oklch, var(--cyan) 9%, transparent),
+      transparent 72%
+    ),
+    var(--bg-sidebar);
+}
+
+.fo-art {
+  position: absolute;
+  inset: 72px 36px 36px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Centred in the pane: the goal's template and the intro's hero. */
+.fo-art[data-layout="centre"],
+.fo-art[data-layout="hero"] {
+  inset: 40px 36px;
+  justify-content: safe center;
+}
+
+/* The intro's picture is its slide's hero: drawn larger, from its middle, still the pane's width. */
+.fo-hero {
+  --fo-hero-scale: 1.28;
+  width: calc(100% / var(--fo-hero-scale));
+  margin: 0 auto;
+  transform: scale(var(--fo-hero-scale));
+  transform-origin: center;
+}
+
+/* The intro's team stands as a tree in the middle of the pane, not at its left edge. */
+.fo-hero > .fo-diagram {
+  width: fit-content;
+  margin: 0 auto;
+}
+
+.fo-fade-stack {
+  position: relative;
+  flex: 1;
+}
+
+.fo-fade {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+}
+
+.fo-art-template {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fo-art-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.fo-art-name {
+  color: var(--text);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.2px;
+}
+
+.fo-art-description {
+  margin: 0 0 6px;
+  color: var(--text-2);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.fo-art-label {
+  margin-top: 4px;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* How it works: the ways in, a line down to the orchestrator, a branch to each other agent. Every
+   box fits the pane however deep it is drawn: each is as wide as its words, up to the width it
+   has, where its words end in an ellipsis and the full text is its title, shown on hover. */
+.fo-diagram {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fo-entries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fo-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px 9px 3px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--bg-pop);
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  line-height: 16px;
+  pointer-events: auto;
+}
+
+.fo-entry-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fo-c {
+  display: inline-flex;
+  color: var(--text);
+}
+
+.fo-c .brand-mark {
+  width: 12px;
+  height: 12px;
+}
+
+.fo-line-down {
+  display: block;
+  width: 1px;
+  height: 16px;
+  margin-left: 17px;
+  background: var(--line-strong);
+  transform-origin: top;
+}
+
+.fo-node {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px 12px 7px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--bg-pop);
+  pointer-events: auto;
+}
+
+.fo-node[data-lead] {
+  border-color: color-mix(in oklch, var(--cyan) 45%, var(--line-strong));
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--cyan) 10%, transparent);
+}
+
+.fo-node-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--hover);
+  color: var(--text-2);
+}
+
+.fo-node[data-lead] .fo-node-icon {
+  background: color-mix(in oklch, var(--cyan) 18%, transparent);
+  color: var(--cyan-text);
+}
+
+.fo-node-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fo-node-name {
+  overflow: hidden;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fo-node-detail {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fo-branches {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 0 0 36px;
+  list-style: none;
+}
+
+/* The trunk down the left of the branches, from the orchestrator to the last one's middle. */
+.fo-branches::before {
+  position: absolute;
+  top: 0;
+  bottom: 18px;
+  left: 17px;
+  width: 1px;
+  background: var(--line-strong);
+  transform-origin: top;
+  content: "";
+}
+
+.fo-branch {
+  position: relative;
+  min-width: 0;
+}
+
+.fo-branch::before {
+  position: absolute;
+  top: 50%;
+  left: -19px;
+  width: 19px;
+  height: 1px;
+  background: var(--line-strong);
+  transform-origin: left;
+  content: "";
+}
+
+.fo-needs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fo-need {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px 3px 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--bg-pop);
+  font-size: var(--font-size-xs);
+  line-height: 16px;
+}
+
+.fo-need-word {
+  color: var(--text-3);
+}
+
+.fo-need[data-need="required"] .fo-need-word {
+  color: var(--warning-text);
+}
+
+/* Cards in the preview: a review, the team's models, a Slack thread. */
+.fo-card {
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--bg-pop);
+  box-shadow: 0 24px 48px -24px rgba(0, 0, 0, 0.5);
+}
+
+[data-theme="light"] .fo-card {
+  box-shadow: 0 24px 48px -24px rgba(17, 17, 17, 0.22);
+}
+
+.fo-mono {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.fo-faint {
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+}
+
+.fo-strong {
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.fo-tag {
+  padding: 0 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  line-height: 15px;
+}
+
+.fo-review-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px 0;
+  color: var(--text-2);
+}
+
+.fo-review-title {
+  margin: 4px 0 0;
+  padding: 0 14px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.fo-review-comment {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 14px;
+}
+
+.fo-review-who {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.fo-review-who .fo-strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fo-file {
+  align-self: flex-start;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--hover);
+  color: var(--text-2);
+}
+
+.fo-review-text {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.55;
+}
+
+/* The details' tile, large, its initial swapping in as the name changes. */
+.fo-art-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  padding-bottom: 36px;
+  text-align: center;
+}
+
+.fo-live-tile {
+  overflow: hidden;
+  box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.5);
+}
+
+.fo-art-tile .fo-live-tile {
+  margin-bottom: 10px;
+}
+
+.fo-initial {
+  display: inline-block;
+}
+
+.fo-art-tile-name {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.2px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fo-art-tile-name[data-empty] {
+  color: var(--text-3);
+}
+
+.fo-reaction {
+  margin-top: 6px;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.fo-models {
+  display: flex;
+  flex-direction: column;
+}
+
+.fo-model-list {
+  margin: 0;
+  padding: 6px 0;
+  list-style: none;
+}
+
+.fo-model {
+  display: grid;
+  grid-template-columns: 22px auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+}
+
+.fo-model .fo-strong {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.fo-model-name {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fo-sandbox-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+}
+
+/* While the factory is being made: four pieces of its tile fly together, then its initial lands. */
+.fo-assemble {
+  --fo-assemble-size: 88px;
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: var(--fo-assemble-size);
+  height: var(--fo-assemble-size);
+  margin-bottom: 10px;
+  overflow: hidden;
+  border-radius: calc(var(--fo-assemble-size) / 4.5);
+}
+
+.fo-assemble > i {
+  background: var(--factory-hue, var(--gray-9));
+}
+
+.fo-assemble[data-hue="tomato"] {
+  --factory-hue: var(--tomato-9);
+}
+.fo-assemble[data-hue="orange"] {
+  --factory-hue: var(--orange-9);
+}
+.fo-assemble[data-hue="grass"] {
+  --factory-hue: var(--grass-9);
+}
+.fo-assemble[data-hue="teal"] {
+  --factory-hue: var(--teal-9);
+}
+.fo-assemble[data-hue="cyan"] {
+  --factory-hue: var(--cyan-9);
+}
+.fo-assemble[data-hue="blue"] {
+  --factory-hue: var(--blue-9);
+}
+.fo-assemble[data-hue="iris"] {
+  --factory-hue: var(--iris-9);
+}
+.fo-assemble[data-hue="plum"] {
+  --factory-hue: var(--plum-9);
+}
+.fo-assemble[data-hue="pink"] {
+  --factory-hue: var(--pink-9);
+}
+.fo-assemble[data-hue="jade"] {
+  --factory-hue: var(--jade-9);
+}
+
+.fo-assemble-initial {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: calc(var(--fo-assemble-size) * 0.56);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1;
+}
+
+/* A Slack thread, drawn plainly in the app's own colours. */
+.fo-slack-art {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 6px;
+}
+
+.fo-slack-channel {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.fo-slack-message {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 14px 4px;
+}
+
+.fo-slack-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--active);
+  color: var(--text-2);
+  font-weight: var(--font-weight-semibold);
+}
+
+.fo-slack-body {
+  min-width: 0;
+}
+
+.fo-slack-body p {
+  margin: 2px 0 0;
+  color: var(--text);
+  line-height: 1.5;
+}
+
+.fo-slack-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fo-slack-who .fo-strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fo-mention {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: color-mix(in oklch, var(--cyan) 16%, transparent);
+  color: var(--cyan-text);
+  font-weight: var(--font-weight-medium);
+}
+
+/* The intro's pictures: where work comes from, and a run's sandbox. */
+.fo-places {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fo-place {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+}
+
+.fo-place:nth-child(2) {
+  margin-left: 24px;
+}
+
+.fo-place:nth-child(3) {
+  margin-left: 12px;
+}
+
+.fo-place-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--hover);
+  color: var(--text);
+}
+
+.fo-place-mark svg,
+.fo-place-mark .brand-mark {
+  width: 14px;
+  height: 14px;
+}
+
+.fo-place-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fo-sandbox {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 28px 20px 20px;
+  border: 1.5px dashed color-mix(in oklch, var(--cyan) 50%, var(--line-strong));
+  border-radius: 14px;
+  background: color-mix(in oklch, var(--cyan) 5%, transparent);
+}
+
+.fo-sandbox-label {
+  position: absolute;
+  top: -10px;
+  left: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--bg-pop);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--cyan-text);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  line-height: 18px;
+}
+
+.fo-sandbox-repo {
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: var(--hover);
+  color: var(--text-2);
+}
+
+.fo-sandbox-agents {
+  display: flex;
+  gap: 8px;
+}
+
+.fo-sandbox-agents .fo-node-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--bg-pop);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.fo-sandbox-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+}
+
+/* --- narrow windows: the step alone; the picture only repeats it ------------- */
+
+@media (max-width: 760px) {
+  .fo {
+    --fo-gutter: 24px;
+    max-width: 560px;
+    height: auto;
+    max-height: calc(100vh - 32px);
+  }
+
+  .fo[open] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fo-preview {
+    display: none;
+  }
+
+  .fo-form {
+    padding-top: 32px;
+  }
+
+  .fo-actions {
+    flex-wrap: wrap;
+  }
+
+  .fo-goal-text {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+
+  .fo-goal-summary {
+    max-width: 100%;
+  }
+}
+
+/* --- motion: once each, never for someone who asked for less -------------------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  .fo {
+    animation: fo-in 220ms var(--ease-out-quart);
+  }
+
+  .fo-progress > span::after {
+    transition:
+      transform 360ms var(--ease-out-quart),
+      background 240ms var(--ease-out-quart);
+  }
+
+  .fo-step {
+    animation: fo-step-forward 260ms var(--ease-out-quart) both;
+  }
+
+  .fo-step[data-direction="back"] {
+    animation-name: fo-step-back;
+  }
+
+  .fo-slide {
+    animation: fo-fade-in 260ms var(--ease-out-quart) both;
+  }
+
+  .fo-who-body,
+  .fo-choice-body {
+    animation: fo-rise 220ms var(--ease-out-quart) both;
+  }
+
+  .fo-art {
+    animation: fo-art-in 520ms var(--ease-out-expo) 60ms both;
+  }
+
+  .fo-fade {
+    animation: fo-fade-in 240ms ease-out both;
+  }
+
+  .fo-fade[data-leaving] {
+    animation: fo-fade-out 240ms ease-out both;
+  }
+
+  /* The diagram: its ways in arrive, its lines draw down and out, its agents follow. */
+  .fo-entry {
+    animation: fo-rise 260ms var(--ease-out-quart) calc(var(--i, 0) * 50ms) both;
+  }
+
+  .fo-line-down {
+    animation: fo-draw-down 260ms var(--ease-out-quart) 160ms both;
+  }
+
+  .fo-node[data-lead] {
+    animation: fo-rise 280ms var(--ease-out-quart) 260ms both;
+  }
+
+  .fo-branches::before {
+    animation: fo-draw-down 320ms var(--ease-out-quart) 380ms both;
+  }
+
+  .fo-branch::before {
+    animation: fo-draw-out 220ms var(--ease-out-quart) calc(460ms + var(--i, 0) * 90ms) both;
+  }
+
+  .fo-branch .fo-node {
+    animation: fo-rise 260ms var(--ease-out-quart) calc(500ms + var(--i, 0) * 90ms) both;
+  }
+
+  .fo-place,
+  .fo-model {
+    animation: fo-rise 300ms var(--ease-out-quart) calc(80ms + var(--i, 0) * 80ms) both;
+  }
+
+  .fo-sandbox-agents .fo-node-icon {
+    animation: fo-pop 320ms var(--ease-out-expo) calc(200ms + var(--i, 0) * 80ms) both;
+  }
+
+  .fo-model-name,
+  .fo-sandbox-line > span {
+    animation: fo-fade-in 240ms ease-out both;
+  }
+
+  .fo-initial {
+    animation: fo-initial 220ms var(--ease-out-expo) both;
+  }
+
+  .fo-reaction {
+    animation: fo-fade-in 320ms ease-out both;
+  }
+
+  .fo-assemble > i {
+    animation: fo-assemble 520ms var(--ease-out-expo) both;
+  }
+
+  .fo-assemble > i:nth-child(1) {
+    --fo-from: -14px, -14px;
+  }
+
+  .fo-assemble > i:nth-child(2) {
+    --fo-from: 14px, -14px;
+    animation-delay: 60ms;
+  }
+
+  .fo-assemble > i:nth-child(3) {
+    --fo-from: -14px, 14px;
+    animation-delay: 120ms;
+  }
+
+  .fo-assemble > i:nth-child(4) {
+    --fo-from: 14px, 14px;
+    animation-delay: 180ms;
+  }
+
+  .fo-assemble-initial {
+    animation: fo-pop 320ms var(--ease-out-expo) 520ms both;
+  }
+
+  .fo-ready-tile {
+    animation: fo-pop 460ms var(--ease-out-expo) both;
+  }
+
+  .fo-ready-item {
+    animation: fo-rise 280ms var(--ease-out-quart) var(--fo-delay, 0ms) both;
+  }
+
+  .fo-check circle,
+  .fo-check path {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+  }
+
+  .fo-check circle {
+    animation: fo-draw 420ms ease-out var(--fo-delay, 0ms) forwards;
+  }
+
+  .fo-check path {
+    animation: fo-draw 260ms ease-out calc(var(--fo-delay, 0ms) + 340ms) forwards;
+  }
+
+  .fo-copied-icon {
+    animation: fo-pop 260ms var(--ease-out-expo) both;
+  }
+
+  .fo-bone {
+    background:
+      linear-gradient(90deg, var(--gray-a3) 0%, var(--gray-a5) 50%, var(--gray-a3) 100%) 0 0 / 200%
+      100%;
+    animation: fo-shimmer 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes fo-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+@keyframes fo-step-forward {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+
+@keyframes fo-step-back {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+
+@keyframes fo-art-in {
+  from {
+    opacity: 0;
+    transform: translate(14px, 14px);
+  }
+}
+
+@keyframes fo-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fo-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes fo-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes fo-draw-down {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes fo-draw-out {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes fo-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes fo-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes fo-initial {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+
+@keyframes fo-assemble {
+  from {
+    opacity: 0;
+    transform: translate(var(--fo-from)) scale(0.7);
+  }
+}
+
+@keyframes fo-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}

@@ -1,9 +1,12 @@
 import { createHmac, generateKeyPairSync, randomBytes } from 'node:crypto';
 import {
+  BUG_FIXER_FILES,
   CODE_REVIEW_TEAM_FILES,
+  CODEBASE_QA_FILES,
   newFactoryYmlText,
   suggestFactoryAlias,
 } from '@consola/factory-spec';
+import type { TeamFile } from '@consola/factory-spec';
 import {
   PASS_AUDIENCE,
   PASS_MAX_LIFETIME_SECONDS,
@@ -1656,7 +1659,9 @@ const PULL_REQUEST_OPENED = {
 };
 
 /** The code review team's files, as a save sends them. */
-const CODE_REVIEW_TEAM = CODE_REVIEW_TEAM_FILES.map(({ path, content }) => ({ path, content }));
+const filesOf = (files: readonly TeamFile[]) =>
+  files.map(({ path, content }) => ({ path, content }));
+const CODE_REVIEW_TEAM = filesOf(CODE_REVIEW_TEAM_FILES);
 
 /** Every line the app writes to the console while a test runs. */
 function captureLogs(): () => string {
@@ -1672,7 +1677,7 @@ function captureLogs(): () => string {
 }
 
 describe('agent teams', () => {
-  it('offer the code review team as a template, its files as factory-spec writes them', async () => {
+  it('offer the templates, the code review team first with its files as factory-spec writes them', async () => {
     const member = await harness.member('member');
     const answer = await ask(listFactoryTemplates, '/api/factory-templates', member);
     expect(answer).toEqual({
@@ -1681,11 +1686,28 @@ describe('agent teams', () => {
         {
           id: 'code-review-team',
           name: 'Code review team',
+          summary: 'Reviews every pull request',
           description: expect.any(String),
+          connections: { github: 'required', slack: 'optional' },
+          agents: [
+            { name: 'orchestrator', description: expect.any(String), agentType: 'ORCHESTRATOR' },
+            { name: 'review', description: expect.any(String), agentType: 'REVIEW' },
+          ],
+          starts: [
+            { provider: 'github', event: 'pull_request_opened' },
+            { provider: 'github', event: 'pull_request_ready' },
+            { provider: 'github', event: 'pull_request_reopened' },
+          ],
           files: CODE_REVIEW_TEAM,
         },
+        expect.objectContaining({ id: 'codebase-qa', files: filesOf(CODEBASE_QA_FILES) }),
+        expect.objectContaining({ id: 'bug-fixer', files: filesOf(BUG_FIXER_FILES) }),
       ],
     });
+    // Each template's files hold its factory.yml, which names the factory it makes.
+    for (const template of answer.body as Array<{ files: Array<{ path: string }> }>) {
+      expect(template.files.map((file) => file.path)).toContain('factory.yml');
+    }
   });
 
   it("save with another agent beside them with no issue, and refuse a team's problems by file", async () => {

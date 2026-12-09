@@ -1,6 +1,6 @@
 /* MCP connections (CON-228): the MCPs page under Customize, whose rows sit in the
-   connection pages' own lists (`ConnectionsPage.css`), the Add and Edit dialog, drawn as New
-   factory's (`NewFactoryDialog.css`, `.factory-dialog`), and a factory's section, drawn as its
+   connection pages' own lists (`ConnectionsPage.css`), the Add and Edit dialog, drawn in the
+   plain dialog frame (`FactoryDialog.css`, `.factory-dialog`), and a factory's section, drawn as its
    Slack section is. Every class here is `mcp-`. Nothing here moves but what the pages already
    move. */
 

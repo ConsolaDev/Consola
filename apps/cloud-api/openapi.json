@@ -1381,8 +1381,83 @@
           "name": {
             "type": "string"
           },
+          "summary": {
+            "type": "string",
+            "description": "One short line for a list row, such as `Reviews every pull request`."
+          },
           "description": {
             "type": "string"
+          },
+          "connections": {
+            "type": "object",
+            "properties": {
+              "github": {
+                "$ref": "#/components/schemas/ConnectionUse"
+              },
+              "slack": {
+                "$ref": "#/components/schemas/ConnectionUse"
+              }
+            },
+            "required": [
+              "github",
+              "slack"
+            ],
+            "additionalProperties": false,
+            "description": "How the template uses each connection."
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Its folder’s name, as in `agents/<name>/`."
+                },
+                "description": {
+                  "type": "string"
+                },
+                "agentType": {
+                  "type": "string",
+                  "enum": [
+                    "CUSTOM",
+                    "ORCHESTRATOR",
+                    "TRIAGE",
+                    "SPEC",
+                    "IMPLEMENT",
+                    "REVIEW",
+                    "VERIFY"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "description",
+                "agentType"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The agents its files define, as their `agent.md` describes them: the orchestrator first, then the others in file order."
+          },
+          "starts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string"
+                },
+                "event": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "provider",
+                "event"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The events its enabled automations start a run on, each once, in file order, such as `github` `pull_request_opened`. Empty when only a request starts one (from Slack, or a New session)."
           },
           "files": {
             "type": "array",
@@ -1395,11 +1470,24 @@
         "required": [
           "id",
           "name",
+          "summary",
           "description",
+          "connections",
+          "agents",
+          "starts",
           "files"
         ],
         "additionalProperties": false,
         "description": "Ready-made factory files a person can start from, such as an agent team."
+      },
+      "ConnectionUse": {
+        "type": "string",
+        "enum": [
+          "required",
+          "optional",
+          "unused"
+        ],
+        "description": "How a template uses a connection: `required`, it cannot work without it; `optional`, it works without it and does more with it; `unused`, it never uses it."
       },
       "RunList": {
         "type": "object",

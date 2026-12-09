@@ -33,7 +33,7 @@
       // Written by npm (`npm install --package-lock-only`), kept as npm writes it.
       "!tools/image-tools/package-lock.json",
       // Embedded from packages/factory-spec/templates/ by its templates:embed script.
-      "!packages/factory-spec/src/team/codeReviewTeam.generated.ts"
+      "!packages/factory-spec/src/team/templates.generated.ts"
     ]
   },
   "formatter": {
