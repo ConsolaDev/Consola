@@ -3290,6 +3290,73 @@ describe('Google sign-in', () => {
     expect(await db().select().from(schema.session)).toHaveLength(1);
   });
 
+  describe('during early access', () => {
+    beforeEach(async () => {
+      await restart({ ALLOWED_EMAIL_DOMAINS: 'sprocket.test' });
+    });
+
+    it('signs in an address at an allowed domain', async () => {
+      stubGoogleToken({
+        sub: 'google-dana',
+        email: 'dana@sprocket.test',
+        email_verified: true,
+        name: 'Dana Ortiz',
+      });
+      const back = await returnFromGoogle(await beginGoogleSignIn());
+
+      expect(back.status).toBe(302);
+      expect(back.location?.searchParams.get('error')).toBeNull();
+      expect(await db().select().from(schema.session)).toHaveLength(1);
+    });
+
+    it('sends any other domain back to the web app saying why, and makes no account', async () => {
+      const signIn = await beginGoogleSignIn();
+      stubGoogleToken({
+        sub: 'google-sam',
+        email: 'sam@example.test',
+        email_verified: true,
+        name: 'Sam Reyes',
+      });
+
+      const { status, location } = await returnFromGoogle(signIn);
+
+      expect(status).toBe(302);
+      expect(location?.origin).toBe(webOrigin());
+      expect(location?.searchParams.get('error')).toBe('early_access_only');
+      expect(await db().select().from(schema.user)).toEqual([]);
+      expect(await db().select().from(schema.session)).toEqual([]);
+    });
+
+    it('gives an account made before the rule no new session', async () => {
+      // Written past Better Auth's hooks, as an account made while every domain was allowed.
+      await db().insert(schema.user).values({
+        id: 'sam',
+        name: 'Sam Reyes',
+        email: 'sam@example.test',
+        emailVerified: true,
+      });
+      await expect(test.login({ userId: 'sam' })).rejects.toThrow(
+        'Consola Cloud is in early access',
+      );
+      expect(await db().select().from(schema.session)).toEqual([]);
+    });
+
+    it('lets a session open at a domain no longer allowed reach nothing', async () => {
+      const dana = await signIn('dana@sprocket.test', 'Dana Ortiz');
+      await makeWorkspace(dana.headers);
+      expect((await get('/api/me', dana.headers)).status).toBe(200);
+
+      await db()
+        .update(schema.user)
+        .set({ email: 'dana@example.test' })
+        .where(eq(schema.user.id, dana.personId));
+
+      const signedOut = { status: 401, body: { error: 'signed_out' } };
+      expect(await get('/api/me', dana.headers)).toEqual(signedOut);
+      expect(await get('/api/workspaces', dana.headers)).toEqual(signedOut);
+    });
+  });
+
   it('replaying a finished Google sign-in goes back to the web app with an error', async () => {
     stubGoogleToken({
       sub: 'google-dana',
@@ -3621,6 +3688,19 @@ describe('signing in with an emailed code', () => {
     expect(message?.text).toContain('localhost:5175');
     expect(message?.text).toContain('10 minutes');
     expect(message?.html).toContain(code);
+  });
+
+  it('during early access, emails no code to another domain, and says why', async () => {
+    await restart({ ALLOWED_EMAIL_DOMAINS: 'sprocket.test' }, mailer);
+
+    const refused = await sendCode('sam@example.test');
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'early_access_only' });
+    expect(mailer.sent).toEqual([]);
+    expect(await db().select().from(schema.verification)).toEqual([]);
+
+    expect((await sendCode('Dana@Sprocket.test')).status).toBe(200);
+    expect((await signedInAs('dana@sprocket.test', 'Dana Ortiz')).me.status).toBe(200);
   });
 
   it('keeps no code as it was sent', async () => {

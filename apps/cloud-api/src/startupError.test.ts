@@ -10,6 +10,7 @@ const config: CloudConfig = {
   port: 3100,
   trustedProxies: [],
   region: 'eu',
+  allowedEmailDomains: null,
   google: { clientId: 'sprocket-test-client-id', clientSecret: 'sprocket-test-client-secret' },
   githubSignIn: {
     clientId: 'Ov23liSprocketSignIn',

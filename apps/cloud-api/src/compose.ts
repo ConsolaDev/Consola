@@ -319,7 +319,7 @@ export async function composeApi(
     },
     extraAuthPlugins,
   );
-  const whoIsAsking = whoIsAskingOf(auth);
+  const whoIsAsking = whoIsAskingOf(auth, config.allowedEmailDomains);
 
   const github =
     config.github && gitHubKey
@@ -477,7 +477,7 @@ export async function composeApi(
 
   registerAccountRoutes(app, {
     handleAuth: (request) => auth.handler(request),
-    currentSession: currentSessionOf(auth),
+    currentSession: currentSessionOf(auth, config.allowedEmailDomains),
     signInMethods: offeredSignInMethods({
       github: config.githubSignIn !== null,
       email: mailer !== null,

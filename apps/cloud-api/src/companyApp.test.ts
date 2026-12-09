@@ -526,7 +526,7 @@ describe("a workspace's rows", () => {
     // A route added the way company's are, behind the caller check and scoped by its caller,
     // before any request is made, while Hono still takes routes.
     const caller = requireCaller({
-      whoIsAsking: whoIsAskingOf(harness.auth),
+      whoIsAsking: whoIsAskingOf(harness.auth, null),
       membership: createMembershipReader(harness.db.accounts),
     });
     const notes = new Hono<CompanyEnv>();

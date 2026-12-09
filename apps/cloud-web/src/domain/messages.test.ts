@@ -50,6 +50,12 @@ describe('messageForSignInError', () => {
     expect(messageForSignInError('email_not_found')).toBe(sentence);
   });
 
+  it('says sign-in is open to a few companies during early access', () => {
+    expect(messageForSignInError('early_access_only')).toBe(
+      'Consola Cloud is in early access, open to a few companies for now. If yours is one of them, sign in with your work account.',
+    );
+  });
+
   it('says to sign in as before when the address has an account it could not join', () => {
     expect(messageForSignInError('account_not_linked')).toBe(
       'That address already has a Consola Cloud account. Sign in the way you did before, then try again.',
@@ -67,6 +73,9 @@ describe('messageForSendCodeRefusal', () => {
   it('has a sentence for each refusal', () => {
     expect(messageForSendCodeRefusal('invalid-email')).toBe(
       'Enter an email address like name@company.com.',
+    );
+    expect(messageForSendCodeRefusal('early-access-only')).toBe(
+      'Consola Cloud is in early access, open to a few companies for now. If yours is one of them, sign in with your work account.',
     );
     expect(messageForSendCodeRefusal('too-many-requests')).toBe(
       'Too many codes asked for. Wait a minute and try again.',

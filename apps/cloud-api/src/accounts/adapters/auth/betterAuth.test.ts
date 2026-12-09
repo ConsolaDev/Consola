@@ -29,6 +29,7 @@ describe('whoIsAskingOf', () => {
   it("is the session's person by id, the session's own id, and its active workspace", async () => {
     const whoIsAsking = whoIsAskingOf(
       authAnswering({ user, session: { id: 's-1', activeOrganizationId: 'acme' } }),
+      null,
     );
     expect(await whoIsAsking(new Headers(), noCookies)).toEqual({
       personId: 'dana',
@@ -41,6 +42,7 @@ describe('whoIsAskingOf', () => {
     for (const activeOrganizationId of [null, undefined]) {
       const whoIsAsking = whoIsAskingOf(
         authAnswering({ user, session: { id: 's-1', activeOrganizationId } }),
+        null,
       );
       expect(await whoIsAsking(new Headers(), noCookies)).toEqual({
         personId: 'dana',
@@ -51,7 +53,15 @@ describe('whoIsAskingOf', () => {
   });
 
   it('is null with no session', async () => {
-    expect(await whoIsAskingOf(authAnswering(null))(new Headers(), noCookies)).toBeNull();
+    expect(await whoIsAskingOf(authAnswering(null), null)(new Headers(), noCookies)).toBeNull();
+  });
+
+  it("is null once the session's domain may no longer sign in", async () => {
+    const answer = authAnswering({ user, session: { id: 's-1', activeOrganizationId: 'acme' } });
+    expect(await whoIsAskingOf(answer, ['sprocket.test'])(new Headers(), noCookies)).toBeNull();
+    expect(await whoIsAskingOf(answer, ['acme.test'])(new Headers(), noCookies)).toMatchObject({
+      personId: 'dana',
+    });
   });
 });
 
@@ -61,7 +71,7 @@ describe('currentSessionOf', () => {
 
   it('hands on each cookie Better Auth renews while it reads the session', async () => {
     const set: string[] = [];
-    const read = currentSessionOf(authAnswering({ user, session }, [renewed]));
+    const read = currentSessionOf(authAnswering({ user, session }, [renewed]), null);
     expect((await read(new Headers(), (line) => set.push(line)))?.sessionId).toBe('s-1');
     expect(set).toEqual([renewed]);
   });
@@ -69,7 +79,14 @@ describe('currentSessionOf', () => {
   it('hands on none without a session, not even the clearing of a dead one', async () => {
     const set: string[] = [];
     const cleared = 'better-auth.session_token=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax';
-    const read = currentSessionOf(authAnswering(null, [cleared]));
+    const read = currentSessionOf(authAnswering(null, [cleared]), null);
+    expect(await read(new Headers(), (line) => set.push(line))).toBeNull();
+    expect(set).toEqual([]);
+  });
+
+  it('renews no cookie for a session at a domain no longer allowed', async () => {
+    const set: string[] = [];
+    const read = currentSessionOf(authAnswering({ user, session }, [renewed]), ['sprocket.test']);
     expect(await read(new Headers(), (line) => set.push(line))).toBeNull();
     expect(set).toEqual([]);
   });

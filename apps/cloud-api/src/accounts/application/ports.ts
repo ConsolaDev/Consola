@@ -108,8 +108,8 @@ export type SessionStore = {
 };
 
 export type PeopleStore = {
-  /** Whether the person's email is verified, as stored now; null when there is no such person. */
-  emailVerified(userId: string): Promise<boolean | null>;
+  /** The person's address and whether it is verified, as stored now; null for no such person. */
+  addressOf(userId: string): Promise<{ email: string; emailVerified: boolean } | null>;
 };
 
 /** A person's own settings, kept on their account rather than in any workspace. */
