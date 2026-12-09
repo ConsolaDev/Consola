@@ -74,6 +74,18 @@ pnpm exec turbo run test --filter=@consola/cloud-session-e2e   # a session end t
 
 `Dockerfile` builds its image from the repository's root, and the root's `compose.yaml` runs it
 beside the rest of the cloud: `apps/cloud-api/README.md`, "Run the whole cloud with Docker". The
-image listens on `0.0.0.0:3200` and answers `GET /healthz`. Nothing is deployed from here: where
-it runs in production (a Node service, or a Cloudflare Worker after a spike) is CON-105's open
-question.
+image listens on `0.0.0.0:3200` and answers `GET /healthz`. Nothing is deployed from here.
+
+In Consola's own cloud it runs on Cloud Run behind a Cloudflare Worker, which forwards every
+request, and every socket's upgrade, to the service's own `*.run.app` address. So `Host` is that
+name, never the session's, app document's or link's host the browser asked for, and the Worker
+names that host in a header of its own, which it always sets, overwriting whatever the client sent:
+
+```bash
+FORWARDED_HOST_HEADER=x-consola-host   # the gateway reads the host from it alone, never from Host
+HOST=0.0.0.0                           # Cloud Run sets PORT
+```
+
+With it set, a request without the header names no session and is refused as an unknown host is
+(404), but for `GET /healthz`, which Cloud Run's startup probe asks with no such header. The header
+is the proxy's, and never reaches a sandbox. Unset, the gateway reads `Host`, as it always has.

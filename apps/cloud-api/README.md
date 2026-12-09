@@ -236,7 +236,10 @@ Then open `http://localhost:8080`.
   it also carries the API's Google ID token for `RELAY_INTERNAL_URL` (the
   door's run.app address, an audience Cloud Run takes by default), from the
   metadata server, in `X-Serverless-Authorization`, which Cloud Run checks;
-  `Authorization: Bearer <RELAY_SECRET>` reaches the relay unchanged.
+  `Authorization: Bearer <RELAY_SECRET>` reaches the relay unchanged. The
+  session gateway sees its own run.app name in `Host`, so it runs with
+  `FORWARDED_HOST_HEADER=x-consola-host`, the header the Worker names the
+  browser's host in (`apps/session-gateway/README.md`).
 - **What an image is built from is pinned** (`tools/docker-images.test.mjs`
   holds each pin). Every base image and the Dockerfiles' frontend
   (`# syntax=`) name an exact tag and its digest, the same digest in every

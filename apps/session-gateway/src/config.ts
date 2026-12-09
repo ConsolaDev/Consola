@@ -32,6 +32,14 @@ export type GatewayConfig = {
    * origin, where a visit with no cookie is sent to be granted one.
    */
   links: { template: string; hostSuffix: string; webOrigin: string } | null;
+  /**
+   * `FORWARDED_HOST_HEADER`, lowercase: the header a proxy in front of the gateway always sets to
+   * the host the browser asked for, overwriting whatever the client sent (Cloudflare's Worker in
+   * front of Cloud Run, where `Host` is the service's own run.app name). When set, the gateway reads
+   * a request's host from it alone, never from `Host`, and a request without it names no session.
+   * Null when unset: the host is `Host`'s.
+   */
+  forwardedHostHeader: string | null;
   /** `PORT` (3200 when unset) and `HOST` (`127.0.0.1` when unset): where the gateway listens. */
   port: number;
   host: string;
@@ -53,6 +61,8 @@ export class ConfigError extends Error {
 
 /** What a header carries: printable ASCII and no space, since `Bearer <secret>` splits on one. */
 const HEADER_SAFE = /^[\x21-\x7e]+$/;
+/** A header's name, lowercase: an RFC 9110 token. */
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9a-z-]+$/;
 const MIN_SECRET_LENGTH = 32;
 
 /**
@@ -190,6 +200,17 @@ export function loadConfig(env: Record<string, string | undefined>): GatewayConf
   }
   const host = value('HOST') || DEFAULT_HOST;
 
+  const forwardedText = value('FORWARDED_HOST_HEADER').toLowerCase();
+  if (forwardedText !== '' && !HEADER_NAME.test(forwardedText)) {
+    problems.push(
+      'FORWARDED_HOST_HEADER: must be the name of a header, such as x-consola-host, with no colon, space or value',
+    );
+  } else if (forwardedText === 'host') {
+    problems.push(
+      'FORWARDED_HOST_HEADER: must not be host: name the header the proxy in front of the gateway sets to the host the browser asked for, such as x-consola-host, or leave it unset to read Host',
+    );
+  }
+
   if (problems.length > 0) throw new ConfigError(problems);
   return {
     secret,
@@ -199,6 +220,7 @@ export function loadConfig(env: Record<string, string | undefined>): GatewayConf
     passPublicKey: passPublicKey as Record<string, unknown>,
     appDocuments,
     links,
+    forwardedHostHeader: forwardedText === '' ? null : forwardedText,
     port,
     host,
   };

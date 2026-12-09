@@ -64,6 +64,23 @@ label of its host (`https://<session id>-<tag>.sessions.<domain>`;
 send to loopback with no DNS). The chat keeps only an address's origin, so the
 host name is what names the session (`domain/sessionHost.ts`).
 
+**Which host a request names** is read once, by the Node adapter, into the
+web-standard request's URL (`requestOf`), and everything else (a session's,
+an app document's or a link's lookup, the health check, the access line) reads
+that URL alone. It is `Host`'s, or, with `FORWARDED_HOST_HEADER` set (below,
+"Configuration"), that header's alone, for requests and sockets' upgrades
+alike: a proxy in front (Cloudflare's Worker before Cloud Run, where `Host` is
+the service's own `*.run.app` name) always sets it to the host the browser
+asked for. Then a request without it names no host the gateway serves
+(`NO_HOST`, under the reserved `.invalid`), so it is refused as an unknown host
+is, never read from `Host` instead; a value that is no host is 400, as a bad
+`Host` is; and the header, the proxy's, is dropped from the request, so it
+reaches no sandbox. Nothing else in the gateway needs the browser's own scheme
+or address: its redirects are paths of the same origin or the web app's
+(`WEB_URL`), its cookie names no `Domain`, who sent a link's request is read
+from `Origin`, `Referer` and `Sec-Fetch-*`, and every limit counts a person or
+the gateway's own lookups, never a client's address.
+
 **The address tag** is the API's signature of the session's id: the first 80
 bits, in hex (`ADDRESS_TAG_LENGTH`, 20 characters), of the HMAC-SHA256 of the
 id under a key both derive from `GATEWAY_SECRET` (HKDF-SHA256, no salt,
@@ -411,7 +428,9 @@ and nothing logged, for Kubernetes probes and AWS ALB target group health
 checks. Requests to `/healthz` on any gateway host (valid or not) are never
 intercepted, so session, app-document and sandbox-link origins keep their own
 routing and auth (a sandbox dev server can serve its own `/healthz`). Non-`GET`
-methods and WebSocket upgrades to `/healthz` return `404`.
+methods and WebSocket upgrades to `/healthz` return `404`. With
+`FORWARDED_HOST_HEADER` set, a probe that carries no such header (Cloud Run's
+startup probe) names no host, and so is answered here, whatever its `Host`.
 
 ## What is never logged or forwarded
 
@@ -561,8 +580,16 @@ the key:
   either of the two above and refused with neither: the one page that may
   frame an app document (`frame-ancestors`), and where a link's visit with no
   cookie is sent to be granted one.
+- `FORWARDED_HOST_HEADER` (optional): the name of the header a proxy in front
+  always sets to the host the browser asked for, overwriting whatever the
+  client sent (`x-consola-host` in Consola's own cloud, where Cloudflare's
+  Worker forwards to Cloud Run). A header's name, lowercased, and never `host`.
+  With it, the host is read from that header alone ("Which host a request
+  names", above); unset, from `Host`. Set it only where nothing but that proxy
+  reaches the gateway, since whoever reaches it names the host.
 - `PORT` (3200) and `HOST` (`127.0.0.1`): where it listens, for sessions, app
-  documents and links alike.
+  documents and links alike (`0.0.0.0` in a container and on Cloud Run, which
+  sets `PORT`).
 
 ## Tests
 
@@ -651,6 +678,13 @@ the frame; a tool that declares the web app's own origin a connect domain
 reaches it with neither of its cookies, and reads nothing of the answer (no
 CORS); opened on its own it is still sandboxed; and a page of any other
 origin than `WEB_URL` cannot frame it (`frame-ancestors`).
+
+`src/forwardedHost.test.ts` starts it behind a proxy that names the host
+(`FORWARDED_HOST_HEADER`), with `Host` a run.app name: a request and a
+socket's upgrade routed by the header, which never reaches the host; one
+without it refused as naming no session, even when `Host` names one, but for
+the health check; a header that is no host 400; and, unset, `Host` routing as
+before, the header naming nothing.
 
 `packages/cloud-session-e2e` runs a session end to end through this gateway,
 against the built cloud app and a runner on local sandboxes, with
