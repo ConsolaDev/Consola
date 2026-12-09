@@ -1,11 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { inspect } from 'node:util';
-import { symmetricDecrypt } from 'better-auth/crypto';
 import { organization } from 'better-auth/plugins';
 import type { TestHelpers } from 'better-auth/plugins';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { closedPaths } from './accounts/adapters/auth/betterAuth.js';
+import { closedPaths, PROVIDER_TOKEN_PATHS } from './accounts/adapters/auth/betterAuth.js';
 import { schema } from './accounts/adapters/persistence/schema.js';
 import { WORKSPACE_HEADER } from './shared/workspaceHeader.js';
 import { slackPersonLinks } from './company/adapters/persistence/slackTables.js';
@@ -3052,6 +3051,22 @@ describe('routes', () => {
     ]);
   });
 
+  it("Better Auth's routes that would hand a session its provider tokens are closed", async () => {
+    const dana = await signIn('dana@acme.test', 'Dana Ortiz');
+    expect(PROVIDER_TOKEN_PATHS).toEqual(['/get-access-token', '/refresh-token', '/account-info']);
+
+    for (const path of PROVIDER_TOKEN_PATHS) {
+      for (const method of ['GET', 'POST']) {
+        const response = await harness.app.request(`/api/auth${path}`, {
+          method,
+          headers: fromBrowser(dana.headers),
+          ...(method === 'POST' ? { body: JSON.stringify({ providerId: 'google' }) } : {}),
+        });
+        expect(response.status, `${method} ${path}`).toBe(404);
+      }
+    }
+  });
+
   it("every one of Better Auth's organisation routes is closed", async () => {
     const dana = await signIn('dana@acme.test', 'Dana Ortiz');
     const workspace = await makeWorkspace(dana.headers);
@@ -3226,13 +3241,10 @@ async function storedTokens(providerId: string) {
   return rows[0];
 }
 
-/** A stored token read with the deployment's auth secret, as Better Auth reads one. */
-function decrypted(stored: string | null | undefined) {
-  expect(stored).toEqual(expect.any(String));
-  return symmetricDecrypt({ key: harness.config.authSecret, data: stored ?? '' });
-}
+/** What an account keeps of the tokens its provider handed over: none. */
+const NO_TOKENS = { accessToken: null, refreshToken: null, idToken: null };
 
-/** Tokens as a build before their encryption stored them: in plain text. */
+/** Tokens as an earlier build stored them: in plain text. */
 const PLAIN_TOKENS = {
   accessToken: 'ya29.sprocket-plain-access-token',
   refreshToken: '1//sprocket-plain-refresh-token',
@@ -3353,7 +3365,7 @@ describe('Google sign-in', () => {
     stateLogged();
   });
 
-  it("stores Google's access and refresh tokens encrypted with the auth secret, and no ID token", async () => {
+  it('keeps none of the tokens Google hands over at sign-in', async () => {
     stubGoogleToken({
       sub: 'google-dana',
       email: 'dana@sprocket.test',
@@ -3363,15 +3375,10 @@ describe('Google sign-in', () => {
     const back = await returnFromGoogle(await beginGoogleSignIn());
     expect(back.location?.searchParams.get('error')).toBeNull();
 
-    const stored = await storedTokens('google');
-    expect(stored.accessToken).not.toContain('sprocket-access-token');
-    expect(stored.refreshToken).not.toContain('sprocket-refresh-token');
-    expect(stored.idToken).toBeNull();
-    expect(await decrypted(stored.accessToken)).toBe('sprocket-access-token');
-    expect(await decrypted(stored.refreshToken)).toBe('sprocket-refresh-token');
+    expect(await storedTokens('google')).toEqual(NO_TOKENS);
   });
 
-  it('signs a person in again over tokens stored in plain text, or cleared, and encrypts the new ones', async () => {
+  it('signs a person in again over tokens stored in plain text, or cleared, and keeps none', async () => {
     stubGoogleToken({
       sub: 'google-dana',
       email: 'dana@sprocket.test',
@@ -3393,10 +3400,7 @@ describe('Google sign-in', () => {
       expect(again.location?.searchParams.get('error')).toBeNull();
       const signedIn = await get('/api/me', new Headers({ cookie: cookiesOf(again.setCookies) }));
       expect(signedIn.body.user.id).toBe(me.body.user.id);
-      const stored = await storedTokens('google');
-      expect(await decrypted(stored.accessToken)).toBe('sprocket-access-token');
-      expect(await decrypted(stored.refreshToken)).toBe('sprocket-refresh-token');
-      expect(stored.idToken).toBeNull();
+      expect(await storedTokens('google')).toEqual(NO_TOKENS);
     }
     expect(await db().select().from(schema.user)).toHaveLength(1);
   });
@@ -3638,7 +3642,7 @@ describe('GitHub sign-in', () => {
     ).toEqual(['github', 'google']);
   });
 
-  it('links GitHub to a person whose Google tokens are in plain text, storing GitHub’s encrypted', async () => {
+  it('links GitHub to a person whose Google tokens are in plain text, keeping none of GitHub’s', async () => {
     stubGoogleToken({
       sub: 'google-dana',
       email: 'dana@sprocket.test',
@@ -3659,10 +3663,7 @@ describe('GitHub sign-in', () => {
     expect(fromGitHub.location?.searchParams.get('error')).toBeNull();
     const again = await get('/api/me', new Headers({ cookie: cookiesOf(fromGitHub.setCookies) }));
     expect(again.body.user.id).toBe(first.body.user.id);
-    const github = await storedTokens('github');
-    expect(github.accessToken).not.toContain('sprocket-github-access-token');
-    expect(await decrypted(github.accessToken)).toBe('sprocket-github-access-token');
-    expect(github.idToken).toBeNull();
+    expect(await storedTokens('github')).toEqual(NO_TOKENS);
   });
 
   it('never logs the sign-in app’s secret or what GitHub answered', async () => {

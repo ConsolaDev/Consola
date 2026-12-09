@@ -703,20 +703,20 @@ httpOnly), the session cookie's other attributes, 30 days, holding only the
 way (`google`, `github` or `email`, `signInMethodOf`). Nothing of it is
 written to the database, and signing out leaves it.
 
-**The tokens a sign-in stores.** Nothing in the app reads the tokens Google
-and GitHub hand over, so a copy of the database must hold none it could use.
-`account` keeps the access and refresh tokens encrypted with
-`BETTER_AUTH_SECRET` (`account.encryptOAuthTokens`), and never the ID token,
-which Better Auth's encryption leaves out and which, from Google, signs its
-person in here until it expires (the `account` hooks null it).
+**The tokens a sign-in hands over are never kept.** Nothing in the app calls
+Google or GitHub as the person, so `account` keeps none of their access,
+refresh or ID tokens: the `account` hooks null all three on every write
+(`NO_PROVIDER_TOKENS`). A kept token would work for anyone with a copy of the
+database, and Google's ID token signs its person in here until it expires.
+Better Auth's own routes that hand a session its tokens, refresh them or call
+the provider with them are closed (`PROVIDER_TOKEN_PATHS`), so a stolen
+session yields no provider token.
 
-- **Changing `BETTER_AUTH_SECRET` makes every stored token unreadable**, and
-  ends every session. Each person's next sign-in stores new tokens, so nothing
-  breaks today; code that comes to read one must expect a token it cannot
-  read.
-- A token in plain text (one an older build wrote while a deploy rolled out)
-  still signs in, since signing in only writes the tokens, and the person's
-  next sign-in replaces it encrypted.
+- A feature that needs to act as the person asks the provider for a token of
+  its own, with its own scopes. It does not start keeping these.
+- Migration `0020` cleared the tokens earlier builds kept. One written by an
+  older build while a deploy rolls out still signs in, and the person's next
+  sign-in clears it.
 
 **Whom the rate limit counts.** Better Auth limits sign-in per client address
 (three tries every ten seconds), which it reads from `x-forwarded-for`, a
