@@ -16,27 +16,26 @@ the git it runs (`git/`, `vcs/`, `checkpointing/`, `workspace/`), its MCP apps
 app's tool calls and context updates through the harness that ran the tool,
 `McpAppRequests.ts`, `McpAppModelContext.ts`), and the server pieces those
 reach (`config.ts`, `serverSettings.ts`, `provider/`'s registry, hydration and
-host, `policy/`, `project/`, `textGeneration/`, …). Since 42.54 (CON-222) it
-also holds what it uses of the rest of t3's copy, which it was the last to
-import ("What it cut", below): t3's `contracts` (`src/contracts/`) and `shared`
+host, `policy/`, `project/`, `textGeneration/`, …). It also holds what it uses
+of the rest of t3's copy, which it was the last to import ("What it cut",
+below): t3's `contracts` (`src/contracts/`) and `shared`
 (`src/shared/`), the git half of `source-control-core`
 (`src/sourceControl/core/`, with t3's GitHub definition in
 `src/sourceControl/github/`) and `secret-provider-core`'s resolver
 (`src/secrets/core/`).
 
-It is what was left of t3's server, which Track 0 lifted into t3's copy (its
+It is what was left of t3's server, which was lifted into t3's copy (its
 `apps/server`, the `t3` package) and re-exported from
 `@t3tools/server-orchestration`, once Claude, Codex and Antigravity had left it
-for their harnesses. 42.14 (Linear CON-182) of project 42 ("The t3 fork") moved
-the tree here whole, at the same layout, and cut it down: both of those are
-gone. It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code
-(root `AGENTS.md`, "Licensing").
+for their harnesses. The tree moved here whole, at the same layout, and was
+cut down: both of those are gone. It is MIT, with t3's `LICENSE` (t3's
+notice, verbatim): it is t3's code (root `AGENTS.md`, "Licensing").
 
 `package.json`'s `version` is `0.1.13`, t3's server version at the last copy:
 the files that report the server's version read it (`../package.json`), t3's
 model manifest rates a harness's compatibility against it
 (`provider/providerCompatibility.ts`, `t3CodeRange`). The host names its own version
-(`HOST_VERSION`, `packages/host/package.json`) since 42.51 (CON-219).
+(`HOST_VERSION`, `packages/host/package.json`).
 
 ## It names no harness
 
@@ -126,8 +125,8 @@ and the scenario types, `ProviderReplayHarness`, `ProviderReplayFixtures`,
 A module under `testkit/`, a `….testkit.ts` and `./testing` are test kits: the
 host's boundary test lets only its tests and `testing` ring name them.
 
-The host imports no t3 package (since 42.17, CON-185), so what it took from
-t3's copy comes from here:
+The host imports no t3 package, so what it took from t3's copy comes from
+here:
 
 - `serverWire.ts`: t3's server wire beyond the thread, which the host serves its
   clients with (`WsRpcGroup` and `WS_METHODS`, the server config and its stream
@@ -136,9 +135,8 @@ t3's copy comes from here:
   socket ticket's answer, the client capabilities a socket's URL carries,
   and the terminal's refusal). It re-exports them from what the orchestration
   holds of t3's `contracts` (`src/contracts/`), so a host names them here,
-  never a path inside it. Since 42.54 (CON-222) it no longer carries the
-  answers of t3's session read or its not-found error, which only the host's
-  routes t3's client called used.
+  never a path inside it. It does not carry the answers of t3's session read
+  or its not-found error, which only the host's routes t3's client called used.
 - `contracts/worktreeSetup.ts`: a worktree's setup snapshot, its stages and
   phases (`WorktreeSetupTracker`'s shapes) moved to
   `@consola/conversation/worktrees`, where a conversation's client reads them;
@@ -156,13 +154,13 @@ t3's copy comes from here:
 
 ## What it cut
 
-Gone with the move (42.14): t3's production composition (`runtimeLayer.ts`'s
+Gone with the move: t3's production composition (`runtimeLayer.ts`'s
 `layerProduction`, which only t3's server ran) and every file only it reached
 (agent session scan and import, workflows, scheduled tasks' webhook URL
 tokens, guest shares, worktree branch sync, usage-limit recovery, feedback,
 issue trackers' services, peer links, the MCP toolkits no host serves, the
 preview browser, HTML render, scratch thread promotion, …); agent MCP sign-in
-(`mcpApps/McpSignIn.ts`), left behind as 42.50 (CON-218) decided; the dev
+(`mcpApps/McpSignIn.ts`), left behind on purpose; the dev
 replay agent; and then every file nothing reached from the host's imports,
 `./testing` and the tests. What is here is that closure, so it holds files no
 host runs but a kept file names, or a test: the settlement service and the
@@ -170,8 +168,8 @@ pull request sync (`orchestration-v2/ThreadSettlementService.ts`,
 `PullRequestSyncReactor.ts`), which only `ProjectionSettlement.test.ts` and
 `SubagentProjection.test.ts` reach.
 
-42.54 (CON-222) cut what the fork left behind in t3's copy (the orchestration
-was the last to import it, so 42.56, CON-224, then removed the copy):
+It also cut what the fork left behind in t3's copy (the orchestration was the
+last to import it, and the copy is gone):
 
 - **t3's devices** (`device/`, with its Expo GraphQL modules), which only
   `orchestration-v2/ResourceCleanupService.ts`'s `layer` reached, and no host
@@ -300,7 +298,7 @@ model before its project's and the server's, from the project's root), where
 a turn runs (`orchestration-v2/RuntimePolicy.test.ts`: a worktree, with its
 project's root beside it), the manifest's fallback to its
 bundled policy (`provider/ModelManifest.test.ts`) and a managed policy that
-names drivers the host does not register (`policy/managedProviders.test.ts`), and, since 42.54, the
+names drivers the host does not register (`policy/managedProviders.test.ts`), and the
 tests of what it took from t3's copy, beside their modules (`contracts/`,
 `shared/`, `sourceControl/core/`, `sourceControl/github/`, `secrets/core/`).
 One of them assumes Linux and runs there alone, saying why: 6,000 nested
@@ -320,14 +318,13 @@ pnpm --filter @consola/orchestration typecheck   # effect-tsgo tsrs --noEmit
 ```
 
 CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`) and
-`pnpm test` runs it. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it
-like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
-`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
-the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
-`FORKS`). 42.51 (CON-219) gave t3's names in it Consola's (identifiers,
-messages, metrics, temporary folders' prefixes, the variables the harnesses and
-it share). What keeps t3's name keeps it for a reason (root `AGENTS.md`, "The
-packages forked out of t3code"): `_t3/` option ids, the MCP server `t3-code`
+`pnpm test` runs it. Biome, Oxlint and CodeQL read it like Consola's own code
+(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules
+t3's code has a backlog of warn in the forks alone (`oxlint.config.mts`,
+`FORKS`). t3's names in it are Consola's
+(identifiers, messages, metrics, temporary folders' prefixes, the variables the
+harnesses and it share). What keeps t3's name keeps it for a reason (root
+`AGENTS.md`, "The packages forked out of t3code"): `_t3/` option ids, the MCP server `t3-code`
 and its tools, `t3.json`, `refs/t3/` checkpoints, the variables t3's own tools
 read (`T3CODE_HOME`, `T3CODE_FEATURE_FLAGS`, …), and t3's own product areas,
 which the plan leaves behind (`cloud/`, `cli/`, `desktopUpdate/`, `telemetry/`,

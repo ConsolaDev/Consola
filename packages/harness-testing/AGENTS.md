@@ -9,10 +9,9 @@ Paths below are relative to `packages/harness-testing`.
 
 What harness tests run against: replays of recorded provider transcripts, fake
 CLIs, a provider host for tests, and two fixture helpers. It is t3code's
-`provider-testing`, forked out of the last copy of t3 by 42.6 (Linear CON-174)
-of project 42 ("The t3 fork"). It comes first among the harnesses, so each
-later fork (`harness-acp`, 42.7, and the harnesses after it, CON-175 to
-CON-181) points its tests at it.
+`provider-testing`, forked out of the last copy of t3. It comes first among
+the harnesses, so each later fork (`harness-acp` and the harnesses after it)
+points its tests at it.
 
 It is for tests only. No package lists it outside `devDependencies`, and
 nothing that ships imports it (below).
@@ -63,21 +62,21 @@ take them from here and never make another copy: a fork's test points its
 import at `@consola/harness-testing/symlinks` or
 `@consola/harness-testing/gitRepositoryEnv`, as Cursor's `adapter.test.ts` and
 `skills.test.ts` and Codex's `CodexHomeLayout.test.ts` do (`symlinks`), and
-Muse's and Cursor's setup files (`gitEnv.ts`, `gitRepositoryEnv`), since
-42.10. (harness-core keeps its own copies in `src/testing/`: it cannot import
+Muse's and Cursor's setup files (`gitEnv.ts`, `gitRepositoryEnv`).
+(harness-core keeps its own copies in `src/testing/`: it cannot import
 this package, which imports it.)
 
 Who uses it: the harnesses' tests, the orchestration's replay test kits and
 tests (`src/orchestration-v2/testkit/`, which came from t3's lifted server),
-the tests of `harness-muse` and `harness-cursor` (42.10, on
+the tests of `harness-muse` and `harness-cursor` (on
 `TestProviderHost`, Muse's on `fakeCli` too), and `@consola/host`'s
 `src/testing/replay.ts` (`checkpointWorkspace`). Later harnesses' tests run on
-it: the ACP harnesses (42.8: `harness-grok`, `harness-kiro`, `harness-fx` and
+it: the ACP harnesses (`harness-grok`, `harness-kiro`, `harness-fx` and
 `harness-acp-registry`) on `TestProviderHost` and `fakeCli` (`harness-acp`,
-42.7, their shared adapter, reads only `gitRepositoryEnv`, in its test setup:
+their shared adapter, reads only `gitRepositoryEnv`, in its test setup:
 its tests build what else they need, as `provider-acp`'s did),
-`harness-opencode`, `harness-pi` (42.9) on `TestProviderHost`, and
-`harness-claude` and `harness-codex` (42.11, 42.12) on the replay files,
+`harness-opencode` and `harness-pi` on `TestProviderHost`, and
+`harness-claude` and `harness-codex` on the replay files,
 through their replay fixtures and test kits.
 
 ## Where each file came from
@@ -98,7 +97,7 @@ with these changes:
   harness-core has; `vite.config.ts` and `tsconfig.json` (below);
   `src/boundary.test.ts` (below).
 
-42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages and
+t3's names in it are Consola's: identifiers, messages and
 temporary folders' prefixes (`consola-provider-host-`). What keeps t3's name
 keeps it for a reason (root `AGENTS.md`, "The packages forked out of t3code"):
 above all the MCP server t3's adapters give an agent (`t3-code`) and its tools
@@ -152,8 +151,7 @@ pnpm --filter @consola/harness-testing typecheck   # effect-tsgo tsrs --noEmit
 ```
 
 CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`), and
-`pnpm test` runs it. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it
-like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
-`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
-the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
+`pnpm test` runs it. Biome, Oxlint and CodeQL read it like Consola's own code
+(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules
+t3's code has a backlog of warn in the forks alone (`oxlint.config.mts`,
 `FORKS`).

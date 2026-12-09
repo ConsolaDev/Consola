@@ -22,7 +22,9 @@ import type {
   WorktreeCleanupRules,
 } from '../shared/worktreeCleanup';
 import type { ShellAPI } from '../shared/shell';
-import type { BrowserAPI, TerminalLinkRule } from '../shared/browser';
+import type { BrowserAPI, BrowserAppearance, LinkTarget } from '../shared/browser';
+import type { BrowserViewport } from '../shared/browserViewport';
+import type { BrowserProfile } from '../shared/browserProfiles';
 import type { SessionCheckout, CheckoutContext, CheckoutInfo } from '../shared/sessionCheckout';
 import type { BranchFacts } from '../shared/branchFacts';
 import type { BranchPullRequestAnswer } from '../shared/branchPullRequest';
@@ -30,7 +32,7 @@ import type { OpenInAPI } from '../shared/openIn';
 import type { ConversationSignInChange } from '../shared/harnessSignIn';
 import { CONVERSATION_PORT_MESSAGE } from '../shared/machineConversation';
 import type { ConversationAPI } from '../shared/machineConversation';
-import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron';
 import type {
   TerminalCreateOptions,
   TerminalSnapshot,
@@ -111,7 +113,8 @@ contextBridge.exposeInMainWorld('shellAPI', {
 
 contextBridge.exposeInMainWorld('browserAPI', {
   get: (sessionId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_GET, sessionId),
-  open: (sessionId, url) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_OPEN, sessionId, url),
+  open: (sessionId, url, profileId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.BROWSER_OPEN, sessionId, url, profileId),
   close: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CLOSE, tabId),
   activate: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_ACTIVATE, tabId),
   navigate: (tabId, url) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_NAVIGATE, tabId, url),
@@ -125,6 +128,10 @@ contextBridge.exposeInMainWorld('browserAPI', {
     ipcRenderer.invoke(IPC_CHANNELS.BROWSER_FIND, tabId, text, options),
   stopFind: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_STOP_FIND, tabId),
   zoom: (tabId, step) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_ZOOM, tabId, step),
+  // The window's own frame, read here: nothing of main's is asked.
+  windowZoomFactor: () => webFrame.getZoomFactor(),
+  setViewport: (tabId, viewport) =>
+    ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SET_VIEWPORT, tabId, viewport),
   openDevTools: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_DEVTOOLS, tabId),
   history: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_HISTORY),
   capture: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_CAPTURE, tabId),
@@ -574,8 +581,16 @@ contextBridge.exposeInMainWorld('preferencesAPI', {
   get: (): Promise<Preferences> => ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_GET),
   setWorktreeCleanup: (rules: WorktreeCleanupRules): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_WORKTREE_CLEANUP, rules),
-  setTerminalLinks: (rule: TerminalLinkRule): Promise<void> =>
-    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_TERMINAL_LINKS, rule),
+  setLinkTarget: (target: LinkTarget): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_LINK_TARGET, target),
+  setBrowserDefaultViewport: (viewport: BrowserViewport): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_VIEWPORT, viewport),
+  setAutoShowBrowser: (on: boolean): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_AUTO_SHOW_BROWSER, on),
+  setBrowserDefaultZoom: (zoom: number): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_ZOOM, zoom),
+  setBrowserDefaultAppearance: (appearance: BrowserAppearance): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_APPEARANCE, appearance),
   setAutoSettleDays: (days: number): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_AUTO_SETTLE_DAYS, days),
   acknowledgeAutoSettle: (): Promise<void> =>
@@ -586,6 +601,22 @@ contextBridge.exposeInMainWorld('preferencesAPI', {
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_SNOOZE_AT_USAGE_LIMIT, on),
   setConversationRuntimeMode: (mode: Preferences['conversationRuntimeMode']): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_CONVERSATION_RUNTIME_MODE, mode),
+  addBrowserProfile: (): Promise<BrowserProfile | null> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_ADD_BROWSER_PROFILE),
+  renameBrowserProfile: (id: string, name: string): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_RENAME_BROWSER_PROFILE, id, name),
+  setBrowserDefaultProfile: (id: string): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_PROFILE, id),
+  clearBrowserProfileData: (id: string): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_CLEAR_BROWSER_PROFILE_DATA, id),
+  removeBrowserProfile: (id: string): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_REMOVE_BROWSER_PROFILE, id),
+  setAgentBrowserAccess: (on: boolean): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_AGENT_BROWSER_ACCESS, on),
+  setBrowserSearchEngine: (engine: Preferences['browserSearchEngine']): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_BROWSER_SEARCH_ENGINE, engine),
+  setBrowserCustomSearchUrl: (url: string): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.PREFERENCES_SET_BROWSER_CUSTOM_SEARCH_URL, url),
   onChanged: (callback: (preferences: Preferences) => void): (() => void) => {
     const listener = (_event: Electron.IpcRendererEvent, preferences: Preferences) =>
       callback(preferences);
@@ -758,6 +789,30 @@ function readLabsArgument(): Labs {
 }
 
 contextBridge.exposeInMainWorld('labsAPI', readLabsArgument());
+
+/**
+ * Holds this window's zoom on its own document: at the level View › Zoom In
+ * keeps for every window (`--consola-zoom`, `appZoom.ts`), or else at the one
+ * Chromium kept for the page, so nothing on screen moves.
+ *
+ * It is what lets each browser tab keep its own zoom. On Electron 43 a
+ * `<webview>` page's new document gets a zoom of its own, rather than its
+ * site's, only while the window showing it has one (`BrowserService`'s
+ * `applyZoom`), and `webFrame.setZoomLevel` is the one way to give the window
+ * one. Electron 44's `zoomMode: 'isolated'` web preference does it directly.
+ */
+function holdWindowZoom(): void {
+  const prefix = '--consola-zoom=';
+  const kept = process.argv.find((value) => value.startsWith(prefix))?.slice(prefix.length);
+  const level = kept === undefined || kept === '' ? Number.NaN : Number(kept);
+  try {
+    webFrame.setZoomLevel(Number.isFinite(level) ? level : webFrame.getZoomLevel());
+  } catch (error) {
+    console.warn('Could not hold the window’s zoom:', error);
+  }
+}
+
+holdWindowZoom();
 
 contextBridge.exposeInMainWorld('openInAPI', {
   list: () => ipcRenderer.invoke(IPC_CHANNELS.OPEN_IN_LIST),

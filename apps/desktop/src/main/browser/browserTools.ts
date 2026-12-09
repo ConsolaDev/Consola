@@ -1,7 +1,12 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { isBlankPageUrl, MAX_TABS_PER_SESSION, resolveAddressInput } from '../../shared/browser';
-import type { BrowserTabSnapshot, LocalServer } from '../../shared/browser';
+import {
+  isBlankPageUrl,
+  MAX_TABS_PER_SESSION,
+  resolveAddressInput,
+  searchUrlTemplateFor,
+} from '../../shared/browser';
+import type { BrowserSearchSettings, BrowserTabSnapshot, LocalServer } from '../../shared/browser';
 import { checkoutPathForSession } from '../../shared/workspace';
 import type { Workspace } from '../../shared/workspace';
 import { BLANK_TAB_MESSAGE, NO_TAB_MESSAGE } from './AgentPages';
@@ -13,7 +18,7 @@ import type { BrowserActToolsDeps } from './browserActTools';
 import { giveWay, pageStepFailure } from './browserPageSteps';
 import { addDialogTool } from './browserDialogTool';
 import { answer, CallerAccess, plain, refuseWhileDialog, tabIdInput } from './browserToolAccess';
-import type { ToolDialogs } from './browserToolAccess';
+import type { AppBrowserAccess, ToolDialogs } from './browserToolAccess';
 import { snapshotContent, statusContent } from './browserToolResults';
 import type { BrowserToolContent } from './browserToolResults';
 import { addWaitTool } from './browserWaitTool';
@@ -41,6 +46,8 @@ export type BrowserToolsBrowser = Pick<
 
 export interface BrowserToolsDeps extends BrowserActToolsDeps {
   getWorkspaces(): Workspace[];
+  /** The app's preferences, read at each call: its agent access, and the person's search engine. */
+  preferences(): AppBrowserAccess & BrowserSearchSettings;
   browser: BrowserToolsBrowser;
   /** Also hears an agent's moves, for the download rule (`moveAsAgent`). */
   person: BrowserActToolsDeps['person'] & AgentMoveDeps['person'];
@@ -50,9 +57,12 @@ export interface BrowserToolsDeps extends BrowserActToolsDeps {
   localServers(folder: string | undefined): Promise<LocalServer[]>;
 }
 
-/** An address as the person's address bar takes it: a web address, or a search. */
-function resolveAddress(input: string): { url: string; searched: boolean } {
-  const resolved = resolveAddressInput(input);
+/** An address as the person's address bar takes it: a web address, or a search with their engine. */
+function resolveAddress(
+  deps: Pick<BrowserToolsDeps, 'preferences'>,
+  input: string,
+): { url: string; searched: boolean } {
+  const resolved = resolveAddressInput(input, searchUrlTemplateFor(deps.preferences()));
   if (resolved.kind === 'rejected') throw new Error(resolved.reason);
   return { url: resolved.url, searched: resolved.kind === 'search' };
 }
@@ -64,10 +74,15 @@ function resolveAddress(input: string): { url: string; searched: boolean } {
  *
  * Every tab id must be one of the caller's. Navigation goes through main's
  * own (`BrowserService`), by the person's address rules, never Playwright's.
- * Nothing here shows the panel or focuses anything, since agent input must
- * never take the person's keyboard or the window's focus: an agent's
- * tab opens behind the one the person is looking at. Answers that carry page
- * text open with the untrusted note (`browserToolResults`).
+ * Nothing here focuses anything, since agent input must never take the
+ * person's keyboard or the window's focus: an agent's tab opens behind the
+ * one the person is looking at. The one thing that shows it is the person's
+ * own setting: `consola_browser_open` asks the window to bring the session's
+ * Browser tab forward on its tab (`reveal`) unless the agent passes
+ * `open: false`, and the window does so, without the keyboard, only while
+ * "Show the browser when an agent opens a page" is on (`revealAgentTab`).
+ * A move, an act, or a tab its page opens asks nothing. Answers that carry
+ * page text open with the untrusted note (`browserToolResults`).
  */
 export function browserTools(deps: BrowserToolsDeps): {
   addTo(server: McpServer, sessionId: string): void;
@@ -96,11 +111,22 @@ export function browserTools(deps: BrowserToolsDeps): {
         {
           description:
             "Open an address in a new tab of your session's browser: a web address " +
-            '(localhost:3000 works as typed) or words to search for. It never takes the place ' +
-            'of the tab the person is looking at, and never opens their browser panel. Returns ' +
-            'its tabId; take a snapshot to read the page. A session holds at most ' +
-            `${MAX_TABS_PER_SESSION} tabs.`,
-          inputSchema: { url: z.string().min(1).describe('An address, or words to search for.') },
+            '(localhost:3000 works as typed) or words to search for. Unless you pass ' +
+            "open: false, the person's browser panel comes forward on the new tab, if their " +
+            'settings show the browser when an agent opens a page (the default); with open: ' +
+            'false, or that setting off, it opens behind the tab they are looking at. Either ' +
+            'way it never takes their keyboard or focuses their window. Returns its tabId; take ' +
+            `a snapshot to read the page. A session holds at most ${MAX_TABS_PER_SESSION} tabs.`,
+          inputSchema: {
+            url: z.string().min(1).describe('An address, or words to search for.'),
+            open: z
+              .boolean()
+              .optional()
+              .describe(
+                "false keeps the tab behind, without bringing the person's browser panel " +
+                  'forward; true or left out shows it, if their settings allow.',
+              ),
+          },
           annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
         },
         (args) => answer(() => open(deps, access, args)),
@@ -182,15 +208,23 @@ async function status(deps: BrowserToolsDeps, access: CallerAccess): Promise<Bro
   });
 }
 
+/**
+ * Opens the agent's tab behind the one showing, and asks the window to bring
+ * it forward unless the agent said `open: false`: whether it does is the
+ * person's setting, which the window reads (`revealAgentTab`).
+ */
 function open(
   deps: BrowserToolsDeps,
   access: CallerAccess,
-  args: { url: string },
+  args: { url: string; open?: boolean },
 ): BrowserToolContent[] {
   access.check();
-  const { url, searched } = resolveAddress(args.url);
+  const { url, searched } = resolveAddress(deps, args.url);
   if (deps.browser.atTabCap(access.sessionId)) throw new Error(TAB_CAP_MESSAGE);
-  const tab = deps.browser.openTab(access.sessionId, url, 'agent', { keepActiveTab: true });
+  const tab = deps.browser.openTab(access.sessionId, url, 'agent', {
+    keepActiveTab: true,
+    reveal: args.open !== false,
+  });
   if (!tab) throw new Error('Could not open a tab in this session.');
   return plain({
     tabId: tab.id,
@@ -211,7 +245,7 @@ function navigate(
 ): BrowserToolContent[] {
   const tab = access.tab(args.tabId);
   if (args.url !== undefined && args.action === undefined) {
-    const { url, searched } = resolveAddress(args.url);
+    const { url, searched } = resolveAddress(deps, args.url);
     giveWay(deps, tab.id);
     // The address is a web one, so only a tab closed since the check is refused.
     if (!moveAsAgent(deps, tab.id, () => deps.browser.navigate(tab.id, url))) {

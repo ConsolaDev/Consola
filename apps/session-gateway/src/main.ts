@@ -52,6 +52,7 @@ log.info('Consola session gateway listening', {
   port: running.port,
   appDocuments: config.appDocuments !== null,
   links: config.links !== null,
+  forwardedHost: config.forwardedHostHeader !== null,
 });
 
 const started = running;

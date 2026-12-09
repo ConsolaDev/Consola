@@ -7,6 +7,8 @@ import type { SetIconAnswer } from './workspaceIcons';
 const NEEDS_VERIFIED_EMAIL =
   'Consola Cloud needs an account with a verified email address. Verify it there, or use another way to sign in.';
 const NOT_ANSWERING = 'Consola Cloud’s service isn’t answering. Try again in a moment.';
+const EARLY_ACCESS =
+  'Consola Cloud is in early access, open to a few companies for now. If yours is one of them, sign in with your work account.';
 
 /** The sentence for a sign-in or sign-out call that failed, resolved with an error or thrown. */
 export function messageForActionFailure(failure: unknown): string {
@@ -31,6 +33,8 @@ export function messageForSignInError(code: string | null): string | null {
     case 'email_not_verified':
     case 'email_not_found':
       return NEEDS_VERIFIED_EMAIL;
+    case 'early_access_only':
+      return EARLY_ACCESS;
     case 'account_not_linked':
       return 'That address already has a Consola Cloud account. Sign in the way you did before, then try again.';
     default:
@@ -45,6 +49,8 @@ export function messageForSendCodeRefusal(
   switch (reason) {
     case 'invalid-email':
       return 'Enter an email address like name@company.com.';
+    case 'early-access-only':
+      return EARLY_ACCESS;
     case 'too-many-requests':
       return 'Too many codes asked for. Wait a minute and try again.';
     case 'unavailable':

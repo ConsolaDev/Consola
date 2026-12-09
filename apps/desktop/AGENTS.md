@@ -1,8 +1,72 @@
 # apps/desktop
 
-The Electron app (`consola`). The root `AGENTS.md` holds its architecture:
-the three processes, the bridge, the side panel, terminals, conversations.
-This file holds how it is tested. Read it before writing or moving a test.
+The Electron app (`consola`): `src/main` (Electron's main process, Node,
+CommonJS), `src/preload` (the context bridge), `src/renderer` (React 19,
+Zustand, Radix Themes, Vite) and `src/shared` (types and IPC channel names,
+in `src/shared/constants.ts`).
+
+## Read first by area
+
+Each file holds the rules of one part of the app: the constraints and traps
+the code cannot show. Read the one for the part you are changing before you
+start. Sections point at each other by heading, and each heading is unique
+across these files.
+
+| Area | Read first |
+|---|---|
+| The processes, the bridge, labs, IPC channels, build outputs | [docs/architecture.md](docs/architecture.md) |
+| A terminal session: its PTY, its id, what may be typed into it | [docs/terminals.md](docs/terminals.md) |
+| Conversations on the machine host, and a conversation's own worktree | [docs/conversations.md](docs/conversations.md) |
+| The in-app browser, and the agent's browser tools | [docs/browser.md](docs/browser.md) |
+| The side panel and the info panel | [docs/side-panel.md](docs/side-panel.md) |
+| Where a workspace was left, session names, checkouts, worktree cleanup | [docs/sessions.md](docs/sessions.md) |
+| Attention, hooks, snoozes, usage limits | [docs/attention.md](docs/attention.md) |
+| Harnesses, drivers, switching a session's harness, capabilities | [docs/harnesses.md](docs/harnesses.md) |
+| Automations: the engine, steps runs, factory folders, secrets, servers | [docs/automations.md](docs/automations.md) |
+
+## Rules that hold everywhere in the app
+
+- **The renderer names things; main decides.** The renderer sends a
+  session's, tab's or page's id. Main finds the folder, binary, harness
+  record or address in its own records and checks that the asking window
+  holds that workspace. Never take a path, binary or URL from the renderer.
+- **Only a Consola window's main frame calls IPC.** Handlers register
+  through `guardedIpc`, and broadcasts go through `consolaWindows()`.
+- **The renderer reaches Electron only through the bridge services** in
+  `src/renderer/services/`, never `window.*API`. A new API, or a new member
+  of one, must also be answered by the website's demo
+  (`apps/website/demo/mock.ts`) and the browser tests' fake bridge
+  (`src/renderer/testing/fakeBridge.ts`). Both are typed by `Bridge`.
+- **Nothing types into a confirmation menu.** Automated input waits for an
+  empty composer and no confirmation markers (`CONFIRMATION_MARKERS`).
+- **The keyboard moves only when the person asks.** No agent, launch,
+  session switch or panel takes focus by itself.
+- **A session's harness, model and tool policy are fixed for its
+  conversation.** They are left out of `allowedSessionUpdates`; a harness
+  switch is the one way to change harness.
+- **Labs hide what has not shipped** (`~/.consola/labs.json`; Automations is
+  one). A new surface of a lab checks it.
+- **Nothing branches on a driver id.** A view asks whether a session is a
+  conversation (`onMachineHost`); CLI-specific behaviour lives behind
+  `HarnessDriver` (`src/main/drivers/`).
+
+## Developing
+
+Only the renderer hot-reloads. `src/main`, `src/preload`, the packages main
+loads (`packages/factory-spec`, `packages/automation-engine`) and main's
+conversation follower are loaded once per launch, so
+`scripts/dev-electron.cjs` restarts Electron when their output changes.
+Otherwise a new UI talks to a main process built hours earlier, and the
+mismatch reads as a renderer bug. After changing `@consola/host`, run
+`pnpm --filter consola run stage:machine-host` again.
+
+No desktop unit test can find or start your own agent CLI: vitest's
+`setupFiles` (`src/main/drivers/realCliIsolation.setup.ts`, which needs
+`pool: 'forks'`) gives each test process an empty home and config dirs, a
+plain login shell and a PATH without `claude`, `codex` or `agy`. Where one is
+installed in `/opt/homebrew/bin` or `/usr/local/bin`, or sits on the login
+shell's PATH (`/etc/paths`, `/etc/paths.d`, `/etc/profile`), no home or PATH
+hides it, so the suite refuses to run and names the file to move.
 
 ## Testing
 
@@ -36,8 +100,8 @@ This file holds how it is tested. Read it before writing or moving a test.
 | E2E | `tests/e2e/*.spec.ts` | the built app, Playwright over Electron | the shell, IPC, whole-app flows |
 
 The unit project keeps its isolation from the person's own agent CLIs
-(`realCliIsolation.setup.ts`, `pool: 'forks'`; the root `AGENTS.md` says
-why). E2E runs in its own workflow (root `AGENTS.md`, "CI").
+(`realCliIsolation.setup.ts`, `pool: 'forks'`; "Developing", above). E2E
+runs in its own workflow ("E2E", below).
 
 ```bash
 pnpm --filter consola test                 # both Vitest projects
@@ -53,6 +117,28 @@ folder cached by its version, then `pnpm --filter consola test`, both
 projects. The release workflow runs every `setup:browser` of the desktop's
 graph before its tests. The browser project takes about 7 seconds for its
 first six files.
+
+### E2E
+
+E2E runs are hidden and unfocusable (`src/main/test-mode.ts`); set
+`CONSOLA_E2E_HEADED=1` to watch one. They run as many apps side by side as
+half the cores, or `CONSOLA_E2E_WORKERS`. `pnpm build`, which `test:e2e`
+runs first, leaves a running dev app alone when its output is unchanged.
+
+The suite runs in its own workflow (`.github/workflows/desktop-e2e.yml`),
+because it holds macOS runners for many minutes: on every push to main, by
+hand, and on a pull request only while it carries the `e2e` label. Adding
+the label starts a run, and every push after it another. It does not block
+a merge: `CI` does not wait on it.
+
+It runs on four shards with two workers each, with `fullyParallel` on, so
+every test is its own unit and no test may share anything with another:
+each launches its own app on a profile of its own, and `launchElectron`
+gives that profile its own worktree and factory folders unless the spec
+names others. A describe whose tests share one app (launched in
+`beforeAll`) keeps them in one worker with
+`test.describe.configure({ mode: 'default' })`, or `'serial'` when each test
+builds on the one before.
 
 ### Why a real browser, and why Vitest 4
 
@@ -98,9 +184,9 @@ to its first state (`testing/stores.ts` finds them all) and clears storage.
 - `fake.calls('gitAPI', 'getStatus')` lists every call's arguments.
 - `fake.emit('terminalAPI', 'onData', message)` pushes as main's channel
   would; `fake.publishWorkspaces()` pushes `world.workspaces`.
-- Record writes (`workspaceAPI.updateSession` and the like) change the
-  world and push it back, without main's field filters, which main's own
-  tests prove. Reads answer neutrally (nothing changed, nothing found).
+- Record writes (`workspaceAPI.updateSession` and the like) and preference
+  writes (`preferencesAPI.setLinkTarget` and the like) change the world and
+  push it back, without main's field filters, which main's own tests prove. Reads answer neutrally (nothing changed, nothing found).
   What needs a decision (a harness switch, a commit, an automation's write)
   throws until the test scripts it.
 

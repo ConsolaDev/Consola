@@ -111,7 +111,7 @@ export function SignInMethods({
     const answer = await sendSignInCode(email);
     setPending(null);
     if (answer.kind === 'refused') {
-      if (answer.reason === 'invalid-email') {
+      if (answer.reason === 'invalid-email' || answer.reason === 'early-access-only') {
         setProblems({ email: messageForSendCodeRefusal(answer.reason) });
       } else {
         setFailure(messageForSendCodeRefusal(answer.reason));

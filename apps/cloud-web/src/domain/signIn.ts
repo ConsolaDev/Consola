@@ -138,7 +138,10 @@ export type CodeRefusal =
 /** What asking for a code answered. */
 export type SendCodeAnswer =
   | { kind: 'sent' }
-  | { kind: 'refused'; reason: 'invalid-email' | 'too-many-requests' | 'unavailable' };
+  | {
+      kind: 'refused';
+      reason: 'invalid-email' | 'early-access-only' | 'too-many-requests' | 'unavailable';
+    };
 
 /** What signing in with a code answered. */
 export type CodeAnswer = { kind: 'signed-in' } | { kind: 'refused'; reason: CodeRefusal };

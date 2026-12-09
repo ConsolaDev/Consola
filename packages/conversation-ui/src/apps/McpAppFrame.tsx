@@ -22,7 +22,10 @@
  *   app's own server, and refuses tools hidden from it. A tool its server does not mark read-only
  *   asks the person first, with its name and arguments (`decideMcpAppToolCall`); a message the
  *   app asks to send asks too, and is sent as the app's (`sendAppMessage`), never as the
- *   person's; so does a link. Context for the model is kept as the app's by the host.
+ *   person's. A link asks nothing, as in t3's chat, but opens only from a click in the app: while
+ *   its frame holds the page's focus, and the embedding app opens it apart from the page only
+ *   while the page holds that click's activation (`ConversationAppHost.openLink`). Context for the
+ *   model is kept as the app's by the host.
  *
  * What cannot be drawn (no address, one refused, no bridge, an app that left its page or was
  * closed) is the plain tool row, with a line saying why when there is one to say.
@@ -78,6 +81,8 @@ export const ASK_COOLDOWN_MS = 1000;
  * there before the app is stopped as having left its page.
  */
 export const DOCUMENT_CHECK_MS = 2000;
+/** Why an app's link is refused when the person did not just click in the app (t3's words). */
+export const LINK_NEEDS_A_CLICK = 'Links open only from a click in the app.';
 
 /** A question the frame puts to the person before it acts for the app. */
 interface Ask {
@@ -132,14 +137,6 @@ const resultOf = (output: unknown): McpAppCallToolResult | undefined => {
   if (typeof result !== 'object' || result === null || !('content' in result)) return undefined;
   const { content } = result;
   return Array.isArray(content) ? { ...result, content } : undefined;
-};
-
-const hostOfLink = (url: string): string => {
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
 };
 
 export interface McpAppViewProps {
@@ -419,19 +416,27 @@ function McpAppFrame({ item, app, appHost, address, theme, onStopped }: McpAppFr
         return run({ type: 'call-tool', input: { ...target(), name, arguments: args } });
       },
       readResource: ({ uri }) => run({ type: 'read-resource', input: { ...target(), uri } }),
+      // As t3's chat: no question, but only right after the person clicked in the app. The frame
+      // holds the page's focus then; the embedding app checks the click's activation itself, which
+      // the view may not read, and refuses in its own words. Nothing here waits before it opens.
       openLink: async (url) => {
         const openApart = latest.current.appHost.openLink;
         if (openApart === undefined) {
           throw new McpAppHostRefusal({ message: 'Links cannot be opened here.' });
         }
-        const allowed = await askPerson({
-          title: `Open ${hostOfLink(url)} for the ${app.server} app?`,
-          detail: url,
-          confirm: 'Open',
-          decline: 'Cancel',
-        });
-        if (!allowed) throw new McpAppHostRefusal({ message: 'The person did not open it.' });
-        openApart(url);
+        if (frame.ownerDocument.activeElement !== frame) {
+          throw new McpAppHostRefusal({ message: LINK_NEEDS_A_CLICK });
+        }
+        try {
+          openApart(url);
+        } catch (failure: unknown) {
+          throw new McpAppHostRefusal({
+            message:
+              failure instanceof Error && failure.message.trim() !== ''
+                ? failure.message
+                : 'The link could not be opened.',
+          });
+        }
       },
       sendMessage: async (text) => {
         const allowed = await askPerson({

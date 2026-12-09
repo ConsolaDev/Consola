@@ -9,11 +9,9 @@ are relative to `packages/harness-pi`.
 
 Pi's harness: what runs a conversation on the person's `pi`, built on
 `@consola/harness-core`. It speaks RPC over stdio with `pi --mode rpc`, and
-has no SDK. It is t3code's `provider-pi`, forked out of the last copy of t3 by
-42.9 (Linear CON-177) of project 42 ("The t3 fork"), with OpenCode's
-(`@consola/harness-opencode`) in the same change. `@consola/host` registers it
-(`src/runtime/drivers.ts`, behind the CLI-credentials guard), as t3's lifted
-server did (`provider/builtInDrivers.ts`) until 42.14 (CON-182);
+has no SDK. It is t3code's `provider-pi`, forked out of the last copy of t3
+with OpenCode's (`@consola/harness-opencode`). `@consola/host` registers it
+(`src/runtime/drivers.ts`, behind the CLI-credentials guard);
 `@consola/conversation-client` reads its client side (its
 `providerClients.ts`).
 
@@ -62,9 +60,9 @@ these changes:
   row (`turnItemOutputText`). A harness imports no client package, so it reads
   that function's `dynamic_tool` case where the client reads it too:
   `@consola/harness-core/shared/toolOutputText` (`dynamicToolItemOutputText`),
-  moved there by 42.24 (CON-192), when `@consola/conversation-client` took
-  the rest of `turnItemOutputText`. (42.9 kept a copy beside the test,
-  `turnItemOutputText.testkit.ts`, which went then, so the two never drift.)
+  and `@consola/conversation-client` holds the rest of `turnItemOutputText`.
+  (The test keeps no copy of it, as `turnItemOutputText.testkit.ts` once was,
+  so the two never drift.)
 - `package.json` is the package's own (its `@t3tools/contracts` and
   `@t3tools/shared` dependencies gone: no source file imported either).
 - **New:** `src/testing/`, the setup files t3's root test config ran for the
@@ -73,9 +71,9 @@ these changes:
   `vite.config.ts` and `tsconfig.json` (below); `src/boundary.test.ts`
   (below).
 
-42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages and the
-variables Pi's extension reads (`CONSOLA_MCP_URL`, `CONSOLA_MCP_BEARER_TOKEN`,
-`CONSOLA_PI_RUNTIME_MODE`, `CONSOLA_THREAD_ID`), written by the same package.
+Its names are Consola's: identifiers, messages and the variables Pi's extension
+reads (`CONSOLA_MCP_URL`, `CONSOLA_MCP_BEARER_TOKEN`, `CONSOLA_PI_RUNTIME_MODE`,
+`CONSOLA_THREAD_ID`), written by the same package.
 What keeps t3's name keeps it for a reason (root `AGENTS.md`, "The packages
 forked out of t3code"): above all the MCP server t3's adapters give an agent
 (`t3-code`) and its tools (`t3_thread_send`, …), which models are taught and
@@ -97,7 +95,7 @@ are written afresh at every launch.
   `modelShortName` and `shared/` entries, never `server/`), the modules of
   `effect` it lists (`CLIENT_EFFECT_MODULES`) and each other, and refers to no
   global that reaches the machine: it loads in a browser, as
-  `conversation-client` (42.24) will read it;
+  `conversation-client` reads it;
 - **the server side** (every other source file) imports only those two,
   `effect`, Node's builtins by their `node:` names and its own source files,
   never test code, and no other package: Pi has no SDK;
@@ -140,8 +138,7 @@ MCP extension's source in a VM, its imports taken out, against a fake of Pi's
 extension API (`server/mcpBridge.testkit.ts`).
 
 CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`), and
-`pnpm test` runs it. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it
-like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
-`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
-the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
+`pnpm test` runs it. Biome, Oxlint and CodeQL read it like Consola's own code
+(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules
+t3's code has a backlog of warn in the forks alone (`oxlint.config.mts`,
 `FORKS`).

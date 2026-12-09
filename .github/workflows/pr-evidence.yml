@@ -1,0 +1,85 @@
+# Checks that an outside contributor's pull request description has what a
+# review needs: a Verification section, a screenshot or video when UI files
+# changed, and the `Agent:` line (.github/pull_request_template.md). The
+# rules are .github/scripts/check-pr-evidence.mjs. A failure lists each thing
+# missing, and the check passes again once the description is edited.
+#
+# Owners, members and collaborators, and bots, are skipped: the check is for
+# people new to the repository's rules. It is not one of the checks a merge
+# needs.
+#
+# It runs on `pull_request`, with a read-only token, and never on
+# pull_request_target: it needs no write access. The description is read from
+# the event and the changed files from the API, and neither is ever written
+# into a script, where a crafted title or body could run as code.
+name: PR evidence
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+# Each edit of the description starts a run: the newest one is the answer.
+concurrency:
+  group: pr-evidence-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  evidence:
+    name: PR evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Description
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            if (
+              ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(pr.author_association) ||
+              pr.user.type === 'Bot'
+            ) {
+              core.notice('Skipped: the author is a maintainer or a bot.');
+              return;
+            }
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              ...context.repo,
+              pull_number: pr.number,
+              per_page: 100,
+            });
+            const { evidenceProblems } = await import(
+              `${process.env.GITHUB_WORKSPACE}/.github/scripts/check-pr-evidence.mjs`
+            );
+            const problems = evidenceProblems({
+              body: pr.body,
+              files: files.map((file) => file.filename),
+            });
+            if (problems.length === 0) {
+              core.info('The description has what a review needs.');
+              return;
+            }
+            const blob = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/blob/${context.payload.repository.default_branch}`;
+            for (const problem of problems) {
+              core.error(problem, { title: 'Pull request description' });
+            }
+            await core.summary
+              .addRaw(
+                [
+                  '## What the description needs',
+                  '',
+                  ...problems.map((problem) => `- ${problem}`),
+                  '',
+                  `Edit the description and this check runs again. [CONTRIBUTING.md](${blob}/CONTRIBUTING.md) says why, and [the template](${blob}/.github/pull_request_template.md) shows the sections.`,
+                ].join('\n'),
+              )
+              .write();
+            core.setFailed(
+              `The description lacks ${problems.length === 1 ? 'one thing' : `${problems.length} things`} a review needs.`,
+            );

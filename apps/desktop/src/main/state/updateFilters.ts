@@ -51,13 +51,14 @@ export function allowedWorkspaceUpdates(updates: WorkspaceUpdates): WorkspaceUpd
         ? undefined
         : normalizeWorkspaceOverride(updates.worktreeCleanup);
   }
-  // Presence: `'off'` turns agents' browser access off, `undefined` turns it
-  // back on by removing the field.
+  // Presence: `'on'` or `'off'` is the workspace's own answer to agents'
+  // browser access, and `undefined` removes the field, so it follows the app.
   if ('browserAgentAccess' in updates) {
-    if (updates.browserAgentAccess !== undefined && updates.browserAgentAccess !== 'off') {
-      throw new Error('Agent access to the browser is either off or absent.');
+    const access = updates.browserAgentAccess;
+    if (access !== undefined && access !== 'on' && access !== 'off') {
+      throw new Error("Agent access to the browser is 'on', 'off' or absent.");
     }
-    allowed.browserAgentAccess = updates.browserAgentAccess;
+    allowed.browserAgentAccess = access;
   }
   // Presence: `'new-worktree'` starts new conversations in a worktree of
   // their own, `undefined` goes back to the current checkout.

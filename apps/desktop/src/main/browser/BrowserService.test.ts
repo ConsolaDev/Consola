@@ -2,8 +2,11 @@ import { EventEmitter } from 'node:events';
 import type { BrowserWindow, WebContents } from 'electron';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
-import { MAX_TABS_PER_SESSION } from '../../shared/browser';
+import { browserPartitionFor, MAX_TABS_PER_SESSION } from '../../shared/browser';
 import type { BrowserSessionSnapshot } from '../../shared/browser';
+import type { BrowserViewport } from '../../shared/browserViewport';
+import { browserProfilePartition, DEFAULT_BROWSER_PROFILE_ID } from '../../shared/browserProfiles';
+import type { BrowserProfileSettings } from '../../shared/browserProfiles';
 import { IPC_CHANNELS } from '../../shared/constants';
 import { BrowserService, CRASH_RETRY_LIMIT, CRASH_RETRY_WINDOW_MS } from './BrowserService';
 import { BrowserStateStore, MAX_STORED_ADDRESS_CHARS } from './BrowserStateStore';
@@ -22,13 +25,10 @@ class FakeGuest extends EventEmitter {
   findInPage = vi.fn();
   stopFindInPage = vi.fn();
   openDevTools = vi.fn();
-  zoomLevel = 0;
-  setZoomLevel = vi.fn((level: number) => {
-    this.zoomLevel = level;
+  zoomFactor = 1;
+  setZoomFactor = vi.fn((factor: number) => {
+    this.zoomFactor = factor;
   });
-  getZoomLevel() {
-    return this.zoomLevel;
-  }
   stop = vi.fn();
   close = vi.fn(() => {
     this.destroyed = true;
@@ -64,7 +64,7 @@ class FakeGuest extends EventEmitter {
 interface Sent {
   window: string;
   channel: string;
-  payload: { sessionId: string; snapshot: BrowserSessionSnapshot };
+  payload: { sessionId: string; snapshot: BrowserSessionSnapshot; reveal?: string };
 }
 
 let store: BrowserStateStore;
@@ -220,6 +220,45 @@ describe('tabs', () => {
     expect(last().payload.snapshot.tabs.map((tab) => tab.id)).toEqual(['tab1', 'tab2', 'tab3']);
   });
 
+  it('asks the window holding the workspace to reveal a tab, on the push that adds it alone', () => {
+    service.openTab('s1', 'https://a.com', 'person');
+    const shown = service.openTab('s1', 'https://b.com', 'agent', {
+      keepActiveTab: true,
+      reveal: true,
+    });
+    // Behind, still: whether it comes forward is the window's to decide.
+    expect(service.snapshotFor('s1').activeTabId).toBe('tab1');
+    expect(last()).toMatchObject({
+      window: 'A',
+      channel: IPC_CHANNELS.BROWSER_SNAPSHOT,
+      payload: { sessionId: 's1', reveal: shown?.id },
+    });
+    expect(last().payload.snapshot.tabs.map((tab) => tab.id)).toEqual(['tab1', 'tab2']);
+
+    // A tab of another workspace's session goes to that workspace's window.
+    service.openTab('s3', 'https://c.com', 'agent', { keepActiveTab: true, reveal: true });
+    expect(last()).toMatchObject({ window: 'B', payload: { sessionId: 's3', reveal: 'tab3' } });
+
+    // No reveal asked, none sent; and a later push of the same tab carries none.
+    service.openTab('s1', 'https://d.com', 'agent', { keepActiveTab: true });
+    expect(last().payload).not.toHaveProperty('reveal');
+    service.activateTab('tab2');
+    expect(last().payload).not.toHaveProperty('reveal');
+    expect(sent.filter((each) => each.payload.reveal !== undefined)).toHaveLength(2);
+  });
+
+  it('reveals nothing when no window holds the workspace', () => {
+    service = new BrowserService({
+      store,
+      workspaceIdForSession: (id) => sessionWorkspace[id],
+      findWindowForWorkspace: () => undefined,
+      send: (_w, c, p) => sent.push({ window: '?', channel: c, payload: p }),
+      clearPartition,
+    });
+    service.openTab('s1', 'https://example.com/', 'agent', { keepActiveTab: true, reveal: true });
+    expect(sent).toHaveLength(0);
+  });
+
   it('closes a tab, moves the active one to a neighbour and destroys its guest', () => {
     service.openTab('s1', 'https://a.com', 'person');
     service.openTab('s1', 'https://b.com', 'person');
@@ -259,6 +298,72 @@ describe('tabs', () => {
     expect(service.tabBelongsToWorkspace('tab1', 'w1')).toBe(true);
     expect(service.tabBelongsToWorkspace('tab1', 'w2')).toBe(false);
     expect(service.tabBelongsToWorkspace('ghost', 'w1')).toBe(false);
+  });
+});
+
+describe('viewports', () => {
+  const se = { kind: 'preset', width: 375, height: 667, presetId: 'iphone-se' } as const;
+
+  /** A service whose new tabs start at `viewport`, the person's default. */
+  function startingAt(viewport: BrowserViewport): BrowserService {
+    return new BrowserService({
+      store,
+      workspaceIdForSession: (id) => sessionWorkspace[id],
+      findWindowForWorkspace: () => winA,
+      send: (_window, channel, payload) => sent.push({ window: 'A', channel, payload }),
+      clearPartition,
+      defaultViewport: () => viewport,
+      newId: () => `tab${++ids}`,
+    });
+  }
+
+  it('starts every new tab at the person’s default, theirs and agents’ alike', () => {
+    const sized = startingAt(se);
+    expect(sized.openTab('s1', 'https://a.com', 'person')?.viewport).toEqual(se);
+    expect(
+      sized.openTab('s1', 'https://b.com', 'agent', { keepActiveTab: true })?.viewport,
+    ).toEqual(se);
+    expect(last().payload.snapshot.tabs.map((tab) => tab.viewport)).toEqual([se, se]);
+  });
+
+  it('gives a tab that fills the panel no viewport of its own', () => {
+    expect(
+      startingAt({ kind: 'fill' }).openTab('s1', 'https://a.com', 'person'),
+    ).not.toHaveProperty('viewport');
+    expect(service.openTab('s1', 'https://a.com', 'person')).not.toHaveProperty('viewport');
+  });
+
+  it('keeps a size with the tab, pushes it, and fills the panel again on fill', () => {
+    service.openTab('s1', 'https://a.com', 'person');
+    service.openTab('s1', 'https://b.com', 'person');
+    const guest = new FakeGuest(31);
+    service.bindGuest('tab1', guest.asWebContents(), winA);
+    sent = [];
+
+    expect(service.setViewport('tab1', se)).toBe(true);
+    expect(service.tabFor('tab1')?.viewport).toEqual(se);
+    expect(service.tabFor('tab2')).not.toHaveProperty('viewport');
+    expect(last().payload.snapshot.tabs[0]).toMatchObject({ id: 'tab1', viewport: se });
+    // Only the record changed: the page is neither loaded nor let go.
+    expect(guest.loadURL).not.toHaveBeenCalled();
+    expect(service.guestFor('tab1')).toBe(guest);
+
+    expect(service.setViewport('tab1', { kind: 'fill' })).toBe(true);
+    expect(service.tabFor('tab1')).not.toHaveProperty('viewport');
+    expect(last().payload.snapshot.tabs[0]).not.toHaveProperty('viewport');
+  });
+
+  it('refuses a viewport out of bounds, an unknown device, and a tab that is gone', () => {
+    service.openTab('s1', 'https://a.com', 'person');
+    sent = [];
+    expect(service.setViewport('tab1', { kind: 'freeform', width: 100, height: 600 })).toBe(false);
+    expect(
+      service.setViewport('tab1', { kind: 'preset', width: 375, height: 667, presetId: 'x' }),
+    ).toBe(false);
+    expect(service.setViewport('tab1', 'fill')).toBe(false);
+    expect(service.setViewport('ghost', se)).toBe(false);
+    expect(service.tabFor('tab1')).not.toHaveProperty('viewport');
+    expect(sent).toHaveLength(0);
   });
 });
 
@@ -512,18 +617,80 @@ describe('page tools', () => {
     });
   });
 
-  it("steps zoom from the page's own level and reads it back", () => {
+  it("steps the tab's own zoom through the levels, keeps it, and puts it on the page", () => {
     const guest = bound();
-    expect(service.zoom('tab1', 'in')).toBe(0.5);
-    expect(service.zoom('tab1', 'in')).toBe(1);
-    expect(service.zoom('tab1', 'get')).toBe(1);
-    expect(guest.setZoomLevel).toHaveBeenCalledTimes(2);
-    expect(service.zoom('tab1', 'reset')).toBe(0);
+    // The tab's zoom went on its page as it bound.
+    expect(guest.setZoomFactor).toHaveBeenCalledWith(1);
+    expect(service.zoom('tab1', 'in')).toBe(1.1);
+    expect(service.zoom('tab1', 'in')).toBe(1.25);
+    expect(service.zoom('tab1', 'get')).toBe(1.25);
+    expect(guest.zoomFactor).toBe(1.25);
+    expect(store.getSession('s1')?.tabs[0].zoom).toBe(1.25);
+    expect(last().payload.snapshot.tabs[0].zoom).toBe(1.25);
+    expect(service.zoom('tab1', 'reset')).toBe(1);
+    expect(guest.zoomFactor).toBe(1);
   });
 
-  it('answers the default for a tab with no page', () => {
+  it('zooms one tab and never another, on the same site', () => {
+    const first = bound();
+    service.openTab('s1', 'https://a.com/other', 'person');
+    const second = new FakeGuest(12);
+    service.bindGuest('tab2', second.asWebContents(), winA);
+    service.zoom('tab1', 'out');
+    expect(first.zoomFactor).toBe(0.9);
+    expect(second.zoomFactor).toBe(1);
+    expect(service.zoom('tab2', 'get')).toBe(1);
+  });
+
+  it("keeps a tab's zoom when it has no page, for the page that mounts", () => {
     service.openTab('s1', 'https://a.com', 'person');
-    expect(service.zoom('tab1', 'in')).toBe(0);
+    expect(service.zoom('tab1', 'in')).toBe(1.1);
+    const guest = new FakeGuest(11);
+    service.bindGuest('tab1', guest.asWebContents(), winA);
+    expect(guest.zoomFactor).toBe(1.1);
+  });
+
+  it('answers 100% for a tab it does not know', () => {
+    expect(service.zoom('nope', 'in')).toBe(1);
+  });
+
+  it('puts the tab’s zoom on each new document once its navigation is over', () => {
+    const queued: Array<() => void> = [];
+    service = new BrowserService({
+      store,
+      workspaceIdForSession: (id) => sessionWorkspace[id],
+      findWindowForWorkspace: () => winA,
+      send: () => {},
+      clearPartition,
+      newId: () => `tab${++ids}`,
+      tabDefaults: () => ({ zoom: 1.5, appearance: 'dark' }),
+      later: (fn) => queued.push(fn),
+    });
+    const tab = service.openTab('s1', 'https://a.com', 'person');
+    expect(tab).toMatchObject({ zoom: 1.5, appearance: 'dark' });
+    const guest = new FakeGuest(11);
+    service.bindGuest('tab1', guest.asWebContents(), winA);
+    expect(guest.zoomFactor).toBe(1.5);
+    // Electron puts a new document at the window's zoom after the event.
+    guest.emit('did-navigate', {}, 'https://a.com/next');
+    guest.zoomFactor = 1;
+    expect(queued).toHaveLength(1);
+    queued.shift()?.();
+    expect(guest.zoomFactor).toBe(1.5);
+    // A page the tab let go of meanwhile is left alone.
+    guest.emit('did-navigate', {}, 'https://a.com/last');
+    service.unbindGuest('tab1');
+    guest.zoomFactor = 1;
+    queued.shift()?.();
+    expect(guest.zoomFactor).toBe(1);
+  });
+
+  it("puts every live tab's zoom back, after the window's zoom reached them", () => {
+    const first = bound();
+    service.zoom('tab1', 'in');
+    first.zoomFactor = 1.2;
+    service.reapplyZoom();
+    expect(first.zoomFactor).toBe(1.1);
   });
 
   it('opens DevTools detached', () => {
@@ -1442,7 +1609,7 @@ describe('certificates', () => {
 });
 
 describe('clearing browsing data', () => {
-  it('drops history and approvals, resets live zoom, and clears the partition', async () => {
+  it('drops history and approvals, keeps each tab’s zoom, and clears the partition', async () => {
     service.openTab('s1', 'https://a.com', 'person');
     service.openTab('s3', 'https://c.com', 'person');
     service.recordCommit('tab1', 'https://a.com/x', 'x');
@@ -1451,8 +1618,7 @@ describe('clearing browsing data', () => {
     service.certificates.approve('w2', '127.0.0.1', 'sha256/BBBB');
     const mine = new FakeGuest(31);
     const theirs = new FakeGuest(32);
-    mine.zoomLevel = 2;
-    theirs.zoomLevel = 2;
+    service.zoom('tab1', 'in');
     service.bindGuest('tab1', mine.asWebContents(), winA);
     service.bindGuest('tab2', theirs.asWebContents(), winB);
 
@@ -1462,8 +1628,8 @@ describe('clearing browsing data', () => {
     expect(store.getHistory('w2')).toHaveLength(1);
     expect(service.certificates.pinnedFor('w1', '127.0.0.1')).toBeUndefined();
     expect(service.certificates.pinnedFor('w2', '127.0.0.1')).toBeDefined();
-    expect(mine.zoomLevel).toBe(0);
-    expect(theirs.zoomLevel).toBe(2);
+    expect(mine.zoomFactor).toBe(1.1);
+    expect(service.zoom('tab1', 'get')).toBe(1.1);
     expect(clearPartition).toHaveBeenCalledWith('w1');
     expect(clearPartition).not.toHaveBeenCalledWith('w2');
     // Open pages stay open.
@@ -1578,5 +1744,131 @@ describe('sign-in', () => {
     const waiting = ask(guest, URL_S);
     service.detachWindow(window);
     expect(waiting.callback).toHaveBeenCalledWith();
+  });
+});
+
+describe('profiles', () => {
+  let settings: BrowserProfileSettings;
+  let profiled: BrowserService;
+
+  beforeEach(() => {
+    settings = {
+      browserProfiles: [{ id: 'work', name: 'Work', kind: 'persistent' }],
+      browserDefaultProfileId: DEFAULT_BROWSER_PROFILE_ID,
+    };
+    profiled = new BrowserService({
+      store,
+      workspaceIdForSession: (id) => sessionWorkspace[id],
+      findWindowForWorkspace: (w) => (w === 'w1' ? winA : w === 'w2' ? winB : undefined),
+      send: () => {},
+      clearPartition,
+      browserProfiles: () => settings,
+      now: () => now,
+      newId: () => `tab${++ids}`,
+    });
+  });
+
+  it('opens a tab in the profile the person made the default, and an agent’s too', () => {
+    expect(profiled.openTab('s1', '', 'person')).not.toHaveProperty('profileId');
+    settings = { ...settings, browserDefaultProfileId: 'work' };
+    expect(profiled.openTab('s1', '', 'person')).toMatchObject({ profileId: 'work' });
+    expect(profiled.openTab('s1', 'https://a.com/', 'agent')).toMatchObject({ profileId: 'work' });
+  });
+
+  it('opens a tab in the profile named, and refuses one that does not exist', () => {
+    expect(profiled.openTab('s1', '', 'person', { profileId: 'work' })).toMatchObject({
+      profileId: 'work',
+    });
+    expect(profiled.openTab('s1', '', 'person', { profileId: 'incognito' })).toMatchObject({
+      profileId: 'incognito',
+    });
+    expect(profiled.openTab('s1', '', 'person', { profileId: 'gone' })).toBeNull();
+    expect(profiled.listFor('s1')).toHaveLength(2);
+  });
+
+  it("names the partition of a tab's own profile, in its own workspace only", () => {
+    profiled.openTab('s1', '', 'person', { profileId: 'work' });
+    profiled.openTab('s1', '', 'person');
+    expect(profiled.partitionForTab('tab1', 'w1')).toBe(browserProfilePartition('w1', 'work'));
+    expect(profiled.partitionForTab('tab2', 'w1')).toBe(browserPartitionFor('w1'));
+    expect(profiled.partitionForTab('tab1', 'w2')).toBeUndefined();
+    // A profile removed leaves its tab with no partition to live in.
+    settings = { ...settings, browserProfiles: [] };
+    expect(profiled.partitionForTab('tab1', 'w1')).toBeUndefined();
+  });
+
+  it("closes every session's tabs of a profile, its pages first, and leaves the rest", () => {
+    profiled.openTab('s1', 'https://a.com/', 'person', { profileId: 'work' });
+    profiled.openTab('s1', 'https://b.com/', 'person');
+    profiled.openTab('s3', 'https://c.com/', 'person', { profileId: 'work' });
+    const guest = new FakeGuest(11);
+    profiled.bindGuest('tab1', guest.asWebContents(), winA);
+    profiled.closeProfileTabs((profileId) => profileId === 'work');
+    blanked(guest);
+    expect(profiled.listFor('s1').map((tab) => tab.id)).toEqual(['tab2']);
+    expect(profiled.listFor('s3')).toEqual([]);
+  });
+
+  it("starts a profile's tab at the default size, and keeps its profile as its size changes", () => {
+    const se = { kind: 'preset', width: 375, height: 667, presetId: 'iphone-se' } as const;
+    const responsive = { kind: 'freeform', width: 1024, height: 768 } as const;
+    const sized = new BrowserService({
+      store,
+      workspaceIdForSession: (id) => sessionWorkspace[id],
+      findWindowForWorkspace: () => winA,
+      send: () => {},
+      clearPartition,
+      defaultViewport: () => se,
+      browserProfiles: () => settings,
+      newId: () => `tab${++ids}`,
+    });
+    expect(sized.openTab('s1', 'https://a.com/', 'person', { profileId: 'work' })).toMatchObject({
+      profileId: 'work',
+      viewport: se,
+    });
+    expect(sized.setViewport('tab1', responsive)).toBe(true);
+    expect(sized.tabFor('tab1')).toMatchObject({ profileId: 'work', viewport: responsive });
+    expect(sized.setViewport('tab1', { kind: 'fill' })).toBe(true);
+    expect(sized.tabFor('tab1')).toMatchObject({ profileId: 'work' });
+    expect(sized.tabFor('tab1')).not.toHaveProperty('viewport');
+    expect(sized.partitionForTab('tab1', 'w1')).toBe(browserProfilePartition('w1', 'work'));
+  });
+
+  it("reveals an agent's tab as it opened: in the default profile, with every default", () => {
+    const se = { kind: 'preset', width: 375, height: 667, presetId: 'iphone-se' } as const;
+    settings = { ...settings, browserDefaultProfileId: 'work' };
+    const revealing = new BrowserService({
+      store,
+      workspaceIdForSession: (id) => sessionWorkspace[id],
+      findWindowForWorkspace: () => winA,
+      send: (_window, channel, payload) => sent.push({ window: 'A', channel, payload }),
+      clearPartition,
+      defaultViewport: () => se,
+      browserProfiles: () => settings,
+      tabDefaults: () => ({ zoom: 1.25, appearance: 'dark' }),
+      newId: () => `tab${++ids}`,
+    });
+    revealing.openTab('s1', 'https://a.com/', 'person');
+    const opened = revealing.openTab('s1', 'https://b.com/', 'agent', {
+      keepActiveTab: true,
+      reveal: true,
+    });
+    expect(last().payload.reveal).toBe(opened?.id);
+    expect(last().payload.snapshot.tabs.find((tab) => tab.id === opened?.id)).toMatchObject({
+      profileId: 'work',
+      viewport: se,
+      zoom: 1.25,
+      appearance: 'dark',
+      openedBy: 'agent',
+    });
+  });
+
+  it("keeps an Incognito tab's visits out of the history", () => {
+    profiled.openTab('s1', 'https://a.com/', 'person', { profileId: 'incognito' });
+    profiled.openTab('s1', 'https://b.com/', 'person', { profileId: 'work' });
+    profiled.recordCommit('tab1', 'https://a.com/secret', 'Secret');
+    profiled.recordCommit('tab2', 'https://b.com/', 'B');
+    expect(profiled.listFor('s1')[0]).toMatchObject({ url: 'https://a.com/secret' });
+    expect(store.getHistory('w1').map((visit) => visit.url)).toEqual(['https://b.com/']);
   });
 });

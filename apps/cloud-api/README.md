@@ -96,7 +96,8 @@ change `apps/cloud-web/vite.config.ts` and the runner's `--api-url`.
 `.env.example` documents every variable. The API refuses to start, naming each
 bad variable, if one is missing or wrong.
 
-In a container, set `API_HOST=0.0.0.0`, and name the proxies in front of the
+In a container, set `API_HOST=0.0.0.0` (the image does: "Run the whole cloud
+with Docker", below), and name the proxies in front of the
 API in `TRUSTED_PROXIES` (addresses and ranges, separated by commas). Sign-in
 is limited per client address, which the API reads from `x-forwarded-for`,
 taking a proxy's word for it only from this machine or from those:
@@ -124,6 +125,132 @@ By default the data is PGlite (Postgres in-process) in a folder under
 
 Every workspace is made in the deployment's region: `REGION`, `eu` when
 unset. No route moves a workspace to another.
+
+## Run the whole cloud with Docker
+
+Every service of the cloud builds as a container image from this repository
+alone, each from the repository's root: `apps/cloud-api/Dockerfile`,
+`apps/cloud-web/Dockerfile`, `apps/session-gateway/Dockerfile`,
+`apps/relay/Dockerfile` and `apps/runner/Dockerfile`. `compose.yaml`, at
+the root, runs them on one machine with Postgres, and needs Docker alone:
+
+```bash
+node tools/compose-env.mjs                                  # once: .env, with fresh secrets
+CONSOLA_COMMIT=$(git rev-parse HEAD) docker compose up --build
+```
+
+Then open `http://localhost:8080`.
+
+- **Settings** come from one file, `.env` at the repository's root, which
+  compose reads for itself; never from the apps' own `.env` files, which are
+  `pnpm dev:cloud:all`'s. `tools/compose-env.mjs` writes it with secrets made
+  for this machine and says what each line is for. It never replaces a
+  `.env` that is there, and needs Node alone, or Docker alone:
+  `docker run --rm -v "$PWD:/repo" -w /repo node:26.13.1-trixie-slim node tools/compose-env.mjs`.
+  What the API and the gateway share (`GATEWAY_SECRET`,
+  `SESSION_GATEWAY_URL`, the pass key's two halves) is in it once, and
+  compose hands each service only the variables it reads.
+- **Signing in** needs a way that works there. The file's Google client is a
+  placeholder that lets the cloud start: make one ("Create a Google OAuth
+  client", above) with `http://localhost:8080` as its origin and
+  `http://localhost:8080/api/auth/callback/google` as its redirect URI, or
+  set GitHub's sign-in or Resend's email.
+- **The commit.** Each image names the commit it was built from, in its OCI
+  labels and, for the web app, in the page's source link (AGPL §13), and a
+  build that is handed none, or not a whole one, stops. A Docker build has no
+  `.git` to ask, so the shell names it: `CONSOLA_COMMIT=$(git rev-parse HEAD)`.
+  Build from a commit whose source is public, with nothing changed beside it.
+- **What listens**, on this machine only: the web app on `8080`, with `/api`
+  on its origin; the session gateway on `3200`, each session at
+  `http://<id>-<tag>.sessions.localhost:3200`; the relay's run door on `3300`;
+  Postgres on `5432`. The API's port is published nowhere. The web app's front
+  door (Caddy, `apps/cloud-web/Caddyfile`) is the one proxy before it, at a
+  fixed address on a network of its own, which is the API's
+  `TRUSTED_PROXIES` ("Run", above), and it sets `X-Forwarded-For` to the
+  address its caller connected from. It writes no access log, and its error
+  log (a 502 while the API is down) takes an invite's or a Slack link's token
+  and every query out of the address it names. To move a port, change it in a
+  `compose.override.yaml` beside `compose.yaml` (compose reads both), and the
+  address in `.env` that names it (`PUBLIC_URL`, `SESSION_GATEWAY_URL`…).
+- **Behind a proxy, such as Cloudflare's tunnel.** People on other machines,
+  E2B's sandboxes (the relay's run door) and GitHub's and Slack's events need
+  a public address, and a tunnel (`cloudflared`) in front of this machine is
+  the simplest one: the same shape as Consola's own cloud, with Cloudflare in
+  front. The front door then sees the tunnel as every caller, so tell it whom
+  to believe about the client: the proxy's address in `TRUSTED_PROXIES`
+  (ranges separated by spaces) and the header it names the client in, in
+  `CLIENT_IP_HEADERS`. It takes them from that proxy alone, and still hands the
+  API one address, so the API's `TRUSTED_PROXIES` stays the front door's:
+
+  ```yaml
+  services:
+    cloud-web:
+      environment:
+        TRUSTED_PROXIES: 172.30.80.20/32 # the tunnel's container, on the edge network
+        CLIENT_IP_HEADERS: CF-Connecting-IP
+  ```
+
+  Without them, every request reads as the tunnel's, so every person shares
+  one sign-in limit and every session records the tunnel's address.
+- **Postgres** is 18, the version Consola's cloud runs (Cloud SQL), and keeps
+  its data in the `consola-cloud-postgres-18` volume.
+  `docker compose up -d postgres` still starts Postgres alone, with no `.env`
+  ("A real Postgres", below).
+- **The runner** joins with `docker compose --profile runner up`, once `.env`
+  holds `E2B_API_KEY` and the session template is built on that E2B account
+  (`packages/host/sandbox-template/README.md`). It shares the API's network,
+  so it calls the API on loopback, the one plain-http address a runner takes;
+  without its key it stops at once, saying so. A sandbox on E2B cannot reach
+  this machine, so the relay (`RELAY_URL`) and GitHub's and Slack's events
+  need a tunnel here, as in development.
+- **The GitHub App's key** is a file. Mount it in `compose.override.yaml` and
+  name its path inside the container in `.env`
+  (`GITHUB_APP_PRIVATE_KEY_PATH=/run/secrets/github-app.pem`):
+
+  ```yaml
+  services:
+    cloud-api:
+      volumes:
+        - /path/to/your-app.private-key.pem:/run/secrets/github-app.pem:ro
+  ```
+
+  A setting of `.env.example` that `compose.yaml` does not pass on goes there
+  too, under the service's `environment`.
+- **One image at a time**:
+  `docker build -f apps/cloud-api/Dockerfile --build-arg CONSOLA_COMMIT=$(git rev-parse HEAD) -t consola-cloud-api .`
+  from the repository's root. Each Dockerfile says what its image runs and
+  where it listens. Each image runs as a user that is not root, holds the
+  production dependencies alone, and holds no `.env` or key (`.dockerignore`):
+  every setting arrives as an environment variable when it runs. CI builds
+  the image of every service a change affects, and pushes it nowhere.
+- **Consola's own cloud** runs the API's, the relay's and the runner's images
+  on Cloud Run, behind Cloudflare, and serves the page from a Cloudflare
+  Worker rather than this front door ("Cloud · Plan: Going live with
+  Cloudflare in front and GCP behind", in Linear). Where each image listens is
+  a setting: the API and the session gateway take `PORT`; the relay its two
+  doors' `RUN_PORT` and `INTERNAL_PORT`, with `INTERNAL_HOST=0.0.0.0` where
+  its internal door runs as a service of its own; the runner listens on
+  none. Each stops on SIGTERM, which Cloud Run sends before it stops an
+  instance. The relay's internal door there admits the API's service account
+  alone, so the API runs with `RELAY_INTERNAL_ID_TOKEN=google`: each call to
+  it also carries the API's Google ID token for `RELAY_INTERNAL_URL` (the
+  door's run.app address, an audience Cloud Run takes by default), from the
+  metadata server, in `X-Serverless-Authorization`, which Cloud Run checks;
+  `Authorization: Bearer <RELAY_SECRET>` reaches the relay unchanged. The
+  session gateway sees its own run.app name in `Host`, so it runs with
+  `FORWARDED_HOST_HEADER=x-consola-host`, the header the Worker names the
+  browser's host in (`apps/session-gateway/README.md`).
+- **What an image is built from is pinned** (`tools/docker-images.test.mjs`
+  holds each pin). Every base image and the Dockerfiles' frontend
+  (`# syntax=`) name an exact tag and its digest, the same digest in every
+  Dockerfile. To move one, read what its tag names now and put that digest in
+  every Dockerfile that uses it:
+  `docker buildx imagetools inspect node:26.13.1-trixie-slim --format '{{json .Manifest.Digest}}'`.
+  Turborepo and pnpm come from `tools/image-tools/`, installed with `npm ci`,
+  which refuses a tarball whose sha512 is not the lockfile's. To move one,
+  change its version there (pnpm's in `allowScripts` too, which lets its
+  install script link its binary), then run
+  `npm install --package-lock-only` in that folder.
 
 ## Connect GitHub
 
@@ -600,12 +727,29 @@ pnpm --filter @consola/factory-spec build
 ## A real Postgres
 
 ```bash
-docker compose up -d
+docker compose up -d postgres
 ```
 
 Then set `DATABASE_URL=postgres://consola:consola@localhost:5432/consola_cloud`
 in `apps/cloud-api/.env` (the compose file is `compose.yaml` at the repository
-root).
+root). Name the service: `docker compose up` alone builds and starts the
+whole cloud ("Run the whole cloud with Docker", above).
+
+`consola` is the password with no root `.env`. Once `tools/compose-env.mjs`
+has written one, the password is its `POSTGRES_PASSWORD`, made at random: put
+that in the URL instead. A random one matters because the API hides its
+database's password from every log line, so a word would be hidden wherever
+it appears (`@consola/cloud-api` logged as `@[redacted]/cloud-api`).
+
+Postgres takes the password only as its volume is first made, and a volume
+keeps the one it was made with. To change it on a volume that has data, set
+it in Postgres, then in `.env`, and restart the API:
+
+```bash
+docker compose exec postgres psql -U consola -d consola_cloud -c "ALTER USER consola PASSWORD '<new>'"
+```
+
+Or start over with `docker compose down -v`, which deletes the database.
 
 ## The schema
 
@@ -630,3 +774,15 @@ pnpm --filter @consola/cloud-api typecheck
 ```
 
 The tests run on PGlite, and sign people in without Google, GitHub or Resend.
+
+CI runs the HTTP suites again on Postgres 18 (`AGENTS.md`, "Tests"). To run them
+so here, start a throwaway Postgres of your own, never compose's, and name it in
+`TEST_DATABASE_URL` for that command alone:
+
+```bash
+docker run --rm -d --name cloud-api-test-pg -p 127.0.0.1:55432:5432 \
+  -e POSTGRES_PASSWORD=sprocket-test-only postgres:18
+TEST_DATABASE_URL=postgres://postgres:sprocket-test-only@localhost:55432/postgres \
+  pnpm --filter @consola/cloud-api test:postgres
+docker rm -f cloud-api-test-pg
+```

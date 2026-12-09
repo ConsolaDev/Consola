@@ -451,12 +451,13 @@
   outline-offset: 2px;
 }
 
+/* What a choice does, under its name. */
 .ws-choice-hint {
   display: block;
   margin-top: 2px;
-  color: var(--color-text-tertiary);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-normal);
+  color: var(--color-text-tertiary);
 }
 
 /* Default harness: choice rows whose accent dot is the radio. Every colour

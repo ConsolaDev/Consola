@@ -12,10 +12,9 @@ turns, events, settings, and the optional MCP app methods: list tools, call a
 tool, read a resource) and the code each one runs on. It is t3code's
 `provider-core`, with the harness parts of t3's `contracts` and every helper of
 `shared` that more than one harness imports (or a harness and the
-orchestration), forked out of the last copy of t3 (at t3's `c1bc3845`) by
-42.3 (Linear CON-171) of project 42 ("The t3 fork"). Every harness package
-(`harness-*`, from 42.6 on) imports it; the host registers them over it; the
-orchestration (42.14) turns their events into the thread's record.
+orchestration), forked out of the last copy of t3 (at t3's `c1bc3845`). Every
+harness package (`harness-*`) imports it; the host registers them over it; the
+orchestration turns their events into the thread's record.
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code, and a
 contract other people build against (root `AGENTS.md`, "Licensing").
@@ -35,7 +34,7 @@ contract other people build against (root `AGENTS.md`, "Licensing").
     the settings: the forms (`makeProviderSettingsSchema`, `secretSetting`,
     `makeBinaryPathSetting`, the `providerSettingsForm` annotations), Claude's
     and Codex's settings (`ClaudeSettings`, `CodexSettings`; Antigravity's left
-    for `harness-antigravity`'s `settings` in 42.13) and `ProviderHostSettings`
+    for `harness-antigravity`'s `settings`) and `ProviderHostSettings`
     (below).
   - `@consola/harness-core/client` (`src/client.ts`): a harness's labels, icon
     and settings form (`defineProviderClient`, `makeProviderClientRegistry`),
@@ -47,7 +46,7 @@ contract other people build against (root `AGENTS.md`, "Licensing").
     `toolActivity.ts`, with Consola's own `commandDescription`: what an agent
     says a command is for, as a title), the text a tool row shows for its output
     (`toolOutputText.ts`, client-runtime's `dynamic_tool` case of
-    `turnItemOutputText`, moved here by 42.24, CON-192, so
+    `turnItemOutputText`, here so
     `@consola/conversation-client` and `@consola/harness-pi`'s adapter test
     read one copy), skill mentions (`composerInlineTokens.ts`), media
     previews (`mediaPreview.ts`, `image.ts`, `video.ts`), assistant citations,
@@ -56,7 +55,7 @@ contract other people build against (root `AGENTS.md`, "Licensing").
     listed below. `textScan.ts` is Consola's own: scans of text that take
     time in proportion to its length (a run trimmed from an end, a last word,
     `mcp__<server>__<tool>`), each standing for a regular expression that
-    backtracked on a long run, which CodeQL reports (42.52, CON-220). Text a
+    backtracked on a long run, which CodeQL reports. Text a
     tool, a provider or a person wrote is read with these, or with a regular
     expression that cannot backtrack, never with a run anchored to the end
     (`/[./_-]+$/`) or two quantifiers that can take the same characters.
@@ -77,7 +76,7 @@ contract other people build against (root `AGENTS.md`, "Licensing").
   `@consola/harness-core/server/<file>`, as `@t3tools/provider-core/server/<file>`
   was.
 
-A browser reads the contract side only. `conversation-client` (42.24) may read
+A browser reads the contract side only. `conversation-client` may read
 this package's root, `client` and `shared/` entry points, never `server/`, and
 every browser build Consola makes refuses `@consola/harness-core/server/…` as
 it refuses a closed-source SDK, naming the file (`browserBundleGuard`,
@@ -92,9 +91,9 @@ configured instances, whether it checks for updates, the four fields that set
 its health refresh (`backgroundActivity`, its legacy profile and intervals),
 the model favorites and preferences the ACP registry discovers models by, and
 when Claude compacts an idle thread (`compactIdleThreads` and `idleCompaction`,
-read by `resolveIdleCompaction` with the instance's own `idleCompaction`; 42.11,
-CON-179, with `IdleCompactionMode`, `LegacyCompactIdleThreads` and
-`globalIdleCompaction`). `contracts`' `ServerSettings` takes those ten fields from
+read by `resolveIdleCompaction` with the instance's own `idleCompaction`;
+`IdleCompactionMode`, `LegacyCompactIdleThreads` and `globalIdleCompaction` come
+with them). `contracts`' `ServerSettings` takes those ten fields from
 `ProviderHostSettings.fields`, so the two cannot drift and the server's
 settings satisfy the view. `DEFAULT_PROVIDER_HOST_SETTINGS` is its default, for
 tests. A harness that needs another of the server's settings adds the field
@@ -138,7 +137,7 @@ tools its sessions never offer; the machine host turns off `EnterWorktree` and
 
 ## Where each file came from
 
-Names, tags and schemas are t3's, unchanged but where listed here. 42.51 (CON-219) gave t3's names in it Consola's: identifiers and constants (`CONSOLA_MCP_TOOLS`, `CONSOLA_ORCHESTRATION_INSTRUCTIONS`, …), file names (`shared/consolaMcpToolPresentation.ts`), environment variables, messages and the instructions an agent is given. What keeps t3's name keeps it for a reason (root `AGENTS.md`, "The packages forked out of t3code"): above all the MCP server t3's adapters give an agent (`t3-code`) and its tools (`t3_thread_send`, …), which models are taught and records hold. So do the credential owner `"t3"` on the wire (`credentialOwner`, which a client of t3's reads) and the variables t3's copied packages read in the same process until 42.54 (CON-222) (`T3CODE_FEATURE_FLAGS`, `T3CODE_TELEMETRY_ENABLED`, `T3CODE_RELEASE_BASE_URL`), whose renaming is left for later.
+Names, tags and schemas are t3's, unchanged but where listed here. t3's names in it are Consola's: identifiers and constants (`CONSOLA_MCP_TOOLS`, `CONSOLA_ORCHESTRATION_INSTRUCTIONS`, …), file names (`shared/consolaMcpToolPresentation.ts`), environment variables, messages and the instructions an agent is given. What keeps t3's name keeps it for a reason (root `AGENTS.md`, "The packages forked out of t3code"): above all the MCP server t3's adapters give an agent (`t3-code`) and its tools (`t3_thread_send`, …), which models are taught and records hold. So do the credential owner `"t3"` on the wire (`credentialOwner`, which a client of t3's reads) and the variables t3's copied packages once read in the same process (`T3CODE_FEATURE_FLAGS`, `T3CODE_TELEMETRY_ENABLED`, `T3CODE_RELEASE_BASE_URL`), whose renaming is left for later.
 
 - **From `provider-core`, whole** (`git mv`, its history follows): `client.ts`,
   `modelShortName.ts` and `server/`, with their tests.
@@ -149,8 +148,8 @@ Names, tags and schemas are t3's, unchanged but where listed here. 42.51 (CON-21
   `providerInstance`, `providerSetup`). The parts of `model.ts`,
   `providerInstance.ts`, `providerPolicy.ts` and `providerRuntime.ts` that the
   wire names (`ProviderInstanceId`, `ProviderDriverKind`, `ModelSelection`,
-  the runtime and approval modes, token usage) went to `@consola/conversation`
-  in 42.2; these files hold the rest and import those from there.
+  the runtime and approval modes, token usage) went to `@consola/conversation`;
+  these files hold the rest and import those from there.
 - **From `contracts`, the part a harness names** (the rest stays in
   `contracts`, which imports what moved from here): `settings.ts` (the forms,
   the built-in harnesses' settings, background activity, model favorites and
@@ -165,8 +164,8 @@ Names, tags and schemas are t3's, unchanged but where listed here. 42.51 (CON-21
   `settingsSecretLiteral`).
 - **From `shared`**: every helper a harness imports that more than one
   harness uses (or a harness and the orchestration), with what it reaches. One
-  copy each, so the harness forks (CON-175 to CON-181) and the orchestration
-  (CON-182) all read the same, Effect references included (`AgentScope`, which
+  copy each, so the harness forks and the orchestration all read the same,
+  Effect references included (`AgentScope`, which
   the orchestration provides and the adapters read). Under the same file
   names, in `src/shared/` when it does no I/O, else `src/server/`:
   - whole: `model`, `toolOutput`, `toolActivity`, `schemaJson`, `cliRelease`,
@@ -198,18 +197,18 @@ Names, tags and schemas are t3's, unchanged but where listed here. 42.51 (CON-21
   - left in `shared`, each for the one harness that uses it to take:
     `generatedImageMarkdown` (below), and the test kits
     `testing/symlinks` and `testing/gitRepositoryEnv`, which are
-    `harness-testing`'s (42.6, CON-174). `mcpResponsePayloads`, ACP's, went
-    to `harness-acp` (42.7, CON-175). Muse and Cursor took theirs as they
-    forked (42.10, CON-178): `orchestrationTiming`'s `formatDuration` is
+    `harness-testing`'s. `mcpResponsePayloads`, ACP's, went to
+    `harness-acp`. Muse and Cursor took theirs as they forked:
+    `orchestrationTiming`'s `formatDuration` is
     `harness-muse`'s (`shared` keeps `deriveSubagentElapsedMs`, which t3's
     views read), and `usageLimits`' `CURSOR_USAGE_WINDOWS` is on
     `harness-cursor`'s client side, which `shared` imports. `codexAuthHandoff`
-    and `providerAuthReturnUrl`, Codex's, went to `harness-codex` (42.12,
-    CON-180), and `claudeCompaction` to `harness-claude`'s `client` entry
-    (42.11, CON-179). `generatedImageMarkdown` stays in `shared`: it reads the
+    and `providerAuthReturnUrl`, Codex's, went to `harness-codex`, and
+    `claudeCompaction` to `harness-claude`'s `client` entry.
+    `generatedImageMarkdown` stays in `shared`: it reads the
     chat's Markdown pipeline, so Codex's adapter asks the host for it
     (`ProviderHost.appendGeneratedImageEmbeds`, below).
-- **From `provider-acp`** (42.7, CON-175, when it became `harness-acp`):
+- **From `provider-acp`** (when it became `harness-acp`):
   `server/posixProcessTree.ts`, the POSIX process tree reader that was in its
   `server/AcpSessionRuntime.ts` (`makePosixProcessTreeController`,
   `posixProcessIsZombie`, the Linux `/proc` reader), with its types renamed
@@ -221,11 +220,11 @@ Names, tags and schemas are t3's, unchanged but where listed here. 42.51 (CON-21
   `process/providerProcesses.ts`, which the adapters' shared infrastructure
   reads and which provides `ProviderProcesses` (below) to Claude's adapter.
   `posixProcessTree.test.ts` is new.
-- **From t3's lifted server** (42.12, CON-180, when Codex became
-  `harness-codex`): what Codex's adapter reached in the server and Claude's
-  reaches too, one copy each, the same as Claude's fork (42.11, CON-179) takes
-  where both need one: whole, `server/ProviderTextDeltaCoalescer.ts`,
-  `server/resetCreditCoordinator.ts` and `server/ProviderCredentialStore.ts`;
+- **From t3's lifted server** (when Codex became `harness-codex`): what
+  Codex's adapter reached in the server and Claude's reaches too, one copy
+  each, the same as Claude's fork takes where both need one: whole,
+  `server/ProviderTextDeltaCoalescer.ts`, `server/resetCreditCoordinator.ts`
+  and `server/ProviderCredentialStore.ts`;
   split, the part a harness names (the server keeps the rest and re-exports
   it), `server/ServerSecretStore.ts` (the store's contract and errors),
   `server/ServerEnvironment.ts` (`ServerEnvironmentIdentity`),
@@ -244,7 +243,7 @@ Names, tags and schemas are t3's, unchanged but where listed here. 42.51 (CON-21
   `server/ProviderAnalytics.ts`, a harness's product events, which a harness
   reads optionally and no Consola host fills. Their keys start with
   `@consola/harness-core/`.
-- **From t3's lifted server, with `harness-claude`** (42.11, CON-179): the rest
+- **From t3's lifted server, with `harness-claude`**: the rest
   of the server's files Claude's adapter read that the server, or another
   harness, reads too (the four above both forks needed are one copy). Whole
   (`git mv`): `provider/ProviderInstallationGate.ts`, `processRunner.ts` and
@@ -276,7 +275,7 @@ Names, tags and schemas are t3's, unchanged but where listed here. 42.51 (CON-21
   `contracts`' `server.ts` became `serverProvider.ts`, so it does not sit
   beside `src/server/`. `usageLimits.ts`' `exhaustedUsageWindow` names its
   parameter `usageWindow` (t3's `window`, which reads as the global).
-- **From the lifted server, for 42.13** (CON-181, `harness-antigravity`), what
+- **From the lifted server, for `harness-antigravity`**, what
   Antigravity shares with the server's other files: `brokenRuntimeError` (its
   `provider/providerCompatibility.ts`, which re-exports it for Codex's adapter
   and the adapter registry) in `server/compatibility.ts`, beside
@@ -287,8 +286,7 @@ Names, tags and schemas are t3's, unchanged but where listed here. 42.51 (CON-21
   `settings.ts` for `harness-antigravity`'s `settings`.
 
 What the orchestration used of the rest of `contracts` and `shared` moved into
-it in 42.54 (CON-222, its `src/contracts/` and `src/shared/`), before 42.56
-(CON-224) removed the copy.
+it (its `src/contracts/` and `src/shared/`), and the copy of t3 is gone.
 
 ## How it is imported
 
@@ -301,39 +299,34 @@ out of t3 (`@consola/harness-acp` and the four ACP harnesses on it,
 `harness-acp-registry`, `@consola/harness-opencode` and `harness-pi`,
 `@consola/harness-muse` and `harness-cursor`, and `@consola/harness-claude`,
 `harness-codex` and `harness-antigravity`, the last three out of t3's lifted
-server). Each depends on it (`"@consola/harness-core": "workspace:*"`). t3's
-copied packages did too, as did `client-runtime` and `@consola/agent-ui`'s copy
-of t3's chat until 42.55 (CON-223) removed both.
+server). Each depends on it (`"@consola/harness-core": "workspace:*"`).
 
-A browser reaches it through `@consola/conversation-client` (42.24, whose
-boundary test admits its root, `client`, `modelShortName` and `shared/`
-entries alone) and through each harness's `client` subpath, which reads
-`client`: all of it the contract side ("Two sides", above). Until 42.55
-(CON-223), t3's `client-runtime` and `shared` reached it in a browser too, in
-`agent-ui`'s copy of t3's chat.
+A browser reaches it through `@consola/conversation-client` (whose boundary
+test admits its root, `client`, `modelShortName` and `shared/` entries alone)
+and through each harness's `client` subpath, which reads `client`: all of it
+the contract side ("Two sides", above).
 
-In project 42's order, `harness-testing` (42.6, CON-174,
-`packages/harness-testing/AGENTS.md`) came first among the harness packages: it
-imports this package and the wire alone, and its `TestProviderHost` holds
-`ProviderHostSettings` (`DEFAULT_PROVIDER_HOST_SETTINGS` unless a test hands
-others). Then `harness-acp` (42.7, CON-175, `packages/harness-acp/AGENTS.md`),
-the shared adapter the ACP harnesses build on, importing only this package,
-`conversation` and `acp-protocol`. Then the four ACP harnesses on it (42.8,
-CON-176: `harness-grok`, `harness-kiro`, `harness-fx`, `harness-acp-registry`),
-the ACP registry's `learnedModelOptions` reading `ProviderHostSettings`; and
-OpenCode's and Pi's (42.9, CON-177: `harness-opencode`, `harness-pi`),
-importing only this package and `conversation`. Next are the other harnesses
-(CON-178 to CON-181), each importing only this package,
-`conversation`, its protocol and, for the ACP ones, `harness-acp`, whose tests
-run on `harness-testing`. A harness's `client` subpath
-imports this package's contract side only, so a browser can read it. A harness
-that reaches into t3's server turns that reach into a port here that the host
-fills ("What a harness asks of its host"): `harness-codex` (42.12, CON-180)
+Among the harness packages, `harness-testing`
+(`packages/harness-testing/AGENTS.md`) imports this package and the wire alone,
+and its `TestProviderHost` holds `ProviderHostSettings`
+(`DEFAULT_PROVIDER_HOST_SETTINGS` unless a test hands others). `harness-acp`
+(`packages/harness-acp/AGENTS.md`), the shared adapter the ACP harnesses build
+on, imports only this package, `conversation` and `acp-protocol`. The four ACP
+harnesses build on it (`harness-grok`, `harness-kiro`, `harness-fx`,
+`harness-acp-registry`), the ACP registry's `learnedModelOptions` reading
+`ProviderHostSettings`; OpenCode's and Pi's (`harness-opencode`, `harness-pi`)
+import only this package and `conversation`. The others (`harness-muse`,
+`harness-cursor`, `harness-claude`, `harness-codex`, `harness-antigravity`)
+each import only this package, `conversation`, its protocol and, for the ACP
+ones, `harness-acp`, whose tests run on `harness-testing`. A harness's `client`
+subpath imports this package's contract side only, so a browser can read it.
+A harness that reaches into t3's server turns that reach into a port here that
+the host fills ("What a harness asks of its host"): `harness-codex`
 reads the attachments, the MCP app store (`snapshotMcpApp`, `discardMcpApp`),
 the image embeds and the command stops through `ProviderHost`, and its
 ChatGPT sign-in the secret store, the environment identity and the analytics
-port ("Where each file came from"); `harness-claude` (42.11,
-`packages/harness-claude/AGENTS.md`) did the same for Claude's adapter, which
+port ("Where each file came from"); `harness-claude`
+(`packages/harness-claude/AGENTS.md`) did the same for Claude's adapter, which
 read the server's config, settings, attachment store, process runner, port
 scanner and MCP app snapshot.
 
@@ -383,12 +376,11 @@ pnpm --filter @consola/harness-core typecheck   # effect-tsgo tsrs --noEmit
 ```
 
 CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`), and
-`pnpm test` runs it. Three of its cases run on Linux only (since 42.52,
-CON-220), as they failed on macOS in `shared`: one of `shell.test.ts`'s (a
+`pnpm test` runs it. Three of its cases run on Linux only, as they failed on
+macOS in `shared`: one of `shell.test.ts`'s (a
 login shell's `DEBUG` trap, which runs a copy of `printenv` that macOS kills)
 and two of `Net.test.ts`'s (a wildcard host taking a port, which macOS allows
-beside a LAN address). Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it
-like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
-`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
-the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
+beside a LAN address). Biome, Oxlint and CodeQL read it like Consola's own
+code (`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the
+rules t3's code has a backlog of warn in the forks alone (`oxlint.config.mts`,
 `FORKS`).

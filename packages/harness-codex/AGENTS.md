@@ -13,11 +13,11 @@ around them that only Codex uses (its home layout and managed home, its ChatGPT
 sign-in and the token listener a managed Codex reads its tokens from, its
 installation service, its launch arguments, model catalog, usage and usage
 limits, its thread revert, tool presentation and token usage, and its text
-generation). It is the Codex part of t3code's server, which Track 0 lifted into
+generation). It is the Codex part of t3code's server, which was lifted into
 the copy of t3 (its `apps/server`) and re-exported from
 `@t3tools/provider-codex`, forked out of the last copy of t3 (at t3's
-`c1bc3845`) by 42.12 (Linear CON-180) of project 42 ("The t3 fork"). It is a
-package for the first time: in t3, Codex lives inside its server.
+`c1bc3845`). It is a package for the first time: in t3, Codex lives inside
+its server.
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 `AGENTS.md`, "Licensing").
@@ -33,7 +33,7 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
   and `CodexManagedTokenBroker`); and the helpers
   t3's server reads beside them (`resolveCodexHomeLayout`,
   `classifyCodexManagedError`, `codexPlanLabel`, `codexRateLimitsToLimits`),
-  what the machine host reads for the folder-trust rule (CON-234): Codex's own
+  what the machine host reads for the folder-trust rule: Codex's own
   record of a trusted folder (`readCodexFolderTrust`, `codexTrustedFolders`,
   `server/CodexFolderTrust.ts`: `[projects."<folder>"] trust_level = "trusted"`
   in `<CODEX_HOME>/config.toml`, for the folder's real path or its repository's,
@@ -48,10 +48,9 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 - `./client` (`src/client.ts`): `codexClient`, Codex's provider client entry
   (its label, the model families its short names drop, the ACP registry agent
   it stands for, its settings form), which `@consola/conversation-client`'s
-  `providerClients.ts` lists (`client-runtime`'s did, until 42.55). A browser
-  reads it, so it imports harness-core's contract side and the
-  wire alone. t3 kept it as an unnamed entry of that registry, with no icon (the
-  web app draws Codex's own).
+  `providerClients.ts` lists. A browser reads it, so it imports harness-core's
+  contract side and the wire alone. t3 kept it as an unnamed entry of
+  `client-runtime`'s registry, with no icon (the web app draws Codex's own).
 - `./testing` (`src/testing.ts`): the replay test kit, for tests only. Codex's
   adapter over an app-server that replays a recorded transcript
   (`replayAdapter`, `makeReplayDriver`, `decodeCodexReplayTranscript`), the
@@ -132,8 +131,7 @@ a `ui://` resource, it reads the document through app-server
 (`mcpServer/resource/read`) and hands the answer to the host's store
 (`ProviderHost.snapshotMcpApp`), which saves it with the content security policy
 the tool asked for and answers the reference the tool row carries. Saving is
-the orchestration's (`mcpApps/McpAppSnapshot.ts` in t3's server, 42.14), the
-harness only reads.
+the orchestration's (`mcpApps/McpAppSnapshot.ts`), the harness only reads.
 
 ## Stopping one command
 
@@ -204,9 +202,9 @@ Every file moved whole (`git mv`, its history follows), with these changes:
   where it took `ServerConfig` and the model manifest; text generation, the
   managed runtime and the sign-in likewise.
 - The installation service can be built on its first use
-  (`CodexInstallation.layerLazy`, `makeLazyCodexInstallation`; 42.19's review,
-  CON-236): t3's is built as its layer is, and building it probes the `codex`
-  on the `PATH` (`reuseLocal`). The lazy one answers its managed folder and
+  (`CodexInstallation.layerLazy`, `makeLazyCodexInstallation`): t3's is built
+  as its layer is, and building it probes the `codex` on the `PATH`
+  (`reuseLocal`). The lazy one answers its managed folder and
   its compatibility (the host's policy, which an unmanaged Codex alone reads)
   without building it, and builds it once for the rest, in a fiber of its
   layer's scope: a caller that is interrupted only stops waiting, so no build
@@ -221,8 +219,8 @@ Every file moved whole (`git mv`, its history follows), with these changes:
   `generatedImageMarkdown.ts` stayed in `shared`: it reads the chat's Markdown
   pipeline (`markdownPipeline.ts`, `markdownLinks.ts`), which no harness carries,
   so the adapter asks the host (`ProviderHost.appendGeneratedImageEmbeds`).
-- To harness-core, which Claude's harness reads too (one copy, the same as
-  42.11 takes): the answer to an MCP elicitation (`shared/mcpElicitation.ts`,
+- To harness-core, which Claude's harness reads too (one copy for both): the
+  answer to an MCP elicitation (`shared/mcpElicitation.ts`,
   out of `CodexMcpElicitation.ts`, whose Codex part, the approval card's
   options, stays here and imports it), the text delta coalescer, the reset
   credit coordinator, the broken runtime refusal and the event logging rules
@@ -244,10 +242,10 @@ the orchestrator; the four adapter cases that run the orchestrator too
 (`textGeneration/TextGeneration.test.ts`), which test t3's text generation
 service; the manifest's fallback to its bundled Codex policy
 (`provider/ModelManifest.test.ts`), which the server's `ProviderHostLive`
-answers `ProviderHost.compatibility` from; and the Codex usage migration. 42.14 (CON-182) took them with the
-orchestration (`packages/orchestration/src/`, at the same paths).
+answers `ProviderHost.compatibility` from; and the Codex usage migration. They
+live in the orchestration (`packages/orchestration/src/`, at the same paths).
 
-42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages,
+t3's names in it are Consola's: identifiers, messages,
 temporary folders' prefixes (`consola-…`) and Codex's client name (`Consola`, at
 t3's version, `CODEX_CLIENT_VERSION`), which the orchestration's Codex
 recordings now hold too. What keeps t3's name keeps it for a reason (root
@@ -278,8 +276,7 @@ pnpm --filter @consola/harness-codex typecheck   # effect-tsgo tsrs --noEmit
 
 CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`), and
 `pnpm test` runs it; a change to it checks the orchestration too, whose Codex
-replays run on its `testing` kit. Since 42.52 (CON-220), Biome, Oxlint and
-CodeQL read it like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
+replays run on its `testing` kit. Biome, Oxlint and CodeQL read it like
+Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
 `.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
-the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
-`FORKS`).
+the forks alone (`oxlint.config.mts`, `FORKS`).

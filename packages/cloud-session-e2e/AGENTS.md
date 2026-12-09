@@ -114,7 +114,7 @@ a page does once it reads it stopped: the client lets the host go, a second
 message is refused (`ConversationEndedError`), and the record is read from the
 app's record route (`GET /api/cloud-sessions/{sessionId}/record`, the
 `ConversationRecordSource`): the real host printed it as it went and finished it
-when the runner asked, before the sandbox's stop (42.23, CON-191), so once the
+when the runner asked, before the sandbox's stop, so once the
 runner has sealed it the conversation switches to it (`stored`, from the
 `record`, `sealed` by the `runner` and whole), and what it shows is what was
 seen live, and the thread's end past it: the host stops its thread before it
@@ -200,7 +200,7 @@ a local sandbox has too: SIGTERM, on which the stand-in prints its last word),
 as it does on E2B, whose stop destroys the sandbox at once
 (`apps/runner/AGENTS.md`, "A ready host finishes first").
 
-The MCP app's case (42.46, CON-214) starts the runner again with its
+The MCP app's case starts the runner again with its
 sandboxes replaying t3's `claude_mcp_tool_presentation` fixture on the real
 host (`REPLAY_APP_SESSION_HOST`; `replaySession.ts` takes the stand-in server
 `replayScrapeApp` holds for that fixture, since a local sandbox gets none of
@@ -210,8 +210,8 @@ stops the session and reads it back from its record: sealed by the runner,
 whole, no document left out, its one app document named with its hash and the
 scrape's policy, and the stored conversation's tool row naming it. Then the app
 restarts with a gateway configured and app documents' origins
-(`APP_DOCUMENTS_URL`), and gives the person the document's address (42.45,
-CON-213): the session's app origin on the gateway
+(`APP_DOCUMENTS_URL`), and gives the person the document's address: the
+session's app origin on the gateway
 (`<id>-<tag>.apps.localhost`), with a grant whose `sub` is the person. Its
 gateway route (`GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}`,
 for that person) refuses a caller with no secret and answers the gateway's:
@@ -244,7 +244,7 @@ other cases), so the developer's `.env` fills none. The case needs
 (macOS's, systemd-resolved's) do; where it does not, it is skipped, and says
 so on stderr.
 
-The sandbox link's case (42.49, CON-217) restarts the app with a gateway and
+The sandbox link's case restarts the app with a gateway and
 `SANDBOX_LINKS_URL` (`http://{link}.links.localhost:<port>`), starts the
 runner again with its sandboxes running the stand-in host with `--link`
 (`@consola/runner`'s `src/testing/standInHost.ts`: a page on a port of its

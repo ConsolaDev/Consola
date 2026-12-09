@@ -1,7 +1,7 @@
 /**
  * Consola's harness records, as desktop main hands them to the machine host, and the harness
- * instance each one becomes. A record is a launch description (root `AGENTS.md`, "Harnesses Are
- * Launch Descriptions"): which CLI, which binary, which config folder, which extra arguments.
+ * instance each one becomes. A record is a launch description (`apps/desktop/docs/harnesses.md`,
+ * "Harnesses Are Launch Descriptions"): which CLI, which binary, which config folder, which extra arguments.
  * The machine host writes each as a provider instance into the orchestration's settings
  * (`providerInstances`), where t3's hydration makes it a harness instance; so a harness that pins
  * its own `CLAUDE_CONFIG_DIR` keeps its own login and history, and one that pins nothing resolves

@@ -5,6 +5,8 @@ import type { WebContents } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_TABS_PER_SESSION } from '../../shared/browser';
 import type { BrowserSessionSnapshot, BrowserTab, LocalServer } from '../../shared/browser';
+import { DEFAULT_PREFERENCES } from '../../shared/preferences';
+import type { Preferences } from '../../shared/preferences';
 import type { Workspace } from '../../shared/workspace';
 import { makeSession, makeWorkspace } from '../conductor/ConductorTools.test-helpers';
 import { buildSessionServer } from '../mcp/buildSessionServer';
@@ -26,7 +28,7 @@ class FakeBrowser implements BrowserToolsBrowser {
   live: Record<string, Partial<BrowserSessionSnapshot['tabs'][number]>> = {};
   readonly navigated: Array<[string, string]> = [];
   readonly moves: Array<[string, 'back' | 'forward' | 'reload']> = [];
-  readonly openOptions: Array<{ keepActiveTab?: boolean } | undefined> = [];
+  readonly openOptions: Array<{ keepActiveTab?: boolean; reveal?: boolean } | undefined> = [];
   /** Marks, moves and releases, in the order they happened. */
   readonly log: string[] = [];
   /** The pages of tabs that have one. */
@@ -74,7 +76,7 @@ class FakeBrowser implements BrowserToolsBrowser {
     sessionId: string,
     url: string,
     openedBy: BrowserTab['openedBy'],
-    options?: { keepActiveTab?: boolean },
+    options?: { keepActiveTab?: boolean; reveal?: boolean },
   ): BrowserTab | null {
     this.openOptions.push(options);
     const tab: BrowserTab = { id: `opened-${++this.ids}`, url, title: '', openedBy };
@@ -132,6 +134,8 @@ const page = (fields: Partial<PageSnapshot> = {}): PageSnapshot => ({
 });
 
 let workspaces: Workspace[];
+/** What main's preferences say: the app's agent access and the search engine, read at each call. */
+let preferences: Preferences;
 let browser: FakeBrowser;
 let snapshot: ReturnType<
   typeof vi.fn<(tabId: string, options?: { screenshot?: boolean }) => Promise<PageSnapshot>>
@@ -166,6 +170,7 @@ beforeEach(() => {
       sessions: [makeSession({ id: 'o-1', workspaceId: 'ws-off', kind: 'interactive' })],
     }),
   ];
+  preferences = { ...DEFAULT_PREFERENCES };
   browser = new FakeBrowser();
   browser.add('w-1', { id: 'mine-person', openedBy: 'person' });
   browser.add('w-1', { id: 'mine-agent', openedBy: 'agent', title: 'Agent page' });
@@ -191,6 +196,7 @@ async function clientFor(sessionId: string): Promise<Client> {
     stepTools: () => [],
     browserTools: browserTools({
       getWorkspaces: () => workspaces,
+      preferences: () => preferences,
       browser,
       driver: {
         snapshot,
@@ -207,6 +213,7 @@ async function clientFor(sessionId: string): Promise<Client> {
       localServers,
     }),
     getWorkspaces: () => workspaces,
+    preferences: () => preferences,
     labs: { automations: true },
   });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -280,6 +287,16 @@ describe('who gets the browser tools', () => {
     expect(await toolNames('o-1')).toEqual([]);
   });
 
+  it("follows the app's agent access where the workspace gives no answer, and the workspace's where it does", async () => {
+    preferences = { ...preferences, agentBrowserAccess: false };
+    expect(await toolNames('w-1')).toEqual([]);
+    workspaces[0] = { ...workspaces[0], browserAgentAccess: 'on' };
+    expect(await toolNames('w-1')).toHaveLength(9);
+    preferences = { ...preferences, agentBrowserAccess: true };
+    workspaces[1] = { ...workspaces[1], browserAgentAccess: 'off' };
+    expect(await toolNames('o-1')).toEqual([]);
+  });
+
   it('marks only status and snapshot as reading, and the acts as able to destroy', async () => {
     const { tools } = await (await clientFor('w-1')).listTools();
     const hints = Object.fromEntries(
@@ -316,6 +333,20 @@ describe('every call asks again', () => {
       "Agents may not use this workspace's browser; the person turned that off in its settings.",
     );
     expect(localServers).not.toHaveBeenCalled();
+  });
+
+  it('refuses once the app turned agent access off, in a workspace that follows it, and not in one that says on', async () => {
+    const client = await clientFor('w-1');
+    preferences = { ...preferences, agentBrowserAccess: false };
+    const result = await client.callTool({ name: 'consola_browser_status', arguments: {} });
+    expect(result.isError).toBe(true);
+    expect((result.content as Array<{ text: string }>)[0].text).toBe(
+      "Agents may not use this workspace's browser; the person turned that off for every workspace in Consola's settings.",
+    );
+    expect(localServers).not.toHaveBeenCalled();
+    workspaces[0] = { ...workspaces[0], browserAgentAccess: 'on' };
+    const allowed = await client.callTool({ name: 'consola_browser_status', arguments: {} });
+    expect(allowed.isError).toBeFalsy();
   });
 
   it('refuses once the session is deleted', async () => {
@@ -424,15 +455,40 @@ describe('consola_browser_status', () => {
 });
 
 describe('consola_browser_open', () => {
-  it("opens the agent's tab behind the one showing, by the person's address rules", async () => {
+  it("opens the agent's tab behind the one showing, by the person's address rules, and asks to show it", async () => {
     const { text, isError } = await call('w-1', 'consola_browser_open', { url: 'localhost:5173' });
     expect(isError).toBe(false);
     expect(JSON.parse(text)).toMatchObject({ tabId: 'opened-1', url: 'http://localhost:5173/' });
-    expect(browser.openOptions).toEqual([{ keepActiveTab: true }]);
+    // Shown unless the agent says otherwise; whether it is, is the person's setting.
+    expect(browser.openOptions).toEqual([{ keepActiveTab: true, reveal: true }]);
     expect(browser.snapshotFor('w-1')).toMatchObject({
       activeTabId: 'mine-person',
       tabs: [{ id: 'mine-person' }, { id: 'mine-agent' }, { id: 'opened-1', openedBy: 'agent' }],
     });
+  });
+
+  it('keeps the tab behind, asking nothing, when the agent passes open: false', async () => {
+    const kept = await call('w-1', 'consola_browser_open', { url: 'localhost:5173', open: false });
+    expect(kept.isError).toBe(false);
+    const shown = await call('w-1', 'consola_browser_open', { url: 'localhost:5174', open: true });
+    expect(shown.isError).toBe(false);
+    expect(browser.openOptions).toEqual([
+      { keepActiveTab: true, reveal: false },
+      { keepActiveTab: true, reveal: true },
+    ]);
+    expect(browser.snapshotFor('w-1').activeTabId).toBe('mine-person');
+  });
+
+  it('tells the agent what open does', async () => {
+    const { tools } = await (await clientFor('w-1')).listTools();
+    const tool = tools.find((candidate) => candidate.name === 'consola_browser_open');
+    expect(tool?.description).toContain('Unless you pass open: false');
+    expect(tool?.description).toContain('never takes their keyboard');
+    expect(tool?.inputSchema.properties).toHaveProperty(
+      'open',
+      expect.objectContaining({ type: 'boolean' }),
+    );
+    expect(tool?.inputSchema.required).toEqual(['url']);
   });
 
   it("opens a tab in the agent's hands, so a download its page starts is cancelled until the person presses in it", async () => {
@@ -455,6 +511,30 @@ describe('consola_browser_open', () => {
       url: 'https://duckduckgo.com/?q=vite%20config%20docs',
       summary: 'Not an address, so it opened a search. Take a snapshot to read the page.',
     });
+  });
+
+  it("searches with the person's engine, read at each call", async () => {
+    preferences = { ...preferences, browserSearchEngine: 'kagi' };
+    const kagi = await call('w-1', 'consola_browser_open', { url: 'vite config docs' });
+    expect(JSON.parse(kagi.text)).toMatchObject({
+      url: 'https://kagi.com/search?q=vite%20config%20docs',
+    });
+    preferences = {
+      ...preferences,
+      browserSearchEngine: 'custom',
+      browserCustomSearchUrl: 'https://search.sprocket.test/find?terms=%s',
+    };
+    const custom = await call('w-1', 'consola_browser_open', { url: 'catalog portal' });
+    expect(JSON.parse(custom.text)).toMatchObject({
+      url: 'https://search.sprocket.test/find?terms=catalog%20portal',
+    });
+    // A custom URL that is not valid searches DuckDuckGo.
+    preferences = { ...preferences, browserCustomSearchUrl: 'https://%s.sprocket.test/' };
+    const fallback = await call('w-1', 'consola_browser_open', { url: 'catalog portal' });
+    expect(JSON.parse(fallback.text)).toMatchObject({
+      url: 'https://duckduckgo.com/?q=catalog%20portal',
+    });
+    expect(browser.openOptions).toHaveLength(3);
   });
 
   it('refuses an address that is not a web page', async () => {
@@ -486,6 +566,21 @@ describe('consola_browser_navigate', () => {
     });
     expect(result.isError).toBe(false);
     expect(browser.navigated).toEqual([['mine-person', 'https://example.org/docs']]);
+  });
+
+  it("searches with the person's engine for words that are not an address", async () => {
+    preferences = { ...preferences, browserSearchEngine: 'ecosia' };
+    const result = await call('w-1', 'consola_browser_navigate', {
+      tabId: 'mine-person',
+      url: 'vite config docs',
+    });
+    expect(JSON.parse(result.text)).toMatchObject({
+      url: 'https://www.ecosia.org/search?q=vite%20config%20docs',
+      summary: 'Not an address, so it searched. Take a snapshot to read the page.',
+    });
+    expect(browser.navigated).toEqual([
+      ['mine-person', 'https://www.ecosia.org/search?q=vite%20config%20docs'],
+    ]);
   });
 
   it('goes back or forward only when the tab has somewhere to go', async () => {

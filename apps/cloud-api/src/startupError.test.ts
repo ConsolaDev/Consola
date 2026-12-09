@@ -10,6 +10,7 @@ const config: CloudConfig = {
   port: 3100,
   trustedProxies: [],
   region: 'eu',
+  allowedEmailDomains: null,
   google: { clientId: 'sprocket-test-client-id', clientSecret: 'sprocket-test-client-secret' },
   githubSignIn: {
     clientId: 'Ov23liSprocketSignIn',
@@ -145,7 +146,12 @@ describe('describeStartupFailure', () => {
     const secret = 'sprocket-relay-secret-0123456789abcdef';
     const withRelay: CloudConfig = {
       ...config,
-      relay: { secret, url: 'https://relay.sprocket.test', internalUrl: 'http://127.0.0.1:3301' },
+      relay: {
+        secret,
+        url: 'https://relay.sprocket.test',
+        internalUrl: 'http://127.0.0.1:3301',
+        internalIdToken: null,
+      },
     };
     const failure = new Error(`the relay presented ${secret}`);
     expect(describeStartupFailure(failure, withRelay)).toBe('the relay presented <hidden>');

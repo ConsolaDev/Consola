@@ -5,9 +5,10 @@ import { useBrowserSlotStore } from './browserSlotStore';
 /**
  * The Browser kind's mark for a session: an agent opened or used one of the
  * session's tabs while no Browser tab was showing that session. An agent
- * never opens the Browser tab itself, since nothing it does may change what
- * the person is looking at, so this is how the person learns there is
- * something to look at. It goes out when a Browser tab shows the session.
+ * opens the Browser tab only for a page it opens, and only while the person's
+ * setting allows (`revealAgentTab`); everything else it does leaves what the
+ * person is looking at, so this is how the person learns there is something
+ * to look at. It goes out when a Browser tab shows the session.
  * Where it is drawn is `markPlaces`' to say.
  *
  * Per window and never persisted, like the snapshots it is read from.

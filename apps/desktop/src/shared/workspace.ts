@@ -1,4 +1,5 @@
 import type { AgentGrants } from './agentGrants';
+import type { BrowserAgentAccessOverride } from './browser';
 import type { WorkspaceIconValue } from './workspaceIcons';
 import type { RemovedWorktree, WorkspaceWorktreeCleanup } from './worktreeCleanup';
 import { BUILT_IN_HARNESS_ID } from './constants';
@@ -294,9 +295,11 @@ export interface Workspace {
   // How this workspace's worktrees are cleaned up: its own rules, off, or —
   // absent — the global rules in Preferences. Optional, so no migration.
   worktreeCleanup?: WorkspaceWorktreeCleanup;
-  // Whether this workspace's agents may use its in-app browser: `'off'`, or
-  // absent for on. Optional, so no migration.
-  browserAgentAccess?: 'off';
+  // Whether this workspace's agents may use its in-app browser: `'on'`,
+  // `'off'`, or absent to follow the app's setting
+  // (`Preferences.agentBrowserAccess`, on by default). Optional, so no
+  // migration: a workspace that was on (absent) follows the app, which is on.
+  browserAgentAccess?: BrowserAgentAccessOverride;
   // Where a new conversation starts its work: `'new-worktree'` for a worktree
   // of its own, or absent for the current checkout. Optional, so no migration.
   conversationCheckout?: 'new-worktree';

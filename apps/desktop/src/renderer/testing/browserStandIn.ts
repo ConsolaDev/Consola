@@ -149,8 +149,22 @@ export function browserStandIn({
     hardReload: async () => {},
     find: async () => {},
     stopFind: async () => {},
-    // 0 is 100%: there is no page to zoom.
-    zoom: async () => 0,
+    // A tab's own zoom is main's; here every tab stays at 100%.
+    zoom: async () => 1,
+    // No View › Zoom In here: the window is at 100%.
+    windowZoomFactor: () => 1,
+    // Kept with the tab, as main keeps it: the device toolbar follows it.
+    setViewport: async (tabId, viewport) => {
+      const found = find(tabId);
+      if (!found) return false;
+      const tabs = found.browser.tabs.map((t) => {
+        if (t.id !== tabId) return t;
+        const { viewport: _filling, ...rest } = t;
+        return viewport.kind === 'fill' ? rest : { ...rest, viewport: structuredClone(viewport) };
+      });
+      save(found.sessionId, { ...found.browser, tabs });
+      return true;
+    },
     openDevTools: async () => {},
     history: async () => structuredClone(history.get(windowWorkspace() || '') || []),
     // Nothing here starts a server.

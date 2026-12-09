@@ -15,6 +15,13 @@ import { SOCKET_BUFFER_MAX_BYTES, SOCKET_FRAME_MAX_BYTES } from '../../domain/li
 /** A `Host` header the gateway reads: a host name, IP literal, and optional port. */
 const HOST_HEADER = /^(?:[a-z0-9.-]{1,253}|\[[0-9a-f:.]{2,45}\])(?::\d{1,5})?$/i;
 
+/**
+ * The host a request names when the proxy's header (`forwardedHostHeader`) is missing: one under
+ * `.invalid`, which is never a host's (RFC 6761), so under none of the gateway's suffixes. Such a
+ * request is answered as one to a host the gateway does not serve is: 404, but for the health check.
+ */
+const NO_HOST = 'no-host.invalid';
+
 /** How long a session's host has to finish a socket's handshake, in milliseconds. */
 const HOST_HANDSHAKE_TIMEOUT_MS = 15_000;
 
@@ -26,19 +33,27 @@ const BEHIND_CLOSE = { code: 1013, reason: 'The other side is not keeping up.' }
 
 /**
  * The web-standard request for `incoming`, or null when it cannot be one for a session's address:
- * a `Host` header that is no host name, a target that is no path (`absolute-form`, a proxy's), or
- * a header no `Headers` takes. Its URL is the address the browser asked for, so the gateway reads
- * the session from it as any runtime would.
+ * a host that is no host name, a target that is no path (`absolute-form`, a proxy's), or a header
+ * no `Headers` takes. Its URL is the address the browser asked for, so the gateway reads the
+ * session from it as any runtime would. The host is `Host`'s, or, behind a proxy that names it
+ * (`forwardedHostHeader`), that header's alone, never `Host`'s: a request without it names no host
+ * the gateway serves (`NO_HOST`), and the header, the proxy's, is not among the request's.
  */
-function requestOf(incoming: IncomingMessage, withBody: boolean): Request | null {
-  const host = incoming.headers.host;
+function requestOf(
+  incoming: IncomingMessage,
+  withBody: boolean,
+  forwardedHostHeader: string | null,
+): Request | null {
+  const named =
+    forwardedHostHeader === null ? incoming.headers.host : incoming.headers[forwardedHostHeader];
+  const host = forwardedHostHeader !== null && named === undefined ? NO_HOST : named;
   const target = incoming.url ?? '';
   if (typeof host !== 'string' || !HOST_HEADER.test(host) || !target.startsWith('/')) return null;
   try {
     const url = new URL(`http://${host.toLowerCase()}${target}`);
     const headers = new Headers();
     for (const [name, value] of Object.entries(incoming.headers)) {
-      if (value === undefined) continue;
+      if (value === undefined || name === forwardedHostHeader) continue;
       for (const each of Array.isArray(value) ? value : [value]) headers.append(name, each);
     }
     const method = incoming.method ?? 'GET';
@@ -124,6 +139,9 @@ function closeAs(socket: WebSocket, code: number, reason: Buffer): void {
  * 4401 at a pass's end), and stopping the gateway closes every socket with 1001, which t3's
  * client opens again.
  *
+ * A request's host, which names its session, app document or link, is its `Host`, or, with
+ * `forwardedHostHeader`, that header's alone (`requestOf`).
+ *
  * Every request and upgrade runs as its request's id (`inRequest`), which every line it logs
  * carries and its answer names (`x-request-id`), and logs one access line once it is answered:
  * its method, the kind of origin it is at (`AccessRoute`), its status and how long it took. A
@@ -134,9 +152,11 @@ export async function serveGateway(options: {
   gateway: Gateway;
   port: number;
   host: string;
+  /** The header a proxy in front names the browser's host in (`FORWARDED_HOST_HEADER`), or null. */
+  forwardedHostHeader: string | null;
   log: Log;
 }): Promise<{ port: number; close(): Promise<void> }> {
-  const { gateway, log } = options;
+  const { gateway, forwardedHostHeader, log } = options;
   const sockets = new WebSocketServer({
     noServer: true,
     maxPayload: SOCKET_FRAME_MAX_BYTES,
@@ -165,7 +185,7 @@ export async function serveGateway(options: {
   const server = createServer((incoming, outgoing) => {
     const id = requestIdOf(incoming);
     inRequest(id, () => {
-      const request = requestOf(incoming, true);
+      const request = requestOf(incoming, true, forwardedHostHeader);
       const answered = accessLine(
         incoming,
         request === null ? 'other' : gateway.accessRouteOf(request),
@@ -234,7 +254,7 @@ export async function serveGateway(options: {
 
   function serveUpgrade(incoming: IncomingMessage, socket: Duplex, head: Buffer, id: string): void {
     socket.on('error', () => socket.destroy());
-    const request = requestOf(incoming, false);
+    const request = requestOf(incoming, false, forwardedHostHeader);
     // An upgrade is no health probe: one to `/healthz` is refused, and logged, as any other.
     const answered = accessLine(
       incoming,

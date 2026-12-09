@@ -24,20 +24,30 @@ import {
   webContents as electronWebContents,
 } from 'electron';
 import type { BrowserStateFile } from '../shared/browser';
+import type { ZoomStep } from '../shared/browserTools';
+import { readAppZoomFrom, zoomFromMenu } from './appZoom';
+import type { AppZoomDeps } from './appZoom';
 import { AgentPages } from './browser/AgentPages';
-import { BrowserService } from './browser/BrowserService';
+import { BrowserService, lookOf } from './browser/BrowserService';
+import { PageDebuggers } from './browser/PageDebuggers';
 import { PageDriver } from './browser/PageDriver';
 import { BrowserStateStore } from './browser/BrowserStateStore';
 import { CaptureStore } from './browser/CaptureStore';
 import { LocalServers } from './browser/LocalServers';
 import { browserTools } from './browser/browserTools';
 import { registerBrowserHandlers } from './browser/browserIpc';
-import { onGuestAttached } from './browser/guestPolicy';
+import { registerBrowserProfileHandlers } from './browser/browserProfileIpc';
+import { knowBrowserProfiles, onGuestAttached } from './browser/guestPolicy';
+import {
+  browserProfileIds,
+  tabProfileId,
+  workspaceProfilePartitions,
+} from '../shared/browserProfiles';
 import { placePopupTab } from './browser/popupPolicy';
 import { installPopupPolicy } from './browser/popupWindows';
 import { exposeToTests, isBackgroundTest, isTest } from './test-mode';
 import { forwardGuestShortcuts } from './browser/guestShortcuts';
-import { clearBrowsingData, gateDownloads, partitionFor } from './browser/sessionPolicy';
+import { clearBrowsingData, configurePartition, gateDownloads } from './browser/sessionPolicy';
 import type { DownloadPlaces } from './browser/sessionPolicy';
 import { createDownloadGate, SessionDownloads } from './browser/downloadGate';
 import { PersonInput, watchPersonInput } from './browser/PersonInput';
@@ -290,6 +300,10 @@ let browserService: BrowserService | null = null;
 let browserHandlers: { remove(): void } | null = null;
 // What an agent's browser tools drive the pages with.
 let pageDriver: PageDriver | null = null;
+// Main's own hold on each page's debugger, which keeps its tab's colour scheme on it.
+let pageDebuggers: PageDebuggers | null = null;
+// View › Zoom In and the rest, once main has the preferences that keep the level.
+let appZoomDeps: AppZoomDeps | null = null;
 
 // Where each workspace was left, so returning to one lands where you were.
 let viewMemoryService: ViewMemoryService | null = null;
@@ -397,35 +411,85 @@ export function setupIpcHandlers(): boolean {
   browserStore.load();
   // Screenshots sent to a session, as files its agent can read.
   const captures = new CaptureStore(path.join(app.getPath('userData'), 'browser-captures'));
+  // A browser partition's session, its rules set before anything uses it:
+  // the one a page attaches in, and one made only to be cleared.
+  const partitionSession = (partition: string) => {
+    const target = electronSession.fromPartition(partition);
+    configurePartition(partition, target);
+    return target;
+  };
+  // Which browser profiles exist: the guest policy refuses a page in any other's partition.
+  const profileIds = () => browserProfileIds(preferences.get());
+  knowBrowserProfiles(profileIds);
   const browser = new BrowserService({
     store: browserStore,
+    // A new tab opens with the person's defaults, and keeps them.
+    tabDefaults: () => {
+      const { browserDefaultZoom, browserDefaultAppearance } = preferences.get();
+      return { zoom: browserDefaultZoom, appearance: browserDefaultAppearance };
+    },
     workspaceIdForSession: (sessionId) =>
       workspaces
         .getAll()
         .find((workspace) => workspace.sessions.some((session) => session.id === sessionId))?.id,
     findWindowForWorkspace: (workspaceId) => findWindowForWorkspace(workspaceId) ?? undefined,
     send: (window, channel, payload) => window.webContents.send(channel, payload),
-    // Logged and rethrown: a deleted workspace's caller already ignores the
-    // rejection, while "Clear browsing data" must tell the person it failed.
+    // Read at each new tab, the person's and agents' alike.
+    defaultViewport: () => preferences.get().browserDefaultViewport,
+    // Every profile's partition of the workspace. Logged and rethrown: a
+    // deleted workspace's caller already ignores the rejection, while "Clear
+    // browsing data" must tell the person it failed.
     clearPartition: async (workspaceId) => {
       try {
-        await clearBrowsingData(electronSession.fromPartition(partitionFor(workspaceId)));
+        await Promise.all(
+          workspaceProfilePartitions(workspaceId, profileIds()).map((partition) =>
+            clearBrowsingData(partitionSession(partition)),
+          ),
+        );
       } catch (error) {
         console.error(`Could not clear the browser data of workspace ${workspaceId}:`, error);
         throw error;
       }
     },
+    browserProfiles: () => preferences.get(),
   });
   browserService = browser;
+  // A tab kept from a run whose profiles this one does not have: no partition
+  // would take its page, so it goes.
+  browser.closeProfileTabs((profileId) => !profileIds().includes(profileId));
+  // Every Consola window steps to one level, kept for the next window and
+  // launch; each tab's own zoom goes back on its page after (`appZoom.ts`).
+  readAppZoomFrom(() => preferences.get().appZoomLevel);
+  appZoomDeps = {
+    windows: () => consolaWindows().map((window) => window.webContents),
+    focused: () => electronWebContents.getFocusedWebContents(),
+    stepTab: (guestId, step) => {
+      const tabId = browser.tabIdForGuest(guestId);
+      if (!tabId) return false;
+      browser.zoom(tabId, step);
+      return true;
+    },
+    keep: (level) => preferences.setAppZoomLevel(level),
+    reapplyTabs: () => browser.reapplyZoom(),
+  };
   // An agent's calls on a tab, and the Playwright connections behind them. A
   // connection ends with the page it drives.
   // A tab whose page an agent's call is what loads is in the agent's hands
   // from that moment: whatever the page does as it loads is the agent's doing.
   const agentPages = new AgentPages(browser, (tabId) => personInput.noteAgentUse(tabId));
+  // Main attaches to each page's debugger as the page attaches, and keeps its
+  // tab's colour scheme on it; an agent's relay shares that attachment.
+  const debuggers = new PageDebuggers();
+  pageDebuggers = debuggers;
+  const stopSettingAppearance = browser.onGuestBound((tabId, guest) => {
+    const tab = browser.tabFor(tabId);
+    if (tab) debuggers.setAppearance(guest.id, lookOf(tab).appearance);
+  });
   const driver = new PageDriver({
     calls: agentPages,
     // A dialog held for an agent whose connection ended is nobody's: dismissed.
     disconnected: (guest) => pageDialogs.letGo(guest),
+    holdDebugger: (guest) => void debuggers.attachAgain(guest.id),
   });
   const stopForgettingPages = browser.onGuestGone((tabId, guest) => driver.forget(tabId, guest));
   // Every Consola window lets go of its pages as it closes, and of what it
@@ -447,6 +511,7 @@ export function setupIpcHandlers(): boolean {
     return browserRefusal(
       workspace,
       workspace?.sessions.find((candidate) => candidate.id === sessionId),
+      preferences.get(),
     );
   };
   // A page's alerts and confirms, held for the agent only while it may and
@@ -497,7 +562,13 @@ export function setupIpcHandlers(): boolean {
   // Here rather than in `secureGuest` because only an accepted guest has a
   // host window worth forwarding to; a refused one is closed straight away.
   const stopWatchingGuests = onGuestAttached((guest, window, workspaceId, guestId) => {
-    browser.noteAttached(guest, guestId);
+    browser.noteAttached(guest, guestId, window);
+    // Before its first document draws: the scheme the tabs it may be agree on.
+    debuggers.hold(
+      guest,
+      guestId,
+      browser.startingLookFor(guestId, window)?.appearance ?? 'system',
+    );
     browser.guardGuest(guest, window, workspaceId, guestId);
     forwardGuestShortcuts(guest, window, () => browser.tabIdForGuest(guestId));
     shareQuitGuard(window, guest);
@@ -538,7 +609,12 @@ export function setupIpcHandlers(): boolean {
           agentCallInFlight: opener?.agentActive ?? false,
           openerHands: openerTabId ? personInput.handsOf(openerTabId, openerOpenedBy) : 'person',
         });
-        void browser.openTab(sessionId, url, openedBy, { keepActiveTab: !activate });
+        // In its opener's profile, as a popup window is: a sign-in it starts sees the same cookies.
+        const placement: { keepActiveTab: boolean; profileId?: string } = {
+          keepActiveTab: !activate,
+        };
+        if (opener) placement.profileId = tabProfileId(opener);
+        void browser.openTab(sessionId, url, openedBy, placement);
       },
       popups: browser.popups,
       certificates: browser.certificates,
@@ -579,14 +655,24 @@ export function setupIpcHandlers(): boolean {
     },
     saveCapture: (sessionId, png) => captures.write(sessionId, png),
     webContentsFromId: (id) => electronWebContents.fromId(id),
-    sessionForWorkspace: (workspaceId) => electronSession.fromPartition(partitionFor(workspaceId)),
+    sessionForPartition: partitionSession,
     personNavigated: (tabId) => personInput.notePersonNavigation(tabId),
+  });
+  const profileHandlers = registerBrowserProfileHandlers({
+    ipc: ipcMain,
+    preferences,
+    browser,
+    workspaceIds: () => workspaces.getAll().map((workspace) => workspace.id),
+    clearPartition: (partition) => clearBrowsingData(partitionSession(partition)),
   });
   browserHandlers = {
     remove: () => {
       registered.remove();
+      profileHandlers.remove();
+      knowBrowserProfiles(null);
       stopWatchingGuests();
       stopForgettingPages();
+      stopSettingAppearance();
       stopDetachingWindows();
       stopHearingPerson();
       gateDownloads(null);
@@ -632,6 +718,14 @@ export function setupIpcHandlers(): boolean {
       }
     }
   });
+
+  // The app's agent access turned off stops agents at once in every workspace that follows it, as
+  // a workspace's own switch does: its agents let go of their pages, and of any dialog held on them.
+  preferences.onChange(() =>
+    isolated("Closing agents' connections without access", () =>
+      closeConnectionsWithoutAccess(driver, refusalForTab),
+    ),
+  );
 
   ipcMain.handle(IPC_CHANNELS.WORKSPACE_GET_SNAPSHOT, () => ({
     workspaces: workspaces.getAll(),
@@ -1584,8 +1678,22 @@ export function setupIpcHandlers(): boolean {
   ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_WORKTREE_CLEANUP, (_event, rules: unknown) =>
     preferences.setWorktreeCleanup(rules),
   );
-  ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_TERMINAL_LINKS, (_event, rule: unknown) =>
-    preferences.setTerminalLinks(rule),
+  ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_LINK_TARGET, (_event, target: unknown) =>
+    preferences.setLinkTarget(target),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_VIEWPORT,
+    (_event, viewport: unknown) => preferences.setBrowserDefaultViewport(viewport),
+  );
+  ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_AUTO_SHOW_BROWSER, (_event, on: unknown) =>
+    preferences.setAutoShowBrowser(on),
+  );
+  ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_ZOOM, (_event, zoom: unknown) =>
+    preferences.setBrowserDefaultZoom(zoom),
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_APPEARANCE,
+    (_event, appearance: unknown) => preferences.setBrowserDefaultAppearance(appearance),
   );
   /** The cleanup rules that apply in a workspace now: its own, none, or the global ones. */
   const cleanupRulesFor = (workspace: Workspace) =>
@@ -1598,6 +1706,15 @@ export function setupIpcHandlers(): boolean {
   });
   ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_CONVERSATION_RUNTIME_MODE, (_event, mode: unknown) =>
     preferences.setConversationRuntimeMode(mode),
+  );
+  ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_AGENT_BROWSER_ACCESS, (_event, on: unknown) =>
+    preferences.setAgentBrowserAccess(on),
+  );
+  ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_BROWSER_SEARCH_ENGINE, (_event, engine: unknown) =>
+    preferences.setBrowserSearchEngine(engine),
+  );
+  ipcMain.handle(IPC_CHANNELS.PREFERENCES_SET_BROWSER_CUSTOM_SEARCH_URL, (_event, url: unknown) =>
+    preferences.setBrowserCustomSearchUrl(url),
   );
 
   const withWorkspace =
@@ -2284,6 +2401,8 @@ export function setupIpcHandlers(): boolean {
   // servers running from its folder.
   const sessionBrowserTools = browserTools({
     getWorkspaces: () => workspaces.getAll(),
+    // Read at each call: the app's agent access, and the person's search engine.
+    preferences: () => preferences.get(),
     browser,
     driver,
     person: personInput,
@@ -2315,6 +2434,7 @@ export function setupIpcHandlers(): boolean {
         stepTools: (id) => stepToolSpecs(automations.stepIO(), id),
         browserTools: sessionBrowserTools,
         getWorkspaces: () => workspaces.getAll(),
+        preferences: () => preferences.get(),
         labs: labs(),
       }),
   });
@@ -3590,6 +3710,11 @@ ${truncatedDiff}`;
  * workspaceService is null and every saved window falls back to Home, which
  * is the same as an empty workspace list here.
  */
+/** View › Zoom In, Zoom Out and Actual Size (`appZoom.ts`); nothing before main is set up. */
+export function zoomAppFromMenu(step: ZoomStep): void {
+  if (appZoomDeps) zoomFromMenu(step, appZoomDeps);
+}
+
 export function getKnownWorkspaceIds(): Set<string> {
   return new Set((workspaceService?.getAll() ?? []).map((workspace) => workspace.id));
 }
@@ -3642,7 +3767,11 @@ export function cleanupIpcHandlers(): void {
   worktreeCleanupService = null;
   ipcMain.removeHandler(IPC_CHANNELS.WORKSPACE_SESSION_DELETE_PREVIEW);
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_WORKTREE_CLEANUP);
-  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_TERMINAL_LINKS);
+  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_LINK_TARGET);
+  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_VIEWPORT);
+  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_AUTO_SHOW_BROWSER);
+  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_ZOOM);
+  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_BROWSER_DEFAULT_APPEARANCE);
   ipcMain.removeHandler(IPC_CHANNELS.WORKTREE_CLEANUP_PREVIEW);
   ipcMain.removeHandler(IPC_CHANNELS.WORKTREE_CLEANUP_RUN);
   ipcMain.removeHandler(IPC_CHANNELS.WORKTREE_CLEANUP_HISTORY);
@@ -3663,6 +3792,9 @@ export function cleanupIpcHandlers(): void {
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_SNOOZE_PRESETS);
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_SNOOZE_AT_USAGE_LIMIT);
   ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_CONVERSATION_RUNTIME_MODE);
+  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_AGENT_BROWSER_ACCESS);
+  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_BROWSER_SEARCH_ENGINE);
+  ipcMain.removeHandler(IPC_CHANNELS.PREFERENCES_SET_BROWSER_CUSTOM_SEARCH_URL);
   ipcMain.removeHandler(IPC_CHANNELS.ATTENTION_SETTLE);
   ipcMain.removeHandler(IPC_CHANNELS.ATTENTION_UNSETTLE);
   ipcMain.removeHandler(IPC_CHANNELS.ATTENTION_RESTORE);
@@ -3772,6 +3904,9 @@ export function cleanupIpcHandlers(): void {
   // Before the pages go, so no connection outlives the page it drives.
   pageDriver?.closeAll();
   pageDriver = null;
+  pageDebuggers?.releaseAll();
+  pageDebuggers = null;
+  appZoomDeps = null;
   browserService?.destroyAll();
   browserService = null;
   terminalManager?.destroyAll();

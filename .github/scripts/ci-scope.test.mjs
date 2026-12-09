@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { SDK_RULES, SDK_RULES_READERS, scope } from './ci-scope.mjs';
+import { IMAGE_INPUTS, SDK_RULES, SDK_RULES_READERS, scope } from './ci-scope.mjs';
 
 const all = [
   '@consola/automation-engine',
@@ -100,6 +100,37 @@ test('no package but those the rule names reads where the closed-source SDKs may
       `${file} is ${name}'s, which SDK_RULES_READERS leaves out`,
     );
   }
+});
+
+test('a change to what every image build reads checks every package that builds an image', () => {
+  const images = [
+    '@consola/cloud-api',
+    '@consola/cloud-web',
+    '@consola/relay',
+    '@consola/runner',
+    '@consola/session-gateway',
+  ];
+  for (const file of IMAGE_INPUTS) {
+    assert.deepEqual(
+      checks(scope({ event: 'pull_request', changedFiles: [file], affected: [], all, images })),
+      { desktop: false, website: false, packages: images },
+    );
+  }
+});
+
+test("a package's own Dockerfile is left to Turborepo", () => {
+  const change = {
+    event: 'pull_request',
+    changedFiles: ['apps/cloud-web/Dockerfile'],
+    affected: ['@consola/cloud-web'],
+    all,
+    images: ['@consola/cloud-api', '@consola/cloud-web'],
+  };
+  assert.deepEqual(checks(scope(change)), {
+    desktop: false,
+    website: false,
+    packages: ['@consola/cloud-web'],
+  });
 });
 
 test('a change to a shared package checks the packages that depend on it', () => {

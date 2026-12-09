@@ -20,6 +20,7 @@ import {
   cleanupIpcHandlers,
   getKnownWorkspaceIds,
   viewMemoryPort,
+  zoomAppFromMenu,
 } from './ipc-handlers';
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
@@ -120,7 +121,38 @@ void app.whenReady().then(() => {
         submenu: [{ role: 'close', label: 'Close Window', accelerator: 'Shift+Command+W' }],
       },
       { role: 'editMenu' },
-      { role: 'viewMenu' },
+      {
+        label: 'View',
+        submenu: [
+          { role: 'reload' },
+          { role: 'forceReload' },
+          { role: 'toggleDevTools' },
+          { type: 'separator' },
+          // Not Electron's zoom roles, which zoom only what has the keyboard:
+          // every window steps together, and each browser tab keeps its own
+          // zoom (`appZoom.ts`). The roles' labels and accelerators.
+          {
+            id: 'app-zoom-reset',
+            label: 'Actual Size',
+            accelerator: 'CommandOrControl+0',
+            click: () => zoomAppFromMenu('reset'),
+          },
+          {
+            id: 'app-zoom-in',
+            label: 'Zoom In',
+            accelerator: 'CommandOrControl+Plus',
+            click: () => zoomAppFromMenu('in'),
+          },
+          {
+            id: 'app-zoom-out',
+            label: 'Zoom Out',
+            accelerator: 'CommandOrControl+-',
+            click: () => zoomAppFromMenu('out'),
+          },
+          { type: 'separator' },
+          { role: 'togglefullscreen' },
+        ],
+      },
       { role: 'windowMenu' },
     ]);
     const applicationMenu = menu.items[0]?.submenu;
