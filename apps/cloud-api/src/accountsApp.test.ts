@@ -3060,7 +3060,7 @@ describe('routes', () => {
         const response = await harness.app.request(`/api/auth${path}`, {
           method,
           headers: fromBrowser(dana.headers),
-          ...(method === 'POST' ? { body: JSON.stringify({ providerId: 'google' }) } : {}),
+          body: method === 'POST' ? JSON.stringify({ providerId: 'google' }) : null,
         });
         expect(response.status, `${method} ${path}`).toBe(404);
       }
