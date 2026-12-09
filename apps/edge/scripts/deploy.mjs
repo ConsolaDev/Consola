@@ -52,8 +52,8 @@ export function routesOf(text) {
 }
 
 /**
- * What the deploy uploads, or every reason it must not: the configuration, the secrets file's
- * contents and wrangler's arguments. Reads `env` and the Worker's own files, and writes nothing.
+ * What the deploy uploads, or every reason it must not: the configuration and the secrets file's
+ * contents. Reads `env` and the Worker's own files, and writes nothing.
  */
 export async function planDeploy(env, { dryRun = false } = {}) {
   const problems = [];
@@ -105,7 +105,10 @@ const WRANGLER = (() => {
   return join(dirname(manifest), bin.wrangler);
 })();
 
-/** Deploys, or with `dryRun` checks and bundles. Resolves to wrangler's exit code. */
+/**
+ * Deploys, or with `dryRun` checks and bundles. Resolves to wrangler's exit status, and with
+ * `stdio: 'pipe'` to what it printed.
+ */
 export async function deploy(env, { dryRun = false, stdio = 'inherit' } = {}) {
   const plan = await planDeploy(env, { dryRun });
   if (plan.problems.length > 0) {
