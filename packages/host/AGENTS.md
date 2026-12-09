@@ -1461,7 +1461,7 @@ isolate that process, not the runtime's options, in two layers:
   `src/testing/machine.ts`, with `vi.stubEnv`, restored after the test):
   another temporary home and a `PATH` of fresh fakes before `/usr/bin:/bin`,
   with the same variables cleared. A fake records its call (its `HOME`,
-  `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and arguments) and exits 1. After each test
+  `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CLAUDE_CODE_ENTRYPOINT` and arguments) and exits 1. After each test
   every recorded call must have seen that test's home and no config folder.
   The probe test turns OpenCode and Pi on and checks that a Claude session
   still runs only the fake `claude` and lists only Claude's provider; the
