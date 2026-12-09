@@ -1866,6 +1866,43 @@ async function companyRows() {
   };
 }
 
+describe('a session in use', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('gets its renewed cookie on the answer of a company route that extends it, and only then', async () => {
+    // Only `Date` is faked, so a day goes by in a moment while every timer runs as ever.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const signedInAt = Date.now();
+    vi.setSystemTime(signedInAt);
+    const owner = await harness.member('owner');
+    const { expiresIn } = (await harness.auth.$context).sessionConfig;
+    const teamsOf = () => harness.app.request('/api/teams', { headers: owner.headers });
+
+    // Better Auth extends a session in use about once a day: not yet.
+    vi.setSystemTime(signedInAt + 60 * 60 * 1000);
+    const unchanged = await teamsOf();
+    expect(unchanged.status).toBe(200);
+    expect(unchanged.headers.getSetCookie()).toEqual([]);
+
+    vi.setSystemTime(signedInAt + 2 * 24 * 60 * 60 * 1000);
+    const renewed = await teamsOf();
+    expect(renewed.status).toBe(200);
+    const setCookies = renewed.headers.getSetCookie();
+    expect(setCookies).toHaveLength(1);
+    expect(setCookies[0]).toContain(`Max-Age=${expiresIn}`);
+    // The session's cookie, with the same token as the browser holds (which the harness sends
+    // unencoded), so it lasts as long as the session's row.
+    expect(decodeURIComponent(setCookies[0]?.split(';')[0] ?? '')).toBe(
+      owner.headers.get('cookie'),
+    );
+
+    // Extended now, the next answer sets nothing.
+    expect((await teamsOf()).headers.getSetCookie()).toEqual([]);
+  });
+});
+
 describe('who is asking, read on every request', () => {
   it('refuses a change from a page whose workspace another tab switched, and writes nothing in either', async () => {
     const { owner, admin, general } = await acmeWithMembers();

@@ -285,20 +285,38 @@ export function createAuth(
 export type CloudAuth = ReturnType<typeof createAuth>;
 
 /**
- * A request's session as `SignedIn`, or null when it has none, or when its person's domain may no
- * longer sign in (`domainMayJoin`): a session opened before the domain was taken off the list
- * reaches nothing from then on, every company route included, as if signed out. One whose address
- * stopped being verified stays, as invites expect (`judgeAcceptance`).
+ * Reads a request's session from its `headers`. Reading a session in use extends it in the
+ * database about once a day (Better Auth's `updateAge`), and Better Auth renews its cookie then:
+ * each `Set-Cookie` line of that goes to `setCookie`, for the answer to carry, or the browser's
+ * cookie would still run out 7 days after sign-in. A read that finds no live session sets
+ * nothing, not even the clearing of a dead cookie: the answer to a request sent before a new
+ * sign-in would clear the new one, and a dead cookie runs out on its own.
+ */
+export type SessionReader<Session> = (
+  headers: Headers,
+  setCookie: (line: string) => void,
+) => Promise<Session | null>;
+
+/**
+ * A request's session as `SignedIn`, or null when it has none (`SessionReader`), or when its
+ * person's domain may no longer sign in (`domainMayJoin`): a session opened before the domain was
+ * taken off the list reaches nothing from then on, every company route included, as if signed
+ * out, and its cookie is not renewed. One whose address stopped being verified stays, as invites
+ * expect (`judgeAcceptance`).
  */
 export function currentSessionOf(
   auth: CloudAuth,
   allowed: AllowedDomains,
-): (headers: Headers) => Promise<SignedIn | null> {
-  return async (headers) => {
-    const signedIn = await auth.api.getSession({ headers });
+): SessionReader<SignedIn> {
+  return async (headers, setCookie) => {
+    const { headers: answer, response: signedIn } = await auth.api.getSession({
+      headers,
+      returnHeaders: true,
+    });
     if (!signedIn) return null;
     const { user, session } = signedIn;
     if (!domainMayJoin(user.email, allowed)) return null;
+    for (const line of answer?.getSetCookie() ?? []) setCookie(line);
     return {
       sessionId: session.id,
       person: { id: user.id, name: user.name, email: user.email, image: user.image ?? null },
@@ -310,12 +328,13 @@ export function currentSessionOf(
 /**
  * Who a request's session says is asking, as the company part takes it (its `WhoIsAsking`): the
  * person's id, the session's id and its active workspace, read from the database like every
- * session, and nothing else of the account. Null when the request has no session.
+ * session, and nothing else of the account. Null when the request has no session. The cookie a
+ * read renews goes to `setCookie`, as `currentSessionOf`'s does.
  */
 export function whoIsAskingOf(
   auth: CloudAuth,
   allowed: AllowedDomains,
-): (headers: Headers) => Promise<PersonAsking | null> {
+): SessionReader<PersonAsking> {
   const currentSession = currentSessionOf(auth, allowed);
-  return async (headers) => personAsking(await currentSession(headers));
+  return async (headers, setCookie) => personAsking(await currentSession(headers, setCookie));
 }

@@ -261,10 +261,51 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.package }}
           cache-to: type=gha,mode=max,scope=${{ matrix.package }}
 
+  # The API's HTTP suites again, on Postgres 18 as production runs it (Cloud SQL), where the
+  # package job runs them on PGlite: so a migration or a query only Postgres refuses, or a
+  # value the `pg` driver reads otherwise, fails here rather than in production, which every
+  # push to main deploys. The suites compose the app as main.ts does, through every store; the
+  # store tests stay on PGlite alone. Each app the suites start gets a database of its own,
+  # copied from one the chain migrated once through openDatabase and migrateDatabase
+  # (apps/cloud-api/src/testing/postgres.ts, which reaches no server but this machine's).
+  cloud-api-postgres:
+    name: API on Postgres
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.packages), '@consola/cloud-api')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        # Compose's major version, pinned to one release by its digest
+        # (tools/docker-images.test.mjs).
+        image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          # A stand-in, for this job's throwaway server alone.
+          POSTGRES_PASSWORD: sprocket-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --host 127.0.0.1 --username postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgres://postgres:sprocket-ci-only@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # The workspace packages the API imports, which its tests read from their dist/.
+      - name: Build what the API imports
+        run: pnpm exec turbo run build --filter='@consola/cloud-api^...'
+      - name: Test on Postgres
+        run: pnpm --filter @consola/cloud-api run test:postgres
+
   ci:
     name: CI
     if: always()
-    needs: [changes, lint, dependency-review, desktop, website, package]
+    needs: [changes, lint, dependency-review, desktop, website, package, cloud-api-postgres]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
