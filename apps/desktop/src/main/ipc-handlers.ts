@@ -101,6 +101,7 @@ import { HandoffStore } from './harnessSwitch/HandoffStore';
 import { HarnessSwitcher } from './harnessSwitch/HarnessSwitcher';
 import { SessionCleanupService } from './cleanup/SessionCleanupService';
 import { WorktreeCleanupService } from './worktreeCleanup';
+import type { SweepOptions } from './worktreeCleanup';
 import { WorktreeRebuilder } from './worktreeCleanup/WorktreeRebuilder';
 import { treeHeldByRun } from './worktreeCleanup/FactGatherer';
 import { sessionsNaming } from './worktreeCleanup/TreeIndex';
@@ -884,7 +885,10 @@ export function setupIpcHandlers(): boolean {
       }
       // The person's answer to the preview's choice, read from a boolean alone: anything else
       // leaves it to the rule.
-      const asked = (options as { removeWorktree?: unknown } | null | undefined)?.removeWorktree;
+      const asked =
+        typeof options === 'object' && options !== null && 'removeWorktree' in options
+          ? options.removeWorktree
+          : undefined;
       // Record first, then the PTY, shell and MCP endpoint — in main,
       // so the delete is whole even when no renderer sends the rest. When the
       // person asked for it, or with the "you delete the session" rule on
@@ -2300,27 +2304,29 @@ export function setupIpcHandlers(): boolean {
       typeof request === 'object' && request !== null ? request : {}
     ) as CleanupPreviewRequest;
     const rulesFor = proposedRules(asked);
-    return worktreeCleanup.scan({
-      ...(typeof asked.workspaceId === 'string' ? { workspaceId: asked.workspaceId } : {}),
-      ...(rulesFor ? { rulesFor } : {}),
-      // The person's own preview lists what no session names too; one of rules being turned on
-      // says only what the rules would do.
-      ...(asked.leftovers === true && !rulesFor ? { leftovers: true } : {}),
-    });
+    const options: SweepOptions = {};
+    if (typeof asked.workspaceId === 'string') options.workspaceId = asked.workspaceId;
+    if (rulesFor) options.rulesFor = rulesFor;
+    // The person's own preview lists what no session names too; one of rules being turned on
+    // says only what the rules would do.
+    if (asked.leftovers === true && !rulesFor) options.leftovers = true;
+    return worktreeCleanup.scan(options);
   });
   ipcMain.handle(
     IPC_CHANNELS.WORKTREE_CLEANUP_RUN,
     (_event, workspaceId: unknown, confirmed: unknown) => {
       // The orphans the person confirmed, by folder: no other worktree no session names goes.
-      const listed = (confirmed as { orphans?: unknown } | null | undefined)?.orphans;
+      const listed =
+        typeof confirmed === 'object' && confirmed !== null && 'orphans' in confirmed
+          ? confirmed.orphans
+          : undefined;
       const orphans = Array.isArray(listed)
         ? new Set(listed.filter((folder): folder is string => typeof folder === 'string'))
         : undefined;
-      return worktreeCleanup.sweep({
-        refreshPullRequests: true,
-        ...(typeof workspaceId === 'string' ? { workspaceId } : {}),
-        ...(orphans && orphans.size > 0 ? { orphans } : {}),
-      });
+      const options: SweepOptions = { refreshPullRequests: true };
+      if (typeof workspaceId === 'string') options.workspaceId = workspaceId;
+      if (orphans && orphans.size > 0) options.orphans = orphans;
+      return worktreeCleanup.sweep(options);
     },
   );
   ipcMain.handle(

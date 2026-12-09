@@ -158,11 +158,11 @@ class Rig {
       harnessId: 'claude',
       scopeId: `${workspaceId}-scope`,
       kind: 'interactive',
-      ...(cwd === undefined ? {} : { cwd }),
       createdAt: 0,
       lastActiveAt: NOW - 5 * DAY,
-      ...extra,
     };
+    if (cwd !== undefined) session.cwd = cwd;
+    Object.assign(session, extra);
     this.workspaces.find((workspace) => workspace.id === workspaceId)!.sessions.push(session);
     this.settledAt.set(id, NOW - 4 * DAY);
     return session;

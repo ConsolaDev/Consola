@@ -344,19 +344,36 @@ const absolute = (value: unknown): value is string =>
  */
 export function readWorktreesAnswer(value: unknown): MachineWorktrees | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-  const { worktrees, preparing } = value as Record<string, unknown>;
+  if (!('worktrees' in value) || !('preparing' in value)) return null;
+  const { worktrees, preparing } = value;
   if (!Array.isArray(worktrees) || !Array.isArray(preparing)) return null;
+  const entries: readonly unknown[] = worktrees;
   const read: MachineThreadWorktree[] = [];
-  for (const entry of worktrees as unknown[]) {
-    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return null;
-    const { threadId, parentThreadId, worktreePath } = entry as Record<string, unknown>;
-    if (typeof threadId !== 'string' || threadId === '') return null;
-    if (parentThreadId !== null && typeof parentThreadId !== 'string') return null;
-    if (!absolute(worktreePath)) return null;
-    read.push({ threadId, parentThreadId, worktreePath });
+  for (const entry of entries) {
+    const worktree = readThreadWorktree(entry);
+    if (!worktree) return null;
+    read.push(worktree);
   }
-  if (!(preparing as unknown[]).every(absolute)) return null;
-  return { worktrees: read, preparing: [...(preparing as string[])] };
+  const folders: readonly unknown[] = preparing;
+  const preparingRead: string[] = [];
+  for (const folder of folders) {
+    if (!absolute(folder)) return null;
+    preparingRead.push(folder);
+  }
+  return { worktrees: read, preparing: preparingRead };
+}
+
+/** One thread's entry of the listing, or null when it is not what main reads. */
+function readThreadWorktree(entry: unknown): MachineThreadWorktree | null {
+  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return null;
+  if (!('threadId' in entry) || !('parentThreadId' in entry) || !('worktreePath' in entry)) {
+    return null;
+  }
+  const { threadId, parentThreadId, worktreePath } = entry;
+  if (typeof threadId !== 'string' || threadId === '') return null;
+  if (parentThreadId !== null && typeof parentThreadId !== 'string') return null;
+  if (!absolute(worktreePath)) return null;
+  return { threadId, parentThreadId, worktreePath };
 }
 
 /** The worktrees the host's threads name, and the folders it is preparing. */

@@ -184,11 +184,11 @@ describe('startThreadTurn', () => {
         );
         const workspace = { type: 'worktree', baseRef: 'main', startFromOrigin: true } as const;
         for (const dispatchMode of [undefined, 'auto', 'start', 'steer'] as const) {
-          yield* startThreadTurn({
-            ...message,
-            ...(dispatchMode === undefined ? {} : { dispatchMode }),
-            workspace,
-          }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+          yield* startThreadTurn(
+            dispatchMode === undefined
+              ? { ...message, workspace }
+              : { ...message, dispatchMode, workspace },
+          ).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
         }
         yield* startThreadTurn({
           ...message,

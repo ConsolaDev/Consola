@@ -66,7 +66,8 @@ export class PullRequestResolver {
       return { workspace, session, driver, query: { repo, number } };
     }
 
-    const inspection = await this.deps.worktrees.inspect(folder!);
+    if (folder === undefined) return null;
+    const inspection = await this.deps.worktrees.inspect(folder);
     // A detached HEAD, a missing remote, or a remote on another host
     // leave nothing to look up — not a candidate rather than a guess.
     if (!inspection?.isLinkedWorktree || !inspection.remoteBranch || !inspection.originUrl) {

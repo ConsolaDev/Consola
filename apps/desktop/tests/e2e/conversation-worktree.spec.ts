@@ -7,6 +7,7 @@ import path from 'node:path';
 import { MOVED_ROW_PRESS_MS } from '../../src/renderer/sidebar/shiftGuard';
 import { EXIT_GRACE_MS } from '../../src/renderer/sidebar/workingExits';
 import { createBuiltInHarness } from '../../src/shared/harness';
+import type { Session } from '../../src/shared/workspace';
 import { createProfileDir, launchElectron, removeProfile, settingsChord } from './helpers/electron';
 import { infoSection } from './helpers/infoPanel';
 
@@ -378,7 +379,7 @@ test('a worktree no session uses goes only on Clean up now, once confirmed; one 
       ],
     }),
   );
-  const session = (fields: Record<string, unknown>) => ({
+  const session = (fields: Partial<Session>) => ({
     workspaceId: 'ws-orphans',
     hasStarted: false,
     harnessId: 'sprocket',

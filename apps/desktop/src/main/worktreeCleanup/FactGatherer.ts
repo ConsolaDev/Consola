@@ -377,11 +377,11 @@ export class FactGatherer {
       kind: session.kind,
       status: status === 'working' || status === 'needs-attention' ? status : 'idle',
       shown: this.sources.isShown(session.instanceId),
-      ...(this.sources.isOpenOnHost?.(session) === true ? { openOnHost: true } : {}),
       held: held.has(session.id),
       lastActiveAt: this.sources.lastActiveAt(session),
       optedOut: session.autoRemoveWorktree === 'never',
     };
+    if (this.sources.isOpenOnHost?.(session) === true) facts.openOnHost = true;
     const resolved = options.pullRequests?.get(session.id);
     if (resolved) facts.pullRequest = resolved.fact;
     const rules = this.sources.rules;

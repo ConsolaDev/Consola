@@ -486,15 +486,17 @@ export class WorktreeCleanupService {
         const finished = pullRequests.get(session.id)?.fact.kind === 'finished';
         const executions: Execution[] = [];
         for (const tree of trees) {
-          executions.push(
-            await this.executor.remove(tree, {
-              request: { ...request, targets: new Set(), finishedPullRequest: finished },
-              pullRequests,
-              env,
-              ...(conversation ? { excuseHost: true, exitWaitMs: CONVERSATION_EXIT_WAIT_MS } : {}),
-              claim: this.claimFor(conversation, new Set([session.id])),
-            }),
-          );
+          const options: GatherOptions = {
+            request: { ...request, targets: new Set(), finishedPullRequest: finished },
+            pullRequests,
+            env,
+            claim: this.claimFor(conversation, new Set([session.id])),
+          };
+          if (conversation) {
+            options.excuseHost = true;
+            options.exitWaitMs = CONVERSATION_EXIT_WAIT_MS;
+          }
+          executions.push(await this.executor.remove(tree, options));
         }
         executions.forEach((execution, index) => {
           if (execution.kind === 'kept') want(trees[index], execution.verdict.blockers[0]);
@@ -910,24 +912,26 @@ function entryFor(
     name: session.name,
     workspaceId: workspace.id,
   }));
+  let entry: CleanupEntry;
   if (verdict.decision === 'remove') {
-    return {
+    entry = {
       tree,
       sessions,
       decision: 'remove',
       reason: leftover === 'orphan' ? ORPHAN_REASON : describeTrigger(verdict.trigger),
       trigger: verdict.trigger,
-      ...(leftover ? { leftover } : {}),
+    };
+  } else {
+    const headline = verdict.blockers[0];
+    entry = {
+      tree,
+      sessions,
+      decision: 'keep',
+      reason: headline.detail.charAt(0).toUpperCase() + headline.detail.slice(1),
     };
   }
-  const headline = verdict.blockers[0];
-  return {
-    tree,
-    sessions,
-    decision: 'keep',
-    reason: headline.detail.charAt(0).toUpperCase() + headline.detail.slice(1),
-    ...(leftover ? { leftover } : {}),
-  };
+  if (leftover) entry.leftover = leftover;
+  return entry;
 }
 
 function plural(count: number, word: string): string {

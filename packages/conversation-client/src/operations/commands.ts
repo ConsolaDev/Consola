@@ -477,6 +477,19 @@ export const setThreadInteractionMode = Effect.fn('EnvironmentCommands.setThread
 
 const MANUAL_CONTINUATION_FALLBACK_TEXT = 'Continue where you left off.';
 
+type MessageDispatchCommand = Extract<OrchestrationV2Command, { type: 'message.dispatch' }>;
+
+/** The optional fields a first message that waits on its worktree carries, each only when set. */
+type DeferredStartFields = {
+  -readonly [K in
+    | 'context'
+    | 'idleCompaction'
+    | 'titleSeed'
+    | 'modelSelection'
+    | 'sourcePlanRef'
+    | 'freshContext']?: MessageDispatchCommand[K];
+};
+
 /** Sends the person's message to the thread, resent by its `commandId` after a lost socket. */
 export const startThreadTurn = Effect.fn('EnvironmentCommands.startThreadTurn')(function* (
   input: StartThreadTurnInput,
@@ -488,6 +501,16 @@ export const startThreadTurn = Effect.fn('EnvironmentCommands.startThreadTurn')(
 
   const requestedMode = input.dispatchMode ?? 'auto';
   if (input.workspace !== undefined) {
+    // Each field the message does not carry is left out, not sent as undefined.
+    const fields: DeferredStartFields = {};
+    if (context) fields.context = context;
+    if (input.message.idleCompaction !== undefined) {
+      fields.idleCompaction = input.message.idleCompaction;
+    }
+    if (input.titleSeed !== undefined) fields.titleSeed = input.titleSeed;
+    if (input.modelSelection !== undefined) fields.modelSelection = input.modelSelection;
+    if (input.sourceProposedPlan !== undefined) fields.sourcePlanRef = input.sourceProposedPlan;
+    if (input.freshContext) fields.freshContext = true;
     // No delivery intent: on a thread with no active run, an intent starts the message at once,
     // and the worktree would never be made.
     return yield* dispatchMessage(
@@ -499,17 +522,8 @@ export const startThreadTurn = Effect.fn('EnvironmentCommands.startThreadTurn')(
         threadId: input.threadId,
         messageId: input.message.messageId,
         text: input.message.text,
-        ...(context ? { context } : {}),
-        ...(input.message.idleCompaction === undefined
-          ? {}
-          : { idleCompaction: input.message.idleCompaction }),
         attachments,
-        ...(input.titleSeed === undefined ? {} : { titleSeed: input.titleSeed }),
-        ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
-        ...(input.sourceProposedPlan === undefined
-          ? {}
-          : { sourcePlanRef: input.sourceProposedPlan }),
-        ...(input.freshContext ? { freshContext: true } : {}),
+        ...fields,
         dispatchMode: { type: 'defer_start', workspaceStrategy: input.workspace },
       },
       resend,

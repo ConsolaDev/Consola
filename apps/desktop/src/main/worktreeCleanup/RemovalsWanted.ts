@@ -46,24 +46,25 @@ export class RemovalsWanted {
 
   constructor(
     private readonly file?: {
-      read(): unknown;
+      read(): RemovalsWantedStateFile | null;
       write(value: RemovalsWantedStateFile): void;
     },
   ) {}
 
   /** Reads the file, skipping anything malformed. Never fatal: a lost entry leaves its folder. */
   public load(): void {
-    let stored: unknown;
+    let stored: RemovalsWantedStateFile | null | undefined;
     try {
       stored = this.file?.read();
     } catch {
       return;
     }
-    const removals = (stored as { removals?: unknown } | null | undefined)?.removals;
+    // The file is what any build wrote, whatever its type says: each entry is checked as it is read.
+    const removals = stored?.removals;
     if (!Array.isArray(removals)) return;
-    for (const entry of removals as unknown[]) {
+    for (const entry of removals) {
       if (typeof entry !== 'object' || entry === null) continue;
-      const { path, sessionName, wantedAt } = entry as Record<string, unknown>;
+      const { path, sessionName, wantedAt } = entry;
       if (typeof path !== 'string' || !path.startsWith('/')) continue;
       if (typeof sessionName !== 'string' || typeof wantedAt !== 'number') continue;
       this.entries.set(path, { path, sessionName, wantedAt });
