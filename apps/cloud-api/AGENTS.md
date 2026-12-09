@@ -703,6 +703,20 @@ httpOnly), the session cookie's other attributes, 30 days, holding only the
 way (`google`, `github` or `email`, `signInMethodOf`). Nothing of it is
 written to the database, and signing out leaves it.
 
+**A session in use outlives its 7 days.** Better Auth extends a session in
+the database about once a day while it is used, and renews its cookie only on
+the answer to the request that extended it. So every read of a session hands
+on what it sets (`SessionReader`: `currentSessionOf`, `whoIsAskingOf`), and
+the routes put each `Set-Cookie` line on their answer: accounts' through
+`sessionOf`, company's through `requireCaller` and the GitHub callback
+(`answerSetting`). A reader that dropped them would leave the browser's cookie
+to run out 7 days after sign-in, however often the session is used. A read
+with no live session sets nothing, not even the clearing of a dead cookie: an
+answer to a request sent before a new sign-in would clear the new cookie. The
+contract declares no `Set-Cookie`, as it declares no `x-request-id`: any
+answer that read a session may carry one, and the edge passes it on as it
+came.
+
 **Whom the rate limit counts.** Better Auth limits sign-in per client address
 (three tries every ten seconds), which it reads from `x-forwarded-for`, a
 header any caller can write. So each request from a socket reaches Better Auth
