@@ -10,6 +10,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node --import @consola/logging/instrument dist/main.js",
     "test": "vitest run",
+    "test:postgres": "vitest run src/testing/postgres.test.ts src/testing/harness.test.ts src/*App.test.ts",
     "openapi:generate": "vitest run src/openapi.test.ts --update",
     "auth:generate": "pnpm dlx auth@1.7.27 generate --config src/accounts/adapters/auth/cli-config.ts --output src/accounts/adapters/persistence/auth-schema.ts --yes",
     "db:generate": "drizzle-kit generate",

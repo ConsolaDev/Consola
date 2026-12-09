@@ -273,11 +273,28 @@ export function createAuth(
 
 export type CloudAuth = ReturnType<typeof createAuth>;
 
-/** A request's session as `SignedIn`, or null when it has none. */
-export function currentSessionOf(auth: CloudAuth): (headers: Headers) => Promise<SignedIn | null> {
-  return async (headers) => {
-    const signedIn = await auth.api.getSession({ headers });
+/**
+ * Reads a request's session from its `headers`. Reading a session in use extends it in the
+ * database about once a day (Better Auth's `updateAge`), and Better Auth renews its cookie then:
+ * each `Set-Cookie` line of that goes to `setCookie`, for the answer to carry, or the browser's
+ * cookie would still run out 7 days after sign-in. A read that finds no live session sets
+ * nothing, not even the clearing of a dead cookie: the answer to a request sent before a new
+ * sign-in would clear the new one, and a dead cookie runs out on its own.
+ */
+export type SessionReader<Session> = (
+  headers: Headers,
+  setCookie: (line: string) => void,
+) => Promise<Session | null>;
+
+/** A request's session as `SignedIn`, or null when it has none (`SessionReader`). */
+export function currentSessionOf(auth: CloudAuth): SessionReader<SignedIn> {
+  return async (headers, setCookie) => {
+    const { headers: answer, response: signedIn } = await auth.api.getSession({
+      headers,
+      returnHeaders: true,
+    });
     if (!signedIn) return null;
+    for (const line of answer?.getSetCookie() ?? []) setCookie(line);
     const { user, session } = signedIn;
     return {
       sessionId: session.id,
@@ -290,9 +307,10 @@ export function currentSessionOf(auth: CloudAuth): (headers: Headers) => Promise
 /**
  * Who a request's session says is asking, as the company part takes it (its `WhoIsAsking`): the
  * person's id, the session's id and its active workspace, read from the database like every
- * session, and nothing else of the account. Null when the request has no session.
+ * session, and nothing else of the account. Null when the request has no session. The cookie a
+ * read renews goes to `setCookie`, as `currentSessionOf`'s does.
  */
-export function whoIsAskingOf(auth: CloudAuth): (headers: Headers) => Promise<PersonAsking | null> {
+export function whoIsAskingOf(auth: CloudAuth): SessionReader<PersonAsking> {
   const currentSession = currentSessionOf(auth);
-  return async (headers) => personAsking(await currentSession(headers));
+  return async (headers, setCookie) => personAsking(await currentSession(headers, setCookie));
 }

@@ -395,7 +395,13 @@ Each part is built in rings, and imports point inward only.
 - `src/persistence/database.ts` opens the one database (`openDatabase`:
   `pglite:memory`, `pglite:<folder>`, or `postgres://` through a pool, whose
   lost connections it logs at `warn` with their cause) and
-  migrates the one chain (`migrateDatabase`). Each part gets its Drizzle
+  migrates the one chain (`migrateDatabase`). A query that gets no
+  connection in `CONNECT_TIMEOUT_MS` (Postgres not answering, or the pool's
+  ten all busy) fails as `Could not get a database connection: …`, naming
+  both, with pg's error as its cause (a query's and a transaction's alike), so its request answers 500 in seconds instead of
+  waiting out Cloud Run's request timeout, and a start that cannot reach the
+  database fails in seconds too. Nothing bounds a query once it has its
+  connection: there is no statement or query timeout. Each part gets its Drizzle
   instance on the same client (`AppDatabase`: `accounts`, `company`), and
   types its stores over its own tables alone. The one schema (`SCHEMA`) is put
   together only here, where both parts' tables are visible, and this is where
@@ -717,6 +723,20 @@ session yields no provider token.
 - Migration `0020` cleared the tokens earlier builds kept. One written by an
   older build while a deploy rolls out still signs in, and the person's next
   sign-in clears it.
+
+**A session in use outlives its 7 days.** Better Auth extends a session in
+the database about once a day while it is used, and renews its cookie only on
+the answer to the request that extended it. So every read of a session hands
+on what it sets (`SessionReader`: `currentSessionOf`, `whoIsAskingOf`), and
+the routes put each `Set-Cookie` line on their answer: accounts' through
+`sessionOf`, company's through `requireCaller` and the GitHub callback
+(`answerSetting`). A reader that dropped them would leave the browser's cookie
+to run out 7 days after sign-in, however often the session is used. A read
+with no live session sets nothing, not even the clearing of a dead cookie: an
+answer to a request sent before a new sign-in would clear the new cookie. The
+contract declares no `Set-Cookie`, as it declares no `x-request-id`: any
+answer that read a session may carry one, and the edge passes it on as it
+came.
 
 **Whom the rate limit counts.** Better Auth limits sign-in per client address
 (three tries every ten seconds), which it reads from `x-forwarded-for`, a
@@ -3583,11 +3603,27 @@ The runner's routes are tested on a real server on port 0 (`@hono/node-server`'s
 links). `runnerPoolApp.test.ts` checks, for every test, that nothing logged
 holds a pool token, a model key, a host's credential or a git token.
 
+CI's `API on Postgres` job runs the HTTP suites again on Postgres 18, the
+major version production runs (`test:postgres`, with `TEST_DATABASE_URL`
+naming the job's own server), since PGlite accepts some SQL Postgres refuses,
+and the `pg` driver reads some values otherwise (a `bigint`, `count(*)`
+among them, as a string). With `TEST_DATABASE_URL` set, Vitest's global setup
+migrates a template database through `openDatabase` and `migrateDatabase`,
+as `main.ts` migrates production's, and `startApi` gives each app a database
+of its own, copied from it and dropped when the harness closes
+(`testing/postgres.ts`). It refuses any server but one on this machine,
+since it makes and drops `cloud_api_*` databases there: point it only at a
+throwaway Postgres, never compose's (`README.md`, "Tests and types").
+Without it, everything runs on PGlite, and `testing/postgres.test.ts` skips
+its checks of the server's version and of the chain on an empty database. A
+test that reads a raw result must hold on both. The store tests run on
+PGlite alone.
+
 PGlite runs one transaction at a time, so a test of what concurrent
-transactions do proves something only on a real Postgres. A compare-and-set
-is therefore also tested directly, on the store, and the locks of members and
-invites ("Members") are right by reading: a real-Postgres two-connection test
-is not part of the suite yet.
+transactions do proves something only on Postgres. A compare-and-set is
+therefore also tested directly, on the store, and the locks of members and
+invites ("Members") are right by reading: no test yet holds two connections
+to show one waiting on the other.
 
 ## Generated files
 

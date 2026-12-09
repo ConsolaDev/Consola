@@ -167,6 +167,28 @@ test('every base image is an exact version, pinned by its digest', () => {
   }
 });
 
+test("CI's services are exact versions pinned by their digests, its Postgres compose's major", () => {
+  const images = [...read('.github/workflows/ci.yml').matchAll(/^\s+image: (\S+)\s*$/gm)].map(
+    (match) => match[1],
+  );
+  assert.ok(images.length > 0, 'ci.yml runs a service');
+  for (const image of images) {
+    assert.match(
+      image,
+      /^[a-z0-9./-]+:\d+(\.\d+)+(-[a-z0-9.-]+)?@sha256:[0-9a-f]{64}$/,
+      `ci.yml: image ${image} names an exact tag and its digest (${BUMP})`,
+    );
+  }
+  // Compose names the major version production runs, so the API is tested on that version.
+  const major = /^\s+image: postgres:(\d+)\s*$/m.exec(read('compose.yaml'))?.[1];
+  assert.ok(major, "compose.yaml's Postgres names its major version");
+  const postgres = images.filter((image) => image.startsWith('postgres:'));
+  assert.ok(postgres.length > 0, 'ci.yml runs Postgres');
+  for (const image of postgres) {
+    assert.equal(image.split(/[:.]/)[1], major, `ci.yml: ${image}, where compose runs ${major}`);
+  }
+});
+
 test("every Dockerfile's frontend is one exact version, pinned by its digest", () => {
   const frontends = DOCKERFILES.map(({ path, text }) => {
     const first = text.split('\n')[0];
