@@ -41,6 +41,9 @@ allowBuilds:
   esbuild: true
   node-pty: true
   protobufjs: false
+  # The edge's wrangler brings workerd, whose script only checks the binary its optional
+  # dependency installs. The edge's build and deploy bundle with esbuild and never run it.
+  workerd: false
 
 overrides:
   '@hono/node-server@>=2.0.0 <2.1.6': 2.1.8

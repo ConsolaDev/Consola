@@ -1,0 +1,30 @@
+// Consola Cloud's edge (AGENTS.md beside this file). It holds no production value: the deploy
+// (scripts/deploy.mjs) writes every setting, the routes and the key into the version it uploads.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "consola-edge",
+  "main": "src/index.ts",
+  // The newest date the pinned wrangler's workerd knows, so a dry run and production agree.
+  "compatibility_date": "2026-11-23",
+  // Reached only on the routes the deploy names: no workers.dev address, no preview address.
+  "workers_dev": false,
+  "preview_urls": false,
+  "send_metrics": false,
+  // The web app's built page. Every request comes to the Worker first, which serves the page with
+  // its headers, and no route falls back to index.html: the app's routes are in the hash.
+  "assets": {
+    "directory": "../cloud-web/dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "none"
+  },
+  // Workers Logs keeps the Worker's own lines alone. An invocation log records each request's URL
+  // and headers, and a trace each fetch's URL: an invite's token travels in a path, an OAuth code
+  // in a query, and a session's cookie in a header, so neither is kept.
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false },
+    "traces": { "enabled": false }
+  },
+  "secrets": { "required": ["EDGE_PRIVATE_KEY"] }
+}

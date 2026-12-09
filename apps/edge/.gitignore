@@ -1,0 +1,2 @@
+# wrangler's own state and temporary files.
+.wrangler/
