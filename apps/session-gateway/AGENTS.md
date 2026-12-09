@@ -138,7 +138,10 @@ In order (`application/gateway.ts`):
 6. **Forwarding** (`domain/headers.ts`): to the host's address (the path
    joined as text, and checked to stay at that origin), with the browser's
    end-to-end headers and the sandbox's (`towardHost`), never a hop's, a
-   cookie, a proxy's, the request's id (`x-request-id`) or the browser's
+   cookie, a proxy's (`forwarded`, `x-forwarded-*`, `x-real-ip`), what the
+   edge and Cloud Run add (`cf-*`, `EDGE_HEADERS`: `cdn-loop`,
+   `x-serverless-authorization`, `x-cloud-trace-context`; `cf-connecting-ip`
+   is the person's address), the request's id (`x-request-id`) or the browser's
    `accept-encoding` (the gateway asks for the body as it is). Back, the answer streams with no hop's headers,
    cookies, `server`, `via`, `alt-svc` or the provider's `e2b-*`/`x-e2b-*`
    (`towardBrowser`). A redirect, a `403`, `502`, `503` or `504` (what a
@@ -365,8 +368,9 @@ a link's origin:
 7. **Forwarding** to the link's address (the path joined as text and checked to
    stay at that origin), with the browser's end-to-end headers and cookies but
    the gateway's own, and the sandbox's headers added (`towardLink`); never a
-   hop's, a proxy's (`x-forwarded-*`), the request's id or the browser's
-   `accept-encoding`. So
+   hop's, a proxy's (`forwarded`, `x-forwarded-*`, `x-real-ip`), what the edge
+   and Cloud Run add (as toward a host: a link's page is untrusted code), the
+   request's id or the browser's `accept-encoding`. So
    the person's credential never reaches the sandbox, and the sandbox's never
    reaches the browser. Back (`fromLink`), the page's own headers and status as
    they are (its redirects and errors are the page's), less a hop's, the
@@ -681,7 +685,9 @@ origin than `WEB_URL` cannot frame it (`frame-ancestors`).
 
 `src/forwardedHost.test.ts` starts it behind a proxy that names the host
 (`FORWARDED_HOST_HEADER`), with `Host` a run.app name: a request and a
-socket's upgrade routed by the header, which never reaches the host; one
+socket's upgrade routed by the header, which never reaches the host, nor
+does anything the edge or Cloud Run added (`sandboxLinks.test.ts` holds the
+same for a link's page); one
 without it refused as naming no session, even when `Host` names one, but for
 the health check; a header that is no host 400; and, unset, `Host` routing as
 before, the header naming nothing.

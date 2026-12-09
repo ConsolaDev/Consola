@@ -118,7 +118,7 @@ let config: GatewayConfig;
 let memory: MemoryLog;
 let nowMs: number;
 
-const start = (burst = 1000, timers?: Timers) => {
+const start = (burst = 1000, timers?: Timers, env: Record<string, string> = {}) => {
   config = loadConfig({
     GATEWAY_SECRET,
     API_URL: api.apiUrl,
@@ -127,6 +127,7 @@ const start = (burst = 1000, timers?: Timers) => {
     WEB_URL,
     PASS_PUBLIC_KEY: JSON.stringify(keys.publicJwk),
     PORT: '0',
+    ...env,
   });
   return startGateway(config, {
     log: memory.log,
@@ -223,6 +224,48 @@ async function visit(personId = PERSON): Promise<string> {
   expect(answer.status).toBe(303);
   return cookieOf(answer);
 }
+
+/** What the edge (Cloudflare) and Cloud Run add to a request, with what a proxy says of the client. */
+const EDGE_ADDED = {
+  'cf-connecting-ip': '203.0.113.7',
+  'cf-ipcountry': 'SE',
+  'cf-ray': '8f1c2d3e4f5a6b7c-ARN',
+  'cf-visitor': '{"scheme":"https"}',
+  'cdn-loop': 'cloudflare; loops=1',
+  'x-serverless-authorization': 'Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJlZGdlIn0',
+  'x-cloud-trace-context': '105445aa7843bc8bf206b12000100000/1;o=1',
+  forwarded: 'for=203.0.113.7;proto=https',
+  'x-forwarded-for': '203.0.113.7',
+  'x-forwarded-proto': 'https',
+  'x-real-ip': '203.0.113.7',
+};
+
+describe('behind the edge (FORWARDED_HOST_HEADER)', () => {
+  it("reaches a link by the edge's host header, and hands its page nothing the edge or Cloud Run added", async () => {
+    await gateway.close();
+    gateway = await start(1000, undefined, { FORWARDED_HOST_HEADER: 'x-consola-host' });
+    // As Cloud Run hands it on: Host is the gateway's own run.app name, never the link's.
+    const edge = {
+      host: 'session-gateway-sprocket-ew.a.run.app',
+      'x-consola-host': LINK,
+      ...EDGE_ADDED,
+    };
+    const grant = await signLinkGrant(keys, {
+      sessionId: SESSION,
+      port: PORT,
+      issuedAt: Math.floor(nowMs / 1000),
+    });
+    const first = await ask('GET', grantPath(grant), { headers: edge });
+    expect(first.status).toBe(303);
+    const page = await ask('GET', '/app', { headers: { ...edge, cookie: cookieOf(first) } });
+    expect(page.status).toBe(200);
+    const heard = dev.heard.at(-1)?.headers;
+    expect(heard?.[SANDBOX_HEADER]).toBe(SANDBOX_TOKEN);
+    for (const name of ['x-consola-host', ...Object.keys(EDGE_ADDED)]) {
+      expect([name, heard?.[name]]).toEqual([name, undefined]);
+    }
+  });
+});
 
 describe('a first visit with a grant', () => {
   it('is answered with the gateway’s cookie and the same place without the grant, the API asked for the person', async () => {

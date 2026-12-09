@@ -7,7 +7,7 @@ import {
   sandboxLinkOfLabel,
 } from '@consola/runner-protocol';
 import type { HostHeaders, SandboxLinkGrantClaims } from '@consola/runner-protocol';
-import { HOP_BY_HOP, REQUEST_ID } from './headers.js';
+import { EDGE_HEADERS, HOP_BY_HOP, isProxyFamily, REQUEST_ID } from './headers.js';
 import { CLOCK_SKEW_SECONDS } from './pass.js';
 
 export type { SandboxLinkGrantClaims } from '@consola/runner-protocol';
@@ -253,7 +253,10 @@ export function mayReachLink(
   return from !== null && from.sessionId === link.sessionId;
 }
 
-/** Headers a hop or a proxy sets, never the browser's to send on, and the gateway's request id. */
+/**
+ * Headers a hop, a proxy or the edge sets, never the browser's to send on (a link's page is
+ * untrusted code), and the gateway's request id.
+ */
 const NEVER_TOWARD_LINK = new Set<string>([
   ...HOP_BY_HOP,
   'host',
@@ -262,6 +265,7 @@ const NEVER_TOWARD_LINK = new Set<string>([
   'accept-encoding',
   'forwarded',
   'x-real-ip',
+  ...EDGE_HEADERS,
   REQUEST_ID,
 ]);
 
@@ -284,7 +288,7 @@ export function towardLink(incoming: Headers, sandbox: HostHeaders): Headers {
   const listed = connectionListed(incoming);
   const headers = new Headers();
   for (const [name, value] of incoming) {
-    if (NEVER_TOWARD_LINK.has(name) || listed.has(name) || name.startsWith('x-forwarded-')) {
+    if (NEVER_TOWARD_LINK.has(name) || listed.has(name) || isProxyFamily(name)) {
       continue;
     }
     headers.set(name, value);

@@ -34,6 +34,20 @@ const ADDRESS = (() => {
 const RUN_APP = 'session-gateway-sprocket-ew.a.run.app';
 /** The header the proxy in front sets, as production names it. */
 const NAMED_BY = 'x-consola-host';
+/** What the edge (Cloudflare) and Cloud Run add to a request, with what a proxy says of the client. */
+const EDGE_ADDED = {
+  'cf-connecting-ip': '203.0.113.7',
+  'cf-ipcountry': 'SE',
+  'cf-ray': '8f1c2d3e4f5a6b7c-ARN',
+  'cf-visitor': '{"scheme":"https"}',
+  'cdn-loop': 'cloudflare; loops=1',
+  'x-serverless-authorization': 'Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJlZGdlIn0',
+  'x-cloud-trace-context': '105445aa7843bc8bf206b12000100000/1;o=1',
+  forwarded: 'for=203.0.113.7;proto=https',
+  'x-forwarded-for': '203.0.113.7',
+  'x-forwarded-proto': 'https',
+  'x-real-ip': '203.0.113.7',
+};
 
 let keys: PassKeys;
 let api: FakeApi;
@@ -135,14 +149,19 @@ describe('with FORWARDED_HOST_HEADER', () => {
     expect(config.forwardedHostHeader).toBe(NAMED_BY);
   });
 
-  it("routes a request by the header while Host is the gateway's run.app name, and never hands the header on", async () => {
-    const answer = await ask('GET', '/.well-known/consola/environment', { [NAMED_BY]: ADDRESS });
+  it("routes a request by the header while Host is the gateway's run.app name, and hands the host neither it nor what the edge added", async () => {
+    const answer = await ask('GET', '/.well-known/consola/environment', {
+      [NAMED_BY]: ADDRESS,
+      ...EDGE_ADDED,
+    });
     expect(answer.status).toBe(200);
     expect(JSON.parse(answer.body)).toMatchObject({ label: 'Consola host' });
     expect(api.asked.routes).toEqual([SESSION]);
     const heard = host.heard.at(-1);
     expect(heard?.headers[SANDBOX_HEADER]).toBe(SANDBOX_TOKEN);
-    expect(heard?.headers[NAMED_BY]).toBeUndefined();
+    for (const name of [NAMED_BY, ...Object.keys(EDGE_ADDED)]) {
+      expect([name, heard?.headers[name]]).toEqual([name, undefined]);
+    }
   });
 
   it('routes a socket’s upgrade by the header, and relays its frames', async () => {
