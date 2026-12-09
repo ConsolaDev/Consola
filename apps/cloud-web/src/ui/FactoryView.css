@@ -114,8 +114,9 @@
   font-size: var(--font-size-sm);
 }
 
-/* An alias is a handle, so it is set as code is. */
-.factory-setting-alias {
+/* An alias is a handle, so it is set as code is. With `.input`, so it outweighs that rule's
+   `font: inherit`, which styles.css sets after this sheet. */
+.input.factory-setting-alias {
   font-family: var(--font-mono);
 }
 

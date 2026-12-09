@@ -80,8 +80,9 @@
   font-size: var(--font-size-md);
 }
 
-/* An alias is a handle, so it is set as code is. */
-.factory-dialog-alias {
+/* An alias is a handle, so it is set as code is. With `.input`, so it outweighs that rule's
+   `font: inherit`, which styles.css sets after this sheet. */
+.input.factory-dialog-alias {
   font-family: var(--font-mono);
 }
 
