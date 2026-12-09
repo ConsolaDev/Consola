@@ -1,7 +1,7 @@
 /**
  * The ways a person signs in, in the order the sign-in page offers them: Google, GitHub, and a
  * code sent to their email. Each signs in and signs up alike: the first sign-in with a verified
- * address makes the account (`mayJoin`).
+ * address makes the account (`joinRefusal`).
  */
 export const SIGN_IN_METHODS = ['google', 'github', 'email'] as const;
 export type SignInMethod = (typeof SIGN_IN_METHODS)[number];

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { APIError, betterAuth } from 'better-auth';
+import { createAuthMiddleware } from 'better-auth/api';
 import type { BetterAuthOptions, BetterAuthPlugin } from 'better-auth';
 import { emailOTP, lastLoginMethod, organization } from 'better-auth/plugins';
 import type { LastLoginMethodOptions } from 'better-auth/plugins';
@@ -10,10 +11,12 @@ import type {
   PeopleStore,
   SessionStore,
 } from '../../application/ports.js';
-import { accountToCreate, mayStartSession, sendSignInCode } from '../../application/signIn.js';
+import { accountToCreate, sendSignInCode, sessionRefusal } from '../../application/signIn.js';
 import { workspaceForNewSession } from '../../application/workspaces.js';
 import type { CloudConfig } from '../../../config.js';
 import { LOOPBACK_PROXIES } from '../../domain/clientAddress.js';
+import { domainMayJoin } from '../../domain/joinRule.js';
+import type { AllowedDomains, JoinRefusal } from '../../domain/joinRule.js';
 import { personAsking } from '../../domain/person.js';
 import type { PersonAsking, SignedIn } from '../../domain/person.js';
 import {
@@ -26,13 +29,33 @@ import type { Database } from '../persistence/database.js';
 import { schema } from '../persistence/schema.js';
 import type { Log } from '../../application/ports.js';
 
-// The code is what Google's or GitHub's callback sends the web app as `?error=`; without one the
-// callback answers the error as JSON instead of redirecting.
-const notAllowedToJoin = () =>
-  new APIError('FORBIDDEN', {
-    code: 'email_not_verified',
-    message: 'A verified email address is required.',
+const REFUSAL_MESSAGES: Record<JoinRefusal, string> = {
+  email_not_verified: 'A verified email address is required.',
+  early_access_only: 'Consola Cloud is in early access, open to a few companies for now.',
+};
+
+// The code is what Google's or GitHub's callback sends the web app as `?error=`, and what an
+// emailed code's routes answer; without one the callback answers the error as JSON instead of
+// redirecting.
+const notAllowedToJoin = (reason: JoinRefusal) =>
+  new APIError('FORBIDDEN', { code: reason, message: REFUSAL_MESSAGES[reason] });
+
+/**
+ * Refuses to email a code to an address whose domain may not sign in (`domainMayJoin`), before
+ * one is made, so the page can say why at once rather than wait for a code that would only be
+ * refused. It says only what the deployment allows, never whether the address has an account.
+ */
+function codesOnlyForAllowedDomains(allowed: AllowedDomains) {
+  return createAuthMiddleware(async (context) => {
+    if (context.path !== '/email-otp/send-verification-otp') return;
+    const body: unknown = context.body;
+    const email =
+      typeof body === 'object' && body !== null && 'email' in body ? body.email : undefined;
+    if (typeof email === 'string' && !domainMayJoin(email.trim(), allowed)) {
+      throw notAllowedToJoin('early_access_only');
+    }
   });
+}
 
 /**
  * Better Auth's organisation plugin, for its tables only: `organization`, `member`,
@@ -151,7 +174,7 @@ function rememberedSignIn() {
  */
 export type AuthSettings = Pick<
   CloudConfig,
-  'publicUrl' | 'authSecret' | 'google' | 'githubSignIn' | 'trustedProxies'
+  'publicUrl' | 'authSecret' | 'google' | 'githubSignIn' | 'trustedProxies' | 'allowedEmailDomains'
 >;
 
 /**
@@ -159,9 +182,10 @@ export type AuthSettings = Pick<
  * with Google, with GitHub when its sign-in app is configured (`githubSignIn`), and with a code
  * emailed to them when there is a mailer (`emailedCodes`); each makes the account the first time.
  * A person whose verified address is the same on two of them is one account: Better Auth links a
- * provider's account to theirs when the provider says the address is verified. `mayJoin` is asked
- * before an account is created (`accountToCreate`, which also names it) and before every new
- * session (`mayStartSession`). How a browser last signed in is remembered in a cookie the page
+ * provider's account to theirs when the provider says the address is verified. `joinRefusal` is
+ * asked before an account is created (`accountToCreate`, which also names it) and before every new
+ * session (`sessionRefusal`), and no code is emailed to an address at a domain it would turn away
+ * (`codesOnlyForAllowedDomains`). How a browser last signed in is remembered in a cookie the page
  * reads (`rememberedSignIn`). A new session starts in the workspace
  * `workspaceForNewSession` picks, or in none. Signing in joins no workspace. Every error Better
  * Auth would show on a page of its own goes to the web app instead, as `?error=<code>`. The
@@ -225,21 +249,27 @@ export function createAuth(
     database: drizzleAdapter(db, { provider: 'pg', schema }),
     disabledPaths,
     socialProviders,
+    hooks: { before: codesOnlyForAllowedDomains(config.allowedEmailDomains) },
     plugins: [tables, rememberedSignIn(), ...(codes ? [codes] : []), ...extraPlugins],
     databaseHooks: {
       user: {
         create: {
           before: async (user) => {
-            const account = accountToCreate(user);
-            if (account === null) throw notAllowedToJoin();
-            return { data: account };
+            const answer = accountToCreate(user, config.allowedEmailDomains);
+            if (answer.kind === 'refused') throw notAllowedToJoin(answer.reason);
+            return { data: answer.account };
           },
         },
       },
       session: {
         create: {
           before: async (session) => {
-            if (!(await mayStartSession(people, session.userId))) throw notAllowedToJoin();
+            const refusal = await sessionRefusal(
+              people,
+              config.allowedEmailDomains,
+              session.userId,
+            );
+            if (refusal !== null) throw notAllowedToJoin(refusal);
             const activeOrganizationId = await workspaceForNewSession(
               { memberships, sessions },
               session.userId,
@@ -254,12 +284,21 @@ export function createAuth(
 
 export type CloudAuth = ReturnType<typeof createAuth>;
 
-/** A request's session as `SignedIn`, or null when it has none. */
-export function currentSessionOf(auth: CloudAuth): (headers: Headers) => Promise<SignedIn | null> {
+/**
+ * A request's session as `SignedIn`, or null when it has none, or when its person's domain may no
+ * longer sign in (`domainMayJoin`): a session opened before the domain was taken off the list
+ * reaches nothing from then on, every company route included, as if signed out. One whose address
+ * stopped being verified stays, as invites expect (`judgeAcceptance`).
+ */
+export function currentSessionOf(
+  auth: CloudAuth,
+  allowed: AllowedDomains,
+): (headers: Headers) => Promise<SignedIn | null> {
   return async (headers) => {
     const signedIn = await auth.api.getSession({ headers });
     if (!signedIn) return null;
     const { user, session } = signedIn;
+    if (!domainMayJoin(user.email, allowed)) return null;
     return {
       sessionId: session.id,
       person: { id: user.id, name: user.name, email: user.email, image: user.image ?? null },
@@ -273,7 +312,10 @@ export function currentSessionOf(auth: CloudAuth): (headers: Headers) => Promise
  * person's id, the session's id and its active workspace, read from the database like every
  * session, and nothing else of the account. Null when the request has no session.
  */
-export function whoIsAskingOf(auth: CloudAuth): (headers: Headers) => Promise<PersonAsking | null> {
-  const currentSession = currentSessionOf(auth);
+export function whoIsAskingOf(
+  auth: CloudAuth,
+  allowed: AllowedDomains,
+): (headers: Headers) => Promise<PersonAsking | null> {
+  const currentSession = currentSessionOf(auth, allowed);
   return async (headers) => personAsking(await currentSession(headers));
 }

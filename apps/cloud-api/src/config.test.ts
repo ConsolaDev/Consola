@@ -39,6 +39,7 @@ describe('loadConfig', () => {
       port: 3100,
       trustedProxies: [],
       region: 'eu',
+      allowedEmailDomains: null,
       google: { clientId: 'id.apps.googleusercontent.com', clientSecret: 's' },
       githubSignIn: null,
       github: null,
@@ -347,6 +348,45 @@ describe('loadConfig', () => {
       ['fe80::1%eth0', '[fe80::1%25eth0]'],
     ])('%s is written in an address as %s', (host, expected) => {
       expect(hostInUrl(host)).toBe(expected);
+    });
+  });
+
+  describe('ALLOWED_EMAIL_DOMAINS', () => {
+    it('lets every verified address in when unset or empty', () => {
+      expect(loadConfig(valid).allowedEmailDomains).toBeNull();
+      expect(loadConfig({ ...valid, ALLOWED_EMAIL_DOMAINS: '' }).allowedEmailDomains).toBeNull();
+    });
+
+    it('reads domains separated by commas, lowercase', () => {
+      expect(
+        loadConfig({ ...valid, ALLOWED_EMAIL_DOMAINS: ' Sprocket.test, cog-wheel.example.test ,' })
+          .allowedEmailDomains,
+      ).toEqual(['sprocket.test', 'cog-wheel.example.test']);
+    });
+
+    it('refuses a list that names no domain, rather than let nobody in', () => {
+      expect(failureOf({ ...valid, ALLOWED_EMAIL_DOMAINS: ' , ' }).problems).toEqual([
+        'ALLOWED_EMAIL_DOMAINS: names no domain: list one at least, or leave it unset to let every verified address in',
+      ]);
+    });
+
+    it('refuses an address, naming it', () => {
+      expect(
+        failureOf({ ...valid, ALLOWED_EMAIL_DOMAINS: 'sprocket.test,@cogwheel.test' }).problems,
+      ).toEqual(['ALLOWED_EMAIL_DOMAINS: "@cogwheel.test" is an address: write its domain alone']);
+    });
+
+    it.each([
+      'sprocket',
+      'sprocket.test/',
+      'https://sprocket.test',
+      '-sprocket.test',
+      'sprocket..test',
+      'sprocket test',
+    ])('refuses %s, naming it', (entry) => {
+      expect(failureOf({ ...valid, ALLOWED_EMAIL_DOMAINS: entry }).problems).toEqual([
+        `ALLOWED_EMAIL_DOMAINS: "${entry}" is not a domain such as example.com`,
+      ]);
     });
   });
 
@@ -1134,6 +1174,7 @@ describe('secretsOf', () => {
     host: DEFAULT_HOST,
     port: 3100,
     trustedProxies: ['10.0.0.0/8'],
+    allowedEmailDomains: ['sprocket.test'],
     region: 'eu',
     google: { clientId: 'sprocket-google-client-id', clientSecret: 'sprocket-google-secret' },
     githubSignIn: { clientId: 'Ov23liSprocket', clientSecret: 'sprocket-sign-in-secret' },

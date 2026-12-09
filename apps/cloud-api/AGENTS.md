@@ -168,7 +168,7 @@ Each part is built in rings, and imports point inward only.
 ### accounts
 
 - `accounts/domain/` holds the rules and the types they speak of: who may join
-  (`mayJoin`), the ways to sign in and which a deployment offers
+  (`joinRule.ts`: `joinRefusal`, `domainMayJoin`), the ways to sign in and which a deployment offers
   (`signInMethods.ts`: `SIGN_IN_METHODS`, `offeredSignInMethods`, an emailed
   code's length, life and tries), a new account's name (`nameForNewAccount`
   in `person.ts`), a sign-in code's email (`signInCodeEmail.ts`), whom a
@@ -186,8 +186,8 @@ Each part is built in rings, and imports point inward only.
   TypeScript, with no I/O and no package.
 - `accounts/application/` holds the use cases (`createWorkspace`,
   `listMyWorkspaces`, `setActiveWorkspace`, `setWorkspaceIcon`,
-  `listActiveWorkspaceMembers`, `workspaceForNewSession`, `mayCreateAccount`,
-  `accountToCreate`, `mayStartSession`, `sendSignInCode`, `describeMe`,
+  `listActiveWorkspaceMembers`, `workspaceForNewSession`,
+  `accountToCreate`, `sessionRefusal`, `sendSignInCode`, `describeMe`,
   `readPreferences`, `setTheme`, `checkHealth`) and, in `ports.ts`, the
   stores and probes they need. A use case is a plain function that takes its
   ports first, and is handed what it cannot read itself: `createWorkspace` is
@@ -691,7 +691,28 @@ provider says the address is verified.
   `sendSignInCode`. The plugin answers every send alike, so a send that fails
   is only reported, in a line naming neither the address nor the code.
 
-Every new account goes through `accountToCreate`: `mayJoin` first, then its
+**Who may join** (`joinRefusal`): a verified address, and during early access
+one at a domain `ALLOWED_EMAIL_DOMAINS` lists (`config.allowedEmailDomains`,
+lowercase, matched exactly; unset lets every verified address in). It is asked
+before an account is made (`accountToCreate`) and before every new session
+(`sessionRefusal`), so every way to sign in meets it, an account made before
+the rule included. A refusal goes back as its code, `email_not_verified` or
+`early_access_only`, which the web app words. Two more places hold the domain
+alone, since nothing is verified yet or the session predates the rule:
+
+- **No code goes to another domain.** A global `before` hook
+  (`codesOnlyForAllowedDomains`) answers
+  `POST /api/auth/email-otp/send-verification-otp` 403 `early_access_only`
+  before a code is made. The plugin's own `sendVerificationOTP` cannot refuse:
+  Better Auth swallows what it throws. The answer says what the deployment
+  allows, never whether the address has an account.
+- **An open session at another domain reaches nothing.** `currentSessionOf`
+  reads such a session as none, so every route, company's included through
+  `whoIsAsking`, answers 401 `signed_out` from the next request on, without
+  deleting a row. A session whose address stopped being verified stays, as
+  invites expect (`judgeAcceptance`).
+
+Every new account goes through `accountToCreate`: `joinRefusal` first, then its
 name, `nameForNewAccount` (the provider's, or the one typed on the sign-up
 form, cleaned and cut to 80 characters; with none, the address before the
 `@`). `GET /api/sign-in/methods` (`offeredSignInMethods`) says which ways the

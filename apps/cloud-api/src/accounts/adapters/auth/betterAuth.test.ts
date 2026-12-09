@@ -19,6 +19,7 @@ describe('whoIsAskingOf', () => {
   it("is the session's person by id, the session's own id, and its active workspace", async () => {
     const whoIsAsking = whoIsAskingOf(
       authAnswering({ user, session: { id: 's-1', activeOrganizationId: 'acme' } }),
+      null,
     );
     expect(await whoIsAsking(new Headers())).toEqual({
       personId: 'dana',
@@ -31,6 +32,7 @@ describe('whoIsAskingOf', () => {
     for (const activeOrganizationId of [null, undefined]) {
       const whoIsAsking = whoIsAskingOf(
         authAnswering({ user, session: { id: 's-1', activeOrganizationId } }),
+        null,
       );
       expect(await whoIsAsking(new Headers())).toEqual({
         personId: 'dana',
@@ -41,7 +43,15 @@ describe('whoIsAskingOf', () => {
   });
 
   it('is null with no session', async () => {
-    expect(await whoIsAskingOf(authAnswering(null))(new Headers())).toBeNull();
+    expect(await whoIsAskingOf(authAnswering(null), null)(new Headers())).toBeNull();
+  });
+
+  it("is null once the session's domain may no longer sign in", async () => {
+    const answer = authAnswering({ user, session: { id: 's-1', activeOrganizationId: 'acme' } });
+    expect(await whoIsAskingOf(answer, ['sprocket.test'])(new Headers())).toBeNull();
+    expect(await whoIsAskingOf(answer, ['acme.test'])(new Headers())).toMatchObject({
+      personId: 'dana',
+    });
   });
 });
 

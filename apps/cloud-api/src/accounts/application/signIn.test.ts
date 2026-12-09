@@ -4,26 +4,27 @@ import type { Database } from '../adapters/persistence/database.js';
 import { schema } from '../adapters/persistence/schema.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
 import type { InvitationMailer } from './ports.js';
-import { accountToCreate, mayCreateAccount, mayStartSession, sendSignInCode } from './signIn.js';
-
-describe('mayCreateAccount', () => {
-  it('asks mayJoin', () => {
-    expect(mayCreateAccount({ emailVerified: true })).toBe(true);
-    expect(mayCreateAccount({ emailVerified: false })).toBe(false);
-  });
-});
+import { accountToCreate, sendSignInCode, sessionRefusal } from './signIn.js';
 
 describe('accountToCreate', () => {
-  it('is null when mayJoin turns the person away', () => {
-    expect(
-      accountToCreate({ emailVerified: false, name: 'Sam', email: 'sam@sprocket.test' }),
-    ).toBeNull();
+  it('says why when joinRefusal turns the person away', () => {
+    const sam = { emailVerified: false, name: 'Sam', email: 'sam@sprocket.test' };
+    expect(accountToCreate(sam, null)).toEqual({ kind: 'refused', reason: 'email_not_verified' });
+    expect(accountToCreate({ ...sam, emailVerified: true }, ['cogwheel.test'])).toEqual({
+      kind: 'refused',
+      reason: 'early_access_only',
+    });
   });
 
   it('keeps what the sign-in gave, and names the account', () => {
     const account = { emailVerified: true, name: '', email: 'dana@sprocket.test', image: 'x' };
-    expect(accountToCreate(account)).toEqual({ ...account, name: 'dana' });
-    expect(accountToCreate({ ...account, name: 'Dana Ortiz' })?.name).toBe('Dana Ortiz');
+    expect(accountToCreate(account, ['sprocket.test'])).toEqual({
+      kind: 'create',
+      account: { ...account, name: 'dana' },
+    });
+    expect(accountToCreate({ ...account, name: 'Dana Ortiz' }, null)).toMatchObject({
+      account: { name: 'Dana Ortiz' },
+    });
   });
 });
 
@@ -62,7 +63,7 @@ describe('sendSignInCode', () => {
   });
 });
 
-describe('mayStartSession', () => {
+describe('sessionRefusal', () => {
   let db: Database;
   let close: () => Promise<void>;
   let stores: ReturnType<typeof createDrizzleStores>;
@@ -81,14 +82,21 @@ describe('mayStartSession', () => {
   });
 
   it('lets a person whose email is verified in', async () => {
-    expect(await mayStartSession(stores.people, 'dana')).toBe(true);
+    expect(await sessionRefusal(stores.people, null, 'dana')).toBeNull();
+    expect(await sessionRefusal(stores.people, ['sprocket.test'], 'dana')).toBeNull();
   });
 
   it('turns away a person whose email is not verified', async () => {
-    expect(await mayStartSession(stores.people, 'sam')).toBe(false);
+    expect(await sessionRefusal(stores.people, null, 'sam')).toBe('email_not_verified');
+  });
+
+  it('turns away a person whose domain is no longer allowed', async () => {
+    expect(await sessionRefusal(stores.people, ['cogwheel.test'], 'dana')).toBe(
+      'early_access_only',
+    );
   });
 
   it('turns away a person who does not exist', async () => {
-    expect(await mayStartSession(stores.people, 'nobody')).toBe(false);
+    expect(await sessionRefusal(stores.people, null, 'nobody')).toBe('email_not_verified');
   });
 });
