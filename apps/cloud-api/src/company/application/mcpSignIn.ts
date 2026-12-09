@@ -47,7 +47,7 @@ import type { WellKnownKey } from '../domain/mcpWellKnown.js';
 import { lifeOf } from './mcpCredentials.js';
 import type { McpCredentials, RevokedToken } from './mcpCredentials.js';
 import { createPersonLimit } from './personLimit.js';
-import type { Clock, MembershipReader } from './ports.js';
+import type { Clock, Log, MembershipReader } from './ports.js';
 
 /*
  * Signing in to an MCP server (CON-270; "Cloud · Plan: MCP connections by signing in (step 6)"):
@@ -72,7 +72,7 @@ import type { Clock, MembershipReader } from './ports.js';
  *    keep, and those a new sign-in replaced, are revoked as far as the service answers, after the answer.
  *
  * Every request of it goes out through the relay's guard: the app never connects to a server or
- * its authorization server. No token, code, verifier or client secret is in an answer or a report
+ * its authorization server. No token, code, verifier or client secret is in an answer or a log
  * line, and the callback's answer is only ever the app's own page, with a result from a fixed list
  * and, once the sign-in is this person's and session's own, its connection's id.
  */
@@ -107,7 +107,7 @@ export type McpSignInPorts = {
   ) => Promise<TriedSignIn>;
   /** Reads the server's tools with the new token, once a sign-in is saved: the connection's Check. */
   afterSignIn: (target: { workspaceId: string; connectionId: string }) => Promise<void>;
-  report: (line: string) => void;
+  log: Log;
 };
 
 const NOT_ALLOWED = { kind: 'not-allowed' } as const;
@@ -239,7 +239,7 @@ export function createMcpSignIn(ports: McpSignInPorts) {
       (client) => client.issuer === oauth.issuer && client.clientId === oauth.client.clientId,
     );
 
-  /** A refusal at the service, for a report: ids and the OAuth error's code, as the relay names it. */
+  /** A refusal at the service, for the log: ids and the OAuth error's code, as the relay names it. */
   const refusedLine = (connectionId: string, workspaceId: string, at: string, code: string) =>
     `A sign-in to MCP connection ${connectionId} (workspace ${workspaceId}) was refused by its service as ${at} (${code}).`;
 
@@ -328,7 +328,13 @@ export function createMcpSignIn(ports: McpSignInPorts) {
       resource: oauth.resource,
     });
     if (answer.kind === 'refused') {
-      ports.report(refusedLine(connectionId, workspaceId, 'its code was exchanged', answer.code));
+      ports.log.warn(
+        refusedLine(connectionId, workspaceId, 'its code was exchanged', answer.code),
+        {
+          workspaceId,
+          connectionId,
+        },
+      );
       return end('refused');
     }
     if (answer.kind !== 'tokens') return end('unavailable');
@@ -371,10 +377,11 @@ export function createMcpSignIn(ports: McpSignInPorts) {
         const tried = await ports.trySignIn(connection, settings, accessToken);
         if (tried.kind !== 'works') {
           unkept();
-          ports.report(
+          ports.log.warn(
             `A sign-in to MCP connection ${connectionId} (workspace ${workspaceId}) replaced nothing: ${
               tried.kind === 'refused' ? 'its server refused it' : 'its server could not be asked'
             }.`,
+            { workspaceId, connectionId },
           );
           return end(tried.kind === 'refused' ? 'server_refused' : 'server_unchecked');
         }
@@ -421,9 +428,10 @@ export function createMcpSignIn(ports: McpSignInPorts) {
     if (outcome !== null) return end('connected');
     try {
       await ports.afterSignIn({ workspaceId, connectionId });
-    } catch {
-      ports.report(
+    } catch (error) {
+      ports.log.error(
         `Reading the tools of MCP connection ${connectionId} (workspace ${workspaceId}) after its sign-in failed.`,
+        { workspaceId, connectionId, err: error },
       );
     }
     return end('connected');
@@ -533,8 +541,9 @@ export function createMcpSignIn(ports: McpSignInPorts) {
           scope: offer.scope,
         });
         if (registered.kind === 'refused') {
-          ports.report(
+          ports.log.warn(
             refusedLine(connectionId, workspaceId, 'Consola registered there', registered.code),
+            { workspaceId, connectionId },
           );
           return {
             kind: 'registration-refused',

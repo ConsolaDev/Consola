@@ -16,8 +16,8 @@
  *   `fake.emit(bridge, 'onChanged', payload)` reaches every listener.
  *
  * Writes the renderer makes to records (`workspaceAPI.updateSession` and the
- * like) change the world and push it back, as main does, without main's field
- * filters, which main's own tests prove. Anything that needs a decision (a
+ * like) and to preferences change the world and push it back, as main does,
+ * without main's field filters, which main's own tests prove. Anything that needs a decision (a
  * harness switch, an automation's write) throws until a test scripts it, so
  * a test never passes on an answer it did not choose.
  *
@@ -30,6 +30,13 @@ import type { AttentionState } from '../../shared/attention';
 import type { BranchFacts } from '../../shared/branchFacts';
 import type { BranchPullRequestAnswer } from '../../shared/branchPullRequest';
 import type { BrowserSnapshotMessage } from '../../shared/browser';
+import {
+  withDefaultProfile,
+  withNewProfile,
+  withProfileRemoved,
+  withProfileRenamed,
+} from '../../shared/browserProfiles';
+import type { BrowserProfileSettings } from '../../shared/browserProfiles';
 import { DEFAULT_DIMENSIONS } from '../../shared/constants';
 import type { Harness } from '../../shared/harness';
 import type { Labs } from '../../shared/labs';
@@ -243,6 +250,22 @@ export function installFakeBridge(target: Window = window): FakeBridge {
     const result = change();
     publish();
     return Promise.resolve(structuredClone(result));
+  }
+
+  /** Changes the preferences, then pushes them whole to every window, as main does. */
+  function writePreferences(change: () => void): Promise<void> {
+    change();
+    emitTo('preferencesAPI', 'onChanged', [world.preferences]);
+    return Promise.resolve();
+  }
+
+  /** Changes the browser profiles by main's own rules (`browserProfiles.ts`), then pushes them. */
+  function writeProfiles(
+    change: (settings: BrowserProfileSettings) => BrowserProfileSettings,
+  ): Promise<void> {
+    return writePreferences(() => {
+      Object.assign(world.preferences, change(world.preferences));
+    });
   }
 
   function defaults(): Bridge {
@@ -639,27 +662,75 @@ export function installFakeBridge(target: Window = window): FakeBridge {
       },
       preferencesAPI: {
         get: async () => structuredClone(world.preferences),
-        setWorktreeCleanup: async (rules) => {
-          world.preferences.worktreeCleanup = rules;
+        setWorktreeCleanup: (rules) =>
+          writePreferences(() => {
+            world.preferences.worktreeCleanup = rules;
+          }),
+        setLinkTarget: (target) =>
+          writePreferences(() => {
+            world.preferences.linkTarget = target;
+          }),
+        setBrowserDefaultViewport: (viewport) =>
+          writePreferences(() => {
+            world.preferences.browserDefaultViewport = viewport;
+          }),
+        setAutoShowBrowser: (on) =>
+          writePreferences(() => {
+            world.preferences.autoShowBrowser = on;
+          }),
+        setBrowserDefaultZoom: (zoom) =>
+          writePreferences(() => {
+            world.preferences.browserDefaultZoom = zoom;
+          }),
+        setBrowserDefaultAppearance: (appearance) =>
+          writePreferences(() => {
+            world.preferences.browserDefaultAppearance = appearance;
+          }),
+        setAutoSettleDays: (days) =>
+          writePreferences(() => {
+            world.preferences.autoSettleDays = days;
+          }),
+        acknowledgeAutoSettle: () =>
+          writePreferences(() => {
+            world.preferences.hasExplainedAutoSettle = true;
+          }),
+        setSnoozePresets: (presets) =>
+          writePreferences(() => {
+            world.preferences.snoozePresets = presets;
+          }),
+        setSnoozeAtUsageLimit: (on) =>
+          writePreferences(() => {
+            world.preferences.snoozeAtUsageLimit = on;
+          }),
+        setConversationRuntimeMode: (mode) =>
+          writePreferences(() => {
+            world.preferences.conversationRuntimeMode = mode;
+          }),
+        addBrowserProfile: async () => {
+          const added = withNewProfile(world.preferences, generateUuid());
+          if (!added) return null;
+          await writeProfiles(() => added.settings);
+          return structuredClone(added.profile);
         },
-        setTerminalLinks: async (rule) => {
-          world.preferences.terminalLinks = rule;
-        },
-        setAutoSettleDays: async (days) => {
-          world.preferences.autoSettleDays = days;
-        },
-        acknowledgeAutoSettle: async () => {
-          world.preferences.hasExplainedAutoSettle = true;
-        },
-        setSnoozePresets: async (presets) => {
-          world.preferences.snoozePresets = presets;
-        },
-        setSnoozeAtUsageLimit: async (on) => {
-          world.preferences.snoozeAtUsageLimit = on;
-        },
-        setConversationRuntimeMode: async (mode) => {
-          world.preferences.conversationRuntimeMode = mode;
-        },
+        renameBrowserProfile: (id, name) =>
+          writeProfiles((settings) => withProfileRenamed(settings, id, name)),
+        setBrowserDefaultProfile: (id) =>
+          writeProfiles((settings) => withDefaultProfile(settings, id)),
+        // Main clears each workspace's partition of it; the renderer only waits.
+        clearBrowserProfileData: async () => {},
+        removeBrowserProfile: (id) => writeProfiles((settings) => withProfileRemoved(settings, id)),
+        setAgentBrowserAccess: (on) =>
+          writePreferences(() => {
+            world.preferences.agentBrowserAccess = on;
+          }),
+        setBrowserSearchEngine: (engine) =>
+          writePreferences(() => {
+            world.preferences.browserSearchEngine = engine;
+          }),
+        setBrowserCustomSearchUrl: (url) =>
+          writePreferences(() => {
+            world.preferences.browserCustomSearchUrl = url;
+          }),
         onChanged: listen('preferencesAPI', 'onChanged'),
       },
       worktreeCleanupAPI: {

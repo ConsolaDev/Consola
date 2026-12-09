@@ -31,6 +31,7 @@ describe('loadConfig', () => {
       passPublicKey: PUBLIC_JWK,
       appDocuments: null,
       links: null,
+      forwardedHostHeader: null,
       port: 3200,
       host: '127.0.0.1',
     });
@@ -150,6 +151,23 @@ describe('loadConfig', () => {
         WEB_URL: 'https://app.links.sprocket.test',
       }),
     ).toEqual([expect.stringMatching(/^SANDBOX_LINKS_URL: must not hold the web app/)]);
+  });
+
+  it('reads FORWARDED_HOST_HEADER as a header name, lowercase, and never host', () => {
+    expect(loadConfig({ ...valid, FORWARDED_HOST_HEADER: ' X-Consola-Host ' })).toMatchObject({
+      forwardedHostHeader: 'x-consola-host',
+    });
+    expect(loadConfig({ ...valid, FORWARDED_HOST_HEADER: '' }).forwardedHostHeader).toBeNull();
+    for (const notAName of ['x consola host', 'x-consola-host:', 'x-consola-host: a', 'x/host']) {
+      expect(problemsOf({ ...valid, FORWARDED_HOST_HEADER: notAName })).toEqual([
+        expect.stringMatching(/^FORWARDED_HOST_HEADER: must be the name of a header/),
+      ]);
+    }
+    for (const host of ['host', 'Host', 'HOST']) {
+      expect(problemsOf({ ...valid, FORWARDED_HOST_HEADER: host })).toEqual([
+        expect.stringMatching(/^FORWARDED_HOST_HEADER: must not be host/),
+      ]);
+    }
   });
 
   it('needs the secret, and a key with no private part', () => {

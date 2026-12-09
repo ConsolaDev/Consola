@@ -2,6 +2,7 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import {
   CONVERSATION_RECORD_BATCH_MAX_BYTES,
   readBatchCall,
+  readGiveUpCall,
   readLeaseCall,
   readSealCall,
   readUpdateCall,
@@ -16,6 +17,7 @@ import type { ClaimPorts } from '../../application/runnerClaims.js';
 import { claimSession, renewSession } from '../../application/runnerClaims.js';
 import {
   applyLeasedUpdate,
+  giveUpClaim,
   lookForWork,
   receiveLeasedRecord,
   releaseLease,
@@ -24,6 +26,7 @@ import { oneLineOf } from '../../domain/oneLine.js';
 import {
   getRunnerWork,
   postRunnerClaim,
+  postRunnerGiveUp,
   postRunnerRecordBatch,
   postRunnerRecordSeal,
   postRunnerRelease,
@@ -54,9 +57,13 @@ export const RUNNER_ROUTES = [
   postRunnerRecordBatch,
   postRunnerRecordSeal,
   postRunnerRelease,
+  postRunnerGiveUp,
 ];
 
-/** The most of a claim's, a renewal's, a seal's or a release's body the app reads, in bytes. */
+/**
+ * The most of a claim's, a renewal's, a seal's, a release's or a give-up's body the app reads, in
+ * bytes.
+ */
 export const RUNNER_BODY_MAX_BYTES = 64 * 1024;
 
 /**
@@ -135,8 +142,8 @@ export type RunnerRouteDeps = {
 /**
  * The runner's routes, on `app`. With no pool (no runner configured) every call is 401, as with a
  * wrong token. They take no session and no `x-consola-workspace`: a runner is no person. A store
- * that fails is answered 503 `unavailable` and logged by the route and the ids alone, never what it
- * threw, since a database's error can quote a sealed secret.
+ * that fails is answered 503 `unavailable` and logged at `error` by the route and the ids, with
+ * what it threw as `err`, which the logger scrubs of every secret the app holds.
  */
 export function registerRunnerRoutes(app: OpenAPIHono, deps: RunnerRouteDeps): void {
   const { pool } = deps;
@@ -159,10 +166,12 @@ export function registerRunnerRoutes(app: OpenAPIHono, deps: RunnerRouteDeps): v
 
   /** Says, on one line and cut, why a reader refused what `route` was sent. */
   const refusedBecause = (route: string, reason: string) =>
-    pool?.report(`The pool refused a runner's ${route}: ${oneLineOf(reason, REASON_MAX)}`);
-  /** Says that a store failed `route`, for `about`, and nothing of what it threw. */
-  const failedOn = (route: string, about: string) =>
-    pool?.report(`The pool could not answer a runner's ${route} for ${about}: a store failed.`);
+    pool?.log.warn(`The pool refused a runner's ${route}: ${oneLineOf(reason, REASON_MAX)}`);
+  /** Says that a store failed `route`, for `about`, with what it threw as `err`. */
+  const failedOn = (route: string, about: string, error: unknown) =>
+    pool?.log.error(`The pool could not answer a runner's ${route} for ${about}: a store failed.`, {
+      err: error,
+    });
   /** A session's id from a path, as a log line may hold it. */
   const named = (sessionId: string) => `session ${oneLineOf(sessionId, REASON_MAX)}`;
 
@@ -188,8 +197,8 @@ export function registerRunnerRoutes(app: OpenAPIHono, deps: RunnerRouteDeps): v
       let work: RunnerWork | null;
       try {
         work = await lookForWork(pool, query.value);
-      } catch {
-        failedOn('look for work', `runner ${query.value.runnerId}`);
+      } catch (error) {
+        failedOn('look for work', `runner ${query.value.runnerId}`, error);
         return unavailable(c);
       }
       if (work !== null) return c.json(work, 200, NO_STORE);
@@ -222,8 +231,8 @@ export function registerRunnerRoutes(app: OpenAPIHono, deps: RunnerRouteDeps): v
         case 'unavailable':
           return unavailable(c);
       }
-    } catch {
-      failedOn('claim', named(sessionId));
+    } catch (error) {
+      failedOn('claim', named(sessionId), error);
       return unavailable(c);
     }
   });
@@ -240,8 +249,8 @@ export function registerRunnerRoutes(app: OpenAPIHono, deps: RunnerRouteDeps): v
       const answer = await renewSession(pool, sessionId, call.value);
       if (answer.kind === 'lost') return lost(c);
       return c.json(answer.renewal, 200, NO_STORE);
-    } catch {
-      failedOn('renewal', named(sessionId));
+    } catch (error) {
+      failedOn('renewal', named(sessionId), error);
       return unavailable(c);
     }
   });
@@ -259,8 +268,8 @@ export function registerRunnerRoutes(app: OpenAPIHono, deps: RunnerRouteDeps): v
       try {
         if ((await applyLeasedUpdate(pool, sessionId, call.value)) === 'lost') return lost(c);
         return c.body(null, 204, NO_STORE);
-      } catch {
-        failedOn('update', named(sessionId));
+      } catch (error) {
+        failedOn('update', named(sessionId), error);
         return unavailable(c);
       }
     },
@@ -288,8 +297,8 @@ export function registerRunnerRoutes(app: OpenAPIHono, deps: RunnerRouteDeps): v
       }
       try {
         return recordAnswered(c, await receiveLeasedRecord(pool, sessionId, call.value));
-      } catch {
-        failedOn('record batch', named(sessionId));
+      } catch (error) {
+        failedOn('record batch', named(sessionId), error);
         return unavailable(c);
       }
     },
@@ -305,8 +314,8 @@ export function registerRunnerRoutes(app: OpenAPIHono, deps: RunnerRouteDeps): v
     }
     try {
       return recordAnswered(c, await receiveLeasedRecord(pool, sessionId, call.value));
-    } catch {
-      failedOn('record seal', named(sessionId));
+    } catch (error) {
+      failedOn('record seal', named(sessionId), error);
       return unavailable(c);
     }
   });
@@ -322,8 +331,28 @@ export function registerRunnerRoutes(app: OpenAPIHono, deps: RunnerRouteDeps): v
     try {
       if ((await releaseLease(pool, sessionId, call.value)) === 'lost') return lost(c);
       return c.body(null, 204, NO_STORE);
-    } catch {
-      failedOn('release', named(sessionId));
+    } catch (error) {
+      failedOn('release', named(sessionId), error);
+      return unavailable(c);
+    }
+  });
+
+  app.openapi({ ...postRunnerGiveUp, middleware: leaseCall }, async (c) => {
+    if (pool === null) return unavailable(c);
+    const { sessionId } = c.req.valid('param');
+    const call = readGiveUpCall(c.req.valid('json'));
+    if (!call.ok) {
+      refusedBecause('give-up', call.reason);
+      return invalid(c);
+    }
+    try {
+      const given = await giveUpClaim(pool, sessionId, call.value);
+      if (given === 'lost') return lost(c);
+      // A takeover's: refused, as a call the app reads and answers the same every time.
+      if (given === 'refused') return invalid(c);
+      return c.body(null, 204, NO_STORE);
+    } catch (error) {
+      failedOn('give-up', named(sessionId), error);
       return unavailable(c);
     }
   });

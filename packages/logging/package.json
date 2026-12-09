@@ -1,0 +1,48 @@
+{
+  "name": "@consola/logging",
+  "version": "0.0.0",
+  "private": true,
+  "description": "How Consola's cloud services log: one JSON line per event through pino, with secrets redacted by key and scrubbed from every line, the request's id, and OpenTelemetry tracing loaded with `node --import`.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    },
+    "./instrument": {
+      "types": "./dist/instrument.d.ts",
+      "default": "./dist/instrument.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/exporter-trace-otlp-http": "0.301.2",
+    "@opentelemetry/instrumentation-http": "0.301.2",
+    "@opentelemetry/instrumentation-undici": "0.35.1",
+    "@opentelemetry/resources": "3.1.1",
+    "@opentelemetry/sdk-node": "0.301.2",
+    "@opentelemetry/sdk-trace": "3.1.1",
+    "import-in-the-middle": "3.6.0",
+    "pino": "10.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.31",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12"
+  }
+}

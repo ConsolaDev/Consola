@@ -1,0 +1,12 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": {
+      // The commit the page's source link names (AGPL §13, build/commit.ts). Turborepo hands a
+      // task only the variables it declares, so without it a build handed CONSOLA_COMMIT would
+      // stamp git's HEAD instead, and a cached page could name another commit.
+      "env": ["$TURBO_EXTENDS$", "CONSOLA_COMMIT"]
+    }
+  }
+}

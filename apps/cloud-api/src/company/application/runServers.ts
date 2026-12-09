@@ -36,11 +36,11 @@ export function checkRunServers(
  * agents use none is handed over as it is, and no token is made. A run that uses some and cannot be
  * given its way to them ends `failed` with why, and nothing is sent: it never starts with fewer
  * servers than its agents' files name. The tokens are in the start alone, never in a row in the
- * clear, a report or an error: the shared pool keeps them sealed with the start's lease until a
+ * clear, a log line or an error: the shared pool keeps them sealed with the start's lease until a
  * runner claims it (`queueStart`). Answers the row as it is now.
  */
 export async function handAgentRun(
-  ports: Pick<AgentRunPorts, 'sessions' | 'pool' | 'clock' | 'relay' | 'report'>,
+  ports: Pick<AgentRunPorts, 'sessions' | 'pool' | 'clock' | 'relay' | 'log'>,
   session: CloudSession,
   start: AgentRun,
   servers: { factoryId: string; resolved: AgentServers },
@@ -67,11 +67,11 @@ export async function handAgentRun(
       agents: given,
     });
   } catch (error) {
-    // Its name alone: a database's error can quote what it was asked to write.
-    const why = error instanceof Error ? error.name : 'an unexpected error';
-    ports.report(
-      `The agent run ${session.id} did not start: its relay tokens were not made: ${why}`,
-    );
+    // Its kind alone: a cause could quote a token just made, which no scrub knows yet.
+    ports.log.error(`The agent run ${session.id} did not start: its relay tokens were not made.`, {
+      sessionId: session.id,
+      kind: error instanceof Error ? error.name : 'unknown',
+    });
     return endUnsent(
       ports,
       session,
@@ -88,7 +88,9 @@ export async function handAgentRun(
   }));
   const read = readAgentRun({ ...start, relay: { url: relay.url, agents } });
   if (!read.ok) {
-    ports.report(`The agent run ${session.id} did not start: the protocol refuses its relay.`);
+    ports.log.warn(`The agent run ${session.id} did not start: the protocol refuses its relay.`, {
+      sessionId: session.id,
+    });
     return endUnsent(ports, session, CELL_FAILURE_CODES.agentRunInvalid, null);
   }
   return queueOnPool(ports, session, read.value);

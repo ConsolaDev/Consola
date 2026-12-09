@@ -34,6 +34,8 @@ import type { ReactNode, UIEvent } from 'react';
 import { ConversationViewContext } from '../context.ts';
 import type { ConversationViewSettings } from '../context.ts';
 import type { ConversationAppHost } from '../apps/appHost.ts';
+import type { LinkClick } from '../links/linkClick.ts';
+import type { ConversationLinkMenu } from '../links/linkMenu.tsx';
 import type { ConversationSandboxLinks } from '../links/sandboxLinks.ts';
 import type { InlineSkill } from '@consola/conversation-client/shared/inline-skills';
 import { currentFailure as currentFailureOf } from '../items/failure.ts';
@@ -139,6 +141,18 @@ export interface ConversationTimelineProps {
   readonly onOpenFileChange?: ((change: OpenFileChange) => void) | undefined;
   /** The folder the session works in, which the paths in a row's label are shortened against. */
   readonly workspaceRoot?: string | undefined;
+  /**
+   * Is asked on a click of a web link the view draws, with the keys held and the button pressed
+   * (`LinkClick`), so the app can open it where its own setting says. True: the app opened it, and
+   * the page's own opening is stopped. False, or left out: the link opens apart from the page.
+   */
+  readonly onOpenLink?: ((url: string, click: LinkClick) => boolean) | undefined;
+  /**
+   * How the app opens a web link from its menu (a right-click, or the menu key or Shift+F10 on it):
+   * "Open in integrated browser" where it has `openInApp`, "Open in system browser", and "Copy
+   * Link". Without it, a link has no menu.
+   */
+  readonly linkMenu?: ConversationLinkMenu | undefined;
   /** Which steps are drawn (t3's setting): every one by default. */
   readonly toolCallVisibility?: ToolCallVisibility | undefined;
   /**
@@ -199,17 +213,28 @@ function scrollToEnd(element: HTMLElement, lastTop: { current: number }): void {
 }
 
 /**
- * The shape of a first message and its answer, under the line that says the conversation loads:
- * still, and drawn only once the load has taken a moment, so a quick one never flashes it. The
- * line says it all, so a screen reader is told nothing of it.
+ * The shape of a first message and its answer while the conversation loads, drawn as their rows
+ * will be: the person's bubble at the right with two lines in it, then the answer's first step and
+ * a paragraph, each line as thin as a line of text. It comes in only once the load has taken a
+ * moment, so a quick one never flashes it, and a light passes down its lines until the items come.
+ * The loading line says it all, so a screen reader is told nothing of it.
  */
 function MessagesPlaceholder() {
   return (
     <div aria-hidden="true" className="cui-timeline-placeholder">
-      <div className="cui-placeholder-message" />
-      <div className="cui-placeholder-line" />
-      <div className="cui-placeholder-line" />
-      <div className="cui-placeholder-line" />
+      <div className="cui-placeholder-ask">
+        <span className="cui-placeholder-bone" />
+        <span className="cui-placeholder-bone" />
+      </div>
+      <div className="cui-placeholder-answer">
+        <div className="cui-placeholder-step">
+          <span className="cui-placeholder-mark" />
+          <span className="cui-placeholder-bone" />
+        </div>
+        <span className="cui-placeholder-bone" />
+        <span className="cui-placeholder-bone" />
+        <span className="cui-placeholder-bone" />
+      </div>
     </div>
   );
 }
@@ -232,6 +257,8 @@ export function ConversationTimeline({
   itemSource,
   onOpenFileChange,
   workspaceRoot,
+  onOpenLink,
+  linkMenu,
   toolCallVisibility,
   onOpenSubagent,
   providers,
@@ -328,6 +355,8 @@ export function ConversationTimeline({
       itemSource,
       onOpenFileChange,
       workspaceRoot,
+      onOpenLink,
+      linkMenu,
     }),
     [
       imagePolicy,
@@ -346,6 +375,8 @@ export function ConversationTimeline({
       itemSource,
       onOpenFileChange,
       workspaceRoot,
+      onOpenLink,
+      linkMenu,
     ],
   );
   const { context: subagents, opensAt } = useSubagentsOf({
@@ -587,9 +618,15 @@ export function ConversationTimeline({
         : STATUS_LINES[status];
   const empty = entries.length === 0 && projection !== null && status !== 'loading';
   const loading = projection === null && status === 'loading';
+  // While the shape of messages stands in for the items, it says they load: the line is a screen
+  // reader's alone.
   const statusLine =
     line === undefined ? null : (
-      <div className="cui-timeline-status" data-status={status} role="status">
+      <div
+        className={loading ? 'cui-timeline-status cui-visually-hidden' : 'cui-timeline-status'}
+        data-status={status}
+        role="status"
+      >
         {line}
       </div>
     );

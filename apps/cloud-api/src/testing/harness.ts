@@ -3,6 +3,8 @@
 // only: nothing but a test imports this (`src/boundary.test.ts`), and the build leaves it out.
 
 import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import { PGlite } from '@electric-sql/pglite';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import { testUtils } from 'better-auth/plugins';
@@ -13,12 +15,14 @@ import { schema } from '../accounts/adapters/persistence/schema.js';
 import type { InvitationMailer } from '../accounts/application/ports.js';
 import { WORKSPACE_HEADER } from '../company/adapters/http/caller.js';
 import { composeApi } from '../compose.js';
-import type { Api } from '../compose.js';
-import { loadConfig } from '../config.js';
+import type { Log } from '@consola/logging';
+import type { Api, MakeLog } from '../compose.js';
+import { loadConfig, secretsOf } from '../config.js';
 import type { CloudConfig } from '../config.js';
 import { migrateDatabase, openDatabase, openPgliteDatabase } from '../persistence/database.js';
 import type { OpenDatabase } from '../persistence/database.js';
 import type { WorkspaceRole } from '../shared/workspaceRole.js';
+import { TEST_DATABASE_URL, testDatabase } from './postgres.js';
 
 /** Stand-ins, never real credentials: the least a configuration needs. */
 const TEST_ENVIRONMENT = {
@@ -102,9 +106,51 @@ export type Restarted = {
   config: CloudConfig;
 };
 
+/**
+ * What every app the harness composed has logged, through the logger's real redaction and scrub
+ * with the app's own secrets: each line parsed, its `msg`, and the text as written. `said` is
+ * every `msg` but the front door's access lines, which every request writes.
+ */
+export type Logged = {
+  lines(): Array<Record<string, unknown>>;
+  messages(): string[];
+  said(): string[];
+  text(): string;
+  /** What is logged from now on, read the same ways. */
+  since(): Logged;
+};
+
+/** The message of the front door's line for each answer (`createFrontDoor`). */
+const ACCESS_LINE = 'Answered a request.';
+
+/** What `logs` hold past each one's length in `from`, read as `Logged`. */
+function loggedIn(logs: readonly MemoryLog[], from: ReadonlyMap<MemoryLog, number>): Logged {
+  const texts = () => logs.map((memory) => memory.text().slice(from.get(memory) ?? 0));
+  const lines = () =>
+    texts()
+      .flatMap((text) => text.split('\n'))
+      .filter((line) => line !== '')
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+  const messages = () => lines().map((line) => String(line.msg));
+  return {
+    lines,
+    messages,
+    said: () => messages().filter((message) => message !== ACCESS_LINE),
+    text: () => texts().join(''),
+    since: () => loggedIn(logs, new Map(logs.map((memory) => [memory, memory.text().length]))),
+  };
+}
+
 export type Harness = {
   app: OpenAPIHono;
   auth: CloudAuth;
+  /** Everything logged so far, by the app and every restart of it. */
+  logged: Logged;
+  /**
+   * A logger that writes where the app's do, with its secrets, for a test that builds a piece of
+   * the app itself.
+   */
+  log: Log;
   /** The one database the app runs on, migrated, for a test that reads or writes it directly. */
   db: OpenDatabase;
   config: CloudConfig;
@@ -163,7 +209,9 @@ function migratedData(): Promise<File | Blob> {
 
 /**
  * The app, built through `composeApi` with Better Auth's `testUtils`, on a fresh in-memory
- * database migrated with the one chain. `environment` overrides the stand-in configuration, and
+ * database migrated with the one chain, or, when TEST_DATABASE_URL names a Postgres, on a database
+ * of its own there, copied from one the chain migrated (`testing/postgres.ts`) and dropped when the
+ * harness closes. `environment` overrides the stand-in configuration, and
  * `mailer` is the invitations' mailer (`recordingMailer`), here and after every `restart`: with
  * none, the app has none, as with no email configured, so no test ever reaches Resend. With
  * `pool`, the app runs the shared pool (`poolEnvironment`, under `environment`), here and after
@@ -177,17 +225,32 @@ export async function startApi(
     pool?: boolean;
   } = {},
 ): Promise<Harness> {
+  // Named before the configuration is read, and made only once it reads, so a suite that expects
+  // a configuration to be refused leaves no database behind.
+  const postgres = TEST_DATABASE_URL ? testDatabase(TEST_DATABASE_URL) : null;
   const base = options.pool
     ? { ...TEST_ENVIRONMENT, ...poolEnvironment() }
     : { ...TEST_ENVIRONMENT };
+  if (postgres) base.DATABASE_URL = postgres.url;
   const config = loadConfig({ ...base, ...options.environment });
   const mailer = options.mailer ?? null;
+  // Every logger the app makes writes into memory, with the secrets compose hands it, and so does
+  // the database's, as `main.ts` opens it.
+  const opening = memoryLog({ service: 'cloud-api', secrets: () => secretsOf(config) });
+  const logs: MemoryLog[] = [opening];
+  const makeLog: MakeLog = (logOptions) => {
+    const memory = memoryLog(logOptions);
+    logs.push(memory);
+    return memory.log;
+  };
+  const logged = loggedIn(logs, new Map());
+  await postgres?.create();
   const db =
     config.databaseUrl === TEST_ENVIRONMENT.DATABASE_URL
       ? openPgliteDatabase(new PGlite({ loadDataDir: await migratedData() }))
-      : openDatabase(config.databaseUrl);
+      : openDatabase(config.databaseUrl, opening.log);
   await migrateDatabase(db);
-  const api = await composeApi({ db, config, mailer }, [testUtils()]);
+  const api = await composeApi({ db, config, mailer, makeLog }, [testUtils()]);
   const { app, auth } = api;
   /** Every app composed on `db`, whose pools `close` closes. */
   const composed: Api[] = [api];
@@ -283,7 +346,9 @@ export async function startApi(
       ...options.environment,
       ...environment,
     });
-    const restarted = await composeApi({ db, config: restartedConfig, mailer }, [testUtils()]);
+    const restarted = await composeApi({ db, config: restartedConfig, mailer, makeLog }, [
+      testUtils(),
+    ]);
     composed.push(restarted);
     return { app: restarted.app, api: restarted, config: restartedConfig };
   }
@@ -294,6 +359,7 @@ export async function startApi(
       // Held polls and a sweep in flight end before the database does.
       for (const each of composed) await each.pool?.close();
       await db.close();
+      await postgres?.drop();
     })();
     return closing;
   }
@@ -301,6 +367,8 @@ export async function startApi(
   return {
     app,
     auth,
+    logged,
+    log: opening.log,
     db,
     config,
     api,

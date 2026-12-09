@@ -1,4 +1,5 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useState } from 'react';
+import type { ComponentProps, ComponentType } from 'react';
 import { isAgentRun, isEnded, requestFramingOf, sessionScreen } from '../domain/cloudSession';
 import type { CloudSession } from '../domain/cloudSession';
 import {
@@ -7,7 +8,9 @@ import {
   CONVERSATION_LOADING_WORDS,
 } from '../domain/cloudSessionMessages';
 import type { ChatFacts } from '../domain/runFacts';
-import { AgentRunReport } from './AgentRunReport';
+import type { ConversationShowing } from '../domain/sessionChat';
+import type { SessionChat as LoadedChat } from './SessionChat';
+import { SessionStarting } from './SessionStarting';
 import type { ChatAccess, ChatConnect } from './useCloudSession';
 import './SessionConversation.css';
 
@@ -20,18 +23,45 @@ function ChatNotLoaded() {
   );
 }
 
-// The chat (the view and the client) is most of the app's weight, so it loads only when there is
-// a conversation to show. A load that fails is logged before the page says so, so it can be
-// diagnosed.
-const SessionChat = lazy(() =>
-  import('./SessionChat').then(
-    (module) => ({ default: module.SessionChat }),
+// The chat (the view and the client) is most of the app's weight, so it loads only for a run's
+// page, which asks for it as it opens (`preloadSessionChat`), while the run and its session are
+// read. A load that fails is logged before the page says so, so it can be diagnosed.
+let chatLoad: Promise<{ default: typeof LoadedChat | typeof ChatNotLoaded }> | null = null;
+let loadedChat: typeof LoadedChat | null = null;
+
+function loadChat() {
+  chatLoad ??= import('./SessionChat').then(
+    (module) => {
+      loadedChat = module.SessionChat;
+      return { default: module.SessionChat };
+    },
     (error: unknown) => {
       console.error("A session's chat could not be loaded.", error);
       return { default: ChatNotLoaded };
     },
-  ),
-);
+  );
+  return chatLoad;
+}
+
+/** Starts loading the chat's code, once: a run's page asks as it opens. */
+export function preloadSessionChat(): void {
+  void loadChat();
+}
+
+const LazySessionChat = lazy(loadChat);
+
+/**
+ * The chat, drawn at once when its code is already here, so nothing suspends and no loading line
+ * comes and goes before it (React holds a boundary's content back for a moment once its fallback
+ * showed). Which of the two is fixed as it mounts: a component that changed would mount the chat
+ * again, and its connection with it.
+ */
+function SessionChat(props: ComponentProps<typeof LoadedChat>) {
+  const [Chat] = useState<ComponentType<ComponentProps<typeof LoadedChat>>>(
+    () => loadedChat ?? LazySessionChat,
+  );
+  return <Chat {...props} />;
+}
 
 /**
  * What a session's status shows (`sessionScreen`), below whatever names it, and its conversation.
@@ -42,12 +72,11 @@ const SessionChat = lazy(() =>
  * held while it ran stays mounted in the same place across the end, so the conversation on screen
  * does not change, and an ended session the page opens is read from its record alone. One that
  * never ran (its start failed: no host ever came up) has no conversation: its words alone. While it
- * starts, its words alone. An agent run's chat opens on its request, Consola's prompt to its
+ * starts, its sandbox drawn as it comes up beside its words (`SessionStarting`), and nothing else:
+ * nothing has run yet to report. An agent run's chat opens on its request, Consola's prompt to its
  * orchestrator introduced by what started the run and folded (`requestFramingOf`), and stands
  * alone: the run's info panel says the agents it dispatched, and a session that stopped as it
- * should says so only in the chat's own ended line (a failure's words stay). Until there is a
- * chat, the runner's last report of it stands under its words (`AgentRunReport`: the foreman's
- * result and the agents it dispatched).
+ * should says so only in the chat's own ended line (a failure's words stay).
  *
  * A run's page shows its session this way, in its main pane, from `useCloudSession`.
  */
@@ -56,7 +85,7 @@ export function SessionConversation({
   access,
   connect,
   onRetry,
-  onShowsConversation,
+  onConversation,
   onFacts,
 }: {
   session: CloudSession;
@@ -64,8 +93,8 @@ export function SessionConversation({
   connect: ChatConnect;
   /** Reads the session again, for a pass the API refused. */
   onRetry: () => void;
-  /** Told whether the chat has a conversation to show, as that changes. */
-  onShowsConversation?: (shows: boolean) => void;
+  /** Told whether the chat has a conversation to show, one on its way or none, as that changes. */
+  onConversation?: (showing: ConversationShowing) => void;
   /** Told what the chat knows of how the run ran, as that changes. */
   onFacts?: (facts: ChatFacts) => void;
 }) {
@@ -73,20 +102,15 @@ export function SessionConversation({
   const run = isAgentRun(session) ? session : null;
   const chat = access.kind === 'live' || access.kind === 'stored' ? access : null;
 
-  if (screen.kind === 'starting' || (screen.kind !== 'running' && chat === null)) {
-    // Starting, or ended with no conversation to read (it never ran, or its pass was refused): the words,
-    // then what the run reported, which stays.
-    const words = (
+  if (screen.kind === 'starting') {
+    return <SessionStarting words={screen.words} inLine={screen.inLine} />;
+  }
+  if (screen.kind !== 'running' && chat === null) {
+    // Ended with no conversation to read (it never ran): its words alone.
+    return (
       <p className="session-words" data-kind={screen.kind} role="status">
         {screen.words}
       </p>
-    );
-    if (!run) return words;
-    return (
-      <div className="agent-run-pane">
-        {words}
-        <AgentRunReport run={run} />
-      </div>
     );
   }
 
@@ -106,7 +130,8 @@ export function SessionConversation({
           <div className="session-chat">
             <Suspense
               fallback={
-                <p className="session-words" role="status">
+                // A wait: said only once it lasts (`data-waiting`, SessionConversation.css).
+                <p className="session-words" data-waiting="" role="status">
                   {chat.kind === 'live' ? CONNECTING_WORDS : CONVERSATION_LOADING_WORDS}
                 </p>
               }
@@ -119,7 +144,7 @@ export function SessionConversation({
                 agent={run ? run.origin.agent : null}
                 request={run ? requestFramingOf(run.origin) : null}
                 readsLinks={run === null}
-                onShowsConversation={onShowsConversation}
+                onConversation={onConversation}
                 onFacts={onFacts}
               />
             </Suspense>
@@ -132,7 +157,7 @@ export function SessionConversation({
             </button>
           </div>
         ) : (
-          <p className="session-words" role="status">
+          <p className="session-words" data-waiting="" role="status">
             {CONNECTING_WORDS}
           </p>
         )}

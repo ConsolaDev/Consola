@@ -286,9 +286,8 @@ reruns the live contract.
   it too; a public sandbox has none, and its ports need no header. Checked on
   2026-11-28 (e2b 2.64.0): without the header a locked port answers 403, a
   WebSocket's upgrade included, and with it the request goes through; a wrong
-  token is 403. The session gateway (Linear: "10.5 A session gateway:
-  sandboxes stay private, the browser reaches the host through Consola",
-  https://linear.app/consola/issue/CON-105) adds it for the browser.
+  token is 403. The session gateway (`apps/session-gateway`) adds it for
+  the browser.
 - **Errors.** A missing file or template is `not-found`; a sandbox E2B says
   is gone is `not-running` to a handle and `not-found` to `attach`; an id
   E2B calls invalid (400) is `not-found` to `attach` and nothing to stop.
@@ -309,7 +308,7 @@ reruns the live contract.
   `pnpm --filter @consola/sandbox template:build <name>` builds one on the
   account under its folder's name, which `create` then takes as `template`.
   `consola-base` holds git, gh and Node 26; the agent CLIs join it once the
-  runner's spec (21.3) lists them. E2B's `e2bdev/base` has a Node 20 of its
+  runner's spec lists them. E2B's `e2bdev/base` has a Node 20 of its
   own in `/usr/local`, which the default `PATH` finds before `/usr/bin`, so a
   template on it removes that Node before installing its own
   (`templates.test.ts`). One template lives elsewhere: the

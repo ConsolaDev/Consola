@@ -8,14 +8,14 @@ import path from 'node:path';
 import { createProfileDir, launchElectron, removeProfile } from './helpers/electron';
 
 /**
- * What an agent has running, in the info panel: the real app over the real machine host on a replay
- * (`tests/fixtures/machine-host-replay.cjs`) whose Claude leaves a command running in the
- * background (`CONSOLA_TEST_TOOL_CALLS`), and servers this test starts as the agent would have,
- * marked with the session's thread. One prints to the command's file, as what a command starts
- * does, so it is drawn under that command and ends with it; another stands on its own. The command
- * opens on what it prints, past its call and its turn, and is stopped by itself; a server opens in
- * the Browser tab. The replay stops no process, so the command's server outlives it, and then
- * stands on its own too.
+ * What an agent left running, in the info panel's Background section: the real app over the real
+ * machine host on a replay (`tests/fixtures/machine-host-replay.cjs`) whose Claude leaves a command
+ * running in the background (`CONSOLA_TEST_TOOL_CALLS`), and servers this test starts as the agent
+ * would have, marked with the session's thread. One prints to the command's file, as what a command
+ * starts does, so it is drawn under that command and ends with it; another stands on its own. The
+ * command opens on what it prints, past its call and its turn, and is stopped by itself; a server
+ * opens in the Browser tab. The replay stops no process, so the command's server outlives it, and
+ * then stands on its own too.
  */
 
 const REPLAY = path.resolve(__dirname, '../fixtures/machine-host-replay.cjs');
@@ -57,7 +57,7 @@ const startServer = (threadId: string, printsTo: number | 'ignore' = 'ignore') =
     child.once('message', (port) => resolve({ child, port: Number(port) }));
   });
 
-test('a command left running and a server are shown in the info panel, and stopped one by one', async () => {
+test('a command left running and a server are shown in the Background section, and stopped one by one', async () => {
   test.setTimeout(240_000);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'consola-running-'));
   const folder = path.join(root, 'catalog-portal');
@@ -173,7 +173,7 @@ test('a command left running and a server are shown in the info panel, and stopp
     // The servers the agent has open, and not the other session's. No command of theirs runs yet.
     await expect(server).toBeVisible({ timeout: 30_000 });
     await expect(aloneRow).toBeVisible();
-    await expect(section(page).getByRole('button', { name: 'Running · 2' })).toBeVisible();
+    await expect(section(page).getByRole('button', { name: 'Background · 2' })).toBeVisible();
     await expect(stopOf(name)).toHaveCount(1);
     await expect(section(page)).not.toContainText(`localhost:${other.port}`);
     // It took no keyboard.
@@ -190,7 +190,7 @@ test('a command left running and a server are shown in the info panel, and stopp
     const nested = section(page).locator('.info-running-server');
     await expect(nested).toHaveCount(1, { timeout: 30_000 });
     await expect(nested).toContainText(name);
-    await expect(section(page).getByRole('button', { name: 'Running · 2' })).toBeVisible();
+    await expect(section(page).getByRole('button', { name: 'Background · 2' })).toBeVisible();
     await expect(stopOf(name)).toHaveCount(0);
     await expect(stopOf(aloneName)).toHaveCount(1);
     // In the order a screen reader and the keyboard go: the command, its server, the other server.
@@ -225,12 +225,12 @@ test('a command left running and a server are shown in the info panel, and stopp
 
     // Folded, it counts what it last knew, and shows no row.
     await section(page)
-      .getByRole('button', { name: /^Running/ })
+      .getByRole('button', { name: /^Background/ })
       .click();
     await expect(section(page).locator('.info-row')).toHaveCount(0);
-    await expect(section(page).getByRole('button', { name: 'Running · 2' })).toBeVisible();
+    await expect(section(page).getByRole('button', { name: 'Background · 2' })).toBeVisible();
     await section(page)
-      .getByRole('button', { name: /^Running/ })
+      .getByRole('button', { name: /^Background/ })
       .click();
     await expect(server).toBeVisible({ timeout: 30_000 });
     await expect(row).toBeVisible();
@@ -259,7 +259,7 @@ test('a command left running and a server are shown in the info panel, and stopp
       expect(child.exitCode).toBeNull();
       expect(child.signalCode).toBeNull();
     }
-    await expect(section(page).getByRole('button', { name: 'Running · 1' })).toBeVisible();
+    await expect(section(page).getByRole('button', { name: 'Background · 1' })).toBeVisible();
 
     // The command's Stop stops it alone: its row leaves. The turn is long over and no other one
     // starts for it. Its server, which the replay leaves up, now stands on its own, with a Stop.
@@ -274,7 +274,7 @@ test('a command left running and a server are shown in the info panel, and stopp
 
     // Folded with only a server, after the window starts over, it is still there to open.
     await section(page)
-      .getByRole('button', { name: /^Running/ })
+      .getByRole('button', { name: /^Background/ })
       .click();
     await page.reload();
     await page
@@ -282,7 +282,7 @@ test('a command left running and a server are shown in the info panel, and stopp
       .getByRole('button', { name: /Sprocket/ })
       .click();
     await page.locator('.session-nav-item').filter({ hasText: 'Dev server' }).click();
-    const heading = section(page).getByRole('button', { name: 'Running · 1' });
+    const heading = section(page).getByRole('button', { name: 'Background · 1' });
     await expect(heading).toBeVisible({ timeout: 60_000 });
     await expect(section(page).locator('.info-row')).toHaveCount(0);
     await heading.click();

@@ -4,6 +4,7 @@ import type { StepToolSpec } from '@consola/automation-engine';
 import type { Labs } from '../../shared/labs';
 import type { Workspace } from '../../shared/workspace';
 import { browserRefusal } from '../browser/browserToolAccess';
+import type { AppBrowserAccess } from '../browser/browserToolAccess';
 import { agentContext } from '../tools/Tool';
 import type { ToolRegistry, ToolResult } from '../tools/Tool';
 import { mcpToolName } from './names';
@@ -26,6 +27,8 @@ export interface SessionServerDeps {
   /** Adds the in-app browser tools; called only when `browserRefusal` allows the session. */
   browserTools: { addTo(server: McpServer, sessionId: string): void };
   getWorkspaces(): Workspace[];
+  /** The app's preferences: its agent access, which a workspace follows unless it answers itself. */
+  preferences(): AppBrowserAccess;
   /** This computer's labs: whether it shows Automations, where some tools' answers wait. */
   labs: Pick<Labs, 'automations'>;
 }
@@ -108,9 +111,11 @@ export function buildSessionServer(sessionId: string, deps: SessionServerDeps): 
   }
 
   if (caller?.kind === 'conductor' && !readOnly) deps.conductorTools.addTo(server, sessionId);
-  // Browser access, unlike the kind, can be turned off later: the tools ask
-  // again on every call.
-  if (browserRefusal(workspace, caller) === null) deps.browserTools.addTo(server, sessionId);
+  // Browser access, unlike the kind, can be turned off later, in the workspace
+  // or in the app: the tools ask again on every call.
+  if (browserRefusal(workspace, caller, deps.preferences()) === null) {
+    deps.browserTools.addTo(server, sessionId);
+  }
 
   // Even for a read-only session: a step's outputs and documents reach
   // Consola only through these, scoped by its provenance, never its args.

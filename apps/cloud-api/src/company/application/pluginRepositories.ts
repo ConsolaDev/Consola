@@ -8,9 +8,8 @@ import type {
   TokenMintStore,
 } from './gitHubPorts.js';
 import { mintGitHubToken } from './gitHubTokens.js';
-import type { TokenMintLog } from './gitHubTokens.js';
 import type { FoldersAnswer, RepositoryReader, Unreadable, WantedFolder } from './pluginPorts.js';
-import type { Clock } from './ports.js';
+import type { Clock, Log } from './ports.js';
 
 /*
  * When Consola reads a GitHub repository with a workspace's own leave: a private marketplace's own
@@ -78,7 +77,7 @@ export type RepositoryAccessPorts = {
   mints: TokenMintStore;
   clock: Clock;
   limits: InstallationLimits;
-  log?: TokenMintLog;
+  log: Log;
 };
 
 /**

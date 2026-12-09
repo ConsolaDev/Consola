@@ -14,7 +14,6 @@ import { readInstalledSkills, recordAgentRun } from './agentRuns.js';
 import type { InstalledRead, RunKeeping } from './agentRuns.js';
 import type { AgentRunPorts, CloudSessionPorts } from './ports.js';
 import { checkRunServers, handAgentRun } from './runServers.js';
-import { whatFailed } from './slackEvents.js';
 
 /*
  * What every request for a factory's orchestrator checks before it starts, whoever made it: a
@@ -80,10 +79,7 @@ export type OrchestratorRefusal =
  *    as `about` says): a run never starts with fewer skills than its workspace installed.
  */
 export async function prepareOrchestratorStart(
-  ports: Pick<
-    AgentRunPorts,
-    'factories' | 'serversForRun' | 'pool' | 'installedPlugins' | 'report'
-  >,
+  ports: Pick<AgentRunPorts, 'factories' | 'serversForRun' | 'pool' | 'installedPlugins' | 'log'>,
   workspaceId: string,
   factory: Factory,
   about: string,
@@ -143,9 +139,10 @@ export async function failStart(
     await recordAgentRun(ports, held, facts);
     return held;
   } catch (error) {
-    ports.report(
-      `Run ${session.id} could not be ended after its start failed: ${whatFailed(error)}.`,
-    );
+    ports.log.error(`Run ${session.id} could not be ended after its start failed.`, {
+      sessionId: session.id,
+      err: error,
+    });
     return { ...session, ...changes };
   }
 }
@@ -257,7 +254,7 @@ async function handStart(
 ): Promise<Exclude<OrchestratorSessionOutcome, ServersRefusal>> {
   const { id, about, factory, prepared } = start;
   const leftOut = pluginsLeftOutLine(id, start.plugins, prepared.installed.names);
-  if (leftOut !== null) ports.report(leftOut);
+  if (leftOut !== null) ports.log.info(leftOut, { sessionId: id });
   let held: CloudSession;
   try {
     await first?.();
@@ -266,10 +263,14 @@ async function handStart(
       resolved: prepared.resolved,
     });
   } catch (error) {
-    ports.report(`Could not start ${about} as run ${id}: ${whatFailed(error)}.`);
+    ports.log.error(`Could not start ${about} as run ${id}.`, { sessionId: id, err: error });
     return { kind: 'start-failed', session: await failStart(ports, session, facts) };
   }
-  ports.report(`Started ${about} as run ${id}${handedOverWords(held)}.`);
+  if (held.status === 'failed') {
+    ports.log.warn(`Started ${about} as run ${id}${handedOverWords(held)}.`, { sessionId: id });
+  } else {
+    ports.log.info(`Started ${about} as run ${id}.`, { sessionId: id });
+  }
   return { kind: 'started', session: held };
 }
 
@@ -310,7 +311,10 @@ export async function startOrchestratorSessionWithRun(
   const recorded = recordOf(start);
   const problem = await saveWithRun(ports, recorded.session, recorded.facts);
   if (problem !== null) {
-    ports.report(`Did not start ${start.about} as run ${start.id}: not saved, ${problem}.`);
+    const line = `Did not start ${start.about} as run ${start.id}: not saved, ${problem.why}.`;
+    const fields = { sessionId: start.id, err: problem.err };
+    if (problem.err === undefined) ports.log.warn(line, fields);
+    else ports.log.error(line, fields);
     return { kind: 'not-saved' };
   }
   return handStart(ports, start, recorded);
@@ -319,23 +323,23 @@ export async function startOrchestratorSessionWithRun(
 /**
  * Saves a session and its run, both or neither (`insertWithRun`). Null once they are saved, else
  * why not, for the log alone: what the run's check refused (its fields), the store's refusal, or
- * what failed. Never throws.
+ * that the store failed, with what it threw as `err`. Never throws.
  */
 async function saveWithRun(
   ports: AgentRunPorts,
   session: CloudSession,
   facts: AgentRunFacts,
-): Promise<string | null> {
+): Promise<{ why: string; err?: unknown } | null> {
   const record = agentRunRecord(session, facts, isoOfSeconds(ports.clock.nowSeconds()));
-  if (record === null) return 'not an agent run';
+  if (record === null) return { why: 'not an agent run' };
   const checked = checkRun(record);
-  if (!checked.ok) return checked.problems.map((problem) => problem.field).join(', ');
+  if (!checked.ok) return { why: checked.problems.map((problem) => problem.field).join(', ') };
   try {
     const recording = await ports.sessions.insertWithRun(session, checked.run);
-    return recording === 'recorded' ? null : recording;
+    return recording === 'recorded' ? null : { why: recording };
   } catch (error) {
     await endIfSaved(ports, session);
-    return whatFailed(error);
+    return { why: 'the store failed', err: error };
   }
 }
 
@@ -347,13 +351,16 @@ async function saveWithRun(
  * holds (`runner_unreachable`).
  */
 async function endIfSaved(
-  ports: Pick<AgentRunPorts, 'sessions' | 'clock' | 'report'>,
+  ports: Pick<AgentRunPorts, 'sessions' | 'clock' | 'log'>,
   session: CloudSession,
 ): Promise<void> {
   try {
     const failure = startFailure(session, ports.clock.nowSeconds());
     await ports.sessions.update(session.id, 'starting', failure);
   } catch (error) {
-    ports.report(`Run ${session.id} could not be ended after its save: ${whatFailed(error)}.`);
+    ports.log.error(`Run ${session.id} could not be ended after its save.`, {
+      sessionId: session.id,
+      err: error,
+    });
   }
 }

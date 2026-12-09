@@ -114,7 +114,7 @@ a page does once it reads it stopped: the client lets the host go, a second
 message is refused (`ConversationEndedError`), and the record is read from the
 app's record route (`GET /api/cloud-sessions/{sessionId}/record`, the
 `ConversationRecordSource`): the real host printed it as it went and finished it
-when the runner asked, before the sandbox's stop (42.23, CON-191), so once the
+when the runner asked, before the sandbox's stop, so once the
 runner has sealed it the conversation switches to it (`stored`, from the
 `record`, `sealed` by the `runner` and whole), and what it shows is what was
 seen live, and the thread's end past it: the host stops its thread before it
@@ -198,9 +198,9 @@ thread as its live stream would be. It is whole because the runner asks the
 host to finish before it stops the sandbox (the template's finish script, which
 a local sandbox has too: SIGTERM, on which the stand-in prints its last word),
 as it does on E2B, whose stop destroys the sandbox at once
-(`packages/runner/AGENTS.md`, "A ready host finishes first").
+(`apps/runner/AGENTS.md`, "A ready host finishes first").
 
-The MCP app's case (42.46, CON-214) starts the runner again with its
+The MCP app's case starts the runner again with its
 sandboxes replaying t3's `claude_mcp_tool_presentation` fixture on the real
 host (`REPLAY_APP_SESSION_HOST`; `replaySession.ts` takes the stand-in server
 `replayScrapeApp` holds for that fixture, since a local sandbox gets none of
@@ -210,8 +210,8 @@ stops the session and reads it back from its record: sealed by the runner,
 whole, no document left out, its one app document named with its hash and the
 scrape's policy, and the stored conversation's tool row naming it. Then the app
 restarts with a gateway configured and app documents' origins
-(`APP_DOCUMENTS_URL`), and gives the person the document's address (42.45,
-CON-213): the session's app origin on the gateway
+(`APP_DOCUMENTS_URL`), and gives the person the document's address: the
+session's app origin on the gateway
 (`<id>-<tag>.apps.localhost`), with a grant whose `sub` is the person. Its
 gateway route (`GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}`,
 for that person) refuses a caller with no secret and answers the gateway's:
@@ -244,7 +244,7 @@ other cases), so the developer's `.env` fills none. The case needs
 (macOS's, systemd-resolved's) do; where it does not, it is skipped, and says
 so on stderr.
 
-The sandbox link's case (42.49, CON-217) restarts the app with a gateway and
+The sandbox link's case restarts the app with a gateway and
 `SANDBOX_LINKS_URL` (`http://{link}.links.localhost:<port>`), starts the
 runner again with its sandboxes running the stand-in host with `--link`
 (`@consola/runner`'s `src/testing/standInHost.ts`: a page on a port of its
@@ -262,7 +262,7 @@ shares it with the workspace and narrows it back; and once the session stops,
 the app lists it ended, gives no address and no route, and the gateway opens
 it no more. Like the gateway's case, it needs `*.localhost` to resolve.
 
-The relay's case (CON-269) runs a cloud agent run that reaches its factory's
+The relay's case runs a cloud agent run that reaches its factory's
 MCP server through the relay (`apps/relay`, built: its `dist/main.js`). With
 the app stopped, the test writes the GitHub App's installation the workspace
 holds into its folder (`github_installation`, installation `4242001`), starts
@@ -331,7 +331,7 @@ printed holds the relay's secret, the server's key, the sealing key or a token. 
   its variables, the model key among them.
 - **It uses the host's and the runner's testing rings by path**, as
   `@consola/conversation-ui`'s browser tests use the host's; `packages/host/AGENTS.md`
-  ("The rings") and `packages/runner/AGENTS.md` ("Tests") list what it
+  ("The rings") and `apps/runner/AGENTS.md` ("Tests") list what it
   reaches, so a change there runs this test too.
 
 ## Running it

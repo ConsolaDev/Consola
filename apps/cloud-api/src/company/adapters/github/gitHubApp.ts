@@ -3,6 +3,7 @@ import type { KeyObject } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { GitHubApp, GitHubTokenMinter, MintAnswer } from '../../application/gitHubPorts.js';
+import type { Log } from '../../application/ports.js';
 import type {
   GitHubInstallation,
   GitHubRepository,
@@ -197,24 +198,26 @@ function rateLimited(response: Response): boolean {
  * for metadata read, are kept in memory until five minutes before they expire. A token minted
  * for a caller (`mintToken`), narrowed to its repositories and permissions, is a new one each
  * time, never kept, and never the one the repositories are listed with. No token, code or
- * secret is ever logged: a failure logs the call and GitHub's status.
+ * secret is ever logged: a failure logs the call and GitHub's status. `heldTokens` names the
+ * installation tokens kept now, which the ring's logger scrubs from every line.
  */
 export function createGitHubApp(deps: {
   config: GitHubAppConfig;
   privateKey: KeyObject;
   fetch?: Fetch;
   now?: () => number;
-  log?: (line: string) => void;
+  /** Hears what GitHub refused or did not answer: the call and its status, a failure as `err`. */
+  log: Log;
   /** GitHub's REST API origin: https://api.github.com unless `GITHUB_API_URL` says (tests only). */
   apiUrl?: string;
-}): GitHubApp & GitHubTokenMinter {
+}): GitHubApp & GitHubTokenMinter & { heldTokens(): string[] } {
   const { config, privateKey } = deps;
   const API = new URL(deps.apiUrl ?? DEFAULT_API).origin;
   const call: Fetch = deps.fetch ?? ((input, init) => fetch(input, init));
   const now = deps.now ?? Date.now;
-  const log = deps.log ?? ((line: string) => console.error(line));
+  const { log } = deps;
   if (deps.apiUrl !== undefined) {
-    log(`GitHub's REST API is ${API} (GITHUB_API_URL), not ${DEFAULT_API}.`);
+    log.info(`GitHub's REST API is ${API} (GITHUB_API_URL), not ${DEFAULT_API}.`);
   }
   const installationTokens = new Map<number, { token: string; expiresAt: number }>();
   const repositoriesRead = new Map<number, { repositories: GitHubRepository[]; at: number }>();
@@ -259,8 +262,7 @@ export function createGitHubApp(deps: {
         redirect: 'error',
       });
     } catch (error) {
-      const reason = error instanceof Error ? error.name : 'error';
-      log(`GitHub did not answer ${what} (${reason}).`);
+      log.warn(`GitHub did not answer ${what}.`, { err: error });
       throw new Unanswered();
     }
   }
@@ -274,7 +276,9 @@ export function createGitHubApp(deps: {
     }
     const parsed = shape.safeParse(body);
     if (!parsed.success) {
-      log(`GitHub answered ${what} with a body Consola does not know (HTTP ${response.status}).`);
+      log.warn(
+        `GitHub answered ${what} with a body Consola does not know (HTTP ${response.status}).`,
+      );
       throw new Unanswered();
     }
     return parsed.data;
@@ -295,7 +299,7 @@ export function createGitHubApp(deps: {
       items.push(...more);
       if (items.length >= total || more.length < PER_PAGE) return items;
     }
-    log(`GitHub's answer to ${what} was cut at ${MAX_PAGES} pages.`);
+    log.warn(`GitHub's answer to ${what} was cut at ${MAX_PAGES} pages.`);
     return items;
   }
 
@@ -322,7 +326,7 @@ export function createGitHubApp(deps: {
         { method: 'DELETE', basic, body: { access_token: userToken } },
       );
       if (response.status !== 204) {
-        log(`GitHub did not revoke a person's token (HTTP ${response.status}).`);
+        log.warn(`GitHub did not revoke a person's token (HTTP ${response.status}).`);
       }
     } catch {
       // Logged by `request`; the token expires on its own.
@@ -347,13 +351,13 @@ export function createGitHubApp(deps: {
         body: { client_id: config.clientId, client_secret: config.clientSecret, code },
       });
       if (!response.ok) {
-        log(`GitHub refused ${what} (HTTP ${response.status}).`);
+        log.warn(`GitHub refused ${what} (HTTP ${response.status}).`);
         return { kind: 'unavailable' };
       }
       const answer = await jsonOf(what, response, USER_TOKEN);
       if ('error' in answer) {
         if (answer.error === 'bad_verification_code') return { kind: 'code-refused' };
-        log(`GitHub refused ${what}: ${answer.error.slice(0, 64)}.`);
+        log.warn(`GitHub refused ${what}: ${answer.error.slice(0, 64)}.`);
         return { kind: 'unavailable' };
       }
       userToken = answer.access_token;
@@ -366,7 +370,7 @@ export function createGitHubApp(deps: {
       return await read(userToken);
     } catch (error) {
       if (error instanceof Refused) {
-        log(`GitHub refused ${error.what} (HTTP ${error.status}).`);
+        log.warn(`GitHub refused ${error.what} (HTTP ${error.status}).`);
         return { kind: 'unavailable' };
       }
       if (error instanceof Unanswered) return { kind: 'unavailable' };
@@ -427,7 +431,7 @@ export function createGitHubApp(deps: {
     // Not a member (or not yet one) is 404; anything else unanswered says nothing.
     if (response.status === 404) return facts;
     if (!response.ok) {
-      log(
+      log.warn(
         `GitHub refused ${what} (HTTP ${response.status}). The app needs the Members organization permission (read) to tell an organisation's owners from its members.`,
       );
       throw new Unanswered();
@@ -455,7 +459,7 @@ export function createGitHubApp(deps: {
     // Uninstalled is 404; suspended is a 403 that says so. No other 403 or 429 is gone.
     if (await installationGoneOnMint(response)) return 'gone';
     if (response.status !== 201) {
-      log(`GitHub refused ${what} (HTTP ${response.status}).`);
+      log.warn(`GitHub refused ${what} (HTTP ${response.status}).`);
       throw new Unanswered();
     }
     const { token, expires_at } = await jsonOf(what, response, INSTALLATION_TOKEN);
@@ -472,7 +476,7 @@ export function createGitHubApp(deps: {
         token,
       });
       if (response.status !== 204) {
-        log(`GitHub did not revoke a narrowed token (HTTP ${response.status}).`);
+        log.warn(`GitHub did not revoke a narrowed token (HTTP ${response.status}).`);
       }
     } catch {
       // Logged by `request`; the token expires on its own within the hour.
@@ -499,11 +503,11 @@ export function createGitHubApp(deps: {
     if (await installationGoneOnMint(response)) return { kind: 'gone' };
     // A repository the installation does not cover, or a permission it was not granted.
     if (response.status === 422) {
-      log(`GitHub refused ${what} (HTTP 422).`);
+      log.warn(`GitHub refused ${what} (HTTP 422).`);
       return { kind: 'refused' };
     }
     if (response.status !== 201) {
-      log(`GitHub refused ${what} (HTTP ${response.status}).`);
+      log.warn(`GitHub refused ${what} (HTTP ${response.status}).`);
       return { kind: 'unavailable' };
     }
 
@@ -515,7 +519,7 @@ export function createGitHubApp(deps: {
     }
     const parsed = NARROWED_TOKEN.safeParse(body);
     if (!parsed.success) {
-      log(`GitHub answered ${what} with a body Consola does not know (HTTP 201).`);
+      log.warn(`GitHub answered ${what} with a body Consola does not know (HTTP 201).`);
       // A token in an answer that does not read is never left live.
       const token = (body as { token?: unknown } | undefined)?.token;
       if (typeof token === 'string' && token !== '') await revokeInstallationToken(token);
@@ -524,7 +528,7 @@ export function createGitHubApp(deps: {
     const { token, expires_at, permissions, repositories } = parsed.data;
     const expiresAt = Date.parse(expires_at);
     if (!Number.isFinite(expiresAt)) {
-      log(`GitHub answered ${what} with no time it expires.`);
+      log.warn(`GitHub answered ${what} with no time it expires.`);
       await revokeInstallationToken(token);
       return { kind: 'unavailable' };
     }
@@ -540,6 +544,7 @@ export function createGitHubApp(deps: {
   return {
     mintToken,
     revokeToken: revokeInstallationToken,
+    heldTokens: () => [...installationTokens.values()].map((kept) => kept.token),
 
     signInUrl(state) {
       // No `redirect_uri`: GitHub sends the person to the app's callback URL, the one the code
@@ -599,7 +604,7 @@ export function createGitHubApp(deps: {
         // other 403, so one is never a suspension: it reads as unavailable below.
         if (response.status === 404) return { kind: 'gone' };
         if (response.status !== 200) {
-          log(`GitHub refused ${what} (HTTP ${response.status}).`);
+          log.warn(`GitHub refused ${what} (HTTP ${response.status}).`);
           return { kind: 'unavailable' };
         }
         const body = await jsonOf(what, response, INSTALLATION);
@@ -652,7 +657,7 @@ export function createGitHubApp(deps: {
         if (error instanceof Refused) {
           // A token GitHub no longer takes is not kept for the next call.
           installationTokens.delete(installationId);
-          log(`GitHub refused ${what} (HTTP ${error.status}).`);
+          log.warn(`GitHub refused ${what} (HTTP ${error.status}).`);
           return { kind: 'unavailable' };
         }
         if (error instanceof Unanswered) return { kind: 'unavailable' };

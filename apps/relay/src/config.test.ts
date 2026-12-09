@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { relaySecrets } from './compose.js';
 import { ConfigError, loadConfig } from './config.js';
 
 const SECRET = 'sprocket-relay-secret-0123456789abcdef';
@@ -161,5 +162,24 @@ describe('loadConfig', () => {
       'RELAY_ALLOW_LOOPBACK',
     ]);
     expect(problems.join('\n')).not.toContain('short secret');
+  });
+});
+
+describe('the secrets the logger scrubs', () => {
+  /** Names that look secret but hold no secret, each with its reason. None yet. */
+  const NOT_SECRET: Record<string, string> = {};
+  const LOOKS_SECRET = /secret|key|token|password|credential/i;
+
+  it('hold every field of the configuration whose name looks secret', () => {
+    const config = loadConfig(valid);
+    const listed = relaySecrets(config)();
+    const secretLooking = Object.keys(config).filter(
+      (name) => LOOKS_SECRET.test(name) && !(name in NOT_SECRET),
+    );
+    expect(secretLooking).toContain('secret');
+    for (const name of secretLooking) {
+      const value = config[name as keyof typeof config];
+      expect([name, listed.includes(String(value))]).toEqual([name, true]);
+    }
   });
 });

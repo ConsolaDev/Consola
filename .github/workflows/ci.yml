@@ -77,8 +77,14 @@ jobs:
       # no other package (tools/closed-source-sdks.mjs).
       - name: Closed-source SDKs
         run: node .github/scripts/check-closed-source-sdks.mjs
+      # Every Dockerfile's Node, pnpm and Turborepo are the repository's pins
+      # among them (tools/docker-images.test.mjs).
       - name: Repository scripts' tests
         run: node --test '.github/scripts/*.test.mjs' 'tools/*.test.mjs' 'tools/*/*.test.mjs'
+      # The whole cloud's compose.yaml reads, with no .env, as compose reads
+      # it (it requires nothing at parse time, so `up -d postgres` needs none).
+      - name: Compose file
+        run: docker compose config --quiet
 
   # Fails a pull request that adds or updates a dependency with a known
   # vulnerability. Licences are checked by `lint`, from the installed tree.
@@ -229,11 +235,77 @@ jobs:
       # runs. Packages without the script skip it.
       - name: No closed-source SDK in a browser bundle
         run: pnpm --filter "$PACKAGE" run --if-present check:browser-bundle
+      # A package that ships as a container (a Dockerfile in its folder: the
+      # cloud's services) builds its image from this commit, from the
+      # repository's root, with buildx and GitHub's cache, and pushes it
+      # nowhere: images.yml pushes main's, from the same cache. Packages
+      # without a Dockerfile skip it.
+      - name: Image's Dockerfile
+        id: image
+        run: |
+          folder="$(pnpm --filter "$PACKAGE" exec pwd)"
+          if [[ -f "$folder/Dockerfile" ]]; then
+            echo "dockerfile=${folder#"$GITHUB_WORKSPACE/"}/Dockerfile" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Buildx
+        if: steps.image.outputs.dockerfile != ''
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Image
+        if: steps.image.outputs.dockerfile != ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ steps.image.outputs.dockerfile }}
+          push: false
+          build-args: CONSOLA_COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.package }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.package }}
+
+  # The API's HTTP suites again, on Postgres 18 as production runs it (Cloud SQL), where the
+  # package job runs them on PGlite: so a migration or a query only Postgres refuses, or a
+  # value the `pg` driver reads otherwise, fails here rather than in production, which every
+  # push to main deploys. The suites compose the app as main.ts does, through every store; the
+  # store tests stay on PGlite alone. Each app the suites start gets a database of its own,
+  # copied from one the chain migrated once through openDatabase and migrateDatabase
+  # (apps/cloud-api/src/testing/postgres.ts, which reaches no server but this machine's).
+  cloud-api-postgres:
+    name: API on Postgres
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.packages), '@consola/cloud-api')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        # Compose's major version, pinned to one release by its digest
+        # (tools/docker-images.test.mjs).
+        image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          # A stand-in, for this job's throwaway server alone.
+          POSTGRES_PASSWORD: sprocket-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --host 127.0.0.1 --username postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgres://postgres:sprocket-ci-only@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # The workspace packages the API imports, which its tests read from their dist/.
+      - name: Build what the API imports
+        run: pnpm exec turbo run build --filter='@consola/cloud-api^...'
+      - name: Test on Postgres
+        run: pnpm --filter @consola/cloud-api run test:postgres
 
   ci:
     name: CI
     if: always()
-    needs: [changes, lint, dependency-review, desktop, website, package]
+    needs: [changes, lint, dependency-review, desktop, website, package, cloud-api-postgres]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -16,11 +16,11 @@ import type {
   TokenMintStore,
 } from './gitHubPorts.js';
 import { mintGitHubToken } from './gitHubTokens.js';
-import type { TokenMintLog } from './gitHubTokens.js';
 import type {
   Clock,
   CoveredRepositories,
   GitPinAnswer,
+  Log,
   SessionGitTokens,
   SessionRepositories,
   SessionTokenOutcome,
@@ -34,7 +34,7 @@ export type SessionGitPorts = {
     | (Pick<GitHubApp, 'repositoriesOf' | 'installationPermissions'> & GitHubTokenMinter)
     | null;
   clock: Clock;
-  log?: TokenMintLog;
+  log: Log;
 };
 
 type Found = { name: Repository; pin: GitPin };

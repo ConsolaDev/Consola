@@ -6,6 +6,7 @@ import type { AgentGiven } from '../domain/runServers.js';
 import type { ConnectionStore, RelayTokens, RelayTokenStore } from './connectionPorts.js';
 import type { McpCredentials } from './mcpCredentials.js';
 import type { Clock, CloudSessionStore, Ids } from './ports.js';
+import type { Log } from './ports.js';
 
 /*
  * A run's way to its factory's MCP servers through the relay (CON-227). The app makes a token for
@@ -14,7 +15,7 @@ import type { Clock, CloudSessionStore, Ids } from './ports.js';
  * (`resolve`) and reports the calls agents made (`recordCalls`).
  *
  * `resolve` opens the connection's key, or its sign-in's access token (refreshed first when it is
- * close to its end, `McpCredentials`), to hand it to the relay, in the answer's headers. No report
+ * close to its end, `McpCredentials`), to hand it to the relay, in the answer's headers. No log
  * line holds the key, the token, the headers or the run's token: a line names ids alone.
  */
 
@@ -36,7 +37,7 @@ export type RelayRunPorts = {
   /** A recorded call's id. */
   ids: Ids;
   /** Hears what went wrong, by ids alone, one line each. */
-  report: (line: string) => void;
+  log: Log;
 };
 
 /** A run's start, as `mint` keeps it. */
@@ -166,8 +167,9 @@ export function createRelayRuns(ports: RelayRunPorts) {
       }
       if (credential.kind === 'needs_reconnect') return UNKNOWN;
       if (credential.kind === 'unavailable') {
-        ports.report(
+        ports.log.warn(
           `${about}: no credential could be had for it (no CONNECTION_SECRETS_KEY, or a refresh not answered), so the relay got none.`,
+          { workspaceId, connectionId, sessionId },
         );
         return UNAVAILABLE;
       }
@@ -196,7 +198,7 @@ export function createRelayRuns(ports: RelayRunPorts) {
 
     /**
      * Records the calls the relay reports, each with an id of its own and its run's factory. A
-     * call is dropped, and counted in one report line, when its session has no token in its
+     * call is dropped, and counted in one log line, when its session has no token in its
      * workspace, the run was not given its connection, or the connection is gone. Of the lists
      * kept (`tool` null), the newest live tool list per connection is noted (`noteLiveHash`),
      * equal to the checked one or not, but only when its list started after both the last Check
@@ -262,7 +264,7 @@ export function createRelayRuns(ports: RelayRunPorts) {
       await store.recordCalls(kept, notes);
       const dropped = calls.length - kept.length;
       if (dropped > 0) {
-        ports.report(
+        ports.log.warn(
           `Dropped ${dropped} of ${calls.length} calls the relay reported: their run, or its connection, is not here.`,
         );
       }

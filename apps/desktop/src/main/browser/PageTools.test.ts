@@ -8,8 +8,6 @@ function guest() {
     findInPage: vi.fn(),
     stopFindInPage: vi.fn(),
     openDevTools: vi.fn(),
-    setZoomLevel: vi.fn(),
-    getZoomLevel: vi.fn(() => 0),
     isDestroyed: () => false,
     capturePage: vi.fn(
       async (): Promise<{ isEmpty(): boolean; toPNG(): Buffer }> => ({
@@ -29,7 +27,6 @@ describe('PageTools', () => {
       tools.stopFind('t');
       tools.openDevTools('t');
     }).not.toThrow();
-    expect(tools.zoom('t', 'in')).toBe(0);
   });
 
   it('starts a search with no options and continues it with them', () => {

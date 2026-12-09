@@ -48,6 +48,7 @@ import {
   postRunnerClaim,
   postRunnerRecordBatch,
   postRunnerRecordSeal,
+  postRunnerGiveUp,
   postRunnerRelease,
   postRunnerRenew,
   postRunnerUpdate,
@@ -129,14 +130,17 @@ const secrets = () => [
 /** What a runner of the pool is handed, in a claim's or a renewal's answer and nowhere else. */
 const handedToRunners = () => [MODEL_KEY, TOKEN_PREFIX, ...gitHub.mints.map((mint) => mint.token)];
 
-/** Every line logged so far: through `console`, and written to the process's streams. */
+/**
+ * Every line logged so far: through the app's logger (`harness.logged`), through `console`, and
+ * written to the process's streams.
+ */
 function linesLogged(): string[] {
   const streamed = written.flatMap((spy) =>
     spy.mock.calls.map(([chunk]) =>
       typeof chunk === 'string' ? chunk : Buffer.from(chunk as Uint8Array).toString('utf8'),
     ),
   );
-  return [...logged, ...streamed];
+  return [...harness.logged.text().split('\n'), ...logged, ...streamed];
 }
 
 /**
@@ -301,6 +305,11 @@ function runner(runnerId: string, to?: Reach) {
       call(postRunnerRecordSeal, seal.sessionId, 'record/seal', { lease, seal }),
     release: (sessionId: string, lease: number) =>
       call(postRunnerRelease, sessionId, 'release', { lease }),
+    giveUp: (sessionId: string, lease: number, field?: string) => {
+      const body: Record<string, unknown> = { lease, reason: 'claim_unreadable' };
+      if (field !== undefined) body.field = field;
+      return call(postRunnerGiveUp, sessionId, 'give-up', body);
+    },
   };
 }
 
@@ -501,9 +510,14 @@ describe("the runner's routes refuse", () => {
       },
     ],
     [postRunnerRelease, sessionPath('s-1', 'release'), { runnerId: 'runner-a', lease: 1 }],
+    [
+      postRunnerGiveUp,
+      sessionPath('s-1', 'give-up'),
+      { runnerId: 'runner-a', lease: 0, reason: 'claim_unreadable' },
+    ],
   ];
 
-  it('are the seven the contract declares', () => {
+  it('are the eight the contract declares', () => {
     expect(RUNNER_ROUTES).toEqual(calls.map(([route]) => route));
   });
 
@@ -541,6 +555,7 @@ describe("the runner's routes refuse", () => {
       [postRunnerRecordBatch, sessionPath('s-1', 'record/batches'), RUNNER_RECORD_BODY_MAX_BYTES],
       [postRunnerRecordSeal, sessionPath('s-1', 'record/seal'), RUNNER_BODY_MAX_BYTES],
       [postRunnerRelease, sessionPath('s-1', 'release'), RUNNER_BODY_MAX_BYTES],
+      [postRunnerGiveUp, sessionPath('s-1', 'give-up'), RUNNER_BODY_MAX_BYTES],
     ] as const) {
       const padded = JSON.stringify({ ...lease, padding: 'x'.repeat(limit) });
       const answer = await asRunner(route, path, { body: padded });
@@ -594,17 +609,17 @@ describe("the runner's routes refuse", () => {
         { error: 'invalid_request' },
       ]);
     }
-    expect(logged.filter((line) => line.includes('`slots`'))).toHaveLength(1);
+    expect(harness.logged.said().filter((line) => line.includes('`slots`'))).toHaveLength(1);
 
     // A field the runner named is quoted in the reason: on one line, and cut.
     const named = `evil\n\u001b[31m${'x'.repeat(400)}`;
-    logged.length = 0;
+    const fresh = harness.logged.since();
     const answer = await asRunner(postRunnerClaim, sessionPath('s-1', 'claim'), {
       body: { runnerId: 'runner-a', lease: 0, [named]: true },
     });
     expect([answer.status, answer.body]).toEqual([400, { error: 'invalid_request' }]);
-    expect(logged).toHaveLength(1);
-    const [line] = logged;
+    expect(fresh.said()).toHaveLength(1);
+    const [line] = fresh.said();
     expect(line).not.toMatch(/\p{Cc}/u);
     expect(line).not.toContain('x'.repeat(250));
   });
@@ -704,6 +719,9 @@ describe('the pool end to end over HTTP', () => {
     const claimedAt = Math.floor(Date.now() / 1000);
     const claim = claimOf(await a.claim(id, 0), id);
     const [token] = sessionMints();
+    // In GitHub's stateless shape, past the 255 characters the protocol once capped a token at:
+    // the runner's own reader (`claimOf` reads the answer with `readSessionClaim`) takes it.
+    expect(token?.token.length).toBeGreaterThan(500);
     expect(claim).toEqual({
       lease: 1,
       leaseExpiresAt: expect.any(Number),
@@ -729,14 +747,11 @@ describe('the pool end to end over HTTP', () => {
     });
 
     // The answer lost on the wire: the runner claims again with the number it was offered, and
-    // gets the same lease with the same credentials, a token minted again.
+    // gets the same lease with the same credentials, the same token among them: GitHub is asked
+    // for none again, so no token minted for a lost answer is left live.
     const again = claimOf(await a.claim(id, 0), id);
-    const reminted = sessionMints()[1];
-    expect(again).toEqual({
-      ...claim,
-      gitToken: { token: reminted?.token, expiresAt: expect.any(Number) },
-    });
-    expect(reminted?.token).not.toBe(token?.token);
+    expect(again).toEqual(claim);
+    expect(sessionMints()).toHaveLength(1);
 
     // Another runner's claim at that number is too late.
     expect(await runner('runner-b').claim(id, 0)).toMatchObject({
@@ -999,6 +1014,15 @@ describe('the pool end to end over HTTP', () => {
     });
     expect(await leaseRow(id)).toMatchObject({ number: 3, runnerId: 'runner-b' });
 
+    // A takeover's claim is never given up: its session ran before it, and `claim_unreadable`
+    // says nothing ran. Refused, and nothing changes: its lease runs out instead.
+    expect(await b.giveUp(id, 2, 'gitToken.token')).toMatchObject({
+      status: 400,
+      body: { error: 'invalid_request' },
+    });
+    expect(await leaseRow(id)).toMatchObject({ number: 3, runnerId: 'runner-b', takeover: true });
+    expect(await sessionAs(owner, id)).toMatchObject({ errorCode: null });
+
     // The one that takes none over never heard of it: its poll is still held, and the next start
     // is what it is offered.
     expect(heardC).toBe(false);
@@ -1046,7 +1070,9 @@ describe('the pool end to end over HTTP', () => {
       },
     });
     expect([refused.status, refused.body]).toEqual([400, { error: 'invalid_request' }]);
-    expect(logged.some((line) => line.includes("The pool refused a runner's update"))).toBe(true);
+    expect(
+      harness.logged.said().some((line) => line.includes("The pool refused a runner's update")),
+    ).toBe(true);
     await a.update(id, lease, { status: 'stopped' });
     recordAnswerOf(await a.seal(lease, sealOf(id, 1)), id);
     const read = await harness.app.request(`/api/cloud-sessions/${id}/record`, {
@@ -1125,6 +1151,46 @@ describe("the pool's other answers", () => {
       },
     });
     expect([other.status, other.body]).toEqual([400, { error: 'invalid_request' }]);
+  });
+});
+
+describe('a claim its runner could not read', () => {
+  it('ends the session claim_unreadable, worded as a fault in Consola, and lets go of its lease', async () => {
+    const { owner, id, claim } = await claimedBy('runner-a');
+    const a = runner('runner-a');
+    expect(claim.lease).toBe(1);
+    const fresh = harness.logged.since();
+
+    // Another runner, or the lease's own number, gives nothing up.
+    expect(await runner('runner-b').giveUp(id, 0)).toMatchObject({
+      status: 409,
+      body: { error: 'lease_lost' },
+    });
+    expect(await a.giveUp(id, claim.lease)).toMatchObject({
+      status: 409,
+      body: { error: 'lease_lost' },
+    });
+    expect(await sessionAs(owner, id)).toMatchObject({ status: 'starting', errorCode: null });
+
+    // A value where a field's path goes is refused unread, and never logged.
+    const token = claim.gitToken?.token ?? '';
+    const refused = await a.giveUp(id, 0, token);
+    expect([refused.status, refused.body]).toEqual([400, { error: 'invalid_request' }]);
+    expect(fresh.text()).not.toContain(token);
+
+    // The runner gives up the claim it made at 0, naming the field its reader refused.
+    const answer = await a.giveUp(id, 0, 'gitToken.token');
+    expect(answer.status).toBe(204);
+    expect(answer.headers.get('cache-control')).toBe('no-store');
+    expect(await sessionAs(owner, id)).toMatchObject({
+      status: 'failed',
+      error: null,
+      errorCode: 'claim_unreadable',
+    });
+    expect(await leaseRow(id)).toBeUndefined();
+    expect(fresh.said().filter((line) => line.includes('`gitToken.token`'))).toHaveLength(1);
+    // Its claim made again finds the session ended.
+    expect(await a.claim(id, 0)).toMatchObject({ status: 410, body: { error: 'session_ended' } });
   });
 });
 

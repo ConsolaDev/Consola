@@ -13,11 +13,19 @@
 import { existsSync } from 'node:fs';
 import { connect } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { createLog } from '@consola/logging';
 import { createMembershipReader } from './accounts/adapters/persistence/membershipReader.js';
 import { createDrizzleStores } from './company/adapters/persistence/stores.js';
 import { seedEveryWorkspace } from './company/application/seedDemoRuns.js';
 import { CODE_REVIEW_TEAM_TEMPLATE } from './company/domain/factoryTemplates.js';
-import { ConfigError, hostInUrl, loadConfig, seedProbeHosts, seedRefusal } from './config.js';
+import {
+  ConfigError,
+  hostInUrl,
+  loadConfig,
+  secretsOf,
+  seedProbeHosts,
+  seedRefusal,
+} from './config.js';
 import type { CloudConfig } from './config.js';
 import { migrateDatabase, openDatabase } from './persistence/database.js';
 
@@ -25,8 +33,12 @@ const ENV_FILE = fileURLToPath(new URL('../.env', import.meta.url));
 
 if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 
-function refuse(why: string): never {
-  console.error(`The demo seed did not run: ${why}`);
+/** What the seed says, with every secret its configuration holds scrubbed once it is read. */
+let secrets: string[] = [];
+const log = createLog({ service: 'cloud-api', secrets: () => secrets });
+
+function refuse(why: string, fields: { problems?: string[] } = {}): never {
+  log.error(`The demo seed did not run: ${why}`, fields);
   process.exit(1);
 }
 
@@ -35,8 +47,9 @@ try {
   config = loadConfig(process.env);
 } catch (error) {
   if (!(error instanceof ConfigError)) throw error;
-  refuse(error.problems.join('; '));
+  refuse('the configuration is not valid.', { problems: error.problems });
 }
+secrets = secretsOf(config);
 
 const refusal = seedRefusal(config.databaseUrl);
 if (refusal !== null) refuse(refusal);
@@ -72,7 +85,7 @@ if (found) {
   );
 }
 
-const database = openDatabase(config.databaseUrl);
+const database = openDatabase(config.databaseUrl, log);
 try {
   await migrateDatabase(database);
   const stores = createDrizzleStores(database.company);
@@ -87,20 +100,22 @@ try {
     Date.now(),
   );
   if (seeded.length === 0) {
-    console.log(
+    log.info(
       'There is no workspace yet: sign in to the web app and make one, with the API running, then stop it and seed again.',
     );
   }
   const template = `"${CODE_REVIEW_TEAM_TEMPLATE.name}"`;
   for (const { workspaceId, template: team, agentRuns } of seeded) {
-    console.log(
+    log.info(
       team.kind === 'taken'
         ? `${workspaceId}: ${template} is a factory of another team than the first; left alone.`
         : `${workspaceId}: ${template} ${team.kind === 'unchanged' ? 'already holds the template' : team.kind}, at version ${team.version}.`,
+      { workspaceId },
     );
     if (agentRuns !== null) {
-      console.log(
+      log.info(
         `${workspaceId}: ${agentRuns.created} demo agent run(s) recorded, ${agentRuns.unchanged} already there, in Runs.`,
+        { workspaceId },
       );
     }
   }

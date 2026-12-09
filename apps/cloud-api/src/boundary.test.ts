@@ -21,7 +21,8 @@ import { describe, expect, it } from 'vitest';
  *   timers).
  * - **Workspace packages.** Only `@consola/runner-protocol` and `@consola/factory-spec`, by their
  *   entry points, and only from `company` (and the ring's tests, which drive it), and the latter
- *   from `catalog`, which reads plugins with it.
+ *   from `catalog`, which reads plugins with it; and the logger, `@consola/logging`, in the ring
+ *   and the adapters, with its `testing` entry in test code alone.
  * - **Tests** are exempt from the layer rules, since they wire real pieces together the way the
  *   ring does, except that a part's files, tests or not, leave their part only for what the parts
  *   share (`PART_MAY_REACH`: `shared/` and `config.ts`): never another part, and never the ring
@@ -334,8 +335,28 @@ const FACTORY_SPEC = '@consola/factory-spec';
 const SHARED_PACKAGES = new Set([RUNNER_PROTOCOL, FACTORY_SPEC]);
 
 /**
+ * The cloud services' logger (`@consola/logging`), by two entry points. Its main one makes the
+ * one logger and holds a request's id (`createLog`, `inRequest`, `requestIdFrom`): the ring and
+ * the adapters may import it, never `domain`, `application`, `shared` or `config`, which keep
+ * their part's own `Log` port. Its `testing` entry, the logger that writes into memory, is for test
+ * code and `testing/` alone. Nothing imports `instrument`, which `node --import` loads.
+ */
+const LOGGING = '@consola/logging';
+const LOGGING_TESTING = '@consola/logging/testing';
+const LOGGING_LAYERS = new Set([...RING, 'testing', ...ACCOUNTS_ADAPTERS, ...COMPANY_ADAPTERS]);
+
+/** Whether `file` may import `specifier`, one of `@consola/logging`'s. */
+function mayImportLogging(file: string, specifier: string): boolean {
+  const path = file.replace(SOURCE_EXTENSION, '');
+  if (specifier === LOGGING_TESTING) return isTestFile(file) || path.startsWith('testing/');
+  const layer = layerOf(path);
+  return specifier === LOGGING && layer !== null && LOGGING_LAYERS.has(layer.at);
+}
+
+/**
  * What every file, tests included, may never import: another app or a workspace package but the
- * shared ones (`consola` is the desktop app's name), and t3's own packages (`@t3tools/*`, and
+ * shared ones and the logger where it may go (`consola` is the desktop app's name), and t3's own
+ * packages (`@t3tools/*`, and
  * `t3`, its server).
  */
 const NEVER = ['@consola/*', 'consola', '@t3tools/*', 't3'];
@@ -548,6 +569,7 @@ function violationsOf(file: string, source: string): string[] {
       if (part === 'catalog') return specifier !== FACTORY_SPEC;
       return !(part === 'company' || (test && part === null));
     }
+    if (packageName(specifier) === LOGGING) return !mayImportLogging(file, specifier);
     if (NEVER.some((pattern) => matches(pattern, specifier))) return true;
     // Only accounts holds accounts: not even another part's tests bring Better Auth in.
     if (
@@ -1013,10 +1035,44 @@ describe('the dependency rule', () => {
       'x.test.ts',
       'company/domain/x.test.ts',
     ]) {
-      for (const name of packages.filter((p) => !SHARED_PACKAGES.has(p))) {
+      for (const name of packages.filter((p) => !SHARED_PACKAGES.has(p) && p !== LOGGING)) {
         expect(violationsOf(file, `import x from '${name}';`)).toEqual([`${file} imports ${name}`]);
       }
     }
+    expect(packages).toContain(LOGGING);
+  });
+
+  // The logger: its main entry in the ring and the adapters, its memory logger in test code.
+  it.each([
+    ['compose.ts', LOGGING, true],
+    ['main.ts', LOGGING, true],
+    ['seed.ts', LOGGING, true],
+    ['http/frontDoor.ts', LOGGING, true],
+    ['persistence/database.ts', LOGGING, true],
+    ['testing/harness.ts', LOGGING, true],
+    ['company/adapters/http/x.ts', LOGGING, true],
+    ['accounts/adapters/auth/x.ts', LOGGING, true],
+    ['company/adapters/http/x.test.ts', LOGGING, true],
+    ['company/domain/x.ts', LOGGING, false],
+    ['company/application/x.ts', LOGGING, false],
+    ['company/application/x.test.ts', LOGGING, false],
+    ['accounts/application/x.ts', LOGGING, false],
+    ['shared/x.ts', LOGGING, false],
+    ['config.ts', LOGGING, false],
+    ['x.test.ts', LOGGING_TESTING, true],
+    ['company/application/x.test.ts', LOGGING_TESTING, true],
+    ['accounts/adapters/auth/x.test.ts', LOGGING_TESTING, true],
+    ['testing/harness.ts', LOGGING_TESTING, true],
+    ['compose.ts', LOGGING_TESTING, false],
+    ['company/adapters/http/x.ts', LOGGING_TESTING, false],
+    ['compose.ts', '@consola/logging/instrument', false],
+    ['x.test.ts', '@consola/logging/instrument', false],
+    ['compose.ts', '@consola/logging/dist/log.js', false],
+    ['compose.ts', '@consola/loggings', false],
+  ])('%s importing %s is allowed: %s', (file, specifier, allowed) => {
+    expect(violationsOf(file, `import x from '${specifier}';`)).toEqual(
+      allowed ? [] : [`${file} imports ${specifier}`],
+    );
   });
 
   it('the checker reports a global that reaches the machine', () => {

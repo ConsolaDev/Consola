@@ -18,6 +18,7 @@ import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts';
 import { useViewingReport } from '../../hooks/useViewingReport';
 import { useTheme } from '../../hooks/useTheme';
 import { useWindowDropGuard } from '../../hooks/useWindowDropGuard';
+import { useKeyboardKeptThroughResize } from '../../hooks/useKeyboardKeptThroughResize';
 import { useSettings } from '../../contexts/SettingsContext';
 import { useCommandPalette } from '../../contexts/CommandPaletteContext';
 import {
@@ -71,6 +72,7 @@ export function Layout() {
   useTheme();
   useViewingReport();
   useWindowDropGuard();
+  useKeyboardKeptThroughResize();
 
   // Terminals report activity for every session, including ones whose pane is
   // not mounted, so the subscription lives here rather than in the pane.

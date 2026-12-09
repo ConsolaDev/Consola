@@ -1,0 +1,41 @@
+# What a Dockerfile's build may read. Every image of Consola Cloud builds from the repository's
+# root (apps/<app>/Dockerfile), and Turborepo then prunes the build to the one package and the
+# workspace packages it needs. So the context is the workspace, less anything that is no source:
+# never a secret, never a build's output, never the desktop.
+#
+# A change here can break every image, so CI builds each one again for it
+# (.github/scripts/ci-scope.mjs, IMAGE_INPUTS).
+
+# Secrets and local data. No image holds a .env: every setting arrives as an environment
+# variable when the container runs.
+# Every name that starts with .env (.env.local, .envrc, an editor's .env~), as .gitignore says.
+.env*
+**/.env*
+!**/.env.example
+**/.data
+*.pem
+**/*.pem
+
+# What an install or a build writes, which the image makes again for itself.
+**/node_modules
+**/dist
+**/.turbo
+.pnpm-store
+**/test-results
+**/playwright-report
+**/*.tsbuildinfo
+**/*.log
+
+# What no service of the cloud is built from.
+.git
+.github
+.claude
+**/.claude
+.superpowers
+.vercel
+.worktrees
+.idea
+**/.DS_Store
+apps/desktop
+apps/website
+release

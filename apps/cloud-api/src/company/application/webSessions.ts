@@ -120,7 +120,10 @@ export async function startWebSession(
   const prepared = await prepareOrchestratorStart(ports, workspaceId, factory, about);
   if (!prepared.ok) {
     const { refusal } = prepared;
-    ports.report(`Did not start ${about}: ${refusal.kind}.`);
+    ports.log.warn(`Did not start ${about}: ${refusal.kind}.`, {
+      workspaceId,
+      factoryId: factory.id,
+    });
     switch (refusal.kind) {
       case 'no-orchestrator':
         return { kind: 'no_orchestrator' };
@@ -141,7 +144,11 @@ export async function startWebSession(
   const id = ports.ids.newId();
   const start = webRequestStart(team, { text: message, repository }, id, installed.skills);
   if (!start.ok) {
-    ports.report(`Did not start ${about}: ${start.reason}`);
+    ports.log.warn(`Did not start ${about}: ${start.reason}`, {
+      workspaceId,
+      sessionId: id,
+      factoryId: factory.id,
+    });
     return { kind: 'agent_run_invalid' };
   }
 
@@ -161,7 +168,7 @@ export async function startWebSession(
     plugins: start.plugins,
   });
   if (started.kind === 'connections') {
-    ports.report(`Did not start ${about}: ${started.kind}.`);
+    ports.log.warn(`Did not start ${about}: ${started.kind}.`, { factoryId: factory.id });
     return { kind: 'connections_unresolved', message: started.message };
   }
   if (started.kind === 'not-saved') return { kind: 'not_saved' };

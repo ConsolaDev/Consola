@@ -1,7 +1,7 @@
 # The `consola-session` sandbox template
 
 The sandbox a Consola cloud session runs in. A runner (`consola-runner`,
-`packages/runner/AGENTS.md`) makes one per session, from this template, on
+`apps/runner/AGENTS.md`) makes one per session, from this template, on
 Consola's own E2B account, and runs its start script there.
 People never see E2B.
 
@@ -154,7 +154,7 @@ starts a session on it, and again before one takes sessions over (PR H).
 
 `consola-session-finish` is what the runner runs in the sandbox to ask the
 session's host to finish before it stops the sandbox
-(`packages/runner/AGENTS.md`, "Copying a session's record out"). E2B's stop
+(`apps/runner/AGENTS.md`, "Copying a session's record out"). E2B's stop
 destroys the sandbox at once, so a host stopped that way never prints its
 record's `record-done`, and its record seals `unfinished`. The script sends the
 pid in `/workspace/.consola/host.pid` SIGTERM, on which the host prints

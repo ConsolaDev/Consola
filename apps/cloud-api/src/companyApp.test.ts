@@ -394,6 +394,7 @@ const OPEN_ROUTES: Record<string, number> = {
   'POST /api/runner/sessions/:sessionId/record/batches': 401,
   'POST /api/runner/sessions/:sessionId/record/seal': 401,
   'POST /api/runner/sessions/:sessionId/release': 401,
+  'POST /api/runner/sessions/:sessionId/give-up': 401,
 };
 
 /** The methods that change something, which the front door lets through only from the web app. */
@@ -529,7 +530,7 @@ describe("a workspace's rows", () => {
     // A route added the way company's are, behind the caller check and scoped by its caller,
     // before any request is made, while Hono still takes routes.
     const caller = requireCaller({
-      whoIsAsking: whoIsAskingOf(harness.auth),
+      whoIsAsking: whoIsAskingOf(harness.auth, null),
       membership: createMembershipReader(harness.db.accounts),
     });
     const notes = new Hono<CompanyEnv>();
@@ -1529,7 +1530,12 @@ function captureLogs(): () => string {
   const spies = (['log', 'error', 'warn', 'info', 'debug'] as const).map((level) =>
     vi.spyOn(console, level).mockImplementation(() => {}),
   );
-  return () => spies.flatMap((spy) => spy.mock.calls.flat().map(String)).join('\n');
+  // What the app logs from now on, and all a harness started after this logs.
+  const from = harness;
+  const fresh = harness.logged.since();
+  const appLogged = () => fresh.text() + (harness === from ? '' : harness.logged.text());
+  return () =>
+    [appLogged(), ...spies.flatMap((spy) => spy.mock.calls.flat().map(String))].join('\n');
 }
 
 describe('agent teams', () => {
@@ -1863,6 +1869,43 @@ async function companyRows() {
     sessions: await company.select().from(cloudSessions).orderBy(asc(cloudSessions.id)),
   };
 }
+
+describe('a session in use', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('gets its renewed cookie on the answer of a company route that extends it, and only then', async () => {
+    // Only `Date` is faked, so a day goes by in a moment while every timer runs as ever.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const signedInAt = Date.now();
+    vi.setSystemTime(signedInAt);
+    const owner = await harness.member('owner');
+    const { expiresIn } = (await harness.auth.$context).sessionConfig;
+    const teamsOf = () => harness.app.request('/api/teams', { headers: owner.headers });
+
+    // Better Auth extends a session in use about once a day: not yet.
+    vi.setSystemTime(signedInAt + 60 * 60 * 1000);
+    const unchanged = await teamsOf();
+    expect(unchanged.status).toBe(200);
+    expect(unchanged.headers.getSetCookie()).toEqual([]);
+
+    vi.setSystemTime(signedInAt + 2 * 24 * 60 * 60 * 1000);
+    const renewed = await teamsOf();
+    expect(renewed.status).toBe(200);
+    const setCookies = renewed.headers.getSetCookie();
+    expect(setCookies).toHaveLength(1);
+    expect(setCookies[0]).toContain(`Max-Age=${expiresIn}`);
+    // The session's cookie, with the same token as the browser holds (which the harness sends
+    // unencoded), so it lasts as long as the session's row.
+    expect(decodeURIComponent(setCookies[0]?.split(';')[0] ?? '')).toBe(
+      owner.headers.get('cookie'),
+    );
+
+    // Extended now, the next answer sets nothing.
+    expect((await teamsOf()).headers.getSetCookie()).toEqual([]);
+  });
+});
 
 describe('who is asking, read on every request', () => {
   it('refuses a change from a page whose workspace another tab switched, and writes nothing in either', async () => {

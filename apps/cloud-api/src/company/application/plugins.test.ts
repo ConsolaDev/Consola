@@ -1,3 +1,4 @@
+import { memoryLog } from '@consola/logging/testing';
 import { generateDrizzleJson, generateMigration } from 'drizzle-kit/api';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -112,6 +113,7 @@ beforeEach(async () => {
     mints: stores.mints,
     clock,
     limits: createInstallationLimits(clock),
+    log: memoryLog().log,
   };
   syncs = createPluginSyncs({ ...repositories, store, catalog, run: createLanes(3) });
   pluginPorts = {

@@ -1,0 +1,118 @@
+# Pushes the image of every cloud service that runs on Google Cloud, built from main, to Consola's
+# registry, then tells the private infrastructure repository, which decides what runs. That
+# repository deploys by digest, from its own registry and from main's commits alone, so this
+# workflow can put an image in the registry but never live ("Cloud · Plan: Going live with
+# Cloudflare in front and GCP behind", in Linear: "Images").
+#
+# It runs on a push to main alone, inside the `images` environment, which only main may use. It
+# signs in to Google with no stored key: GitHub's token for the job is traded for the image
+# pusher's account, and Google refuses a token from any other repository, branch, event or
+# environment, matched on numeric ids. That account can write to the one registry repository and
+# nothing else.
+#
+# It is idle until the repository has these variables, the infrastructure's platform outputs:
+#   IMAGES_REGISTRY                    `registry`, where the images go
+#   IMAGES_WORKLOAD_IDENTITY_PROVIDER  `image_push.workload_identity_provider`
+#   IMAGES_SERVICE_ACCOUNT             `image_push.service_account`
+# and it tells the infrastructure repository only once the `images` environment also holds the
+# deploy App's id (variable DEPLOY_APP_ID) and private key (secret DEPLOY_APP_PRIVATE_KEY).
+name: Images
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+# One push at a time, and a running one is never cancelled. A newer push waiting replaces an older
+# one waiting; the infrastructure repository skips a commit older than the one live anyway.
+concurrency:
+  group: images
+  cancel-in-progress: false
+
+jobs:
+  push:
+    name: Push ${{ matrix.image }}
+    if: vars.IMAGES_REGISTRY != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: images
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      # Every image or none: a deploy needs them all from one commit.
+      fail-fast: true
+      matrix:
+        # The folder under apps/, which names the image. The web app is not here: it runs on a
+        # Cloudflare Worker, and the Caddy image is for compose and self-hosting.
+        image: [cloud-api, relay, runner, session-gateway]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: google
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.IMAGES_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.IMAGES_SERVICE_ACCOUNT }}
+          token_format: access_token
+
+      - name: Registry's host
+        id: registry
+        env:
+          REGISTRY: ${{ vars.IMAGES_REGISTRY }}
+        run: echo "host=${REGISTRY%%/*}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ steps.registry.outputs.host }}
+          username: oauth2accesstoken
+          password: ${{ steps.google.outputs.access_token }}
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Tagged with its commit, which the registry keeps for good (its tags are immutable), from
+      # the same build CI checks, and its cache.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/${{ matrix.image }}/Dockerfile
+          push: true
+          tags: ${{ vars.IMAGES_REGISTRY }}/${{ matrix.image }}:${{ github.sha }}
+          build-args: CONSOLA_COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=@consola/${{ matrix.image }}
+
+  # The infrastructure repository finds each image by this commit in its own registry, so the
+  # dispatch carries the commit alone. The token is the deploy App's, made for this run, and
+  # reaches that one repository.
+  deploy:
+    name: Tell the infrastructure repository
+    needs: push
+    if: vars.IMAGES_REGISTRY != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: images
+    permissions: {}
+    steps:
+      - id: app
+        if: vars.DEPLOY_APP_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.DEPLOY_APP_ID }}
+          private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: consola-infra
+
+      - if: vars.DEPLOY_APP_ID != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          gh api --method POST "repos/${OWNER}/consola-infra/dispatches" \
+            -f event_type=consola-images-pushed \
+            -f "client_payload[commit]=${GITHUB_SHA}"
+
+      - if: vars.DEPLOY_APP_ID == ''
+        run: echo "::notice::The images are pushed. The infrastructure repository is not told until the images environment holds DEPLOY_APP_ID and DEPLOY_APP_PRIVATE_KEY."

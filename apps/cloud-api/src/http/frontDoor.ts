@@ -1,11 +1,25 @@
+import { inRequest, REQUEST_ID_HEADER, requestIdFrom } from '@consola/logging';
+import type { Log } from '@consola/logging';
 import { OpenAPIHono } from '@hono/zod-openapi';
+import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
+import { routePath } from 'hono/route';
 
 /** The methods that change something, which only the web app's origin may send. */
 const CHANGES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
 /** What the two answers of a body that cannot be read carry: a route that declares `no-store` for them is true. */
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
+
+/** The health check's route, which the access log leaves out: a probe calls it every few seconds. */
+const HEALTH_ROUTE = '/api/health';
+
+/**
+ * The template of the route that answered (`/api/cloud-sessions/:sessionId`), never the path
+ * itself, its values or its query: the last route the path matched, or `/api/*` when it matched
+ * none but the front door's own.
+ */
+const routeOf = <C extends Context>(c: C): string => routePath(c, -1);
 
 /** What the OpenAPI document says about the API, beside its routes. */
 const DOCUMENT = {
@@ -29,7 +43,13 @@ const DOCUMENT = {
  *   declares for them: an error about a request is never worth keeping.
  * - A body that is not JSON is 400 `invalid_request`, and one without a JSON content type 415
  *   `unsupported_media_type`: the validator throws on both before any route's hook sees them.
- *   Any other error is logged and is a bare 500.
+ *   Any other error is logged at `error`, its cause as `err` with the route's template, and
+ *   answered 500 `internal_error`, `Cache-Control: no-store`.
+ * - Every request runs as a request of its own (`inRequest`): its id is the caller's
+ *   `x-request-id` when that is a plain token, else a new one (`requestIdFrom`), every line logged
+ *   while it runs carries it, and its answer, a 500 included, says it back in `x-request-id`. Its
+ *   answer is logged in one line at `info`: the method, the route's template, the status and the
+ *   milliseconds it took, never the path, a header or the query. The health check is not logged.
  * - A change (POST, PUT, PATCH, DELETE) must come from the web app's origin (`publicUrl`), or it
  *   is 403 `bad_origin` before its route runs: the session cookie is SameSite=Lax, which another
  *   site on the same host (any other localhost port) would still be sent. Only the paths
@@ -41,8 +61,9 @@ const DOCUMENT = {
 export function createFrontDoor(options: {
   publicUrl: string;
   originExempt: readonly string[];
+  log: Log;
 }): OpenAPIHono {
-  const { publicUrl } = options;
+  const { publicUrl, log } = options;
   const exactly = new Set(options.originExempt.filter((entry) => !entry.endsWith('/')));
   const under = options.originExempt.filter((entry) => entry.endsWith('/'));
   const exempt = (path: string) =>
@@ -61,8 +82,25 @@ export function createFrontDoor(options: {
       return c.json({ error: 'unsupported_media_type' } as const, 415, NO_STORE);
     }
     if (error instanceof HTTPException) return error.getResponse();
-    console.error(error);
-    return c.text('Internal Server Error', 500);
+    log.error('A route threw: it answers 500.', { err: error, route: routeOf(c) });
+    return c.json({ error: 'internal_error' } as const, 500, NO_STORE);
+  });
+
+  app.use('/api/*', async (c, next) => {
+    const id = requestIdFrom(c.req.header(REQUEST_ID_HEADER));
+    const started = performance.now();
+    await inRequest(id, async () => {
+      await next();
+      const route = routeOf(c);
+      if (route === HEALTH_ROUTE) return;
+      log.info('Answered a request.', {
+        method: c.req.method,
+        route,
+        status: c.res.status,
+        ms: Math.round(performance.now() - started),
+      });
+    });
+    c.header(REQUEST_ID_HEADER, id);
   });
 
   app.use('/api/*', async (c, next) => {

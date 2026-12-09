@@ -1,4 +1,4 @@
-// What the public plugin catalog needs from the world outside (CON-268): GitHub as anyone sees it,
+// What the public plugin catalog needs from the world outside: GitHub as anyone sees it,
 // its own store, and which of its rows the workspaces use. The composition ring hands each in.
 
 import type { Marketplace, Plugin, PluginFiles, PluginProblem } from '@consola/factory-spec';
@@ -276,6 +276,12 @@ export type CatalogUsers = {
 
 export type Clock = { nowSeconds(): number };
 
+/**
+ * Where the catalog says a sync or a read stopped on an error, filled by the ring's one logger: one
+ * line, its cause as `err`, never a repository's text.
+ */
+export type Log = { error(message: string, fields: { err: unknown }): void };
+
 export type CatalogPorts = {
   reader: PublicRepositoryReader;
   store: CatalogStore;
@@ -283,6 +289,6 @@ export type CatalogPorts = {
   clock: Clock;
   /** The queue every plugin sync of the process runs in. */
   run: RunInLane;
-  /** Logs a line: ids and codes only, never a repository's text. */
-  report?: (line: string) => void;
+  /** Where a sync that stopped on an error is logged, with the error as `err`. */
+  log: Log;
 };

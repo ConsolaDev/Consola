@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto';
+import type { KeyObject } from 'node:crypto';
+import { createLog } from '@consola/logging';
+import type { Log } from '@consola/logging';
 import type { BetterAuthPlugin } from 'better-auth';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import {
@@ -65,6 +68,7 @@ import {
   createPluginStore,
 } from './company/adapters/persistence/plugins.js';
 import { createRelayTokenStore } from './company/adapters/persistence/relayTokenStore.js';
+import { createGoogleIdTokens } from './company/adapters/relay/googleIdTokens.js';
 import { createRelayProbe } from './company/adapters/relay/relayProbe.js';
 import { createRelaySignIn } from './company/adapters/relay/relaySignIn.js';
 import { createSignInStateSigner, signInRandom } from './company/adapters/relay/signInSecrets.js';
@@ -103,6 +107,7 @@ import type {
   PoolPorts,
   SessionPool,
 } from './company/application/ports.js';
+import { secretsOf } from './config.js';
 import type { CloudConfig } from './config.js';
 import { createFrontDoor } from './http/frontDoor.js';
 import { RING_ROUTES, registerHealthRoute } from './http/health.js';
@@ -154,17 +159,29 @@ export const ORIGIN_EXEMPT = [
 
 /**
  * Runs work once the answer that started it is sent: on the next turn of the event loop, so the
- * answer goes first. A task that throws is logged in one line, with nothing of what it held.
+ * answer goes first. A task that throws is logged as an error, its cause as `err`.
  */
 const afterTheAnswer =
-  (report: (line: string) => void) =>
+  (log: Log) =>
   (task: () => Promise<void>): void => {
     setImmediate(() => {
-      task().catch(() => {
-        report('Work after an answer failed, and said nothing of why.');
+      task().catch((error: unknown) => {
+        log.error('Work after an answer failed, and said nothing of why.', { err: error });
       });
     });
   };
+
+/** The GitHub App's private key as a `.pem` file holds it, in either encoding it may be saved in. */
+const pemsOf = (key: KeyObject | null): string[] =>
+  key
+    ? [
+        String(key.export({ type: 'pkcs1', format: 'pem' })),
+        String(key.export({ type: 'pkcs8', format: 'pem' })),
+      ]
+    : [];
+
+/** How the app makes its one logger: `createLog`, or a test's logger that writes into memory. */
+export type MakeLog = (options: { service: string; secrets: () => Iterable<string> }) => Log;
 
 /** The machine's clock, as accounts reads it. */
 const accountsClock: Clock = { now: () => new Date() };
@@ -227,8 +244,8 @@ export type PoolControl = {
 
 /**
  * The shared pool's sweep on a timer, through one sweeper (which keeps the grace) and one sweep at
- * a time: a tick that finds the last sweep still running skips. A failed sweep is reported by id
- * alone, never by its error, and the next tick tries again.
+ * a time: a tick that finds the last sweep still running skips. A failed sweep is logged as an
+ * error, its cause as `err`, and the next tick tries again.
  */
 function createPoolControl(ports: PoolPorts, waits: PollWaits): PoolControl {
   const sweeper = createPoolSweeper(ports);
@@ -243,7 +260,8 @@ function createPoolControl(ports: PoolPorts, waits: PollWaits): PoolControl {
       .sweep(ports.clock.nowSeconds())
       .then(
         () => undefined,
-        () => ports.report("The pool's sweep failed: the next one tries again."),
+        (error: unknown) =>
+          ports.log.error("The pool's sweep failed: the next one tries again.", { err: error }),
       )
       .finally(() => {
         running = null;
@@ -293,11 +311,26 @@ function createPoolControl(ports: PoolPorts, waits: PollWaits): PoolControl {
  * start answers `no_runner`.
  */
 export async function composeApi(
-  deps: { db: AppDatabase; config: CloudConfig; mailer?: InvitationMailer | null },
+  deps: {
+    db: AppDatabase;
+    config: CloudConfig;
+    mailer?: InvitationMailer | null;
+    /** How the one logger is made: `createLog` unless a test hands its own. */
+    makeLog?: MakeLog;
+  },
   extraAuthPlugins: BetterAuthPlugin[] = [],
 ): Promise<Api> {
   const { db, config } = deps;
-  const report = (line: string) => console.error(line);
+  const gitHubKey = config.github ? await loadGitHubAppKey(config.github.privateKeyPath) : null;
+  // Every secret the app holds, read for every line: its configuration's, the GitHub App's key,
+  // and what an adapter keeps for a while (the GitHub App's installation tokens), so each is
+  // scrubbed for as long as it is held.
+  const configured = [...secretsOf(config), ...pemsOf(gitHubKey)];
+  const held: Array<() => Iterable<string>> = [];
+  const log = (deps.makeLog ?? createLog)({
+    service: 'cloud-api',
+    secrets: () => [...configured, ...held.flatMap((source) => [...source()])],
+  });
 
   // Company's side of a workspace's making, of a person's leaving it, and of an invite's making
   // and revoking, each run inside accounts' own transaction (`src/persistence/database.ts`).
@@ -327,7 +360,7 @@ export async function composeApi(
     ? createSecretSealer(config.connectionSecretsKey)
     : null;
   /** Runs work once the answer or the change that called for it is done. */
-  const later = afterTheAnswer(report);
+  const later = afterTheAnswer(log);
 
   const auth = createAuth(
     {
@@ -337,26 +370,29 @@ export async function composeApi(
       memberships: accounts.memberships,
       sessions: accounts.sessions,
       mailer,
-      report,
+      log,
     },
     extraAuthPlugins,
   );
-  const whoIsAsking = whoIsAskingOf(auth);
+  const whoIsAsking = whoIsAskingOf(auth, config.allowedEmailDomains);
 
-  const github = config.github
-    ? createGitHubApp({
-        config: config.github,
-        privateKey: await loadGitHubAppKey(config.github.privateKeyPath),
-        apiUrl: config.githubApiUrl ?? undefined,
-      })
-    : null;
+  const github =
+    config.github && gitHubKey
+      ? createGitHubApp({
+          config: config.github,
+          privateKey: gitHubKey,
+          apiUrl: config.githubApiUrl ?? undefined,
+          log,
+        })
+      : null;
+  if (github) held.push(() => github.heldTokens());
 
   // Every writer of a cloud session moves an agent run's run with it (`keepingRunsInStep`), and,
   // with Slack on, says in a request's Slack thread where its run stands (`answeringInSlack`).
   const keptInStep = keepingRunsInStep(company.cloudSessions, {
     runs: company.runs,
     clock: systemClock,
-    report,
+    log,
   });
   // What showing Slack's own working status remembers in this process: the apps Slack refused it
   // for, and when each session last showed it. Starting a request and answering in its thread share it.
@@ -371,7 +407,7 @@ export async function composeApi(
         later,
         clock: systemClock,
         statusMemory: slackStatus,
-        report,
+        log,
       })
     : keptInStep;
   const passKey = config.runner ? await createPassSigner(config.runner.passPrivateKey) : null;
@@ -399,7 +435,7 @@ export async function composeApi(
     mints: gitHubStores.mints,
     github,
     clock: systemClock,
-    log: console,
+    log,
   });
   // The shared pool, with a runner configured: its leases, this copy's held polls, which every
   // change this copy makes wakes, and what a claim hands a runner (the workspace's model key, a
@@ -417,7 +453,7 @@ export async function composeApi(
       clock: systemClock,
       settings: { ...settings, sweepFrom: systemClock.nowSeconds() + settings.leaseSeconds },
       sessionSecrets,
-      report,
+      log,
       sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'),
       wake: () => waits.wake(),
     };
@@ -443,11 +479,11 @@ export async function composeApi(
     passes: passKey?.signer ?? null,
     // A running session's host, at the address its runner reported, if the deployment calls it:
     // a follow-up's way in.
-    hosts: createHostChannel({ addresses: config.sandboxHosts, report }),
+    hosts: createHostChannel({ addresses: config.sandboxHosts, log }),
     sessionSecrets,
     // With a gateway, the browser reaches a session's host at its gateway address alone.
     gateway: gateway ? gatewayAddresses(gateway.addressTemplate, gateway.secret) : null,
-    report,
+    log,
   };
 
   // Once someone is out of a workspace (removed, or left), the tokens of their sign-ins there are
@@ -460,8 +496,10 @@ export async function composeApi(
       later(async () => {
         for (const signIn of signIns) await mcpCredentials.revoke(signIn);
       });
-      await endSessionsOfFormerMember(cloudSessions, left).catch(() => {
-        report('Ending the cloud sessions of someone who left a workspace failed.');
+      await endSessionsOfFormerMember(cloudSessions, left).catch((error: unknown) => {
+        log.error('Ending the cloud sessions of someone who left a workspace failed.', {
+          err: error,
+        });
       });
     },
   };
@@ -471,10 +509,22 @@ export async function composeApi(
   // only with a relay configured; with none, a connection is saved `unchecked`.
   const connectionStore = createConnectionStore(db.company);
   const { relay } = config;
+  // On Cloud Run, the internal door admits only the API's service account: each call carries its
+  // Google ID token, kept a while, so the logger scrubs it while it is held.
+  const relayIdTokens =
+    relay?.internalIdToken === 'google'
+      ? createGoogleIdTokens({ audience: relay.internalUrl, clock: systemClock })
+      : undefined;
+  if (relayIdTokens) held.push(() => relayIdTokens.heldTokens());
   // A sign-in's requests go out through the relay too (CON-270): its internal door's sign-in
   // routes, and nothing else.
   const relaySignIn = relay
-    ? createRelaySignIn({ internalUrl: relay.internalUrl, secret: relay.secret, report })
+    ? createRelaySignIn({
+        internalUrl: relay.internalUrl,
+        secret: relay.secret,
+        idTokens: relayIdTokens,
+        log,
+      })
     : null;
   // What a connection's calls carry: its key, or its sign-in's token, refreshed once at a time.
   const mcpCredentials = createMcpCredentials({
@@ -485,7 +535,7 @@ export async function composeApi(
     clock: systemClock,
     ids: randomIds,
     waits: systemWaits,
-    report,
+    log,
   });
   const mcpConnections = createMcpConnections({
     store: connectionStore,
@@ -495,7 +545,12 @@ export async function composeApi(
     membership,
     sameSite,
     probe: relay
-      ? createRelayProbe({ internalUrl: relay.internalUrl, secret: relay.secret, report })
+      ? createRelayProbe({
+          internalUrl: relay.internalUrl,
+          secret: relay.secret,
+          idTokens: relayIdTokens,
+          log,
+        })
       : null,
     teams: company.teams,
     factories: company.factories,
@@ -503,7 +558,7 @@ export async function composeApi(
     ids: randomIds,
     loopback: config.relayLoopback,
     later,
-    report,
+    log,
   });
 
   // The relay's use cases: a run's token is made as it starts, tagged under the relay's secret so
@@ -518,20 +573,29 @@ export async function composeApi(
     credentials: mcpCredentials,
     clock: systemClock,
     ids: randomIds,
-    report,
+    log,
   });
-  /** What every start of an agent run needs to know of its agents' MCP servers. */
+  /**
+   * What every start of an agent run needs to know of its agents' MCP servers. A relay whose run
+   * door no sandbox reaches is none to a run: its MCP connections are still checked through it.
+   */
+  if (relay?.runDoorProblem) {
+    log.warn(`${relay.runDoorProblem}. No run whose agents use an MCP server starts.`);
+  }
   const runServers: Pick<AgentRunPorts, 'serversForRun' | 'relay'> = {
     serversForRun: (workspaceId, factoryId, team) =>
       mcpConnections.serversForRun(workspaceId, factoryId, team),
-    relay: relay ? { url: relay.url, mint: (run) => relayRuns.mint(run) } : null,
+    relay:
+      relay && relay.runDoorProblem === null
+        ? { url: relay.url, mint: (run) => relayRuns.mint(run) }
+        : null,
   };
 
-  const app = createFrontDoor({ publicUrl: config.publicUrl, originExempt: ORIGIN_EXEMPT });
+  const app = createFrontDoor({ publicUrl: config.publicUrl, originExempt: ORIGIN_EXEMPT, log });
 
   registerAccountRoutes(app, {
     handleAuth: (request) => auth.handler(request),
-    currentSession: currentSessionOf(auth),
+    currentSession: currentSessionOf(auth, config.allowedEmailDomains),
     signInMethods: offeredSignInMethods({
       github: config.githubSignIn !== null,
       email: mailer !== null,
@@ -541,6 +605,7 @@ export async function composeApi(
     membershipWrites: accounts.membershipWrites,
     sessions: accounts.sessions,
     people: accounts.people,
+    preferences: accounts.preferences,
     departures,
     region: config.region,
     invitations: accounts.invitations,
@@ -555,7 +620,7 @@ export async function composeApi(
   // private one's are the workspace's own, read with a token of its own GitHub installation,
   // narrowed to that repository. Each workspace's syncs wait in a lane of their own.
   const pluginStore = createPluginStore(db.company);
-  const repositoryReader = createRepositoryReader({ log: report });
+  const repositoryReader = createRepositoryReader({ log });
   const runPluginSync = createLanes(PLUGIN_SYNCS_AT_ONCE);
   const catalog = createCatalog({
     // The catalog's reader takes no credential, so none ever reaches it.
@@ -569,7 +634,7 @@ export async function composeApi(
     users: createPluginCatalogUse(db.company),
     clock: systemClock,
     run: runPluginSync,
-    report,
+    log,
   });
   const pluginRepositories = {
     reader: repositoryReader,
@@ -578,14 +643,14 @@ export async function composeApi(
     mints: gitHubStores.mints,
     clock: systemClock,
     limits: createInstallationLimits(systemClock),
-    log: console,
+    log,
   };
   const pluginSyncs = createPluginSyncs({
     ...pluginRepositories,
     store: pluginStore,
     catalog,
     run: runPluginSync,
-    report,
+    log,
   });
   // Every agent run, whatever started it, carries the installed plugins' skills, from their stored
   // files.
@@ -630,7 +695,7 @@ export async function composeApi(
       ...runServers,
       installedPlugins: pluginsForRuns,
       teams: company.teams,
-      report,
+      log,
     },
   });
 
@@ -648,6 +713,7 @@ export async function composeApi(
         ? createWebhookSignatures(config.githubWebhookSecret)
         : null,
       events: gitHubStores.events,
+      log,
       // An event recorded for the first time starts the agent runs it fires, on the cloud
       // sessions' ports and the workspace's factories.
       agentRuns: {
@@ -656,7 +722,7 @@ export async function composeApi(
         runs: company.runs,
         ...runServers,
         installedPlugins: pluginsForRuns,
-        report,
+        log,
       },
       // A push to a repository a workspace holds syncs its private marketplaces of it.
       pushed: (workspaceId, push) => {
@@ -684,7 +750,7 @@ export async function composeApi(
       api: createSlackApi(),
       tokens: linkTokens,
       clock: systemClock,
-      report,
+      log,
     },
   });
   // Each factory's Slack events: checked and recorded at once, and handled after the answer,
@@ -723,7 +789,7 @@ export async function composeApi(
                 tokens: linkTokens,
                 publicUrl: config.publicUrl,
                 statusMemory: slackStatus,
-                report,
+                log,
               },
               installed,
               callback,
@@ -731,7 +797,7 @@ export async function composeApi(
           },
         }
       : null,
-    log: console,
+    log,
   });
 
   // MCP connections. With no relay configured, a connection is saved `unchecked` and a check
@@ -743,7 +809,7 @@ export async function composeApi(
     whoIsAsking,
     membership,
     publicUrl: config.publicUrl,
-    report,
+    log,
     signIn: createMcpSignIn({
       store: connectionStore,
       sealer: boundSealer,
@@ -760,7 +826,7 @@ export async function composeApi(
       later,
       trySignIn: (...asked) => mcpConnections.trySignIn(...asked),
       afterSignIn: (target) => mcpConnections.afterSignIn(target),
-      report,
+      log,
     }),
   });
 
@@ -789,7 +855,7 @@ export async function composeApi(
       membership,
       sessionSecrets,
       addresses: config.sandboxHosts,
-      report,
+      log,
       records: company.conversationRecords,
       links: company.sandboxLinks,
     },
@@ -801,7 +867,7 @@ export async function composeApi(
     secret: relay?.secret ?? null,
     runs: relayRuns,
     hashOf: relayTokens.hashOf,
-    report,
+    log,
   });
 
   // The shared pool's runners, which are no person and present a pool token: a long poll for work,
@@ -823,8 +889,10 @@ export async function composeApi(
     sweep: async () => {
       try {
         await connectionStore.sweepSignIns(new Date().toISOString());
-      } catch {
-        report('Sweeping expired sign-ins to MCP servers failed: the database did not answer.');
+      } catch (error) {
+        log.error('Sweeping expired sign-ins to MCP servers failed: the database did not answer.', {
+          err: error,
+        });
       }
     },
     settled: () => mcpCredentials.settled(),
@@ -839,8 +907,7 @@ export async function composeApi(
       const round = () => {
         for (const each of work) {
           each().catch((error: unknown) => {
-            const what = error instanceof Error ? error.name : 'error';
-            report(`The plugin syncs' round stopped on an error (${what}).`);
+            log.error("The plugin syncs' round stopped on an error.", { err: error });
           });
         }
       };

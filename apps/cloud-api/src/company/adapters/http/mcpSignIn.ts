@@ -1,11 +1,10 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import { SignInNotKept } from '../../application/mcpSignIn.js';
 import type { McpSignIn, SignInEnd } from '../../application/mcpSignIn.js';
-import type { MembershipReader } from '../../application/ports.js';
+import type { Log, MembershipReader } from '../../application/ports.js';
 import { clientMetadataDocument, metadataDocumentAddress } from '../../domain/mcpSignIn.js';
-import { requireCaller } from './caller.js';
+import { answerSetting, requireCaller } from './caller.js';
 import type { WhoIsAsking } from './caller.js';
-import { describeFailure } from './relay.js';
 import {
   getMcpClientMetadata,
   getMcpSignInCallback,
@@ -35,8 +34,8 @@ export type McpSignInRouteDeps = {
   signIn: McpSignIn;
   /** The web app's origin, the only place the callback ever sends a browser. */
   publicUrl: string;
-  /** Hears a callback that could not be finished, in one line that holds nothing it was sent. */
-  report: (line: string) => void;
+  /** Hears a callback that could not be finished, its cause as `err`, never what it was sent. */
+  log: Log;
 };
 
 const NOT_ALLOWED = { error: 'not_allowed' } as const;
@@ -51,7 +50,7 @@ const RELAY_UNAVAILABLE = { error: 'relay_unavailable' } as const;
  * `Cache-Control: no-store` but the document's, which services may keep for an hour.
  */
 export function registerMcpSignInRoutes(app: OpenAPIHono, deps: McpSignInRouteDeps): void {
-  const { whoIsAsking, membership, signIn, publicUrl, report } = deps;
+  const { whoIsAsking, membership, signIn, publicUrl, log } = deps;
   const caller = requireCaller({ whoIsAsking, membership });
   const origin = new URL(publicUrl).origin;
 
@@ -137,7 +136,7 @@ export function registerMcpSignInRoutes(app: OpenAPIHono, deps: McpSignInRouteDe
     const query = (name: string) => c.req.query(name);
     const [code, state, iss, error] = ['code', 'state', 'iss', 'error'].map(query);
     try {
-      const signedIn = await whoIsAsking(c.req.raw.headers);
+      const signedIn = await whoIsAsking(c.req.raw.headers, answerSetting(c));
       return back(
         await signIn.finish(
           signedIn === null ? null : { personId: signedIn.personId, sessionId: signedIn.sessionId },
@@ -152,8 +151,10 @@ export function registerMcpSignInRoutes(app: OpenAPIHono, deps: McpSignInRouteDe
     } catch (failure) {
       // A person sent back by a service reads a page that says so, never a bare 500.
       const kept = failure instanceof SignInNotKept ? failure : null;
-      const why = describeFailure(kept === null ? failure : kept.cause);
-      report(`A sign-in to an MCP server could not be finished (${why}).`);
+      log.error('A sign-in to an MCP server could not be finished.', {
+        connectionId: kept?.connectionId ?? null,
+        err: failure,
+      });
       return back({ result: 'not_saved', connectionId: kept?.connectionId ?? null });
     }
   });

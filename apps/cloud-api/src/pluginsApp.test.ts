@@ -121,14 +121,17 @@ function gitHubOverFetch() {
 
 /** Every line logged from now on, as one text, with each argument printed in full. */
 function logged() {
+  const from = harness.logged.since();
   const spies = (['log', 'info', 'warn', 'error', 'debug', 'trace'] as const).map((method) =>
     vi.spyOn(console, method).mockImplementation(() => {}),
   );
   return () =>
-    spies
-      .flatMap((spy) => spy.mock.calls)
-      .map((args) => args.map((arg) => inspect(arg, { depth: 10 })).join(' '))
-      .join('\n');
+    [
+      from.text(),
+      ...spies
+        .flatMap((spy) => spy.mock.calls)
+        .map((args) => args.map((arg) => inspect(arg, { depth: 10 })).join(' ')),
+    ].join('\n');
 }
 
 type ContractResponse = {

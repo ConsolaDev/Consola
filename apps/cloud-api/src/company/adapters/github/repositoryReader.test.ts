@@ -1,4 +1,5 @@
 import { PLUGIN_BYTES_MAX, PLUGIN_FILES_MAX } from '@consola/factory-spec';
+import { memoryLog } from '@consola/logging/testing';
 import { describe, expect, it } from 'vitest';
 import { archiveOf } from './archive.test-helpers.js';
 import { createRepositoryReader } from './repositoryReader.js';
@@ -17,7 +18,7 @@ type Answer = Response | Error | ((asked: Asked) => Response);
 /** A reader whose `fetch` answers by address, with what it asked and logged. */
 function readerOver(answers: Record<string, Answer>) {
   const asked: Asked[] = [];
-  const logged: string[] = [];
+  const logged = memoryLog();
   const reader = createRepositoryReader({
     fetch: async (url, init) => {
       const call: Asked = {
@@ -31,7 +32,7 @@ function readerOver(answers: Record<string, Answer>) {
       if (answer instanceof Error) throw answer;
       return typeof answer === 'function' ? answer(call) : answer;
     },
-    log: (line) => logged.push(line),
+    log: logged.log,
     nowMs: () => NOW_MS,
   });
   return { reader, asked, logged };
@@ -107,7 +108,7 @@ describe('resolve', () => {
   it.each([404, 451])('finds none when GitHub answers %i', async (status) => {
     const { reader, logged } = readerOver({ [API]: new Response(null, { status }) });
     expect(await reader.resolve(REPOSITORY, {})).toEqual({ kind: 'not-found' });
-    expect(logged).toEqual([]);
+    expect(logged.messages()).toEqual([]);
   });
 
   it.each([404, 409, 422])('finds no such ref when its commit is answered %i', async (status) => {
@@ -128,9 +129,9 @@ describe('resolve', () => {
   ])('is unavailable when GitHub answers %s', async (_what, answer) => {
     const { reader, logged } = readerOver({ [API]: answer });
     expect(await reader.resolve(REPOSITORY, { token: TOKEN })).toEqual({ kind: 'unavailable' });
-    expect(logged).toHaveLength(1);
-    expect(logged.join()).not.toContain(TOKEN);
-    expect(logged.join()).not.toContain('sprocket');
+    expect(logged.messages()).toHaveLength(1);
+    expect(logged.text()).not.toContain(TOKEN);
+    expect(logged.text()).not.toContain('sprocket');
   });
 
   it.each(['../../admin', 'sprocket', 'sprocket/..', 'a/b/c', 'sprocket/x?y', 'spro cket/x'])(
@@ -203,8 +204,8 @@ describe('GitHub’s rate limit', () => {
     });
     // Asked once: nothing is tried again.
     expect(asked).toHaveLength(1);
-    expect(logged).toHaveLength(1);
-    expect(logged.join()).not.toContain('sprocket');
+    expect(logged.messages()).toHaveLength(1);
+    expect(logged.text()).not.toContain('sprocket');
   });
 
   it('is said for a ref’s commit and for an archive too', async () => {
@@ -241,7 +242,7 @@ describe('where it goes', () => {
     );
     expect(answer.kind).toBe('read');
     expect(asked.map((call) => call.headers.authorization)).toEqual([`Bearer ${TOKEN}`, undefined]);
-    expect(logged).toEqual([]);
+    expect(logged.messages()).toEqual([]);
   });
 
   it.each([
@@ -257,7 +258,7 @@ describe('where it goes', () => {
     const answer = await reader.readFolders(REPOSITORY, SHA, [{ path: '', keep: 'files' }]);
     expect(answer).toEqual({ kind: 'unavailable' });
     expect(asked).toHaveLength(1);
-    expect(logged.join()).not.toContain('secret');
+    expect(logged.text()).not.toContain('secret');
   });
 
   it.each([
@@ -436,7 +437,7 @@ describe('readFolders', () => {
     });
     const answer = await reader.readFolders(REPOSITORY, SHA, [{ path: 'p', keep: 'files' }]);
     expect(answer).toEqual({ kind: 'unavailable' });
-    expect(logged.join()).toContain('another commit');
+    expect(logged.text()).toContain('another commit');
   });
 
   it.each([
@@ -452,8 +453,8 @@ describe('readFolders', () => {
     expect(await reader.readFolders(REPOSITORY, SHA, [{ path: 'p', keep: 'files' }])).toEqual({
       kind: 'unavailable',
     });
-    expect(logged).toHaveLength(1);
-    expect(logged.join()).not.toContain('sprocket');
+    expect(logged.messages()).toHaveLength(1);
+    expect(logged.text()).not.toContain('sprocket');
   });
 
   it('finds none when GitHub has none of that name or commit', async () => {

@@ -1,3 +1,5 @@
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLanes } from '../../shared/lanes.js';
@@ -33,7 +35,7 @@ let added: Array<CatalogKey & { repository: string; isInstalled?: boolean }>;
 let installed: ContentKey[];
 /** The entries some workspace installed: all of every list, unless a test says which. */
 let wanted: string[] | null;
-let reported: string[];
+let reported: MemoryLog;
 
 beforeAll(async () => {
   database = await openCatalogDatabase();
@@ -52,7 +54,7 @@ beforeEach(async () => {
   added = [];
   installed = [];
   wanted = null;
-  reported = [];
+  reported = memoryLog();
 });
 
 /** A catalog of a process of its own: what it holds in memory is its own too. */
@@ -68,7 +70,7 @@ const catalogOf = (limits: Partial<SyncLimits> = {}) =>
       },
       clock: { nowSeconds: () => now },
       run: createLanes(3),
-      report: (line) => reported.push(line),
+      log: reported.log,
     },
     limits,
   );
@@ -387,14 +389,14 @@ describe('a sync', () => {
       },
       clock: { nowSeconds: () => now },
       run: createLanes(1),
-      report: (line) => reported.push(line),
+      log: reported.log,
     });
     await catalog.refresh({ ...key, repository: REPOSITORY }, SPROCKET);
     const listing = await listingOf(key);
     expect({ ...listing, sync: null }).toEqual({ ...before, sync: null });
     expect(listing.sync.state).toBe('syncing');
     // Its words name what stopped, never what was read.
-    expect(reported.join()).not.toContain('Another text.');
+    expect(reported.text()).not.toContain('Another text.');
 
     // Once it is taken as cut off, the round runs it again.
     expect(await catalogOf().syncDue()).toBe(0);
@@ -874,6 +876,7 @@ describe('what the catalog keeps', () => {
       },
       clock: { nowSeconds: () => now },
       run: createLanes(1),
+      log: reported.log,
     });
     await open(catalog);
     expect(proof).not.toBeNull();
@@ -920,6 +923,7 @@ describe('what the catalog keeps', () => {
       },
       clock: { nowSeconds: () => now },
       run: createLanes(1),
+      log: reported.log,
     });
     expect(await catalog.lookUp(REPOSITORY, null, '', SPROCKET)).toEqual({ kind: 'not-found' });
   });
@@ -1868,6 +1872,7 @@ describe('opening a plugin', () => {
       },
       clock: { nowSeconds: () => now },
       run: createLanes(1),
+      log: reported.log,
     }).refresh(listing, SPROCKET);
     expect(await catalog.read(key, 'one', UMBRELLA)).toEqual(READY);
     go();

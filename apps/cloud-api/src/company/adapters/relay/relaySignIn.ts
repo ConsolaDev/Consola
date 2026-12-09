@@ -16,7 +16,9 @@ import type {
   NoSignInReason,
   OwnNoSignInReason,
 } from '../../domain/mcpSignIn.js';
-import { boundedText } from './relayProbe.js';
+import type { Log } from '../../application/ports.js';
+import { boundedText, SERVERLESS_AUTHORIZATION } from './relayProbe.js';
+import type { IdTokens } from './relayProbe.js';
 
 /** Where the relay's internal door makes a sign-in's requests (`apps/relay`, "Signing in"). */
 export const RELAY_SIGN_IN_PATHS = {
@@ -229,33 +231,48 @@ export function readTokensAnswer(value: unknown): TokensAnswer | null {
  * 200 with a small answer, read strictly. It calls `RELAY_INTERNAL_URL` alone: the app never
  * connects to a server or its authorization server itself. A redirect is never followed, an
  * answer is read up to 64 KiB, and a call gives up after `timeoutMs`. Every failure is
- * `relay_unavailable`, and `report` hears which route and why in one line that quotes nothing the
- * relay sent: no address, token, code, verifier or secret, sent or answered.
+ * `relay_unavailable`, and `log` hears which route and why at `warn`, in one line that quotes
+ * nothing the relay sent: no address, token, code, verifier or secret, sent or answered. A call
+ * that throws is logged by its error's kind alone, since its words could quote what it was sent.
+ *
+ * With `idTokens` (`RELAY_INTERNAL_ID_TOKEN=google`), every call also carries the API's Google ID
+ * token in `X-Serverless-Authorization`, as the probe's do (`createRelayProbe`); with no token to
+ * send, the call is not made: `relay_unavailable`, and `log` hears why.
  */
 export function createRelaySignIn(options: {
   internalUrl: string;
   secret: string;
+  idTokens?: IdTokens | undefined;
   timeoutMs?: number;
-  report?: (line: string) => void;
+  log: Log;
 }): RelaySignIn {
   const timeoutMs = options.timeoutMs ?? RELAY_SIGN_IN_TIMEOUT_MS;
-  const report = options.report ?? (() => {});
+  const { idTokens } = options;
 
   async function ask<T>(
     route: keyof typeof RELAY_SIGN_IN_PATHS,
     body: unknown,
     read: (value: unknown) => T | null,
   ): Promise<T | typeof UNAVAILABLE> {
-    const unavailable = (why: string) => {
-      report(`The relay's internal door ${why} for a sign-in's ${route}.`);
+    const unavailable = (why: string, fields?: { kind: string }) => {
+      options.log.warn(`The relay's internal door ${why} for a sign-in's ${route}.`, fields);
       return UNAVAILABLE;
     };
+    const signed: Record<string, string> = {};
+    if (idTokens) {
+      const got = await idTokens.idToken();
+      if (!got.ok) {
+        return unavailable(`was not called: the API has no Google ID token for it (${got.why})`);
+      }
+      signed[SERVERLESS_AUTHORIZATION] = `Bearer ${got.token}`;
+    }
     let response: Response;
     try {
       response = await fetch(new URL(RELAY_SIGN_IN_PATHS[route], options.internalUrl), {
         method: 'POST',
         headers: {
           authorization: `Bearer ${options.secret}`,
+          ...signed,
           'content-type': 'application/json',
           accept: 'application/json',
         },
@@ -263,8 +280,10 @@ export function createRelaySignIn(options: {
         redirect: 'error',
         signal: AbortSignal.timeout(timeoutMs),
       });
-    } catch {
-      return unavailable('could not be reached in time, or answered with a redirect,');
+    } catch (error) {
+      return unavailable('could not be reached in time, or answered with a redirect,', {
+        kind: error instanceof Error ? error.name : 'error',
+      });
     }
     if (response.status !== 200) {
       await response.body?.cancel().catch(() => undefined);

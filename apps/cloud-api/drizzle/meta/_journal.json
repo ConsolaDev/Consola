@@ -131,64 +131,85 @@
     {
       "idx": 18,
       "version": "7",
-      "when": 1796537611955,
-      "tag": "0018_relay_token_agents",
+      "when": 1796618558109,
+      "tag": "0018_lease_git_token",
       "breakpoints": true
     },
     {
       "idx": 19,
       "version": "7",
-      "when": 1796537671955,
-      "tag": "0019_mcp_sign_in",
+      "when": 1796639032934,
+      "tag": "0019_person_preferences",
       "breakpoints": true
     },
     {
       "idx": 20,
       "version": "7",
-      "when": 1796537731955,
-      "tag": "0020_plugins",
+      "when": 1796824396508,
+      "tag": "0020_clear_sign_in_tokens",
       "breakpoints": true
     },
     {
       "idx": 21,
       "version": "7",
-      "when": 1796537791955,
-      "tag": "0021_single_plugins",
+      "when": 1796824456508,
+      "tag": "0021_relay_token_agents",
       "breakpoints": true
     },
     {
       "idx": 22,
       "version": "7",
-      "when": 1796537851955,
-      "tag": "0022_plugin_lists",
+      "when": 1796824516508,
+      "tag": "0022_mcp_sign_in",
       "breakpoints": true
     },
     {
       "idx": 23,
       "version": "7",
-      "when": 1796537911955,
-      "tag": "0023_link_checked",
+      "when": 1796824576508,
+      "tag": "0023_plugins",
       "breakpoints": true
     },
     {
       "idx": 24,
       "version": "7",
-      "when": 1796537971955,
-      "tag": "0024_service_accounts",
+      "when": 1796824636508,
+      "tag": "0024_single_plugins",
       "breakpoints": true
     },
     {
       "idx": 25,
       "version": "7",
-      "when": 1796538031955,
-      "tag": "0025_token_issued_at",
+      "when": 1796824696508,
+      "tag": "0025_plugin_lists",
       "breakpoints": true
     },
     {
       "idx": 26,
       "version": "7",
-      "when": 1796538091955,
-      "tag": "0026_lease_relay",
+      "when": 1796824756508,
+      "tag": "0026_link_checked",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796824816508,
+      "tag": "0027_service_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796824876508,
+      "tag": "0028_token_issued_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796824936508,
+      "tag": "0029_lease_relay",
       "breakpoints": true
     }
   ]

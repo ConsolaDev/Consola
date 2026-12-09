@@ -14,7 +14,7 @@ describe('the lists Consola keeps', () => {
 
   it('have the ids the migration that made them gave their sources', () => {
     const migration = readFileSync(
-      new URL('../../drizzle/0021_single_plugins.sql', import.meta.url),
+      new URL('../../drizzle/0024_single_plugins.sql', import.meta.url),
       'utf8',
     );
     const [consola, claude] = KEPT_LISTS;

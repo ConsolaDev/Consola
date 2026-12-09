@@ -1,6 +1,7 @@
 import { runKey } from '../domain/calls.js';
 import { LIMITS } from '../domain/limits.js';
-import type { Clock, Hasher, ResolveAnswer, ResolvePort, RunReach } from './ports.js';
+import { secretsIn } from '../domain/words.js';
+import type { Clock, Hasher, Holder, ResolveAnswer, ResolvePort, RunReach } from './ports.js';
 
 /**
  * The API's answers for run tokens, kept a short while so a session's every request does not ask
@@ -36,17 +37,22 @@ import type { Clock, Hasher, ResolveAnswer, ResolvePort, RunReach } from './port
 
 type Kept = { answer: RunReach; freshUntil: number };
 
-/** The cache: the API's port, and how what it keeps is let go. */
-export type ResolveCache = ResolvePort & {
-  /**
-   * Lets go of every answer no use is left in (past its keeping and its `until`, with its
-   * credential), every 404 past its keeping and every end no ask can still predate. The relay's
-   * sweep calls it (`SWEEP_EVERY_MS`).
-   */
-  sweep(): void;
-  /** How many answers and 404s it keeps. */
-  readonly size: number;
-};
+/**
+ * The cache: the API's port, how what it keeps is let go, and what it holds (`held`): the token
+ * and credential of every answer kept, and the token of every ask under way or ended a short
+ * while ago.
+ */
+export type ResolveCache = ResolvePort &
+  Holder & {
+    /**
+     * Lets go of every answer no use is left in (past its keeping and its `until`, with its
+     * credential), every 404 past its keeping and every end no ask can still predate. The relay's
+     * sweep calls it (`SWEEP_EVERY_MS`).
+     */
+    sweep(): void;
+    /** How many answers and 404s it keeps. */
+    readonly size: number;
+  };
 
 /** A token holds no line break (a header carries it), so this joins the two unambiguously. */
 const keyOf = (token: string, server: string): string => `${token}\n${server}`;
@@ -219,6 +225,14 @@ export function createResolveCache(port: ResolvePort, clock: Clock, hash: Hasher
     },
     report: (calls) => port.report(calls),
     sweep,
+    held: () => [
+      ...[...kept].flatMap(([key, entry]) => [
+        tokenOf(key),
+        ...secretsIn(Object.values(entry.answer.headers)),
+      ]),
+      ...[...asking.keys()].map(tokenOf),
+      ...endedAt.keys(),
+    ],
     get size() {
       return kept.size + unknownAt.size;
     },

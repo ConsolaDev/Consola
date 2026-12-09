@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { entryDigest } from '@consola/factory-spec';
 import type { MarketplaceEntry, Plugin } from '@consola/factory-spec';
+import { memoryLog } from '@consola/logging/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createCatalogStore } from './catalog/adapters/persistence/catalogStore.js';
 import { readsAsAnyone, createPublicQuota } from './catalog/application/publicReads.js';
@@ -36,7 +37,7 @@ const PLUGIN: Plugin = {
 describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
   let database: OpenDatabase;
   beforeAll(async () => {
-    database = openDatabase(url);
+    database = openDatabase(url, memoryLog().log);
     await migrateDatabase(database);
   });
   afterAll(() => database.close());

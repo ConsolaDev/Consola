@@ -1,6 +1,6 @@
 {
-  "id": "dcf22b9e-dc86-40d9-ae09-84fe19855787",
-  "prevId": "952585d4-9919-4bc4-b57c-c23ee5a16c75",
+  "id": "eda73fad-7eab-4a59-aceb-c5377054084b",
+  "prevId": "50241fdc-2d4b-429a-a1d2-22bec914b0f8",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3117,13 +3117,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "credential_version": {
-          "name": "credential_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "settings": {
           "name": "settings",
           "type": "text",
@@ -3388,13 +3381,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "credential_version": {
-          "name": "credential_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         },
         "connected_by": {
           "name": "connected_by",
@@ -4358,12 +4344,6 @@
           "type": "timestamp (3) with time zone",
           "primaryKey": false,
           "notNull": true
-        },
-        "checked_at": {
-          "name": "checked_at",
-          "type": "timestamp (3) with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -4704,71 +4684,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.public_plugin_listed": {
-      "name": "public_plugin_listed",
-      "schema": "",
-      "columns": {
-        "repository_id": {
-          "name": "repository_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ref_key": {
-          "name": "ref_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "list_path": {
-          "name": "list_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "entry": {
-          "name": "entry",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "public_plugin_listed_listing_fk": {
-          "name": "public_plugin_listed_listing_fk",
-          "tableFrom": "public_plugin_listed",
-          "tableTo": "public_plugin_listing",
-          "columnsFrom": ["repository_id", "ref_key", "list_path"],
-          "columnsTo": ["repository_id", "ref_key", "list_path"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "public_plugin_listed_pk": {
-          "name": "public_plugin_listed_pk",
-          "columns": ["repository_id", "ref_key", "list_path", "name"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.public_plugin_listing": {
       "name": "public_plugin_listing",
       "schema": "",
@@ -4821,13 +4736,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "plugin_count": {
-          "name": "plugin_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         },
         "problems": {
           "name": "problems",
@@ -5199,6 +5107,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "git_token_sealed": {
+          "name": "git_token_sealed",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "git_token_number": {
+          "name": "git_token_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "agent_run": {
           "name": "agent_run",
           "type": "text",
@@ -5286,6 +5206,10 @@
         "runner_lease_git_pin_check": {
           "name": "runner_lease_git_pin_check",
           "value": "(\"runner_lease\".\"git_installation_id\" is null) = (\"runner_lease\".\"git_repository_id\" is null)"
+        },
+        "runner_lease_git_token_check": {
+          "name": "runner_lease_git_token_check",
+          "value": "(\"runner_lease\".\"git_token_sealed\" is null) = (\"runner_lease\".\"git_token_number\" is null)"
         }
       },
       "isRLSEnabled": false
@@ -5341,6 +5265,47 @@
           "value": "\"workspace_model_key\".\"harness\" in ('claude', 'codex')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.person_preference": {
+      "name": "person_preference",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "theme": {
+          "name": "theme",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "person_preference_user_id_user_id_fk": {
+          "name": "person_preference_user_id_user_id_fk",
+          "tableFrom": "person_preference",
+          "tableTo": "user",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },

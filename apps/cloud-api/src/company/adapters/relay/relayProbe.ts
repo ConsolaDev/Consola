@@ -1,5 +1,6 @@
 import type { ProbeAnswer, RelayProbe } from '../../application/connectionPorts.js';
 import type { McpTool } from '../../domain/mcpConnections.js';
+import type { Log } from '../../application/ports.js';
 
 /** Where the relay's internal door reads a server's tools. */
 export const RELAY_PROBE_PATH = '/internal/probe';
@@ -38,6 +39,18 @@ const UNAVAILABLE = { kind: 'relay_unavailable' } as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * Where the probe gets the ID token the platform in front of the relay's internal door asks of
+ * the app (Cloud Run's `X-Serverless-Authorization`), or why it has none, in words for a log line
+ * that quote no token or header. It never throws.
+ */
+export type IdTokens = {
+  idToken(): Promise<{ ok: true; token: string } | { ok: false; why: string; err?: unknown }>;
+};
+
+/** The header Cloud Run reads a caller's ID token from, leaving `Authorization` to the relay. */
+export const SERVERLESS_AUTHORIZATION = 'x-serverless-authorization';
 
 /** The answer's text, or null when it is longer than `max` bytes or cannot be read. */
 export async function boundedText(response: Response, max: number): Promise<string | null> {
@@ -119,30 +132,64 @@ export function readProbeAnswer(value: unknown): ProbeAnswer | null {
  * never connects to a server itself. A redirect is never followed, the answer is read up to
  * `ANSWER_MAX_BYTES`, and the call gives up after `timeoutMs`. Every failure (no answer in time,
  * a redirect, another status, an answer too large, unreadable or of another shape) is
- * `relay_unavailable`, and `report` hears why in one line that quotes nothing the relay sent: not
- * the address, the headers, the credential or the answer.
+ * `relay_unavailable`, and `log` hears why at `warn`, in a line that quotes nothing the relay sent
+ * (not the address, the headers, the credential or the answer), with a failed call's cause as
+ * `err`.
+ *
+ * With `idTokens` (`RELAY_INTERNAL_ID_TOKEN=google`, a relay on Cloud Run that only the API's
+ * service account may invoke), every call also carries `X-Serverless-Authorization: Bearer <ID
+ * token>`, which Cloud Run checks and `Authorization` passes through to the relay unchanged. With
+ * no token to send, the call is not made: `relay_unavailable`, and `log` hears why.
  */
 export function createRelayProbe(options: {
   internalUrl: string;
   secret: string;
+  idTokens?: IdTokens;
   timeoutMs?: number;
-  report?: (line: string) => void;
+  log: Log;
 }): RelayProbe {
   const timeoutMs = options.timeoutMs ?? RELAY_PROBE_TIMEOUT_MS;
-  const report = options.report ?? (() => {});
   const endpoint = new URL(RELAY_PROBE_PATH, options.internalUrl);
-  const unavailable = (why: string) => {
-    report(`The relay's internal door ${why}, so the server's tools were not read.`);
+  const { idTokens } = options;
+  const unavailable = (why: string, fields?: { err: unknown }) => {
+    options.log.warn(
+      `The relay's internal door ${why}, so the server's tools were not read.`,
+      fields,
+    );
     return UNAVAILABLE;
+  };
+  /** Why the door refused the call, in words that say whose refusal it may be. */
+  const refusal = (status: number): string => {
+    if (status === 401) {
+      return idTokens
+        ? "answered 401: Cloud Run refused the API's ID token, or the relay and the API hold different RELAY_SECRETs"
+        : 'refused RELAY_SECRET (401): the relay and the API hold different secrets';
+    }
+    if (status === 403 && idTokens) {
+      return "answered 403: Cloud Run does not let the API's service account invoke it (it needs roles/run.invoker)";
+    }
+    return `answered ${status}`;
   };
   return {
     async probe(target) {
+      const signed: Record<string, string> = {};
+      if (idTokens) {
+        const got = await idTokens.idToken();
+        if (!got.ok) {
+          return unavailable(
+            `was not called: the API has no Google ID token for it (${got.why})`,
+            got.err === undefined ? undefined : { err: got.err },
+          );
+        }
+        signed[SERVERLESS_AUTHORIZATION] = `Bearer ${got.token}`;
+      }
       let response: Response;
       try {
         response = await fetch(endpoint, {
           method: 'POST',
           headers: {
             authorization: `Bearer ${options.secret}`,
+            ...signed,
             'content-type': 'application/json',
             accept: 'application/json',
           },
@@ -150,16 +197,14 @@ export function createRelayProbe(options: {
           redirect: 'error',
           signal: AbortSignal.timeout(timeoutMs),
         });
-      } catch {
-        return unavailable('could not be reached in time, or answered with a redirect');
+      } catch (error) {
+        return unavailable('could not be reached in time, or answered with a redirect', {
+          err: error,
+        });
       }
       if (response.status !== 200) {
         await response.body?.cancel().catch(() => undefined);
-        return unavailable(
-          response.status === 401
-            ? 'refused RELAY_SECRET (401): the relay and the API hold different secrets'
-            : `answered ${response.status}`,
-        );
+        return unavailable(refusal(response.status));
       }
       const text = await boundedText(response, ANSWER_MAX_BYTES);
       if (text === null) return unavailable('answered more than the app reads, or broke off');

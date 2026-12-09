@@ -3,6 +3,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { memoryLog } from '@consola/logging/testing';
 import { PGlite } from '@electric-sql/pglite';
 import { generateDrizzleJson, generateMigration } from 'drizzle-kit/api';
 import { getTableName, is, sql } from 'drizzle-orm';
@@ -13,6 +14,9 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { describe, expect, it } from 'vitest';
 import { migrateDatabase, openDatabase, SCHEMA } from './database.js';
 import type { OpenDatabase } from './database.js';
+
+/** Where a lost connection would be logged: no test here opens Postgres. */
+const { log } = memoryLog();
 
 async function rowsOf<Row>(database: OpenDatabase, query: SQL): Promise<Row[]> {
   // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- the Database type's raw results are `unknown`; a type argument cannot name the rows
@@ -109,7 +113,7 @@ async function catalogOf(query: (text: string) => Promise<unknown[]>) {
  * index included.
  */
 async function wholeCatalogOfTheChain(thenRun?: string) {
-  const database = openDatabase('pglite:memory');
+  const database = openDatabase('pglite:memory', log);
   try {
     await migrateDatabase(database);
     if (thenRun) await database.accounts.execute(sql.raw(thenRun));
@@ -185,7 +189,7 @@ describe('the one database', () => {
   });
 
   it('migrates a fresh database to every table the schema declares, and no other', async () => {
-    const database = openDatabase('pglite:memory');
+    const database = openDatabase('pglite:memory', log);
     try {
       await migrateDatabase(database);
       expect(await publicTables(database)).toEqual(declaredTables);
@@ -198,7 +202,7 @@ describe('the one database', () => {
     const journal = JSON.parse(
       readFileSync(new URL('../../drizzle/meta/_journal.json', import.meta.url), 'utf8'),
     ) as { entries: Array<{ tag: string }> };
-    const database = openDatabase('pglite:memory');
+    const database = openDatabase('pglite:memory', log);
     try {
       await migrateDatabase(database);
       const [applied] = await rowsOf<{ count: number }>(
@@ -212,7 +216,7 @@ describe('the one database', () => {
   });
 
   it('migrating twice changes nothing', async () => {
-    const database = openDatabase('pglite:memory');
+    const database = openDatabase('pglite:memory', log);
     try {
       await migrateDatabase(database);
       await expect(migrateDatabase(database)).resolves.toBeUndefined();
@@ -223,7 +227,7 @@ describe('the one database', () => {
   });
 
   it('gives both parts the one client: what one writes, the other reads', async () => {
-    const database = openDatabase('pglite:memory');
+    const database = openDatabase('pglite:memory', log);
     try {
       await migrateDatabase(database);
       await database.accounts.execute(
@@ -246,14 +250,14 @@ describe('the one database', () => {
     const folder = await mkdtemp(join(tmpdir(), 'cloud-api-db-'));
     const url = `pglite:${join(folder, 'db')}`;
     try {
-      const first = openDatabase(url);
+      const first = openDatabase(url, log);
       await migrateDatabase(first);
       await first.accounts.execute(
         sql`insert into "organization" (id, name, slug, region, created_at) values ('ws-1', 'Acme', 'acme', 'eu', now())`,
       );
       await first.close();
 
-      const second = openDatabase(url);
+      const second = openDatabase(url, log);
       await migrateDatabase(second);
       const rows = await rowsOf<{ slug: string }>(second, sql`select slug from organization`);
       expect(rows.map((row) => row.slug)).toEqual(['acme']);
@@ -264,15 +268,15 @@ describe('the one database', () => {
   });
 
   it('refuses an unknown scheme', () => {
-    expect(() => openDatabase('mysql://x')).toThrow(/mysql/);
+    expect(() => openDatabase('mysql://x', log)).toThrow(/mysql/);
   });
 
   it('refuses a pglite address with no location', () => {
-    expect(() => openDatabase('pglite:')).toThrow(/memory/);
+    expect(() => openDatabase('pglite:', log)).toThrow(/memory/);
   });
 
   it('refuses to migrate a database it did not open', async () => {
-    const opened = openDatabase('pglite:memory');
+    const opened = openDatabase('pglite:memory', log);
     try {
       await expect(migrateDatabase({ ...opened })).rejects.toThrow(/openDatabase/);
     } finally {
@@ -340,8 +344,8 @@ describe('the migration chain and the schema', () => {
 });
 
 describe('the migrations of MCP servers in runs, sign-ins and plugins', () => {
-  it('take a database at 0023: a key, a sign-in and one begun stay as they were, at version 0', async () => {
-    const { client, migrateTheRest } = await migratedAsFarAs('0023_link_checked');
+  it('take a database at 0026: a key, a sign-in and one begun stay as they were, at version 0', async () => {
+    const { client, migrateTheRest } = await migratedAsFarAs('0026_link_checked');
     try {
       const at = "'2026-12-01T09:00:00.000Z'";
       const signIn =
@@ -368,7 +372,7 @@ describe('the migrations of MCP servers in runs, sign-ins and plugins', () => {
       const atZero = (list: unknown[] | undefined) =>
         (list ?? []).map((row) => Object.assign({}, row, { credential_version: 0 }));
       expect(connections).toEqual(atZero(before[0]));
-      // And when a token kept before it was known came is not known (0019).
+      // And when a token kept before it was known came is not known (0028).
       expect(secrets).toEqual(
         (before[1] ?? []).map((row) => ({ ...Object(row), issued_at: null })),
       );
@@ -384,10 +388,10 @@ describe('the migrations of MCP servers in runs, sign-ins and plugins', () => {
       readFileSync(new URL('../../drizzle/meta/_journal.json', import.meta.url), 'utf8'),
     ) as { entries: Array<{ tag: string; when: number }> };
     try {
-      expect(journal.entries.slice(18, 21).map((entry) => entry.tag)).toEqual([
-        '0018_relay_token_agents',
-        '0019_mcp_sign_in',
-        '0020_plugins',
+      expect(journal.entries.slice(21, 24).map((entry) => entry.tag)).toEqual([
+        '0021_relay_token_agents',
+        '0022_mcp_sign_in',
+        '0023_plugins',
       ]);
       // Drizzle applies what is newer than the last applied, so their times must rise too.
       const times = journal.entries.map((entry) => entry.when);
@@ -461,7 +465,7 @@ describe('member', () => {
     `insert into member (id, organization_id, user_id, role, created_at) values ('${id}', 'ws-1', '${userId}', '${role}', '${createdAt}')`;
 
   it('holds one row per person and workspace', async () => {
-    const database = openDatabase('pglite:memory');
+    const database = openDatabase('pglite:memory', log);
     try {
       await migrateDatabase(database);
       for (const statement of [person('dana'), workspace]) {
@@ -529,7 +533,7 @@ describe('plugin sources', () => {
     `insert into public_plugin_entry (repository_id, ref_key, name, state, checked_at) values (${repositoryId}, '', '${name}', 'refused', '2026-12-01')`;
 
   it('keeps every plugin source as it was, with no time its list was checked', async () => {
-    const { client, migrateTheRest } = await migratedAsFarAs('0022_plugin_lists');
+    const { client, migrateTheRest } = await migratedAsFarAs('0025_plugin_lists');
     try {
       await client.exec(marketplace('w1', 'link', 5));
       await client.exec(marketplace('w1', 'own', 6, { ref: 'main', isPrivate: true }));
@@ -543,7 +547,7 @@ describe('plugin sources', () => {
   });
 
   it('keeps each list’s plugins word for word as rows of their own, and what was read of them', async () => {
-    const { client, migrateTheRest } = await migratedAsFarAs('0021_single_plugins');
+    const { client, migrateTheRest } = await migratedAsFarAs('0024_single_plugins');
     try {
       const plugins = [
         {
@@ -628,7 +632,7 @@ describe('plugin sources', () => {
   });
 
   it('gives the kept lists their own ids, and every install keeps its source', async () => {
-    const { client, migrateTheRest } = await migratedAsFarAs('0020_plugins');
+    const { client, migrateTheRest } = await migratedAsFarAs('0023_plugins');
     try {
       for (const statement of [
         marketplace('ws-1', 'm-consola', CONSOLA),
@@ -699,6 +703,41 @@ describe('plugin sources', () => {
   });
 });
 
+describe('account', () => {
+  it('clears the sign-in tokens an older build stored in plain text, and keeps the account', async () => {
+    const { client, migrateTheRest } = await migratedAsFarAs('0019_person_preferences');
+    try {
+      await client.exec(
+        `insert into "user" (id, name, email, email_verified) values ('dana', 'Dana Ortiz', 'dana@sprocket.test', true)`,
+      );
+      await client.exec(
+        `insert into account (id, account_id, provider_id, user_id, access_token, refresh_token, id_token, scope, updated_at)
+         values ('a-1', 'google-dana', 'google', 'dana', 'ya29.sprocket-access', '1//sprocket-refresh', 'eyJ.sprocket.id', 'openid,email,profile', now())`,
+      );
+
+      await migrateTheRest();
+
+      const { rows } = await client.query(
+        'select id, account_id, provider_id, user_id, access_token, refresh_token, id_token, scope from account',
+      );
+      expect(rows).toEqual([
+        {
+          id: 'a-1',
+          account_id: 'google-dana',
+          provider_id: 'google',
+          user_id: 'dana',
+          access_token: null,
+          refresh_token: null,
+          id_token: null,
+          scope: 'openid,email,profile',
+        },
+      ]);
+    } finally {
+      await client.close();
+    }
+  });
+});
+
 describe('invitation', () => {
   const person = `insert into "user" (id, name, email, email_verified) values ('dana', 'dana', 'dana@sprocket.test', true)`;
   const workspace = `insert into organization (id, name, slug, region, created_at) values ('ws-1', 'Sprocket', 'sprocket', 'eu', now())`;
@@ -706,7 +745,7 @@ describe('invitation', () => {
     `insert into invitation (id, organization_id, email, role, status, expires_at, inviter_id, token_hash) values ('${id}', 'ws-1', '${email}', 'member', '${status}', now() + interval '7 days', 'dana', 'hash-${id}')`;
 
   it('holds one pending invitation per workspace and email, whatever the email case', async () => {
-    const database = openDatabase('pglite:memory');
+    const database = openDatabase('pglite:memory', log);
     try {
       await migrateDatabase(database);
       for (const statement of [person, workspace, invite('i-1', 'Lee@Sprocket.test', 'pending')]) {
@@ -723,7 +762,7 @@ describe('invitation', () => {
   });
 
   it('lets an accepted invitation and a pending one share an email', async () => {
-    const database = openDatabase('pglite:memory');
+    const database = openDatabase('pglite:memory', log);
     try {
       await migrateDatabase(database);
       for (const statement of [

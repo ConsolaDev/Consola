@@ -1,6 +1,6 @@
 {
-  "id": "952585d4-9919-4bc4-b57c-c23ee5a16c75",
-  "prevId": "5b42ea3f-256f-47fe-9010-35b0a5d4cbee",
+  "id": "50241fdc-2d4b-429a-a1d2-22bec914b0f8",
+  "prevId": "82326dec-3043-4a85-9731-be6494026f27",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4320,13 +4320,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "path": {
-          "name": "path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
         "private": {
           "name": "private",
           "type": "boolean",
@@ -4344,12 +4337,6 @@
           "type": "timestamp (3) with time zone",
           "primaryKey": false,
           "notNull": true
-        },
-        "checked_at": {
-          "name": "checked_at",
-          "type": "timestamp (3) with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -4363,25 +4350,7 @@
               "nulls": "last"
             },
             {
-              "expression": "private",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
               "expression": "repository_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "coalesce(\"ref\", '')",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "path",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -4479,13 +4448,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "list_path": {
-          "name": "list_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
         "name": {
           "name": "name",
           "type": "text",
@@ -4559,8 +4521,8 @@
           "name": "public_plugin_entry_listing_fk",
           "tableFrom": "public_plugin_entry",
           "tableTo": "public_plugin_listing",
-          "columnsFrom": ["repository_id", "ref_key", "list_path"],
-          "columnsTo": ["repository_id", "ref_key", "list_path"],
+          "columnsFrom": ["repository_id", "ref_key"],
+          "columnsTo": ["repository_id", "ref_key"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -4568,7 +4530,7 @@
       "compositePrimaryKeys": {
         "public_plugin_entry_pk": {
           "name": "public_plugin_entry_pk",
-          "columns": ["repository_id", "ref_key", "list_path", "name"]
+          "columns": ["repository_id", "ref_key", "name"]
         }
       },
       "uniqueConstraints": {},
@@ -4690,71 +4652,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.public_plugin_listed": {
-      "name": "public_plugin_listed",
-      "schema": "",
-      "columns": {
-        "repository_id": {
-          "name": "repository_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ref_key": {
-          "name": "ref_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "list_path": {
-          "name": "list_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "entry": {
-          "name": "entry",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "public_plugin_listed_listing_fk": {
-          "name": "public_plugin_listed_listing_fk",
-          "tableFrom": "public_plugin_listed",
-          "tableTo": "public_plugin_listing",
-          "columnsFrom": ["repository_id", "ref_key", "list_path"],
-          "columnsTo": ["repository_id", "ref_key", "list_path"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "public_plugin_listed_pk": {
-          "name": "public_plugin_listed_pk",
-          "columns": ["repository_id", "ref_key", "list_path", "name"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.public_plugin_listing": {
       "name": "public_plugin_listing",
       "schema": "",
@@ -4770,13 +4667,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "list_path": {
-          "name": "list_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
         },
         "ref": {
           "name": "ref",
@@ -4807,13 +4697,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "plugin_count": {
-          "name": "plugin_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         },
         "problems": {
           "name": "problems",
@@ -4875,7 +4758,7 @@
       "compositePrimaryKeys": {
         "public_plugin_listing_pk": {
           "name": "public_plugin_listing_pk",
-          "columns": ["repository_id", "ref_key", "list_path"]
+          "columns": ["repository_id", "ref_key"]
         }
       },
       "uniqueConstraints": {},
@@ -5185,6 +5068,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "git_token_sealed": {
+          "name": "git_token_sealed",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "git_token_number": {
+          "name": "git_token_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "agent_run": {
           "name": "agent_run",
           "type": "text",
@@ -5272,6 +5167,10 @@
         "runner_lease_git_pin_check": {
           "name": "runner_lease_git_pin_check",
           "value": "(\"runner_lease\".\"git_installation_id\" is null) = (\"runner_lease\".\"git_repository_id\" is null)"
+        },
+        "runner_lease_git_token_check": {
+          "name": "runner_lease_git_token_check",
+          "value": "(\"runner_lease\".\"git_token_sealed\" is null) = (\"runner_lease\".\"git_token_number\" is null)"
         }
       },
       "isRLSEnabled": false
@@ -5327,6 +5226,47 @@
           "value": "\"workspace_model_key\".\"harness\" in ('claude', 'codex')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.person_preference": {
+      "name": "person_preference",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "theme": {
+          "name": "theme",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "person_preference_user_id_user_id_fk": {
+          "name": "person_preference_user_id_user_id_fk",
+          "tableFrom": "person_preference",
+          "tableTo": "user",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },

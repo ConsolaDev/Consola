@@ -30,6 +30,19 @@ export const systemTimers: Timers = {
   },
 };
 
+/**
+ * Every secret the gateway holds now, for its logger to scrub from each line: `GATEWAY_SECRET`
+ * (which the address tags' and links' cookies' keys are derived from, as bytes that are never
+ * text), and once it runs, every sandbox credential it holds (`heldCredentials`). The pass key is
+ * the API's public half, and no secret.
+ */
+export function gatewaySecrets(
+  config: GatewayConfig,
+  gateway?: Pick<Gateway, 'heldCredentials'>,
+): string[] {
+  return [config.secret, ...(gateway?.heldCredentials() ?? [])];
+}
+
 /** A running gateway: the port it listens on, and how to stop it. */
 export type RunningGateway = {
   port: number;
@@ -41,19 +54,20 @@ export type RunningGateway = {
  * The gateway, assembled and listening: the one place adapters are built and handed the ports
  * they need. The API's pass key is imported here (a key that is no Ed25519 public key fails
  * here), and the sockets' check runs on a timer, every `checkEveryMs`, until the gateway stops.
- * The tests build through it too, on port 0, so they test the wiring that runs.
+ * `log` is the ring's one logger, which scrubs `gatewaySecrets`. The tests build through it too,
+ * on port 0, so they test the wiring that runs.
  */
 export async function startGateway(
   config: GatewayConfig,
   options: {
-    log?: Log;
+    log: Log;
     clock?: Clock;
     timers?: Timers;
     checkEveryMs?: number;
     settings?: Omit<GatewaySettings, 'hostSuffix'>;
-  } = {},
+  },
 ): Promise<RunningGateway> {
-  const log = options.log ?? ((line: string) => console.error(`session-gateway: ${line}`));
+  const { log } = options;
   const clock = options.clock ?? systemClock;
   const gateway = createGateway(
     {
@@ -93,7 +107,13 @@ export async function startGateway(
             },
     },
   );
-  const served = await serveGateway({ gateway, port: config.port, host: config.host, log });
+  const served = await serveGateway({
+    gateway,
+    port: config.port,
+    host: config.host,
+    forwardedHostHeader: config.forwardedHostHeader,
+    log,
+  });
   const timer = setInterval(() => {
     void gateway.sockets.check();
   }, options.checkEveryMs ?? SOCKET_CHECK_EVERY_MS);

@@ -3,6 +3,8 @@ import { AGENT_RUN_FACTORY_DIR, AGENT_RUN_FILES_MAX_BYTES } from '@consola/runne
 import type { AgentRun } from '@consola/runner-protocol';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import type { Database } from '../adapters/persistence/database.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
@@ -41,7 +43,7 @@ let hidden: Factory;
 /** What the pool was handed to queue, and the ids it was told to stop. */
 let queued: Array<{ session: CloudSession; agentRun: AgentRun | null }>;
 let stops: string[];
-let lines: string[];
+let lines: MemoryLog;
 let unreachable: boolean;
 let serverProblems: Map<string, ServerProblem[]>;
 /** What `serversForRun` resolved, by agent name: nothing, unless a test says so. */
@@ -58,7 +60,7 @@ beforeEach(async () => {
   ({ factory, hidden } = await holdSprocket(db, membership, TEAM_IN_A_REPOSITORY));
   queued = [];
   stops = [];
-  lines = [];
+  lines = memoryLog();
   unreachable = false;
   serverProblems = new Map();
   serversResolved = new Map();
@@ -82,10 +84,10 @@ function ports(facts: Partial<FakeFacts> = {}): WebSessionPorts {
   });
   const stores = createDrizzleStores(db);
   const clock = { nowSeconds: () => NOW };
-  const report = (line: string) => lines.push(line);
+  const log = lines.log;
   return {
     // Every writer of a session moves its run with it, as the composition wires the store.
-    sessions: keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, report }),
+    sessions: keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, log }),
     pool: held.pool,
     ids: { newId: () => `session-${++sessionIds}` },
     clock,
@@ -99,7 +101,7 @@ function ports(facts: Partial<FakeFacts> = {}): WebSessionPorts {
     },
     teams: stores.teams,
     gateway: null,
-    report,
+    log,
   };
 }
 
@@ -158,7 +160,7 @@ describe('a session with a factory carries the skills of installed plugins', () 
     expect(agentRun?.prompt.indexOf('# Request from Consola')).toBeGreaterThan(
       agentRun?.prompt.indexOf('review-kit:checklist') ?? Number.POSITIVE_INFINITY,
     );
-    expect(lines.join('\n')).not.toContain('carries no skills');
+    expect(lines.messages().join('\n')).not.toContain('carries no skills');
   });
 
   it('but no file of servers that its approved entry names', async () => {
@@ -184,7 +186,7 @@ describe('a session with a factory carries the skills of installed plugins', () 
     const paths = queued[0]?.agentRun?.files.map((file) => file.path) ?? [];
     expect(paths.some((path) => path.startsWith('plugins/review-kit/'))).toBe(true);
     expect(paths.some((path) => path.startsWith('plugins/big-kit/'))).toBe(false);
-    const said = lines.filter((line) => line.includes('carries no skills'));
+    const said = lines.messages().filter((line) => line.includes('carries no skills'));
     expect(said).toEqual([
       'The agent run session-1 carries no skills of 1 installed plugin(s): install-big-kit (big-kit): too large for one run.',
     ]);
@@ -197,7 +199,7 @@ describe('a session with a factory carries the skills of installed plugins', () 
     });
     expect(queued).toEqual([]);
     expect(await heldSessions()).toBe(0);
-    const said = lines.join('\n');
+    const said = lines.messages().join('\n');
     expect(said).toContain('the plugins installed for workspace sprocket could not be read');
     expect(said).not.toContain('a second line');
     expect(said).not.toContain(TEXT);
@@ -247,8 +249,8 @@ describe('startWebSession', () => {
     expect(run?.conversation).toBe('session-1');
     expect(run?.request?.text).toContain('# Request from Consola');
     // The log hears ids, never the text or the title.
-    expect(lines.join('\n')).not.toContain('checkout');
-    expect(lines.join('\n')).toContain('session-1');
+    expect(lines.text()).not.toContain('checkout');
+    expect(lines.text()).toContain('session-1');
   });
 
   it('refuses a message that is empty, too long or holds a NUL, recording nothing', async () => {
@@ -391,7 +393,7 @@ describe("a session started from the web reaches its factory's servers through t
       answer,
       await stores.cloudSessions.find('session-1'),
       await stores.runs.get('sprocket', 'session-1', 'person-fay'),
-      lines,
+      lines.text(),
     ];
     expect(JSON.stringify(held)).not.toContain('Sprocket');
   });
@@ -427,7 +429,7 @@ describe("a session started from the web reaches its factory's servers through t
     expect(await heldSessions()).toBe(0);
     expect(await createDrizzleStores(db).runs.get('sprocket', 'session-1', null)).toBeNull();
     expect(queued).toEqual([]);
-    expect(lines).toEqual([
+    expect(lines.messages()).toEqual([
       `Did not start the session of person person-fay with factory ${factory.id}: connections.`,
     ]);
   });
@@ -461,8 +463,8 @@ describe("a session started from the web reaches its factory's servers through t
     expect(queued).toEqual([]);
     const run = await createDrizzleStores(db).runs.get('sprocket', 'session-1', 'person-fay');
     expect(run?.run).toMatchObject({ status: 'failed', error: RUN_SERVERS_WORDS.notMade });
-    expect(lines.join('\n')).not.toContain(runToken());
-    expect(lines).toContain(
+    expect(lines.messages().join('\n')).not.toContain(runToken());
+    expect(lines.messages()).toContain(
       `Started the session of person person-fay with factory ${factory.id} as run session-1, which ended at once: connections_unresolved.`,
     );
   });
@@ -507,7 +509,7 @@ describe('a session started from the web carries its skills and its way to its s
     const agentRun = queued[0]?.agentRun;
     expect(agentRun?.files.some((file) => file.path.startsWith('plugins/'))).toBe(false);
     expect(agentRun?.relay?.agents).toHaveLength(1);
-    expect(lines.join('\n')).toContain('its files are not the ones approved');
+    expect(lines.messages().join('\n')).toContain('its files are not the ones approved');
   });
 
   it('or neither: plugins that cannot be read make no token and send nothing', async () => {
@@ -541,8 +543,8 @@ describe('a session and its run are saved together, or nothing starts', () => {
     expect(await stores.cloudSessions.find('session-1')).toBeNull();
     expect(await stores.runs.get('sprocket', 'session-1', null)).toBeNull();
     expect(await heldSessions()).toBe(0);
-    expect(lines.join('\n')).toContain('session-1');
-    expect(lines.join('\n')).not.toContain('checkout');
+    expect(lines.text()).toContain('session-1');
+    expect(lines.text()).not.toContain('checkout');
   }
 
   it('hands the start to the runner only once both are held', async () => {
@@ -586,7 +588,7 @@ describe('a session and its run are saved together, or nothing starts', () => {
       kind: 'not_saved',
     });
     await nothingStarted();
-    expect(lines.join('\n')).toContain('factory-not-found');
+    expect(lines.text()).toContain('factory-not-found');
   });
 
   it('starts nothing, and never throws, while the database does not answer', async () => {
@@ -602,7 +604,10 @@ describe('a session and its run are saved together, or nothing starts', () => {
       kind: 'not_saved',
     });
     await nothingStarted();
-    expect(lines.join('\n')).toContain('Connection terminated');
+    // The cause is logged whole, but for the query's parameters, which hold the person's text.
+    expect(lines.text()).toContain('Connection terminated');
+    expect(lines.text()).toContain('Failed query: insert into');
+    expect(lines.text()).not.toContain('checkout');
   });
 
   it('ends what the database kept when only its answer was lost', async () => {

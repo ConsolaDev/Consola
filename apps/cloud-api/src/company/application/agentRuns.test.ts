@@ -14,6 +14,7 @@ import {
 import type { AgentRun } from '@consola/runner-protocol';
 import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import type { Database } from '../adapters/persistence/database.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
 import {
@@ -113,15 +114,13 @@ const holds = (sessionId: string) => (session: CloudSession) => session.id === s
 /** The agent run ports over a fake pool that answers `facts`. */
 function portsFor(facts: Partial<FakeFacts> = {}) {
   const held = fakePool(facts);
-  const lines: string[] = [];
+  const lines = memoryLog();
   let next = 0;
   const clock = { nowSeconds: () => 1000 };
-  const report = (line: string) => {
-    lines.push(line);
-  };
+  const log = lines.log;
   const ports: AgentRunPorts & CloudSessionPorts = {
     // As `compose.ts` wires it: every change to a session moves its run.
-    sessions: keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, report }),
+    sessions: keepingRunsInStep(stores.cloudSessions, { runs: stores.runs, clock, log }),
     pool: held.pool,
     ids: { newId: () => `run-${++next}` },
     clock,
@@ -137,7 +136,7 @@ function portsFor(facts: Partial<FakeFacts> = {}) {
       pluginReads += 1;
       return installedPlugins;
     },
-    report,
+    log,
   };
   return { ...held, ports, lines };
 }
@@ -336,7 +335,7 @@ describe('an agent run reaches its servers through the relay', () => {
         { agent: 'review', token: runToken(2), servers: ['tracker', 'docs'] },
       ],
     });
-    expect(lines.join('\n')).not.toContain('Sprocket');
+    expect(lines.messages().join('\n')).not.toContain('Sprocket');
   });
 
   it('makes a token only for agents in the run that name a server', async () => {
@@ -396,9 +395,13 @@ describe('an agent run reaches its servers through the relay', () => {
       error: RUN_SERVERS_WORDS.notMade,
     });
     expect(queued).toEqual([]);
-    expect(lines.join('\n')).not.toContain('Sprocket');
-    expect(lines).toContain(
-      'The agent run run-1 did not start: its relay tokens were not made: Error',
+    expect(lines.text()).not.toContain('Sprocket');
+    expect(lines.text()).not.toContain(runToken());
+    expect(lines.lines()).toContainEqual(
+      expect.objectContaining({
+        msg: 'The agent run run-1 did not start: its relay tokens were not made.',
+        kind: 'Error',
+      }),
     );
   });
 
@@ -412,7 +415,9 @@ describe('an agent run reaches its servers through the relay', () => {
     const [run] = await agentRunSessions();
     expect(run).toMatchObject({ status: 'failed', errorCode: 'agent_run_invalid' });
     expect(queued).toEqual([]);
-    expect(lines).toContain('The agent run run-1 did not start: the protocol refuses its relay.');
+    expect(lines.messages()).toContain(
+      'The agent run run-1 did not start: the protocol refuses its relay.',
+    );
   });
 
   it.each([
@@ -548,7 +553,7 @@ describe('an event starts agent runs', () => {
     expect(await startAgentRunsFor(ports, eventOf())).toEqual([]);
     expect(queued).toEqual([]);
     expect(await agentRunSessions()).toEqual([]);
-    expect(lines.join('\n')).toContain('problem(s) in its files, so it starts nothing');
+    expect(lines.text()).toContain('problem(s) in its files, so it starts nothing');
   });
 
   it('starts nothing for an action no trigger names, another event, or a bot author', async () => {
@@ -567,7 +572,7 @@ describe('an event starts agent runs', () => {
     const { ports, lines } = portsFor();
     vi.spyOn(factories, 'list').mockRejectedValue(new Error('the database went away'));
     await expect(startAgentRunsFor(ports, eventOf())).rejects.toThrow('the database went away');
-    expect(lines.join('\n')).not.toContain('Lyon');
+    expect(lines.text()).not.toContain('Lyon');
   });
 
   it('answers the runs it started, one per matching automation of each factory', async () => {
@@ -621,7 +626,7 @@ describe('an agent run carries the skills of installed plugins', () => {
       'Plugin review-kit, listed by sprocket/claude-code-marketplace:',
     );
     expect(agentRun.agents[0]?.instructions).toContain('review-kit:checklist');
-    expect(lines.join('\n')).not.toContain('carries no skills');
+    expect(lines.messages().join('\n')).not.toContain('carries no skills');
   });
 
   it("carries no file of servers that a plugin's approved entry names", async () => {
@@ -662,7 +667,7 @@ describe('an agent run carries the skills of installed plugins', () => {
     ]);
     expect(pool.queue).not.toHaveBeenCalled();
     expect((await runOf('run-1')).run).toMatchObject({ phase: 'failed' });
-    const log = lines.join('\n');
+    const log = lines.messages().join('\n');
     expect(log).toContain('the plugins installed for workspace acme could not be read');
     expect(log).toContain('The agent run run-1 of automation review-pull-requests');
     expect(log).not.toContain('second line');
@@ -697,7 +702,7 @@ describe('an agent run carries the skills of installed plugins', () => {
     const agentRun = queued[0]?.agentRun;
     expect(agentRun?.files.some((file) => file.path.startsWith('plugins/'))).toBe(false);
     expect(agentRun?.relay?.agents).toHaveLength(1);
-    expect(lines.join('\n')).toContain('its files are not the ones approved');
+    expect(lines.messages().join('\n')).toContain('its files are not the ones approved');
   });
 
   it('and makes no token when the plugins cannot be read', async () => {
@@ -826,7 +831,9 @@ describe('an agent run carries the skills of installed plugins', () => {
         'Plugin lost-kit, listed by sprocket/claude-code-marketplace: not carried, its files are missing in Consola',
       );
       expect(agentRun.prompt).toContain('- review-kit:checklist');
-      expect(lines.join('\n')).toContain('install-lost-kit (lost-kit): its files are not stored');
+      expect(lines.messages().join('\n')).toContain(
+        'install-lost-kit (lost-kit): its files are not stored',
+      );
     });
   });
 
@@ -850,10 +857,10 @@ describe('an agent run carries the skills of installed plugins', () => {
     expect(agentRun.prompt).toContain(
       'Plugin huge-kit, listed by sprocket/claude-code-marketplace: not carried, too large for one run.',
     );
-    expect(lines.filter((line) => line.includes('carries no skills'))).toEqual([
+    expect(lines.messages().filter((line) => line.includes('carries no skills'))).toEqual([
       'The agent run run-1 carries no skills of 1 installed plugin(s): install-huge-kit (huge-kit): too large for one run.',
     ]);
-    expect(lines.join('\n')).not.toContain('SPROCKET-SECRET-NOTE');
+    expect(lines.messages().join('\n')).not.toContain('SPROCKET-SECRET-NOTE');
   });
 });
 
@@ -866,7 +873,7 @@ describe("an agent run's life", () => {
     return fake;
   }
 
-  it("keeps the runner's latest report, and never takes its title", async () => {
+  it("keeps the runner's latest log, and never takes its title", async () => {
     const { ports } = await started();
     const title = 'review-pull-requests · sprocket/catalog-portal#7 Price the catalog in euros';
     await applyRunnerUpdate(ports, holds('run-1'), {
@@ -1065,7 +1072,7 @@ describe("an agent run's run", () => {
       status: 'running',
     });
     expect((await ports.sessions.find('run-1'))?.status).toBe('running');
-    expect(lines.join('\n')).toContain('the cell holds no run of it to follow');
+    expect(lines.text()).toContain('the cell holds no run of it to follow');
   });
 });
 
@@ -1116,7 +1123,7 @@ describe("an agent run's start, through the session pool", () => {
     expect(await agentRunSessions()).toMatchObject([
       { status: 'failed', errorCode: 'runner_unreachable' },
     ]);
-    const said = lines.filter((line) => line.includes('run-1'));
+    const said = lines.messages().filter((line) => line.includes('run-1'));
     expect(said).toHaveLength(1);
     // What the pool threw is never said.
     expect(said[0]).not.toContain('nothing took the start');
@@ -1160,6 +1167,12 @@ describe("an agent run's start, through the session pool", () => {
     ]);
     expect(queued).toEqual([]);
     expect((await runOf('run-1')).run).toMatchObject({ status: 'failed' });
-    expect(lines.join('\n')).not.toContain('the database did not answer');
+    expect(lines.lines()).toContainEqual(
+      expect.objectContaining({
+        level: 'error',
+        sessionId: 'run-1',
+        err: expect.objectContaining({ message: 'the database did not answer' }),
+      }),
+    );
   });
 });

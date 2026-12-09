@@ -1,0 +1,13 @@
+{
+  "name": "consola-image-tools",
+  "private": true,
+  "description": "The two tools every image of Consola Cloud is built with (turbo prunes the workspace, pnpm installs it), at the repository's pins. Each Dockerfile installs them with npm ci, which checks every tarball against its sha512 in package-lock.json. Bump: edit the versions here and in allowScripts, then run npm install --package-lock-only in this folder.",
+  "license": "AGPL-3.0-only",
+  "dependencies": {
+    "pnpm": "12.21.0",
+    "turbo": "2.11.3"
+  },
+  "allowScripts": {
+    "pnpm@12.21.0": true
+  }
+}

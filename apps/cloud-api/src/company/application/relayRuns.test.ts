@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import { createCloudSessionStore } from '../adapters/persistence/cloudSessions.js';
 import { systemWaits } from '../adapters/clock/systemWaits.js';
 import { createConnectionStore } from '../adapters/persistence/connections.js';
@@ -41,7 +43,7 @@ let close: () => Promise<void>;
 let store: ConnectionStore;
 let sessions: CloudSessionStore;
 let sealer: BoundSealer;
-let reported: string[];
+let reported: MemoryLog;
 let support: Factory;
 let deploys: Factory;
 
@@ -71,7 +73,7 @@ const credentialsWith = (with_: BoundSealer | null) =>
     clock: { nowSeconds: () => NOW },
     ids: { newId: () => 'refresh-1' },
     waits: systemWaits,
-    report: (line) => reported.push(line),
+    log: reported.log,
   });
 
 const connections = () =>
@@ -89,7 +91,7 @@ const connections = () =>
       clock: { nowSeconds: () => NOW },
       ids: { newId: () => `conn-${Math.random().toString(36).slice(2)}` },
       loopback: false,
-      report: (line) => reported.push(line),
+      log: reported.log,
     }),
     { store: () => store },
   );
@@ -123,7 +125,7 @@ function runsWith(
     credentials: credentialsWith(key),
     clock: { nowSeconds: () => NOW },
     ids: { newId: () => `call-${++calls}` },
-    report: (line) => reported.push(line),
+    log: reported.log,
     ...rest,
   });
 }
@@ -153,7 +155,7 @@ beforeEach(async () => {
   sessions = createCloudSessionStore(db);
   sealer = createBoundSealer(KEY);
   tokens = testTokens();
-  reported = [];
+  reported = memoryLog();
   next = LISTED;
   membership = fakeMembership();
   await makeTestWorkspace(db, membership, W, [
@@ -255,7 +257,7 @@ describe('resolve', () => {
         until: UNTIL,
       },
     });
-    expect(reported.join('\n')).not.toContain(API_KEY);
+    expect(reported.text()).not.toContain(API_KEY);
   });
 
   it('answers a run whose session is still starting: it has not ended', async () => {
@@ -423,8 +425,8 @@ describe('resolve', () => {
     );
     expect(answer).toEqual({ kind: 'unknown' });
     expect((await store.findMcp(W, connectionId))?.health).toBe('needs_reconnect');
-    expect(reported).toEqual([expect.stringContaining(connectionId)]);
-    expect(reported.join('\n')).not.toMatch(/token-1|lin_api/);
+    expect(reported.messages()).toEqual([expect.stringContaining(connectionId)]);
+    expect(reported.text()).not.toMatch(/token-1|lin_api/);
   });
 
   it('gives a run nothing of a connection that needs reconnecting, until a Check finds it works', async () => {
@@ -433,7 +435,7 @@ describe('resolve', () => {
     await store.setHealth(W, connectionId, 'needs_reconnect');
     // Its key opens as it did: its health alone stops it, and says nothing again.
     expect(await resolve(token)).toEqual({ kind: 'unknown' });
-    expect(reported).toEqual([]);
+    expect(reported.messages()).toEqual([]);
     expect((await connections().check(eli(), connectionId)).kind).toBe('checked');
     expect((await resolve(token)).kind).toBe('resolved');
   });
@@ -542,7 +544,7 @@ describe('resolve across workspaces', () => {
       workspaceId: 'cobalt',
       sessionId: 's1',
     });
-    expect(reported).toEqual([]);
+    expect(reported.messages()).toEqual([]);
   });
 });
 
@@ -719,12 +721,12 @@ describe('recordCalls', () => {
     expect(rows.map((r) => r.connectionId)).toEqual([kept]);
     // A dropped call's live list is not noted either.
     expect((await store.toolLists(W)).get(notGiven)?.liveHash).toBeNull();
-    expect(reported).toEqual([expect.stringMatching(/^Dropped 4 of 5 calls/)]);
+    expect(reported.messages()).toEqual([expect.stringMatching(/^Dropped 4 of 5 calls/)]);
   });
 
   it('records nothing for an empty report', async () => {
     await runsWith().recordCalls([]);
     expect(await db.select().from(mcpCalls)).toEqual([]);
-    expect(reported).toEqual([]);
+    expect(reported.messages()).toEqual([]);
   });
 });

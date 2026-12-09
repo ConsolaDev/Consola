@@ -2,7 +2,9 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import { RELAY_PROBE_PATH, createRelayProbe } from './relayProbe.js';
+import type { IdTokens } from './relayProbe.js';
 
 // The relay's internal door, stood in for by a `node:http` server on loopback: what the app sends
 // it, how it reads the answer, and that every way it can fail is `relay_unavailable`.
@@ -68,8 +70,8 @@ async function closeStandIn(): Promise<void> {
 
 afterEach(closeStandIn);
 
-const probeAt = (internalUrl: string, reported: string[] = [], timeoutMs = 15_000) =>
-  createRelayProbe({ internalUrl, secret: SECRET, timeoutMs, report: (l) => reported.push(l) });
+const probeAt = (internalUrl: string, reported = memoryLog(), timeoutMs = 15_000) =>
+  createRelayProbe({ internalUrl, secret: SECRET, timeoutMs, log: reported.log });
 
 describe('the relay probe', () => {
   it("asks the internal door with the relay's secret, and reads the tools it answers", async () => {
@@ -117,10 +119,10 @@ describe('the relay probe', () => {
       [tool('a', { title: 't'.repeat(201) })],
       [tool('a', { description: 'd'.repeat(10_001) })],
     ]) {
-      const reported: string[] = [];
+      const reported = memoryLog();
       const at = await standIn(answered(tools));
       expect(await probeAt(at, reported).probe(TARGET)).toEqual({ kind: 'relay_unavailable' });
-      expect(reported).toHaveLength(1);
+      expect(reported.messages()).toHaveLength(1);
       await closeStandIn();
     }
     const limit = await standIn(
@@ -142,10 +144,10 @@ describe('the relay probe', () => {
         response.end();
       } else json(200, { kind: 'tools', tools: TOOLS, toolsHash: HASH })(each, response);
     });
-    const reported: string[] = [];
+    const reported = memoryLog();
     expect(await probeAt(at, reported).probe(TARGET)).toEqual({ kind: 'relay_unavailable' });
     expect(asked.map((each) => each.url)).toEqual([RELAY_PROBE_PATH]);
-    expect(reported).toHaveLength(1);
+    expect(reported.messages()).toHaveLength(1);
   });
 
   it.each([
@@ -165,10 +167,10 @@ describe('the relay probe', () => {
     ],
   ])('says relay_unavailable for %s, quoting none of it', async (_what, answer) => {
     const at = await standIn(answer);
-    const reported: string[] = [];
+    const reported = memoryLog();
     expect(await probeAt(at, reported).probe(TARGET)).toEqual({ kind: 'relay_unavailable' });
-    expect(reported).toHaveLength(1);
-    expect(reported.join('\n')).not.toMatch(/sprocket|tracker|<html>|xxxx/);
+    expect(reported.messages()).toHaveLength(1);
+    expect(reported.text()).not.toMatch(/sprocket|tracker|<html>|xxxx/);
   });
 
   it('says relay_unavailable when the relay does not answer in time', async () => {
@@ -176,8 +178,81 @@ describe('the relay probe', () => {
       // Never answers.
     });
     const started = Date.now();
-    expect(await probeAt(at, [], 300).probe(TARGET)).toEqual({ kind: 'relay_unavailable' });
+    expect(await probeAt(at, memoryLog(), 300).probe(TARGET)).toEqual({
+      kind: 'relay_unavailable',
+    });
     expect(Date.now() - started).toBeLessThan(10_000);
+  });
+
+  describe('with Google ID tokens (RELAY_INTERNAL_ID_TOKEN=google)', () => {
+    // A stand-in for the metadata server's token: a JWT's shape, never a real token.
+    const ID_TOKEN = 'eyJhbGciOiJSUzI1NiJ9.eyJleHAiOjF9.c3Byb2NrZXQtaWQtdG9rZW4';
+    const tokens = (answer: Awaited<ReturnType<IdTokens['idToken']>>) => {
+      const asks = { count: 0 };
+      const idTokens: IdTokens = {
+        idToken: () => {
+          asks.count += 1;
+          return Promise.resolve(answer);
+        },
+      };
+      return { idTokens, asks };
+    };
+    const signedProbeAt = (internalUrl: string, idTokens: IdTokens, reported = memoryLog()) =>
+      createRelayProbe({ internalUrl, secret: SECRET, idTokens, log: reported.log });
+
+    it("sends the ID token in X-Serverless-Authorization, and the relay's secret as it did", async () => {
+      const at = await standIn(json(200, { kind: 'tools', tools: TOOLS, toolsHash: HASH }));
+      const { idTokens, asks } = tokens({ ok: true, token: ID_TOKEN });
+      const probe = signedProbeAt(at, idTokens);
+      expect(await probe.probe(TARGET)).toMatchObject({ kind: 'tools' });
+      expect(await probe.probe(TARGET)).toMatchObject({ kind: 'tools' });
+      expect(asks.count).toBe(2);
+      expect(asked).toHaveLength(2);
+      for (const each of asked) {
+        expect(each.headers['x-serverless-authorization']).toBe(`Bearer ${ID_TOKEN}`);
+        expect(each.headers.authorization).toBe(`Bearer ${SECRET}`);
+      }
+    });
+
+    it('sends no token without them', async () => {
+      const at = await standIn(json(200, { kind: 'tools', tools: TOOLS, toolsHash: HASH }));
+      await probeAt(at).probe(TARGET);
+      expect(asked[0]?.headers['x-serverless-authorization']).toBeUndefined();
+    });
+
+    it('says relay_unavailable with no token, never calling the door, and logs why', async () => {
+      const at = await standIn(json(200, { kind: 'tools', tools: TOOLS, toolsHash: HASH }));
+      const reported = memoryLog();
+      const cause = new Error('metadata server down');
+      const { idTokens } = tokens({
+        ok: false,
+        why: 'the metadata server answered 503',
+        err: cause,
+      });
+      expect(await signedProbeAt(at, idTokens, reported).probe(TARGET)).toEqual({
+        kind: 'relay_unavailable',
+      });
+      expect(asked).toHaveLength(0);
+      expect(reported.messages()).toEqual([
+        expect.stringContaining('no Google ID token for it (the metadata server answered 503)'),
+      ]);
+      expect(reported.text()).toContain('metadata server down');
+    });
+
+    it.each([
+      [401, /Cloud Run refused the API's ID token, or the relay and the API hold different/],
+      [403, /Cloud Run does not let the API's service account invoke it/],
+    ])('says whose refusal a %s may be, quoting no token', async (status, words) => {
+      const at = await standIn(json(status, '<html>Forbidden</html>'));
+      const reported = memoryLog();
+      const { idTokens } = tokens({ ok: true, token: ID_TOKEN });
+      expect(await signedProbeAt(at, idTokens, reported).probe(TARGET)).toEqual({
+        kind: 'relay_unavailable',
+      });
+      expect(reported.messages()).toEqual([expect.stringMatching(words)]);
+      expect(reported.text()).not.toContain(ID_TOKEN);
+      expect(reported.text()).not.toContain(SECRET);
+    });
   });
 
   it('says relay_unavailable when nothing listens there', async () => {

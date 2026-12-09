@@ -23,10 +23,11 @@ import {
 } from '../domain/cloudSessionMessages';
 import {
   CONVERSATION_IMAGE_ORIGINS,
+  conversationShowingOf,
   keptAppDocumentIds,
   keptAppDocumentsOf,
 } from '../domain/sessionChat';
-import type { ChatConnection, RecordNotice } from '../domain/sessionChat';
+import type { ChatConnection, ConversationShowing, RecordNotice } from '../domain/sessionChat';
 import type { ChatFacts } from '../domain/runFacts';
 import { pageOrigin } from '../services/address';
 import { cloudSessionsService } from '../services/cloudSessions';
@@ -78,7 +79,7 @@ export function SessionChat({
   agent = null,
   request = null,
   readsLinks,
-  onShowsConversation,
+  onConversation,
   onFacts,
 }: {
   sessionId: string;
@@ -102,8 +103,11 @@ export function SessionChat({
    * person's own session. An agent run keeps none.
    */
   readsLinks: boolean;
-  /** Told whether the chat has a conversation to show (a projection), as that changes. */
-  onShowsConversation?: (shows: boolean) => void;
+  /**
+   * Told whether the chat has a conversation to show, one on its way or none for now
+   * (`conversationShowingOf`), as that changes.
+   */
+  onConversation?: (showing: ConversationShowing) => void;
   /** Told what the chat knows of how the run ran, as that changes. */
   onFacts?: (facts: ChatFacts) => void;
 }) {
@@ -146,7 +150,7 @@ export function SessionChat({
           request={request}
           ended={ended}
           readsLinks={readsLinks}
-          onShowsConversation={onShowsConversation}
+          onConversation={onConversation}
           onFacts={onFacts}
         />
       )}
@@ -207,7 +211,7 @@ function ChatView({
   request,
   ended,
   readsLinks,
-  onShowsConversation,
+  onConversation,
   onFacts,
 }: {
   chat: Chat;
@@ -217,7 +221,7 @@ function ChatView({
   request: RequestFraming | null;
   ended: boolean;
   readsLinks: boolean;
-  onShowsConversation: ((shows: boolean) => void) | undefined;
+  onConversation: ((showing: ConversationShowing) => void) | undefined;
   onFacts: ((facts: ChatFacts) => void) | undefined;
 }) {
   const view = useSyncExternalStore(chat.subscribe, chat.view);
@@ -298,9 +302,14 @@ function ChatView({
   );
   const hasSideChats = view.sideChats.length > 0;
 
-  // The page around the chat is told whether there is a conversation to show (a state setter).
-  const shows = projection !== null;
-  useEffect(() => onShowsConversation?.(shows), [onShowsConversation, shows]);
+  // The page around the chat is told whether there is a conversation to show, or one on its way
+  // (a state setter).
+  const showing = conversationShowingOf(projection !== null, conversation?.record);
+  useEffect(() => onConversation?.(showing), [onConversation, showing]);
+  // While an ended session's record is first read, the timeline stands its shape of messages in
+  // the conversation's place, as it does while a live one loads, and says it loads; the line that
+  // says the record is read would only flash before the conversation came.
+  const firstRead = showing === 'coming' && conversation !== null && !live;
 
   // And how the run ran, for its info panel: again only when one of these moved, never as a reply
   // streams.
@@ -328,12 +337,15 @@ function ChatView({
         {live && conversation.thread === 'failed' && (
           <ThreadRefusedLine onRetry={chat.followAgain} />
         )}
-        <RecordLine notice={view.record} onRetry={chat.readRecordNow} />
+        {!firstRead && <RecordLine notice={view.record} onRetry={chat.readRecordNow} />}
         <div className="session-timeline">
           <ConversationTimeline
             projection={projection}
-            // Once ended, where the record stands is the line above, not a thread's status.
-            status={conversation === null ? 'loading' : (conversation.thread ?? undefined)}
+            // Once ended, where the record stands is the line above, not a thread's status; but
+            // while its first read is under way, the conversation loads.
+            status={
+              conversation === null || firstRead ? 'loading' : (conversation.thread ?? undefined)
+            }
             error={conversation?.error ?? null}
             imageOrigins={CONVERSATION_IMAGE_ORIGINS}
             appHost={appHost}

@@ -14,6 +14,8 @@ import {
 import type { RecordBatch, RecordSeal } from '@consola/runner-protocol';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import { createCloudSessionStore } from '../adapters/persistence/cloudSessions.js';
 import { createConversationRecordStore } from '../adapters/persistence/conversationRecords.js';
 import { answeredRecord } from '../adapters/persistence/conversationRecords.test-helpers.js';
@@ -43,7 +45,7 @@ let db: Database;
 let close: () => Promise<void>;
 let sessions: CloudSessionStore;
 let records: ConversationRecordStore;
-let lines: string[];
+let lines: MemoryLog;
 let ports: RecordCopyPorts;
 
 /** A writer under no lease: the rules hold the same under one (below, "under a lease"). */
@@ -55,12 +57,12 @@ beforeEach(async () => {
   ({ db, close } = await openTestDatabase());
   sessions = createCloudSessionStore(db);
   records = createConversationRecordStore(db);
-  lines = [];
+  lines = memoryLog();
   ports = {
     sessions,
     records,
     clock: { nowSeconds: () => NOW },
-    report: (line) => lines.push(line),
+    log: lines.log,
     sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'),
   };
 });
@@ -178,7 +180,7 @@ describe('receiveRecordMessage', () => {
     });
     // The batches go once the record is put together.
     expect(await records.partsOf('s-1')).toEqual([]);
-    expect(lines).toEqual([]);
+    expect(lines.messages()).toEqual([]);
   });
 
   it('answers a repeat with the ack of the last held, and a gap with a resend from the next', async () => {
@@ -240,7 +242,7 @@ describe('receiveRecordMessage', () => {
       }),
       droppedAppDocuments: [],
     });
-    expect(lines.join('\n')).toMatch(/refused session s-1's record at 1/);
+    expect(lines.text()).toMatch(/refused session s-1's record at 1/);
 
     // What was still in flight is judged against the sealed copy: acked below its last, refused
     // past it, and never sealed again.
@@ -349,7 +351,7 @@ describe('receiveRecordMessage', () => {
       state: 'unreadable',
       reason: '`parts[0]` has no `head`',
     });
-    expect(lines.join('\n')).toMatch(/could not put session s-1's record together/);
+    expect(lines.text()).toMatch(/could not put session s-1's record together/);
   });
 
   it('leaves out the app documents the record cannot keep, names them, and logs no contents', async () => {
@@ -368,8 +370,8 @@ describe('receiveRecordMessage', () => {
         { index: 2, reason: expect.any(String) },
       ],
     });
-    expect(lines.join('\n')).toMatch(/left 3 app document\(s\) out of session s-1's record/);
-    expect(lines.join('\n')).not.toContain('not-a-digest-the-agent-wrote');
+    expect(lines.text()).toMatch(/left 3 app document\(s\) out of session s-1's record/);
+    expect(lines.text()).not.toContain('not-a-digest-the-agent-wrote');
   });
 
   it('keeps a NUL an event can hold, and a lone surrogate, as text', async () => {
@@ -547,7 +549,7 @@ describe("a record's MCP app documents", () => {
     expect(await gatewayAppDocument(seeing(), 's-2', 's-1-html-1', 'person-1')).toEqual({
       kind: 'not_found',
     });
-    expect(lines).toEqual([
+    expect(lines.messages()).toEqual([
       expect.stringContaining("The cell left 2 app document(s) out of session s-1's record"),
     ]);
   });
@@ -585,7 +587,7 @@ describe("a record's MCP app documents", () => {
         document: { ...entry(id), text: HTML },
       });
     }
-    expect(lines).toEqual([]);
+    expect(lines.messages()).toEqual([]);
   });
 
   it('seals a record whose agent printed far more entries than a record keeps, and names the rest', async () => {
@@ -619,11 +621,11 @@ describe("a record's MCP app documents", () => {
       contents: 1,
     });
     // Its report names a few and counts the rest, however many there are.
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain(
+    expect(lines.messages()).toHaveLength(1);
+    expect(lines.messages()[0]).toContain(
       `and ${count - CONVERSATION_RECORD_APP_DOCUMENTS_KEPT_MAX - 10} more`,
     );
-    expect(lines[0]?.length).toBeLessThan(2000);
+    expect(lines.messages()[0]?.length).toBeLessThan(2000);
   });
 
   it("keeps a document that starts with a byte order mark, and one at a chunk's cut, through the hash check", async () => {

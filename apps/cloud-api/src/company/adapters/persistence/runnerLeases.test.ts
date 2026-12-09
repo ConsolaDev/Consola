@@ -1,10 +1,10 @@
 import { EMPTY_RECORD_COPY_POINT, OFFER_HOLD_SECONDS } from '@consola/runner-protocol';
-import type { Sealed } from '../../domain/slack.js';
 import type { AgentRun, Harness, WorkQuery } from '@consola/runner-protocol';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CloudSessionStore, RunnerLeaseStore } from '../../application/ports.js';
 import type { CloudSession, CloudSessionStatus } from '../../domain/cloudSession.js';
+import type { Sealed } from '../../domain/slack.js';
 import { SHARED_POOL, sweepStep } from '../../domain/runnerLease.js';
 import type { PoolSettings, RunnerLease } from '../../domain/runnerLease.js';
 import { createCloudSessionStore } from './cloudSessions.js';
@@ -213,6 +213,7 @@ describe("a claim's compare-and-set", () => {
       copy: EMPTY_RECORD_COPY_POINT,
       agentRun: null,
       relay: null,
+      gitToken: null,
     });
     expect(await leaseOf('session-1')).toEqual(first.kind === 'claimed' ? first.lease : null);
   });
@@ -692,6 +693,7 @@ describe("a workspace's cap", () => {
       copy: EMPTY_RECORD_COPY_POINT,
       agentRun: null,
       relay: null,
+      gitToken: null,
     });
     await db
       .update(runnerLeases)
@@ -868,15 +870,44 @@ describe('the lease changes a holder and the sweep make', () => {
     expect(await leases.setSandbox('session-2', 0, 'sandbox-2')).toBe(false);
     expect(await leases.setSandbox('session-1', 1, 'sandbox-1')).toBe(true);
     const pin = { installationId: 41, repositoryId: 9001 };
-    expect(await leases.pinGit('session-1', 0, pin, T + 3600)).toBe(false);
-    expect(await leases.pinGit('session-2', 0, pin, T + 3600)).toBe(false);
-    expect(await leases.pinGit('session-1', 1, pin, T + 3600)).toBe(true);
+    const token = { expiresAt: T + 3600, sealed: null };
+    expect(await leases.pinGit('session-1', 0, pin, token)).toBe(false);
+    expect(await leases.pinGit('session-2', 0, pin, token)).toBe(false);
+    expect(await leases.pinGit('session-1', 1, pin, token)).toBe(true);
     expect(await leaseOf('session-1')).toEqual(
       expect.objectContaining({ sandboxId: 'sandbox-1', gitPin: pin, gitTokenExpiresAt: T + 3600 }),
     );
     expect(await leaseOf('session-2')).toEqual(
       expect.objectContaining({ sandboxId: null, gitPin: null, gitTokenExpiresAt: null }),
     );
+  });
+
+  it('keeps the token a lease handed out, sealed, at its number, for a claim made again alone', async () => {
+    const pin = { installationId: 41, repositoryId: 9001 };
+    const sealed = 'sealed:the-first-token' as Sealed;
+    await held('session-1');
+    expect(await leases.pinGit('session-1', 1, pin, { expiresAt: T + 3600, sealed })).toBe(true);
+    // The claim made again reads it, with the number it was handed out at; no other read does.
+    const again = await leases.claim('session-1', 'runner-a', 0, T + 5, SETTINGS);
+    expect(again).toEqual(
+      expect.objectContaining({
+        kind: 'claimed',
+        gitToken: { sealed, number: 1, expiresAt: T + 3600 },
+      }),
+    );
+    expect(JSON.stringify(await leaseOf('session-1'))).not.toContain(sealed);
+    // A token handed out unsealed replaces the one kept: none is kept then.
+    expect(await leases.pinGit('session-1', 1, pin, { expiresAt: T + 3700, sealed: null })).toBe(
+      true,
+    );
+    expect(await leases.claim('session-1', 'runner-a', 0, T + 6, SETTINGS)).toEqual(
+      expect.objectContaining({ kind: 'claimed', gitToken: null }),
+    );
+    const [row] = await db
+      .select({ sealed: runnerLeases.gitTokenSealed, number: runnerLeases.gitTokenNumber })
+      .from(runnerLeases)
+      .where(eq(runnerLeases.sessionId, 'session-1'));
+    expect(row).toEqual({ sealed: null, number: null });
   });
 });
 

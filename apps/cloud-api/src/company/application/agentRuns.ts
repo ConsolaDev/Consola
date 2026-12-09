@@ -33,7 +33,7 @@ import { coveredSpelling, REFUSAL_CODES, startRefusal } from '../domain/runnerLe
 import type { StartFacts } from '../domain/runnerLease.js';
 import type { AgentServers } from '../domain/runServers.js';
 import type { GitHubEvent } from '../domain/webhooks.js';
-import type { AgentRunPorts, Clock, CloudSessionStore, RunStore } from './ports.js';
+import type { AgentRunPorts, Clock, CloudSessionStore, Log, RunStore } from './ports.js';
 import { recordRun } from './runs.js';
 import { checkRunServers, handAgentRun } from './runServers.js';
 
@@ -72,7 +72,7 @@ export type InstalledRead =
  * `about` says, with ids only: the caller then starts nothing, since any plugin could be missing.
  */
 export async function readInstalledSkills(
-  ports: Pick<AgentRunPorts, 'installedPlugins' | 'report'>,
+  ports: Pick<AgentRunPorts, 'installedPlugins' | 'log'>,
   workspaceId: string,
   about: string,
 ): Promise<InstalledRead> {
@@ -96,9 +96,12 @@ export async function readInstalledSkills(
       names: new Map(plugins.map((each) => [each.installId, each.name])),
     };
   } catch (error) {
-    const why = error instanceof Error ? error.message.split('\n')[0] : 'an unexpected error';
-    ports.report(
-      `${about}: the plugins installed for workspace ${workspaceId} could not be read: ${why}`,
+    ports.log.error(
+      `${about}: the plugins installed for workspace ${workspaceId} could not be read.`,
+      {
+        workspaceId,
+        err: error,
+      },
     );
     return { ok: false };
   }
@@ -128,10 +131,10 @@ const about = (event: GitHubEvent) =>
  * files hold an agent team with no issues, whose triggers match it
  * (`matchPullRequestAutomations`), starts one run (`startAgentRun`). Any other event starts
  * nothing. A factory whose team has issues starts nothing, and says so in the log. The plugins
- * installed for the workspace are read once, when the first run that can start needs them, for every run
- * the event starts (`readInstalledSkills`). One run that cannot be recorded never stops the
- * others; it is logged, with ids and names only. Answers the runs as they were recorded. Throws
- * only when the factories cannot be read.
+ * installed for the workspace are read once, when the first run that can start needs them, for
+ * every run the event starts (`readInstalledSkills`). One run that cannot be recorded never stops
+ * the others; it is logged, with ids, names and its cause. Answers the runs as they were recorded.
+ * Throws only when the factories cannot be read.
  */
 export async function startAgentRunsFor(
   ports: AgentRunPorts,
@@ -140,7 +143,7 @@ export async function startAgentRunsFor(
   if (message.event !== PULL_REQUEST) return [];
   const event = pullRequestEventOf(message.payload);
   if (!event) {
-    ports.report(`${about(message)} is no pull request the cell reads: it starts nothing.`);
+    ports.log.warn(`${about(message)} is no pull request the cell reads: it starts nothing.`);
     return [];
   }
   const { workspaceId } = message;
@@ -151,8 +154,9 @@ export async function startAgentRunsFor(
     if (!version || !hasAgentTeam(version.files)) continue;
     const { team, issues } = parseAgentTeam(version.files);
     if (issues.length > 0) {
-      ports.report(
+      ports.log.warn(
         `${about(message)}: the team of factory ${factory.id} has ${issues.length} problem(s) in its files, so it starts nothing.`,
+        { workspaceId, factoryId: factory.id },
       );
       continue;
     }
@@ -162,9 +166,9 @@ export async function startAgentRunsFor(
     try {
       servers = await teamServers(ports, workspaceId, factory.id, team);
     } catch (error) {
-      const why = error instanceof Error ? error.message.split('\n')[0] : 'an unexpected error';
-      ports.report(
-        `${about(message)}: the servers of factory ${factory.id} could not be read, so it starts nothing: ${why}`,
+      ports.log.error(
+        `${about(message)}: the servers of factory ${factory.id} could not be read, so it starts nothing.`,
+        { workspaceId, factoryId: factory.id, err: error },
       );
       continue;
     }
@@ -183,9 +187,9 @@ export async function startAgentRunsFor(
           }),
         );
       } catch (error) {
-        const why = error instanceof Error ? error.message.split('\n')[0] : 'an unexpected error';
-        ports.report(
-          `${about(message)}: the automation ${automation.name} of factory ${factory.id} could not start a run: ${why}`,
+        ports.log.error(
+          `${about(message)}: the automation ${automation.name} of factory ${factory.id} could not start a run.`,
+          { workspaceId, factoryId: factory.id, err: error },
         );
       }
     }
@@ -257,14 +261,20 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
   if (blockedBy !== null) {
     code = CELL_FAILURE_CODES.connectionsUnresolved;
     error = blockedBy;
-    ports.report(`${about} did not start: it cannot reach its agents' servers.`);
+    ports.log.warn(`${about} did not start: it cannot reach its agents' servers.`, {
+      sessionId: id,
+      factoryId: factory.id,
+    });
   } else {
     try {
       facts = await ports.pool.startFacts(workspaceId);
-    } catch {
-      // What failed is never said: a store's error can quote what it was reading.
+    } catch (error) {
       code = CELL_FAILURE_CODES.runnerUnavailable;
-      ports.report(`${about} did not start: the pool's facts could not be read.`);
+      ports.log.error(`${about} did not start: the pool's facts could not be read.`, {
+        sessionId: id,
+        factoryId: factory.id,
+        err: error,
+      });
     }
     if (facts !== null) {
       const refusal = startRefusal(facts, { repository: event.repository, harness });
@@ -278,12 +288,16 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
   if (installed?.ok === false) {
     code = CELL_FAILURE_CODES.agentRunInvalid;
     error = PLUGINS_UNREAD_WORDS;
-    ports.report(
+    ports.log.warn(
       `${about} did not start: the plugins installed for its workspace could not be read.`,
+      { sessionId: id, factoryId: factory.id },
     );
   } else if (code === null && !start.ok) {
     code = CELL_FAILURE_CODES.agentRunInvalid;
-    ports.report(`${about} did not start: ${start.reason}`);
+    ports.log.warn(`${about} did not start: ${start.reason}`, {
+      sessionId: id,
+      factoryId: factory.id,
+    });
   }
 
   const session: CloudSession = {
@@ -312,12 +326,12 @@ export async function startAgentRun(ports: AgentRunPorts, firing: Firing): Promi
   });
   if (code !== null || !start.ok) return session;
   const leftOut = installed?.ok ? pluginsLeftOutLine(id, start.plugins, installed.names) : null;
-  if (leftOut !== null) ports.report(leftOut);
+  if (leftOut !== null) ports.log.info(leftOut, { sessionId: id });
   return handAgentRun(ports, session, start.value, { factoryId: factory.id, resolved });
 }
 
 /** What keeping an agent run's run needs: the runs, the clock, and the log. */
-export type RunKeeping = { runs: RunStore; clock: Clock; report: (line: string) => void };
+export type RunKeeping = { runs: RunStore; clock: Clock; log: Log };
 
 /**
  * Records an agent run's run as its session stands now (`agentRunRecord`). A run the app cannot
@@ -335,13 +349,19 @@ export async function recordAgentRun(
     const answer = await recordRun(ports.runs, session.workspaceId, record);
     if (answer.kind === 'invalid') {
       const fields = answer.problems.map((problem) => problem.field).join(', ');
-      ports.report(`The run of agent run ${session.id} was not recorded: ${fields}.`);
+      ports.log.warn(`The run of agent run ${session.id} was not recorded: ${fields}.`, {
+        sessionId: session.id,
+      });
     } else if (answer.kind !== 'recorded' && answer.kind !== 'stale') {
-      ports.report(`The run of agent run ${session.id} was not recorded: ${answer.kind}.`);
+      ports.log.warn(`The run of agent run ${session.id} was not recorded: ${answer.kind}.`, {
+        sessionId: session.id,
+      });
     }
   } catch (error) {
-    const why = error instanceof Error ? error.message.split('\n')[0] : 'an unexpected error';
-    ports.report(`The run of agent run ${session.id} was not recorded: ${why}`);
+    ports.log.error(`The run of agent run ${session.id} was not recorded.`, {
+      sessionId: session.id,
+      err: error,
+    });
   }
 }
 
@@ -380,7 +400,12 @@ async function followSession(
     // The app's own read: it keeps every agent run's run, a private one included.
     const found = await ports.runs.get(session.workspaceId, session.id, null);
     if (found === null) {
-      ports.report(`Agent run ${session.id} changed, but the cell holds no run of it to follow.`);
+      ports.log.warn(
+        `Agent run ${session.id} changed, but the cell holds no run of it to follow.`,
+        {
+          sessionId: session.id,
+        },
+      );
       return;
     }
     await recordAgentRun(ports, session, {
@@ -390,7 +415,9 @@ async function followSession(
       startedBy: found.run.startedBy,
     });
   } catch (error) {
-    const why = error instanceof Error ? error.message.split('\n')[0] : 'an unexpected error';
-    ports.report(`The run of agent run ${sessionId} was not followed: ${why}`);
+    ports.log.error(`The run of agent run ${sessionId} was not followed.`, {
+      sessionId,
+      err: error,
+    });
   }
 }

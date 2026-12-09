@@ -155,14 +155,21 @@ The app is built in layers, and imports point inward only.
   `imageSourcePolicy`, which `vite.config.ts` writes into `index.html`) and its
   refusal to be framed (`FRAME_REFUSAL_HEADERS`: `frame-ancestors 'none'` and
   `X-Frame-Options: DENY`, which work only as headers, so Vite's dev server and
-  preview send them, `build/viteConfig.test.ts`, and so must whatever serves the
-  built page, whose configuration this repository does not hold: a sandbox
+  preview send them, `build/viteConfig.test.ts`, and so does the app's
+  container, Caddy serving the built page (`Caddyfile`, held to them by
+  `build/frontDoor.test.ts`), and so must whatever else serves it: a sandbox
   link's page, which an agent writes, must never draw the signed-in app under
   it and time a person's press on its "Share with your workspace"); where the
   running source is (`source.ts`); how the address names a dashboard
   section (`sections.ts`: `sectionIdOfHash`, `hashOfSection`, `chooseSection`)
   and a settings page
-  (`settings.ts`: `settingsPageIdOfHash`, `hashOfSettingsPage`); and the
+  (`settings.ts`: `settingsPageIdOfHash`, `hashOfSettingsPage`); how the page
+  looks to the person (`theme.ts`: the contract's `Theme`, `THEMES`, the
+  scheme a theme comes to, `schemeOf`, its words, `THEME_WORDS` and
+  `systemHint`, this browser's copy, `THEME_KEY` and `readThemeText`, the
+  API's answers, and what the page wears while a choice is on its way,
+  `ThemeChoice` with `initialChoice`, `loaded`, `pressed`, `settled`,
+  `followed` and `themeFailureWords`; see "Appearance"); and the
   dashboard's shell (`shell.ts`: the rail's sections, `RAIL_SECTION_IDS`,
   `railSectionOf` and `pagesOf`, and the panel beside the rail, shown or
   hidden as storage keeps it, `readPanelText` and `panelText`, its shortcut,
@@ -191,7 +198,10 @@ The app is built in layers, and imports point inward only.
   `acceptInvitation`, `declineInvitation`, `loadMyInvitations`;
   `mcpConnections.ts`: `mcpConnectionsService`; `modelKeys.ts`:
   `modelKeysService`; `plugins.ts`: `pluginsService`; `sandboxLinks.ts`:
-  `sandboxLinksService`), Better
+  `sandboxLinksService`), the person's own settings (`preferences.ts`:
+  `loadPreferences`, `saveTheme`), the computer's colour scheme and the
+  page's (`colorScheme.ts`: `systemPrefersDark`, `onSystemSchemeChange`,
+  `prefersReducedMotion`, `showScheme`), Better
   Auth's client (`authClient.ts`: `signInWith` a provider, `sendSignInCode`,
   `signInWithCode`, `enterAfterSignIn`, `lastSignInMethod`, `signOut`,
   `signInWithAnotherAccount`), the
@@ -223,7 +233,10 @@ The app is built in layers, and imports point inward only.
   `definitionBanner.ts`, whether the definition's banner was hidden;
   `markdownView.ts`, the view Markdown files open in;
   `modelFavourites.ts`: `readModelFavourites`, `writeModelFavourites`, the
-  models starred in a session's model picker). A service
+  models starred in a session's model picker;
+  `themeStore.ts`: `readThemeCopy`, `writeThemeCopy`, `onThemeCopyChange`,
+  this browser's copy of the person's theme, so the page paints in it before
+  their account answers). A service
   answers in domain types and sentences, never in a library's own, but one:
   `sessionChat.ts` hands the page the client's own `ConversationState`, which
   `@consola/conversation-ui` draws as it is.
@@ -246,8 +259,8 @@ The app is built in layers, and imports point inward only.
   `SessionConversation`, whose chat, `SessionChat` (with the per-session drafts
   of `composerDrafts.ts` and the starred models of `useModelFavourites.ts`),
   loads only once there is a conversation to show (live, or from an ended
-  session's record), and which shows `AgentRunReport` until then (see "A run's
-  session"), Customize's `McpsPage.tsx` with
+  session's record), and which shows `SessionStarting` while its sandbox starts
+  (see "A run's session"), Customize's `McpsPage.tsx` with
   `McpConnections.tsx`, `McpRows.tsx`, `McpDrawer.tsx`, `McpActsAs.tsx`, `ActAs.tsx`
   (with `useActAs.ts`), `McpTools.tsx` and `McpConnectionDialog.tsx` (see "MCP connections"), Customize's plugin pages
   (`PluginsPage.tsx` with
@@ -275,8 +288,11 @@ The app is built in layers, and imports point inward only.
   `markdownRendered.ts`, `MarkdownViewToggle`, `ProblemsPanel` and the
   edits it keeps while the person is away, `factoryDrafts.ts`),
   `FactorySettingsPage` with `FactorySlackSection` and `FactoryMcpSection`, and
-  `SourceChoice`), Settings
-  (`SettingsDialog.tsx`, its pages in `settingsPages.tsx`: `GeneralPage.tsx`
+  `SourceChoice`), the page's theme around everything it draws
+  (`AppTheme.tsx`: `AppTheme` and `useThemeControl`, with the reveal of a
+  new scheme, `themeReveal.ts`), Settings
+  (`SettingsDialog.tsx`, its pages in `settingsPages.tsx`: `AppearancePage.tsx`,
+  `GeneralPage.tsx`
   with `WorkspaceIconPicker`, `ConnectionsPage.tsx` with
   `ConnectionsOverview.tsx`, `GitHubConnectionPage.tsx` and
   `SlackConnectionPage.tsx`, drawn with `ConnectionParts.tsx`,
@@ -287,13 +303,32 @@ The app is built in layers, and imports point inward only.
   a session's links for its chat). A screen asks a
   service and shows what comes back. It does not fetch, touch the address or
   know Better Auth.
-- `build/` holds the build's own code (`thirdPartyNotices.ts`, which
-  `vite.config.ts` loads): it runs in Node as the page is built, is in no
-  layer and never in the page.
-- The entry wires the page. `src/main.tsx` mounts `ui/App` inside Radix's
-  `Theme` and follows the system's colour scheme, and `src/env.d.ts` declares
-  the build constant (`__CONSOLA_COMMIT__`) that `vite.config.ts` defines.
+- `build/` holds the build's own code (`thirdPartyNotices.ts`,
+  `themeBeforePaint.ts` and `commit.ts`, which `vite.config.ts` loads): it
+  runs in Node as the page is built, is in no layer and never in the page,
+  but for the one script `themeBeforePaint.ts` writes into `index.html` (see
+  "Appearance").
+- The entry wires the page. `src/main.tsx` mounts `ui/App` inside
+  `ui/AppTheme` (Radix's `Theme`, in the scheme the person's theme comes
+  to), and `src/env.d.ts` declares the build constant (`__CONSOLA_COMMIT__`)
+  that `vite.config.ts` defines: `CONSOLA_COMMIT` when the build is handed
+  one, a whole commit id or the build stops, as the app's `Dockerfile` hands
+  it (a Docker build has no `.git`), else git's HEAD (`build/commit.ts`).
+  Turborepo hands a task only the variables it declares, so `turbo.json`
+  declares it for `build`: without it, a build through Turborepo stamps git's
+  HEAD whatever it is handed, and a cached page can name another commit.
   There is no version constant: the cloud runs a commit, not a release.
+- `Dockerfile` and `Caddyfile` are the app's container: the page built from
+  the repository's root, served by Caddy with `/api` handed to the API on the
+  same origin (`apps/cloud-api/README.md`, "Run the whole cloud with
+  Docker"), for `docker compose` and a cloud on one machine. Consola's own
+  cloud serves the page from a Cloudflare Worker instead (`apps/edge`), which
+  must keep every rule `build/frontDoor.test.ts` holds the Caddyfile to: the
+  frame-refusal headers on every answer, `/api` alone to the API, the
+  client's one address in `X-Forwarded-For`, no token in a log, and an asset
+  kept for good only once it is there. Its own `src/frontDoor.test.ts` reads
+  the Caddyfile and `FRAME_REFUSAL_HEADERS`, so a rule changed here fails
+  there until the Worker follows.
 
 ## The dependency rule
 
@@ -622,7 +657,7 @@ Factories page lists them all.
   workspace and factory (`factorySessionDrafts.ts`, as `composerDrafts.ts`
   holds a session's), never in storage, and let go once a session starts.
   The page's words name the factory and say "session"; none says "agent".
-- **Factory definition** (`FactoryDefinitionPage`, CON-74, CON-133) is where
+- **Factory definition** (`FactoryDefinitionPage`) is where
   a factory's files are made and kept, in the browser, with no clone: files
   are added, renamed, removed and edited here, all a draft until Save. A
   factory is an agent team (`apps/cloud-api/AGENTS.md`, "Factories"): the
@@ -923,9 +958,11 @@ started, went on 2026-11-28; the API keeps nothing of it either
     session that failed says why in its ended line, and one that stopped as
     it should says nothing beside the chat's own ended line.
   - **The chat fills the pane, laid out as the desktop's session**
-    (`.run-conversation[data-chat]`, while the session runs and once the chat
-    shows the conversation; an ended one whose record is still read, or was
-    never kept, keeps a frame of its own height under the request): the page
+    (`.run-conversation[data-chat]`, while the session runs, and while the chat
+    shows its conversation or has it on its way: `ConversationShowing`, which
+    the chat tells the pane, `conversationShowingOf`; an ended one whose record
+    is still saved, or was never kept, keeps a frame of its own height under
+    the request): the page
     is the window's height (`.run-page:has(…)`), the pane drops its gutter,
     and the chat spans it whole, from the header down, with no box of its
     own, so its scrollbar sits at the pane's edge beside the info panel;
@@ -949,23 +986,33 @@ started, went on 2026-11-28; the API keeps nothing of it either
     they used (`DISPATCHED_NOT_COUNTED_WORDS`). Each
     report also reaches the conversation as Consola's message once its agent
     ends (`conversation-ui`'s host's messages).
-  - **Before the chat has a conversation to show** (its record not read yet,
-    or never kept), while the session starts, and for a session that never ran
-    (its start failed), the request as it was sent stands first, introduced
-    as the chat's first message would be (`RequestMessage` with the framing),
-    then what the session says, the runner's report under its words, and how
-    the run ended. The framing is the session's, so until the session is read
-    only the words stand there: the whole prompt would fill the page, then fold.
-  - **Every step of loading keeps one column**: the run's loading bars, the
-    words before the chat and the chat's own loading line all start at the
-    conversation's left edge (`RunPage.css`), and only the words change
-    between steps.
+  - **While no conversation shows or is on its way** (an ended session's
+    record still saved, read again after a failed read, or never kept), while
+    the session starts, and for a session that never ran (its start failed),
+    the request as it was sent stands first, introduced as the chat's first
+    message would be (`RequestMessage` with the framing), then what the
+    session says (while it starts, beside its sandbox coming up), and how the
+    run ended. Nothing is drawn around the chat while the session is first
+    read or its conversation is on its way (a running session's, or an ended
+    one's record in its first read): drawn then, the request and the outcome
+    would flash for a moment before the conversation, which holds the same,
+    in a layout of its own.
+  - **A run read in a moment goes from its header straight to its
+    conversation.** Every wait on the way (the run's loading bars, the words
+    while its session is read, the chat's code or connection on its way, a
+    record still saved) is said only once it lasts 400 ms (`data-waiting`, and
+    `.session-record[data-tone="reading"]`), with no fade under
+    `prefers-reduced-motion`; the record's first read is the timeline's shape
+    of messages, which comes after 300 ms (`conversation-ui`). Each starts at
+    the conversation's left edge (`RunPage.css`). The run's page starts loading
+    the chat's code as it opens (`preloadSessionChat`), so the chat is drawn at
+    once once there is one, with no loading line of its own.
 - **A run's status** is one of the API's six (`statusWords`, `lookOf`):
   queued, running, waiting ("Waiting for an answer": an agent run waits on a
   person alone), completed, failed or cancelled; a word a newer API sends is
   said as it sent it, and drawn by its phase. A run starts on an event or by a
   person (`triggerWords`).
-- **A request from Slack** (CON-144) says so wherever its item would show: its
+- **A request from Slack** says so wherever its item would show: its
   item is the message (`kind: 'slack'`, its permalink and first line, no
   `repo` or `number`), its `triggerDetail` says how it came (`slack_mention`,
   `slack_dm`, `slack_reply`) and `startedBy` is the linked person. The run's
@@ -975,8 +1022,8 @@ started, went on 2026-11-28; the API keeps nothing of it either
   a Slack thread" with Open in Slack,
   and the header's link opens the message. Its conversation says none of
   it again: the info panel's Sandbox section names the repository it works in
-  once the session is read, or "No repository" for a factory that names none
-  (CON-166), and its chat opens on what the person asked (see "Agent runs").
+  once the session is read, or "No repository" for a factory that names none,
+  and its chat opens on what the person asked (see "Agent runs").
   The run's record holds no repository for a Slack request (its item is the
   message), so the list's row names none.
 - **A request from the web app** (a session a person started from a
@@ -1043,13 +1090,25 @@ every status.
   unpushed-changes warning, the model picker and the sandbox links' cards. Side
   chats are too: an agent run's host offers none.
 - **What shows** is `sessionScreen`'s. Starting: its words, read again every
-  2 s, over the runner's last report (`AgentRunReport`): `STARTING_WORDS`,
-  or, while its start waits in the shared pool's line, why, by the session's
+  2 s, beside its sandbox drawn as it comes up (`SessionStarting`), and nothing
+  else, since nothing has run yet to report: `STARTING_WORDS`, or, while its
+  start waits in the shared pool's line (`inLine`), why, by the session's
   `waiting` (`WAITING_WORDS`: `workspace_cap`, "This workspace runs as many
   sessions at once as Consola’s pool allows. This one starts when one of them
   ends."; `runner_room`, "Waiting for a runner with room…"). The services read
   `waiting` strictly (`isWaiting`): a reason the page does not know, or none
-  from an older API, reads as null, so the sandbox is starting. Running: the chat,
+  from an older API, reads as null, so the sandbox is starting.
+- **The sandbox coming up** (`SessionStarting`, `SessionConversation.css`) is
+  a box the size of the words' first line, beside them: it draws itself in as
+  the row rises, the C's cursor (`BrandMark`) starts to blink in it half way,
+  and once it is whole a lit stretch of its edge runs round it, for as long as
+  the sandbox is made. While the start waits in the pool's line, nothing is
+  made yet, so the box is dashed and only breathes, its cursor grey and still;
+  once a runner takes it, the box draws itself whole where the dashes were.
+  With `prefers-reduced-motion` each is drawn as it stands, still. The words
+  are the row's status (`role="status"`); the drawing is hidden from a screen
+  reader. In a run's pane it stands under the request, the box in the avatars'
+  column and the words where the request's text starts. Running: the chat,
   read again every 5 s (every 10 s for a session with no run, under the warning
   that changes not pushed to a branch are lost: nobody types changes into an
   agent run, so one has none). Stopped or failed: the conversation read from
@@ -1059,7 +1118,9 @@ every status.
   alone (below). A failure says the runner's message as it came, or the
   sentence for the API's code (`runner_restarted`, `runner_unreachable`,
   `runner_failed`, the shared pool's `runner_lost`, `start_waited_too_long`,
-  `no_model_key`, which names the harness, and `github_unavailable`, and an
+  `no_model_key`, which names the harness, `github_unavailable` and
+  `claim_unreadable`, which says the fault is Consola's and never that a
+  runner went away, and an
   agent run's four: see "Agent runs"), never a code.
 - **The chat** (`ui/SessionChat.tsx`) is `@consola/conversation-ui`'s
   `ConversationTimeline` and, below it, its `ConversationComposer`, with the
@@ -1067,10 +1128,15 @@ every status.
   `.session-chat-frame`, the rest of the window under the warning
   (`.session-conversation`: the timeline takes what the composer leaves and
   scrolls inside it); it shows no header of its own, since the page's names
-  the session. The view and the client are most of the app's weight, so
-  `SessionConversation` loads it only once there is a conversation to show, a
-  running session's or an ended one's (`React.lazy`), and a chunk that cannot
-  load is logged, then says so in its place (`CHAT_NOT_LOADED_WORDS`).
+  the session. The view and the client are most of the app's weight, so they
+  are a chunk of their own, which a run's page starts loading as it opens
+  (`preloadSessionChat`, while the run and its session are read), and
+  `SessionConversation` draws the chat once there is a conversation to show, a
+  running session's or an ended one's: at once when the chunk is there, so
+  nothing suspends (React holds a boundary's content back for a moment once
+  its fallback showed), else through `React.lazy`, which of the two fixed as
+  it mounts, so the chat never mounts again. A chunk that cannot load is
+  logged, then says so in its place (`CHAT_NOT_LOADED_WORDS`).
 - **The connection is the services'** (`services/sessionChat.ts`,
   `openSessionChat`): the page asks the API for a pass (`POST
   /api/cloud-sessions/{sessionId}/pass`) once it reads the session running,
@@ -1105,7 +1171,7 @@ every status.
   the app has no view of a checkout, and every step is drawn: the app keeps no
   display settings of a person's. A step's images are `blob:` URLs, which the
   page's content security policy allows already.
-- **MCP apps** (42.45, CON-213). The chat hands the timeline an app host
+- **MCP apps.** The chat hands the timeline an app host
   (`appHostOf`, `SessionChat.tsx`): each app's document is drawn only from an
   address the API gives as its frame opens, asked anew each time
   (`cloudSessionsService.appDocumentAddress`:
@@ -1132,7 +1198,7 @@ every status.
   window over its port); this page adds no `message` listener of its own, and
   one it ever adds must check `event.source`, since an app can post to the
   page's window.
-- **Sandbox links** (42.49, CON-217). The agent asks for a link to a server it
+- **Sandbox links.** The agent asks for a link to a server it
   runs in the sandbox with Consola's `consola_sandbox_link` tool, and its row
   is drawn as `conversation-ui`'s card ("Sandbox links" in its `AGENTS.md`),
   from what this page hands the timeline (`sandboxLinks`,
@@ -1180,7 +1246,7 @@ every status.
   again). Once the session has ended there is no connection to speak of
   (`none`), and Try again on it does nothing.
 - **The composer** sends the person's messages and answers, and takes
-  attachments (`allowAttachments`: the session host stores uploads, CON-232),
+  attachments (`allowAttachments`: the session host stores uploads),
   picked, pasted or dropped anywhere on the chat (`.session-conversation` is
   `conversation-ui`'s `ConversationDropArea`, so a file dropped there never
   opens in the tab), each image a thumbnail from a `blob:` URL of the
@@ -1194,7 +1260,7 @@ every status.
   (`CONVERSATION_IMAGE_ORIGINS`), and the page's content security policy
   (`img-src`, `contentSecurity.ts`) holds the same behind the view's own
   policy, with the app's own sources (avatars) beside it.
-- **Side chats** (CON-262): `/side` or `/btw` and a question in the composer
+- **Side chats**: `/side` or `/btw` and a question in the composer
   start a side chat of the session's thread (`SessionChat.startSideChat`,
   `conversation-client`'s `startSideChat`, one at a time, in the thread's
   access mode and on the next message's model), and open the side chats'
@@ -1264,7 +1330,7 @@ every status.
   live, so the conversation on screen does not change; a record cut off short
   of what the page saw leaves the live view in place, and says so. A record
   holds the thread to its end, which the host stores as it stops, after the
-  page let it go (42.23): its provider session stopped, which the timeline
+  page let it go: its provider session stopped, which the timeline
   does not draw, and, for a session stopped mid-turn, the turn's end (the run
   `cancelled`, a request left open cancelled). Those rows change in place at
   the switch, keyed by their item as before, so none moves or remounts: the
@@ -1284,7 +1350,9 @@ every status.
   loaded, and no record is read.
 - **Where the record stands is said in words** (`recordNoticeOf`, from the
   conversation's `record` and where what shows came from, in a line above the
-  timeline, `.session-record`): its first read (`RECORD_READING_WORDS`), a
+  timeline, `.session-record`): its first read (`RECORD_READING_WORDS`, which
+  stands only while a conversation already shows: with none yet, the timeline
+  loads in its place, its shape of messages after a moment), a
   record not saved yet (`RECORD_SAVING_WORDS`), a read that got no answer and
   is tried again; once the reads stop, a session with no record says it has
   none (`RECORD_NOT_KEPT_WORDS`), one half copied that it was not saved in
@@ -1320,12 +1388,12 @@ write in it as it runs, its answer in its conversation.
   `conversation` is its session (`apps/cloud-api/AGENTS.md`, "Agent runs"), so
   it shows in the Runs list with every other run, and its run's page holds
   the session (see "Runs").
-- **What its runner reported** (`AgentRunReport`): the orchestrator's result
-  (`agentRun.summary`, as text with its line breaks kept: no Markdown
-  renderer) and each dispatched agent, folded, opening on its report. It
-  stands under the session's words while there is no conversation to show
-  (starting, or never ran); once there is, the chat stands alone, and the info
-  panel says the agents. The session is read every 5 s while it runs
+- **What its runner reported** (`agentRun`): each dispatched agent and its
+  last report, which the info panel's Agents section says ("Runs"), live with
+  the page's reads of the session. The orchestrator's result is its last
+  message, in the chat; the pane draws no report of its own, since a session
+  that starts or never ran has nothing to report yet, and once it runs the chat
+  says it all. The session is read every 5 s while it runs
   (`sessionPollIntervalMs`), since only a read brings the report.
 - **Its first message is its request, not Consola's prompt.** The host sends
   the orchestrator Consola's prompt before anything else (its role, the
@@ -1412,7 +1480,9 @@ account a code makes.
 - **A provider's button** sends the person there and back to `returnTo`
   (`signInWith`), and says "Opening Google…" meanwhile; a failure returns as
   `?error=`, said by `messageForSignInError`, which cannot tell which provider
-  it was and so names none.
+  it was and so names none. During early access, a domain the API does not let
+  in yet comes back as `early_access_only`, and an emailed code to one is
+  refused before it is sent, said under the address field.
 - **An emailed code** is two steps. The address (and, signing up, the name) is
   checked as the API would take it (`emailProblem`, `nameProblem`), the code
   asked for (`sendSignInCode`), and the screen's title becomes "Check your
@@ -1661,8 +1731,10 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   page's surface, a hairline, its 18px tile, its name and the chevrons), with
   the current factory's rows under it as the panel's other rows. Nothing
   slides between rows: the open row is told by its fill alone.
-- **Styles are the desktop app's.** `styles.css` declares its tokens on
-  `:root` for both schemes, with the desktop themes' own values (`--bg`
+- **Styles are the desktop app's.** `styles.css` declares its tokens for
+  both schemes, each under `data-theme` (`:root, [data-theme="light"]` and
+  `[data-theme="dark"]`; see "Appearance"), never a media query, with the
+  desktop themes' own values (`--bg`
   #050505, `--bg-sidebar` #111111, `--bg-pop` #1e1e1e for menus, `--hover`
   and `--active` at 10% and 15%, `--text` at 90/60/40%, `--line`, `--cyan`,
   and the status colours `--success`, `--warning` and `--danger`, yellow
@@ -1699,7 +1771,7 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   `ui/SourceChoice.css`, `ui/FactorySlack.css`, `ui/SlackLinkPage.css`, `ui/InvitePage.css`,
   `ui/ActAs.css`, `ui/McpConnections.css`, `ui/Plugins.css`, `ui/CodeReader.css`,
   `ui/MarkdownViewToggle.css`,
-  `ui/GeneralPage.css`,
+  `ui/AppearancePage.css`, `ui/GeneralPage.css`,
   `ui/ConnectionsPage.css`, `ui/ModelKeysPage.css`,
   `ui/TeamsPage.css`, `ui/MembersPage.css`, `ui/RunsList.css`, `ui/RunFileView.css`,
   `ui/ApprovalCard.css`, `ui/RequestAutomations.css`, `ui/SessionConversation.css`,
@@ -1712,7 +1784,8 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
   a rail section's bar stands up as it opens, another factory's tile and name
   come into the picker's trigger as it is picked, a crumb still being read
   (a run's title) fades in where the bar kept its room, a new icon pops into
-  its tile, the slug's icon
+  its tile, a theme chosen in Settings › Appearance spreads across the window
+  from the press (its window settling and its check popping in), the slug's icon
   turns to a check when copied, and the sign-in screen's C blinks its cursor
   three times as the screen opens (the rail's C blinks it when pointed at). On
   the sign-in screen, "Last used" pops
@@ -1728,7 +1801,9 @@ Sign-in, the create form and the notices stay in the narrow column (`.page`,
 
 Settings looks and works as the desktop app's (its `Dialogs/SettingsModal.tsx`
 and its styles): a dialog over the dashboard, with a list of its pages on the
-left under a group that names the workspace ("Workspace · Acme"), each with
+left under groups that name whose they are, the person's own above the
+workspace's ("Account · Dana Ortiz", then "Workspace · Acme", as the desktop's
+App group sits above its Workspace group), each page with
 an icon from the same set (`lucide-react`), and the page beside it: a title,
 then options, each a label and a description over its control
 (`ui/SettingsDialog.tsx` and `SettingsDialog.css`, whose `.settings-section`,
@@ -1752,10 +1827,12 @@ descriptions 12px); colours are this app's Radix tokens.
   (`chooseSection`). `services/settingsAddress.ts` reads the hash only, as
   `address.ts` does. A page's id never changes once a link may hold it.
 - **Its pages are one list,** `SETTINGS_PAGES` (`ui/settingsPages.tsx`):
-  `{ id, label, icon, View }`, each shown with `SectionProps`. A new settings
-  page (the workspace's details, its members, billing) is one entry there and
-  files of its own. They are all the workspace's for now; a group of the
-  person's own settings would sit above, as the desktop's App group does.
+  `{ id, label, icon, group, View }`, each shown with `SectionProps`, in the
+  order the list shows them, so the first, Appearance, is what `#/settings`
+  alone opens (the rail's menu names its page). A new settings page (the
+  workspace's details, its members, billing) is one entry there, in its group
+  (`SETTINGS_GROUPS`: `account`, the person's own, kept on their account and
+  the same in every workspace, then `workspace`), and files of its own.
 - **A Radix overlay inside a page renders into the dialog (`container`), or
   it is inert.** Radix puts a DropdownMenu's, Popover's, Select's or
   Tooltip's content at the end of the page's body, which the modal dialog
@@ -1764,6 +1841,64 @@ descriptions 12px); colours are this app's Radix tokens.
   `container`, from a `ref` on any element of the page (`TeamCard` uses it).
 - On a narrow screen it fills the window and its list becomes a row above
   the page.
+
+### Appearance
+
+Settings' Account group holds one page, Appearance (`ui/AppearancePage.tsx`,
+with its own `AppearancePage.css`, at `#/settings/appearance`): the person's
+theme, System, Light or Dark (`THEMES`, the desktop app's ids), which the API
+keeps on their account (`apps/cloud-api/AGENTS.md`, "Preferences"), so every
+browser they sign in on wears it.
+
+- **Each theme is a radio drawn as a small window of the app** (`MiniApp`:
+  the rail with Consola's C, the panel's rows, the sheet with a few runs) in
+  that theme's very colours: a preview names its scheme with `data-theme`,
+  which `styles.css` keeps each scheme's colours under, so it is drawn from
+  the tokens the page wears in that theme, whatever the page wears now. Its
+  sizes are fractions of its width (`cqw`). System draws both schemes, parted
+  on a slant that leans toward what the computer asks for now, and glides
+  there when the computer changes. Cyan marks the one chosen (a ring a step
+  off it and a check); pointing at a choice blinks its C's cursor, as the
+  rail's does. The radios themselves are unseen and still what the keyboard
+  and a screen reader work, in one `radiogroup` named by the option's label.
+- **The page's scheme** is `data-theme` on the root, `light` or `dark`, the
+  scheme the person's theme comes to (`schemeOf`), and Radix's `Theme` takes
+  the same (`ui/AppTheme.tsx`, `showScheme`). A colour made from another
+  (`--focus-ring`) is declared again in each scheme's block, or a preview
+  would take the page's. Nothing reads `prefers-color-scheme` but
+  `services/colorScheme.ts`.
+- **Before the page paints**, `build/themeBeforePaint.ts` writes one inline
+  script into `index.html`'s head (a Vite plugin) that sets the root's
+  `data-theme` from this browser's copy of the theme (`THEME_KEY`) or the
+  computer's scheme, as `schemeOf` would; without it a light choice on a dark
+  computer, or a dark computer at all, would flash the wrong colours on every
+  load. Its test runs it over every copy and computer and holds it to
+  `schemeOf`. The page's policy sets `img-src` alone, so it runs; a policy
+  that refuses inline scripts would need its hash.
+- **The account decides; this browser keeps a copy.** `AppTheme` starts in
+  the copy (`readThemeCopy`), reads the account once per page load
+  (`loadPreferences`, `loaded`) and takes its answer, unless the person
+  pressed first. The copy follows what the page wears (`writeThemeCopy`), and
+  other tabs of the browser follow the copy (`onThemeCopyChange`, `followed`)
+  while no press of theirs is on its way. The sign-in screen, which has no
+  account to ask, wears the copy.
+- **A press shows at once** and goes to the account (`saveTheme`,
+  `PUT /api/me/preferences/theme`), each after the one before, so the account
+  ends as the last says (`pressed`, `settled`). Should the last fail, the page
+  goes back to what the account holds (or wore before the presses, when the
+  account was never read) and says so under the choices
+  (`themeFailureWords`), with Try again, until the next press.
+- **The reveal answers the press** (`ui/themeReveal.ts`): when the choice
+  moves the page to the other scheme, the browser's view transition clips the
+  new scheme in as a circle spreading from the pointer that pressed (or the
+  middle of the chosen window, from the keyboard, or of Try again) to the
+  window's far corner,
+  in 520 ms on the expo ease-out. `styles.css` turns the transition's own
+  crossfade off only while `data-theme-reveal` is on the root, so no other
+  transition is touched. With no view transitions, under
+  `prefers-reduced-motion`, or for a choice that keeps the scheme (System on
+  a computer already in it), the page changes at once; a failure's way back,
+  and a computer moving, change it at once too.
 
 ### General
 
@@ -1787,9 +1922,9 @@ create form) shows the same link at its foot.
 
 Settings' Connections page (`ui/ConnectionsPage.tsx`, with its own
 `ConnectionsPage.css`, at `#/settings/connections`) is a catalogue of every
-service Consola has or has planned, laid out as Devin's (CON-266, the Linear
-spec "Cloud · Spec: Connections as a catalogue, and MCP servers in Customize
-(CON-266)"), and each service a workspace can connect has a page of its own
+service Consola has or has planned, laid out as Devin's (the Linear spec
+"Cloud · Spec: Connections as a catalogue, and MCP servers in Customize"), and
+each service a workspace can connect has a page of its own
 there, where it is connected, configured and disconnected. MCP servers are no
 connection: they are Customize's (see "MCP connections"). The API is
 `cloud-api` (its `AGENTS.md`, "Connections"), and it decides everything: a
@@ -1973,8 +2108,8 @@ variables.
 
 ## Slack
 
-Slack is a connection of each factory's own (CON-144, the Linear design
-"Cloud · Design: Slack as a Connection (CON-144)"): every factory has a Slack
+Slack is a connection of each factory's own (the Linear design
+"Cloud · Design: Slack as a Connection"): every factory has a Slack
 app with its own `@handle`, which people mention, or message, to send the
 factory's orchestrator a request. The API is the authority on everything
 (`apps/cloud-api`'s Slack routes, `slackContract.ts`), reached through
@@ -2040,9 +2175,9 @@ plainly (`not-configured`).
 ## MCP connections
 
 Remote MCP servers an owner or admin connects by address, acting as a service
-account or as a person (below), for the workspace or one factory (CON-228, the
-Linear design "Cloud · Design: MCP connections for agents in sandboxes",
-§5.5). The API is the authority on
+account or as a person (below), for the workspace or one factory (the Linear
+design "Cloud · Design: MCP connections for agents in sandboxes", §5.5). The
+API is the authority on
 everything (`apps/cloud-api`'s `mcpConnectionsContract.ts`), reached through
 `mcpConnectionsService`, which names the workspace as every service does. No
 answer holds a key, and the page never keeps one.
@@ -2114,7 +2249,7 @@ answer holds a key, and the page never keeps one.
   is still closed as it arrives (`mcpDialogClosed`): `close()` queues the
   event, so the one its own effect's cleanup sends under StrictMode arrives
   after the effect opened it again, and must not unmount it.
-- **Who agents act as** (CON-270; `apps/cloud-api/AGENTS.md`, "Signing in to
+- **Who agents act as** (`apps/cloud-api/AGENTS.md`, "Signing in to
   an MCP server" and what follows it) is one question, the same in the Add dialog
   and in a connection's drawer (`ActAsForm`, its state in `useActAs`): a
   **service account** or **the person**, two cards that are radios, always both
@@ -2227,7 +2362,7 @@ answer holds a key, and the page never keeps one.
 
 ## Plugins
 
-Claude Code plugins an owner or admin installs for the whole workspace (CON-268).
+Claude Code plugins an owner or admin installs for the whole workspace.
 Every workspace sees one ready-made list of them, and adds others by a GitHub
 link. The API is the authority on everything (`apps/cloud-api`'s
 `pluginsContract.ts`): it reads GitHub, stores what it read, pins every install

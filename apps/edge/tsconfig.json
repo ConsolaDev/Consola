@@ -1,0 +1,18 @@
+{
+  // One program for the Worker and its tests. The Worker's source is held to the Workers runtime
+  // by its boundary test (src/boundary.test.ts), since Node's types are here for the tests. The
+  // front door's test compiles cloud-web's source too, so the options are ones it compiles under.
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2024"],
+    "types": ["@cloudflare/workers-types", "node"],
+    "strict": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*.ts", "vitest.config.ts"]
+}

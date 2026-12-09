@@ -39,4 +39,10 @@ pnpm --filter @consola/relay typecheck
 pnpm --filter @consola/relay api:generate   # after a change to cloud-api's openapi.json
 ```
 
-Nothing is deployed from here yet.
+## Run it in a container
+
+`Dockerfile` builds its image from the repository's root, and the root's `compose.yaml` runs it
+beside the rest of the cloud: `apps/cloud-api/README.md`, "Run the whole cloud with Docker". The
+image's run door listens on `0.0.0.0:3300`; its internal door stays on `127.0.0.1:3301` unless
+`INTERNAL_HOST` says otherwise. `compose.yaml` sets it, so the API's container reaches that door,
+and publishes its port nowhere. Nothing is deployed from here.

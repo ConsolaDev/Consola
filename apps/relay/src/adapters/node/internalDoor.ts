@@ -18,10 +18,11 @@ import type {
   RevokeInput,
   TokensAnswer,
 } from '../../application/oauth.js';
-import type { Log, UpstreamTarget } from '../../application/ports.js';
+import type { Holder, Log, UpstreamTarget } from '../../application/ports.js';
 import type { ProbeAnswer } from '../../application/probe.js';
 import { isCredentialHeaders } from '../../domain/calls.js';
 import { LIMITS } from '../../domain/limits.js';
+import { secretsIn } from '../../domain/words.js';
 import { bearerCheck } from './hasher.js';
 import { readCapped } from './server.js';
 import type { Handler } from './server.js';
@@ -41,14 +42,17 @@ import type { Handler } from './server.js';
  *   so its answer, a timeout's included, arrives while the API still waits (15 s).
  * - **Never cached** (`Cache-Control: no-store`): a request carries a credential.
  *
- * Nothing here logs the address, the headers or the answer.
+ * Nothing here logs the address, the headers or the answer. A probe's credential is `held` from
+ * the moment its body is read until it is answered, a failure's line included, so the logger
+ * scrubs it from a failure's cause.
  *
  * Beside the probe, the requests of a sign-in (`AGENTS.md`, "Signing in"), each a `POST` under
  * `/internal/oauth/`, behind the same secret, with a body read as strictly
  * (`application/oauth.ts`'s readers) and answered 200 with the use case's small answer, within
  * `LIMITS.oauthMs`: `discover`, `options`, `register`, `exchange`, `refresh`, `client-credentials`
  * and `revoke`. Their answers carry a client's secret and tokens back to the API, and nothing here
- * logs them either.
+ * logs them either: a sign-in's request that throws is logged by its route and the error's kind
+ * alone, since its cause could quote what it was sent.
  */
 
 /** The most of a probe's body the door reads: an address and a few headers. */
@@ -89,6 +93,11 @@ const routeOf =
     return input === null ? null : (signal) => run(input, signal);
   };
 
+const KNOWN_PATHS: ReadonlySet<string> = new Set([PROBE_PATH, ...Object.values(OAUTH_PATHS)]);
+
+/** A request's route on the internal door, for its access line: its path when it is a route's. */
+export const internalRoute = (path: string): string => (KNOWN_PATHS.has(path) ? path : 'unknown');
+
 /** The longest address the API keeps for a connection. */
 const URL_MAX = 2048;
 
@@ -113,6 +122,9 @@ function targetOf(value: unknown): UpstreamTarget | null {
   return { url, headers: { ...headers } };
 }
 
+/** The internal door's handler, and the credentials of the probes it is answering. */
+export type InternalDoor = Holder & { handle: Handler };
+
 export function createInternalDoor(options: {
   secret: string;
   probe: (target: UpstreamTarget, signal: AbortSignal) => Promise<ProbeAnswer>;
@@ -123,7 +135,7 @@ export function createInternalDoor(options: {
   deadlineMs?: number;
   /** How long a whole ask of a sign-in route may take: `LIMITS.oauthMs`, unless a test sets less. */
   oauthDeadlineMs?: number;
-}): Handler {
+}): InternalDoor {
   const admitted = bearerCheck(options.secret);
   const deadlineMs = options.deadlineMs ?? LIMITS.connectMs;
   const oauthDeadlineMs = options.oauthDeadlineMs ?? LIMITS.oauthMs;
@@ -144,7 +156,9 @@ export function createInternalDoor(options: {
         ]
       : [],
   );
-  return async (request) => {
+  /** Each probe's credential, while it is answered. */
+  const probing = new Set<readonly string[]>();
+  const handle: Handler = async (request) => {
     const path = new URL(request.url).pathname;
     const route = oauthRoutes.get(path);
     if (path !== PROBE_PATH && route === undefined) {
@@ -171,8 +185,9 @@ export function createInternalDoor(options: {
       try {
         return answered(200, await ask(signal));
       } catch (error) {
-        options.log(
-          `the internal door’s ${path.slice(path.lastIndexOf('/') + 1)} failed in the relay: ${error instanceof Error ? error.name : 'unknown'}`,
+        options.log.error(
+          `the internal door’s ${path.slice(path.lastIndexOf('/') + 1)} failed in the relay`,
+          { kind: error instanceof Error ? error.name : 'unknown' },
         );
         return answered(500, { error: 'oauth_failed' });
       }
@@ -180,13 +195,16 @@ export function createInternalDoor(options: {
     const target = targetOf(value);
     if (target === null) return answered(400, { error: 'invalid_request' });
     const signal = AbortSignal.any([AbortSignal.timeout(deadlineMs), request.signal]);
+    const held = secretsIn(Object.values(target.headers));
+    probing.add(held);
     try {
       return answered(200, await options.probe(target, signal));
     } catch (error) {
-      options.log(
-        `the internal door’s probe failed in the relay: ${error instanceof Error ? error.name : 'unknown'}`,
-      );
+      options.log.error('the internal door’s probe failed in the relay', { err: error });
       return answered(500, { error: 'probe_failed' });
+    } finally {
+      probing.delete(held);
     }
   };
+  return { handle, held: () => [...probing].flat() };
 }

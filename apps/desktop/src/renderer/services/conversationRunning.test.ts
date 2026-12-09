@@ -1,4 +1,4 @@
-import { ThreadId } from '@consola/conversation';
+import { ThreadId, TurnItemId } from '@consola/conversation';
 import type { OrchestrationV2ThreadProjection } from '@consola/conversation';
 import type { RunningServer } from '@consola/conversation/running';
 import { describe, expect, it, vi } from 'vitest';
@@ -7,35 +7,59 @@ import type { RunningPorts } from './conversationRunning';
 
 const THREAD = ThreadId.make('thread-sprocket');
 
-/** A thread whose agent runs these commands, each named by its item. */
-const projectionOf = (...commands: readonly string[]) =>
+const item = (id: string, runId: string) => ({
+  id,
+  threadId: THREAD,
+  runId,
+  providerThreadId: 'provider-thread',
+  nativeItemRef: { nativeId: `native-${id}` },
+  type: 'command_execution',
+  status: 'running',
+  title: null,
+  input: id,
+  startedAt: { epochMilliseconds: 1 },
+});
+
+/**
+ * A thread whose agent runs these commands, each named by its item: the ones an earlier turn left
+ * running (`left`), and the ones the last turn (`turn`, under way unless said) started (`waited`),
+ * which it waits on while it runs.
+ */
+const threadOf = ({
+  left = [],
+  waited = [],
+  turn = 'running',
+}: {
+  readonly left?: readonly string[];
+  readonly waited?: readonly string[];
+  readonly turn?: 'running' | 'completed';
+}) =>
   ({
     thread: { id: THREAD },
     providerThreads: [{ id: 'provider-thread', providerSessionId: 'provider-session' }],
     providerSessions: [
       { id: 'provider-session', capabilities: { tools: { supportsBackgroundStop: true } } },
     ],
-    runs: [{ id: 'run-1', status: 'completed' }],
-    turnItems: commands.map((id) => ({
-      id,
-      threadId: THREAD,
-      runId: 'run-1',
-      providerThreadId: 'provider-thread',
-      nativeItemRef: { nativeId: `native-${id}` },
-      type: 'command_execution',
-      status: 'running',
-      title: null,
-      input: id,
-      startedAt: { epochMilliseconds: 1 },
-    })),
+    runs: [
+      { id: 'run-1', status: 'completed' },
+      { id: 'run-2', status: turn },
+    ],
+    turnItems: [...left.map((id) => item(id, 'run-1')), ...waited.map((id) => item(id, 'run-2'))],
   }) as unknown as OrchestrationV2ThreadProjection;
 
-const server = (port: number): RunningServer => ({
+/** A thread whose agent left these commands running, each named by its item. */
+const projectionOf = (...commands: readonly string[]) => threadOf({ left: commands });
+
+/** A server, and the command's item that runs it, when it is known. */
+const server = (port: number, itemId?: string): RunningServer => ({
   pid: port,
   port,
   url: `http://localhost:${port}`,
   processName: 'node',
-  command: null,
+  command:
+    itemId === undefined
+      ? null
+      : { threadId: THREAD, itemId: TurnItemId.make(itemId), taskId: `native-${itemId}` },
   canStop: true,
 });
 
@@ -67,7 +91,8 @@ function setup(first: OrchestrationV2ThreadProjection | null = projectionOf()) {
     stopCommand,
     commandOutput,
     stopOutput,
-    list: (...ports: readonly number[]) => say(ports.map(server)),
+    list: (...ports: readonly number[]) => say(ports.map((port) => server(port))),
+    listServers: (...servers: readonly RunningServer[]) => say(servers),
     move(next: OrchestrationV2ThreadProjection | null) {
       projection = next;
       running.changed();
@@ -94,6 +119,49 @@ describe("the commands a conversation's agent runs", () => {
     move(projectionOf('pnpm dev'));
     expect(running.view()).toBe(before);
     expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it('leave out one its turn waits on, until the turn ends with it still running', () => {
+    const { running, changed, move } = setup();
+    const named = () => running.view().commands.map((each) => each.command);
+    move(threadOf({ waited: ['ls'] }));
+    expect(named()).toEqual([]);
+    expect(changed).not.toHaveBeenCalled();
+    // The turn is over, and the agent left it running.
+    move(threadOf({ waited: ['ls'], turn: 'completed' }));
+    expect(named()).toEqual(['ls']);
+    expect(running.view().commands[0]?.background).toBe(true);
+    move(threadOf({ turn: 'completed' }));
+    expect(named()).toEqual([]);
+  });
+
+  it('take in one its turn waits on while a server of its is listed, and not after', () => {
+    const { running, move, listServers } = setup();
+    const named = () => running.view().commands.map((each) => each.command);
+    running.followServers();
+    move(threadOf({ waited: ['pnpm dev', 'ls'] }));
+    expect(named()).toEqual([]);
+    listServers(server(5173, 'pnpm dev'), server(8080));
+    expect(named()).toEqual(['pnpm dev']);
+    listServers(server(8080));
+    expect(named()).toEqual([]);
+  });
+
+  it('stay the same objects while what is listed does not change, and nobody is told', () => {
+    const { running, changed, move, listServers } = setup();
+    running.followServers();
+    move(threadOf({ left: ['pnpm dev'] }));
+    const before = running.view();
+    expect(changed).toHaveBeenCalledTimes(1);
+    // Quick commands its turn waits on come and go, and a server of its own command is listed.
+    move(threadOf({ left: ['pnpm dev'], waited: ['ls'] }));
+    move(threadOf({ left: ['pnpm dev'], waited: ['ls', 'git status'] }));
+    move(threadOf({ left: ['pnpm dev'] }));
+    expect(running.view()).toBe(before);
+    expect(changed).toHaveBeenCalledTimes(1);
+    listServers(server(5173, 'pnpm dev'));
+    expect(running.view().commands).toBe(before.commands);
+    expect(changed).toHaveBeenCalledTimes(2);
   });
 
   it('are stopped in the thread that runs them, by the name the thread gives them', async () => {

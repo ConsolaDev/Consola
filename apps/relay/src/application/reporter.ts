@@ -69,7 +69,7 @@ export function createReporter(api: Pick<ResolvePort, 'report'>, clock: Clock, l
       if (now - seen.since >= LIMITS.reportEveryMs) refusedOf.delete(run);
     }
     if (leftOut === 0) return;
-    log(
+    log.warn(
       `left out ${leftOut} refused calls, past the ${LIMITS.refusedReportsPerRun} a run may report in ${LIMITS.reportEveryMs / 1000} seconds`,
     );
     leftOut = 0;
@@ -84,7 +84,9 @@ export function createReporter(api: Pick<ResolvePort, 'report'>, clock: Clock, l
 
   const sayDropped = (): void => {
     if (dropped === 0) return;
-    log(`dropped the ${dropped} oldest calls the API has not taken, past the ${KEEP_AT_MOST} kept`);
+    log.warn(
+      `dropped the ${dropped} oldest calls the API has not taken, past the ${KEEP_AT_MOST} kept`,
+    );
     dropped = 0;
   };
 
@@ -96,17 +98,17 @@ export function createReporter(api: Pick<ResolvePort, 'report'>, clock: Clock, l
       held.unshift(...batch);
       keepAtMost();
       if (!failing) {
-        log(
+        log.warn(
           `the API did not take a report of ${batch.length} calls; the relay keeps them and sends them again`,
         );
       }
       failing = true;
       return false;
     }
-    if (failing) log('the API takes reports again');
+    if (failing) log.info('the API takes reports again');
     failing = false;
     if (answer === 'refused') {
-      log(`the API refused a report of ${batch.length} calls as a whole; they are dropped`);
+      log.error(`the API refused a report of ${batch.length} calls as a whole; they are dropped`);
     }
     return true;
   };
@@ -165,7 +167,7 @@ export function createReporter(api: Pick<ResolvePort, 'report'>, clock: Clock, l
         // Every batch held goes now, once.
       }
       if (held.length > 0) {
-        log(
+        log.warn(
           `${held.length} calls were not reported, as the API did not take them before the relay stopped`,
         );
         held.length = 0;

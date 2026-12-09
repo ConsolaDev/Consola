@@ -7,6 +7,8 @@ import type { CurrentFailure } from './items/failure.ts';
 import type { HostMessagePresenter } from './items/hostMessages.ts';
 import type { ConversationItemSource, OpenFileChange } from './items/itemSource.ts';
 import type { ConversationSignIn } from './items/signIn.ts';
+import type { LinkClick } from './links/linkClick.ts';
+import type { ConversationLinkMenu } from './links/linkMenu.tsx';
 import type { ConversationSandboxLinks } from './links/sandboxLinks.ts';
 import { NO_IMAGES } from './markdown/imagePolicy.ts';
 import type { ImagePolicy } from './markdown/imagePolicy.ts';
@@ -85,6 +87,19 @@ export interface ConversationViewSettings {
   readonly signIn?: ConversationSignIn | undefined;
   /** Sends a failed run's message again. Without it, no row offers to. */
   readonly onTryAgain?: ((runId: RunId) => Promise<void>) | undefined;
+  /**
+   * Is asked on a click of a web link the view draws (a message's link, a refused image's, a
+   * search result's: `links/linkClick.ts`), with the keys held and the button pressed. True: the
+   * app opened it itself, and the page's own opening is stopped. False: the link opens apart from
+   * the page, as it does without it.
+   */
+  readonly onOpenLink?: ((url: string, click: LinkClick) => boolean) | undefined;
+  /**
+   * How the app opens a web link the view draws from its menu (a right-click, or the menu key or
+   * Shift+F10 on it: `links/linkMenu.tsx`): in its own browser, where it has one, or the person's
+   * default browser; the menu copies the address too. Without it, a link has no menu.
+   */
+  readonly linkMenu?: ConversationLinkMenu | undefined;
 }
 
 const DEFAULT_SETTINGS: ConversationViewSettings = { imagePolicy: NO_IMAGES };

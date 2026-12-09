@@ -15,10 +15,12 @@ import { lookup } from 'node:dns/promises';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { inspect } from 'node:util';
 
 import { EnvironmentId, MessageId, ThreadId } from '@consola/conversation';
 import { signCellPass } from '@consola/host/src/testing/cellPass.ts';
 import { loadReplay } from '@consola/host/src/testing/replay.ts';
+import type { Log, LogFields } from '@consola/session-gateway/src/application/ports.ts';
 import { startGateway } from '@consola/session-gateway/src/compose.ts';
 import { loadConfig } from '@consola/session-gateway/src/config.ts';
 import { GATEWAY_SECRET, startFakeApi } from '@consola/session-gateway/src/testing/fakeApi.ts';
@@ -99,12 +101,16 @@ const startCloudSession = Effect.fn('startCloudSession')(function* (sessionId: s
     (started) => Effect.promise(() => started.stop()),
   );
   api.routes.set(sessionId, { hostUrl: host.httpBaseUrl, headers: {} });
+  // Every line as the gateway handed it over, its fields and causes whole and never scrubbed,
+  // so a pass it logged shows here even where the logger would have taken it out.
   const logged: string[] = [];
+  const record = (message: string, fields?: LogFields) => {
+    logged.push(`${message} ${inspect(fields ?? {}, { depth: 8 })}`);
+  };
+  const log: Log = { debug: record, info: record, warn: record, error: record, child: () => log };
   const gateway = yield* Effect.acquireRelease(
     Effect.promise(() =>
-      startGateway(loadConfig(gatewayEnvironment(api.apiUrl, publicKey)), {
-        log: (line) => logged.push(line),
-      }),
+      startGateway(loadConfig(gatewayEnvironment(api.apiUrl, publicKey)), { log }),
     ),
     (started) => Effect.promise(() => started.close()),
   );

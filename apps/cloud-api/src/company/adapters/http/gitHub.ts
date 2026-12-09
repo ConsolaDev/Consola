@@ -16,9 +16,9 @@ import type {
   InstallStateSigner,
   WebhookSignatures,
 } from '../../application/gitHubPorts.js';
-import type { AgentRunPorts, Clock, MembershipReader } from '../../application/ports.js';
+import type { AgentRunPorts, Clock, Log, MembershipReader } from '../../application/ports.js';
 import { installationSettingsUrl, readGitHubId } from '../../domain/connections.js';
-import { requireCaller } from './caller.js';
+import { answerSetting, requireCaller } from './caller.js';
 import type { WhoIsAsking } from './caller.js';
 import {
   deleteGitHubInstallation,
@@ -33,7 +33,6 @@ import {
 import type { GITHUB_CALLBACK_RESULTS } from './gitHubContract.js';
 import type { AccessChanged, Pushed } from '../../application/webhooks.js';
 import { webhookRoutes } from './webhooks.js';
-import type { WebhookLog } from './webhooks.js';
 
 /**
  * Where in the web app a Connect ends: its Settings, on the Connections page. The web app keeps
@@ -102,7 +101,8 @@ export type GitHubRouteDeps = {
     pushed?: Pushed;
     /** Hears that an installation a workspace holds changed; left out, nothing is checked then. */
     accessChanged?: AccessChanged;
-    log?: WebhookLog;
+    /** Where each delivery's outcome is logged. */
+    log: Log;
   };
 };
 
@@ -177,7 +177,7 @@ export function registerGitHubRoutes(app: OpenAPIHono, deps: GitHubRouteDeps): v
       const chosen = choice === undefined ? '' : `&choice=${encodeURIComponent(choice)}`;
       return to(`${publicUrl}/?github=${result}${chosen}${CONNECTIONS_PAGE}`);
     };
-    const signedIn = await whoIsAsking(c.req.raw.headers);
+    const signedIn = await whoIsAsking(c.req.raw.headers, answerSetting(c));
     if (!signedIn) return back('signed_out');
 
     const query = (name: string) => c.req.query(name);
@@ -281,6 +281,6 @@ export function registerGitHubRoutes(app: OpenAPIHono, deps: GitHubRouteDeps): v
     ...(deps.webhooks.pushed ? { pushed: deps.webhooks.pushed } : {}),
     ...(deps.webhooks.accessChanged ? { accessChanged: deps.webhooks.accessChanged } : {}),
     github,
-    log: deps.webhooks.log ?? console,
+    log: deps.webhooks.log,
   });
 }

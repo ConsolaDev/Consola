@@ -423,8 +423,15 @@
 }
 
 .resize-handle:hover::after,
+.resize-handle:focus-visible::after,
 .resize-handle[data-separator="active"]::after {
   background: var(--color-accent);
+}
+
+/* The lit hairline is the focus indicator: the window's outline, a box 2px
+   out from an 8px strip, draws two lines beside it instead. */
+.resize-handle:focus-visible {
+  outline: none;
 }
 
 /* Prevent text selection in panels while dragging a resize handle */

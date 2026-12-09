@@ -43,6 +43,22 @@ import type { Team } from '../domain/team.js';
 import type { InstalledPlugins } from './pluginPorts.js';
 import type { SecretSealer } from './slackPorts.js';
 
+/** What company says happened: ids and kinds as fields, a failure's cause as `err`. */
+export type LogFields = Readonly<Record<string, unknown>>;
+
+/**
+ * Where company says what happened, one line per event, filled by the ring's one logger. A field
+ * is an id, a kind or a count, and a caught error is `err`; never a header, a body, a token, a
+ * pass, a grant, a URL or a config.
+ */
+export type Log = {
+  debug(message: string, fields?: LogFields): void;
+  info(message: string, fields?: LogFields): void;
+  warn(message: string, fields?: LogFields): void;
+  error(message: string, fields?: LogFields): void;
+  child(fields: LogFields): Log;
+};
+
 export type HealthProbe = {
   /** Whether the database answers a query, never throwing when it does not. */
   databaseAnswers(): Promise<boolean>;
@@ -470,8 +486,8 @@ export type CloudSessionPorts = {
    * address wherever the app names it to a browser (its pass, its answers), never by its sandbox's.
    */
   gateway: SessionGateway | null;
-  /** A log that hears ids and codes alone: a start the pool could not take, say. */
-  report: (line: string) => void;
+  /** Hears ids, codes and causes: a start the pool could not take, say. */
+  log: Log;
 };
 
 /** What sending a follow-up needs: the sessions, the time, a pass for its author, and the host. */
@@ -581,9 +597,19 @@ export type QueuedStart = {
 };
 
 /**
+ * The last git token a lease handed out, sealed under the session secrets key, with when it runs
+ * out and the lease's number it was handed out at: what a claim made again at that number is
+ * answered, rather than a token minted again. Never the token itself.
+ */
+export type KeptGitToken = { sealed: Sealed; number: number; expiresAt: number };
+
+/** A git token a lease hands out, as it is kept: when it runs out, and sealed (null: not kept). */
+export type GitTokenToKeep = { expiresAt: number; sealed: Sealed | null };
+
+/**
  * What a runner's claim of a lease it was offered comes to. A claim is the one read of the agent
- * run the start was queued with (`agentRun`, null for a person's session) and its sealed relay
- * (`relay`): no other read of a lease reads them.
+ * run the start was queued with (`agentRun`, null for a person's session), its sealed relay
+ * (`relay`), and the git token the lease keeps (`gitToken`): no other read of a lease reads them.
  */
 export type ClaimResult =
   | {
@@ -592,6 +618,7 @@ export type ClaimResult =
       copy: RecordCopyPoint | null; // null: the record is sealed already
       agentRun: AgentRun | null;
       relay: Sealed | null;
+      gitToken: KeptGitToken | null;
     }
   | { kind: 'taken' } // another runner was first, the number moved, or its workspace has no free slot
   | { kind: 'gone' }; // no lease: the session ended and was released, or was never queued
@@ -658,11 +685,12 @@ export type RunnerLeaseStore = {
    */
   setSandbox(sessionId: string, number: number, sandboxId: string): Promise<boolean>;
   /**
-   * Keeps the session's git pin and when its token runs out on its lease, if the lease is held at
+   * Keeps the session's git pin and the token it hands out on its lease (when it runs out, and the
+   * token sealed, at `number`; a token not sealed leaves none kept), if the lease is held at
    * `number`. Like `setSandbox`, it checks the number, not the runner: its caller checks `heldBy`
    * first.
    */
-  pinGit(sessionId: string, number: number, pin: GitPin, tokenExpiresAt: number): Promise<boolean>;
+  pinGit(sessionId: string, number: number, pin: GitPin, token: GitTokenToKeep): Promise<boolean>;
   /** `asked` for a held or offered-for-takeover lease; an unheld start's lease is removed (`removed`); `none` when there is none. */
   askStop(sessionId: string): Promise<'asked' | 'removed' | 'none'>;
   release(sessionId: string, runnerId: string, number: number): Promise<boolean>;
@@ -752,7 +780,7 @@ export type SessionGitTokens = {
  * What the shared pool's use cases need (`runnerPool.ts`; "Cloud · Design: Shared runner pools",
  * https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38): the leases,
  * the sessions they run, their records and sandbox links, the time, the pool's settings, the
- * sealer of a host's headers, a log that hears ids alone, how an app document's bytes are hashed,
+ * sealer of a host's headers, a log that hears ids and causes, how an app document's bytes are hashed,
  * and how this copy's held polls are woken.
  */
 export type PoolPorts = {
@@ -763,7 +791,7 @@ export type PoolPorts = {
   clock: Clock;
   settings: PoolSettings;
   sessionSecrets: SessionSecrets | null;
-  report: (line: string) => void;
+  log: Log;
   /** The SHA-256 of `bytes`, in lowercase hex: how an app document's bytes are checked. */
   sha256: (bytes: Uint8Array) => string;
   /**
@@ -781,7 +809,7 @@ export type PoolPorts = {
  */
 export type RecordCopyPorts = Pick<CloudSessionPorts, 'sessions' | 'clock'> & {
   records: ConversationRecordStore;
-  report: (line: string) => void;
+  log: Log;
   /** The SHA-256 of `bytes`, in lowercase hex: how an app document's bytes are checked. */
   sha256: (bytes: Uint8Array) => string;
 };
@@ -804,14 +832,14 @@ export type AppDocumentAddressPorts = Pick<CloudSessionPorts, 'sessions' | 'cloc
 /**
  * What keeping a runner's report of a sandbox link needs (42.49, CON-217): the sessions (whose
  * runner a report must come from), where links are kept, the sealer of a sandbox's headers, the
- * time, and a log that hears ids alone.
+ * time, and a log that hears ids, never a link's address or headers.
  */
 export type SandboxLinkReportPorts = Pick<
   CloudSessionPorts,
   'sessions' | 'clock' | 'sessionSecrets'
 > & {
   links: SandboxLinkStore;
-  report: (line: string) => void;
+  log: Log;
 };
 
 /**
@@ -835,7 +863,7 @@ export type GatewayPorts = {
   sessionSecrets: SessionSecrets | null;
   addresses: HostAddressPolicy;
   /** Hears a route refused for an address the deployment does not call, by session id alone. */
-  report: (line: string) => void;
+  log: Log;
   /** The MCP app documents sealed records keep beside them. */
   records: Pick<ConversationRecordStore, 'appDocumentOf'>;
   /** Sessions' sandbox links, with their sandboxes' sealed headers (42.49, CON-217). */
@@ -844,8 +872,8 @@ export type GatewayPorts = {
 
 /**
  * What starting agent runs needs: the workspace's factories, to find their teams, and what a
- * session's start needs. `report` hears why a run failed to start or an event started nothing,
- * one line each, never what the event says beyond ids and names.
+ * session's start needs. `log` hears why a run failed to start or an event started nothing,
+ * one line each, never what the event says beyond ids, names and a failure's cause.
  */
 export type AgentRunPorts = Pick<CloudSessionPorts, 'sessions' | 'pool' | 'ids' | 'clock'> & {
   factories: FactoryStore;
@@ -882,7 +910,7 @@ export type AgentRunPorts = Pick<CloudSessionPorts, 'sessions' | 'pool' | 'ids' 
    * carries their skills, and one whose read fails does not start.
    */
   installedPlugins: InstalledPlugins;
-  report: (line: string) => void;
+  log: Log;
 };
 
 /** A workspace's model key for one harness: the key sealed, never in the clear. */

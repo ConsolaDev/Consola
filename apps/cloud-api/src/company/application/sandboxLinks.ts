@@ -34,7 +34,7 @@ import type { GatewayPorts, SandboxLinkPorts, SandboxLinkReportPorts } from './p
  * (`keepsSandboxLinks`), and at most `SANDBOX_LINKS_PER_SESSION_MAX` ports a session. A port
  * reported again keeps who may open it: nothing a runner says changes that. The sandbox's headers
  * are sealed under `SESSION_SECRETS_KEY`, as a host's are. A report that is not kept is logged by
- * the session's id alone, never its address or headers.
+ * the session's id, never its address or headers.
  */
 export async function keepSandboxLink(
   ports: SandboxLinkReportPorts,
@@ -46,8 +46,9 @@ export async function keepSandboxLink(
   if (!session || !holds(session)) return;
   if (!keepsSandboxLinks(session)) {
     if (session.personId === null || isAgentRun(session)) {
-      ports.report(
+      ports.log.warn(
         `Session ${session.id}: a sandbox link was not kept: an agent run keeps no links.`,
+        { sessionId: session.id },
       );
     }
     return;
@@ -65,8 +66,9 @@ export async function keepSandboxLink(
     SANDBOX_LINKS_PER_SESSION_MAX,
   );
   if (kept === 'full') {
-    ports.report(
+    ports.log.warn(
       `Session ${session.id}: a sandbox link was not kept: the session has ${SANDBOX_LINKS_PER_SESSION_MAX} already.`,
+      { sessionId: session.id },
     );
   }
 }
@@ -199,7 +201,7 @@ export type GatewaySandboxLinkAnswer =
 export async function gatewaySandboxLink(
   ports: Pick<
     GatewayPorts,
-    'sessions' | 'membership' | 'links' | 'sessionSecrets' | 'addresses' | 'report'
+    'sessions' | 'membership' | 'links' | 'sessionSecrets' | 'addresses' | 'log'
   >,
   sessionId: string,
   port: number,
@@ -213,8 +215,9 @@ export async function gatewaySandboxLink(
     session !== null && (await ports.membership.roleOf(personId, session.workspaceId)) !== null;
   if (!mayOpenSandboxLink(session, found.link, personId, member)) return { kind: 'not_found' };
   if (!hostAddressAllowed(found.link.url, ports.addresses)) {
-    ports.report(
+    ports.log.warn(
       `Session ${sessionId}: a sandbox link's address is not one this deployment calls (SANDBOX_HOST_SUFFIXES, LOCAL_SANDBOXES), so the gateway was given no route to it.`,
+      { sessionId },
     );
     return { kind: 'not_found' };
   }

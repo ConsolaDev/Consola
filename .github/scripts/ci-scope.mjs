@@ -8,7 +8,8 @@
 // cover what that graph cannot see.
 
 import { execFileSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
 
 /**
  * Files every package's install or checks depend on. A change to one checks
@@ -57,17 +58,30 @@ const WEBSITE_DEPLOY = new Set([
   'tools/vercel-upload.mjs',
 ]);
 
+/**
+ * Files outside every package that every image's build reads: `.dockerignore` says what each
+ * Dockerfile's build may read, and `tools/image-tools/` holds the tools each one installs (turbo
+ * and pnpm, checked against their lockfile). A change to one builds every package's image again
+ * (`images`). A package's own Dockerfile is in its folder, so the graph counts it as the package's.
+ */
+export const IMAGE_INPUTS = [
+  '.dockerignore',
+  'tools/image-tools/package.json',
+  'tools/image-tools/package-lock.json',
+];
+
 const matches = (file, pattern) =>
   pattern.endsWith('/') ? file.startsWith(pattern) : file === pattern;
 
 /**
- * @param {{ event: string, changedFiles: string[], affected: string[], all: string[] }} change
- *   `affected` is what `turbo ls --affected` reported, `all` every package.
+ * @param {{ event: string, changedFiles: string[], affected: string[], all: string[], images?: string[] }} change
+ *   `affected` is what `turbo ls --affected` reported, `all` every package,
+ *   `images` the packages with a Dockerfile in their folder.
  * @returns {{ reason: string, desktop: boolean, website: boolean, packages: string[] }}
  *   `packages` holds every package to check other than the desktop and the
  *   website, which have jobs of their own.
  */
-export function scope({ event, changedFiles, affected, all }) {
+export function scope({ event, changedFiles, affected, all, images = [] }) {
   if (event !== 'pull_request') {
     return plan(all, `A ${event} event checks everything.`);
   }
@@ -78,6 +92,11 @@ export function scope({ event, changedFiles, affected, all }) {
   const packages = new Set(affected);
   if (changedFiles.some((file) => SDK_RULES.includes(file))) {
     for (const reader of SDK_RULES_READERS) packages.add(reader);
+  }
+  // What every image's build reads, outside every package: each package that builds an image is
+  // checked, and so builds it again.
+  if (changedFiles.some((file) => IMAGE_INPUTS.includes(file))) {
+    for (const name of images) packages.add(name);
   }
   // The website's demo is the desktop's renderer, imported by path, which its
   // package.json does not declare. A change to a package the renderer bundles
@@ -123,7 +142,11 @@ const packageNames = (turboJson) => JSON.parse(turboJson).packages.items.map((it
 
 function main() {
   const event = process.env.GITHUB_EVENT_NAME ?? 'local';
-  const all = packageNames(run('pnpm', ['exec', 'turbo', 'ls', '--output=json']));
+  const listed = run('pnpm', ['exec', 'turbo', 'ls', '--output=json']);
+  const all = packageNames(listed);
+  const images = JSON.parse(listed)
+    .packages.items.filter((item) => existsSync(join(item.path, 'Dockerfile')))
+    .map((item) => item.name);
   let changedFiles = [];
   let affected = [];
   if (event === 'pull_request') {
@@ -139,7 +162,7 @@ function main() {
     );
   }
 
-  const result = scope({ event, changedFiles, affected, all });
+  const result = scope({ event, changedFiles, affected, all, images });
   const lines = [
     `desktop=${result.desktop}`,
     `website=${result.website}`,

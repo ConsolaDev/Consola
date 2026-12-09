@@ -528,7 +528,7 @@ export async function listMyInvitations(
 /** The person signed in as an invitation judges them: whether their address is verified now. */
 async function invitee(ports: InviteePorts, session: SignedIn): Promise<Invitee> {
   const { id, email } = session.person;
-  return { id, email, emailVerified: (await ports.people.emailVerified(id)) === true };
+  return { id, email, emailVerified: (await ports.people.addressOf(id))?.emailVerified === true };
 }
 
 /** The store's key for the invite a person names: a token only as its hash. */

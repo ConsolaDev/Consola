@@ -60,8 +60,8 @@ import { RUN_WORDS } from '../../domain/words.js';
  *   session is ended. The run is known once the door resolved the token; until then one token has at
  *   most `LIMITS.opensUnresolvedPerToken` opens under way, and one more is refused unasked.
  *
- * Nothing here logs a token, a header, an argument or a result: a session's id, its server's
- * name, and a refusal's code.
+ * Nothing here logs a token, a header, an argument, a result or a session's `mcp-session-id`: its
+ * server's name, a refusal's code, and a failure's cause as `err`.
  */
 
 export type RunServer = {
@@ -92,6 +92,9 @@ type Held = {
 };
 
 const PATH = /^\/mcp\/([^/]+)$/;
+
+/** A request's route on the run door, for its access line: a template, never the path. */
+export const runRoute = (path: string): string => (PATH.test(path) ? '/mcp/{server}' : 'unknown');
 /** A bearer token, of the shape a run's token has (`RUN_TOKEN_PATTERN`). */
 const BEARER = /^Bearer (\S+)$/i;
 const SERVER_INFO = { name: 'consola-relay', version: '0.0.0' };
@@ -150,10 +153,6 @@ function cancelledBy(body: unknown): string | number | null {
   const { requestId } = params;
   return typeof requestId === 'string' || typeof requestId === 'number' ? requestId : null;
 }
-
-/** The first characters of a session's id, for a log line. */
-const short = (id: string | undefined): string => (id ?? '-').slice(0, 8);
-
 /**
  * `response`, with `done` called once its body has ended or been let go (at once with no body):
  * how an answer's end is heard.
@@ -321,7 +320,7 @@ export function createRunServer(options: {
     if (own.length + (opening.get(run) ?? 0) >= LIMITS.sessionsPerRun) {
       const idle = own.filter((held) => held.open === 0).sort((a, b) => a.lastSeen - b.lastSeen)[0];
       if (idle === undefined) return null;
-      log(`ended session ${short(idle.id)} on ${idle.server}: its run opened more`);
+      log.info(`ended a session on ${idle.server}: its run opened more`);
       void closeHeld(idle);
     }
     return counted(opening, run);
@@ -459,14 +458,17 @@ export function createRunServer(options: {
       );
     } catch (error) {
       if (closed) return stoppingAnswer(body);
-      // The agent hung up as the door connected, or the door failed: never the error's words.
-      log(
-        `a session on ${server} failed to open: ${error instanceof Error ? error.name : 'unknown'}`,
-      );
-      return rpcError(502, idOf(body), -32_000, 'The relay could not open the session.');
+      // The door failed before it held a credential (one that failed while it held one logged it
+      // then). Its words stay here: the agent hears fixed ones.
+      log[request.signal.aborted ? 'warn' : 'error'](`a session on ${server} failed to open`, {
+        err: error,
+      });
+      return rpcError(502, idOf(body), -32_000, RUN_WORDS.couldNotOpen);
     }
     if (session instanceof Refusal) {
-      log(`refused a session on ${server}: ${session.code}`);
+      // The relay stopping cuts an open off as its agent going away would: answered as stopping.
+      if (closed) return stoppingAnswer(body);
+      log.warn(`refused a session on ${server}: ${session.code}`);
       if (session.code === 'access_ended') return unauthorized();
       // The API down, or the run's slots or sessions full: the CLI may try again shortly.
       const status =
@@ -586,7 +588,7 @@ export function createRunServer(options: {
       await Promise.all(
         [...sessions.values()].map(async (held) => {
           if (held.open === 0 && now - held.lastSeen >= LIMITS.idleSessionMs) {
-            log(`ended session ${short(held.id)} on ${held.server}: idle`);
+            log.info(`ended a session on ${held.server}: idle`);
             await closeHeld(held);
           } else {
             await held.session.recheck();

@@ -1,7 +1,6 @@
 import type { BrowserWindow, WebContents } from 'electron';
 import type { BrowserFoundMessage } from '../../shared/browser';
-import { stepZoom } from '../../shared/browserTools';
-import type { FindResult, ZoomStep } from '../../shared/browserTools';
+import type { FindResult } from '../../shared/browserTools';
 import { IPC_CHANNELS } from '../../shared/constants';
 
 /** A page that has not answered a capture by now is not going to. */
@@ -12,8 +11,9 @@ const MAX_FIND_LENGTH = 500;
 
 /**
  * What a person does to a page rather than to the tab list: hard reload,
- * find, zoom and DevTools. Each acts on the tab's bound guest, found through
- * `guestOf`, and does nothing for a tab with no page.
+ * find and DevTools. Each acts on the tab's bound guest, found through
+ * `guestOf`, and does nothing for a tab with no page. Zoom is the tab's
+ * (`BrowserService.zoom`).
  */
 export class PageTools {
   constructor(private readonly guestOf: (tabId: string) => WebContents | undefined) {}
@@ -42,22 +42,6 @@ export class PageTools {
 
   public stopFind(tabId: string): void {
     this.guestOf(tabId)?.stopFindInPage('clearSelection');
-  }
-
-  /**
-   * Steps, resets or reads (`get`) a page's zoom and answers the level
-   * Chromium reports for it now. Chromium zooms per host within a partition
-   * (as Chrome does), so tabs on one origin share a level and the level
-   * follows the page across navigations; nothing here forces it per tab.
-   * A tab with no page answers the default.
-   */
-  public zoom(tabId: string, step: ZoomStep | 'get'): number {
-    const guest = this.guestOf(tabId);
-    if (!guest) return 0;
-    if (step === 'in' || step === 'out' || step === 'reset') {
-      guest.setZoomLevel(stepZoom(guest.getZoomLevel(), step));
-    }
-    return guest.getZoomLevel();
   }
 
   /**

@@ -15,6 +15,8 @@ import type {
   WorkQuery,
 } from '@consola/runner-protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import { createCloudSessionStore } from '../adapters/persistence/cloudSessions.js';
 import { createConversationRecordStore } from '../adapters/persistence/conversationRecords.js';
 import { answeredRecord } from '../adapters/persistence/conversationRecords.test-helpers.js';
@@ -38,6 +40,7 @@ import {
   applyLeasedUpdate,
   askToStop,
   claimLease,
+  giveUpClaim,
   lookForWork,
   poolStartFacts,
   queueStart,
@@ -55,7 +58,7 @@ let sessions: CloudSessionStore;
 let records: ConversationRecordStore;
 let leases: RunnerLeaseStore;
 let links: SandboxLinkStore;
-let lines: string[];
+let lines: MemoryLog;
 let wakes: number;
 let now: number;
 let ports: PoolPorts;
@@ -83,7 +86,7 @@ beforeEach(async () => {
   records = createConversationRecordStore(db);
   leases = createRunnerLeaseStore(db);
   links = createSandboxLinkStore(db);
-  lines = [];
+  lines = memoryLog();
   wakes = 0;
   now = NOW;
   ports = {
@@ -94,7 +97,7 @@ beforeEach(async () => {
     clock: { nowSeconds: () => now },
     settings: SETTINGS,
     sessionSecrets: null,
-    report: (line) => lines.push(line),
+    log: lines.log,
     sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'),
     wake: () => {
       wakes += 1;
@@ -254,6 +257,7 @@ describe('claimLease', () => {
         takeover: null,
         agentRun: null,
         relay: null,
+        gitToken: null,
       },
     });
 
@@ -349,6 +353,7 @@ describe('claimLease', () => {
         },
         agentRun: null,
         relay: null,
+        gitToken: null,
       },
     });
     // Made again, the same answer.
@@ -361,8 +366,8 @@ describe('claimLease', () => {
     expect(await claimLease(ports, 's-1', { runnerId: 'runner-b', lease: 2 })).toEqual({
       kind: 'taken',
     });
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain('s-1');
+    expect(lines.messages()).toHaveLength(1);
+    expect(lines.messages()[0]).toContain('s-1');
   });
 
   it('ends the claim of a takeover offered for a session the person stopped, and offers it no more', async () => {
@@ -630,7 +635,7 @@ describe('releaseLease', () => {
       },
     });
     expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
-    expect(lines).toEqual([]);
+    expect(lines.messages()).toEqual([]);
   });
 
   it("keeps the runner's own end and seal when it lets go after them", async () => {
@@ -711,8 +716,8 @@ describe('releaseLease', () => {
       },
     });
     expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain('s-1');
+    expect(lines.messages()).toHaveLength(1);
+    expect(lines.messages()[0]).toContain('s-1');
   });
 
   it('lets go of the lease even when the end cannot be written, and says so', async () => {
@@ -726,9 +731,112 @@ describe('releaseLease', () => {
     };
     expect(await releaseLease(failing, 's-1', { runnerId: 'runner-a', lease: 1 })).toBe('released');
     expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain('s-1');
-    expect(lines.join('\n')).not.toContain('the database went away');
+    expect(lines.lines()).toEqual([
+      expect.objectContaining({
+        level: 'error',
+        msg: expect.stringContaining('s-1'),
+        sessionId: 's-1',
+        err: expect.objectContaining({ message: 'the database went away' }),
+      }),
+    ]);
+  });
+});
+
+describe('giveUpClaim', () => {
+  const givenUp = { runnerId: 'runner-a', lease: 0, reason: 'claim_unreadable' } as const;
+
+  it('ends the session claim_unreadable, never runner_lost, and lets go of the lease its claim took', async () => {
+    await held();
+    now += 3;
+    expect(await giveUpClaim(ports, 's-1', { ...givenUp, field: 'gitToken.token' })).toBe(
+      'given-up',
+    );
+    expect(await sessions.find('s-1')).toMatchObject({
+      status: 'failed',
+      error: null,
+      errorCode: 'claim_unreadable',
+      endedAt: NOW + 3,
+    });
+    expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
+    // No batch came, so there is no record to seal.
+    expect(await records.copyOf('s-1')).toBeNull();
+    expect(lines.lines()).toEqual([
+      expect.objectContaining({
+        level: 'error',
+        msg: 'The pool ended session s-1: runner runner-a could not read its claim at 0 (claim_unreadable, `gitToken.token`).',
+        sessionId: 's-1',
+      }),
+    ]);
+    expect(wakes).toBeGreaterThan(0);
+    // A give-up made again, its answer lost on the wire: the lease is gone, and nothing changes.
+    expect(await giveUpClaim(ports, 's-1', givenUp)).toBe('lost');
+    expect(await sessions.find('s-1')).toMatchObject({ errorCode: 'claim_unreadable' });
+  });
+
+  it('is lost for a claim another runner holds, or at a number the lease left, and changes nothing', async () => {
+    await held();
+    for (const call of [
+      { ...givenUp, runnerId: 'runner-b' },
+      // The number the lease is held at, not the claim's: a lease the runner read is let go.
+      { ...givenUp, lease: 1 },
+    ]) {
+      expect(await giveUpClaim(ports, 's-1', call)).toBe('lost');
+    }
+    expect(await sessions.find('s-1')).toMatchObject({ status: 'starting', errorCode: null });
+    expect(await leases.ofPool(SHARED_POOL)).toMatchObject([{ number: 1, runnerId: 'runner-a' }]);
+    expect(lines.messages()).toEqual([]);
+  });
+
+  it('refuses a takeover’s, whose session ran before its claim, and changes nothing', async () => {
+    await held();
+    expect(await leases.setSandbox('s-1', 1, 'sbx-sprocket-1')).toBe(true);
+    expect(await leases.offerTakeover('s-1', 1, NOW + 90)).toBe(true);
+    expect(await lookForWork(ports, asked('runner-b'))).toMatchObject({ lease: 2, takeover: true });
+    expect(await claimLease(ports, 's-1', { runnerId: 'runner-b', lease: 2 })).toMatchObject({
+      kind: 'claimed',
+    });
+    const before = lines.lines().length;
+    expect(await giveUpClaim(ports, 's-1', { ...givenUp, runnerId: 'runner-b', lease: 2 })).toBe(
+      'refused',
+    );
+    // Neither `claim_unreadable`, which says nothing ran, nor let go: its lease runs out instead.
+    expect(await sessions.find('s-1')).toMatchObject({ status: 'starting', errorCode: null });
+    expect(await leases.ofPool(SHARED_POOL)).toMatchObject([
+      { number: 3, runnerId: 'runner-b', takeover: true },
+    ]);
+    expect(lines.lines().slice(before)).toEqual([
+      expect.objectContaining({
+        level: 'warn',
+        msg: "The pool refused runner runner-b's give-up of session s-1 at 2: it is a takeover, whose session ran before the claim, so its lease runs out instead.",
+        sessionId: 's-1',
+      }),
+    ]);
+  });
+
+  it('leaves a session a person stopped meanwhile stopped', async () => {
+    await held();
+    expect(await sessions.update('s-1', 'starting', { status: 'stopped', endedAt: NOW })).toBe(
+      true,
+    );
+    expect(await giveUpClaim(ports, 's-1', givenUp)).toBe('given-up');
+    expect(await sessions.find('s-1')).toMatchObject({ status: 'stopped', errorCode: null });
+    expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
+    // The pool ended nothing, and says so.
+    expect(lines.messages()).toEqual([
+      'Runner runner-a gave up its claim of session s-1 at 0 (claim_unreadable): the session had ended already.',
+    ]);
+  });
+
+  it('throws, and keeps the lease, when the end cannot be written: the runner gives it up again', async () => {
+    await held();
+    const failing: PoolPorts = {
+      ...ports,
+      sessions: { ...sessions, update: () => Promise.reject(new Error('the database went away')) },
+    };
+    await expect(giveUpClaim(failing, 's-1', givenUp)).rejects.toThrow();
+    expect(await leases.ofPool(SHARED_POOL)).toMatchObject([{ number: 1, runnerId: 'runner-a' }]);
+    expect(await giveUpClaim(ports, 's-1', givenUp)).toBe('given-up');
+    expect(await sessions.find('s-1')).toMatchObject({ errorCode: 'claim_unreadable' });
   });
 });
 
@@ -912,7 +1020,7 @@ describe('sweepPool', () => {
     expect(await answeredRecord(records, 'acme', 's-1')).toMatchObject(sealedUnfinished(NOW + 90));
     expect(await leases.ofPool(SHARED_POOL)).toEqual([]);
     expect(wakes).toBe(1);
-    expect(lines).toEqual([]);
+    expect(lines.messages()).toEqual([]);
   });
 
   it('ends a takeover nobody claims within 10 minutes of its last renewal runner_lost, and seals its record', async () => {
@@ -1059,8 +1167,8 @@ describe('sweepPool', () => {
       errorCode: 'runner_lost',
     });
     expect(await answeredRecord(records, 'acme', 's-2')).toMatchObject(sealedUnfinished(NOW + 90));
-    expect(lines.length).toBeGreaterThan(0);
-    for (const line of lines) {
+    expect(lines.messages().length).toBeGreaterThan(0);
+    for (const line of lines.messages()) {
       expect(line).toContain('s-1');
       expect(line).not.toContain('s-2');
       expect(line).not.toContain('database went away');
@@ -1189,7 +1297,7 @@ describe('sweepPool', () => {
       status: 'failed',
       errorCode: 'runner_lost',
     });
-    expect(lines).toEqual([]);
+    expect(lines.messages()).toEqual([]);
   });
 
   it('changes nothing a second time from a read another sweep acted on since', async () => {
@@ -1407,7 +1515,7 @@ describe('sweepPool', () => {
       now = NOW;
       expect(await sweeper.sweep(now)).toEqual(NOTHING);
       expect(sweeper.graceUntil()).toBe(NOW + 90);
-      for (const line of lines) {
+      for (const line of lines.messages()) {
         expect(line).not.toContain('hunter2');
         expect(line).not.toContain('refused the write');
       }

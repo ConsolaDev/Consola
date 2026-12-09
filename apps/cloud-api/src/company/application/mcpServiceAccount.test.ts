@@ -1,3 +1,5 @@
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { systemWaits } from '../adapters/clock/systemWaits.js';
@@ -66,7 +68,7 @@ let store: ConnectionStore;
 let membership: FakeMembership;
 let sealer: ReturnType<typeof createBoundSealer>;
 let now: number;
-let reported: string[];
+let reported: MemoryLog;
 let after: Array<Promise<void>>;
 let made: number;
 let issued: number;
@@ -146,7 +148,7 @@ const credentials = (waits: Waits = systemWaits) =>
     clock,
     ids: { newId: () => `lease-${++made}` },
     waits,
-    report: (line) => reported.push(line),
+    log: reported.log,
   });
 
 const mcp = () =>
@@ -171,7 +173,7 @@ const mcp = () =>
       ids: { newId: () => `conn-${++made}` },
       loopback: false,
       later,
-      report: (line) => reported.push(line),
+      log: reported.log,
     }),
     { store: () => store },
   );
@@ -194,7 +196,7 @@ const signIn = () =>
       later,
       trySignIn: (...asked) => mcp().trySignIn(...asked),
       afterSignIn: (target) => mcp().afterSignIn(target),
-      report: (line) => reported.push(line),
+      log: reported.log,
     }),
     { store: () => store },
   );
@@ -259,7 +261,7 @@ beforeEach(async () => {
   ]);
   sealer = createBoundSealer(Buffer.alloc(32, 7).toString('base64'));
   now = START;
-  reported = [];
+  reported = memoryLog();
   after = [];
   made = 0;
   issued = 0;
@@ -306,7 +308,7 @@ describe('a connection that acts as a service account', () => {
       held?.clientSecret &&
         sealer.open(held.clientSecret.sealed, sealBinding(W, id, 'client_secret')),
     ).toBe(SECRET);
-    const all = JSON.stringify([await viewed(id), await found(id), reported]);
+    const all = JSON.stringify([await viewed(id), await found(id), reported.text()]);
     expect(all).not.toContain(SECRET);
     expect(all).not.toContain('at-1');
   });
@@ -403,7 +405,7 @@ describe('a connection that acts as a service account', () => {
     });
     expect(await carried(id)).toMatchObject({ kind: 'needs_reconnect' });
     expect(tokensAsked()).toHaveLength(1);
-    expect(reported.join('\n')).toContain('invalid_client');
+    expect(reported.messages().join('\n')).toContain('invalid_client');
     token = () => given(++issued);
     expect(await mcp().check(eli(), id)).toMatchObject({
       kind: 'checked',
@@ -420,7 +422,7 @@ describe('a connection that acts as a service account', () => {
       health: 'needs_reconnect',
       reconnectReason: 'credentials_refused',
     });
-    expect(reported.join('\n')).toContain('(other_error)');
+    expect(reported.messages().join('\n')).toContain('(other_error)');
     expect(await mcp().replaceCredentials(dana(), id, service)).toEqual({
       kind: 'check-failed',
       reason: 'credentials_refused',
@@ -646,7 +648,7 @@ describe('a run whose server answers 401 to a service account’s token', () => 
       credentials: credentials(),
       clock,
       ids: { newId: () => 'call-1' },
-      report: (line) => reported.push(line),
+      log: reported.log,
     });
   }
 
@@ -910,7 +912,7 @@ describe('changing who a connection acts as', () => {
       // What the service gave is given up, and it can be tried again.
       await Promise.all(after);
       expect(revoked()).toEqual(['rt-dana', 'at-dana']);
-      expect(reported.join('\n')).not.toMatch(/at-dana|rt-dana/);
+      expect(reported.messages().join('\n')).not.toMatch(/at-dana|rt-dana/);
       expect(await danaSignsIn(id, LISTED)).toBe('connected');
       expect(await viewed(id)).toMatchObject({
         auth: 'oauth',
@@ -1378,9 +1380,9 @@ describe('changing who a connection acts as', () => {
     const id = await KINDS.api_key();
     await mcp().replaceCredentials(dana(), id, service);
     expect((await secrets(id))?.clientSecret?.grantedBy).toBe('person-dana');
-    expect(reported.at(-1)).toBe(
+    expect(reported.messages().at(-1)).toBe(
       `MCP connection ${id} (workspace ${W}): person-dana replaced what it acts with (api_key by client_credentials).`,
     );
-    expect(reported.join('\n')).not.toContain(SECRET);
+    expect(reported.messages().join('\n')).not.toContain(SECRET);
   });
 });

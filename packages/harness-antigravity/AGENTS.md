@@ -9,9 +9,8 @@ below are relative to `packages/harness-antigravity`.
 
 Antigravity's harness: Google's `agy` CLI, driven over the Agent Client Protocol
 (`agy acp`) on the shared ACP adapter, `@consola/harness-acp`. In t3, Antigravity
-lived inside its server; Track 0 lifted its files with the Claude and Codex lifts,
-and 42.13 (Linear CON-181) of project 42 ("The t3 fork") moved them here, out of
-the last copy of t3 (at t3's `c1bc3845`).
+lived inside its server; its files were lifted out of it with Claude's and
+Codex's, and moved here from the last copy of t3 (at t3's `c1bc3845`).
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 `AGENTS.md`, "Licensing").
@@ -19,14 +18,14 @@ It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 **No host registers it.** The host's harness list (`packages/host/src/runtime/drivers.ts`)
 is unchanged, and nothing offers Antigravity to the runner; that is a later
 step. Nothing the host bundles reaches it: t3's `provider/builtInDrivers.ts`,
-which listed its driver, went with 42.14 (CON-182), and the orchestration names
-no harness. Its `./testing` entry (`src/testing.ts`, for tests only: the
-fixtures and the harness `AntigravityProvider.test.ts` runs, in
+which listed its driver, is gone, and the orchestration names no harness. Its
+`./testing` entry (`src/testing.ts`, for tests only: the fixtures and the
+harness `AntigravityProvider.test.ts` runs, in
 `server/AntigravityProvider.testkit.ts`, and `buildAntigravityModelsFromSession`)
 is what the orchestration's registry tests run Antigravity's provider on
 (`packages/orchestration/src/provider/ProviderRegistry.antigravity.test.ts`:
 the cases of t3's test that merge its snapshots through `mergeProviderSnapshot`,
-which 42.13 left out).
+which this package's own tests leave out).
 
 ## Two sides
 
@@ -34,9 +33,9 @@ which 42.13 left out).
   label, model family and settings form for t3's provider registry) and
   `src/settings.ts` (`./settings`: `AntigravitySettings`, `AntigravityAuthMethod`,
   `ANTIGRAVITY_AUTH_METHODS`). A browser reads them (`conversation-client`'s
-  registry, its `providerClients.ts`; `client-runtime`'s, in `@consola/agent-ui`'s
-  bundle, until 42.55 removed both), so they import only the wire, harness-core's contract side and `effect/Effect` and
-  `effect/Schema`, and do no I/O.
+  registry, its `providerClients.ts`), so they import only the wire,
+  harness-core's contract side and `effect/Effect` and `effect/Schema`, and do
+  no I/O.
 - **The server side**: `src/server.ts` (`./server`) and `src/server/`, Node code.
   `./server` exports what a host registers Antigravity with: `AntigravityDriver`
   (with `AntigravityDriverEnv`), and three modules as namespaces,
@@ -111,16 +110,15 @@ server, t3's `apps/server/src` (`orchestration-v2/Adapters/`, `provider/`,
   and `@consola/harness-antigravity/server/AntigravityUsage` (t3's
   `t3/provider/AntigravityInstallation` and `t3/provider/Drivers/AntigravityUsage`).
 
-42.51 (CON-219) gave t3's names in it Consola's: identifiers, log labels,
-messages, temporary folders' prefixes and the client name sent to `agy`
-(`consola`, "Consola"; its version, `CONSOLA_CLIENT_VERSION`, stays t3's
-`0.1.13`). What keeps t3's name keeps it for a reason (root `AGENTS.md`,
-"The packages forked out of t3code"): above all the MCP server t3's adapters
-give an agent (`t3-code`) and its tools (`t3_thread_send`, …), which models are
-taught and records hold. So does `.t3-rule-copies.json`, the list of rules it
-copied into a profile folder, which an instance's earlier copies are found by,
-and `t3-runtime-modes.json` beside it, the runtime modes `agy` last offered,
-which the next start reads.
+Its names are Consola's: identifiers, log labels, messages, temporary folders'
+prefixes and the client name sent to `agy` (`consola`, "Consola"; its version,
+`CONSOLA_CLIENT_VERSION`, stays t3's `0.1.13`). What keeps t3's name keeps it
+for a reason (root `AGENTS.md`, "The packages forked out of t3code"): above all
+the MCP server t3's adapters give an agent (`t3-code`) and its tools
+(`t3_thread_send`, …), which models are taught and records hold. So does
+`.t3-rule-copies.json`, the list of rules it copied into a profile folder,
+which an instance's earlier copies are found by, and `t3-runtime-modes.json`
+beside it, the runtime modes `agy` last offered, which the next start reads.
 
 ### The tests
 
@@ -207,8 +205,8 @@ as cancelled, with no stderr to find the page size in. A person on such a kernel
 "Installation cancelled" for a crashing `agy`. `acp-protocol` now names a failed
 write by the agent's exit when it comes within the stream end's grace, and
 `harness-acp` fails a call the end interrupted with the end it recorded (each
-package's guide says how, with the tests that reproduce it). Since 42.52 (CON-220),
+package's guide says how, with the tests that reproduce it).
+
 Biome, Oxlint and CodeQL read it like Consola's own code (`biome.jsonc`,
 `oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules t3's code has a
-backlog of warn in the forks alone, each with its Linear issue beside it
-(`oxlint.config.mts`, `FORKS`).
+backlog of warn in the forks alone (`oxlint.config.mts`, `FORKS`).

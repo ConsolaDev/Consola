@@ -1,10 +1,12 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { createLog } from '@consola/logging';
+import type { Log } from '@consola/logging';
 import { serve } from '@hono/node-server';
 import { GITHUB_WEBHOOK_PATH } from './company/adapters/http/gitHubContract.js';
 import { composeApi } from './compose.js';
 import type { Api } from './compose.js';
-import { ConfigError, hostInUrl, loadConfig } from './config.js';
+import { ConfigError, hostInUrl, loadConfig, secretsOf } from './config.js';
 import type { CloudConfig } from './config.js';
 import { migrateDatabase, openDatabase } from './persistence/database.js';
 import type { OpenDatabase } from './persistence/database.js';
@@ -15,8 +17,12 @@ const ENV_FILE = fileURLToPath(new URL('../.env', import.meta.url));
 
 if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 
-function cannotStart(problems: string[]): never {
-  console.error(['Consola Cloud cannot start:', ...problems.map((p) => `  ${p}`)].join('\n'));
+/** Logs why the API cannot start, with the failure's cause as `err` when there is one, and ends. */
+function cannotStart(log: Log, problems: string[], error?: unknown): never {
+  log.error(
+    'Consola Cloud cannot start.',
+    error === undefined ? { problems } : { problems, err: error },
+  );
   process.exit(1);
 }
 
@@ -25,15 +31,21 @@ try {
   config = loadConfig(process.env);
 } catch (error) {
   if (!(error instanceof ConfigError)) throw error;
-  cannotStart(error.problems);
+  // A configuration problem never quotes a value, so this logger needs no secrets.
+  cannotStart(createLog({ service: 'cloud-api' }), error.problems);
 }
+
+/** What `main.ts` says: the startup lines, and why the API cannot start or listen. */
+const configured = secretsOf(config);
+const log = createLog({ service: 'cloud-api', secrets: () => configured });
 
 let database: OpenDatabase;
 try {
-  database = openDatabase(config.databaseUrl);
+  database = openDatabase(config.databaseUrl, log);
   await migrateDatabase(database);
 } catch (error) {
-  cannotStart([`The database could not be prepared: ${describeStartupFailure(error, config)}`]);
+  const reason = describeStartupFailure(error, config);
+  cannotStart(log, [`The database could not be prepared: ${reason}`], error);
 }
 
 let api: Api;
@@ -42,28 +54,29 @@ try {
 } catch (error) {
   // A GitHub App key or a pass key that is not one is found here, not by the parser.
   if (!(error instanceof ConfigError)) throw error;
-  cannotStart(error.problems);
+  cannotStart(log, error.problems);
 }
 
 const listenHost = hostInUrl(config.host);
 
 const server = serve({ fetch: api.app.fetch, hostname: config.host, port: config.port }, (info) => {
-  console.log(
+  log.info(
     `Consola Cloud API on http://${listenHost}:${info.port}, in ${config.region} (web origin ${config.publicUrl})`,
+    { port: info.port },
   );
   // How GitHub's webhooks get here in development: through a tunnel this process does not start.
-  console.log(
+  log.info(
     config.githubWebhookSecret === null
       ? 'GitHub webhooks are off: GITHUB_WEBHOOK_SECRET is not set (README, "Receive GitHub\'s webhooks").'
       : `GitHub webhooks on ${GITHUB_WEBHOOK_PATH}. Bring them here through a tunnel with ` +
           '`pnpm --filter @consola/cloud-api webhooks:tunnel`.',
   );
-  console.log(
+  log.info(
     config.runner === null
       ? 'No runner is configured: RUNNER_SECRET, PASS_PRIVATE_KEY and SESSION_SECRETS_KEY are unset.'
       : 'Runners: the shared pool.',
   );
-  console.log(
+  log.info(
     config.gateway === null
       ? "No session gateway is configured (GATEWAY_SECRET, SESSION_GATEWAY_URL): a pass names a session's host where its runner reported it."
       : `Session hosts are reached through the gateway, at ${config.gateway.addressTemplate}.`,
@@ -74,7 +87,7 @@ const stopPluginSyncs = api.startPluginSyncs();
 // Only a failure to start listening (the port in use, say); later server errors are not this.
 function cannotListen(error: Error) {
   const reason = describeStartupFailure(error, config);
-  cannotStart([`The API could not listen on ${listenHost}:${config.port}: ${reason}`]);
+  cannotStart(log, [`The API could not listen on ${listenHost}:${config.port}: ${reason}`], error);
 }
 server.once('error', cannotListen);
 server.once('listening', () => {

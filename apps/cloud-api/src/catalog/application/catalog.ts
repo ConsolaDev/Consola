@@ -665,8 +665,11 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     try {
       return await syncStarted(key, started, asker, given);
     } catch (error) {
-      ports.report?.(
-        `A sync of public plugin listing ${catalogKeyText(key)} stopped on an error (${error instanceof Error ? error.name : 'error'}).`,
+      ports.log.error(
+        `A sync of public plugin listing ${catalogKeyText(key)} stopped on an error.`,
+        {
+          err: error,
+        },
       );
       const { state, problem, nextAt } = stopWords({ kind: 'unavailable' }, clock.nowSeconds());
       const stopped = { state, problem, nextSyncAt: isoOf(nextAt) };
@@ -849,8 +852,9 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     work: () => Promise<Ended>,
   ): Promise<Reading> {
     const reading = work().catch((error: unknown): Ended => {
-      ports.report?.(
-        `Reading a plugin of public listing ${catalogKeyText(key)} stopped on an error (${error instanceof Error ? error.name : 'error'}).`,
+      ports.log.error(
+        `Reading a plugin of public listing ${catalogKeyText(key)} stopped on an error.`,
+        { err: error },
       );
       return ended({ state: 'failed' });
     });

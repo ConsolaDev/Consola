@@ -1,3 +1,4 @@
+import { memoryLog } from '@consola/logging/testing';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -59,12 +60,8 @@ describe('the relay’s sign-in routes', () => {
         expiresIn: 60,
       }),
     }));
-    const lines: string[] = [];
-    const signIn = createRelaySignIn({
-      internalUrl: relay.url,
-      secret: SECRET,
-      report: (line) => lines.push(line),
-    });
+    const logged = memoryLog();
+    const signIn = createRelaySignIn({ internalUrl: relay.url, secret: SECRET, log: logged.log });
     const input = {
       clientId: 'c',
       clientSecret: null,
@@ -86,7 +83,7 @@ describe('the relay’s sign-in routes', () => {
         body: JSON.stringify(input),
       },
     ]);
-    expect(lines).toEqual([]);
+    expect(logged.messages()).toEqual([]);
   });
 
   it('are unavailable on a redirect, another status, an answer too large or of another shape, and say why by route alone', async () => {
@@ -106,18 +103,14 @@ describe('the relay’s sign-in routes', () => {
       },
     ]) {
       const relay = await standIn(() => answer);
-      const lines: string[] = [];
-      const signIn = createRelaySignIn({
-        internalUrl: relay.url,
-        secret: SECRET,
-        report: (line) => lines.push(line),
-      });
+      const logged = memoryLog();
+      const signIn = createRelaySignIn({ internalUrl: relay.url, secret: SECRET, log: logged.log });
       expect(await signIn.discover('https://mcp.sprocket.example/mcp')).toEqual({
         kind: 'relay_unavailable',
       });
-      expect(lines).toHaveLength(1);
-      expect(lines[0]).toContain('discover');
-      expect(lines[0]).not.toMatch(/sprocket|html|169\.254/);
+      expect(logged.messages()).toHaveLength(1);
+      expect(logged.messages()[0]).toContain('discover');
+      expect(logged.text()).not.toMatch(/sprocket|html|169\.254/);
     }
   });
 
@@ -126,7 +119,11 @@ describe('the relay’s sign-in routes', () => {
       status: 200,
       body: JSON.stringify({ kind: 'not_revoked' }),
     }));
-    const signIn = createRelaySignIn({ internalUrl: relay.url, secret: SECRET });
+    const signIn = createRelaySignIn({
+      internalUrl: relay.url,
+      secret: SECRET,
+      log: memoryLog().log,
+    });
     expect(
       await signIn.revoke({
         clientId: 'c',

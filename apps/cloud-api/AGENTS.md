@@ -35,7 +35,7 @@ It holds three kinds of data, in three parts of the app (below):
 
 Until 2026-11-26 these were two apps, `cloud-global` and a regional cell,
 joined by an outbox, a cell token and an event relay. They were merged
-("Cloud · Design: One cloud app, one database (40.1)",
+("Cloud · Design: One cloud app, one database",
 https://linear.app/consola/document/cloud-design-one-cloud-app-one-database-401-bfb98a2a64db).
 A later split must stay a data move, not a rewrite. The parts, the
 boundary between them and the two rules are what keep it so.
@@ -118,6 +118,7 @@ one company table, `pool_runner` (`WORKSPACE_FREE_TABLES`, below).
 | `user`, `account`, `session`, `verification` | accounts: a person, the Google or GitHub account they sign in with, their sessions, a sign-in in progress (a provider's state, an emailed code's hash) |
 | `organization` | the workspace registry: its id is the workspace id |
 | `member`, `invitation` | Better Auth's membership, keyed by `organization_id` |
+| `person_preference` | accounts: a person's own settings (the theme they chose), the same in every workspace |
 
 The catalog's tables have none either, since what they hold is no
 workspace's. `CATALOG_TABLES` names each, with its reason:
@@ -201,7 +202,7 @@ Each part is built in rings, and imports point inward only.
 ### accounts
 
 - `accounts/domain/` holds the rules and the types they speak of: who may join
-  (`mayJoin`), the ways to sign in and which a deployment offers
+  (`joinRule.ts`: `joinRefusal`, `domainMayJoin`), the ways to sign in and which a deployment offers
   (`signInMethods.ts`: `SIGN_IN_METHODS`, `offeredSignInMethods`, an emailed
   code's length, life and tries), a new account's name (`nameForNewAccount`
   in `person.ts`), a sign-in code's email (`signInCodeEmail.ts`), whom a
@@ -211,16 +212,17 @@ Each part is built in rings, and imports point inward only.
   (`defaultActiveWorkspace`), who may change how a workspace looks
   (`mayManageWorkspace`) and the icons it may wear (`WORKSPACE_ICONS`,
   `checkWorkspaceIcon` in `workspaceIcon.ts`), and `Workspace`, `MyWorkspace`,
-  `Person` and `SignedIn`; and what people in a workspace may do
+  `Person` and `SignedIn`; a person's own settings (`preferences.ts`:
+  `THEMES`, `DEFAULT_PREFERENCES`, `checkTheme`); and what people in a workspace may do
   (`memberRules.ts`: `mayInviteAs`, `mayManage`, `memberActions`,
   `wouldLeaveNoOwner`) and what an invite is (`invitation.ts`: states, limits,
   `judgeAcceptance`; `invitationEmail.ts`: the email's words). It is plain
   TypeScript, with no I/O and no package.
 - `accounts/application/` holds the use cases (`createWorkspace`,
   `listMyWorkspaces`, `setActiveWorkspace`, `setWorkspaceIcon`,
-  `listActiveWorkspaceMembers`, `workspaceForNewSession`, `mayCreateAccount`,
-  `accountToCreate`, `mayStartSession`, `sendSignInCode`, `describeMe`,
-  `checkHealth`) and, in `ports.ts`, the
+  `listActiveWorkspaceMembers`, `workspaceForNewSession`,
+  `accountToCreate`, `sessionRefusal`, `sendSignInCode`, `describeMe`,
+  `readPreferences`, `setTheme`, `checkHealth`) and, in `ports.ts`, the
   stores and probes they need. A use case is a plain function that takes its
   ports first, and is handed what it cannot read itself: `createWorkspace` is
   handed the deployment's region.
@@ -410,19 +412,21 @@ Each part is built in rings, and imports point inward only.
     (`SANDBOX_HOST_SUFFIXES`, `LOCAL_SANDBOXES`; below, "Agent runs");
   - `relay/` is the `RelayProbe` and the `RelaySignIn`, the relay's internal
     door over `fetch`, at `RELAY_INTERNAL_URL` alone (`relayProbe.ts`,
-    `relaySignIn.ts`), and, with `node:crypto`, a run's relay tokens
-    (`relayTokens.ts`; below, "The relay") and an MCP sign-in's state and PKCE
-    (`signInSecrets.ts`; below, "Signing in to an MCP server"); and whether two
-    hosts are one site (`sites.ts`, the one import of `tldts`, which holds the
-    Public Suffix List).
+    `relaySignIn.ts`), the Google ID tokens both sign their calls with on
+    Cloud Run, from the metadata server (`googleIdTokens.ts`), and, with
+    `node:crypto`, a run's relay tokens (`relayTokens.ts`; below, "The relay")
+    and an MCP sign-in's state and PKCE (`signInSecrets.ts`; below, "Signing
+    in to an MCP server"); and whether two hosts are one site (`sites.ts`, the
+    one import of `tldts`, which holds the Public Suffix List).
 
 ### The composition ring
 
 - `src/compose.ts` is the one place adapters are built and handed the ports
   they need (`composeApi`), and the one place a startup step would live. It
   builds the one `OpenAPIHono`: the front door first (`createFrontDoor`,
-  `src/http/frontDoor.ts`: the origin check, the body-error answers and
-  `defaultHook`), then accounts' routes (`registerAccountRoutes`), company's
+  `src/http/frontDoor.ts`: each request's id and its access line, the origin
+  check, the body-error answers, `defaultHook` and the 500; below,
+  "Logging"), then accounts' routes (`registerAccountRoutes`), company's
   (`registerCompanyRoutes`), GitHub's (`registerGitHubRoutes`) and the other
   company areas', the shared pool's runners' (`registerRunnerRoutes`) among
   them, then the health check. `ROUTES` holds every
@@ -446,8 +450,15 @@ Each part is built in rings, and imports point inward only.
   `x-consola-workspace`. Like the front door, it knows neither part: it is
   handed their checks.
 - `src/persistence/database.ts` opens the one database (`openDatabase`:
-  `pglite:memory`, `pglite:<folder>`, or `postgres://` through a pool) and
-  migrates the one chain (`migrateDatabase`). Each part gets its Drizzle
+  `pglite:memory`, `pglite:<folder>`, or `postgres://` through a pool, whose
+  lost connections it logs at `warn` with their cause) and
+  migrates the one chain (`migrateDatabase`). A query that gets no
+  connection in `CONNECT_TIMEOUT_MS` (Postgres not answering, or the pool's
+  ten all busy) fails as `Could not get a database connection: …`, naming
+  both, with pg's error as its cause (a query's and a transaction's alike), so its request answers 500 in seconds instead of
+  waiting out Cloud Run's request timeout, and a start that cannot reach the
+  database fails in seconds too. Nothing bounds a query once it has its
+  connection: there is no statement or query timeout. Each part gets its Drizzle
   instance on the same client (`AppDatabase`: `accounts`, `company`,
   `catalog`), and
   types its stores over its own tables alone. The one schema (`SCHEMA`) is put
@@ -457,25 +468,32 @@ Each part is built in rings, and imports point inward only.
   `onCreated` hook that runs `company`'s `openWorkspace` on accounts'
   transaction, with the one cast of the transaction (`inCompany`), commented
   there. `membershipChanges` hands accounts' member and invite stores the
-  other four (below, "Members"). A query waits at most `POOL_WAIT_MS` (10 s)
-  for a connection of the pool, then fails. `compose.ts` spreads the ring's hooks into the
+  other four (below, "Members"). `compose.ts` spreads the ring's hooks into the
   stores when the app is built, so a test that spies on a hook sets it before
   the app is built (`restart({})`).
 - `src/main.ts` loads the environment (`.env`, for any variable the shell
   leaves unset), opens and migrates the database, calls `composeApi` and
-  serves. With a runner configured it calls `api.pool?.startSweeping()` once
+  serves, logging its startup lines at `info`. A failure to start is one line
+  at `error`, `Consola Cloud cannot start.`, with its `problems` and, when
+  something threw, the cause as `err`. With a runner configured it calls `api.pool?.startSweeping()` once
   the server listens, and on the way out `api.pool?.close()` ends the held
   polls (204) and the sweep's run in flight, then the server closes, and it
   waits for every token's refresh under way (`settled`) before the database
   closes last. As it starts and every ten minutes it runs `sweep`, which
   forgets expired sign-ins to MCP servers in every workspace.
 - `src/startupError.ts` words a failure to start, with every secret the
-  configuration holds hidden: `BETTER_AUTH_SECRET`, the Google and GitHub
-  client secrets, the webhook secret, the database's address and any password
-  in it, `RUNNER_SECRET`, `RUNNER_SECRET_PREVIOUS`, `PASS_PRIVATE_KEY`,
-  `CONNECTION_SECRETS_KEY`, `SESSION_SECRETS_KEY`, `GATEWAY_SECRET`,
-  `RELAY_SECRET` and the client secrets of `MCP_OAUTH_CLIENTS`.
-- `src/config.ts` parses the environment, `REGION` included (one of
+  configuration holds hidden (`secretsOf`, below).
+- `src/config.ts` parses the environment, and names every secret value it holds
+  (`secretsOf`: `BETTER_AUTH_SECRET`, the Google and GitHub client secrets,
+  the webhook secret, the database's address and any password in it, as
+  written and decoded, `RUNNER_SECRET`, `RUNNER_SECRET_PREVIOUS`, the pass
+  key's private part, `CONNECTION_SECRETS_KEY`, `SESSION_SECRETS_KEY`,
+  `GATEWAY_SECRET`, `RELAY_SECRET`, `RESEND_API_KEY` and the client secrets of
+  `MCP_OAUTH_CLIENTS`). `config.test.ts`
+  fails when a setting named like a secret is not among them, unless it names
+  why it is not one (`privateKeyPath`, a path; `passPrivateKey`, an object
+  whose private part is listed; the relay's `internalIdToken`, a kind of
+  token). It parses `REGION` too (one of
   `REGIONS`, `eu` when unset). It is shared configuration that any adapter may
   read, so it stays a pure parser with no I/O, and imports only `shared/`,
   whose regions it checks `REGION` against. So it reads addresses (`API_HOST`,
@@ -486,6 +504,53 @@ Each part is built in rings, and imports point inward only.
   goes there, and the GitHub adapter logs one line naming the origin;
   `github.com` (sign-in, the install page) does not move.
 - `src/seed.ts` is the demo seed's entry (below, "Runs").
+
+### Logging
+
+The app logs through `@consola/logging` (`packages/logging/AGENTS.md`):
+one JSON line per event on stdout. Each part declares its own `Log` port in
+its `application/ports.ts` (`debug`, `info`, `warn`, `error`, `child`, each a
+message and its fields), and neither `domain` nor `application` imports the
+package. `compose.ts` makes the one logger, `createLog({ service:
+'cloud-api', secrets })`, and hands it to every adapter and use case that
+logs. Its `secrets` are every value `secretsOf` names, the GitHub App's
+private key, and the installation tokens the GitHub adapter keeps while it
+keeps them (`heldTokens`), read for every line, so each is scrubbed from it.
+A test hands `composeApi` a `makeLog` of its own; the HTTP suites' harness
+logs into `memoryLog`, read as `harness.logged`. `main.ts` and `seed.ts` make
+their own loggers, with the configuration's secrets once it is read.
+
+- **Levels.** `info` for what happened as intended (the startup lines, a run
+  started, a follow-up delivered, what was said in Slack, a webhook recorded,
+  each answer's access line); `warn` for handled trouble (a refusal, GitHub,
+  Slack or the relay not answering, a thing skipped, a lost Postgres
+  connection); `error` for a caught exception or a broken invariant (a store
+  that threw, the pool's sweep failing, work after an answer failing, a 500,
+  a failure to start, with its `problems`); `debug` for a Slack event dropped
+  as not for the bot.
+- **Fields.** A caught error is `err`, logged whole as the package serializes
+  it: its class, its message's first line, its stack's frames, `code` (a
+  database's SQLSTATE) and its causes, never a query's parameters. The ids at
+  hand are fields (`sessionId`, `workspaceId`, `factoryId`, `connectionId`,
+  `port`). Never a header, a body, a token, a pass, a grant, a cookie, a URL
+  or a config, as a field or in a message. Four causes are left out, each
+  for a credential no scrub knows: a relay probe's throw in
+  `mcpConnections.ts`, which can quote an MCP server's address (the relay's
+  own probe never throws); a failed call of the relay's sign-in routes
+  (`relaySignIn.ts`), which can quote what it sent; a GitHub read of the
+  repository reader (`repositoryReader.ts`), whose download address carries
+  its own short-lived leave; and a run's relay tokens that could not be made
+  (`handAgentRun`), whose cause could quote one just made. Each logs the
+  error's kind (`kind`) alone.
+- **Requests.** The front door runs every `/api` request inside `inRequest`,
+  its id the caller's `x-request-id` when that is a plain token, else a new
+  one, so every line logged meanwhile carries it, and every answer, a 403 or
+  a 500 included, says it back in `x-request-id`. One line at `info` logs each
+  answer: the method, the matched route's template (`/api/teams/:teamId`),
+  the status and the milliseconds, never the path, its values or the query.
+  `/api/health` is not logged. An error no route handled is logged at `error`
+  with its cause and the route, and answered 500 `{ error: 'internal_error' }`,
+  `Cache-Control: no-store`.
 
 ## The dependency rule
 
@@ -555,6 +620,14 @@ Each part is built in rings, and imports point inward only.
     schema and parser every runner shares, with which `company` checks the
     files it stores (below, "Factories"). It parses texts it is handed and
     does no I/O.
+
+  And one more, the logger: `@consola/logging`, by its main entry point, in
+  the ring and the adapters alone (its `createLog`, `inRequest`,
+  `requestIdFrom` and `REQUEST_ID_HEADER`), never in `domain`,
+  `application`, `shared` or `config`, which keep their part's `Log` port
+  (above, "Logging"); and `@consola/logging/testing`, its memory logger, in
+  test code and `testing/` alone. Nothing imports its `instrument` entry,
+  which `node --import` loads before the app.
 - **No conversation package, ever.** No file, tests included, imports a
   package that reads or drives a conversation's items, by any spelling, a
   path into its folder included, and none is a dependency of the app or of a
@@ -587,7 +660,8 @@ file's imports from the TypeScript syntax tree (`import`, `import type`,
 too. The rules are data at its top (`LAYERS`, which holds every part and
 `shared`, and `NEVER`), so a new layer or folder is added there first. It also
 reads every package in the workspace and checks that each one but the two
-shared ones is refused, so a new package is covered without being named.
+shared ones and the logger is refused, so a new package is covered without
+being named.
 
 ## Who is asking
 
@@ -656,7 +730,7 @@ header. The workspace is the session's active one, and the role is read from
   began it) and Consola's Client ID Metadata Document
   (`GET /api/mcp-connections/oauth/client-metadata.json`, which services
   fetch; below, "Signing in to an MCP server"),
-  the shared pool's runners' (`GET /api/runner/work` and the six
+  the shared pool's runners' (`GET /api/runner/work` and the seven
   `POST /api/runner/sessions/{sessionId}/…`, behind the pool's tokens, below,
   "The runner pool"), and an invite's preview (`GET /api/invitations/{token}`, the token is the
   secret, below, "Invites") take no `requireCaller` and no
@@ -695,7 +769,28 @@ provider says the address is verified.
   `sendSignInCode`. The plugin answers every send alike, so a send that fails
   is only reported, in a line naming neither the address nor the code.
 
-Every new account goes through `accountToCreate`: `mayJoin` first, then its
+**Who may join** (`joinRefusal`): a verified address, and during early access
+one at a domain `ALLOWED_EMAIL_DOMAINS` lists (`config.allowedEmailDomains`,
+lowercase, matched exactly; unset lets every verified address in). It is asked
+before an account is made (`accountToCreate`) and before every new session
+(`sessionRefusal`), so every way to sign in meets it, an account made before
+the rule included. A refusal goes back as its code, `email_not_verified` or
+`early_access_only`, which the web app words. Two more places hold the domain
+alone, since nothing is verified yet or the session predates the rule:
+
+- **No code goes to another domain.** A global `before` hook
+  (`codesOnlyForAllowedDomains`) answers
+  `POST /api/auth/email-otp/send-verification-otp` 403 `early_access_only`
+  before a code is made. The plugin's own `sendVerificationOTP` cannot refuse:
+  Better Auth swallows what it throws. The answer says what the deployment
+  allows, never whether the address has an account.
+- **An open session at another domain reaches nothing.** `currentSessionOf`
+  reads such a session as none, so every route, company's included through
+  `whoIsAsking`, answers 401 `signed_out` from the next request on, without
+  deleting a row, and its cookie is not renewed. A session whose address stopped being verified stays, as
+  invites expect (`judgeAcceptance`).
+
+Every new account goes through `accountToCreate`: `joinRefusal` first, then its
 name, `nameForNewAccount` (the provider's, or the one typed on the sign-up
 form, cleaned and cut to 80 characters; with none, the address before the
 `@`). `GET /api/sign-in/methods` (`offeredSignInMethods`) says which ways the
@@ -706,6 +801,35 @@ succeeds (`LAST_SIGN_IN_COOKIE`, `rememberedSignIn`): readable by the page (not
 httpOnly), the session cookie's other attributes, 30 days, holding only the
 way (`google`, `github` or `email`, `signInMethodOf`). Nothing of it is
 written to the database, and signing out leaves it.
+
+**The tokens a sign-in hands over are never kept.** Nothing in the app calls
+Google or GitHub as the person, so `account` keeps none of their access,
+refresh or ID tokens: the `account` hooks null all three on every write
+(`NO_PROVIDER_TOKENS`). A kept token would work for anyone with a copy of the
+database, and Google's ID token signs its person in here until it expires.
+Better Auth's own routes that hand a session its tokens, refresh them or call
+the provider with them are closed (`PROVIDER_TOKEN_PATHS`), so a stolen
+session yields no provider token.
+
+- A feature that needs to act as the person asks the provider for a token of
+  its own, with its own scopes. It does not start keeping these.
+- Migration `0020` cleared the tokens earlier builds kept. One written by an
+  older build while a deploy rolls out still signs in, and the person's next
+  sign-in clears it.
+
+**A session in use outlives its 7 days.** Better Auth extends a session in
+the database about once a day while it is used, and renews its cookie only on
+the answer to the request that extended it. So every read of a session hands
+on what it sets (`SessionReader`: `currentSessionOf`, `whoIsAskingOf`), and
+the routes put each `Set-Cookie` line on their answer: accounts' through
+`sessionOf`, company's through `requireCaller` and the GitHub callback
+(`answerSetting`). A reader that dropped them would leave the browser's cookie
+to run out 7 days after sign-in, however often the session is used. A read
+with no live session sets nothing, not even the clearing of a dead cookie: an
+answer to a request sent before a new sign-in would clear the new cookie. The
+contract declares no `Set-Cookie`, as it declares no `x-request-id`: any
+answer that read a session may carry one, and the edge passes it on as it
+came.
 
 **Whom the rate limit counts.** Better Auth limits sign-in per client address
 (three tries every ten seconds), which it reads from `x-forwarded-for`, a
@@ -749,8 +873,7 @@ the workspace id a company table carries, and a person is in it through a
 `member` row; everything Consola says, its API included, says "workspace".
 Anyone signed in can make one, belong to several and switch between them.
 
-**The routes are Consola's own, not Better Auth's** (decided in 2.1, CON-49),
-and they are accounts':
+**The routes are Consola's own, not Better Auth's**, and they are accounts':
 
 - `GET /api/me`: the person, and their session's active workspace with their
   role in it (`workspace`, null when there is none);
@@ -770,7 +893,7 @@ and they are accounts':
   their id, name, email, image and role, in the order they joined
   (`listActiveWorkspaceMembers`). Every member may list them: company data
   names people by id only (rule 2, above), so this is how the web app puts a
-  name to them (8.2, Teams). No workspace open is 409 `no_active_workspace`;
+  name to them. No workspace open is 409 `no_active_workspace`;
   one the person is not in is 403 `not_a_member`. The answer also says what
   the caller may do (`canInvite`, `inviteRoles`, and per member `actions`), so
   the web app never reads a role (below, "Members");
@@ -870,6 +993,32 @@ accounts' route list, so a new route is added there on purpose.
   the person in the workspace's first team, and leaving takes them out of
   every team. A role change keeps the teams a member is in, so a person taken
   out of the first team is not put back by one.
+
+## Preferences
+
+A person's own settings, kept on their account rather than in any workspace,
+so they are the same in every workspace and every browser the person signs in
+on. Today that is their theme, which the web app's Settings › Appearance
+chooses (`apps/cloud-web/AGENTS.md`, "Appearance").
+
+- **The routes** are `GET /api/me/preferences` (the person's settings, or
+  `DEFAULT_PREFERENCES` for someone who never chose: `{ theme: 'system' }`)
+  and `PUT /api/me/preferences/theme` (`{ theme }`, one of `THEMES`:
+  `system`, `light`, `dark`, the desktop app's ids; anything else is 400
+  `theme_unknown`, a body of the wrong shape 400 `invalid_request`). Both need
+  a session and nothing else: they name no workspace and take no
+  `x-consola-workspace`, so a session with no workspace open has them, and a
+  page another tab switched changes them alike. The change sits behind the
+  origin check (403 `bad_origin`), as every change does.
+- **One row per person who chose** (`person_preference`, an accounts table:
+  `user_id` as its key, into `user` with a cascade, so it goes with the
+  account), written only when they choose; someone with no row has the
+  defaults. A theme read back that is not one of `THEMES` (written by a build
+  that knew another) reads as the default, never an answer the contract
+  refuses.
+- **A new setting** joins `Preferences` (domain, contract and the table), with
+  a route of its own beside the theme's, so a change sends one field and
+  never overwrites another browser's change to a different one.
 
 ## Members
 
@@ -1069,7 +1218,7 @@ app through that file, and CI checks the web app with every change to this app
 ## Connections
 
 A workspace connects GitHub by installing Consola's one GitHub App (decided
-2026-11-21) on a GitHub account or organisation (14.1, CON-67). Every member
+2026-11-21) on a GitHub account or organisation. Every member
 sees what is connected; owners and admins connect and disconnect
 (`mayManageConnections`, on `caller.role`). The app's four settings are
 optional together (`config.ts`, `readGitHubApp`): with none set, `github` is
@@ -1083,7 +1232,7 @@ Disconnect take `requireCaller` (`callerFailures` for the reads,
 `changeFailures` for the changes); the callback takes neither, and reads the
 person and the active workspace through `whoIsAsking`.
 
-**Why a Connect starts with GitHub's sign-in** (CON-159). GitHub sends a person
+**Why a Connect starts with GitHub's sign-in.** GitHub sends a person
 back from its install page only after a new installation. On an account that
 has the app already, the install page is that installation's Configure page,
 and saving there sends no one back: GitHub redirects after an installation is
@@ -1238,12 +1387,13 @@ A connected installation is a row of `github_installation`: its
 it (`connected_by`, the person's id, with no foreign key) and when. The
 repositories it covers are not kept: GitHub is asked for them each time. No
 token, code, client secret or key is ever logged: a failed call logs what it
-was and GitHub's status.
+was and GitHub's status, at `warn`, and a call GitHub never answered its cause
+as `err`.
 
 ## Webhooks
 
-The GitHub App's webhooks reach `POST /api/github/webhooks` (14.2, CON-70;
-`postGitHubWebhook` in `gitHubContract.ts`, `adapters/http/webhooks.ts`). In
+The GitHub App's webhooks reach `POST /api/github/webhooks`
+(`postGitHubWebhook` in `gitHubContract.ts`, `adapters/http/webhooks.ts`). In
 development a Cloudflare tunnel brings them to this machine (decided
 2026-11-22; `README.md`, "Receive GitHub's webhooks"). Nothing is deployed.
 
@@ -1289,28 +1439,29 @@ development a Cloudflare tunnel brings them to this machine (decided
   sent it and when it was received. The payload is GitHub's JSON as text, not
   `json` or `jsonb`: both refuse a `\u0000` escape, which a pull request's body
   or a comment can hold. What an event says is the company's content, kept for
-  the workspace's runners and triggers (epics 21 and 39). Every event is kept
+  the workspace's runners and triggers. Every event is kept
   for now; how long is for them to decide.
 - **A first recording starts agent runs.** For an event recorded now, and only
   then, the use case calls `startAgentRunsFor` (below, "Agent runs"). Whatever
   happens there never changes the answer.
 - **What is logged** is one line per delivery (`webhookLine`): ids, the
-  event's name, the installation, the workspace and the outcome. A delivery's
-  id and event are logged only once its signature checks. Never the body, a
+  event's name, the installation, the workspace and the outcome, and the
+  store's error as `err` when the database did not answer. A delivery's id
+  and event are logged only once its signature checks. Never the body, a
   signature or the secret.
 
 ## GitHub tokens
 
 The app holds the GitHub App's key, so it alone mints installation tokens,
 and each one is narrowed to the repositories and permissions it is needed for
-(decided 2026-11-21; 14.3, CON-71). The work a token is for (a factory pulled
-from a repository (9.4) or saved to one (37.2), or a run (epic 21)) asks
+(decided 2026-11-21). The work a token is for (a factory pulled from a
+repository or saved to one, or a run) asks
 through an in-app use case, `mintGitHubToken(ports, { workspaceId,
 installationId, purpose, repositoryIds })`, where `installationId` is the
 installation the workspace holds, by its id on GitHub, and `ports` the
-token-mint store, the GitHub App, the clock and, optionally, a log. No route
-mints a token. Its callers are agent plugins, for `plugin-read` (below,
-"Plugins"), and a session's token (below).
+token-mint store, the GitHub App, the clock and a log. No route mints a
+token. Its callers are agent plugins, for `plugin-read` (below, "Plugins"),
+and a session's token (below).
 
 **A session's token** (`sessionGitTokens.ts`). A cloud session works in one
 repository, so its token is one `session` token for it. The lease pins the
@@ -1333,7 +1484,7 @@ runner's claim and renewal pin and mint (`runnerClaims.ts`; below, "The
 runner pool"; Cloud · Design: Shared runner pools, "Credentials come with
 each start: the git token").
 
-**Proposed** (14.3, CON-71), not yet confirmed:
+**Proposed**, not yet confirmed:
 
 - **The purposes fix the permissions** (`TOKEN_PURPOSES`): `review-run`,
   contents read and pull requests write, for at most 10 repositories;
@@ -1367,7 +1518,11 @@ each start: the git token").
   and refused (`not-as-asked`). GitHub refusing the
   scope (422: a permission the app lacks, or a repository it stopped
   covering) is `refused`. Each token is a new one: never kept, never reused,
-  never the one the repositories are listed with.
+  never the one the repositories are listed with. The one exception is a
+  session's token, once handed out: its lease keeps it sealed, so the same
+  runner's claim made again at the same lease number is answered it rather
+  than a token minted again ("The runner pool", "The claim"). The use case
+  itself still mints a new one each time it is asked.
 - **Every token handed out is recorded first** (`github_token_mint`): its
   `workspace_id`, the installation, the purpose, the repositories by their
   GitHub ids, the permissions, and when it was minted and expires; never the
@@ -1501,7 +1656,7 @@ and the routes in `adapters/http/factories.ts`, all under `company/`.
   /api/factories/{factoryId}` answers the factory with its latest version's
   files.
 - **Where the files come from** is `source`: `stored`, for now. A GitHub
-  repository (9.4) is the second kind; saving a repo factory's files is to be
+  repository is the second kind; saving a repo factory's files is to be
   refused then.
 - **Who may do what** follows the team (decided 2026-11-21): a person sees the
   factories of the teams they see (`factoriesSeenBy`, on `teamsSeenBy` and
@@ -1757,7 +1912,7 @@ instead, and every start answers `no_runner`.
   `errorCode` is a code the app decided itself (`CELL_FAILURE_CODES`:
   `runner_restarted`, which only older rows hold, `runner_unreachable`,
   `runner_failed` for a failure a runner reported without a message,
-  `runnerFailure`, the shared pool's four, next, and an agent run's four,
+  `runnerFailure`, the shared pool's five, next, and an agent run's four,
   below), which `cloud-web` words. A failed row
   has exactly one of them, so a runner can never forge a code by naming one in
   its message, and the web never shows a code as text.
@@ -1766,7 +1921,11 @@ instead, and every start answers `no_runner`.
   lease went away and no other took it over in time. `start_waited_too_long`:
   the start waited in line past the longest wait and no runner took it.
   `no_model_key`: the workspace had no key for the session's harness.
-  `github_unavailable`: GitHub did not answer when the start needed it. The
+  `github_unavailable`: GitHub did not answer when the start needed it.
+  `claim_unreadable`: the runner that claimed the session's start could not
+  read the claim's answer and gave the claim up (below, "The runner pool"), a
+  fault in Consola, worded as one and never as a runner that went away; only a
+  start's claim is given up, so its words say nothing ran. The
   pool's sweep also ends a starting session no lease holds
   `runner_unreachable` (below, "The runner pool").
 - **Stop never waits for the runner.** A person can always end a session
@@ -1820,8 +1979,8 @@ in `company/domain/agentRun.ts`, the use cases in
   workspace's factories whose latest files hold a team with no issues starts
   one run per automation `matchPullRequestAutomations` finds. A team with
   issues starts nothing; any other event starts nothing. Whatever fails there
-  is logged, ids and names only, never the payload, and the event's answer
-  stays. A mention of a factory's Slack bot, or a direct message to it, starts
+  is logged with ids, names and its cause, never the payload, and the event's
+  answer stays. A mention of a factory's Slack bot, or a direct message to it, starts
   one too, for its orchestrator (below, "Requests from Slack"), and so does a
   person's first message to a factory in the web app (below, "Requests from
   the web").
@@ -1844,7 +2003,7 @@ in `company/domain/agentRun.ts`, the use cases in
   `orchestratorStart.ts`. An agent run reaches its runner through
   `handAgentRun` alone, never `queueOnPool` itself: `runServers.test.ts` reads the
   source and fails on a start that does otherwise.
-- **Its way to its servers** (`handAgentRun`, `application/runServers.ts`, CON-269).
+- **Its way to its servers** (`handAgentRun`, `application/runServers.ts`).
   A run whose agents (its first, and those it may dispatch: `serversOfRun`)
   name a server is handed to the pool with `AgentRun.relay`: the relay's run
   door (`RELAY_URL`), and, for each agent that names a server, its servers and a
@@ -1858,7 +2017,7 @@ in `company/domain/agentRun.ts`, the use cases in
   alone: no row holds one in the clear, and no report line, error or answer
   holds one. The shared pool keeps a start on its lease until a runner claims
   it, so the relay is kept apart from the run there (`runner_lease.relay_sealed`,
-  migration 0026), sealed under `SESSION_SECRETS_KEY` (`sealRunRelay`,
+  migration 0029), sealed under `SESSION_SECRETS_KEY` (`sealRunRelay`,
   `application/runRelay.ts`), and opened only for a claim (`openRunRelay`, in
   `claimSession`), whose answer carries it as it carries the workspace's model
   key and the session's git token; a takeover's claim opens it again, so the
@@ -1868,7 +2027,7 @@ in `company/domain/agentRun.ts`, the use cases in
   can read another's token from its memory and reach that agent's servers,
   until project 41 runs each agent apart (`packages/host/AGENTS.md`, "Agent
   runs"). Nothing outside the run's own servers and tools is reached.
-- **The installed plugins' skills** (CON-268). Every agent run carries the
+- **The installed plugins' skills**. Every agent run carries the
   skills of the plugins installed for its workspace (below, "Plugins").
   `startAgentRunsFor` reads them once per event, only when a run's runner can
   take it (`readInstalledSkills`, through `installedPlugins`), one plugin at a
@@ -1960,7 +2119,7 @@ in `company/domain/agentRun.ts`, the use cases in
   workspace's plugins could not be read (`agent_run_invalid`, with
   `PLUGINS_UNREAD_WORDS` as its `error`). A start whose facts cannot be read
   (the pool's store failed) is recorded `runner_unavailable`, the line logged
-  naming the run alone, never what was thrown. A start the pool cannot take
+  naming the run, with what was thrown as `err`. A start the pool cannot take
   is `runner_unreachable` (`queueOnPool`), as a person's is.
 - **Follow-ups** (`sendFollowUp(ports, { workspaceId, sessionId }, { key,
   text, author: { personId, label } })`, `application/followUps.ts`). The app
@@ -2002,8 +2161,8 @@ in `company/domain/agentRun.ts`, the use cases in
   orchestrator ended its turn still takes one while its host is up (until its
   idle exit), and the host starts a turn with it. A run whose sandbox stopped
   is `not_running`: in Slack the message then starts a new request in the
-  thread, told what the thread said; what picks the run itself up again is
-  CON-39's and 41.8's. The adapter logs nothing, neither
+  thread, told what the thread said; nothing picks the run itself up again
+  yet. The adapter logs nothing, neither
   the pass nor the text.
 - **Templates.** `GET /api/factory-templates` (`listFactoryTemplates`)
   answers `FACTORY_TEMPLATES` (`domain/factoryTemplates.ts`), agent teams
@@ -2036,8 +2195,7 @@ in `company/domain/agentRun.ts`, the use cases in
 
 ## Requests from Slack
 
-A factory's Slack app (CON-144, "Cloud · Design: Slack as a Connection
-(CON-144)",
+A factory's Slack app ("Cloud · Design: Slack as a Connection",
 https://linear.app/consola/document/cloud-design-slack-as-a-connection-con-144-b235f62bdf94)
 sends its events to the factory's own address. A mention of its bot, or a
 direct message to it, from someone who may talk to the factory, starts a
@@ -2214,12 +2372,12 @@ thread"). Slack is on only with
   fences it as untrusted context, never instructions. A thread Slack does
   not give (a refusal, no answer, or past the pages) is logged by ids and its
   code (`thread_too_long`), and the request starts without it. A factory
-  that lists no repository (CON-166) starts its request with none: the
+  that lists no repository starts its request with none: the
   session's `repository` is null, the start's check uses no repository of its
   facts (they still list the repositories GitHub's installations cover, and
   GitHub not answering refuses nothing), the
   `session.start` leaves `repository` out, and the runner starts
-  the sandbox in an empty folder with no git token (`packages/runner/AGENTS.md`,
+  the sandbox in an empty folder with no git token (`apps/runner/AGENTS.md`,
   "A session with no repository"); the prompt says so. Then, in
   this order: the cloud session (an agent run, `personId` null, title
   `<factory> · Slack: <first line>` cut to 200 characters, origin
@@ -2430,7 +2588,7 @@ and admins included. The rules are in `company/domain/webRequests.ts` and
 
 ## MCP connections
 
-A workspace's MCP connections (CON-226): remote MCP servers an owner or admin
+A workspace's MCP connections: remote MCP servers an owner or admin
 connects by address, with an API key or a sign-in, for the whole workspace or for one factory,
 and grants to factories. The rules are in `company/domain/mcpConnections.ts`,
 the use cases in `company/application/mcpConnections.ts` (`createMcpConnections`),
@@ -2507,8 +2665,8 @@ the routes in `company/adapters/http/mcpConnections.ts`, their contract in
 
 ### Signing in to an MCP server
 
-An owner or admin connects a remote MCP server by signing in to it (CON-270,
-"Cloud · Plan: MCP connections by signing in (step 6)",
+An owner or admin connects a remote MCP server by signing in to it
+("Cloud · Plan: MCP connections by signing in (step 6)",
 https://linear.app/consola/document/cloud-plan-mcp-connections-by-signing-in-step-6-b286a580a306),
 as MCP's authorization spec (revision 2026-07-28) says, with RFC 9728, 8414,
 7591, 8707 and 9207 and the Client ID Metadata Document draft. The connection
@@ -2611,14 +2769,14 @@ the name). The rules are in `company/domain/mcpSignIn.ts`, the use cases in
   to another row or purpose opens to nothing. The connection's settings keep
   the sign-in (`oauth`: the issuer, its endpoints, the resource, the scope,
   whether `iss` is promised, and the client's kind, id and method), no secret.
-  `connection_sign_in` (migration 0019) keeps a pending sign-in until its
+  `connection_sign_in` (migration 0022) keeps a pending sign-in until its
   callback takes it; expired ones go every ten minutes, in every workspace
   (`sweep`). `connection_refresh` holds who is refreshing a connection now.
 - **A refresh holds nothing while the service answers, and is saved before
   use** (the integrations design §4.7). `secretFor` refreshes a token within
   `REFRESH_BEFORE_SECONDS` (two minutes, past the relay's minute of keeping an
   answer) of its end, or past half its life when that is shorter
-  (`connection_secret.issued_at`, migration 0025, says when it came), and no
+  (`connection_secret.issued_at`, migration 0028, says when it came), and no
   sooner than `REFRESH_APART_SECONDS` (5 s) after it came: a token of a few
   seconds never has its address asked at every ask. It takes three steps. No lock, transaction or connection of the
   pool is held during the second.
@@ -2765,7 +2923,7 @@ owners and admins may, behind the origin check.
   after. Someone removed or demoted by then is refused, and what they saved is
   not kept: a new connection is removed, and one whose credentials they replaced
   holds nothing and is `needs_reconnect`, unless someone changed it in turn.
-- **Two changes never mix.** `credential_version` (migration 0024, on
+- **Two changes never mix.** `credential_version` (migration 0027, on
   `connection` and `connection_sign_in`) counts each change of what a connection
   acts with, and of its address. The view says it, and an edit, a
   change of credentials and a sign-in's start send back the one the person was
@@ -2794,7 +2952,7 @@ owners and admins may, behind the origin check.
 
 ## Plugins
 
-A workspace's agent plugins (CON-268), in Claude Code's own format, which
+A workspace's agent plugins, in Claude Code's own format, which
 factory-spec reads (`readMarketplaceFolder`, `readPlugin`). Every workspace sees
 the lists Consola keeps, with nothing added; an owner or admin installs plugins
 for the whole workspace, or adds some from GitHub by a link; every member sees
@@ -2812,7 +2970,7 @@ format's alone (factory-spec's `Marketplace`), and the database's older names
 **A kept list is its repository's id on GitHub.** A read under its name that
 finds another id is refused, and a rename is followed. Its source's id
 (`consola`, `claude`) is the same in every workspace and never changes
-(migration 0021 wrote it). To keep another list, add it to `KEPT_LISTS`.
+(migration 0024 wrote it). To keep another list, add it to `KEPT_LISTS`.
 
 **What reads GitHub**, and nothing else does: a source's sync, a link's lookup,
 and opening a plugin of a public source (`POST …/read`). Pages, previews,
@@ -3261,8 +3419,8 @@ in `adapters/persistence/tables.ts` and its store in
   the app's own records (a session's or a lease's row), never from a runner's
   message. No other answer, log line or view holds a key: a view has no field
   for it, and `modelKeysApp.test.ts` and `runnerPoolApp.test.ts` search every
-  answer (a claim's and a renewal's aside) and every line logged by `console`
-  (every level, for the whole file) for one.
+  answer (a claim's and a renewal's aside) and every line logged, through the
+  app's logger and `console` (every level, for the whole file), for one.
 - **Who sets them.** Owners and admins, in Settings › Model keys.
 
 ## The runner pool
@@ -3335,7 +3493,9 @@ number is, which the records' store shares.
   (`takeover`), its place in line (`queued_at`) and last offer
   (`offered_at`), a person's stop
   (`stop_asked`, and when its holder was told, `stop_told_at`), the sandbox it
-  runs in, its git pin, and the agent run it starts as JSON text
+  runs in, its git pin, the last git token it handed out, sealed under
+  `SESSION_SECRETS_KEY` (`git_token_sealed`, never the token), with the number
+  it was handed out at (`git_token_number`), and the agent run it starts as JSON text
   (`agent_run`), which only a claim reads: it holds the factory's files, which
   a renewal, an update, a batch or the sweep never need. `pool_runner`, a
   runner of a pool as its long poll last said: its harnesses as JSON text, its
@@ -3399,6 +3559,7 @@ number is, which the records' store shares.
   | `POST …/record/batches` | 200 `RunnerRecordAnswer`, 409 `lease_lost`, 503 (nothing kept: send it again), 400, 401, 413, 415 |
   | `POST …/record/seal` | as a batch |
   | `POST …/release` | 204, 409 `lease_lost`, 503, 400, 401, 413, 415 |
+  | `POST …/give-up` | 204, 409 `lease_lost`, 503, 400 (a takeover's too), 401, 413, 415 |
 
   Each checks, in this order, and the first that refuses answers:
   1. `Authorization: Bearer <a pool token>`, by the route's own middleware
@@ -3407,7 +3568,7 @@ number is, which the records' store shares.
      with `WWW-Authenticate: Bearer`, before anything else is read. With no
      runner configured every call is 401;
   2. the body's size (`RUNNER_BODY_MAX_BYTES`, 64 KiB, for a claim, a
-     renewal, a seal and a release; an update `RUNNER_UPDATE_BODY_MAX_BYTES`,
+     renewal, a seal, a release and a give-up; an update `RUNNER_UPDATE_BODY_MAX_BYTES`,
      the protocol's `SESSION_UPDATE_MAX_BYTES`, 4 MiB, since an agent run's
      report alone can pass 80,000 characters; a batch
      `RUNNER_RECORD_BODY_MAX_BYTES`, the protocol's largest batch and 64 KiB),
@@ -3420,11 +3581,14 @@ number is, which the records' store shares.
      quotes a field name the runner chose), never the body;
   5. the lease, at the runner and the number the call names: a renewal, an
      update, a batch, a seal and a release are 409 `lease_lost` unless that
-     runner holds the lease there, and change nothing; a claim is 409
-     `lease_taken` or 410 `session_ended` (below).
+     runner holds the lease there, and change nothing; a give-up names the
+     number its claim was made at, and is 409 `lease_lost` unless that runner
+     holds the lease at the next one, the number its claim was answered; a
+     claim is 409 `lease_taken` or 410 `session_ended` (below).
 
   Every answer is `Cache-Control: no-store`. A store that fails is 503
-  `unavailable`, logged by the route and the ids alone, never what it threw.
+  `unavailable`, logged at `error` by the route and the ids, with what it
+  threw as `err`.
 - **What each answer tells a runner.**
   - The work: `start` is a session to claim at the number named, offered to
     this runner alone for `OFFER_HOLD_SECONDS`; with `takeover`, one whose
@@ -3443,7 +3607,7 @@ number is, which the records' store shares.
     again at the same number, and is answered the same lease.
   - The renewal: 200 holds the lease to the new `leaseExpiresAt`; `stop: true`
     is a stop, as above; a `gitToken` replaces the last.
-  - An update, a release: 204 is taken. A batch or a seal: the record's answer
+  - An update, a release, a give-up: 204 is taken. A batch or a seal: the record's answer
     (`record.ack`, `record.resend` from the first the copy lacks,
     `record.refused`); 503 is nothing kept, sent again.
   - 409 `lease_lost`, on any call under a lease: another runner took the
@@ -3495,8 +3659,26 @@ number is, which the records' store shares.
   `SessionClaim`: the lease, when it runs out, the `session.start` (the
   repository only when there is one, the pass key's public half, and the agent
   run the start was queued with, never the row's), the key, the token (null
-  exactly when there is no repository) and the takeover. A claim made again
-  mints again. A start whose credentials fail ends at its claim, `failed`,
+  exactly when there is no repository) and the takeover. A claim made again at
+  the same number (its answer lost on the wire, or a runner that claims again
+  while the app does not answer) is answered the same token, opened from the
+  lease (`keptAtClaim`), while it has `GIT_TOKEN_REFRESH_SECONDS` left, and
+  GitHub is asked nothing: each claim made again once minted a token of its
+  own, and every one before it was left live for its hour with nobody holding
+  it (24 in an hour's dev log). A token kept at another number (a takeover's
+  claim moves the number on), with less left, or that no sealer opens (a key
+  rotated meanwhile) is minted again, and the new one kept in its place, as a
+  renewal's fresh token is. With no sealer nothing is kept, and each claim
+  mints. Known limit: a claim made again while the one before is still
+  minting (the runner's call timed out first) finds no token kept and mints
+  its own, and the first is left live for its hour. Closing it would hold the
+  lease row's lock across the mint, which reads the installation and records
+  itself through the app's database outside that transaction, so on PGlite,
+  one transaction at a time, it would wait on itself; it is a follow-up. The
+  token is opaque
+  to the app: it hands GitHub's on as GitHub gave it, and the protocol reads
+  it as visible ASCII up to `GIT_TOKEN_MAX` (GitHub's stateless installation
+  tokens are about 520 characters). A start whose credentials fail ends at its claim, `failed`,
   with the runner's claim let go (`release` at the claimed number) and 410
   `session_ended`: no key `no_model_key`; a repository no installation of the
   workspace covers, or a token GitHub refuses, `repository_not_offered`.
@@ -3509,6 +3691,29 @@ number is, which the records' store shares.
   `renewedAt` at the last renewal of the runner it takes over from, so the
   takeover window counts from there however often the session is claimed and
   never renewed, until its new holder renews it.
+- **A claim given up** (`giveUpClaim`, `POST …/give-up`, the protocol's
+  `GiveUpCall`). A runner whose reader refused a claim's answer (a 200) gives
+  the claim up at once, rather than claim again for a lease term, since the
+  app would answer the same and the reader refuse it again (`claim_unreadable`,
+  2026-12-07: a protocol that capped a git token at 255 characters refused
+  every claim with GitHub's stateless tokens, and each such run read "went
+  away"). The call names the number the claim was made at, since the runner
+  could not read the lease it was answered, and the field the reader refused
+  (`gitToken.token`), a field's path and never a value. When that runner holds
+  the lease at the next number, the session ends `failed`,
+  `claim_unreadable`, the lease is let go (and the polls woken), and a record
+  held unsealed is sealed `unfinished` (a claim never read copied none); the
+  field is logged at `error` on the line that says so, with the session's id
+  as `sessionId`. A store that fails is 503, and the
+  runner gives it up again; any other number or runner is 409 `lease_lost`
+  and changes nothing. A takeover's claim is never given up: its session ran
+  before it, and `claim_unreadable` says nothing ran. The runner leaves such a
+  claim to run out, and the app refuses one anyway (400 `invalid_request`,
+  logged at `warn`, from the lease's own `takeover`, which `heldBy` reads with it), so
+  the sweep offers the session again or ends it `runner_lost`, as any takeover
+  its runner never renewed. A runner deployed before this app hears 404 for
+  the call and tells it nothing more, so the lease runs out as a takeover's
+  does. `runner_lost` stays for a runner that went away.
 - **The renewal** (`renewSession`) is `renewHeldLease` (its `stop`), and, for
   a session that goes on with a pinned repository whose last token has less
   than `GIT_TOKEN_REFRESH_SECONDS` (15 minutes) left, a fresh token, kept on
@@ -3521,12 +3726,14 @@ number is, which the records' store shares.
   rate limit is never a gone installation, so it never ends a working session.
 - **The secrets.** The workspace's model key and every git token reach the
   claim's and the renewal's answers alone: never a log line, another answer, a
-  session's row or its record. `runnerPoolApp.test.ts` searches every answer
+  session's row or its record. The lease keeps the last token it handed out
+  sealed alone, and only a claim reads it. `runnerPoolApp.test.ts` searches every answer
   and every line logged for them.
 - **The sweep** (`sweepPool`), which the composition runs on a timer
   through `createPoolSweeper`, with a runner configured. Each item is on its
-  own: one that fails is reported by its ids and its code, never what a
-  record holds, and left to a later step or sweep.
+  own: one that fails is logged at `error` by its ids and its code, with what
+  it threw as `err` and never what a record holds, and left to a later step
+  or sweep.
   - **Nothing before `sweepFrom`.** After the app was away longer than a
     lease, every lease has run out. The runners get one lease term to renew,
     and until then a sweep takes over, ends, seals and forgets nothing, so a
@@ -3588,8 +3795,9 @@ number is, which the records' store shares.
   and let go; a person's stop, held and in line; a workspace's cap; a lease
   run out and swept, with the old runner refused and a takeover claimed
   (`RUNNER_LEASE_SECONDS=6`, `Date` alone faked, `sweepNow()`); the secrets
-  (every `console` level and the process's streams, for every test, the app's
-  closing included, every answer, and every row of every table). With no
+  (the app's logger, every `console` level and the process's streams, for
+  every test, the app's closing included, every answer, and every row of
+  every table). With no
   runner configured, `Api.pool` is null.
   The use cases' own tests run on a fake `SessionPool`
   (`application/sessionPool.test-helpers.ts`).
@@ -3600,7 +3808,7 @@ A cloud session's conversation lives in its sandbox's memory, and the sandbox
 stops after ten idle minutes. Its runner copies the session's record out as it
 runs, in numbered batches, and seals it when the session ends; the app keeps
 it and serves it back, so a page can show a conversation whose sandbox has
-stopped (CON-200). The messages, the caps and the rule each message is judged
+stopped. The messages, the caps and the rule each message is judged
 by are `@consola/runner-protocol`'s (`packages/runner-protocol/AGENTS.md`,
 "Copying a record out"), which is authoritative: this is the cell's side of
 it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
@@ -3625,7 +3833,7 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
   it leaves out in `dropped_app_documents`), or why its parts could not be put
   together (`unreadable`); `conversation_record_batch`, the part each batch
   carried, as JSON text, until the seal; and
-  the MCP app documents a sealed record keeps beside it (42.46, CON-214), in
+  the MCP app documents a sealed record keeps beside it, in
   two tables: `conversation_record_app_document_content`, a row per distinct
   document of the record (`sha256`, `bytes`, and its bytes, `content`, `bytea`,
   since a document may hold NUL), and `conversation_record_app_document`, a row
@@ -3734,7 +3942,7 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
     the session's lease is held, and the sweep seals it once the lease is gone
     (above). A reader polls them while the session runs and for a grace period
     after it ends (a few minutes), then stops and says the record was never
-    kept (CON-195, CON-200).
+    kept.
 - **Tests.** `application/sessionRecords.test.ts` holds the rules on the real
   store, the cap with full-size batches included, and a takeover's old runner
   keeping nothing; `conversationRecords.test.ts` the store's compare-and-sets,
@@ -3746,10 +3954,9 @@ it. The rules are in `company/domain/sessionRecord.ts`, the use cases in
 
 A cloud session's chat reaches its host through the session gateway
 (`apps/session-gateway`, its own `AGENTS.md`), a small service deployed apart
-from this app, so a deploy here never drops an open chat (Linear: "10.5 A
-session gateway: sandboxes stay private, the browser reaches the host through
-Consola", https://linear.app/consola/issue/CON-105). Each running session is
-reached at an address of its own, and the browser never sees its sandbox's.
+from this app, so a deploy here never drops an open chat. Each running
+session is reached at an address of its own, and the browser never sees its
+sandbox's.
 
 - **The host's headers.** A locked sandbox answers 403 unless every request
   carries its credential (E2B's traffic token). The runner reports it with the
@@ -3813,7 +4020,7 @@ reached at an address of its own, and the browser never sees its sandbox's.
     nothing of who may use the route: the gateway checks every request's pass
     for the session itself, offline, with the pass key's public half.
   - `GET /api/gateway/sessions/{sessionId}/app-documents/{attachmentId}?personId=…`
-    (`gatewayAppDocument`, 42.46, CON-214; 42.45, CON-213): 200
+    (`gatewayAppDocument`): 200
     `GatewayAppDocument` (`{ attachmentId, sha256, bytes, csp?, text }`) for a
     document a sealed record of the session keeps beside it, the copy its
     runner carried out of the sandbox, read back from its bytes as the text
@@ -3830,7 +4037,7 @@ reached at an address of its own, and the browser never sees its sandbox's.
     checks the text against `sha256` before it serves it on the session's app
     origin, never from the sandbox.
   - `GET /api/gateway/sessions/{sessionId}/links/{port}?personId=…`
-    (`gatewaySandboxLink`, 42.49, CON-217): where a sandbox link's traffic goes,
+    (`gatewaySandboxLink`): where a sandbox link's traffic goes,
     for a person who may open the link now, read live (below, "Sandbox links").
   - `POST /api/gateway/sockets/check` (`checkGatewaySockets`), outside the
     origin check (`ORIGIN_EXEMPT`): `{ sockets: [{ sessionId, personId }] }`,
@@ -3843,7 +4050,7 @@ reached at an address of its own, and the browser never sees its sandbox's.
     workspace. The sessions are read in one query (`findMany`). The gateway
     closes every socket answered `false`, and keeps them all while this does
     not answer (503).
-- **App documents' addresses** (42.45, CON-213). `APP_DOCUMENTS_URL`,
+- **App documents' addresses.** `APP_DOCUMENTS_URL`,
   optional and only beside both gateway settings (`config.ts` refuses it
   alone, and on the very host of `SESSION_GATEWAY_URL`), is where the gateway
   serves saved documents, each session's on an origin of its own
@@ -3879,19 +4086,18 @@ reached at an address of its own, and the browser never sees its sandbox's.
 
 ## Sandbox links
 
-A sandbox link (42.49, CON-217, Linear "42.49 Consola's own tools as apps: a
-sandbox link card", https://linear.app/consola/issue/CON-217) is a way into a
-server something in a person's cloud session runs on a port of its sandbox (a
-dev server, a preview). The agent asks for one with Consola's
-`consola_sandbox_link` tool on the session host's MCP server; the host prints a
-`sandbox-link` line, the runner exposes the port and reports it in
-`session.update`'s `link` (`@consola/runner-protocol`'s `SandboxLinkReport`:
-the port, the provider's address and headers for it, and `endsBy`, when the
-sandbox ends at the latest). The browser reaches it only through the session
-gateway, on an origin of the link's own, never the sandbox's address, with the
-sandbox's credential added there. The conversation shows it as Consola's own
-card, from what these routes say, never from what the tool's row says beyond
-the port. The rules are `company/domain/sandboxLink.ts`, the use cases
+A sandbox link is a way into a server something in a person's cloud session
+runs on a port of its sandbox (a dev server, a preview). The agent asks for
+one with Consola's `consola_sandbox_link` tool on the session host's MCP
+server; the host prints a `sandbox-link` line, the runner exposes the port and
+reports it in `session.update`'s `link` (`@consola/runner-protocol`'s
+`SandboxLinkReport`: the port, the provider's address and headers for it, and
+`endsBy`, when the sandbox ends at the latest). The browser reaches it only
+through the session gateway, on an origin of the link's own, never the
+sandbox's address, with the sandbox's credential added there. The conversation
+shows it as Consola's own card, from what these routes say, never from what
+the tool's row says beyond the port. The rules are
+`company/domain/sandboxLink.ts`, the use cases
 `company/application/sandboxLinks.ts`, the store
 `company/adapters/persistence/sandboxLinks.ts`.
 
@@ -4008,7 +4214,17 @@ call out for MCP is the relay's internal door.
   could use the relay's routes. A `RELAY_INTERNAL_URL` that is not loopback must
   be https or on a private network: the probe's body carries a customer's key.
   A `RELAY_URL` on this machine with sandboxes that are not (`LOCAL_SANDBOXES`
-  not `true`) is refused at start-up: inside a sandbox it names the sandbox.
+  not `true`) names the sandbox itself inside one. It is taken, since
+  compose's own `.env` names one, and MCP connections are still checked
+  through the relay; but the relay is none to a run (`runDoorProblem`), so no
+  run whose agents name a server starts, and the start-up log says why at
+  `warn`.
+  `RELAY_INTERNAL_ID_TOKEN` (optional, `google` or unset, and only beside
+  `RELAY_INTERNAL_URL`; anything else and the app refuses to start) is for an
+  internal door on Cloud Run that only the API's service account may invoke,
+  as in Consola's own cloud: Cloud Run reads a caller's ID token from
+  `X-Serverless-Authorization` and passes `Authorization` through, so the
+  relay's secret works there as anywhere.
   `RELAY_SECRET` is also the root of every run token's tag (below, "An agent's
   token"), so changing it makes the relay refuse every live run's token: this
   app and the relay change it together, and live sessions lose their
@@ -4023,7 +4239,17 @@ call out for MCP is the relay's internal door.
   message }`. No redirect is followed, the answer is read up to 4 MiB, the
   call gives up after `RELAY_PROBE_TIMEOUT_MS` (15 s), and every failure is
   `relay_unavailable`, reported in one line that quotes nothing the relay
-  sent.
+  sent. With `RELAY_INTERNAL_ID_TOKEN=google`, each call also carries
+  `X-Serverless-Authorization: Bearer <ID token>` (`createGoogleIdTokens`,
+  the probe's `IdTokens`), and so does each of a sign-in's requests
+  (`createRelaySignIn`): the metadata server's token for the door's own
+  origin (its run.app URL, which Cloud Run takes as an audience by default),
+  kept until five minutes before its `exp` (read from its payload, never
+  verified: Cloud Run verifies it), one fetch shared by every caller who asks
+  meanwhile, and added to the logger's secrets while it is held. With no token
+  (no metadata server, a refusal, an answer that is no live JWT), the door is
+  not called: `relay_unavailable`, and the line says why. A 401 or 403 then
+  says it may be Cloud Run's refusal.
 - **An agent's token** (`relay_token`; `adapters/relay/relayTokens.ts`,
   `createRelayTokens`): `base64url(random || tag)`, 48 bytes in 64 letters,
   where `random` is 32 random bytes and `tag` the first 16 bytes of
@@ -4112,14 +4338,16 @@ call out for MCP is the relay's internal door.
 - **Tests.** `src/relayApp.test.ts` drives both routes through `composeApi`,
   with the internal door stood in for by a `node:http` server on loopback;
   `application/relayRuns.test.ts` the use cases on the real stores;
-  `adapters/relay/relayProbe.test.ts` the probe against a stand-in;
+  `adapters/relay/relayProbe.test.ts` the probe against a stand-in, and
+  `adapters/relay/googleIdTokens.test.ts` the ID tokens against a stand-in
+  metadata server (Google's is never asked);
   `domain/relay.test.ts` the report's reader; and
   `adapters/http/secretAdmission.test.ts` the constant-time comparison.
 
 ## Slack
 
 Each factory has a Slack app of its own, so each has its own name and
-`@handle` (CON-144, "Cloud · Design: Slack as a Connection (CON-144)",
+`@handle` ("Cloud · Design: Slack as a Connection",
 https://linear.app/consola/document/cloud-design-slack-as-a-connection-con-144-b235f62bdf94).
 A workspace's owners and admins create it from Consola's manifest, paste its
 credentials and add it to Slack (`mayManageConnections`); every member who
@@ -4272,6 +4500,17 @@ shape, fails there and nowhere else. Company's tests make each
 (`company/application/membership.test-helpers.ts`: `fakeMembership`,
 `callerAs`); they never import an accounts file.
 
+A test that reads what was logged hands the code under test a
+`memoryLog()` (`@consola/logging/testing`) and reads its `messages()`,
+`lines()` or `text()`, never a spy on `console`: it runs the same redaction
+and scrub as the service. The HTTP suites read the harness's
+(`harness.logged`, with `since()` for what came after a moment and `said()`
+for every line but the access lines), whose loggers hold the app's own
+secrets. A test that says nothing logged holds a secret reads it there, and
+one case per path shows a cause that quotes a secret arrive as `err` with the
+secret scrubbed (`frontDoor.test.ts`, `relayFailure.test.ts`, the cloud
+sessions' route test).
+
 The ring's tests check the whole app: `src/rules.test.ts` (the two rules),
 `src/boundary.test.ts` (the parts and the layers) and `src/openapi.test.ts`
 (the contract). The HTTP suites build the app through `composeApi`, as
@@ -4291,7 +4530,10 @@ against the contract:
 - `src/pluginsApp.test.ts`: agent plugins' routes, with GitHub's API and
   archives behind `fetch` and the real repository reader;
 - `src/runnerPoolApp.test.ts`: the shared pool's runner routes, on the app
-  composed with a runner configured, with GitHub stood in for on loopback;
+  composed with a runner configured, with GitHub stood in for on loopback
+  (`testing/standInGitHub.ts`, whose tokens have the shape of GitHub's
+  stateless installation tokens, about 520 characters, so the runner's own
+  reader takes the app's real claim);
 - `src/companyApp.test.ts`: teams, factories, runs and cloud sessions. Its
   "every route" test asks every route the app has without a session and
   expects 401 from all but the ones that need none (`OPEN_ROUTES`), so a new
@@ -4318,14 +4560,30 @@ The runner's routes are tested on a real server on port 0 (`@hono/node-server`'s
 links). `runnerPoolApp.test.ts` checks, for every test, that nothing logged
 holds a pool token, a model key, a host's credential or a git token.
 
+CI's `API on Postgres` job runs the HTTP suites again on Postgres 18, the
+major version production runs (`test:postgres`, with `TEST_DATABASE_URL`
+naming the job's own server), since PGlite accepts some SQL Postgres refuses,
+and the `pg` driver reads some values otherwise (a `bigint`, `count(*)`
+among them, as a string). With `TEST_DATABASE_URL` set, Vitest's global setup
+migrates a template database through `openDatabase` and `migrateDatabase`,
+as `main.ts` migrates production's, and `startApi` gives each app a database
+of its own, copied from it and dropped when the harness closes
+(`testing/postgres.ts`). It refuses any server but one on this machine,
+since it makes and drops `cloud_api_*` databases there: point it only at a
+throwaway Postgres, never compose's (`README.md`, "Tests and types").
+Without it, everything runs on PGlite, and `testing/postgres.test.ts` skips
+its checks of the server's version and of the chain on an empty database. A
+test that reads a raw result must hold on both. The store tests run on
+PGlite alone.
+
 PGlite runs one transaction at a time, so a test of what concurrent
-transactions do proves something only on a real Postgres. A compare-and-set
-is therefore also tested directly, on the store, and the locks of members and
-invites ("Members") are right by reading. Tests that need a real Postgres are
-named `*.postgres.test.ts` and are skipped unless
-`CLOUD_API_TEST_POSTGRES_URL` names one they may make databases in
-(`postgres.test-helpers.ts`, which drops each): today, an MCP sign-in's alone.
-CI does not run them.
+transactions do proves something only on Postgres. A compare-and-set is
+therefore also tested directly, on the store, and the locks of members and
+invites ("Members") are right by reading. Tests that need two connections
+are named `*.postgres.test.ts` and are skipped unless
+`CLOUD_API_TEST_POSTGRES_URL` names a Postgres they may make databases in
+(`postgres.test-helpers.ts`, which drops each): today, an MCP sign-in's
+alone. CI does not run them.
 
 ## Generated files
 

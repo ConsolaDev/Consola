@@ -27,13 +27,13 @@ import type {
   TokensToSave,
   Waits,
 } from './connectionPorts.js';
-import type { Clock, Ids } from './ports.js';
+import type { Clock, Ids, Log } from './ports.js';
 
 /*
  * What a call to an MCP server carries (CON-270): an API key, opened; a signed-in connection's
  * access token, refreshed when it is close to its end; or a service account's, got with its client
  * id and secret and renewed the same way, at the token address kept with the connection and no
- * other. Nothing here logs a secret: a report line names ids alone.
+ * other. Nothing here logs a secret: a log line names ids alone.
  *
  * A refresh (a service account's new token is one too) asks the service once and is saved before it is used (the integrations design §4.7),
  * and no database connection or lock is held while the service answers:
@@ -64,13 +64,13 @@ export type McpCredentialPorts = {
   /** A refresh's id, which holds its lease. */
   ids: Ids;
   waits: Waits;
-  report: (line: string) => void;
+  log: Log;
 };
 
 /**
  * What a connection's calls carry: its key or access token (`secret`, for `credentialHeaders`), and
  * for a token the sealed text it was opened from (`sealed`, null for a key), which tells it from any
- * saved since, and when it ends (null: not said, or a key); that it needs reconnecting, and why, in words for a report line (a key that does not open, no
+ * saved since, and when it ends (null: not said, or a key); that it needs reconnecting, and why, in words for a log line (a key that does not open, no
  * sign-in, a refresh refused, or its health says so already); or that nothing is known now
  * (`unavailable`: no key to open with, the relay or the service did not answer a refresh in time,
  * or the connection moved since it was read), with whether it was the token address that did not
@@ -296,7 +296,10 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
     const set = await store.needsReconnect(at.workspaceId, at.connectionId, seen, reason);
     // Signed in to, or refreshed, by someone else meanwhile: the next ask reads what they saved.
     if (set === 'changed') return UNAVAILABLE;
-    ports.report(`${about(at)} needs reconnecting: ${why}`);
+    ports.log.warn(`${about(at)} needs reconnecting: ${why}`, {
+      workspaceId: at.workspaceId,
+      connectionId: at.connectionId,
+    });
     return reconnect(why);
   }
 
@@ -314,7 +317,10 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
         // Tried again: only the failure of the last is said.
       }
     }
-    ports.report(`${about(at)}: the tokens of its refresh could not be saved.`);
+    ports.log.error(`${about(at)}: the tokens of its refresh could not be saved.`, {
+      workspaceId: at.workspaceId,
+      connectionId: at.connectionId,
+    });
     return 'failed';
   }
 
@@ -515,8 +521,12 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
         if (saved !== null) return { credential: saved, version };
         await ports.waits.wait(REFRESH_LOOK_MS);
       }
-    } catch {
-      ports.report(`${about(at)}: its refresh failed, and the database may not have answered.`);
+    } catch (error) {
+      ports.log.error(`${about(at)}: its refresh failed, and the database may not have answered.`, {
+        workspaceId: at.workspaceId,
+        connectionId: at.connectionId,
+        err: error,
+      });
     }
     return { credential: UNAVAILABLE, version: null };
   }
@@ -595,7 +605,12 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
       { version: connection.credentialVersion, access: sealed },
       connection.settings.auth === 'client_credentials' ? 'credentials_refused' : null,
     );
-    if (set === 'set') ports.report(`${about(connection)} needs reconnecting: ${SERVER_REFUSED}`);
+    if (set === 'set') {
+      ports.log.warn(`${about(connection)} needs reconnecting: ${SERVER_REFUSED}`, {
+        workspaceId: connection.workspaceId,
+        connectionId: connection.connectionId,
+      });
+    }
   }
 
   const cases = {
@@ -606,7 +621,7 @@ export function createMcpCredentials(ports: McpCredentialPorts) {
      * account, got afresh), as is one its server `refused` (its sealed text), while it is still the
      * one held; when no new one comes in time, the one held is carried until it ends, unless it was
      * refused. One saved since is answered as it is, and one with nothing to renew it needs
-     * reconnecting. One found to need reconnecting is set so, and said in one report line by ids
+     * reconnecting. One found to need reconnecting is set so, and said in one log line by ids
      * alone. One whose address, or what it acts with, changed since it was read (another
      * `credentialVersion`) is `unavailable`: what it holds now is not for the call that asked.
      */

@@ -1,5 +1,11 @@
 import type { AttentionRecord } from './attention';
-import type { TerminalLinkRule } from './browser';
+import { DEFAULT_BROWSER_SEARCH_ENGINE } from './browser';
+import type { BrowserAppearance, BrowserSearchEngine, LinkTarget } from './browser';
+import { DEFAULT_BROWSER_ZOOM } from './browserTools';
+import { DEFAULT_BROWSER_VIEWPORT } from './browserViewport';
+import type { BrowserViewport } from './browserViewport';
+import { DEFAULT_BROWSER_PROFILE_ID } from './browserProfiles';
+import type { BrowserProfile } from './browserProfiles';
 import { DEFAULT_WORKTREE_CLEANUP_RULES } from './worktreeCleanup';
 import type { WorktreeCleanupRules } from './worktreeCleanup';
 import { DEFAULT_SNOOZE_PRESETS } from './snooze';
@@ -26,14 +32,65 @@ export interface Preferences {
   snoozePresets: SnoozePresetSetting[];
   /** A session that stops on a usage limit snoozes itself until the limit resets. Off by default. */
   snoozeAtUsageLimit: boolean;
-  /** Where a link clicked in a terminal opens. Shift does the opposite for one click. */
-  terminalLinks: TerminalLinkRule;
+  /**
+   * Where a link the person clicks in a conversation or a terminal opens: their default browser
+   * (the default) or the session's Browser tab. ⌘, Ctrl, Shift, Alt or a middle-click sends it to
+   * the default browser either way (`linkTargetFor`).
+   */
+  linkTarget: LinkTarget;
+  /**
+   * A page an agent opens with `consola_browser_open` brings its session's Browser tab forward on
+   * it, unless the agent passes `open: false`; never with the keyboard. On by default, as t3code's
+   * auto-show floating preview. The window reads it as main's push arrives (`revealAgentTab`).
+   */
+  autoShowBrowser: boolean;
   /**
    * The access mode a new conversation opens in on the machine host: the person's last choice in
    * a conversation's permissions switcher, `approval-required` until they make one. Main sends it
    * with every open; a conversation the host already holds keeps its own.
    */
   conversationRuntimeMode: ConversationRuntimeMode;
+  /**
+   * The size a new browser tab's page starts at, for the person's tabs and agents' alike: filling
+   * the panel (the default), "Responsive" or a device (`shared/browserViewport.ts`). Each tab then
+   * keeps its own; any size but the panel's shows the device toolbar.
+   */
+  browserDefaultViewport: BrowserViewport;
+  /**
+   * The person's own browser profiles (`browserProfiles.ts`), at most 24. Default and Incognito are
+   * built in and never stored.
+   */
+  browserProfiles: BrowserProfile[];
+  /** The profile a new tab opens in: Default or one of the person's, never Incognito. */
+  browserDefaultProfileId: string;
+  /**
+   * Whether agents may use the in-app browser, in every workspace that gives no answer of its own
+   * (`Workspace.browserAgentAccess` absent). On by default, as t3code's is.
+   */
+  agentBrowserAccess: boolean;
+  /** What the address bar, and an agent's search, search with when the text is not an address. */
+  browserSearchEngine: BrowserSearchEngine;
+  /**
+   * The Custom engine's search URL, `%s` where the terms go; up to
+   * `BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH` characters. Kept when the person switches to another
+   * engine, so switching back restores it.
+   */
+  browserCustomSearchUrl: string;
+  /**
+   * The zoom a new browser tab opens at, one of `BROWSER_ZOOM_LEVELS` (1 is 100%). Each tab then
+   * keeps its own, so a change reaches only tabs opened after it.
+   */
+  browserDefaultZoom: number;
+  /**
+   * The colour scheme a new browser tab's pages are told to prefer. Each tab keeps the one it
+   * opened with, so a change reaches only tabs opened after it.
+   */
+  browserDefaultAppearance: BrowserAppearance;
+  /**
+   * The zoom level every Consola window is at (0 is 100%), as View › Zoom In last left them; null
+   * until it did, when each window starts at the level Chromium kept for it (`appZoom.ts`).
+   */
+  appZoomLevel: number | null;
 }
 
 /**
@@ -59,11 +116,11 @@ export function isConversationRuntimeMode(value: unknown): value is Conversation
   return CONVERSATION_RUNTIME_MODES.some((mode) => mode === value);
 }
 
-/** Every rule a terminal link can follow, for validating what main reads or is sent. */
-export const TERMINAL_LINK_RULES: readonly TerminalLinkRule[] = ['local', 'all', 'never'];
+/** Every place a clicked link can open, for validating what main reads or is sent. */
+export const LINK_TARGETS: readonly LinkTarget[] = ['system', 'consola'];
 
-export function isTerminalLinkRule(value: unknown): value is TerminalLinkRule {
-  return TERMINAL_LINK_RULES.some((rule) => rule === value);
+export function isLinkTarget(value: unknown): value is LinkTarget {
+  return LINK_TARGETS.some((target) => target === value);
 }
 
 /** On by default: old work leaves the list by itself, and says so the first time. */
@@ -79,8 +136,18 @@ export const DEFAULT_PREFERENCES: Preferences = {
   worktreeCleanup: DEFAULT_WORKTREE_CLEANUP_RULES,
   snoozePresets: [...DEFAULT_SNOOZE_PRESETS],
   snoozeAtUsageLimit: false,
-  terminalLinks: 'local',
+  linkTarget: 'system',
+  autoShowBrowser: true,
   conversationRuntimeMode: 'approval-required',
+  browserDefaultViewport: DEFAULT_BROWSER_VIEWPORT,
+  browserProfiles: [],
+  browserDefaultProfileId: DEFAULT_BROWSER_PROFILE_ID,
+  agentBrowserAccess: true,
+  browserSearchEngine: DEFAULT_BROWSER_SEARCH_ENGINE,
+  browserCustomSearchUrl: '',
+  browserDefaultZoom: DEFAULT_BROWSER_ZOOM,
+  browserDefaultAppearance: 'system',
+  appZoomLevel: null,
 };
 
 /**

@@ -23,6 +23,9 @@ import { describe, expect, it } from 'vitest';
  *   `node:net`). Tests, and it, are never built.
  * - No file, a test's included, imports another app, a workspace package, `jose`, a database
  *   client or a sandbox provider's SDK (`NEVER`): the relay holds no key, no data and no sandbox.
+ *   One workspace package is the exception: `@consola/logging`, how the cloud services log, whose
+ *   entry the ring and the listeners import (`LOGGING`), and whose test kit only tests import
+ *   (`LOGGING_TESTING`). The core keeps its own `Log` port.
  */
 
 const SRC = import.meta.dirname;
@@ -135,6 +138,11 @@ const NEVER = new Set([
 ]);
 const NEVER_SCOPES = ['@consola/', '@e2b/'];
 
+/** The logger, which the ring makes and the listeners use for a request's id. */
+const LOGGING = '@consola/logging';
+/** Its test kit (`memoryLog`), for tests alone. */
+const LOGGING_TESTING = '@consola/logging/testing';
+
 const LAYERS: Layer[] = [
   { at: 'domain', reaches: ['domain'], allows: [], noGlobals: MACHINE_GLOBALS },
   {
@@ -166,8 +174,9 @@ const LAYERS: Layer[] = [
   {
     at: 'adapters/node',
     reaches: ['domain', 'application', 'adapters/node'],
-    // The listeners, and the hash and comparison of the secret and the tools (`hasher.ts`).
-    allows: ['node:http', 'node:crypto'],
+    // The listeners, and the hash and comparison of the secret and the tools (`hasher.ts`); the
+    // logger, for each request's id.
+    allows: ['node:http', 'node:crypto', LOGGING],
     noGlobals: [...ENVIRONMENT_GLOBALS, ...NETWORK_GLOBALS],
     byNameOnly: { 'node:http': HTTP_CLIENT },
     onlyNames: { 'node:crypto': CRYPTO_USED },
@@ -176,13 +185,13 @@ const LAYERS: Layer[] = [
   {
     at: 'compose',
     reaches: ['domain', 'application', 'adapters', 'config'],
-    allows: [],
+    allows: [LOGGING],
     noGlobals: [...ENVIRONMENT_GLOBALS, ...NETWORK_GLOBALS],
   },
   {
     at: 'main',
     reaches: ['compose', 'config'],
-    allows: [NODE],
+    allows: [NODE, LOGGING],
     noGlobals: NETWORK_GLOBALS,
   },
   {
@@ -372,6 +381,9 @@ function violationsOf(file: string, source: string): string[] {
       if (isTestFile(`${target}.ts`)) return true;
       return own === null || !reachesLayer(own, target);
     }
+    // The logger's entry where a layer allows it, and its test kit in tests, by their whole names.
+    if (specifier === LOGGING) return test || !(own?.allows.includes(LOGGING) ?? false);
+    if (specifier === LOGGING_TESTING) return !test;
     if (isNever(specifier)) return true;
     if (test) return false;
     if (isBuiltin(specifier)) return !allowsBuiltin(own, specifier);
@@ -494,6 +506,31 @@ describe('the rings', () => {
     ['adapters/api/x.ts', 'export const s = new WebSocket("wss://x");', 'uses WebSocket'],
     ['domain/x.ts', 'export const s = new EventSource("https://x");', 'uses EventSource'],
     ['elsewhere.ts', 'export {};', 'is in no layer'],
+    // The logger in the ring and the listeners alone, its test kit in tests alone.
+    [
+      'application/x.ts',
+      "import type { Log } from '@consola/logging';",
+      'imports @consola/logging',
+    ],
+    ['domain/x.ts', "import { createLog } from '@consola/logging';", 'imports @consola/logging'],
+    [
+      'adapters/mcp/x.ts',
+      "import { inRequest } from '@consola/logging';",
+      'imports @consola/logging',
+    ],
+    [
+      'adapters/net/x.ts',
+      "import { createLog } from '@consola/logging';",
+      'imports @consola/logging',
+    ],
+    [
+      'main.ts',
+      "import { memoryLog } from '@consola/logging/testing';",
+      'imports @consola/logging/',
+    ],
+    ['main.ts', "import '@consola/logging/instrument';", 'imports @consola/logging/instrument'],
+    ['compose.ts', "import { x } from '@consola/logging/src/log.ts';", 'imports @consola/logging/'],
+    ['x.test.ts', "import { createLog } from '@consola/logging';", 'imports @consola/logging'],
   ])('refuse %s with %s', (file, source, problem) => {
     expect(violationsOf(file, source)).toEqual(
       expect.arrayContaining([expect.stringContaining(problem)]),
@@ -556,6 +593,16 @@ describe('the rings', () => {
         'testing/x.ts',
         "import { createServer } from 'node:http';\nimport { createServer as tcp } from 'node:net';",
       ),
+    ).toEqual([]);
+    expect(violationsOf('main.ts', "import { createLog } from '@consola/logging';")).toEqual([]);
+    expect(
+      violationsOf(
+        'adapters/node/x.ts',
+        "import { REQUEST_ID_HEADER, inRequest, requestIdFrom } from '@consola/logging';",
+      ),
+    ).toEqual([]);
+    expect(
+      violationsOf('x.test.ts', "import { memoryLog } from '@consola/logging/testing';"),
     ).toEqual([]);
   });
 

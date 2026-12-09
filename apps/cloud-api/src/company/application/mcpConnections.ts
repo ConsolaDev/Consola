@@ -55,7 +55,7 @@ import { seenFactory } from './factories.js';
 import type { Credential, McpCredentials } from './mcpCredentials.js';
 import type { TriedSignIn } from './mcpSignIn.js';
 import { createPersonLimit } from './personLimit.js';
-import type { Clock, FactoryStore, Ids, MembershipReader, TeamStore } from './ports.js';
+import type { Clock, FactoryStore, Ids, Log, MembershipReader, TeamStore } from './ports.js';
 
 /*
  * A workspace's MCP connections (CON-226): remote MCP servers an owner or admin connects by
@@ -68,8 +68,8 @@ import type { Clock, FactoryStore, Ids, MembershipReader, TeamStore } from './po
  * the store finds.
  *
  * The API key is sealed for its row (`sealBinding`) and opened only to hand it to the relay's
- * probe, in `add`, `edit` and `check`. No answer, report or error holds it: a view has no field
- * for it, and a report line names ids alone. cloud-api never connects to the server: the relay
+ * probe, in `add`, `edit` and `check`. No answer, log line or error holds it: a view has no field
+ * for it, and a log line names ids alone. cloud-api never connects to the server: the relay
  * does (`RelayProbe`).
  *
  * A connection may sign in instead (`auth: 'oauth'`, CON-270): it is added with no key, signed in
@@ -120,7 +120,7 @@ export type McpConnectionPorts = {
   /** Whether an address may be `http` to loopback (`RELAY_ALLOW_LOOPBACK`, in development). */
   loopback: boolean;
   /** Hears what went wrong on the relay's side or with a key, by ids alone, one line each. */
-  report: (line: string) => void;
+  log: Log;
 };
 
 /** Who a connection belongs to: the whole workspace, or one factory. */
@@ -561,8 +561,11 @@ export function createMcpConnections(ports: McpConnectionPorts) {
 
   /**
    * Asks the relay to read the server's tools with `secret` (its key, or its sign-in's token). Null
-   * when the relay did not answer, or the probe threw, which is reported: nothing was learnt. What
-   * the relay says of a failure is neither kept nor logged: it can quote the server.
+   * when the relay did not answer, or the probe threw, which is logged by ids: nothing was learnt.
+   * What the relay says of a failure, and what a probe that throws says, is neither kept nor
+   * logged: it can quote the server's address, whose path may hold a credential no scrub knows.
+   * The relay's own adapter never throws (`createRelayProbe`), and logs why it could not answer
+   * with its own cause.
    */
   async function ask(
     probe: RelayProbe,
@@ -581,7 +584,10 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       answer = { kind: 'relay_unavailable' };
     }
     if (answer.kind !== 'relay_unavailable') return answer;
-    ports.report(`The relay did not answer for ${about(workspaceId, connectionId)}.`);
+    ports.log.warn(`The relay did not answer for ${about(workspaceId, connectionId)}.`, {
+      workspaceId,
+      connectionId,
+    });
     return null;
   }
 
@@ -636,8 +642,9 @@ export function createMcpConnections(ports: McpConnectionPorts) {
         return { problem: 'relay-unavailable', outcome: unchecked, token };
       }
       if (given.kind === 'refused') {
-        ports.report(
+        ports.log.warn(
           `The token address of ${about(workspaceId, connectionId)} refused the client ID and secret entered for it (${given.code}).`,
+          { workspaceId, connectionId },
         );
         return { problem: 'credentials_refused', outcome: refused, token };
       }
@@ -669,7 +676,10 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       health: 'needs_reconnect',
       reason: reasonFor('needs_reconnect', stored.reconnectReason),
     });
-    ports.report(`${about(workspaceId, connectionId)} needs reconnecting: ${why}`);
+    ports.log.warn(`${about(workspaceId, connectionId)} needs reconnecting: ${why}`, {
+      workspaceId,
+      connectionId,
+    });
   };
 
   /** Whether the stored address and header are ones a draft could be saved with today. */
@@ -744,8 +754,9 @@ export function createMcpConnections(ports: McpConnectionPorts) {
   ): Promise<void> {
     const gone = { ...settings, serviceAccount: null };
     await store.forgetSignIn(workspaceId, connectionId, version, gone, 'needs_reconnect');
-    ports.report(
+    ports.log.warn(
       `${about(workspaceId, connectionId)} needs reconnecting: who replaced what it acts with may no longer.`,
+      { workspaceId, connectionId },
     );
   }
 
@@ -1070,7 +1081,7 @@ export function createMcpConnections(ports: McpConnectionPorts) {
      * `connection-changed`, before anything is asked or sent. The connection's id, name, owner, grants and plugin stay. What went is forgotten, and a
      * sign-in's tokens revoked as far as the service answers. A token got for a change that failed,
      * or lost to another, is left to run out. Who replaced it is kept with the secrets
-     * (`granted_by`) and said in a report line, by ids. Someone who may no longer manage by the time
+     * (`granted_by`) and said in a log line, by ids. Someone who may no longer manage by the time
      * it is saved changes nothing, and what they saved as they lost that is let go of.
      */
     async replaceCredentials(
@@ -1155,8 +1166,9 @@ export function createMcpConnections(ports: McpConnectionPorts) {
       });
       if (saved.kind === 'not_found') return NOT_FOUND;
       if (saved.kind === 'changed') return { kind: 'connection-changed' };
-      ports.report(
+      ports.log.info(
         `${about(workspaceId, connectionId)}: ${personId} replaced what it acts with (${stored.settings.auth} by ${settings.auth}).`,
+        { workspaceId, connectionId, personId },
       );
       revokeLater(saved.replaced);
       if (!(await mayStillManage(caller))) {

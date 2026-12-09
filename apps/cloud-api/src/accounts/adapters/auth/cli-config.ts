@@ -6,6 +6,16 @@ import { openMemoryDatabase } from '../persistence/database.js';
 import { createDrizzleStores } from '../persistence/stores.js';
 import { createAuth } from './betterAuth.js';
 import type { AuthSettings } from './betterAuth.js';
+import type { Log } from '../../application/ports.js';
+
+/** The schema CLI sends nothing, so nothing is logged. */
+const quiet: Log = {
+  debug: () => {},
+  info: () => {},
+  warn: () => {},
+  error: () => {},
+  child: () => quiet,
+};
 
 const placeholder: AuthSettings = {
   authSecret: 'placeholder-secret-for-the-schema-cli-only',
@@ -13,6 +23,7 @@ const placeholder: AuthSettings = {
   google: { clientId: 'placeholder', clientSecret: 'placeholder' },
   githubSignIn: null,
   trustedProxies: [],
+  allowedEmailDomains: null,
 };
 
 const { db } = openMemoryDatabase();
@@ -26,5 +37,5 @@ export const auth = createAuth({
   sessions: stores.sessions,
   // A mailer, so the schema holds what an emailed code needs too (Better Auth's `verification`).
   mailer: { send: async () => 'failed' },
-  report: () => {},
+  log: quiet,
 });

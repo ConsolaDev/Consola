@@ -13,8 +13,7 @@ Antigravity. Each of them is a thin layer over it: which binary to start, how to
 sign in, its own extensions to the protocol. This package runs the rest: the
 agent process and its ACP connection, the session, the turn, and the mapping of
 ACP's updates onto harness-core's events. It is t3code's `provider-acp`, forked
-out of the last copy of t3 (at t3's `c1bc3845`) by 42.7 (Linear CON-175) of
-project 42 ("The t3 fork").
+out of the last copy of t3 (at t3's `c1bc3845`).
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 `AGENTS.md`, "Licensing").
@@ -70,8 +69,8 @@ icons are each harness's own `client`).
   `""` before it sets an option. They live on Consola's own wire instead: in a
   model selection's `options` (`ModelSelection.options`), which a thread
   stores with its model selection (t3's server matched `_t3/session-mode` in
-  `mcp/delegatedTaskModes.ts`, which left with the MCP toolkits in 42.14). So
-  42.51 (CON-219) kept both: renaming them has to migrate the selections
+  `mcp/delegatedTaskModes.ts`, which left with the MCP toolkits). So both keep
+  t3's names: renaming them has to migrate the selections
   already stored, or keep reading the old ids, not only change the constants.
 - `nativeLogging`: the ACP traffic written to the provider's native log
   (`makeAcpNativeLoggerFactory`).
@@ -80,11 +79,11 @@ icons are each harness's own `client`).
 Who imports it, by these entry points: the four ACP harnesses,
 `@consola/harness-acp-registry`, `@consola/harness-fx`, `@consola/harness-grok`
 and `@consola/harness-kiro` (`packages/harness-<name>`, forked out of t3's
-`provider-acp-registry`, `provider-fx`, `provider-grok` and `provider-kiro` by
-42.8, CON-176); `@consola/harness-antigravity` (`packages/harness-antigravity`,
-the lifted server's Antigravity files, forked out by 42.13, CON-181). Each
-depends on it (`"@consola/harness-acp": "workspace:*"`). The orchestration
-(`@consola/orchestration`, 42.14) names no harness, this one included. The host
+`provider-acp-registry`, `provider-fx`, `provider-grok` and `provider-kiro`);
+`@consola/harness-antigravity` (`packages/harness-antigravity`, the lifted
+server's Antigravity files). Each depends on it
+(`"@consola/harness-acp": "workspace:*"`). The orchestration
+(`@consola/orchestration`) names no harness, this one included. The host
 imports nothing of it itself; it reaches it through the ACP registry, which it
 registers (`@consola/harness-acp-registry/server` and its `AcpRegistrySupport`),
 and hands the orchestration `server/turnFailures`'s
@@ -103,12 +102,12 @@ Every file of `provider-acp`, moved whole (`git mv`, its history follows) but
   `AcpSessionRuntime.ts` (the process identity and controller types, the Linux
   `/proc` reader, `posixProcessIsZombie`, `makePosixProcessTreeController`) is
   `@consola/harness-core/server/posixProcessTree`, since the lifted server's
-  `process/providerProcesses.ts` (gone with 42.14), which Claude's adapter read, used it too,
+  `process/providerProcesses.ts` (gone now), which Claude's adapter read, used it too,
   and a harness that is not ACP never imports this package. The runtime keeps
   its `Acp`-named types as aliases of harness-core's, and words harness-core's
   refusal of a platform (`PosixProcessTreeUnsupportedError`) as its own
   `AcpProcessGroupTerminationError`, as before.
-- **Since the fork** (42.13, CON-181): a call pending when the connection ends
+- **Since the fork**: a call pending when the connection ends
   fails with the end the runtime recorded (`terminationErrorRef`, the agent's exit
   and its stderr), not as interrupted. The end closes the runtime's scope, and the
   RPC client resumes the calls still pending as interrupted, which could come
@@ -138,7 +137,7 @@ Every file of `provider-acp`, moved whole (`git mv`, its history follows) but
   `shared`'s; `vite.config.ts` and `tsconfig.json` (below);
   `src/boundary.test.ts` (below).
 
-42.51 (CON-219) gave t3's names in it Consola's: identifiers, environment
+t3's names in it are Consola's: identifiers, environment
 variables (`CONSOLA_ACP_MCP_ENDPOINT` and the rest the bridge reads), log
 labels, messages, temporary folders' prefixes and the client name an agent is
 told (`consola`). What keeps t3's name keeps it for a reason (root `AGENTS.md`,
@@ -147,7 +146,7 @@ give an agent (`t3-code`) and its tools (`t3_thread_send`, …), which models ar
 taught and records hold. So do the option ids `_t3/session-mode` and
 `_t3/empty` (above). On Linux, an agent's cgroup is `consola-acp-<pid>-…`, and
 the sweep of a dead host's empty cgroups also removes the `t3-acp-<pid>-…` ones
-a host from before 42.51 made.
+an older host made.
 
 ## The rule
 
@@ -175,9 +174,9 @@ and each builds what it needs (a terminal runs Node itself,
 
 So an ACP harness that imports this package reaches nothing its own boundary
 test refuses: `harness-grok`, `harness-kiro`, `harness-fx` and
-`harness-acp-registry` (42.8) each import `harness-core`, `conversation`,
+`harness-acp-registry` each import `harness-core`, `conversation`,
 `acp-protocol` and this package alone among workspace packages, and so does
-`harness-antigravity` (42.13).
+`harness-antigravity`.
 
 ## Toolchain and checks
 
@@ -199,12 +198,10 @@ pnpm --filter @consola/harness-acp typecheck   # effect-tsgo tsrs --noEmit
 ```
 
 CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`), and
-`pnpm test` runs it. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it
-like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
-`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
-the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
-`FORKS`). CodeQL's ReDoS alerts in `provider-acp` (Linear CON-97) came back
-then, two in `runtimeModel`: a qualified MCP tool name and a terminal fallback
-call are now read in one pass (`splitQualifiedMcpToolName` from harness-core's
-`shared/textScan`, and `acpMcpFallbackCall`), each answering as the expression
-it replaced did.
+`pnpm test` runs it. Biome, Oxlint and CodeQL read it like Consola's own code
+(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules
+t3's code has a backlog of warn in the forks alone (`oxlint.config.mts`,
+`FORKS`). CodeQL reported two ReDoS alerts in `runtimeModel`: a qualified MCP
+tool name and a terminal fallback call are now read in one pass
+(`splitQualifiedMcpToolName` from harness-core's `shared/textScan`, and
+`acpMcpFallbackCall`), each answering as the expression it replaced did.

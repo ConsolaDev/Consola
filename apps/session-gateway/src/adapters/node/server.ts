@@ -4,15 +4,23 @@ import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
 import type { Duplex } from 'node:stream';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
+import { inRequest, REQUEST_ID_HEADER, requestIdFrom } from '@consola/logging';
 import WebSocket, { WebSocketServer } from 'ws';
 import type { RawData } from 'ws';
-import type { Gateway } from '../../application/gateway.js';
+import type { AccessRoute, Gateway } from '../../application/gateway.js';
 import type { Log } from '../../application/ports.js';
 import { badGateway, badRequest } from '../../domain/answers.js';
 import { SOCKET_BUFFER_MAX_BYTES, SOCKET_FRAME_MAX_BYTES } from '../../domain/limits.js';
 
 /** A `Host` header the gateway reads: a host name, IP literal, and optional port. */
 const HOST_HEADER = /^(?:[a-z0-9.-]{1,253}|\[[0-9a-f:.]{2,45}\])(?::\d{1,5})?$/i;
+
+/**
+ * The host a request names when the proxy's header (`forwardedHostHeader`) is missing: one under
+ * `.invalid`, which is never a host's (RFC 6761), so under none of the gateway's suffixes. Such a
+ * request is answered as one to a host the gateway does not serve is: 404, but for the health check.
+ */
+const NO_HOST = 'no-host.invalid';
 
 /** How long a session's host has to finish a socket's handshake, in milliseconds. */
 const HOST_HANDSHAKE_TIMEOUT_MS = 15_000;
@@ -25,19 +33,27 @@ const BEHIND_CLOSE = { code: 1013, reason: 'The other side is not keeping up.' }
 
 /**
  * The web-standard request for `incoming`, or null when it cannot be one for a session's address:
- * a `Host` header that is no host name, a target that is no path (`absolute-form`, a proxy's), or
- * a header no `Headers` takes. Its URL is the address the browser asked for, so the gateway reads
- * the session from it as any runtime would.
+ * a host that is no host name, a target that is no path (`absolute-form`, a proxy's), or a header
+ * no `Headers` takes. Its URL is the address the browser asked for, so the gateway reads the
+ * session from it as any runtime would. The host is `Host`'s, or, behind a proxy that names it
+ * (`forwardedHostHeader`), that header's alone, never `Host`'s: a request without it names no host
+ * the gateway serves (`NO_HOST`), and the header, the proxy's, is not among the request's.
  */
-function requestOf(incoming: IncomingMessage, withBody: boolean): Request | null {
-  const host = incoming.headers.host;
+function requestOf(
+  incoming: IncomingMessage,
+  withBody: boolean,
+  forwardedHostHeader: string | null,
+): Request | null {
+  const named =
+    forwardedHostHeader === null ? incoming.headers.host : incoming.headers[forwardedHostHeader];
+  const host = forwardedHostHeader !== null && named === undefined ? NO_HOST : named;
   const target = incoming.url ?? '';
   if (typeof host !== 'string' || !HOST_HEADER.test(host) || !target.startsWith('/')) return null;
   try {
     const url = new URL(`http://${host.toLowerCase()}${target}`);
     const headers = new Headers();
     for (const [name, value] of Object.entries(incoming.headers)) {
-      if (value === undefined) continue;
+      if (value === undefined || name === forwardedHostHeader) continue;
       for (const each of Array.isArray(value) ? value : [value]) headers.append(name, each);
     }
     const method = incoming.method ?? 'GET';
@@ -53,8 +69,14 @@ function requestOf(incoming: IncomingMessage, withBody: boolean): Request | null
   }
 }
 
-/** Writes `response` as the answer to `incoming`, its body streamed. */
-async function answer(outgoing: ServerResponse, response: Response): Promise<void> {
+/** The request's id: the caller's `x-request-id` when it is a plain token, else a new one. */
+function requestIdOf(incoming: IncomingMessage): string {
+  const header = incoming.headers[REQUEST_ID_HEADER];
+  return requestIdFrom(typeof header === 'string' ? header : undefined);
+}
+
+/** Writes `response` as the answer to `incoming`, its body streamed, naming the request's id. */
+async function answer(outgoing: ServerResponse, response: Response, id: string): Promise<void> {
   const headers: Record<string, string | string[]> = {};
   response.headers.forEach((value, name) => {
     if (name !== 'set-cookie') headers[name] = value;
@@ -63,6 +85,7 @@ async function answer(outgoing: ServerResponse, response: Response): Promise<voi
   // broken cookie (a sandbox link's page sets its own, 42.49).
   const cookies = response.headers.getSetCookie();
   if (cookies.length > 0) headers['set-cookie'] = cookies;
+  headers[REQUEST_ID_HEADER] = id;
   outgoing.writeHead(response.status, headers);
   if (response.body === null) {
     outgoing.end();
@@ -74,12 +97,16 @@ async function answer(outgoing: ServerResponse, response: Response): Promise<voi
   body.pipe(outgoing);
 }
 
-/** Writes `response` on a socket whose upgrade is refused, then ends it. */
-async function refuseUpgrade(socket: Duplex, response: Response): Promise<void> {
+/** Writes `response` on a socket whose upgrade is refused, naming the request's id, then ends it. */
+async function refuseUpgrade(socket: Duplex, response: Response, id: string): Promise<void> {
   const text = await response.text().catch(() => '');
   const lines = [`HTTP/1.1 ${response.status} ${STATUS_CODES[response.status] ?? ''}`];
   response.headers.forEach((value, name) => lines.push(`${name}: ${value}`));
-  lines.push(`content-length: ${Buffer.byteLength(text)}`, 'connection: close');
+  lines.push(
+    `${REQUEST_ID_HEADER}: ${id}`,
+    `content-length: ${Buffer.byteLength(text)}`,
+    'connection: close',
+  );
   if (!socket.destroyed) socket.end(`${lines.join('\r\n')}\r\n\r\n${text}`);
 }
 
@@ -112,16 +139,24 @@ function closeAs(socket: WebSocket, code: number, reason: Buffer): void {
  * 4401 at a pass's end), and stopping the gateway closes every socket with 1001, which t3's
  * client opens again.
  *
- * Nothing here logs a request's headers, a ticket, a pass or a sandbox's headers: only a
- * session's id and what became of it.
+ * A request's host, which names its session, app document or link, is its `Host`, or, with
+ * `forwardedHostHeader`, that header's alone (`requestOf`).
+ *
+ * Every request and upgrade runs as its request's id (`inRequest`), which every line it logs
+ * carries and its answer names (`x-request-id`), and logs one access line once it is answered:
+ * its method, the kind of origin it is at (`AccessRoute`), its status and how long it took. A
+ * health probe logs nothing. Nothing here logs a request's host, path, query or headers, a ticket,
+ * a pass or a sandbox's headers: only a session's id, what became of it, and a failure's cause.
  */
 export async function serveGateway(options: {
   gateway: Gateway;
   port: number;
   host: string;
+  /** The header a proxy in front names the browser's host in (`FORWARDED_HOST_HEADER`), or null. */
+  forwardedHostHeader: string | null;
   log: Log;
 }): Promise<{ port: number; close(): Promise<void> }> {
-  const { gateway, log } = options;
+  const { gateway, forwardedHostHeader, log } = options;
   const sockets = new WebSocketServer({
     noServer: true,
     maxPayload: SOCKET_FRAME_MAX_BYTES,
@@ -130,17 +165,48 @@ export async function serveGateway(options: {
   });
   /** Upstream sockets still opening, ended as the gateway stops. */
   const opening = new Set<WebSocket>();
+  /** Each upgrade's request id, for the headers of its `101`. */
+  const upgradeIds = new WeakMap<IncomingMessage, string>();
+  sockets.on('headers', (headers: string[], incoming: IncomingMessage) => {
+    const id = upgradeIds.get(incoming);
+    if (id !== undefined) headers.push(`${REQUEST_ID_HEADER}: ${id}`);
+  });
+
+  /** Logs a request's access line once it is answered; nothing for a health probe (null). */
+  const accessLine = (incoming: IncomingMessage, route: AccessRoute | null) => {
+    const began = performance.now();
+    return (status: number): void => {
+      if (route === null) return;
+      const ms = Math.round(performance.now() - began);
+      log.info('answered', { method: incoming.method ?? 'GET', route, status, ms });
+    };
+  };
 
   const server = createServer((incoming, outgoing) => {
-    const request = requestOf(incoming, true);
-    const handled = request === null ? Promise.resolve(badRequest()) : gateway.handle(request);
-    handled
-      .then((response) => answer(outgoing, response))
-      .catch(() => {
-        log('a request failed in the gateway; answered 500');
-        if (!outgoing.headersSent) outgoing.writeHead(500).end();
-        else outgoing.destroy();
-      });
+    const id = requestIdOf(incoming);
+    inRequest(id, () => {
+      const request = requestOf(incoming, true, forwardedHostHeader);
+      const answered = accessLine(
+        incoming,
+        request === null ? 'other' : gateway.accessRouteOf(request),
+      );
+      const handled = request === null ? Promise.resolve(badRequest()) : gateway.handle(request);
+      handled
+        .then(async (response) => {
+          const sent = answer(outgoing, response, id);
+          if (outgoing.headersSent) answered(response.status);
+          await sent;
+        })
+        .catch((error: unknown) => {
+          log.error('a request failed in the gateway; answered 500', { err: error });
+          if (outgoing.headersSent) {
+            outgoing.destroy();
+            return;
+          }
+          outgoing.writeHead(500, { [REQUEST_ID_HEADER]: id }).end();
+          answered(500);
+        });
+    });
   });
   server.on('clientError', (_error, socket) => socket.destroy());
 
@@ -182,22 +248,41 @@ export async function serveGateway(options: {
   }
 
   server.on('upgrade', (incoming: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const id = requestIdOf(incoming);
+    inRequest(id, () => serveUpgrade(incoming, socket, head, id));
+  });
+
+  function serveUpgrade(incoming: IncomingMessage, socket: Duplex, head: Buffer, id: string): void {
     socket.on('error', () => socket.destroy());
-    const request = requestOf(incoming, false);
+    const request = requestOf(incoming, false, forwardedHostHeader);
+    // An upgrade is no health probe: one to `/healthz` is refused, and logged, as any other.
+    const answered = accessLine(
+      incoming,
+      (request === null ? null : gateway.accessRouteOf(request)) ?? 'other',
+    );
+    const refuse = (response: Response) => {
+      answered(response.status);
+      void refuseUpgrade(socket, response, id);
+    };
+    const accept = (then: (client: WebSocket) => void) => {
+      upgradeIds.set(incoming, id);
+      sockets.handleUpgrade(incoming, socket, head, (client) => {
+        answered(101);
+        then(client);
+      });
+    };
     if (request === null || (incoming.headers.upgrade ?? '').toLowerCase() !== 'websocket') {
-      void refuseUpgrade(socket, badRequest());
+      refuse(badRequest());
       return;
     }
     void (async () => {
       const decision = await gateway.upgrade(request);
       if (decision.kind === 'refuse') {
-        await refuseUpgrade(socket, decision.response);
+        refuse(decision.response);
         return;
       }
       if (decision.kind === 'close') {
-        sockets.handleUpgrade(incoming, socket, head, (client) => {
-          client.close(decision.code, decision.reason);
-        });
+        accept((client) => client.close(decision.code, decision.reason));
         return;
       }
       const { sessionId } = decision.socket;
@@ -210,23 +295,27 @@ export async function serveGateway(options: {
       });
       opening.add(upstream);
       let settled = false;
-      const fail = (why: string) => {
+      const fail = (why: string, fields: { status?: number; err?: unknown }) => {
         if (settled) return;
         settled = true;
         opening.delete(upstream);
-        log(`session ${sessionId}: its host's socket did not open (${why})`);
+        log.warn(`session ${sessionId}: its host's socket did not open (${why})`, {
+          sessionId,
+          ...fields,
+        });
         gateway.doubt(sessionId);
-        void refuseUpgrade(socket, badGateway());
+        refuse(badGateway());
       };
       // The sandbox's provider's answer (a 403 for a missing credential, say) is never relayed.
       upstream.once('unexpected-response', (_request, response) => {
         response.resume();
         upstream.terminate();
-        fail(`answered ${response.statusCode ?? 'nothing'}`);
+        const status = response.statusCode;
+        fail(`answered ${status ?? 'nothing'}`, status === undefined ? {} : { status });
       });
-      upstream.once('error', () => {
+      upstream.once('error', (error) => {
         upstream.terminate();
-        fail('no answer');
+        fail('no answer', { err: error });
       });
       socket.once('close', () => {
         if (settled) return;
@@ -241,15 +330,13 @@ export async function serveGateway(options: {
           return;
         }
         settled = true;
-        sockets.handleUpgrade(incoming, socket, head, (client) => {
-          relay(client, upstream, decision.socket);
-        });
+        accept((client) => relay(client, upstream, decision.socket));
       });
-    })().catch(() => {
-      log('a socket failed in the gateway before it opened');
+    })().catch((error: unknown) => {
+      log.error('a socket failed in the gateway before it opened', { err: error });
       socket.destroy();
     });
-  });
+  }
 
   await new Promise<void>((listening, failed) => {
     server.once('error', failed);

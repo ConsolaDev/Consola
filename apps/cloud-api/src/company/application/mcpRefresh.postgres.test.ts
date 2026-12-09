@@ -1,3 +1,4 @@
+import { memoryLog } from '@consola/logging/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { systemWaits } from '../adapters/clock/systemWaits.js';
 import { createConnectionStore } from '../adapters/persistence/connections.js';
@@ -125,7 +126,7 @@ describe.skipIf(TEST_POSTGRES_URL === undefined)('sign-ins on a real Postgres', 
       clock: { nowSeconds: () => Math.floor(Date.now() / 1000) },
       ids: { newId: () => `refresh-${++refreshes}` },
       waits: systemWaits,
-      report: () => {},
+      log: memoryLog().log,
     });
   const found = async () => {
     const connection = await store.findMcp(W, 'c1');

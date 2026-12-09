@@ -10,6 +10,7 @@ import type {
   RepositoryReader,
   WantedFolder,
 } from '../../application/pluginPorts.js';
+import type { Log } from '../../application/ports.js';
 import { createTarReader, TarRefused, TarTooLarge } from './tar.js';
 import type { TarSink } from './tar.js';
 
@@ -212,13 +213,17 @@ function inRepository(path: string): string | null {
  * A folder is read from the repository's archive at a commit, streamed, gunzipped and read in
  * memory (`createTarReader`): nothing is written to a disk and no link is followed. What is kept is
  * the wanted folders' texts, up to a plugin's limits. A failure logs what was asked and how GitHub
- * answered, never a repository's name, an address, a token or a file's text.
+ * answered, never a repository's name, an address, a token or a file's text, at `warn`: a caught
+ * error by its kind alone, since a download's own words can quote an address that carries a
+ * short-lived leave no scrub knows.
  */
-export function createRepositoryReader(
-  deps: { fetch?: Fetch; log?: (line: string) => void; nowMs?: () => number } = {},
-): RepositoryReader {
+export function createRepositoryReader(deps: {
+  fetch?: Fetch;
+  log: Log;
+  nowMs?: () => number;
+}): RepositoryReader {
   const call: Fetch = deps.fetch ?? ((input, init) => fetch(input, init));
-  const log = deps.log ?? ((line: string) => console.error(line));
+  const log = (line: string, fields?: { kind: string }): void => deps.log.warn(line, fields);
   const nowMs = deps.nowMs ?? (() => Date.now());
 
   async function request(
@@ -263,7 +268,9 @@ export function createRepositoryReader(
       try {
         response = await call(parsed.href, { headers, redirect: 'manual', signal: asked.signal });
       } catch (error) {
-        log(`GitHub did not answer ${what} (${error instanceof Error ? error.name : 'error'}).`);
+        log(`GitHub did not answer ${what}.`, {
+          kind: error instanceof Error ? error.name : 'error',
+        });
         throw new Unanswered();
       }
       if (response.status < 300 || response.status >= 400) return response;
@@ -490,9 +497,9 @@ export function createRepositoryReader(
           return { kind: 'unavailable' };
         }
         // A download cut off, timed out or not gzip. Its own words may quote an address.
-        log(
-          `GitHub's archive of ${what} could not be read (${error instanceof Error ? error.name : 'error'}).`,
-        );
+        log(`GitHub's archive of ${what} could not be read.`, {
+          kind: error instanceof Error ? error.name : 'error',
+        });
         return { kind: 'unavailable' };
       }
     },

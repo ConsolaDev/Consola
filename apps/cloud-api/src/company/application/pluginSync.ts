@@ -71,8 +71,6 @@ export type SyncPorts = RepositoryAccessPorts & {
   catalog: Pick<PublicPluginCatalog, 'publicReads'>;
   /** The queue every plugin sync of the process runs in. */
   run: RunInLane;
-  /** Logs a line: ids and codes only, never a repository's text. */
-  report?: (line: string) => void;
 };
 
 export type ListAnswer =
@@ -384,8 +382,9 @@ export function createPluginSyncs(ports: SyncPorts, limits: Partial<SyncLimits> 
     try {
       return await syncStarted(ports, key, started, asked, syncLimits);
     } catch (error) {
-      ports.report?.(
-        `A plugin sync of workspace ${key.workspaceId}'s marketplace ${key.sourceId} stopped on an error (${error instanceof Error ? error.name : 'error'}).`,
+      ports.log.error(
+        `A plugin sync of workspace ${key.workspaceId}'s marketplace ${key.sourceId} stopped on an error.`,
+        { workspaceId: key.workspaceId, err: error },
       );
       const stop: ReadStop = { kind: 'unavailable' };
       const { state, problem, nextAt } = stopWords(stop, clock.nowSeconds());

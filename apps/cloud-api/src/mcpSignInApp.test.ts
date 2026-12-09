@@ -45,12 +45,14 @@ async function answerOf(method: string, path: string, response: Response): Promi
   return schema.parse(await response.json());
 }
 
-/** Every line the app logged, from when it is called. */
+/** Every line the app logged from when it is called, and anything a library said on the console. */
 function captureLogs(): () => string {
+  const from = harness.logged.since();
   const spies = (['log', 'error', 'warn', 'info', 'debug'] as const).map((level) =>
     vi.spyOn(console, level).mockImplementation(() => {}),
   );
-  return () => spies.flatMap((spy) => spy.mock.calls.flat().map(String)).join('\n');
+  return () =>
+    [from.text(), ...spies.flatMap((spy) => spy.mock.calls.flat().map(String))].join('\n');
 }
 
 const DISCOVERED = {

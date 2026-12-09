@@ -7,7 +7,7 @@ Paths below are relative to `packages/runner-protocol`.
 
 ## What it is
 
-What a runner (`@consola/runner`, `packages/runner`), the cloud app
+What a runner (`@consola/runner`, `apps/runner`), the cloud app
 (`apps/cloud-api`, which this package calls the cell), and the session hosts
 a runner starts (`@consola/host`) say to each other, written once so that no
 side keeps its own copy:
@@ -25,7 +25,7 @@ side keeps its own copy:
 - the session pass both sides check: `PASS_AUDIENCE`, `PASS_TYPE` (the JWS
   `typ`), `PASS_MAX_LIFETIME_SECONDS`, `PassClaims`, `passClaims` (builds the
   claims, throws on a grant the reader would refuse) and `readPassClaims`;
-- an MCP app document's grant (`src/appDocumentGrant.ts`, 42.45, CON-213),
+- an MCP app document's grant (`src/appDocumentGrant.ts`),
   which the cloud app signs and the session gateway checks before it serves an
   ended session's saved document on its app origin: `APP_DOCUMENT_GRANT_TYPE`
   and `APP_DOCUMENT_GRANT_AUDIENCE`, a pass's neither, so no pass is ever read
@@ -36,7 +36,7 @@ side keeps its own copy:
   frame loads by address alone: `appDocumentUrl` (the origin, the attachment
   id as the path's one segment, the grant in `APP_DOCUMENT_GRANT_PARAM`) and
   `appDocumentOfPath`, which reads the id back;
-- a sandbox link's contract ("Sandbox links", below, 42.49, CON-217): the
+- a sandbox link's contract ("Sandbox links", below): the
   ports a link may name and how many, the runner's report of one, its grant
   and its address;
 - the lines a session's host prints on its stdout, `HostLine`, read with
@@ -81,7 +81,7 @@ package's top-level `main` and `types`, never `exports` or a subpath: so
 `package.json` names the root entry both ways, and main imports everything
 from the root (`@consola/runner-protocol`), which re-exports every module. At
 run time Electron's Node loads this ESM package with `require` (seen with
-Electron 43's Node 24.22.1). Desktop main depends on it (CON-205), so a
+Electron 43's Node 24.22.1). Desktop main depends on it, so a
 change here runs the desktop's jobs in CI, since Turborepo counts it.
 
 It signs nothing and verifies nothing. The cell signs a pass; the host checks
@@ -191,12 +191,12 @@ never proof that the host printed it. The runner ties each stream to its own
 sandbox, so a line speaks only for that sandbox's session, and it trusts
 nothing a line says. The cell hears only what the runner checked: the
 `hostUrl` and `hostHeaders` the provider gave for a port, never a line's text,
-and a title or a report scrubbed and bounded. `packages/runner/AGENTS.md` ("What a
+and a title or a report scrubbed and bounded. `apps/runner/AGENTS.md` ("What a
 line becomes") says what each line moves.
 
 ## Sandbox links
 
-A sandbox link (42.49, CON-217, `src/sandboxLink.ts`) is a way into a server
+A sandbox link (`src/sandboxLink.ts`) is a way into a server
 something in a cloud session's sandbox runs on a port of its own (a dev server,
 a preview). The agent asks for one with Consola's `consola_sandbox_link` tool;
 the conversation shows it as a card. The sandbox stays locked: a browser
@@ -253,8 +253,8 @@ one typing its first message or approving its commands.
   each a relative path of `AGENT_RUN_FILE_PATH_MAX`, 300, characters at most),
   which the runner writes under `AGENT_RUN_FACTORY_DIR`: the factory's own
   (`agents/`, `skills/`) and the skills of the plugins installed for its
-  workspace, each plugin under `plugins/<plugin>/` (CON-268,
-  `apps/cloud-api/AGENTS.md`, "Agent runs"). The repository is cloned in
+  workspace, each plugin under `plugins/<plugin>/`
+  (`apps/cloud-api/AGENTS.md`, "Agent runs"). The repository is cloned in
   `SESSION_REPOSITORY_DIR`.
 - **No repository.** A factory may name none, so a start may leave
   `repository` out (absent, never `null`, which is refused). The session then
@@ -329,7 +329,7 @@ one typing its first message or approving its commands.
   bytes, fit; a run of exactly the weight fits, and leaves a claim its room;
   every cap at once is refused.
 - **Readers deploy first.** `AGENT_RUN_FILES_MAX` went from 128 to 512 for the
-  plugins' skills (CON-268): runners take 512 before any cell sends more than
+  plugins' skills: runners take 512 before any cell sends more than
   128, so deploy the runner first. The weight rule refuses no run of 128
   files, every cap at its heaviest included (about 31.8 MiB), and the cell
   keeps it from the same change.
@@ -416,7 +416,7 @@ reason: no item and no text of the conversation.
   most `CONVERSATION_RECORD_APP_DOCUMENT_CHUNK_MAX_BYTES`, 512 KiB of UTF-8, and
   `CONVERSATION_RECORD_APP_DOCUMENT_CHUNKS_MAX` of them), and the cell keeps
   them beside the record, so a document never has to fit in a part of the
-  record, and whoever serves it checks it against the hash (42.46, CON-214).
+  record, and whoever serves it checks it against the hash.
   A document is HTML saved as text, so its chunks joined are its text, whose
   UTF-8 is its bytes: no chunk needs an encoding of its own. `CONVERSATION_RECORD_APP_DOCUMENT_MAX_BYTES` is t3's cap on the
   tool's document (5 MiB) plus 72 KiB for the policy t3 writes into what it
@@ -487,7 +487,7 @@ session runs, in two hops, and none of them opens an event:
    (`{ sessionId, sequence, part }`) carries what the record gained since the
    last (`ConversationRecordPart`: the `head` in the first
    batch alone, then `events` and `appDocuments`, each a list, and
-   `appDocumentChunks`, the documents' chunks, a list that a part before 42.46
+   `appDocumentChunks`, the documents' chunks, a list that an older part
    left out and that a part's reader keeps only when it is there), and a
    `record.seal` (`{ sessionId, sequence, end }`) ends it. They are numbered
    from 0 per session, the seal last, so its `sequence` is the number of
@@ -576,7 +576,7 @@ cell refuses.
 **Resending.** A runner holds every message the cell has not acknowledged,
 and sends the same message again when its call gets no answer it can act on,
 after its wait, and from the number a `record.resend` names
-(`packages/runner/AGENTS.md`, "Copying a session's record out"). The cell
+(`apps/runner/AGENTS.md`, "Copying a session's record out"). The cell
 drops a repeat (the same content under a number it holds) and acknowledges
 it, so a resend costs nothing.
 
@@ -709,7 +709,7 @@ parameter, never what it held.
 - **Who reads what.** The cloud app reads what the runner sends: the long
   poll's query (`readWorkQuery`; `workQueryParams` writes one, its inverse) and
   the calls that carry a lease (`readLeaseCall`, `readUpdateCall`,
-  `readBatchCall`, `readSealCall`). The runner reads what the cloud app answers:
+  `readBatchCall`, `readSealCall`) and a claim given up (`readGiveUpCall`). The runner reads what the cloud app answers:
   the work (`readRunnerWork`) and the answer to a batch or a seal
   (`readRecordAnswer`).
 - **The claim and the renewal** are the cloud app's answers, and **the host's
@@ -718,7 +718,8 @@ parameter, never what it held.
   path names): the new `lease` and when it runs out (`leaseExpiresAt`), the
   `start` whole (read as `readCellMessage` reads a `session.start`, and for
   that session alone), the workspace's `modelKey` (`isModelKey`: 8 to 512
-  characters of visible ASCII), the `gitToken` (a `GitToken`) or `null`, null
+  characters of visible ASCII), the `gitToken` (a `GitToken`: its `token`
+  read by `isGitToken`, and its `expiresAt`) or `null`, null
   exactly when the start names no repository, and for a takeover the sandbox
   id, when the session started (`startedAt`) and where the copy stands
   (`copy`, a `RecordCopyPoint`, null when the cell's record is sealed already,
@@ -728,6 +729,35 @@ parameter, never what it held.
   not, never `null`). The host reads the follow request (`readHostFollowRequest`:
   `type` `follow` and `from`, the point to print the record again from). **No
   reason quotes the model key or a token**: a refusal names a field.
+- **A git token is opaque** (`isGitToken`): 1 to `GIT_TOKEN_MAX` (4096)
+  characters of visible ASCII, nothing about its format. GitHub's installation
+  tokens are stateless since 2026-11-30 (`ghs_<app id>_<JWT>`, about 520
+  characters, longer as GitHub adds claims) and GitHub documents no maximum,
+  so the cap only bounds what a reader holds. A cap of 255 refused every one of
+  them, and every claim with it, until 2026-12-07. Visible ASCII stays: the
+  sandbox's credential helper prints `password=<token>` from the token file's
+  first line, so a line break must never reach it. The cloud app's contract
+  says the same (`RunnerGitToken`'s `maxLength`).
+- **A claim given up** (`GiveUpCall`, read with `readGiveUpCall`). A start's
+  claim whose answer the runner's reader refuses would be refused however
+  often it claimed again, so the runner never claims again: it gives the claim
+  up at once and says why, so the cloud app ends the session in its own words
+  rather than let its lease run out and read as a runner that went away. A
+  takeover's claim is never given up (its session ran before it, and the
+  reason says nothing ran): its lease runs out, and the cloud app refuses a
+  give-up of one. The
+  call is `runnerId`, `lease` (the number the claim was made at: the runner
+  could not read the lease it was answered), `reason` (one of
+  `GIVE_UP_REASONS`: `claim_unreadable`) and, when the reader's reason named
+  one, `field`, the field it refused, as a field's path (`isFieldPath`:
+  letters and digits, dotted, `GIVE_UP_FIELD_MAX` at most), which
+  `fieldOfReason` takes out of a reason's first span in backquotes. Never a
+  value: no key or token reaches the cloud app. A renewal's answer the reader
+  refuses is not given up so: it landed at the cloud app, and a stop still
+  reaches the runner by the long poll, so the runner logs it and renews on,
+  and fails the session in its own words only once the git token it holds is
+  about to run out with no fresher one read (`apps/runner/AGENTS.md`, "The
+  rings").
 - **The query** is `runnerId`, `slots` (a whole number from 0 to
   `RUNNER_SLOTS_MAX`, 1000), `harnesses` (known harnesses, comma-separated,
   each once, at least one) and `takeovers`, which is `1` or left out. A
@@ -756,7 +786,7 @@ parameter, never what it held.
   offered to another.
 - **The order the sides deploy in** goes by direction ("Changing the
   protocol"): the cloud app first for what it reads (the work query and the
-  lease, update, batch and seal calls), the runner first for what it reads
+  lease, update, batch, seal and give-up calls), the runner first for what it reads
   (the work, the claim, the renewal and a record's answer), and the host (its
   session template) before the runner for the follow request, which the host
   reads.
@@ -764,7 +794,7 @@ parameter, never what it held.
 ## A folder's own settings
 
 A conversation on the Mac loads its folder's own settings, hooks and MCP
-servers only where the harness's CLI already trusts the folder (CON-203); the
+servers only where the harness's CLI already trusts the folder; the
 machine host enforces it (`packages/host/AGENTS.md`, "Folder trust"). Desktop
 main asks the person where the CLI does not, keeps the answer per folder, and
 sends it with every open in that folder as `folderAnswer`, a `FolderAnswer`
@@ -793,8 +823,12 @@ sent"). So the side that reads goes first: add a field or a message to the
 reader and its handling, then to the sender. Removing one goes the other way,
 the sender first. The order goes by direction, each on its own:
 
-- what the cloud app reads (the work query; the lease, update, batch and seal
-  calls, with the messages they carry): the cloud app before the runner;
+- what the cloud app reads (the work query; the lease, update, batch, seal and
+  give-up calls, with the messages they carry): the cloud app before the
+  runner. A runner that goes first anyway hears a 404 for a call the cloud
+  app has no route for yet; for the give-up, the one new call so far, it reads
+  that as a cloud app that does not know it (`apps/runner/AGENTS.md`), so
+  the claim's lease runs out there as it did before the call;
 - what the runner reads (the work, the claim, the renewal and a record's
   answers): the runner before the cloud app;
 - what the runner reads of its host (the host's lines, a record's lines among

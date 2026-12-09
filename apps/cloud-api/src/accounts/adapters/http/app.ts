@@ -36,9 +36,11 @@ import type {
   MembershipStore,
   MembershipWrites,
   PeopleStore,
+  PreferencesStore,
   SessionStore,
   WorkspaceStore,
 } from '../../application/ports.js';
+import { readPreferences, setTheme } from '../../application/preferences.js';
 import {
   createWorkspace,
   listMyWorkspaces,
@@ -64,6 +66,7 @@ import {
   getActiveWorkspaceMembers,
   getInvitationPreview,
   getMe,
+  getMyPreferences,
   getMyInvitations,
   getSignInMethods,
   listWorkspaces,
@@ -79,6 +82,7 @@ import {
   postWorkspace,
   putActiveWorkspace,
   putActiveWorkspaceIcon,
+  putMyTheme,
 } from './contract.js';
 
 export { ACCOUNT_ROUTES } from './contract.js';
@@ -106,8 +110,11 @@ export type AccountRouteDeps = {
    * came from at the end of `x-forwarded-for` (`addClientAddress`).
    */
   handleAuth: (request: Request) => Promise<Response>;
-  /** A request's session, or null when it has none (`currentSessionOf`). */
-  currentSession: (headers: Headers) => Promise<SignedIn | null>;
+  /**
+   * A request's session, or null when it has none (`currentSessionOf`). A read that extends the
+   * session hands its renewed cookie to `setCookie`, a `Set-Cookie` line for the answer to carry.
+   */
+  currentSession: (headers: Headers, setCookie: (line: string) => void) => Promise<SignedIn | null>;
   /** The ways to sign in here (`offeredSignInMethods`), which the sign-in page offers. */
   signInMethods: readonly SignInMethod[];
   workspaces: WorkspaceStore;
@@ -116,6 +123,8 @@ export type AccountRouteDeps = {
   sessions: SessionStore;
   /** Whether a person's address is verified, as stored now: whose an invite is. */
   people: PeopleStore;
+  /** A person's own settings: the theme they chose. */
+  preferences: PreferencesStore;
   /** What the rest of the app does once someone is out of a workspace: ends their sessions. */
   departures: Departures;
   /** The deployment's region, which every new workspace is made in. */
@@ -175,8 +184,13 @@ export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps):
     return handleAuth(c.req.raw);
   });
 
+  // A request's session, read for every route that needs one: the cookie a read renews goes on
+  // the answer, so the browser's cookie lasts as long as the session.
+  const sessionOf = (c: Context) =>
+    currentSession(c.req.raw.headers, (line) => c.header('set-cookie', line, { append: true }));
+
   const requireSession = createMiddleware<WithSession>(async (c, next) => {
-    const session = await currentSession(c.req.raw.headers);
+    const session = await sessionOf(c);
     if (!session) return c.json({ error: 'signed_out' }, 401);
     c.set('session', session);
     await next();
@@ -201,7 +215,7 @@ export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps):
   app.openapi(getSignInMethods, (c) => c.json({ methods: [...deps.signInMethods] }, 200));
 
   app.openapi(getMe, async (c) => {
-    const answer = await describeMe(memberships, await currentSession(c.req.raw.headers));
+    const answer = await describeMe(memberships, await sessionOf(c));
     if (answer.kind === 'signed-out') return c.json({ error: 'signed_out' } as const, 401);
     const { user, workspace } = answer.me;
     return c.json({ user, workspace: workspace && workspaceAnswer(workspace) }, 200);
@@ -238,6 +252,18 @@ export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps):
       return c.json(workspaceAnswer(answer.workspace), 200);
     },
   );
+
+  // The asker's own settings. Nothing in the request names whose they are, and no workspace is
+  // involved: they are the person's in every workspace.
+  app.openapi({ ...getMyPreferences, middleware: [requireSession] as const }, async (c) =>
+    c.json(await readPreferences(deps.preferences, c.var.session), 200),
+  );
+
+  app.openapi({ ...putMyTheme, middleware: [requireSession] as const }, async (c) => {
+    const answer = await setTheme(deps.preferences, c.var.session, c.req.valid('json'));
+    if (answer.kind === 'invalid') return c.json({ error: answer.problem } as const, 400);
+    return c.json(answer.preferences, 200);
+  });
 
   app.openapi(
     { ...getActiveWorkspaceMembers, middleware: [requireSession] as const },
@@ -404,7 +430,7 @@ export function registerAccountRoutes(app: OpenAPIHono, deps: AccountRouteDeps):
     const answer = await previewInvitation(
       inviteePorts,
       c.req.valid('param').token,
-      await currentSession(c.req.raw.headers),
+      await sessionOf(c),
     );
     if (answer.kind === 'not-found') {
       return c.json({ error: 'invitation_not_found' } as const, 404);

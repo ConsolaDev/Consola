@@ -98,46 +98,176 @@
   color: var(--red-11);
 }
 
-/* A message and the lines of its answer, as they will stand: it comes in once, after a moment, so
-   a conversation that loads fast never flashes it, and never scrolls a short view. */
+/*
+ * A message and its answer, as their rows will stand (`MessagesPlaceholder`): the person's bubble
+ * at the right with its two lines, then the answer's first step and a paragraph. Each line is a
+ * bone as thin as a line of text, at a line's pitch, so the shape reads as words, not as blocks.
+ * It comes in once, after a moment, so a conversation that loads fast never flashes it, and never
+ * scrolls a short view. While it stands, a light passes along its bones, one after the other from
+ * the bubble down, then rests before the next pass; with less motion nothing in it moves.
+ */
 .consola-conversation .cui-timeline-placeholder {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
   max-height: 100%;
   overflow: hidden;
   animation: cui-fade-in 1ms 300ms both;
+
+  /* A line of the message's text, and where a bone stands in it. */
+  --cui-bone: var(--space-2);
+  --cui-bone-gap: calc(var(--line-height-2) - var(--cui-bone));
 }
 
-.consola-conversation .cui-placeholder-message {
+.consola-conversation .cui-placeholder-bone {
+  display: block;
   flex: none;
-  align-self: flex-end;
-  width: min(15rem, 60%);
-  height: var(--space-8);
-  margin-bottom: var(--space-2);
-  border-radius: var(--radius-4);
-  background: var(--gray-a3);
-}
-
-.consola-conversation .cui-placeholder-line {
-  flex: none;
-  width: 88%;
-  height: var(--space-3);
+  height: var(--cui-bone);
   border-radius: var(--radius-2);
+  background-color: var(--gray-a3);
+}
+
+/* The bubble, as a person's message is drawn (`.cui-msg-person > .cui-user-message`). */
+.consola-conversation .cui-placeholder-ask {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--cui-bone-gap);
+  box-sizing: border-box;
+  align-self: flex-end;
+  width: min(20rem, 72%);
+  padding: calc(var(--space-3) + var(--cui-bone-gap) / 2) var(--space-3);
+  border-radius: 16px;
   background: var(--gray-a3);
 }
 
-.consola-conversation .cui-placeholder-line:nth-child(3) {
-  width: 94%;
+.consola-conversation .cui-placeholder-ask > .cui-placeholder-bone {
+  background-color: var(--gray-a4);
 }
 
-.consola-conversation .cui-placeholder-line:last-child {
-  width: 52%;
+.consola-conversation .cui-placeholder-ask > .cui-placeholder-bone:last-child {
+  width: 56%;
+}
+
+.consola-conversation .cui-placeholder-answer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--cui-bone-gap);
+  padding-top: calc(var(--cui-bone-gap) / 2);
+}
+
+/* The answer's first step, as a line of the work log stands: an icon, then its words. */
+.consola-conversation .cui-placeholder-step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.consola-conversation .cui-placeholder-mark {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--gray-a3);
+}
+
+.consola-conversation .cui-placeholder-step > .cui-placeholder-bone {
+  width: min(10rem, 40%);
+}
+
+.consola-conversation .cui-placeholder-answer > .cui-placeholder-bone:nth-child(2) {
+  width: 96%;
+}
+
+.consola-conversation .cui-placeholder-answer > .cui-placeholder-bone:nth-child(3) {
+  width: 89%;
+}
+
+.consola-conversation .cui-placeholder-answer > .cui-placeholder-bone:nth-child(4) {
+  width: 61%;
+}
+
+/* Where colours are forced, a background is not drawn: an outline keeps the shape. */
+@media (forced-colors: active) {
+  .consola-conversation :is(.cui-placeholder-ask, .cui-placeholder-bone, .cui-placeholder-mark) {
+    outline: 1px solid GrayText;
+    outline-offset: -1px;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .consola-conversation .cui-timeline-placeholder {
     animation-duration: 200ms;
+  }
+
+  /* The bubble rises into its place, then the answer under it. */
+  .consola-conversation :is(.cui-placeholder-ask, .cui-placeholder-answer) {
+    animation: cui-placeholder-rise 520ms cubic-bezier(0.16, 1, 0.3, 1) 300ms both;
+  }
+
+  .consola-conversation .cui-placeholder-answer {
+    animation-delay: 380ms;
+  }
+
+  /*
+   * The light is one band, as wide on every bone and moved by the same lengths, so it passes the
+   * answer's lines at one speed whatever their widths; each bone takes it a beat after the one
+   * above, so it runs down the shape as it runs along it.
+   */
+  .consola-conversation .cui-placeholder-bone {
+    background-image: linear-gradient(90deg, transparent, var(--gray-a3) 50%, transparent);
+    background-repeat: no-repeat;
+    background-size: 24rem 100%;
+    animation: cui-placeholder-light 2.2s cubic-bezier(0.65, 0, 0.35, 1) infinite both;
+    animation-delay: calc(700ms + var(--cui-bone-at, 0) * 70ms);
+  }
+
+  .consola-conversation .cui-placeholder-ask > .cui-placeholder-bone:last-child {
+    --cui-bone-at: 1;
+  }
+
+  .consola-conversation .cui-placeholder-step > .cui-placeholder-bone {
+    --cui-bone-at: 2;
+  }
+
+  .consola-conversation .cui-placeholder-answer > .cui-placeholder-bone:nth-child(2) {
+    --cui-bone-at: 3;
+  }
+
+  .consola-conversation .cui-placeholder-answer > .cui-placeholder-bone:nth-child(3) {
+    --cui-bone-at: 4;
+  }
+
+  .consola-conversation .cui-placeholder-answer > .cui-placeholder-bone:nth-child(4) {
+    --cui-bone-at: 5;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: active) {
+  .consola-conversation .cui-placeholder-bone {
+    background-image: none;
+    animation: none;
+  }
+}
+
+@keyframes cui-placeholder-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* Across, then a rest: the band starts off the bone's left and ends past the column's right. */
+@keyframes cui-placeholder-light {
+  from {
+    background-position: -24rem 0;
+  }
+
+  64%,
+  to {
+    background-position: 56rem 0;
   }
 }
 
@@ -1202,6 +1332,19 @@
 
 .consola-conversation .cui-link-host::after {
   content: ")";
+}
+
+/*
+ * A web link's menu (`links/linkMenu.tsx`): Radix Themes' context menu, soft and grey, its rows a
+ * model row's height (32px, `--gray-a4` under the pointer or the keyboard). It is drawn in a
+ * portal, so it carries the root class itself, and stands on the lightbox's layer
+ * (`--cui-overlay-layer`), above an app's own (the desktop's in-app browser's pages): Radix's
+ * popper takes the content's `z-index` for the layer it draws it in.
+ */
+.consola-conversation.cui-link-menu {
+  z-index: var(--cui-overlay-layer, 1000);
+  min-width: 200px;
+  height: auto;
 }
 
 /* A footnote's way to its note and back: a link's look, a button's behaviour (it stays in the item). */

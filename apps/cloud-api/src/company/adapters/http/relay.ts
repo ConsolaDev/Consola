@@ -5,6 +5,7 @@ import type { RelayRuns } from '../../application/relayRuns.js';
 import { readRelayCalls } from '../../domain/relay.js';
 import { postRelayCalls, postRelayResolve } from './relayContract.js';
 import { secretAdmission } from './secretAdmission.js';
+import type { Log } from '../../application/ports.js';
 
 /** Every route `registerRelayRoutes` registers. */
 export const RELAY_ROUTES = [postRelayResolve, postRelayCalls];
@@ -16,29 +17,6 @@ export const RELAY_RESOLVE_MAX_BYTES = 16 * 1024;
 export const RELAY_CALLS_MAX_BYTES = 1024 * 1024;
 
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
-
-/** A Postgres SQLSTATE: five characters of digits and capitals. */
-const SQLSTATE = /^[0-9A-Z]{5}$/;
-
-/**
- * What a failure may be said by in a report line: its class's name and, when it or a cause carries
- * one, its SQLSTATE (`code`, which both PGlite's and pg's errors have). Neither holds a query's
- * parameters, which is where a token or a credential would be; never `message`.
- */
-export function describeFailure(error: unknown): string {
-  let name = 'a thrown value that is no Error';
-  let code: string | null = null;
-  if (error instanceof Error) {
-    name = error.name;
-    let current: unknown = error;
-    for (let depth = 0; current instanceof Error && depth < 5 && code === null; depth++) {
-      const found = (current as { code?: unknown }).code;
-      if (typeof found === 'string' && SQLSTATE.test(found)) code = found;
-      current = current.cause;
-    }
-  }
-  return code === null ? name : `${name}, SQLSTATE ${code}`;
-}
 
 /**
  * Whether `authorization` carries the relay's secret (`Bearer <RELAY_SECRET>`), compared as SHA-256
@@ -53,8 +31,8 @@ export type RelayRouteDeps = {
   runs: Pick<RelayRuns, 'resolve' | 'recordCalls'>;
   /** A run token's hash, as the app keeps it (`RelayTokens.hashOf`). */
   hashOf: (token: string) => string;
-  /** Hears a route that could not answer, in one line that holds nothing it was sent. */
-  report: (line: string) => void;
+  /** Hears a route that could not answer, with the failure as `err` and nothing it was sent. */
+  log: Log;
 };
 
 /**
@@ -109,9 +87,9 @@ export function registerRelayRoutes(app: OpenAPIHono, deps: RelayRouteDeps): voi
             return c.json({ error: 'unavailable' } as const, 503, NO_STORE);
         }
       } catch (error) {
-        deps.report(
-          `The relay's resolve could not be answered (${describeFailure(error)}): the database did not answer.`,
-        );
+        deps.log.error("The relay's resolve could not be answered: the database did not answer.", {
+          err: error,
+        });
         return c.json({ error: 'unavailable' } as const, 503, NO_STORE);
       }
     },
@@ -127,9 +105,9 @@ export function registerRelayRoutes(app: OpenAPIHono, deps: RelayRouteDeps): voi
         await deps.runs.recordCalls(calls.value);
         return c.body(null, 204, NO_STORE);
       } catch (error) {
-        deps.report(
-          `The relay's calls could not be recorded (${describeFailure(error)}): the database did not answer.`,
-        );
+        deps.log.error("The relay's calls could not be recorded: the database did not answer.", {
+          err: error,
+        });
         return c.json({ error: 'unavailable' } as const, 503, NO_STORE);
       }
     },

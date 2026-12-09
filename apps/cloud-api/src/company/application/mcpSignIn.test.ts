@@ -1,3 +1,5 @@
+import { memoryLog } from '@consola/logging/testing';
+import type { MemoryLog } from '@consola/logging/testing';
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -72,7 +74,7 @@ let store: ConnectionStore;
 let membership: FakeMembership;
 let sealer: BoundSealer;
 let now: number;
-let reported: string[];
+let reported: MemoryLog;
 /** Connections made so far in a test: each gets the next id. */
 let made: number;
 /** Refreshes made so far, each with an id of its own. */
@@ -184,7 +186,7 @@ function credentialsWith(
     clock: { nowSeconds: () => now },
     ids: { newId: () => `refresh-${++refreshIds}` },
     waits: systemWaits,
-    report: (line) => reported.push(line),
+    log: reported.log,
     ...overrides,
   });
 }
@@ -213,7 +215,7 @@ function connections(
       ids: { newId: () => `conn-${++made}` },
       loopback: false,
       later,
-      report: (line) => reported.push(line),
+      log: reported.log,
       ...overrides,
     }),
     { store: () => store },
@@ -239,7 +241,7 @@ function signInWith(overrides: Partial<McpSignInPorts> = {}) {
       later,
       trySignIn: (...asked) => mcp.trySignIn(...asked),
       afterSignIn: (target) => mcp.afterSignIn(target),
-      report: (line) => reported.push(line),
+      log: reported.log,
       ...overrides,
     }),
     { store: () => store },
@@ -326,7 +328,7 @@ beforeEach(async () => {
   ]);
   sealer = createBoundSealer(KEY);
   now = START;
-  reported = [];
+  reported = memoryLog();
   made = 0;
   refreshIds = 0;
   after = [];
@@ -799,7 +801,7 @@ describe('the callback', () => {
     });
     relay.registered = { kind: 'refused', code: 'invalid_redirect_uri' };
     await signInWith().start(eli(), connectionId, SHOWN);
-    expect(reported).toEqual([
+    expect(reported.messages()).toEqual([
       `A sign-in to MCP connection ${connectionId} (workspace ${W}) was refused by its service as its code was exchanged (unauthorized_client).`,
       `A sign-in to MCP connection ${connectionId} (workspace ${W}) was refused by its service as Consola registered there (invalid_redirect_uri).`,
     ]);
@@ -1091,8 +1093,8 @@ describe('a signed-in connection’s calls', () => {
         await found(connectionId),
       ),
     ).toEqual({ kind: 'unavailable' });
-    expect(reported.join('\n')).toContain('could not be saved');
-    expect(reported.join('\n')).not.toMatch(/at-3|rt-3/);
+    expect(reported.messages().join('\n')).toContain('could not be saved');
+    expect(reported.messages().join('\n')).not.toMatch(/at-3|rt-3/);
   });
 
   it('lose no new refresh token to a lease taken over, and need no reconnecting for it', async () => {
@@ -1186,7 +1188,7 @@ describe('a signed-in connection’s calls', () => {
     expect((await credentialsWith().secretFor(await found(connectionId))).kind).toBe(
       'needs_reconnect',
     );
-    expect(reported).toEqual([]);
+    expect(reported.messages()).toEqual([]);
     expect(await connections().check(eli(), connectionId)).toMatchObject({
       kind: 'checked',
       connection: { health: 'ok' },
@@ -1208,7 +1210,7 @@ describe('a signed-in connection’s calls', () => {
     expect(await answering('unauthorized').check(eli(), connectionId)).toMatchObject({
       connection: { health: 'needs_reconnect', actsAs: 'person-eli' },
     });
-    expect(reported.at(-1)).toBe(
+    expect(reported.messages().at(-1)).toBe(
       `MCP connection ${connectionId} (workspace ${W}) needs reconnecting: its server refused its token.`,
     );
     // Signing in again works, and so would the server taking the token after all.
@@ -1252,7 +1254,7 @@ describe('a signed-in connection’s calls', () => {
     expect(sent).toEqual(['at-1', 'at-2']);
     expect(refreshesAsked()).toHaveLength(1);
     expect(await refreshTokenOf(connectionId)).toBe('rt-2');
-    expect(reported).toEqual([]);
+    expect(reported.messages()).toEqual([]);
     expect(await credentialsWith().secretFor(await found(connectionId))).toMatchObject({
       secret: 'at-2',
     });
@@ -1266,7 +1268,7 @@ describe('a signed-in connection’s calls', () => {
     });
     expect(sent).toEqual(['at-1', 'at-2']);
     expect(refreshesAsked()).toHaveLength(1);
-    expect(reported).toEqual([
+    expect(reported.messages()).toEqual([
       `MCP connection ${connectionId} (workspace ${W}) needs reconnecting: its server refused its token.`,
     ]);
   });
@@ -1337,7 +1339,7 @@ describe('a signed-in connection’s calls', () => {
     expect(await mcp.check(eli(), connectionId)).toMatchObject({ connection: { health: 'ok' } });
     expect(sent).toEqual(['at-1', 'at-2']);
     expect(refreshesAsked()).toEqual([]);
-    expect(reported).toEqual([]);
+    expect(reported.messages()).toEqual([]);
   });
 
   it('are left as they are by a refusal of a token someone has replaced meanwhile', async () => {
@@ -1393,7 +1395,7 @@ describe('a signed-in connection’s calls', () => {
     relay.tokens = () => ({ kind: 'refused', code: 'invalid_grant' });
     expect((await credentialsWith().secretFor(connection)).kind).toBe('needs_reconnect');
     expect((await store.findMcp(W, connectionId))?.health).toBe('needs_reconnect');
-    expect(reported.join('\n')).not.toMatch(/at-1|rt-1/);
+    expect(reported.messages().join('\n')).not.toMatch(/at-1|rt-1/);
   });
 
   it('open no token moved to another row or another connection (token substitution)', async () => {

@@ -457,6 +457,40 @@ describe('reveal', () => {
   });
 });
 
+describe('showKind, for something other than the person', () => {
+  it('shows the panel with the kind in front, counting nothing and asking for no focus', () => {
+    state().showKind(A, 'browser');
+    expect(layout().visible).toBe(true);
+    expect(isInFront(layout(), 'browser')).toBe(true);
+    expect(totalUses()).toBe(0);
+    expect(state().focusRequest).toBeNull();
+    // Remembered like any arrangement.
+    expect(writtenLayout(A)).toEqual(layout(A));
+  });
+
+  it('brings the kind forward from behind another tab, and leaves the person’s request alone', () => {
+    state().openKind(A, 'changes');
+    const request = state().focusRequest;
+    expect(request?.tab).toBe('changes');
+    state().showKind(A, 'browser');
+    expect(isInFront(layout(), 'browser')).toBe(true);
+    expect(groupsOf(layout())[0].tabs).toEqual(['changes', 'browser']);
+    expect(state().focusRequest).toBe(request);
+    expect(usesOf('browser')).toBe(0);
+  });
+
+  it('changes that session’s panel alone, and nothing when the kind is in front already', () => {
+    state().openKind(B, 'files');
+    const other = layout(B);
+    state().showKind(A, 'browser');
+    expect(layout(B)).toBe(other);
+
+    const before = layout();
+    state().showKind(A, 'browser');
+    expect(layout()).toBe(before);
+  });
+});
+
 describe('the shortcut set does not change while the app runs', () => {
   it('keeps the same set through any number of uses', () => {
     const before = state().shortcutKinds;

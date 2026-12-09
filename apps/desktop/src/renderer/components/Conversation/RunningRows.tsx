@@ -26,9 +26,9 @@ type Command = SessionRunning['commands'][number];
 type Server = SessionRunning['servers'][number];
 
 /**
- * The info panel's Running section: a row for each command the agent has running, which opens in
- * place, with the servers that command runs under it, then a row for each other local server. A
- * server opens in the browser. Loaded with the conversation's view, whose clock it draws
+ * The info panel's Background section: a row for each command it lists (`listedCommands`), which
+ * opens in place, with the servers that command runs under it, then a row for each other local
+ * server. A server opens in the browser. Loaded with the conversation's view, whose clock it draws
  * (`Conversation/index.tsx`).
  */
 export default function RunningRows({

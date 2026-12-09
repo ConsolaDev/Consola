@@ -115,6 +115,31 @@ export function keptAppDocumentIds(kept: string | null): ReadonlySet<string> {
 const KEPT_SEPARATOR = '\u0000';
 
 /**
+ * What a chat has of its conversation, which the run's page lays itself out by: a conversation
+ * to show (`shown`); one on its way (`coming`), so the page holds the chat's place for it rather
+ * than draw the run's request and outcome, which it would replace a moment later; or none for now
+ * (`not-coming`), so the page says what it knows of the run around the chat.
+ */
+export type ConversationShowing = 'shown' | 'coming' | 'not-coming';
+
+/**
+ * Whether a chat's conversation shows, is on its way or is not, from whether it has one to show
+ * and where an ended session's record stands. It is on its way while nothing has been read yet (a
+ * running session's host, or a record not read yet) and while the record's first read waits for
+ * its answer. A record the API is still saving, a read that failed and is tried again, and one
+ * that will never show are not: they can take minutes, or for ever.
+ */
+export function conversationShowingOf(
+  shown: boolean,
+  record: RecordStanding | undefined,
+): ConversationShowing {
+  if (shown) return 'shown';
+  if (record === undefined || record.kind === 'not-read') return 'coming';
+  if (record.kind === 'waiting' && record.answer === null && record.error === null) return 'coming';
+  return 'not-coming';
+}
+
+/**
  * What the page says above an ended session's conversation of where its record stands: a line
  * while it is read (`reading`), one that says the record is not all there or not there at all
  * (`problem`, with Try again when reading again could change it), or a note that what shows is

@@ -147,7 +147,7 @@ type Failed = Pick<CloudSession, 'error' | 'errorCode' | 'repository' | 'harness
 /**
  * A failure the API decided itself, by its code. The agent run's codes are for a run the API
  * could not hand to a runner when the pull request's event arrived: it was recorded failed, and
- * nothing ran. The last four are the shared pool's.
+ * nothing ran. The last five are the shared pool's.
  */
 const FAILURE_CODE_WORDS: Readonly<Record<CellFailureCode, (session: Failed) => string>> = {
   runner_restarted: () => 'The runner restarted.',
@@ -168,6 +168,8 @@ const FAILURE_CODE_WORDS: Readonly<Record<CellFailureCode, (session: Failed) => 
   no_model_key: ({ harness }) =>
     `This workspace has no ${HARNESS_NAMES[harness] ?? harness} key (Settings › Model keys), so this never started.`,
   github_unavailable: () => 'GitHub didn’t answer when this started, so it never started.',
+  claim_unreadable: () =>
+    'Consola’s runner couldn’t read this session’s start from Consola’s API, so it never started. The fault is Consola’s, not the session’s.',
 };
 
 /**
@@ -191,19 +193,6 @@ export const DISPATCHED_STATUS_WORDS: Readonly<Record<DispatchedAgentStatus, str
   failed: 'Failed',
 };
 
-/** An agent run that has reported no result yet, by where it stands. */
-export function noSummaryWords(phase: AgentRunPhase, agent: string): string {
-  switch (phase) {
-    case 'starting':
-      return `${agent} starts once the sandbox is ready.`;
-    case 'working':
-    case 'waiting':
-      return `${agent} hasn’t reported a result yet.`;
-    default:
-      return `${agent} reported no result.`;
-  }
-}
-
 /** An agent run that has dispatched no agent, by where it stands. */
 export function noAgentsWords(phase: AgentRunPhase, agent: string): string {
   return phase === 'starting' || phase === 'working' || phase === 'waiting'
@@ -223,11 +212,6 @@ export const WEB_REQUEST_WORDS = 'From you, privately';
 /** Who an automation's agent run on a pull request came from, over its first message. */
 export function automationRequestWords(automation: string): string {
   return `The ${automation} automation, on a pull request`;
-}
-
-/** How many agents the run dispatched, as the section's head counts them. */
-export function dispatchedCount(count: number): string {
-  return count === 1 ? '1 agent' : `${count} agents`;
 }
 
 /**

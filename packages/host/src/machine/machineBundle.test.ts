@@ -239,7 +239,7 @@ describe('the machine host bundle', () => {
     expect(inputs.some((input) => input.endsWith('src/machine/main.ts'))).toBe(true);
     for (const refused of [
       'src/session/',
-      'packages/runner/',
+      'apps/runner/',
       'packages/sandbox/',
       'e2b',
       'claude-agent-sdk',

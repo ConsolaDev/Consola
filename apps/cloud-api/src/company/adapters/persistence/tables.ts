@@ -509,10 +509,13 @@ export const conversationRecordBatches = pgTable(
  * which moves on with every claim and every offer for takeover, so at a held number the holder is
  * fixed. `runner_id` and `expires_at` are null while it waits or is offered for takeover
  * (`takeover`, which stays once claimed). The git pin is the installation and repository the
- * session's git token is minted for. `agent_run` is the `AgentRun` as JSON text, as
- * `cloud_session.origin` is, with no `relay`: an agent run's way to its MCP servers holds a token
- * for each agent, so it is kept apart, sealed under `SESSION_SECRETS_KEY` (`relay_sealed`), and
- * opened only for a claim. Times are whole seconds since the epoch. See "Cloud · Design: Shared
+ * session's git token is minted for; `git_token_sealed` is the last token the lease handed out,
+ * sealed under the session secrets key (never the token), and `git_token_number` the number it was
+ * handed out at, both or neither, so a claim made again at that number is answered it rather than
+ * a token minted again. `agent_run` is the `AgentRun` as JSON text, as `cloud_session.origin` is,
+ * with no `relay`: an agent run's way to its MCP servers holds a token for each agent, so it is
+ * kept apart, sealed under the same key (`relay_sealed`), and opened only for a claim. Times are
+ * whole seconds since the epoch. See "Cloud · Design: Shared
  * runner pools", https://linear.app/consola/document/cloud-design-shared-runner-pools-fb3d4614cc38.
  */
 export const runnerLeases = pgTable(
@@ -535,6 +538,8 @@ export const runnerLeases = pgTable(
     gitInstallationId: bigint('git_installation_id', { mode: 'number' }),
     gitRepositoryId: bigint('git_repository_id', { mode: 'number' }),
     gitTokenExpiresAt: bigint('git_token_expires_at', { mode: 'number' }),
+    gitTokenSealed: text('git_token_sealed').$type<Sealed>(),
+    gitTokenNumber: integer('git_token_number'),
     agentRun: text('agent_run'),
     relaySealed: text('relay_sealed').$type<Sealed>(),
   },
@@ -558,6 +563,10 @@ export const runnerLeases = pgTable(
     check(
       'runner_lease_git_pin_check',
       sql`(${table.gitInstallationId} is null) = (${table.gitRepositoryId} is null)`,
+    ),
+    check(
+      'runner_lease_git_token_check',
+      sql`(${table.gitTokenSealed} is null) = (${table.gitTokenNumber} is null)`,
     ),
   ],
 );

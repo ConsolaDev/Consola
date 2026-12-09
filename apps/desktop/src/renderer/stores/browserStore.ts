@@ -6,6 +6,7 @@ import type {
 } from '../../shared/browser';
 import { browserBridge } from '../services/browserBridge';
 import { noteBrowserPush } from './browserAgentDotStore';
+import { revealAgentTab } from './browserReveal';
 
 interface BrowserStoreState {
   /** What main last said about each session's tabs, by session id. */
@@ -45,8 +46,9 @@ export function useActiveBrowserTab(sessionId: string | undefined): BrowserTabSn
 
 /**
  * Apply a pushed snapshot: it replaces that session's, and no other. A push
- * is a change, so it is also where an agent's work shows (`noteBrowserPush`);
- * a fetch only says how things stand.
+ * is a change, so it is also where an agent's work shows (`noteBrowserPush`),
+ * and where a tab an agent opened is brought forward (`revealAgentTab`); a
+ * fetch only says how things stand.
  */
 export function applyBrowserSnapshot(message: BrowserSnapshotMessage): void {
   noteBrowserPush(
@@ -58,6 +60,7 @@ export function applyBrowserSnapshot(message: BrowserSnapshotMessage): void {
     snapshots: { ...state.snapshots, [message.sessionId]: message.snapshot },
     pushes: { ...state.pushes, [message.sessionId]: (state.pushes[message.sessionId] ?? 0) + 1 },
   }));
+  if (message.reveal) revealAgentTab(message.sessionId, message.reveal);
 }
 
 /**

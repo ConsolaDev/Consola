@@ -9,7 +9,13 @@ import { CELL_FAILURE_CODES } from '../domain/cloudSession.js';
 import type { CellFailureCode } from '../domain/cloudSession.js';
 import { GIT_TOKEN_REFRESH_SECONDS } from '../domain/runnerLease.js';
 import type { GitPin, RunnerLease } from '../domain/runnerLease.js';
-import type { ModelKeyReader, PoolPorts, SessionGitTokens, SessionTokenOutcome } from './ports.js';
+import type {
+  GitTokenToKeep,
+  ModelKeyReader,
+  PoolPorts,
+  SessionGitTokens,
+  SessionTokenOutcome,
+} from './ports.js';
 import { claimLease, endFailed, renewHeldLease } from './runnerPool.js';
 import { openRunRelay } from './runRelay.js';
 import type { Claimed } from './runnerPool.js';
@@ -44,9 +50,13 @@ const TAKEN = { kind: 'taken' } as const;
 const ENDED = { kind: 'ended' } as const;
 const UNAVAILABLE = { kind: 'unavailable' } as const;
 
-/** What reading a session's git token at its claim came to. */
+/**
+ * What reading a session's git token at its claim came to: one minted now (`token`), to keep on
+ * the lease, or the one the lease keeps from this claim made before (`kept`).
+ */
 type TokenRead =
   | { kind: 'token'; pin: GitPin; token: GitToken }
+  | { kind: 'kept'; token: GitToken }
   | { kind: 'refused' }
   | { kind: 'unavailable' };
 
@@ -61,16 +71,19 @@ type TokenRead =
  * - an agent run's relay, opened (`openRunRelay`): one that cannot be opened ends the session
  *   `failed`, `connections_unresolved`, the same way;
  * - for a session with a repository, its pin (the lease's, else `pin` finds it) and a token for it
- *   (`mint`), kept on the lease with when it runs out (`pinGit`): a repository no installation of
+ *   (`mint`), kept on the lease, sealed, with when it runs out (`pinGit`), or the token the lease
+ *   keeps from this same claim made before (`keptAtClaim`): a repository no installation of
  *   the workspace covers now, or a token GitHub refuses, ends the session `failed`,
  *   `repository_not_offered`, the same way. GitHub not answering is `unavailable`, and the runner
  *   claims again; a start (never a takeover) whose GitHub has not answered for half a lease term
  *   since its claim (`renewedAt`, which a claim made again leaves as it was) ends `failed`,
  *   `github_unavailable`, the same way, so the person reads why rather than `runner_lost`.
  *
- * A claim made again by the runner that made it (its answer lost on the wire) is answered the
- * same lease with a token minted again. The agent run is the one the start was queued with
- * (`claimed.agentRun`, its relay opened), never read from the session's row.
+ * A claim made again by the runner that made it (its answer lost on the wire, or a runner that
+ * claims again while the app does not answer) is answered the same lease and, while it has
+ * `GIT_TOKEN_REFRESH_SECONDS` left, the same token: never one minted again, which would leave the
+ * one before live for its hour with nobody holding it. The agent run is the one the start was
+ * queued with (`claimed.agentRun`, its relay opened), never read from the session's row.
  */
 export async function claimSession(
   ports: ClaimPorts,
@@ -91,13 +104,18 @@ export async function claimSession(
   // (its key rotated since) ends the run, as one whose servers cannot be reached does.
   const opened = openRunRelay(ports.sessionSecrets, claimed.agentRun, claimed.relay);
   if (!opened.ok) {
-    ports.report(`Session ${session.id}'s relay could not be opened at its claim: it ends failed.`);
+    ports.log.warn(
+      `Session ${session.id}'s relay could not be opened at its claim: it ends failed.`,
+      {
+        sessionId: session.id,
+      },
+    );
     return endClaimed(ports, claimed, call, CELL_FAILURE_CODES.connectionsUnresolved);
   }
 
   let gitToken: GitToken | null = null;
   if (session.repository !== null) {
-    const read = await tokenAtClaim(ports, lease, session.repository);
+    const read = await tokenAtClaim(ports, claimed, session.repository);
     if (read.kind === 'refused') {
       return endClaimed(ports, claimed, call, CELL_FAILURE_CODES.repositoryNotOffered);
     }
@@ -107,7 +125,10 @@ export async function claimSession(
       return endClaimed(ports, claimed, call, CELL_FAILURE_CODES.githubUnavailable);
     }
     // At a held number the holder is fixed: a pin that does not land means the lease moved on.
-    if (!(await ports.leases.pinGit(sessionId, lease.number, read.pin, read.token.expiresAt))) {
+    if (
+      read.kind === 'token' &&
+      !(await ports.leases.pinGit(sessionId, lease.number, read.pin, toKeep(ports, read.token)))
+    ) {
       return TAKEN;
     }
     gitToken = read.token;
@@ -136,12 +157,18 @@ export async function claimSession(
   };
 }
 
-/** The session's pin (the lease's, else found now) and a token minted for it. */
+/**
+ * The session's pin (the lease's, else found now) and a token minted for it; or, for a claim made
+ * again, the token the lease keeps from it (`keptAtClaim`), with no call to GitHub.
+ */
 async function tokenAtClaim(
   ports: ClaimPorts,
-  lease: RunnerLease,
+  claimed: Claimed,
   repository: string,
 ): Promise<TokenRead> {
+  const { lease } = claimed;
+  const kept = keptAtClaim(ports, claimed);
+  if (kept !== null) return { kind: 'kept', token: kept };
   let pin = lease.gitPin;
   if (pin === null) {
     const pinned = await ports.gitTokens.pin(lease.workspaceId, repository);
@@ -153,6 +180,33 @@ async function tokenAtClaim(
   if (minted.kind === 'refused') return { kind: 'refused' };
   if (minted.kind === 'unavailable') return { kind: 'unavailable' };
   return { kind: 'token', pin, token: { token: minted.token, expiresAt: minted.expiresAt } };
+}
+
+/**
+ * The token the lease keeps, opened, when this claim was answered it before: kept at the lease's
+ * own number (a claim made again, never a takeover, whose claim moves the number on), for the pin
+ * it holds, with `GIT_TOKEN_REFRESH_SECONDS` left at least, so the runner gets no shorter token
+ * than a renewal would replace. Null otherwise, or when the sealer is gone or cannot open it (a key
+ * rotated meanwhile): a token is minted then, as at a first claim.
+ */
+function keptAtClaim(ports: ClaimPorts, claimed: Claimed): GitToken | null {
+  const { lease, gitToken: kept } = claimed;
+  if (kept === null || ports.sessionSecrets === null || lease.gitPin === null) return null;
+  if (kept.number !== lease.number) return null;
+  if (kept.expiresAt - ports.clock.nowSeconds() < GIT_TOKEN_REFRESH_SECONDS) return null;
+  const token = ports.sessionSecrets.open(kept.sealed);
+  return token === null ? null : { token, expiresAt: kept.expiresAt };
+}
+
+/**
+ * A token as the lease keeps it: sealed under the session secrets key, or, with no sealer (a
+ * deployment with no runner configured has none), not kept, so a claim made again mints.
+ */
+function toKeep(ports: ClaimPorts, token: GitToken): GitTokenToKeep {
+  return {
+    expiresAt: token.expiresAt,
+    sealed: ports.sessionSecrets === null ? null : ports.sessionSecrets.seal(token.token),
+  };
 }
 
 /**
@@ -171,7 +225,9 @@ async function endClaimed(
   const { lease } = claimed;
   await endFailed(ports, lease.sessionId, code, ports.clock.nowSeconds());
   await ports.leases.release(lease.sessionId, call.runnerId, lease.number);
-  ports.report(`The pool ended session ${lease.sessionId} at its claim: ${code}.`);
+  ports.log.warn(`The pool ended session ${lease.sessionId} at its claim: ${code}.`, {
+    sessionId: lease.sessionId,
+  });
   return ENDED;
 }
 
@@ -238,9 +294,9 @@ export async function renewSession(
 }
 
 /**
- * A fresh token for the renewed lease's pin, kept on the lease: `none` when there is none to hand
- * out now, logged by ids alone; `gone` when the repository is no longer the workspace's; `lost`
- * when the lease moved on before it was kept.
+ * A fresh token for the renewed lease's pin, kept on the lease (sealed, replacing the one before):
+ * `none` when there is none to hand out now, logged by ids alone; `gone` when the repository is no
+ * longer the workspace's; `lost` when the lease moved on before it was kept.
  */
 async function freshToken(
   ports: ClaimPorts,
@@ -251,30 +307,41 @@ async function freshToken(
   let minted: SessionTokenOutcome;
   try {
     minted = await ports.gitTokens.mint(lease.workspaceId, pin);
-  } catch {
-    ports.report(`No fresh git token for ${about}: the mint failed. The next renewal tries again.`);
+  } catch (error) {
+    ports.log.warn(
+      `No fresh git token for ${about}: the mint failed. The next renewal tries again.`,
+      {
+        sessionId: lease.sessionId,
+        err: error,
+      },
+    );
     return { kind: 'none' };
   }
   if (minted.kind === 'refused' && GONE_FROM_WORKSPACE.has(minted.why)) {
-    ports.report(
+    ports.log.warn(
       `Session ${lease.sessionId} ends: its repository is no longer the workspace's (installation ${pin.installationId}, ${minted.why}).`,
+      { sessionId: lease.sessionId },
     );
     return { kind: 'gone' };
   }
   if (minted.kind !== 'minted') {
     const why = minted.kind === 'refused' ? minted.why : minted.kind;
-    ports.report(`No fresh git token for ${about} (${why}): the next renewal tries again.`);
+    ports.log.warn(`No fresh git token for ${about} (${why}): the next renewal tries again.`, {
+      sessionId: lease.sessionId,
+    });
     return { kind: 'none' };
   }
+  const token = { token: minted.token, expiresAt: minted.expiresAt };
   try {
-    if (!(await ports.leases.pinGit(lease.sessionId, lease.number, pin, minted.expiresAt))) {
+    if (!(await ports.leases.pinGit(lease.sessionId, lease.number, pin, toKeep(ports, token)))) {
       return { kind: 'lost' };
     }
-  } catch {
-    ports.report(
+  } catch (error) {
+    ports.log.error(
       `No fresh git token for ${about}: it could not be kept. The next renewal tries again.`,
+      { sessionId: lease.sessionId, err: error },
     );
     return { kind: 'none' };
   }
-  return { kind: 'token', token: { token: minted.token, expiresAt: minted.expiresAt } };
+  return { kind: 'token', token };
 }

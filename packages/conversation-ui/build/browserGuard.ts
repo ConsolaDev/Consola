@@ -49,7 +49,7 @@ export function refusedImport(source: string): string | null {
 
 /** What only the view's bundle refuses, beside what every browser bundle does. */
 const REFUSED_FILES = [
-  /[\\/]packages[\\/]runner[\\/]/,
+  /[\\/]apps[\\/]runner[\\/]/,
   /[\\/]packages[\\/]conversation-client[\\/]src[\\/](connection|rpc|authorization)[\\/]/,
 ];
 

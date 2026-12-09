@@ -9,12 +9,15 @@ import {
   redactedEverywhere,
   redactedText,
   refusalWords,
+  secretsIn,
 } from '../domain/words.js';
 import type {
   CallReport,
   CallResult,
   Clock,
   Hasher,
+  Holder,
+  Log,
   Progress,
   ReadResult,
   ResolvePort,
@@ -163,6 +166,8 @@ export type RunDoorPorts = {
   hash: Hasher;
   report: (call: CallReport) => void;
   clock: Clock;
+  /** Where a session that failed to open in a way the opener did not name is logged. */
+  log: Log;
 };
 
 /**
@@ -202,7 +207,11 @@ const sameTarget = (a: RunReach, b: RunReach): boolean =>
  */
 type SlotWait = 'taken' | 'busy' | 'stopped';
 
-export function createRunDoor(ports: RunDoorPorts): RunDoor {
+/**
+ * The run door, and what its sessions hold (`held`): each one's token and credential, from the
+ * moment it connects to its close.
+ */
+export function createRunDoor(ports: RunDoorPorts): RunDoor & Holder {
   const { resolve, hash, report, clock } = ports;
   /** The calls open for each run (`runKey`), every token's and every session's of it together. */
   const callsOpen = new Map<string, number>();
@@ -234,6 +243,8 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
     if (left <= 0) callsOpen.delete(run);
     else callsOpen.set(run, left);
   };
+  /** Each session's token and credential, while it holds them. */
+  const holding = new Set<readonly string[]>();
 
   /**
    * Takes one of the run's slots, waiting for one to be given back for at most
@@ -290,6 +301,8 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
   };
 
   return {
+    held: () => [...holding].flat(),
+
     async open(token, server, events, signal, admit = () => true) {
       const first = await resolve.resolve(token, server);
       if (first.kind === 'unknown' || first.kind === 'ended') {
@@ -337,11 +350,19 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
           liveHash,
         });
 
+      /** What the session holds now: its token, and the credential it connected with last. */
+      let held: readonly string[] = [token, ...secretsIn(secrets)];
+      const hold = (): void => {
+        holding.delete(held);
+        held = [token, ...secretsIn(secrets)];
+        holding.add(held);
+      };
       const closeUpstream = (): Promise<void> => {
         closing ??= (async () => {
           ended = true;
           stopping.abort();
           await upstream?.close();
+          holding.delete(held);
         })();
         return closing;
       };
@@ -390,6 +411,7 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
               // What it connects with is what the API says now.
               opened = to;
               secrets = Object.values(to.headers);
+              hold();
               startedAt = clock.now();
               upstream = await ports.open({ url: to.url, headers: { ...to.headers } }, signal, {
                 toolsChanged: () => {
@@ -424,9 +446,18 @@ export function createRunDoor(ports: RunDoorPorts): RunDoor {
           },
         );
       } catch (error) {
-        if (!(error instanceof UpstreamFailed)) throw error;
-        reported(startedAt, null, OUTCOME_OF[error.kind], null, 0);
-        return new Refusal('upstream_failed', wordsOf(error));
+        if (error instanceof UpstreamFailed) {
+          holding.delete(held);
+          reported(startedAt, null, OUTCOME_OF[error.kind], null, 0);
+          return new Refusal('upstream_failed', wordsOf(error));
+        }
+        // Any other failure (the agent hanging up, a fault) can quote the credential, so it is
+        // logged while the session still holds it, and the agent hears fixed words.
+        ports.log[signal?.aborted ? 'warn' : 'error'](`a session on ${server} failed to open`, {
+          err: error,
+        });
+        holding.delete(held);
+        return new Refusal('upstream_failed', RUN_WORDS.couldNotOpen);
       }
       // The agent went away as it waited: its own abort, as one during the handshake would be.
       if (reached === 'stopped') signal?.throwIfAborted();

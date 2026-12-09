@@ -14,6 +14,21 @@ import { hostSuffixOf, sessionOfHost } from './sessionHost.js';
 
 const SESSION = '0b6d2c1e-9d7a-4c55-8f3e-2a1b0c9d8e7f';
 
+/** What the edge (Cloudflare) and Cloud Run add to a request, with what a proxy says of the client. */
+const EDGE_ADDED = {
+  'cf-connecting-ip': '203.0.113.7',
+  'cf-ipcountry': 'SE',
+  'cf-ray': '8f1c2d3e4f5a6b7c-ARN',
+  'cf-visitor': '{"scheme":"https"}',
+  'cdn-loop': 'cloudflare; loops=1',
+  'x-serverless-authorization': 'Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJlZGdlIn0',
+  'x-cloud-trace-context': '105445aa7843bc8bf206b12000100000/1;o=1',
+  forwarded: 'for=203.0.113.7;proto=https',
+  'x-forwarded-for': '203.0.113.7',
+  'x-forwarded-proto': 'https',
+  'x-real-ip': '203.0.113.7',
+};
+
 describe('a session’s address', () => {
   it.each([
     ['http://{session}.sessions.localhost:3200', '.sessions.localhost'],
@@ -184,6 +199,14 @@ describe('headers', () => {
       authorization: 'Bearer pass',
       'content-type': 'application/json',
       'e2b-traffic-access-token': 'token',
+      'accept-encoding': 'identity',
+    });
+  });
+
+  it('toward the host: nothing the edge or Cloud Run added, nor what a proxy says of the client', () => {
+    const incoming = new Headers({ authorization: 'Bearer pass', ...EDGE_ADDED });
+    expect(Object.fromEntries(towardHost(incoming, {}))).toEqual({
+      authorization: 'Bearer pass',
       'accept-encoding': 'identity',
     });
   });

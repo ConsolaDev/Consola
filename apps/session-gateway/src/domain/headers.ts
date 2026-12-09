@@ -21,6 +21,28 @@ export const HOP_BY_HOP = [
   'upgrade',
 ] as const;
 
+/**
+ * The request's id, which the gateway's logs carry and its answers name: the browser's own, or
+ * one the gateway made. It is the gateway's, and never reaches a sandbox.
+ */
+export const REQUEST_ID = 'x-request-id';
+
+/**
+ * What the edge (Cloudflare) and Cloud Run add to a request, beside the `cf-*` family
+ * (`isProxyFamily`). None of it may reach a sandbox, whose host and link pages are untrusted code:
+ * `cf-connecting-ip` is the person's address, and `x-serverless-authorization`, signature stripped,
+ * still carries the edge account's claims.
+ */
+export const EDGE_HEADERS = [
+  'x-serverless-authorization',
+  'x-cloud-trace-context',
+  'cdn-loop',
+] as const;
+
+/** Whether `name` is of a family only proxies send: `x-forwarded-*`, and the edge's `cf-*`. */
+export const isProxyFamily = (name: string): boolean =>
+  name.startsWith('x-forwarded-') || name.startsWith('cf-');
+
 /** The names a `Connection` header lists, which are this hop's too. */
 function connectionListed(headers: Headers): Set<string> {
   return new Set(
@@ -35,8 +57,9 @@ function connectionListed(headers: Headers): Set<string> {
  * Headers a request never carries to the host: the hop's; the address the browser asked for
  * (`host`, which the gateway's request names for itself) and the body's length, which the
  * gateway's request states again; a browser's cookies, which are no host's; what the browser
- * accepts compressed, since the gateway asks for the body as it is; and what a proxy says of the
- * client, which the host has no use for.
+ * accepts compressed, since the gateway asks for the body as it is; what a proxy says of the
+ * client, which the host has no use for, and what the edge adds (`EDGE_HEADERS`); and the
+ * request's id (`REQUEST_ID`), the gateway's own.
  */
 const NEVER_TOWARD_HOST = new Set<string>([
   ...HOP_BY_HOP,
@@ -46,6 +69,8 @@ const NEVER_TOWARD_HOST = new Set<string>([
   'accept-encoding',
   'forwarded',
   'x-real-ip',
+  ...EDGE_HEADERS,
+  REQUEST_ID,
 ]);
 
 /**
@@ -58,7 +83,7 @@ export function towardHost(incoming: Headers, sandbox: HostHeaders): Headers {
   const listed = connectionListed(incoming);
   const headers = new Headers();
   for (const [name, value] of incoming) {
-    if (NEVER_TOWARD_HOST.has(name) || listed.has(name) || name.startsWith('x-forwarded-')) {
+    if (NEVER_TOWARD_HOST.has(name) || listed.has(name) || isProxyFamily(name)) {
       continue;
     }
     headers.set(name, value);

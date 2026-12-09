@@ -5,6 +5,7 @@ import type { z } from '@hono/zod-openapi';
 import { generateDrizzleJson, generateMigration } from 'drizzle-kit/api';
 import { drizzle } from 'drizzle-orm/pglite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { memoryLog } from '@consola/logging/testing';
 import type { WorkspaceRole } from '../../../shared/workspaceRole.js';
 import type { GitHubApp, InstallationStore } from '../../application/gitHubPorts.js';
 import type { MembershipReader } from '../../application/ports.js';
@@ -39,7 +40,7 @@ let installations: InstallationStore;
 let stores: ReturnType<typeof createGitHubStores>;
 let app: OpenAPIHono;
 let roles: Map<string, WorkspaceRole>;
-const lines: string[] = [];
+let lines = memoryLog();
 
 const membership: MembershipReader = {
   roleOf: async (personId, workspaceId) => roles.get(`${workspaceId}/${personId}`) ?? null,
@@ -97,9 +98,6 @@ const SIGNING_SECRET = 'sprocket-test-secret-that-is-long-enough-to-sign-with';
 function build(
   configured: { github: boolean; webhooks: boolean } = { github: true, webhooks: true },
 ) {
-  const log = (line: string) => {
-    lines.push(line);
-  };
   const built = new OpenAPIHono();
   registerGitHubRoutes(built, {
     // The session says who is asking, with Sprocket active: the person's one session, unless
@@ -120,7 +118,7 @@ function build(
     webhooks: {
       signatures: configured.webhooks ? createWebhookSignatures(SECRET) : null,
       events: stores.events,
-      log: { info: log, warn: log },
+      log: lines.log,
     },
   });
   return built;
@@ -140,7 +138,7 @@ beforeEach(async () => {
     ['sprocket/lee', 'member'],
   ]);
   reachable = [];
-  lines.length = 0;
+  lines = memoryLog();
   forgotten.length = 0;
   app = build();
 });
@@ -484,7 +482,7 @@ describe("GitHub's routes", () => {
 
       const again = await post(signed(pullRequest));
       expect(await declared(postGitHubWebhook, again)).toEqual({ error: 'duplicate_delivery' });
-      expect(lines).toEqual([
+      expect(lines.messages()).toEqual([
         'Recorded GitHub delivery 72d3162e-cc78-11e3-81ab-4c9367dc0958 (pull_request) for workspace sprocket (installation 41).',
         'Refused GitHub delivery 72d3162e-cc78-11e3-81ab-4c9367dc0958 (pull_request): workspace sprocket (installation 41) had it already.',
       ]);
@@ -552,7 +550,7 @@ describe("GitHub's routes", () => {
       );
       expect(answer.status).toBe(503);
       expect(await declared(postGitHubWebhook, answer)).toEqual({ error: 'unavailable' });
-      expect(lines.join('\n')).not.toContain('payload-text');
+      expect(lines.text()).not.toContain('payload-text');
     });
   });
 });
