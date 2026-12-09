@@ -107,7 +107,13 @@ export async function startGateway(
             },
     },
   );
-  const served = await serveGateway({ gateway, port: config.port, host: config.host, log });
+  const served = await serveGateway({
+    gateway,
+    port: config.port,
+    host: config.host,
+    forwardedHostHeader: config.forwardedHostHeader,
+    log,
+  });
   const timer = setInterval(() => {
     void gateway.sockets.check();
   }, options.checkEveryMs ?? SOCKET_CHECK_EVERY_MS);

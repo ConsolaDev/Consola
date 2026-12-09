@@ -4,7 +4,7 @@ import { organization } from 'better-auth/plugins';
 import type { TestHelpers } from 'better-auth/plugins';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { closedPaths } from './accounts/adapters/auth/betterAuth.js';
+import { closedPaths, PROVIDER_TOKEN_PATHS } from './accounts/adapters/auth/betterAuth.js';
 import { schema } from './accounts/adapters/persistence/schema.js';
 import { WORKSPACE_HEADER } from './shared/workspaceHeader.js';
 import { slackPersonLinks } from './company/adapters/persistence/slackTables.js';
@@ -116,6 +116,7 @@ function stubGoogleToken(claims: Record<string, unknown>) {
     }
     return Response.json({
       access_token: 'sprocket-access-token',
+      refresh_token: 'sprocket-refresh-token',
       token_type: 'Bearer',
       expires_in: 3600,
       scope: 'openid email profile',
@@ -3050,6 +3051,22 @@ describe('routes', () => {
     ]);
   });
 
+  it("Better Auth's routes that would hand a session its provider tokens are closed", async () => {
+    const dana = await signIn('dana@acme.test', 'Dana Ortiz');
+    expect(PROVIDER_TOKEN_PATHS).toEqual(['/get-access-token', '/refresh-token', '/account-info']);
+
+    for (const path of PROVIDER_TOKEN_PATHS) {
+      for (const method of ['GET', 'POST']) {
+        const response = await harness.app.request(`/api/auth${path}`, {
+          method,
+          headers: fromBrowser(dana.headers),
+          body: method === 'POST' ? JSON.stringify({ providerId: 'google' }) : null,
+        });
+        expect(response.status, `${method} ${path}`).toBe(404);
+      }
+    }
+  });
+
   it("every one of Better Auth's organisation routes is closed", async () => {
     const dana = await signIn('dana@acme.test', 'Dana Ortiz');
     const workspace = await makeWorkspace(dana.headers);
@@ -3210,6 +3227,30 @@ describe('a workspace written straight into the tables', () => {
   });
 });
 
+/** The tokens stored for the account a person signs in with through `providerId`, as stored. */
+async function storedTokens(providerId: string) {
+  const rows = await db()
+    .select({
+      accessToken: schema.account.accessToken,
+      refreshToken: schema.account.refreshToken,
+      idToken: schema.account.idToken,
+    })
+    .from(schema.account)
+    .where(eq(schema.account.providerId, providerId));
+  expect(rows).toHaveLength(1);
+  return rows[0];
+}
+
+/** What an account keeps of the tokens its provider handed over: none. */
+const NO_TOKENS = { accessToken: null, refreshToken: null, idToken: null };
+
+/** Tokens as an earlier build stored them: in plain text. */
+const PLAIN_TOKENS = {
+  accessToken: 'ya29.sprocket-plain-access-token',
+  refreshToken: '1//sprocket-plain-refresh-token',
+  idToken: 'eyJhbGciOiJub25lIn0.sprocket-plain-id-token.',
+};
+
 describe('Google sign-in', () => {
   it('starting Google sign-in points Google back at the web origin', async () => {
     const response = await startGoogleSignIn();
@@ -3290,6 +3331,73 @@ describe('Google sign-in', () => {
     expect(await db().select().from(schema.session)).toHaveLength(1);
   });
 
+  describe('during early access', () => {
+    beforeEach(async () => {
+      await restart({ ALLOWED_EMAIL_DOMAINS: 'sprocket.test' });
+    });
+
+    it('signs in an address at an allowed domain', async () => {
+      stubGoogleToken({
+        sub: 'google-dana',
+        email: 'dana@sprocket.test',
+        email_verified: true,
+        name: 'Dana Ortiz',
+      });
+      const back = await returnFromGoogle(await beginGoogleSignIn());
+
+      expect(back.status).toBe(302);
+      expect(back.location?.searchParams.get('error')).toBeNull();
+      expect(await db().select().from(schema.session)).toHaveLength(1);
+    });
+
+    it('sends any other domain back to the web app saying why, and makes no account', async () => {
+      const signIn = await beginGoogleSignIn();
+      stubGoogleToken({
+        sub: 'google-sam',
+        email: 'sam@example.test',
+        email_verified: true,
+        name: 'Sam Reyes',
+      });
+
+      const { status, location } = await returnFromGoogle(signIn);
+
+      expect(status).toBe(302);
+      expect(location?.origin).toBe(webOrigin());
+      expect(location?.searchParams.get('error')).toBe('early_access_only');
+      expect(await db().select().from(schema.user)).toEqual([]);
+      expect(await db().select().from(schema.session)).toEqual([]);
+    });
+
+    it('gives an account made before the rule no new session', async () => {
+      // Written past Better Auth's hooks, as an account made while every domain was allowed.
+      await db().insert(schema.user).values({
+        id: 'sam',
+        name: 'Sam Reyes',
+        email: 'sam@example.test',
+        emailVerified: true,
+      });
+      await expect(test.login({ userId: 'sam' })).rejects.toThrow(
+        'Consola Cloud is in early access',
+      );
+      expect(await db().select().from(schema.session)).toEqual([]);
+    });
+
+    it('lets a session open at a domain no longer allowed reach nothing', async () => {
+      const dana = await signIn('dana@sprocket.test', 'Dana Ortiz');
+      await makeWorkspace(dana.headers);
+      expect((await get('/api/me', dana.headers)).status).toBe(200);
+
+      await db()
+        .update(schema.user)
+        .set({ email: 'dana@example.test' })
+        .where(eq(schema.user.id, dana.personId));
+
+      const signedOut = { status: 401, body: { error: 'signed_out' } };
+      expect(await get('/api/me', dana.headers)).toEqual(signedOut);
+      expect(await get('/api/workspaces', dana.headers)).toEqual(signedOut);
+    });
+  });
+
   it('replaying a finished Google sign-in goes back to the web app with an error', async () => {
     stubGoogleToken({
       sub: 'google-dana',
@@ -3322,6 +3430,46 @@ describe('Google sign-in', () => {
     expect(location?.searchParams.get('error')).toBe('state_mismatch');
     expect(await db().select().from(schema.user)).toEqual([]);
     stateLogged();
+  });
+
+  it('keeps none of the tokens Google hands over at sign-in', async () => {
+    stubGoogleToken({
+      sub: 'google-dana',
+      email: 'dana@sprocket.test',
+      email_verified: true,
+      name: 'Dana Ortiz',
+    });
+    const back = await returnFromGoogle(await beginGoogleSignIn());
+    expect(back.location?.searchParams.get('error')).toBeNull();
+
+    expect(await storedTokens('google')).toEqual(NO_TOKENS);
+  });
+
+  it('signs a person in again over tokens stored in plain text, or cleared, and keeps none', async () => {
+    stubGoogleToken({
+      sub: 'google-dana',
+      email: 'dana@sprocket.test',
+      email_verified: true,
+      name: 'Dana Ortiz',
+    });
+    const first = await returnFromGoogle(await beginGoogleSignIn());
+    const me = await get('/api/me', new Headers({ cookie: cookiesOf(first.setCookies) }));
+
+    // As a build before encryption left them, and as the migration that clears them does.
+    const empty = { accessToken: null, refreshToken: null, idToken: null };
+    for (const before of [PLAIN_TOKENS, empty]) {
+      await db().update(schema.account).set(before);
+      clientIp = nextClient();
+
+      const again = await returnFromGoogle(await beginGoogleSignIn());
+
+      expect(again.status).toBe(302);
+      expect(again.location?.searchParams.get('error')).toBeNull();
+      const signedIn = await get('/api/me', new Headers({ cookie: cookiesOf(again.setCookies) }));
+      expect(signedIn.body.user.id).toBe(me.body.user.id);
+      expect(await storedTokens('google')).toEqual(NO_TOKENS);
+    }
+    expect(await db().select().from(schema.user)).toHaveLength(1);
   });
 
   it("Better Auth's own error page sends people to the web app", async () => {
@@ -3561,6 +3709,30 @@ describe('GitHub sign-in', () => {
     ).toEqual(['github', 'google']);
   });
 
+  it('links GitHub to a person whose Google tokens are in plain text, keeping none of GitHub’s', async () => {
+    stubGoogleToken({
+      sub: 'google-dana',
+      email: 'dana@sprocket.test',
+      email_verified: true,
+      name: 'Dana Ortiz',
+    });
+    const fromGoogle = await returnFromGoogle(await beginGoogleSignIn());
+    const first = await get('/api/me', new Headers({ cookie: cookiesOf(fromGoogle.setCookies) }));
+    vi.restoreAllMocks();
+    await db()
+      .update(schema.account)
+      .set(PLAIN_TOKENS)
+      .where(eq(schema.account.providerId, 'google'));
+
+    stubGitHub(dana, verified);
+    const fromGitHub = await returnFromGitHub(await beginGitHubSignIn());
+
+    expect(fromGitHub.location?.searchParams.get('error')).toBeNull();
+    const again = await get('/api/me', new Headers({ cookie: cookiesOf(fromGitHub.setCookies) }));
+    expect(again.body.user.id).toBe(first.body.user.id);
+    expect(await storedTokens('github')).toEqual(NO_TOKENS);
+  });
+
   it('never logs the sign-in app’s secret or what GitHub answered', async () => {
     const log = logged();
     stubGitHub(dana, verified);
@@ -3621,6 +3793,19 @@ describe('signing in with an emailed code', () => {
     expect(message?.text).toContain('localhost:5175');
     expect(message?.text).toContain('10 minutes');
     expect(message?.html).toContain(code);
+  });
+
+  it('during early access, emails no code to another domain, and says why', async () => {
+    await restart({ ALLOWED_EMAIL_DOMAINS: 'sprocket.test' }, mailer);
+
+    const refused = await sendCode('sam@example.test');
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: 'early_access_only' });
+    expect(mailer.sent).toEqual([]);
+    expect(await db().select().from(schema.verification)).toEqual([]);
+
+    expect((await sendCode('Dana@Sprocket.test')).status).toBe(200);
+    expect((await signedInAs('dana@sprocket.test', 'Dana Ortiz')).me.status).toBe(200);
   });
 
   it('keeps no code as it was sent', async () => {
@@ -3760,6 +3945,130 @@ describe('the session cookie', () => {
     await restart({ PUBLIC_URL: 'https://cloud.sprocket.test' });
     const { attributes } = (await harness.auth.$context).authCookies.sessionToken;
     expect(attributes).toMatchObject({ httpOnly: true, sameSite: 'lax', secure: true });
+  });
+});
+
+/**
+ * A browser's cookies, as it keeps them: each one a response sets, until its `Max-Age` (or else
+ * its `Expires`) runs out by the clock, a later one of the same name replacing it.
+ */
+function cookieJar() {
+  const kept = new Map<string, { pair: string; until: number }>();
+  const attribute = (attributes: string[], name: string) =>
+    attributes.find((part) => part.toLowerCase().startsWith(`${name}=`))?.slice(name.length + 1);
+  return {
+    keep(setCookies: string[]) {
+      for (const setCookie of setCookies) {
+        const [pair = '', ...attributes] = setCookie.split(';').map((part) => part.trim());
+        const name = pair.slice(0, pair.indexOf('='));
+        const maxAge = attribute(attributes, 'max-age');
+        const expires = attribute(attributes, 'expires');
+        let until = Number.POSITIVE_INFINITY;
+        if (maxAge !== undefined) until = Date.now() + Number(maxAge) * 1000;
+        else if (expires !== undefined) until = Date.parse(expires);
+        if (until <= Date.now()) kept.delete(name);
+        else kept.set(name, { pair, until });
+      }
+    },
+    /** The `Cookie` header it sends now: every cookie whose time has not run out. */
+    cookie(): string {
+      return [...kept.values()]
+        .flatMap((each) => (each.until > Date.now() ? [each.pair] : []))
+        .join('; ');
+    },
+  };
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+
+describe('a session in use', () => {
+  let signedInAt: number;
+  let browser: ReturnType<typeof cookieJar>;
+
+  /** The clock, `days` after signing in. */
+  const onDay = (days: number) => vi.setSystemTime(signedInAt + days * DAY);
+
+  /** `path` asked as the browser asks it now, which keeps what the answer sets. */
+  async function visit(path: string) {
+    const response = await harness.app.request(path, { headers: { cookie: browser.cookie() } });
+    browser.keep(response.headers.getSetCookie());
+    return response;
+  }
+
+  beforeEach(async () => {
+    // Only `Date` is faked, so the days go by in a moment while every timer runs as ever.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    signedInAt = Date.parse('2026-12-01T09:00:00Z');
+    vi.setSystemTime(signedInAt);
+    // Signed in for real, with an emailed code, so the browser holds the cookie sign-in sets.
+    const mailer = recordingMailer();
+    await restart({}, mailer);
+    const email = 'dana@sprocket.test';
+    await toAuth('/email-otp/send-verification-otp', { email, type: 'sign-in' });
+    const otp = /\b(\d{6})\b/.exec(mailer.sent.at(-1)?.text ?? '')?.[1] ?? '';
+    const signedIn = await toAuth('/sign-in/email-otp', { email, otp });
+    expect(signedIn.status).toBe(200);
+    browser = cookieJar();
+    browser.keep(signedIn.headers.getSetCookie());
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('outlives its first 7 days while it is used every day', async () => {
+    const statuses: number[] = [];
+    for (let day = 1; day <= 14; day += 1) {
+      onDay(day);
+      statuses.push((await visit('/api/me')).status);
+    }
+    expect(statuses).toEqual(Array.from({ length: 14 }, () => 200));
+  });
+
+  it('used on day 6, still works on day 10', async () => {
+    onDay(6);
+    expect((await visit('/api/me')).status).toBe(200);
+    onDay(10);
+    expect((await visit('/api/me')).status).toBe(200);
+  });
+
+  it('sends the renewed cookie, with its new expiry, on the answer that extends it', async () => {
+    const context = await harness.auth.$context;
+    const { name } = context.authCookies.sessionToken;
+    const { expiresIn } = context.sessionConfig;
+    const before = browser.cookie();
+
+    onDay(2);
+    const response = await visit('/api/me');
+    expect(response.status).toBe(200);
+    // The session's cookie alone, for 7 days from now.
+    const setCookies = response.headers.getSetCookie();
+    expect(setCookies.map((setCookie) => setCookie.slice(0, setCookie.indexOf('=')))).toEqual([
+      name,
+    ]);
+    expect(setCookieNamed(setCookies, name)).toContain(`Max-Age=${expiresIn}`);
+    // The same session, extended: the cookie holds the same token, and the row lasts as long.
+    expect(browser.cookie()).toBe(before);
+    const stored = await db().select({ expiresAt: schema.session.expiresAt }).from(schema.session);
+    expect(stored).toEqual([{ expiresAt: new Date(Date.now() + expiresIn * 1000) }]);
+  });
+
+  it('sends no cookie on an answer that extends nothing', async () => {
+    // Better Auth extends a session in use about once a day.
+    onDay(0.5);
+    const unchanged = await visit('/api/me');
+    expect(unchanged.status).toBe(200);
+    expect(unchanged.headers.getSetCookie()).toEqual([]);
+
+    // Nor when the session has ended: its cookie is left to run out.
+    onDay(2);
+    await db().delete(schema.session);
+    const ended = await visit('/api/me');
+    expect(ended.status).toBe(401);
+    expect(ended.headers.getSetCookie()).toEqual([]);
+
+    // Nor to someone with no cookie at all.
+    expect((await harness.app.request('/api/me')).headers.getSetCookie()).toEqual([]);
   });
 });
 

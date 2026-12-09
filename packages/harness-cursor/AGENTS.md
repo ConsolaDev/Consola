@@ -10,20 +10,15 @@ are relative to `packages/harness-cursor`.
 Cursor as a harness: its driver and run adapter over the Cursor SDK
 (`@cursor/sdk`), with its sign-in, status, skills, usage and text generation,
 and what a browser shows of it. It is t3code's `provider-cursor`, forked out of
-the last copy of t3 (at t3's `c1bc3845`) by 42.10 (Linear CON-178) of project
-42 ("The t3 fork"), with Muse Code's (`packages/harness-muse`) in the same
-change.
+the last copy of t3 (at t3's `c1bc3845`), with Muse Code's
+(`packages/harness-muse`) in the same change.
 
 It is MIT, with t3's `LICENSE` (t3's notice, verbatim): it is t3's code (root
 `AGENTS.md`, "Licensing").
 
-The host does not register it, and its bundle holds none of it. Until 42.14
-(CON-182), t3's lifted server reached its Node side statically
-(`provider/builtInDrivers.ts` listed `CursorDriver`,
-`provider/ProviderOrchestrationAdapterInfrastructure.ts` merged the SDK's
-service and runner layers), and the host's bundle stubbed those modules. The
-orchestration that took its place (`@consola/orchestration`) names no harness,
-its `boundary.test.ts` walking every chain, so nothing the host runs reaches
+The host does not register it, and its bundle holds none of it. The
+orchestration (`@consola/orchestration`) names no harness, its
+`boundary.test.ts` walking every chain, so nothing the host runs reaches
 this package: the host's bundle refuses any import of it (`refuseCursor` in
 `packages/host/scripts/bundle.ts`) and fails on any `@cursor/sdk` in what it
 writes (`packages/host/AGENTS.md`, "No harness the host does not register is
@@ -38,7 +33,7 @@ dependency of this package, which goes only where something loads it (root
 `CLOSED_SOURCE_SDKS` names it and its platform binaries, `LICENSE-EXCEPTION`
 lets Consola be combined with it). No host registers this harness, so nothing
 Consola builds or hands out carries the SDK: the desktop installer carries the
-Claude Agent SDK's JavaScript alone (42.34, CON-202). The Cursor SDK joins it
+Claude Agent SDK's JavaScript alone. The Cursor SDK joins it
 when a host registers this harness, which takes three changes in
 `@consola/host`: depend on this package, stop its bundles refusing it
 (`refuseCursor` in `scripts/bundle.ts` and `scripts/bundle-machine.ts`, and the
@@ -81,8 +76,7 @@ their names are the patch's, not this package's.
   a view shows them) and `./settings` (`CursorSettings`, the instance settings).
   It does no I/O and loads in a browser: `conversation-client` reads it from
   here (its `providerClients.ts`), and `shared`'s usage limits name and order
-  Cursor's windows from it. t3's chat read it through `client-runtime`'s
-  provider registry until 42.55 (CON-223) removed both.
+  Cursor's windows from it.
 - **The Node side**, every other source file: `./server` (`CursorDriver`, the
   adapter's constructor and options), `./server/CursorSdk` (the SDK's loader
   as a service), `./server/CursorAgentSdk` and
@@ -104,7 +98,7 @@ with these changes:
   package reads.
 - `src/usageWindows.ts` is `shared`'s `usageLimits.ts` `CURSOR_USAGE_WINDOWS`,
   which the server's usage limits and `shared`'s views read; `./client`
-  exports it, and `shared` imported it from there until 42.54 (CON-222).
+  exports it.
 - `skills.test.ts` and `adapter.test.ts` take `symlinksSupported` from
   `@consola/harness-testing/symlinks`, where they took `shared`'s
   `testing/symlinks`.
@@ -116,7 +110,7 @@ with these changes:
   `tsconfig.json` (as `packages/harness-muse` has them), and
   `src/boundary.test.ts` (below).
 
-42.51 (CON-219) gave t3's names in it Consola's: identifiers, messages and
+t3's names in it are Consola's: identifiers, messages and
 temporary folders' prefixes (`consola-cursor-text-`). What keeps t3's name keeps
 it for a reason (root `AGENTS.md`, "The packages forked out of t3code"): above
 all the MCP server t3's adapters give an agent (`t3-code`) and its tools
@@ -161,14 +155,8 @@ Tests and `src/testing/` may also reach the machine and import the package's
 
 By name, `@consola/harness-cursor/<entry>`, with a `workspace:*` dependency:
 `@consola/conversation-client` alone (`providerClients.ts`, the client). The
-lifted server (`t3`: `provider/builtInDrivers.ts` the driver,
-`provider/ProviderOrchestrationAdapterInfrastructure.ts` the SDK's service and
-runner, `policy/managedProviders.ts` and `settingsSecrets.ts` the client)
-imported it too until 42.14 (CON-182), t3's `shared` (`usageLimits.ts`, the
-client's usage windows) until 42.54 (CON-222) and `client-runtime`
-(`providerClients.ts`, the client) until 42.55 (CON-223). The orchestration
-names no harness, and the host registers its harnesses itself, never this
-one.
+orchestration names no harness, and the host registers its harnesses itself,
+never this one.
 
 ## Toolchain and checks
 
@@ -188,8 +176,7 @@ CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`), and
 `pnpm test` runs it. Its tests load the SDK only through `server/sdk.ts`, as
 the code does (some stand in for the loader: `vi.mock("./sdk.ts")`, a fake
 `createRequire`), and run a fake worker in a child Node process where the
-runner needs one. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it like
-Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
-`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
-the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
+runner needs one. Biome, Oxlint and CodeQL read it like Consola's own code
+(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the rules
+t3's code has a backlog of warn in the forks alone (`oxlint.config.mts`,
 `FORKS`).

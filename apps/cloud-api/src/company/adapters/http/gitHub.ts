@@ -18,7 +18,7 @@ import type {
 } from '../../application/gitHubPorts.js';
 import type { AgentRunPorts, Clock, Log, MembershipReader } from '../../application/ports.js';
 import { installationSettingsUrl, readGitHubId } from '../../domain/connections.js';
-import { requireCaller } from './caller.js';
+import { answerSetting, requireCaller } from './caller.js';
 import type { WhoIsAsking } from './caller.js';
 import {
   deleteGitHubInstallation,
@@ -172,7 +172,7 @@ export function registerGitHubRoutes(app: OpenAPIHono, deps: GitHubRouteDeps): v
       const chosen = choice === undefined ? '' : `&choice=${encodeURIComponent(choice)}`;
       return to(`${publicUrl}/?github=${result}${chosen}${CONNECTIONS_PAGE}`);
     };
-    const signedIn = await whoIsAsking(c.req.raw.headers);
+    const signedIn = await whoIsAsking(c.req.raw.headers, answerSetting(c));
     if (!signedIn) return back('signed_out');
 
     const query = (name: string) => c.req.query(name);

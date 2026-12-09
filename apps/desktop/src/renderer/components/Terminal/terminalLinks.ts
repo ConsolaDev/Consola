@@ -1,13 +1,17 @@
-import { routeTerminalLink } from '../../../shared/browser';
+import { linkTargetFor } from '../../../shared/browser';
 import { browserBridge } from '../../services/browserBridge';
 import { usePreferencesStore } from '../../stores/preferencesStore';
 import { useSidePanelStore } from '../../stores/sidePanelStore';
 
 /**
  * Open a link clicked in a session's terminal, in its Browser tab or in the
- * OS browser, by the person's rule (`Preferences.terminalLinks`)
- * and whether Shift was held. The rule is read at the click, so a change in
- * Settings applies to links already on screen.
+ * person's default browser, by their choice (`Preferences.linkTarget`) and the
+ * click (`linkTargetFor`: ⌘, Ctrl, Shift, Alt or a middle-click sends it to
+ * the default browser either way). The choice is read at the click, so a
+ * change in Settings applies to links already on screen.
+ *
+ * xterm hands over the mouseup of any click on a link, whatever its keys and
+ * button, so the event is the click the person made.
  *
  * The system route is a `window.open(uri)`. xterm's own activation — the
  * web-links addon's and the OSC 8 one in core — calls `window.open()` with no
@@ -23,8 +27,8 @@ import { useSidePanelStore } from '../../stores/sidePanelStore';
  * through `terminalLinkHandler`, which says which session the terminal is.
  */
 export function openTerminalLink(sessionId: string, event: MouseEvent, uri: string): void {
-  const { terminalLinks } = usePreferencesStore.getState();
-  if (routeTerminalLink(uri, terminalLinks, event.shiftKey) === 'system') {
+  const { linkTarget } = usePreferencesStore.getState();
+  if (linkTargetFor(uri, linkTarget, event) === 'system') {
     window.open(uri, '_blank');
     return;
   }

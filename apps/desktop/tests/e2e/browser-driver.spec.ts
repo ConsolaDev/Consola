@@ -124,6 +124,7 @@ interface MainGlobals {
           png?: Buffer;
           screenshotError?: string;
         }>;
+        isConnected(guest: unknown): boolean;
       };
     };
   };
@@ -197,16 +198,23 @@ function snapshotOf(
   );
 }
 
+/**
+ * What main sees of the page at `urlPrefix`. Its debugger is main's, attached
+ * for as long as the page lives (`PageDebuggers`); the agent's connection is
+ * a session of its own through it (`agentConnected`).
+ */
 function guestFacts(app: ElectronApplication, urlPrefix: string) {
   return app.evaluate(({ BrowserWindow, webContents }, prefix) => {
     const guest = webContents
       .getAllWebContents()
       .find((c) => c.getType() === 'webview' && c.getURL().startsWith(prefix));
+    const { driver } = (globalThis as unknown as MainGlobals).__consolaTest.browserAgent;
     return {
       exists: !!guest,
       title: guest?.getTitle() ?? '',
       focused: guest?.isFocused() ?? false,
       debuggerAttached: guest?.debugger.isAttached() ?? false,
+      agentConnected: guest ? driver.isConnected(guest) : false,
       devToolsOpen: guest?.isDevToolsOpened() ?? false,
       windowFocused: BrowserWindow.getAllWindows().some((window) => window.isFocused()),
     };
@@ -362,7 +370,9 @@ test.describe('an agent call on a page', () => {
     // Everything the page does as it loads happens before the agent connects.
     await expect.poll(() => fixtures.hits('/agent-missing.png')).toBe(missingBefore + 1);
     await page.waitForTimeout(300);
-    expect((await guestFacts(app, url)).debuggerAttached).toBe(false);
+    // Main holds the page's debugger from its start; no agent is on it yet.
+    expect((await guestFacts(app, url)).debuggerAttached).toBe(true);
+    expect((await guestFacts(app, url)).agentConnected).toBe(false);
 
     const pageFocusBefore = await pageHasFocus(app, url);
     const seen = await snapshotOf(app, tabId, true);
@@ -407,7 +417,7 @@ test.describe('an agent call on a page', () => {
     const facts = await guestFacts(app, url);
     expect(facts.focused).toBe(false);
     expect(facts.windowFocused).toBe(false);
-    expect(facts.debuggerAttached).toBe(true);
+    expect(facts.agentConnected).toBe(true);
     expect(
       (await page.evaluate((id) => window.browserAPI.get(id), seeded.alpha)).tabs[0],
     ).toMatchObject({ live: true, agentActive: true });
@@ -576,21 +586,23 @@ test.describe('an agent call on a page', () => {
     const first = await snapshotOf(app, tabId);
     expect(first.error).toBeUndefined();
     expect(first.consoleErrors).toContain('fixture: something broke');
-    expect((await guestFacts(app, url)).debuggerAttached).toBe(true);
+    expect((await guestFacts(app, url)).agentConnected).toBe(true);
 
     // The person opens DevTools on the page while a call is waiting on it.
     await startWaitingCall(app, tabId);
     await setDevToolsOpen(app, url, true);
     expect((await guestFacts(app, url)).devToolsOpen).toBe(true);
-    // The person wins: the agent's attachment is gone, and its waiting step
+    // The person wins: the agent's connection is gone, and its waiting step
     // is cut off with the reason rather than Playwright's "Target closed".
-    await expect.poll(async () => (await guestFacts(app, url)).debuggerAttached).toBe(false);
+    // Main's own attachment stays, as it does for as long as the page lives.
+    await expect.poll(async () => (await guestFacts(app, url)).agentConnected).toBe(false);
     await expect.poll(() => waitingOutcome(app)).toBe(devToolsOpen);
+    expect((await guestFacts(app, url)).debuggerAttached).toBe(true);
 
-    // While it stays open, every call is refused, and none attaches.
+    // While it stays open, every call is refused, and none connects.
     const refused = await snapshotOf(app, tabId);
     expect(refused.error).toBe(devToolsOpen);
-    expect((await guestFacts(app, url)).debuggerAttached).toBe(false);
+    expect((await guestFacts(app, url)).agentConnected).toBe(false);
 
     // Closed again, the agent can connect, and is not told twice what it was told.
     await setDevToolsOpen(app, url, false);

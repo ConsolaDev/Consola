@@ -1,24 +1,37 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CdpRelay, DEVTOOLS_OPEN_MESSAGE } from './CdpRelay';
+import { CdpRelay, DEVTOOLS_OPEN_MESSAGE, NOT_HELD_MESSAGE } from './CdpRelay';
 import type { CdpRelayOptions, RelayGuest } from './CdpRelay';
 import { PAGE_SESSION_ID } from './cdpRelayProtocol';
 
 type Message = Record<string, unknown>;
 
-/** A stand-in for `webContents.debugger`: one page, answering every command with `{}`. */
+/** The session Chromium gives the relay on the page, through main's attachment. */
+const AGENT_SESSION = 'AGENT-SESSION';
+
+/**
+ * A stand-in for `webContents.debugger`, attached by main (`PageDebuggers`):
+ * one page, answering every command with `{}`. Main's own session is the one
+ * with no id; the relay's is `AGENT_SESSION`.
+ */
 class FakeDebugger extends EventEmitter {
-  attached = false;
-  attachedWith: string | undefined;
+  attached = true;
+  attachCalls = 0;
   detachCalls = 0;
-  attachError: string | undefined;
+  /** Sessions the relay asked to open on the page, by target. */
+  readonly opened: string[] = [];
+  /** Sessions the relay ended. */
+  readonly ended: string[] = [];
+  /** Why opening a session fails, if it does. */
+  openError: string | undefined;
+  /** Holds the answer to opening a session until called, when set. */
+  holdOpen: ((release: () => void) => void) | undefined;
   readonly commands: Array<{ method: string; params: unknown; sessionId?: string }> = [];
   answer: (method: string, params: unknown) => Promise<unknown> = async () => ({});
 
-  attach(version?: string) {
-    if (this.attachError) throw new Error(this.attachError);
+  attach() {
     this.attached = true;
-    this.attachedWith = version;
+    this.attachCalls += 1;
   }
 
   detach() {
@@ -37,14 +50,27 @@ class FakeDebugger extends EventEmitter {
         targetInfo: { targetId: 'GUEST-TARGET', type: 'webview', url: 'http://x/', title: 'X' },
       });
     }
+    if (method === 'Target.attachToTarget' && sessionId === undefined) {
+      const { targetId, flatten } = params as { targetId: string; flatten: boolean };
+      if (this.openError) return Promise.reject(new Error(this.openError));
+      this.opened.push(`${targetId}${flatten ? ' (flat)' : ''}`);
+      const answer = { sessionId: AGENT_SESSION };
+      const hold = this.holdOpen;
+      if (!hold) return Promise.resolve(answer);
+      return new Promise((resolve) => hold(() => resolve(answer)));
+    }
+    if (method === 'Target.detachFromTarget' && sessionId === undefined) {
+      this.ended.push((params as { sessionId: string }).sessionId);
+      return Promise.resolve({});
+    }
     this.commands.push(
       sessionId === undefined ? { method, params } : { method, params, sessionId },
     );
     return this.answer(method, params);
   }
 
-  /** What Electron emits for a page event; `sessionId` is empty for the page itself. */
-  emitEvent(method: string, params: unknown, sessionId = '') {
+  /** What Electron emits for an event; `sessionId` is empty for main's own session. */
+  emitEvent(method: string, params: unknown, sessionId = AGENT_SESSION) {
     this.emit('message', {}, method, params, sessionId);
   }
 }
@@ -117,10 +143,14 @@ function open(options: CdpRelayOptions = {}) {
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 describe('CdpRelay as Playwright’s transport', () => {
-  it('attaches to the page’s debugger, at protocol 1.3', () => {
-    const { fake } = open();
-    expect(fake.attached).toBe(true);
-    expect(fake.attachedWith).toBe('1.3');
+  it('shares main’s attachment through a session of its own on the page, never attaching itself', async () => {
+    const ensureAttached = vi.fn();
+    const { fake } = open({ ensureAttached });
+    expect(ensureAttached).toHaveBeenCalledOnce();
+    await settle();
+    expect(fake.opened).toEqual(['GUEST-TARGET (flat)']);
+    expect(fake.attachCalls).toBe(0);
+    expect(fake.detachCalls).toBe(0);
   });
 
   it('answers through onmessage, never inside send', async () => {
@@ -155,9 +185,14 @@ describe('CdpRelay as Playwright’s transport', () => {
       result: { result: { type: 'number', value: 2 } },
       sessionId: PAGE_SESSION_ID,
     });
-    // With its user gesture taken off: an agent's script opens no chooser.
+    // On the relay's own session, with its user gesture taken off: an agent's
+    // script opens no chooser.
     expect(fake.commands).toEqual([
-      { method: 'Runtime.evaluate', params: { expression: '1+1', userGesture: false } },
+      {
+        method: 'Runtime.evaluate',
+        params: { expression: '1+1', userGesture: false },
+        sessionId: AGENT_SESSION,
+      },
     ]);
   });
 
@@ -184,13 +219,52 @@ describe('CdpRelay as Playwright’s transport', () => {
     expect(fake.commands).toEqual([]);
     await relay.setFocusEmulation(true);
     await relay.setFocusEmulation(false);
+    // On the relay's session, so it ends with the agent's connection whatever happens.
     expect(fake.commands).toEqual([
-      { method: 'Emulation.setFocusEmulationEnabled', params: { enabled: true } },
-      { method: 'Emulation.setFocusEmulationEnabled', params: { enabled: false } },
+      {
+        method: 'Emulation.setFocusEmulationEnabled',
+        params: { enabled: true },
+        sessionId: AGENT_SESSION,
+      },
+      {
+        method: 'Emulation.setFocusEmulationEnabled',
+        params: { enabled: false },
+        sessionId: AGENT_SESSION,
+      },
     ]);
   });
 
-  it('delivers the debugger’s events, under the page session or the child’s own', async () => {
+  it('answers Playwright’s media emulation itself: main’s colour scheme stays', async () => {
+    const { fake, call, announce } = open();
+    await announce();
+    const reply = await call(
+      2,
+      'Emulation.setEmulatedMedia',
+      { features: [{ name: 'prefers-color-scheme', value: 'light' }] },
+      PAGE_SESSION_ID,
+    );
+    expect(reply).toEqual({ id: 2, result: {}, sessionId: PAGE_SESSION_ID });
+    expect(fake.commands).toEqual([]);
+  });
+
+  it('never lets main’s own session reach Playwright', async () => {
+    const { fake, announce, received } = open();
+    await announce();
+    received.length = 0;
+    // What main's session hears: its own events, and the relay's session opening.
+    fake.emitEvent('Page.loadEventFired', { timestamp: 1 }, '');
+    fake.emitEvent(
+      'Target.attachedToTarget',
+      { sessionId: AGENT_SESSION, targetInfo: { targetId: 'GUEST-TARGET', type: 'webview' } },
+      '',
+    );
+    // Main's colour scheme reaches no session of the agent's.
+    fake.emitEvent('Runtime.executionContextCreated', { context: { id: 9 } }, 'MAIN-OTHER');
+    await settle();
+    expect(received).toEqual([]);
+  });
+
+  it('delivers the relay session’s events, under the page session or the child’s own', async () => {
     const { fake, announce, until } = open();
     await announce();
     fake.emitEvent('Target.attachedToTarget', {
@@ -247,20 +321,50 @@ describe('CdpRelay as Playwright’s transport', () => {
 });
 
 describe('CdpRelay lifetime', () => {
-  it('surfaces a failed attach and leaves nothing behind', () => {
+  it('refuses a page whose debugger main does not hold, and attaches nothing itself', () => {
     const fake = new FakeDebugger();
-    fake.attachError = 'Another debugger is already attached to this target';
-    expect(() => CdpRelay.open(guestOf(fake))).toThrow(
-      'Could not attach to the page: Another debugger is already attached to this target',
-    );
+    fake.attached = false;
+    expect(() => CdpRelay.open(guestOf(fake))).toThrow(NOT_HELD_MESSAGE);
+    expect(fake.attachCalls).toBe(0);
     expect(fake.listenerCount('message')).toBe(0);
     expect(fake.listenerCount('detach')).toBe(0);
   });
 
-  it('refuses a page whose debugger something else already holds, leaving it attached', () => {
+  it('asks main to hold the debugger first, then shares what main attached', async () => {
     const fake = new FakeDebugger();
-    fake.attached = true;
-    expect(() => CdpRelay.open(guestOf(fake))).toThrow(/already in use/);
+    fake.attached = false;
+    const relay = CdpRelay.open(guestOf(fake), { ensureAttached: () => fake.attach() });
+    relays.push(relay);
+    await settle();
+    expect(fake.opened).toEqual(['GUEST-TARGET (flat)']);
+    expect(relay.isClosed).toBe(false);
+  });
+
+  it('closes, with the reason, when its session cannot be opened', async () => {
+    const fake = new FakeDebugger();
+    fake.openError = 'No target with given id found';
+    const onClose = vi.fn();
+    const relay = CdpRelay.open(guestOf(fake), { onClose });
+    relays.push(relay);
+    await settle();
+    expect(relay.isClosed).toBe(true);
+    expect(onClose).toHaveBeenCalledWith(
+      'Could not attach to the page: No target with given id found',
+    );
+    expect(fake.detachCalls).toBe(0);
+  });
+
+  it('ends a session that arrives after it closed, as it arrives', async () => {
+    const fake = new FakeDebugger();
+    let release = () => {};
+    fake.holdOpen = (go) => (release = go);
+    const relay = CdpRelay.open(guestOf(fake));
+    await settle();
+    relay.close();
+    expect(fake.ended).toEqual([]);
+    release();
+    await settle();
+    expect(fake.ended).toEqual([AGENT_SESSION]);
     expect(fake.detachCalls).toBe(0);
   });
 
@@ -271,24 +375,29 @@ describe('CdpRelay lifetime', () => {
     const guest = guestOf(fake);
     guest.devToolsOpen = true;
     expect(() => CdpRelay.open(guest)).toThrow(DEVTOOLS_OPEN_MESSAGE);
-    expect(fake.attached).toBe(false);
+    expect(fake.opened).toEqual([]);
     expect(guest.listenerCount('devtools-opened')).toBe(0);
   });
 
-  it('closes when the person opens DevTools on the page', () => {
+  it('closes when the person opens DevTools on the page, ending its session and nothing of main’s', async () => {
     const { relay, guest, fake, onclose, onClose } = open();
+    await settle();
     guest.emit('devtools-opened');
     expect(relay.isClosed).toBe(true);
-    expect(fake.detachCalls).toBe(1);
+    expect(fake.ended).toEqual([AGENT_SESSION]);
+    expect(fake.detachCalls).toBe(0);
+    expect(fake.attached).toBe(true);
     expect(onclose).toHaveBeenCalledWith(DEVTOOLS_OPEN_MESSAGE);
     expect(onClose).toHaveBeenCalledWith(DEVTOOLS_OPEN_MESSAGE);
   });
 
-  it('close() detaches once and tells Playwright and main, once', async () => {
+  it('close() ends its session once, never main’s attachment, and tells Playwright and main, once', async () => {
     const { relay, guest, fake, onClose, onclose, received } = open();
+    await settle();
     relay.close('The tab was closed.');
     relay.close();
-    expect(fake.detachCalls).toBe(1);
+    expect(fake.ended).toEqual([AGENT_SESSION]);
+    expect(fake.detachCalls).toBe(0);
     expect(fake.listenerCount('message')).toBe(0);
     expect(fake.listenerCount('detach')).toBe(0);
     expect(guest.listenerCount('devtools-opened')).toBe(0);
@@ -301,7 +410,7 @@ describe('CdpRelay lifetime', () => {
     await expect(relay.setFocusEmulation(true)).rejects.toThrow(/closed/);
   });
 
-  it('tells main before Playwright, and one listener failing does not silence the other', () => {
+  it('tells main before Playwright, and one listener failing does not silence the other', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const order: string[] = [];
     const fake = new FakeDebugger();
@@ -315,9 +424,11 @@ describe('CdpRelay lifetime', () => {
       order.push('playwright');
       throw new Error('playwright failed');
     };
+    await settle();
     expect(() => relay.close('The tab was closed.')).not.toThrow();
     expect(order).toEqual(['main', 'playwright']);
-    expect(fake.detachCalls).toBe(1);
+    expect(fake.ended).toEqual([AGENT_SESSION]);
+    expect(fake.detachCalls).toBe(0);
     warn.mockRestore();
   });
 
@@ -335,15 +446,15 @@ describe('CdpRelay lifetime', () => {
     expect(received).toEqual([]);
   });
 
-  // `webContents.debugger` is shared: once Chromium has ended the relay's
-  // attachment, a detach from the relay could only end someone else's.
-  it('closes when its page is destroyed, reading nothing off it', () => {
+  it('closes when its page is destroyed, reading nothing off it', async () => {
     const { guest, relay, onClose, onclose, fake } = open();
+    await settle();
     expect(() => guest.destroy()).not.toThrow();
     expect(relay.isClosed).toBe(true);
     expect(onClose).toHaveBeenCalledOnce();
     expect(onclose).toHaveBeenCalledOnce();
-    // The attachment ended with the page.
+    // The attachment and the session ended with the page.
+    expect(fake.ended).toEqual([]);
     expect(fake.detachCalls).toBe(0);
     expect(fake.listenerCount('message')).toBe(0);
   });
@@ -360,13 +471,26 @@ describe('CdpRelay lifetime', () => {
     expect(() => guest.emit('destroyed')).not.toThrow();
   });
 
-  it('closes when the debugger detaches on its own, without detaching it again', () => {
+  it('closes when main’s attachment ends on its own, ending nothing more', async () => {
     const { relay, fake, onclose, onClose } = open();
+    await settle();
     fake.emit('detach', {}, 'Replaced by DevTools');
     expect(relay.isClosed).toBe(true);
     expect(fake.detachCalls).toBe(0);
+    expect(fake.ended).toEqual([]);
     expect(onclose).toHaveBeenCalledWith(expect.stringContaining('Replaced by DevTools'));
     expect(onClose).toHaveBeenCalledWith(expect.stringContaining('Replaced by DevTools'));
+  });
+
+  it('closes when Chromium ends its session, and not when another session ends', async () => {
+    const { relay, fake, onclose } = open();
+    await settle();
+    fake.emitEvent('Target.detachedFromTarget', { sessionId: 'SOMEONE-ELSE' }, '');
+    expect(relay.isClosed).toBe(false);
+    fake.emitEvent('Target.detachedFromTarget', { sessionId: AGENT_SESSION }, '');
+    expect(relay.isClosed).toBe(true);
+    expect(fake.ended).toEqual([]);
+    expect(onclose).toHaveBeenCalledWith("The agent's session on the page ended.");
   });
 
   it('closes, rather than letting callbacks pile up, when the page stops answering', async () => {
@@ -379,7 +503,8 @@ describe('CdpRelay lifetime', () => {
     expect(relay.isClosed).toBe(false);
     relay.send({ id: 13, method: 'Runtime.releaseObject', params: {}, sessionId: PAGE_SESSION_ID });
     expect(relay.isClosed).toBe(true);
-    expect(fake.detachCalls).toBe(1);
+    expect(fake.ended).toEqual([AGENT_SESSION]);
+    expect(fake.detachCalls).toBe(0);
     expect(onclose).toHaveBeenCalledWith(expect.stringContaining('stopped answering'));
   });
 });

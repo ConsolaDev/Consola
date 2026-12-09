@@ -1,6 +1,6 @@
 import { z } from '@hono/zod-openapi';
 import type { RouteConfig } from '@hono/zod-openapi';
-import type { MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { every } from 'hono/combine';
 import { createMiddleware } from 'hono/factory';
 import { WORKSPACE_HEADER } from '../../../shared/workspaceHeader.js';
@@ -16,8 +16,23 @@ export { WORKSPACE_HEADER };
  */
 export type CompanyEnv = { Variables: { caller: Caller } };
 
-/** Who a request's session says is asking (accounts' `currentSession`), or null for none. */
-export type WhoIsAsking = (headers: Headers) => Promise<SignedInPerson | null>;
+/**
+ * Who a request's session says is asking (accounts' `currentSession`), or null for none. A read
+ * that extends the session hands its renewed cookie to `setCookie`, a `Set-Cookie` line for the
+ * answer to carry (`answerSetting`).
+ */
+export type WhoIsAsking = (
+  headers: Headers,
+  setCookie: (line: string) => void,
+) => Promise<SignedInPerson | null>;
+
+/**
+ * Where a session read on `c` sends the cookie it renews: onto `c`'s answer, beside any other, so
+ * the browser's cookie lasts as long as the session.
+ */
+export function answerSetting(c: Context): (line: string) => void {
+  return (line) => c.header('set-cookie', line, { append: true });
+}
 
 /** The workspace a request's page shows, or null when the header is missing or empty. */
 function shownWorkspaceOf(header: string | undefined): string | null {
@@ -38,7 +53,7 @@ export function requireCaller(deps: {
 }): MiddlewareHandler<CompanyEnv> {
   const { whoIsAsking, membership } = deps;
   return createMiddleware<CompanyEnv>(async (c, next) => {
-    const signedIn = await whoIsAsking(c.req.raw.headers);
+    const signedIn = await whoIsAsking(c.req.raw.headers, answerSetting(c));
     const shownWorkspaceId = shownWorkspaceOf(c.req.header(WORKSPACE_HEADER));
     const active = signedIn?.activeWorkspaceId ?? null;
     const role =

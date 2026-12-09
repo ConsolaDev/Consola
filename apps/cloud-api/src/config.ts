@@ -90,7 +90,8 @@ export type GatewayConfig = {
  * The relay (`apps/relay`), which carries a cloud run's MCP calls out to the servers its factory
  * connects, with their credentials: the secret it presents to the app's relay routes and the app
  * presents to its internal door, where its run door is, and where its internal door is. None is
- * set without the others. The secret is never logged.
+ * set without the others. The secret is never logged. Beside them, how the app signs its calls to
+ * the internal door when the platform in front of it asks (`RELAY_INTERNAL_ID_TOKEN`).
  */
 export type RelayConfig = {
   /** `RELAY_SECRET`: what the relay presents (`Authorization: Bearer`), and the app presents it. */
@@ -99,6 +100,14 @@ export type RelayConfig = {
   url: string;
   /** `RELAY_INTERNAL_URL`: the internal door's origin, the one address the app calls for MCP. */
   internalUrl: string;
+  /**
+   * `RELAY_INTERNAL_ID_TOKEN`: `google` when the internal door is a Cloud Run service that only the
+   * API's service account may invoke. Then every call to it also carries a Google ID token from
+   * the metadata server, for the door's own origin, in `X-Serverless-Authorization`, beside
+   * `Authorization: Bearer <RELAY_SECRET>`. Null when unset: the calls carry the secret alone. It
+   * names a kind of token and holds none.
+   */
+  internalIdToken: 'google' | null;
 };
 
 /**
@@ -129,6 +138,12 @@ export type CloudConfig = {
   trustedProxies: string[];
   /** The deployment's region (`REGION`), which every new workspace is made in. */
   region: Region;
+  /**
+   * `ALLOWED_EMAIL_DOMAINS`: during early access, the domains whose addresses may sign in,
+   * lowercase, each matched exactly (accounts' `joinRefusal`). Null when unset: then every
+   * verified address may.
+   */
+  allowedEmailDomains: readonly string[] | null;
   google: { clientId: string; clientSecret: string };
   /**
    * The GitHub OAuth app people sign in with (`GITHUB_SIGN_IN_CLIENT_ID`,
@@ -364,6 +379,17 @@ const oneSpelling = (address: string) =>
 /** An IPv4 address written as IPv6 (`::ffff:10.0.0.1`), in its one spelling (`::ffff:a00:1`). */
 const IPV4_AS_IPV6 = /^::ffff:[^:]+:[^:]+$/;
 
+/** A domain as an address ends: dotted labels of letters, digits and inner hyphens. */
+const EMAIL_DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+
+/** One entry of `ALLOWED_EMAIL_DOMAINS`, lowercase, or what is wrong with it. */
+function readEmailDomain(entry: string): { domain: string } | { problem: string } {
+  const domain = entry.toLowerCase();
+  if (domain.includes('@')) return { problem: 'is an address: write its domain alone' };
+  if (!EMAIL_DOMAIN.test(domain)) return { problem: 'is not a domain such as example.com' };
+  return { domain };
+}
+
 /** One entry of `TRUSTED_PROXIES`, in its one spelling, or what is wrong with it. */
 function readTrustedProxy(entry: string): { proxy: string } | { problem: string } {
   if (!ADDRESS_OR_RANGE.safeParse(entry).success) {
@@ -514,6 +540,19 @@ function relaySettingProblems(values: Record<RelaySetting, string | undefined>):
 }
 
 /**
+ * One problem when `RELAY_INTERNAL_ID_TOKEN` is set with no `RELAY_INTERNAL_URL`: it says how the
+ * app signs its calls to the relay's internal door, so it means nothing without one.
+ */
+function relayIdTokenProblems(input: Record<string, string | undefined>): string[] {
+  if (input.RELAY_INTERNAL_ID_TOKEN === undefined || input.RELAY_INTERNAL_URL !== undefined) {
+    return [];
+  }
+  return [
+    "RELAY_INTERNAL_ID_TOKEN: needs RELAY_INTERNAL_URL (and the relay's other two settings): it says how the API signs its calls to the relay's internal door",
+  ];
+}
+
+/**
  * One problem when `RELAY_SECRET` is the very value of another caller's secret: the gateway faces
  * the internet and the runner a sandbox, and a shared value would let either use the relay's
  * routes. Never quotes a value.
@@ -615,6 +654,29 @@ const rawEnv = z.object({
       return entries.flatMap((entry) => {
         const read = readTrustedProxy(entry);
         if ('proxy' in read) return [read.proxy];
+        context.addIssue({ code: 'custom', message: `"${entry}" ${read.problem}` });
+        return [];
+      });
+    })
+    .optional(),
+  ALLOWED_EMAIL_DOMAINS: z
+    .string()
+    .transform((value, context) => {
+      const entries = value
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== '');
+      if (entries.length === 0) {
+        context.addIssue({
+          code: 'custom',
+          message:
+            'names no domain: list one at least, or leave it unset to let every verified address in',
+        });
+        return z.NEVER;
+      }
+      return entries.flatMap((entry) => {
+        const read = readEmailDomain(entry);
+        if ('domain' in read) return [read.domain];
         context.addIssue({ code: 'custom', message: `"${entry}" ${read.problem}` });
         return [];
       });
@@ -727,6 +789,12 @@ const rawEnv = z.object({
     )
     .transform((value) => originOf(value) as string)
     .optional(),
+  RELAY_INTERNAL_ID_TOKEN: z
+    .enum(['google'], {
+      error:
+        "must be google (each call to the relay's internal door then carries the API's Google ID token, for a relay on Cloud Run), or unset",
+    })
+    .optional(),
   SESSION_GATEWAY_URL: z
     .string()
     .transform((value, context) => {
@@ -779,6 +847,7 @@ const OPTIONAL = [
   'REGION',
   'API_HOST',
   'TRUSTED_PROXIES',
+  'ALLOWED_EMAIL_DOMAINS',
   'PORT',
   ...RUNNER_SETTINGS,
   // Read only to be refused: a blank one, as an older `.env` leaves it, is unset.
@@ -786,6 +855,7 @@ const OPTIONAL = [
   ...POOL_SETTINGS,
   ...GATEWAY_SETTINGS,
   ...RELAY_SETTINGS,
+  'RELAY_INTERNAL_ID_TOKEN',
   ...EMAIL_SETTINGS,
   ...GITHUB_SIGN_IN_SETTINGS,
   'CONNECTION_SECRETS_KEY',
@@ -963,7 +1033,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     RELAY_URL: input.RELAY_URL,
     RELAY_INTERNAL_URL: input.RELAY_INTERNAL_URL,
   });
-  const relayShared = relaySecretProblems(input);
+  const relayWrong = [...relaySecretProblems(input), ...relayIdTokenProblems(input)];
   const runnerPool = [...poolProblems(input), ...previousSecretProblems(input)];
   const appDocumentsWrong = appDocumentsProblems(input);
   const sandboxLinksWrong = sandboxLinksProblems(input);
@@ -984,7 +1054,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     runnerMissing.length > 0 ||
     gatewayMissing.length > 0 ||
     relayMissing.length > 0 ||
-    relayShared.length > 0 ||
+    relayWrong.length > 0 ||
     runnerPool.length > 0 ||
     appDocumentsWrong.length > 0 ||
     sandboxLinksWrong.length > 0 ||
@@ -1001,7 +1071,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
       ...runnerMissing,
       ...gatewayMissing,
       ...relayMissing,
-      ...relayShared,
+      ...relayWrong,
       ...runnerPool,
       ...appDocumentsWrong,
       ...sandboxLinksWrong,
@@ -1039,6 +1109,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
     port: parsed.PORT ?? DEFAULT_PORT,
     trustedProxies: parsed.TRUSTED_PROXIES ?? [],
     region: parsed.REGION ?? DEFAULT_REGION,
+    allowedEmailDomains: parsed.ALLOWED_EMAIL_DOMAINS ?? null,
     google: { clientId: parsed.GOOGLE_CLIENT_ID, clientSecret: parsed.GOOGLE_CLIENT_SECRET },
     githubSignIn:
       gitHubSignInId !== undefined && gitHubSignInSecret !== undefined
@@ -1072,7 +1143,12 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
         : null,
     relay:
       relaySecret !== undefined && relayUrl !== undefined && relayInternalUrl !== undefined
-        ? { secret: relaySecret, url: relayUrl, internalUrl: relayInternalUrl }
+        ? {
+            secret: relaySecret,
+            url: relayUrl,
+            internalUrl: relayInternalUrl,
+            internalIdToken: parsed.RELAY_INTERNAL_ID_TOKEN ?? null,
+          }
         : null,
     email:
       resendApiKey !== undefined && emailFrom !== undefined

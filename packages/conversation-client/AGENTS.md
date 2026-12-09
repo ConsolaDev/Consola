@@ -19,10 +19,10 @@ that has ended from the record Consola keeps of it (and switches a live one to
 it), and holds the presentation helpers and the MCP app host a view draws
 with. The desktop's
 renderer and cloud-web's services draw their conversations over it, through
-`@consola/conversation-ui` (42.28, `packages/conversation-ui`), which is handed the
+`@consola/conversation-ui` (`packages/conversation-ui`), which is handed the
 projection this package follows (`ConversationThreadState`) and opens no connection itself.
 Desktop main follows each conversation open on the machine host over it too, headless, in Node,
-on a `MessagePort` of its own (42.38, `apps/desktop/src/main/machineHost/follower/`, bundled
+on a `MessagePort` of its own (`apps/desktop/src/main/machineHost/follower/`, bundled
 for main's CommonJS), for attention, snoozes, usage limits and names. It keeps only what those
 read of each thread (`followThread`'s `retain`), since it follows every open conversation for as
 long as Consola runs. It sends two commands: a conductor's prompt, queued behind whatever runs
@@ -36,13 +36,9 @@ runner on local sandboxes; `packages/cloud-session-e2e/AGENTS.md`), so a change
 here runs that test too.
 
 It is a fork of the thread path of t3code's `client-runtime`, out of the last
-copy of t3, by 42.24 (Linear CON-192) of project 42 ("The t3 fork"; root
-`AGENTS.md`, "The packages forked out of t3code"). It is MIT, with t3's
-`LICENSE` (t3's notice, verbatim): it is t3's code, edited as it was forked.
-Its new files are MIT like the rest. `client-runtime` itself stayed in the
-copy while `@consola/agent-ui`'s copy of t3's web chat still used the parts
-this fork drops; both were removed in 42.55 (CON-223), and `conversation-ui`
-had already taken the chat's place.
+copy of t3 (root `AGENTS.md`, "The packages forked out of t3code"). It is MIT,
+with t3's `LICENSE` (t3's notice, verbatim): it is t3's code, edited as it was
+forked. Its new files are MIT like the rest.
 
 ## Entry points
 
@@ -72,8 +68,8 @@ There is no root export; import the narrowest subpath, as in t3.
 - `./state/thread`: `followThread`, a thread followed on every session from
   its last sequence; `./state/thread-stream`, t3's reducer of a thread's
   stream (`applyThreadStreamItem`, re-exported from
-  `@consola/conversation/orchestrationV2Projection`, where it moved in 42.55,
-  CON-223) and its history pages (`applyThreadHistoryPage`), which a stored
+  `@consola/conversation/orchestrationV2Projection`) and its history pages
+  (`applyThreadHistoryPage`), which a stored
   record is folded with too.
 - `./state/conversation`: a conversation from either source, the host or its
   stored record (`openLiveConversation`, `openStoredConversation`, below), the
@@ -107,7 +103,7 @@ There is no root export; import the narrowest subpath, as in t3.
   (`@consola/conversation/attachmentRead`), each chunk asked again after a lost
   socket. It fails for an image the host does not have, one that is not the
   size its message says, and a host that does not offer reads.
-- `./operations/side-chat` (CON-262): `/side` and `/btw` as t3's chat's
+- `./operations/side-chat`: `/side` and `/btw` as t3's chat's
   `useSideChat` ran them, without its atoms (`startSideChat`): fork the
   session's thread at its last settled point into a thread titled "Side chat",
   follow it until the host has served it (`SIDE_CHAT_ARRIVAL_WAIT`, 15 s), set
@@ -120,7 +116,7 @@ There is no root export; import the narrowest subpath, as in t3.
   answers `{ started: false, reason: null }`, as t3's started nothing and said
   nothing. The app runs it through its conversation, as it runs a composer's
   commands.
-- `./state/side-chats` (CON-262): `followSideChats`, the session's side chats
+- `./state/side-chats`: `followSideChats`, the session's side chats
   as its host lists them (`sideChats.subscribe`, Consola's own,
   `@consola/conversation/sideChats`), followed on every session: t3's client
   found them in its shell, which a session's host no longer serves. A side
@@ -175,7 +171,7 @@ There is no root export; import the narrowest subpath, as in t3.
   `/clear`, a side chat, usage limits, Codex feedback) and
   `./composer-model-mentions` (`@` model mentions, ranked as t3's model
   picker ranks them): the composer's helpers.
-- The composer's menus (CON-262), as t3's chat had them: `./composer-menu`
+- The composer's menus, as t3's chat had them: `./composer-menu`
   (the word under the caret, `detectComposerTrigger`; what the `/`, `$` and
   `@` menus list, `composerMenu`, with t3's scores, labels and words; what a
   pick puts in the text, `composerPick`; the highlight's moves), pure, which
@@ -272,8 +268,7 @@ case, `gateway: true`) or a sandbox's own:
   asks again. A pass whose `iat` and `exp` cannot be read is kept until
   refused. The swap closes the old socket before the new one opens: a command
   in flight then that is not resent by its `commandId` fails, and the view
-  says `reconnecting` once per pass life (CON-194's notes hold the
-  follow-up).
+  says `reconnecting` once per pass life, which is left for a follow-up.
 - **A refused ticket** (`401`) asks the provider once more, in the same
   attempt, and tries the ticket again with its answer; a second refusal, or the
   same pass handed back, is a blocked connection, which waits, with no attempt
@@ -291,9 +286,9 @@ case, `gateway: true`) or a sandbox's own:
 Neither the descriptor's label nor its id reaches Consola's sentences (both
 are the host's to choose): a sentence names the host by the target's label.
 
-`MessagePortConnection.layer({ port })` (`connection/messagePort.ts`, 42.26,
-CON-194) is the driver for a host the app relays a port to: the desktop's
-renderer, whose main owns the machine host's Unix socket (42.37, CON-205).
+`MessagePortConnection.layer({ port })` (`connection/messagePort.ts`) is the
+driver for a host the app relays a port to: the desktop's renderer, whose main
+owns the machine host's Unix socket.
 Main decides who may connect, so there is no pass, no ticket and no address:
 
 - **Each attempt** asks `port`, the app's provider, for a new port (its
@@ -352,10 +347,10 @@ connects again. It speaks `ConversationRpcGroup`:
 `@consola/conversation`'s `WsThreadRpcGroup`, two of t3's session methods
 (`subscribeServerConfig`, `server.probe`) and the two the composer's menus read
 (`server.refreshProviders` for the session folder's snapshot,
-`projects.searchEntries` for its files: CON-262), with Consola's own upload, its
+`projects.searchEntries` for its files), with Consola's own upload, its
 reads of an attached image (`attachments.read`) and of an item's image
-(`turnItems.readImage`), the session's side chats (`sideChats.subscribe`,
-CON-262) and what its agent has running (`running.*`) merged beside them,
+(`turnItems.readImage`), the session's side chats (`sideChats.subscribe`)
+and what its agent has running (`running.*`) merged beside them,
 declared in `rpc/hostWire.ts` with
 t3's tags, payloads and errors and read as far as a conversation reads them
 (the host's environment and the capabilities a view reads of it, `freshContext`,
@@ -380,7 +375,7 @@ follows.
 ## Attachments
 
 A message's attachments go up before the message, never inside its frame
-(`@consola/conversation`'s `AGENTS.md`, "An attachment's upload"; CON-232).
+(`@consola/conversation`'s `AGENTS.md`, "An attachment's upload").
 `StartThreadTurnInput.message.attachments` takes what the host already stores
 (`ChatAttachment`) and files to upload (`AttachmentToUpload`: what the file
 is, the `uploadId` the caller made, and `read(offset, length)`, so a large
@@ -410,7 +405,7 @@ file is read a chunk at a time, never held whole: a page's
 A cloud session is live while its sandbox runs, and readable afterwards from
 the record cloud-api keeps (`packages/conversation/AGENTS.md` and
 `apps/cloud-api/AGENTS.md`, "An ended session's record"). A view should not
-care which, so `state/conversation.ts` (42.27, CON-195) gives it one
+care which, so `state/conversation.ts` gives it one
 `Conversation` either way: a `state` (`ConversationState`) whose `stream` is
 the projection to draw, `projections`, `command`, `ended`, `readRecordNow`
 and `followAgain`.
@@ -476,7 +471,7 @@ and `followAgain`.
   (`droppedAppDocuments`, each `by` the `sealer`, at its place among the
   documents the copy named, or this client's `reader`, at its place in the
   record). The words a page shows for each are the app's (cloud-web's
-  `domain/sessionChat.ts`, `recordNoticeOf`, 42.32, CON-200).
+  `domain/sessionChat.ts`, `recordNoticeOf`).
 - **A thread the host refuses says why.** While live, `error` is the host's
   words for a thread it refused (`thread` is `failed`, the follower's
   `ConversationThreadState.error`), null otherwise and once ended; a view
@@ -495,8 +490,8 @@ and `followAgain`.
 From `client-runtime` at t3's c1bc3845, edited where they reached what the
 fork drops or what a browser bundle may not hold:
 
-- **Kept, with their tests:** `mcpApps/host.ts` (edited by 42.42, CON-210: it
-  names itself `consola`, offers downloads only when it is handed a
+- **Kept, with their tests:** `mcpApps/host.ts` (edited: it names itself
+  `consola`, offers downloads only when it is handed a
   `downloadFile`, and holds `decideMcpAppToolCall`), `work-log/` (`commandLabel`,
   `itemDetail`, `presentation`, `scrollAnchor`, `consolaToolSentences`,
   `toolPresentation`, `userInput`), `consolaToolSummary.ts`, `providerClients.ts`,
@@ -526,22 +521,22 @@ fork drops or what a browser bundle may not hold:
   atoms).
 - **New:** `connection/driver.ts` (the seam, from t3's driver's interface),
   `connection/host.ts` (the WebSocket driver, from t3's resolver's bearer
-  path), `connection/address.ts` and `connection/pass.ts` (42.25, Consola's:
-  the address rules and the pass's keeper), `connection/messagePort.ts`
-  (42.26, Consola's: the MessagePort driver), `connection/errors.ts` (the few
+  path), `connection/address.ts` and `connection/pass.ts` (Consola's: the
+  address rules and the pass's keeper), `connection/messagePort.ts`
+  (Consola's: the MessagePort driver), `connection/errors.ts` (the few
   t3's errors the path names),
   `rpc/hostWire.ts`, `state/thread.ts` (the follower, from t3's
   `state/threads.ts`' `followThread`), `state/conversation.ts` (a live
-  session, then its record; Consola's own, 42.27),
+  session, then its record; Consola's own),
   `work-log/changeRequestLabel.ts` (a pull request tool's label, keyed
   without t3's source-control registry), `work-log/entry.ts` (t3's web app's
   `projectedWorkEntry` and row labels, with Consola's label for a command, a
   thought and an edit), `work-log/commandSummary.ts` and `work-log/turn.ts`
   (Consola's),
-  `mcpApps/documentLink.ts` (42.42: t3's web app's `mcpAppDocumentLink.ts`,
+  `mcpApps/documentLink.ts` (t3's web app's `mcpAppDocumentLink.ts`,
   the page's origin handed in so it names no global),
-  `i18n.ts`, `operations/sideChat.ts` and `state/sideChats.ts` (CON-262,
-  Consola's: t3's `useSideChat` without its atoms, and the host's list of a
+  `i18n.ts`, `operations/sideChat.ts` and `state/sideChats.ts` (Consola's:
+  t3's `useSideChat` without its atoms, and the host's list of a
   session's side chats), `state/itemSource.ts` (what an opened row reads),
   `state/threadSubagents.ts` (a thread's subagents, Consola's, over t3's
   `selectLatestSubagentsByChildThread`), and
@@ -575,7 +570,7 @@ fork drops or what a browser bundle may not hold:
   reference inside a code fence too: t3 skips those with remark, which a browser
   bundle of this package may not hold), `filePreview`, `image`, `searchRanking`,
   `path` and `orchestrationTimingCopy`, each saying in its header what it leaves
-  out. For the composer's menus (CON-262), whole: `composerTrigger.ts`,
+  out. For the composer's menus, whole: `composerTrigger.ts`,
   `searchRanking.ts`, `composerInlineTokens.ts` and `inlineSkills.ts`, with
   their tests (less the cases that read formulas or a link's label with
   remark, which this package does not hold), and `markdownFileLinks.ts`
@@ -591,8 +586,8 @@ fork drops or what a browser bundle may not hold:
   `state/threadExecution.ts`. The `dynamic_tool` case of `turnItemOutputText`
   moved to `@consola/harness-core/shared/toolOutputText` instead, so
   `@consola/harness-pi`'s adapter test reads the same copy.
-- **Moved to `@consola/conversation`** (42.55, CON-223, its
-  `orchestrationV2Projection` entry): `state/orchestrationV2Projection.ts`
+- **Moved to `@consola/conversation`** (its `orchestrationV2Projection`
+  entry): `state/orchestrationV2Projection.ts`
   with its test, `state/threadPullRequestLink.ts` (a link update keyed
   without t3's source-control registry, which was new here) and
   `state/threadStream.ts`'s fold (`applyThreadStreamItem`,
@@ -622,8 +617,8 @@ fork drops or what a browser bundle may not hold:
   render clock), and the pull request, issue, review and source-control
   helpers only t3's views use.
 - **Changed:** every Effect key starts with `@consola/conversation-client/`
-  (t3's with `@t3tools/client-runtime/`). 42.51 (CON-219) gave t3's
-  other names in it Consola's (`consolaToolSummary.ts`, `work-log/consolaToolSentences.ts`,
+  (t3's with `@t3tools/client-runtime/`). Its other names are Consola's in
+  place of t3's (`consolaToolSummary.ts`, `work-log/consolaToolSentences.ts`,
   `summarizeConsolaToolCalls`, …), and the descriptor's route is Consola's
   (`/.well-known/consola/environment`). What keeps t3's name keeps it for a
   reason (root `AGENTS.md`, "The packages forked out of t3code"): the MCP
@@ -695,7 +690,7 @@ live, in the wire's JSON, with the thread's end past it that the host stored
 as it stopped (its provider session, stopped: the host stops its thread before
 it keeps the record), and a conversation opened from the record alone is the
 same. With no runner here to copy what the session
-host prints (42.23, CON-191), that record is the host's stored events sealed by
+host prints, that record is the host's stored events sealed by
 the test, as the host's own record tests make it; `@consola/cloud-session-e2e`
 reads the one the host printed, through a runner and the app. A fifth follows a
 thread the session does not serve: the host refuses it, in words the state
@@ -767,8 +762,7 @@ host's. The typecheck reads the host's test modules, and through them
 `@consola/runner-protocol`'s build, which Turborepo builds first.
 
 CI checks it in the per-package matrix (`.github/scripts/ci-scope.mjs`), and
-`pnpm test` runs it. Since 42.52 (CON-220), Biome, Oxlint and CodeQL read it
-like Consola's own code (`biome.jsonc`, `oxlint.config.mts`,
-`.github/workflows/codeql.yml`); the rules t3's code has a backlog of warn in
-the forks alone, each with its Linear issue beside it (`oxlint.config.mts`,
+`pnpm test` runs it. Biome, Oxlint and CodeQL read it like Consola's own code
+(`biome.jsonc`, `oxlint.config.mts`, `.github/workflows/codeql.yml`); the
+rules t3's code has a backlog of warn in the forks alone (`oxlint.config.mts`,
 `FORKS`).

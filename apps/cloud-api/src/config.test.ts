@@ -39,6 +39,7 @@ describe('loadConfig', () => {
       port: 3100,
       trustedProxies: [],
       region: 'eu',
+      allowedEmailDomains: null,
       google: { clientId: 'id.apps.googleusercontent.com', clientSecret: 's' },
       githubSignIn: null,
       github: null,
@@ -347,6 +348,45 @@ describe('loadConfig', () => {
       ['fe80::1%eth0', '[fe80::1%25eth0]'],
     ])('%s is written in an address as %s', (host, expected) => {
       expect(hostInUrl(host)).toBe(expected);
+    });
+  });
+
+  describe('ALLOWED_EMAIL_DOMAINS', () => {
+    it('lets every verified address in when unset or empty', () => {
+      expect(loadConfig(valid).allowedEmailDomains).toBeNull();
+      expect(loadConfig({ ...valid, ALLOWED_EMAIL_DOMAINS: '' }).allowedEmailDomains).toBeNull();
+    });
+
+    it('reads domains separated by commas, lowercase', () => {
+      expect(
+        loadConfig({ ...valid, ALLOWED_EMAIL_DOMAINS: ' Sprocket.test, cog-wheel.example.test ,' })
+          .allowedEmailDomains,
+      ).toEqual(['sprocket.test', 'cog-wheel.example.test']);
+    });
+
+    it('refuses a list that names no domain, rather than let nobody in', () => {
+      expect(failureOf({ ...valid, ALLOWED_EMAIL_DOMAINS: ' , ' }).problems).toEqual([
+        'ALLOWED_EMAIL_DOMAINS: names no domain: list one at least, or leave it unset to let every verified address in',
+      ]);
+    });
+
+    it('refuses an address, naming it', () => {
+      expect(
+        failureOf({ ...valid, ALLOWED_EMAIL_DOMAINS: 'sprocket.test,@cogwheel.test' }).problems,
+      ).toEqual(['ALLOWED_EMAIL_DOMAINS: "@cogwheel.test" is an address: write its domain alone']);
+    });
+
+    it.each([
+      'sprocket',
+      'sprocket.test/',
+      'https://sprocket.test',
+      '-sprocket.test',
+      'sprocket..test',
+      'sprocket test',
+    ])('refuses %s, naming it', (entry) => {
+      expect(failureOf({ ...valid, ALLOWED_EMAIL_DOMAINS: entry }).problems).toEqual([
+        `ALLOWED_EMAIL_DOMAINS: "${entry}" is not a domain such as example.com`,
+      ]);
     });
   });
 
@@ -902,7 +942,36 @@ describe('loadConfig, the relay', () => {
       secret: RELAY_SECRET,
       url: 'https://relay.sprocket.example',
       internalUrl: 'http://127.0.0.1:3301',
+      internalIdToken: null,
     });
+  });
+
+  it('reads RELAY_INTERNAL_ID_TOKEN beside them: google, or unset when empty', () => {
+    const internal = { ...relay, RELAY_INTERNAL_URL: 'https://relay-internal-sprocket.a.run.app' };
+    expect(
+      loadConfig({ ...valid, ...internal, RELAY_INTERNAL_ID_TOKEN: 'google' }).relay,
+    ).toMatchObject({
+      internalUrl: 'https://relay-internal-sprocket.a.run.app',
+      internalIdToken: 'google',
+    });
+    expect(
+      loadConfig({ ...valid, ...internal, RELAY_INTERNAL_ID_TOKEN: '' }).relay?.internalIdToken,
+    ).toBeNull();
+  });
+
+  it.each(['Google', 'aws', 'true'])(
+    'refuses a RELAY_INTERNAL_ID_TOKEN of %s, saying what it may be',
+    (value) => {
+      expect(failureOf({ ...valid, ...relay, RELAY_INTERNAL_ID_TOKEN: value }).problems).toEqual([
+        expect.stringMatching(/^RELAY_INTERNAL_ID_TOKEN: must be google \(/),
+      ]);
+    },
+  );
+
+  it('refuses RELAY_INTERNAL_ID_TOKEN with no relay to sign calls to', () => {
+    expect(failureOf({ ...valid, RELAY_INTERNAL_ID_TOKEN: 'google' }).problems).toEqual([
+      expect.stringMatching(/^RELAY_INTERNAL_ID_TOKEN: needs RELAY_INTERNAL_URL/),
+    ]);
   });
 
   it('refuses one without the others, never quoting the secret', () => {
@@ -1105,6 +1174,7 @@ describe('secretsOf', () => {
     host: DEFAULT_HOST,
     port: 3100,
     trustedProxies: ['10.0.0.0/8'],
+    allowedEmailDomains: ['sprocket.test'],
     region: 'eu',
     google: { clientId: 'sprocket-google-client-id', clientSecret: 'sprocket-google-secret' },
     githubSignIn: { clientId: 'Ov23liSprocket', clientSecret: 'sprocket-sign-in-secret' },
@@ -1132,6 +1202,7 @@ describe('secretsOf', () => {
       secret: 'sprocket-relay-secret-0123456789',
       url: 'https://relay.sprocket.test',
       internalUrl: 'http://127.0.0.1:3301',
+      internalIdToken: 'google',
     },
     email: { resendApiKey: 're_sprocket_0123456789', from: 'invites@sprocket.test' },
     connectionSecretsKey: 'c3Byb2NrZXQtY29ubmVjdGlvbi1zZWNyZXRzLWtleSE=',
@@ -1149,6 +1220,8 @@ describe('secretsOf', () => {
       "where the GitHub App's key is, not the key: compose adds the key it reads to the logger's secrets",
     passPrivateKey:
       'a JWK, an object: its private part `d` is listed (below), and the rest (`kty`, `crv`, `x`) is public',
+    internalIdToken:
+      "which kind of ID token the relay probe asks for (`google`), not a token: the token is fetched as it runs, and compose adds the one it holds to the logger's secrets",
   };
 
   /** Each setting whose name looks secret, by its path, with what it holds. */

@@ -9,12 +9,10 @@ relative to `apps/session-gateway`.
 ## What it is
 
 A cloud session's chat reaches its host, in a sandbox, only through this
-gateway (Linear: "10.5 A session gateway: sandboxes stay private, the browser
-reaches the host through Consola", https://linear.app/consola/issue/CON-105).
-So a sandbox's ports stay locked (E2B asks every request for the sandbox's
-traffic token, which a browser's WebSocket cannot send), the host faces no
-one but the gateway, the browser never sees a sandbox's address, and there is
-one place that checks, limits and cuts a chat's connections.
+gateway. So a sandbox's ports stay locked (E2B asks every request for the
+sandbox's traffic token, which a browser's WebSocket cannot send), the host
+faces no one but the gateway, the browser never sees a sandbox's address, and
+there is one place that checks, limits and cuts a chat's connections.
 
 It is deployed apart from the API (`apps/cloud-api`), which deploys many times
 a day: whatever holds the open chats must be what changes least. So the
@@ -31,8 +29,8 @@ a secret of its own (`GATEWAY_SECRET`):
   session ended, or a person removed or no longer seeing it, closes theirs.
   While the API does not answer, every socket stays;
 - **an ended session's saved MCP app document**
-  (`GET /api/gateway/sessions/{id}/app-documents/{attachmentId}?personId=…`,
-  42.46, CON-214): the copy the runner carried out of the sandbox with the
+  (`GET /api/gateway/sessions/{id}/app-documents/{attachmentId}?personId=…`):
+  the copy the runner carried out of the sandbox with the
   session's record, which the API checked as it sealed it, for the person a
   grant names, answered only while that person still sees the session (the
   API reads `member` live, as for sockets). `createAppDocuments`
@@ -43,9 +41,9 @@ a secret of its own (`GATEWAY_SECRET`):
   `appDocumentMismatch`: its UTF-8's length, and its SHA-256 with WebCrypto):
   a document that is not the one its entry names is `refused`, never served.
   The gateway serves it on the session's app origin (below, "How an app
-  document goes", 42.45, CON-213);
+  document goes");
 - **a running session's sandbox link, for a person**
-  (`GET /api/gateway/sessions/{id}/links/{port}?personId=…`, 42.49, CON-217):
+  (`GET /api/gateway/sessions/{id}/links/{port}?personId=…`):
   the address the sandbox's provider exposed that port at and the headers it
   needs (its credential), answered only while the session runs and the person
   may open the link, read live (still a member of the session's workspace, and
@@ -65,6 +63,23 @@ label of its host (`https://<session id>-<tag>.sessions.<domain>`;
 `http://<id>-<tag>.sessions.localhost:3200` in development, which browsers
 send to loopback with no DNS). The chat keeps only an address's origin, so the
 host name is what names the session (`domain/sessionHost.ts`).
+
+**Which host a request names** is read once, by the Node adapter, into the
+web-standard request's URL (`requestOf`), and everything else (a session's,
+an app document's or a link's lookup, the health check, the access line) reads
+that URL alone. It is `Host`'s, or, with `FORWARDED_HOST_HEADER` set (below,
+"Configuration"), that header's alone, for requests and sockets' upgrades
+alike: a proxy in front (Cloudflare's Worker before Cloud Run, where `Host` is
+the service's own `*.run.app` name) always sets it to the host the browser
+asked for. Then a request without it names no host the gateway serves
+(`NO_HOST`, under the reserved `.invalid`), so it is refused as an unknown host
+is, never read from `Host` instead; a value that is no host is 400, as a bad
+`Host` is; and the header, the proxy's, is dropped from the request, so it
+reaches no sandbox. Nothing else in the gateway needs the browser's own scheme
+or address: its redirects are paths of the same origin or the web app's
+(`WEB_URL`), its cookie names no `Domain`, who sent a link's request is read
+from `Origin`, `Referer` and `Sec-Fetch-*`, and every limit counts a person or
+the gateway's own lookups, never a client's address.
 
 **The address tag** is the API's signature of the session's id: the first 80
 bits, in hex (`ADDRESS_TAG_LENGTH`, 20 characters), of the HMAC-SHA256 of the
@@ -123,7 +138,10 @@ In order (`application/gateway.ts`):
 6. **Forwarding** (`domain/headers.ts`): to the host's address (the path
    joined as text, and checked to stay at that origin), with the browser's
    end-to-end headers and the sandbox's (`towardHost`), never a hop's, a
-   cookie, a proxy's, the request's id (`x-request-id`) or the browser's
+   cookie, a proxy's (`forwarded`, `x-forwarded-*`, `x-real-ip`), what the
+   edge and Cloud Run add (`cf-*`, `EDGE_HEADERS`: `cdn-loop`,
+   `x-serverless-authorization`, `x-cloud-trace-context`; `cf-connecting-ip`
+   is the person's address), the request's id (`x-request-id`) or the browser's
    `accept-encoding` (the gateway asks for the body as it is). Back, the answer streams with no hop's headers,
    cookies, `server`, `via`, `alt-svc` or the provider's `e2b-*`/`x-e2b-*`
    (`towardBrowser`). A redirect, a `403`, `502`, `503` or `504` (what a
@@ -185,11 +203,9 @@ the upgrade:
 An MCP app's document is untrusted HTML, and in the cloud the session's host
 runs in the sandbox, where the agent can change what it serves. So no browser
 loads one from the sandbox: the gateway serves the copy the runner carried out
-with the session's record, which the API keeps (42.46, CON-214), on an origin
-used for that session's app documents only (42.45, CON-213, Linear "42.45
-session gateway: serves a saved app document on an origin of its own",
-https://linear.app/consola/issue/CON-213): `APP_DOCUMENTS_URL` with the
-session's id and its address tag as the first label of the host
+with the session's record, which the API keeps, on an origin used for that
+session's app documents only: `APP_DOCUMENTS_URL` with the session's id and
+its address tag as the first label of the host
 (`https://<id>-<tag>.apps.<domain>`; `http://<id>-<tag>.apps.localhost:3200` in
 development, which browsers send to loopback with no DNS), under a host name
 the sessions' addresses never use (`config.ts` and the API's `config.ts` refuse
@@ -254,22 +270,20 @@ sealed, so the API gives no address for one, and its apps show as plain rows.
 
 ## How a sandbox link goes
 
-A sandbox link (42.49, CON-217, Linear "42.49 Consola's own tools as apps: a
-sandbox link card", https://linear.app/consola/issue/CON-217) is a server an
-agent runs in a running session's sandbox on a port of its own (a dev server,
-a preview), which it asked for with Consola's `consola_sandbox_link` tool and
-the conversation shows as a card. The sandbox stays locked: the browser
-reaches the port only here, on an origin of the link's own,
-`SANDBOX_LINKS_URL` with `<session id>-<port>` as the first label of the host
-(`https://<id>-<port>.links.<domain>`; `http://<id>-<port>.links.localhost:3200`
-in development), under a host name neither the sessions' addresses nor the app
-origins use (`config.ts` refuses either). So a link's page, which is the
-agent's to write and untrusted, reads no cookie or storage of the web app, a
-session's address, an app document or another link, and a link origin never
-reaches a session's host, nor a session's address a link
-(`createGateway`'s `handle`, by the host's suffix). The label needs no tag:
-nothing past it is reached without a grant or the gateway's cookie, both
-checked offline.
+A sandbox link is a server an agent runs in a running session's sandbox on a
+port of its own (a dev server, a preview), which it asked for with Consola's
+`consola_sandbox_link` tool and the conversation shows as a card. The sandbox
+stays locked: the browser reaches the port only here, on an origin of the
+link's own, `SANDBOX_LINKS_URL` with `<session id>-<port>` as the first label
+of the host (`https://<id>-<port>.links.<domain>`;
+`http://<id>-<port>.links.localhost:3200` in development), under a host name
+neither the sessions' addresses nor the app origins use (`config.ts` refuses
+either). So a link's page, which is the agent's to write and untrusted, reads
+no cookie or storage of the web app, a session's address, an app document or
+another link, and a link origin never reaches a session's host, nor a
+session's address a link (`createGateway`'s `handle`, by the host's suffix).
+The label needs no tag: nothing past it is reached without a grant or the
+gateway's cookie, both checked offline.
 
 A browser's visit carries no header, so a person's first visit carries a
 **grant** in its address (`SANDBOX_LINK_GRANT_PARAM`, `consola_link_grant`),
@@ -354,8 +368,9 @@ a link's origin:
 7. **Forwarding** to the link's address (the path joined as text and checked to
    stay at that origin), with the browser's end-to-end headers and cookies but
    the gateway's own, and the sandbox's headers added (`towardLink`); never a
-   hop's, a proxy's (`x-forwarded-*`), the request's id or the browser's
-   `accept-encoding`. So
+   hop's, a proxy's (`forwarded`, `x-forwarded-*`, `x-real-ip`), what the edge
+   and Cloud Run add (as toward a host: a link's page is untrusted code), the
+   request's id or the browser's `accept-encoding`. So
    the person's credential never reaches the sandbox, and the sandbox's never
    reaches the browser. Back (`fromLink`), the page's own headers and status as
    they are (its redirects and errors are the page's), less a hop's, the
@@ -377,7 +392,7 @@ a link's origin:
    timers, a test's own), and stops when the answer ends either way.
 
 **Not yet**: a WebSocket through a link (a dev server's hot reload) is refused
-(404) at a link's origin; the page loads, and reloads by hand (CON-261).
+(404) at a link's origin; the page loads, and reloads by hand.
 
 **A separate site is required, not advised.** The links' host must be on a
 registrable domain of its own, or a name on the Public Suffix List, and never
@@ -417,7 +432,9 @@ and nothing logged, for Kubernetes probes and AWS ALB target group health
 checks. Requests to `/healthz` on any gateway host (valid or not) are never
 intercepted, so session, app-document and sandbox-link origins keep their own
 routing and auth (a sandbox dev server can serve its own `/healthz`). Non-`GET`
-methods and WebSocket upgrades to `/healthz` return `404`.
+methods and WebSocket upgrades to `/healthz` return `404`. With
+`FORWARDED_HOST_HEADER` set, a probe that carries no such header (Cloud Run's
+startup probe) names no host, and so is answered here, whatever its `Host`.
 
 ## What is never logged or forwarded
 
@@ -427,8 +444,8 @@ sandbox's headers go only to its host (or its link's port), never to the
 browser. A link's cookie goes to no sandbox: it is taken out of every request
 the gateway forwards there. Nor does the request's id (`x-request-id`).
 
-The gateway logs through `@consola/logging` (the root `AGENTS.md`,
-"Logging"): one JSON line per event, from the one logger `main.ts` makes with
+The gateway logs through `@consola/logging`
+(`packages/logging/AGENTS.md`): one JSON line per event, from the one logger `main.ts` makes with
 `createLog` and hands in as the core's `Log` port. A line names a session's id
 (and a link's port), what became of it, and a failure's cause as `err`, its
 message and stack whole. No line names the secret, a pass, a ticket, a grant,
@@ -560,15 +577,23 @@ the key:
   the web app's domain is ever sent to them; the gateway reads none anyway.
   They need a wildcard DNS name and certificate (`*.apps.<domain>`), and any
   access log in front of them must drop `?grant=` (above).
-- `SANDBOX_LINKS_URL` (optional, 42.49): the API's `SANDBOX_LINKS_URL`, whose
+- `SANDBOX_LINKS_URL` (optional): the API's `SANDBOX_LINKS_URL`, whose
   host after `{link}` is the suffix every link's origin ends with (never the
   sessions' or the app origins'; "How a sandbox link goes").
 - `WEB_URL`: the web app's origin (the API's `PUBLIC_URL`), required with
   either of the two above and refused with neither: the one page that may
   frame an app document (`frame-ancestors`), and where a link's visit with no
   cookie is sent to be granted one.
+- `FORWARDED_HOST_HEADER` (optional): the name of the header a proxy in front
+  always sets to the host the browser asked for, overwriting whatever the
+  client sent (`x-consola-host` in Consola's own cloud, where Cloudflare's
+  Worker forwards to Cloud Run). A header's name, lowercased, and never `host`.
+  With it, the host is read from that header alone ("Which host a request
+  names", above); unset, from `Host`. Set it only where nothing but that proxy
+  reaches the gateway, since whoever reaches it names the host.
 - `PORT` (3200) and `HOST` (`127.0.0.1`): where it listens, for sessions, app
-  documents and links alike.
+  documents and links alike (`0.0.0.0` in a container and on Cloud Run, which
+  sets `PORT`).
 
 ## Tests
 
@@ -613,7 +638,7 @@ pass never taken for each other, a private key refused, the API's answers
 read strictly; a link's grant verifier, the cookie's key and MAC, and a link's
 route asked for its person).
 
-`src/sandboxLinks.test.ts` (42.49) drives sandbox links the same way, between
+`src/sandboxLinks.test.ts` drives sandbox links the same way, between
 a stand-in for a dev server in a locked sandbox, the stand-in API and a
 session's host, on a clock of the test's: a first visit with a grant answered
 `303` with the gateway's cookie and the same place without the grant, the API
@@ -657,6 +682,15 @@ the frame; a tool that declares the web app's own origin a connect domain
 reaches it with neither of its cookies, and reads nothing of the answer (no
 CORS); opened on its own it is still sandboxed; and a page of any other
 origin than `WEB_URL` cannot frame it (`frame-ancestors`).
+
+`src/forwardedHost.test.ts` starts it behind a proxy that names the host
+(`FORWARDED_HOST_HEADER`), with `Host` a run.app name: a request and a
+socket's upgrade routed by the header, which never reaches the host, nor
+does anything the edge or Cloud Run added (`sandboxLinks.test.ts` holds the
+same for a link's page); one
+without it refused as naming no session, even when `Host` names one, but for
+the health check; a header that is no host 400; and, unset, `Host` routing as
+before, the header naming nothing.
 
 `packages/cloud-session-e2e` runs a session end to end through this gateway,
 against the built cloud app and a runner on local sandboxes, with

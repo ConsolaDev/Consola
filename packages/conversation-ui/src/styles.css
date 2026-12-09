@@ -1334,6 +1334,19 @@
   content: ")";
 }
 
+/*
+ * A web link's menu (`links/linkMenu.tsx`): Radix Themes' context menu, soft and grey, its rows a
+ * model row's height (32px, `--gray-a4` under the pointer or the keyboard). It is drawn in a
+ * portal, so it carries the root class itself, and stands on the lightbox's layer
+ * (`--cui-overlay-layer`), above an app's own (the desktop's in-app browser's pages): Radix's
+ * popper takes the content's `z-index` for the layer it draws it in.
+ */
+.consola-conversation.cui-link-menu {
+  z-index: var(--cui-overlay-layer, 1000);
+  min-width: 200px;
+  height: auto;
+}
+
 /* A footnote's way to its note and back: a link's look, a button's behaviour (it stays in the item). */
 .consola-conversation .cui-footnote-link {
   padding: 0;

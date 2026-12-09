@@ -269,7 +269,7 @@ test.describe('in-app browser safety', () => {
 
     await page.keyboard.press(settingsChord());
     const modal = page.getByRole('dialog', { name: /Settings/ });
-    // The app has its own "Browser links" entry; this is the workspace's.
+    // The app has its own "Browser" entry too; this is the workspace's.
     await modal
       .getByRole('group', { name: /^Workspace/ })
       .getByRole('button', { name: 'Browser', exact: true })
@@ -284,12 +284,12 @@ test.describe('in-app browser safety', () => {
     await expect.poll(() => cookiesIn(app, workspaceId)).toEqual([]);
   });
 
-  test("the workspace's switch turns its agents' browser access off, and back on", async () => {
-    // What the record says: 'off', or nothing, which means on.
+  test("the workspace's choice turns its agents' browser access off and on, or back to the app's", async () => {
+    // What the record says: 'on', 'off', or nothing, which follows the app.
     const access = () =>
       page.evaluate(async (id) => {
         const { workspaces } = await window.workspaceAPI.getSnapshot();
-        return workspaces.find((candidate) => candidate.id === id)?.browserAgentAccess ?? 'on';
+        return workspaces.find((candidate) => candidate.id === id)?.browserAgentAccess ?? 'app';
       }, workspaceId);
 
     await page.keyboard.press(settingsChord());
@@ -298,24 +298,32 @@ test.describe('in-app browser safety', () => {
       .getByRole('group', { name: /^Workspace/ })
       .getByRole('button', { name: 'Browser', exact: true })
       .click();
-    const toggle = modal.getByRole('switch', { name: "Let agents use this workspace's browser" });
-    await expect(toggle).toBeChecked();
-    expect(await access()).toBe('on');
+    const choices = modal.getByRole('radiogroup', { name: 'Agent browser access' });
+    const inherit = choices.getByRole('radio', { name: /^Inherit/ });
+    await expect(inherit).toHaveAttribute('aria-checked', 'true');
+    await expect(inherit).toContainText('which is on.');
+    expect(await access()).toBe('app');
     // When each way takes effect: off at once, on from a session's next start.
     await expect(
       modal.getByText(
-        'Turning this off stops agents at once; turning it on reaches a session the next time it starts.',
+        'Turning access off stops agents at once; turning it on reaches a session the next time it starts.',
         { exact: false },
       ),
     ).toBeVisible();
 
-    await toggle.click();
-    await expect(toggle).not.toBeChecked();
+    await choices.getByRole('radio', { name: /^Off/ }).click();
+    await expect(choices.getByRole('radio', { name: /^Off/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     await expect.poll(access).toBe('off');
 
-    await toggle.click();
-    await expect(toggle).toBeChecked();
+    await choices.getByRole('radio', { name: /^On/ }).click();
     await expect.poll(access).toBe('on');
+
+    await inherit.click();
+    await expect(inherit).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(access).toBe('app');
   });
 
   test('a page asking to capture the screen is refused without an error in main', async () => {

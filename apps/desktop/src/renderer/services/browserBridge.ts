@@ -1,4 +1,5 @@
 import type { ZoomStep } from '../../shared/browserTools';
+import type { BrowserViewport } from '../../shared/browserViewport';
 import type {
   BrowserAuthCancelledMessage,
   BrowserAuthRequestMessage,
@@ -29,9 +30,14 @@ export const browserBridge = {
     return window.browserAPI.get(sessionId);
   },
 
-  /** Open a tab and make it the active one. An empty `url` opens a blank tab; null means refused. */
-  open(sessionId: string, url: string): Promise<BrowserTab | null> {
-    return window.browserAPI.open(sessionId, url);
+  /**
+   * Open a tab and make it the active one. An empty `url` opens a blank tab; null means refused.
+   * It opens in the browser profile named, else the person's default one.
+   */
+  open(sessionId: string, url: string, profileId?: string): Promise<BrowserTab | null> {
+    return profileId === undefined
+      ? window.browserAPI.open(sessionId, url)
+      : window.browserAPI.open(sessionId, url, profileId);
   },
 
   close(tabId: string): Promise<void> {
@@ -85,13 +91,27 @@ export const browserBridge = {
     return window.browserAPI.stopFind(tabId);
   },
 
-  /** Step, reset or read (`get`) a tab's zoom level, resolving the level in force. */
+  /** Step, reset or read (`get`) a tab's own zoom, resolving its factor (1 is 100%). */
   zoom(tabId: string, step: ZoomStep | 'get'): Promise<number> {
     return window.browserAPI.zoom(tabId, step);
   },
 
+  /** This window's own zoom factor (View › Zoom In; 1 is 100%), read at once. */
+  windowZoomFactor(): number {
+    return window.browserAPI.windowZoomFactor();
+  },
+
   openDevTools(tabId: string): Promise<void> {
     return window.browserAPI.openDevTools(tabId);
+  },
+
+  /**
+   * Size a tab's page: the panel, Responsive or a device. Main keeps it with
+   * the tab and the window draws the page at it where it is, with no reload.
+   * False when main refused it.
+   */
+  setViewport(tabId: string, viewport: BrowserViewport): Promise<boolean> {
+    return window.browserAPI.setViewport(tabId, viewport);
   },
 
   /** Pages this workspace visited, newest first. */

@@ -8,6 +8,7 @@ import {
   showBrowser,
 } from './helpers/agentWorkspace';
 import type { AgentWorkspace } from './helpers/agentWorkspace';
+import { browserPanel } from './helpers/browserTab';
 import { startFixtureServer } from './helpers/fixtureServer';
 import type { FixtureServer } from './helpers/fixtureServer';
 import { expectOffScreen } from './helpers/screenGuard';
@@ -71,9 +72,11 @@ test.describe('an agent’s input never takes the person’s keyboard', () => {
     const { app, page } = workspace;
     const seenUrl = fixtures.url('/agent-act.html?t=seen');
     const unseenUrl = fixtures.url('/agent-act.html?t=unseen');
-    // The shown session's agent opens its first tab, and the person looks at it.
+    // The shown session's agent opens its first tab, which comes forward by
+    // itself (the person's "Show the browser when an agent opens a page", on
+    // by default): waited for, since the person's own chord would race it.
     const seenTab = await openTab(seen, seenUrl);
-    await showBrowser(page);
+    await expect(browserPanel(page)).toBeVisible();
     await loaded(app, seenUrl);
     const unseenTab = await openTab(unseen, unseenUrl);
     const pageOf = (tabId: string) => page.locator(`.browser-page[data-tab-id="${tabId}"]`);
@@ -240,7 +243,8 @@ test.describe('the person comes first', () => {
 
     const url = fixtures.url('/agent-act.html?t=person');
     const tabId = await openTab(agent, url);
-    await showBrowser(page);
+    // It comes forward by itself, as the person's default setting has it.
+    await expect(browserPanel(page)).toBeVisible();
     await loaded(app, url);
     const read = await agent.call('consola_browser_snapshot', { tabId });
     const count = refIn(read.text, 'button "Count"');
