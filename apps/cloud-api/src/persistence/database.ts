@@ -59,9 +59,48 @@ const PGLITE_PREFIX = 'pglite:';
 const migrators = new WeakMap<object, () => Promise<void>>();
 
 /**
+ * How long a query waits for a connection: one the pool opens (Postgres not answering), or one of
+ * its ten coming free (all of them busy). Without it a query waits as long as Cloud Run lets the
+ * request run, so a wedged database would show as requests that hang, not as errors that say why.
+ */
+export const CONNECT_TIMEOUT_MS = 5000;
+
+type Connected = (
+  error: Error | undefined,
+  client: pg.PoolClient | undefined,
+  done: (release?: unknown) => void,
+) => void;
+
+const noConnection = (cause: unknown) =>
+  new Error('Could not get a connection to the database.', { cause });
+
+/**
+ * pg's pool, but a connection it cannot get, in `CONNECT_TIMEOUT_MS` or at all, fails in words,
+ * pg's own error its cause. pg's `query` gets its connection through `connect` too, so every query
+ * fails so, a transaction's included. pg's error may name the host it could not reach, never the
+ * password or the address as written, which the logger scrubs besides (`secretsOf`).
+ */
+class DatabasePool extends pg.Pool {
+  override connect(): Promise<pg.PoolClient>;
+  override connect(callback: Connected): void;
+  override connect(callback?: Connected): Promise<pg.PoolClient> | undefined {
+    if (!callback) {
+      return super.connect().catch((error: unknown) => {
+        throw noConnection(error);
+      });
+    }
+    super.connect((error, client, done) =>
+      callback(error ? noConnection(error) : undefined, client, done),
+    );
+    return undefined;
+  }
+}
+
+/**
  * Opens the database `url` names: `pglite:memory`, `pglite:<folder>` (made if missing), or
- * `postgres://` / `postgresql://`, which a pool serves, logging to `log` a connection it loses.
- * Nothing is migrated yet (`migrateDatabase`).
+ * `postgres://` / `postgresql://`, which a pool serves, logging to `log` a connection it loses and
+ * failing a query that gets no connection in `CONNECT_TIMEOUT_MS`. Nothing is migrated yet
+ * (`migrateDatabase`).
  */
 export function openDatabase(url: string, log: Pick<Log, 'warn'>): OpenDatabase {
   if (url.startsWith(PGLITE_PREFIX)) {
@@ -73,7 +112,10 @@ export function openDatabase(url: string, log: Pick<Log, 'warn'>): OpenDatabase 
   }
 
   if (url.startsWith('postgres://') || url.startsWith('postgresql://')) {
-    const pool = new pg.Pool({ connectionString: url });
+    const pool = new DatabasePool({
+      connectionString: url,
+      connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+    });
     // An idle connection that breaks (Postgres restarting, say) is logged here, its cause as
     // `err`, and an unheard 'error' would end the process. The pool opens a new connection when
     // next asked.

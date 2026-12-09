@@ -395,7 +395,13 @@ Each part is built in rings, and imports point inward only.
 - `src/persistence/database.ts` opens the one database (`openDatabase`:
   `pglite:memory`, `pglite:<folder>`, or `postgres://` through a pool, whose
   lost connections it logs at `warn` with their cause) and
-  migrates the one chain (`migrateDatabase`). Each part gets its Drizzle
+  migrates the one chain (`migrateDatabase`). A query that gets no
+  connection in `CONNECT_TIMEOUT_MS` (Postgres not answering, or the pool's
+  ten all busy) fails, `Could not get a connection to the database.` with
+  pg's error as its cause, so its request answers 500 in seconds instead of
+  waiting out Cloud Run's request timeout, and a start that cannot reach the
+  database fails in seconds too. Nothing bounds a query once it has its
+  connection: there is no statement or query timeout. Each part gets its Drizzle
   instance on the same client (`AppDatabase`: `accounts`, `company`), and
   types its stores over its own tables alone. The one schema (`SCHEMA`) is put
   together only here, where both parts' tables are visible, and this is where
