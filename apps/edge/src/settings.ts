@@ -77,7 +77,15 @@ const STS_AUDIENCE =
 /** A Google service account's address. It goes into a path as it is, so it holds nothing else. */
 const SERVICE_ACCOUNT = /^[a-z0-9][a-z0-9-]*@[a-z0-9][a-z0-9.-]*\.gserviceaccount\.com$/;
 
-const PEM = /^-----BEGIN PRIVATE KEY-----\s+[A-Za-z0-9+/=\s]+-----END PRIVATE KEY-----$/;
+const PEM_BEGIN = '-----BEGIN PRIVATE KEY-----';
+const PEM_END = '-----END PRIVATE KEY-----';
+
+/** Whether `value` is a PKCS#8 PEM: its markers around base64, read with no backtracking. */
+function isPkcs8Pem(value: string): boolean {
+  if (!value.startsWith(PEM_BEGIN) || !value.endsWith(PEM_END)) return false;
+  const body = value.slice(PEM_BEGIN.length, -PEM_END.length).replaceAll(/\s/g, '');
+  return /^[A-Za-z0-9+/]+={0,2}$/.test(body);
+}
 
 /** An https URL with no credentials, query or fragment, or null. */
 function httpsUrl(value: string): URL | null {
@@ -172,9 +180,9 @@ export function readSettings(env: RawSettings): SettingsResult {
     "must be a service account's address",
   );
   const idTokenAudience = tokenLike('EDGE_ID_TOKEN_AUDIENCE');
-  const privateKeyPem = matching(
+  const privateKeyPem = read(
     'EDGE_PRIVATE_KEY',
-    PEM,
+    (v) => (isPkcs8Pem(v) ? v : null),
     'must be a PKCS#8 PEM (-----BEGIN PRIVATE KEY-----)',
   );
 

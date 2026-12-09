@@ -90,6 +90,16 @@ describe("the edge's settings", () => {
     expect(JSON.stringify(problems)).not.toContain(value);
   });
 
+  it('refuses a key with no base64 between its markers, and reads a long one at once', () => {
+    const begin = '-----BEGIN PRIVATE KEY-----';
+    const end = '-----END PRIVATE KEY-----';
+    expect(problemsWith({ EDGE_PRIVATE_KEY: `${begin}\n \t\n${end}` })).toHaveLength(1);
+    expect(problemsWith({ EDGE_PRIVATE_KEY: `${begin}\nAA=A\n${end}` })).toHaveLength(1);
+    const started = performance.now();
+    expect(problemsWith({ EDGE_PRIVATE_KEY: `${begin}${'\t'.repeat(200_000)}x` })).toHaveLength(1);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it('refuses one host for both the app and the relay', () => {
     expect(problemsWith({ RELAY_URL: 'https://app.consola.dev' })).toEqual([
       { setting: 'RELAY_URL', problem: 'must name another host than PUBLIC_URL' },
