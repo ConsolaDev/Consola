@@ -103,6 +103,21 @@ export function closedPaths(plugin: BetterAuthPlugin): string[] {
 export const EMAIL_CODE_PATHS = ['/email-otp/send-verification-otp', '/sign-in/email-otp'];
 
 /**
+ * Better Auth's own routes that hand a session the provider tokens stored for its person, refresh
+ * them, or call the provider with them. Closed: no token is stored (`NO_PROVIDER_TOKENS`), and a
+ * stolen session must never yield a Google or GitHub token.
+ */
+export const PROVIDER_TOKEN_PATHS = ['/get-access-token', '/refresh-token', '/account-info'];
+
+/**
+ * What an `account` row keeps of the tokens Google and GitHub hand over at sign-in: none. Nothing
+ * here calls either as the person, a kept token works for anyone with a copy of the database, and
+ * Google's ID token signs its person in here until it expires. A feature that needs to act as the
+ * person asks the provider again.
+ */
+const NO_PROVIDER_TOKENS = { accessToken: null, refreshToken: null, idToken: null };
+
+/**
  * Codes sent to an address to sign in with: six digits, kept hashed, each working once, for ten
  * minutes and three wrong tries. Signing in with one makes the account the first time
  * (`accountToCreate`), with the name typed beside it if any. A code is sent only to sign in: a
@@ -235,7 +250,7 @@ export function createAuth(
       prompt: 'select_account',
     };
   }
-  const disabledPaths = closedPaths(tables);
+  const disabledPaths = [...closedPaths(tables), ...PROVIDER_TOKEN_PATHS];
   if (codes) disabledPaths.push(...closedPathsBut(codes, EMAIL_CODE_PATHS));
   return betterAuth({
     baseURL: config.publicUrl,
@@ -252,6 +267,10 @@ export function createAuth(
     hooks: { before: codesOnlyForAllowedDomains(config.allowedEmailDomains) },
     plugins: [tables, rememberedSignIn(), ...(codes ? [codes] : []), ...extraPlugins],
     databaseHooks: {
+      account: {
+        create: { before: async (account) => ({ data: { ...account, ...NO_PROVIDER_TOKENS } }) },
+        update: { before: async (account) => ({ data: { ...account, ...NO_PROVIDER_TOKENS } }) },
+      },
       user: {
         create: {
           before: async (user) => {

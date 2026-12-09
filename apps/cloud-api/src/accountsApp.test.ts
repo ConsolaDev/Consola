@@ -4,7 +4,7 @@ import { organization } from 'better-auth/plugins';
 import type { TestHelpers } from 'better-auth/plugins';
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { closedPaths } from './accounts/adapters/auth/betterAuth.js';
+import { closedPaths, PROVIDER_TOKEN_PATHS } from './accounts/adapters/auth/betterAuth.js';
 import { schema } from './accounts/adapters/persistence/schema.js';
 import { WORKSPACE_HEADER } from './shared/workspaceHeader.js';
 import { slackPersonLinks } from './company/adapters/persistence/slackTables.js';
@@ -116,6 +116,7 @@ function stubGoogleToken(claims: Record<string, unknown>) {
     }
     return Response.json({
       access_token: 'sprocket-access-token',
+      refresh_token: 'sprocket-refresh-token',
       token_type: 'Bearer',
       expires_in: 3600,
       scope: 'openid email profile',
@@ -3050,6 +3051,22 @@ describe('routes', () => {
     ]);
   });
 
+  it("Better Auth's routes that would hand a session its provider tokens are closed", async () => {
+    const dana = await signIn('dana@acme.test', 'Dana Ortiz');
+    expect(PROVIDER_TOKEN_PATHS).toEqual(['/get-access-token', '/refresh-token', '/account-info']);
+
+    for (const path of PROVIDER_TOKEN_PATHS) {
+      for (const method of ['GET', 'POST']) {
+        const response = await harness.app.request(`/api/auth${path}`, {
+          method,
+          headers: fromBrowser(dana.headers),
+          body: method === 'POST' ? JSON.stringify({ providerId: 'google' }) : null,
+        });
+        expect(response.status, `${method} ${path}`).toBe(404);
+      }
+    }
+  });
+
   it("every one of Better Auth's organisation routes is closed", async () => {
     const dana = await signIn('dana@acme.test', 'Dana Ortiz');
     const workspace = await makeWorkspace(dana.headers);
@@ -3209,6 +3226,30 @@ describe('a workspace written straight into the tables', () => {
     });
   });
 });
+
+/** The tokens stored for the account a person signs in with through `providerId`, as stored. */
+async function storedTokens(providerId: string) {
+  const rows = await db()
+    .select({
+      accessToken: schema.account.accessToken,
+      refreshToken: schema.account.refreshToken,
+      idToken: schema.account.idToken,
+    })
+    .from(schema.account)
+    .where(eq(schema.account.providerId, providerId));
+  expect(rows).toHaveLength(1);
+  return rows[0];
+}
+
+/** What an account keeps of the tokens its provider handed over: none. */
+const NO_TOKENS = { accessToken: null, refreshToken: null, idToken: null };
+
+/** Tokens as an earlier build stored them: in plain text. */
+const PLAIN_TOKENS = {
+  accessToken: 'ya29.sprocket-plain-access-token',
+  refreshToken: '1//sprocket-plain-refresh-token',
+  idToken: 'eyJhbGciOiJub25lIn0.sprocket-plain-id-token.',
+};
 
 describe('Google sign-in', () => {
   it('starting Google sign-in points Google back at the web origin', async () => {
@@ -3389,6 +3430,46 @@ describe('Google sign-in', () => {
     expect(location?.searchParams.get('error')).toBe('state_mismatch');
     expect(await db().select().from(schema.user)).toEqual([]);
     stateLogged();
+  });
+
+  it('keeps none of the tokens Google hands over at sign-in', async () => {
+    stubGoogleToken({
+      sub: 'google-dana',
+      email: 'dana@sprocket.test',
+      email_verified: true,
+      name: 'Dana Ortiz',
+    });
+    const back = await returnFromGoogle(await beginGoogleSignIn());
+    expect(back.location?.searchParams.get('error')).toBeNull();
+
+    expect(await storedTokens('google')).toEqual(NO_TOKENS);
+  });
+
+  it('signs a person in again over tokens stored in plain text, or cleared, and keeps none', async () => {
+    stubGoogleToken({
+      sub: 'google-dana',
+      email: 'dana@sprocket.test',
+      email_verified: true,
+      name: 'Dana Ortiz',
+    });
+    const first = await returnFromGoogle(await beginGoogleSignIn());
+    const me = await get('/api/me', new Headers({ cookie: cookiesOf(first.setCookies) }));
+
+    // As a build before encryption left them, and as the migration that clears them does.
+    const empty = { accessToken: null, refreshToken: null, idToken: null };
+    for (const before of [PLAIN_TOKENS, empty]) {
+      await db().update(schema.account).set(before);
+      clientIp = nextClient();
+
+      const again = await returnFromGoogle(await beginGoogleSignIn());
+
+      expect(again.status).toBe(302);
+      expect(again.location?.searchParams.get('error')).toBeNull();
+      const signedIn = await get('/api/me', new Headers({ cookie: cookiesOf(again.setCookies) }));
+      expect(signedIn.body.user.id).toBe(me.body.user.id);
+      expect(await storedTokens('google')).toEqual(NO_TOKENS);
+    }
+    expect(await db().select().from(schema.user)).toHaveLength(1);
   });
 
   it("Better Auth's own error page sends people to the web app", async () => {
@@ -3626,6 +3707,30 @@ describe('GitHub sign-in', () => {
     expect(
       (await db().select().from(schema.account)).map((account) => account.providerId).sort(),
     ).toEqual(['github', 'google']);
+  });
+
+  it('links GitHub to a person whose Google tokens are in plain text, keeping none of GitHub’s', async () => {
+    stubGoogleToken({
+      sub: 'google-dana',
+      email: 'dana@sprocket.test',
+      email_verified: true,
+      name: 'Dana Ortiz',
+    });
+    const fromGoogle = await returnFromGoogle(await beginGoogleSignIn());
+    const first = await get('/api/me', new Headers({ cookie: cookiesOf(fromGoogle.setCookies) }));
+    vi.restoreAllMocks();
+    await db()
+      .update(schema.account)
+      .set(PLAIN_TOKENS)
+      .where(eq(schema.account.providerId, 'google'));
+
+    stubGitHub(dana, verified);
+    const fromGitHub = await returnFromGitHub(await beginGitHubSignIn());
+
+    expect(fromGitHub.location?.searchParams.get('error')).toBeNull();
+    const again = await get('/api/me', new Headers({ cookie: cookiesOf(fromGitHub.setCookies) }));
+    expect(again.body.user.id).toBe(first.body.user.id);
+    expect(await storedTokens('github')).toEqual(NO_TOKENS);
   });
 
   it('never logs the sign-in app’s secret or what GitHub answered', async () => {
