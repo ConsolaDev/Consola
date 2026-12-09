@@ -110,8 +110,10 @@ each optional, a server's readiness (`awaitServerReady`), the count of running
 agents that attributes a local server to its thread (`trackAgent`, with
 `AGENT_THREAD_ENV`, the variable an agent's jobs inherit), the save of an MCP
 app's `ui://` document (`snapshotMcpApp`, the orchestration's; without it a
-harness draws no app) and a native process table (`processIdentities`; without
-it a harness reads `ps`). A harness that reaches into the server turns that
+harness draws no app), a native process table (`processIdentities`; without
+it a harness reads `ps`) and the app that runs the agents (`clientId`, which
+Claude Code reports to Anthropic as its entrypoint; without it a harness names
+none). A harness that reaches into the server turns that
 reach into a member here, or into one of the server's services this package
 declares (`ProviderInstallationGate`, `ProviderProcesses`), never into an
 import of the server.

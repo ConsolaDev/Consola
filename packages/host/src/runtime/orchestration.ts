@@ -122,6 +122,11 @@ export interface CompositionOptions {
    * is nobody's machine (its agent asks for a link to a port instead: `sandboxLinks.ts`).
    */
   readonly ports: 'scanned' | 'none';
+  /**
+   * The app its agent CLIs tell their vendor runs them (`ProviderHost.clientId`, Claude Code's
+   * entrypoint): `consola-desktop` on the machine host, `consola-cloud` on the session host.
+   */
+  readonly clientId: 'consola-desktop' | 'consola-cloud';
   /** As `OrchestrationOptions.mcp`. */
   readonly mcp?: typeof HostStandIns.layerMcp;
 }
@@ -317,7 +322,7 @@ const layerServerInfrastructure = (options: CompositionOptions) =>
         : HostStandIns.layerNoCodexInstallation,
     ),
     // t3's own provider host, over the same config, settings and (refusing) secret store.
-    Layer.provideMerge(ProviderHostLive.layer),
+    Layer.provideMerge(ProviderHostLive.layer({ clientId: options.clientId })),
     Layer.provideMerge(ServerEnvironment.layerIdentity),
     Layer.provideMerge(ModelManifest.layerModelCatalog),
     Layer.provideMerge(ModelManifest.layer),
@@ -388,6 +393,7 @@ const sessionComposition = (options: OrchestrationOptions): CompositionOptions =
   instances: { harness: options.harness },
   record: 'memory',
   ports: 'none',
+  clientId: 'consola-cloud',
   ...(options.mcp === undefined ? {} : { mcp: options.mcp }),
 });
 

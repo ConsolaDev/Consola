@@ -92,18 +92,24 @@ const CLAUDE_HOST_SESSION_VARIABLES = [
 
 /**
  * Base env for the Claude processes Consola runs, before `makeClaudeEnvironment`.
- * Claude Code reads its entrypoint from the process env, not its settings `env`, so Consola applies that override itself.
+ *
+ * Claude Code's entrypoint (`CLAUDE_CODE_ENTRYPOINT`) tells Anthropic which app runs it: the
+ * host's `clientId` (`ProviderHost.clientId`), never one inherited from a process that launched
+ * Consola. With none, the variable is left unset, and the Agent SDK reports its own (`sdk-ts`). An
+ * instance's environment, and then the Claude settings' `env`, may name another. Claude Code reads
+ * its entrypoint from the process env, not its settings `env`, so Consola applies that override
+ * itself.
  */
 export const mergeClaudeProcessEnvironment = Effect.fn('mergeClaudeProcessEnvironment')(function* (
   config: Pick<ClaudeSettings, 'homePath' | 'enabled'>,
   instanceEnvironment: ProviderInstanceEnvironment | undefined,
   hostEnvironment: NodeJS.ProcessEnv,
+  clientId: string | undefined,
 ) {
-  const baseEnvironment: NodeJS.ProcessEnv = {
-    ...hostEnvironment,
-    CLAUDE_CODE_ENTRYPOINT: 't3-code',
-  };
+  const baseEnvironment: NodeJS.ProcessEnv = { ...hostEnvironment };
   for (const name of CLAUDE_HOST_SESSION_VARIABLES) delete baseEnvironment[name];
+  delete baseEnvironment.CLAUDE_CODE_ENTRYPOINT;
+  if (clientId !== undefined) baseEnvironment.CLAUDE_CODE_ENTRYPOINT = clientId;
   // The desktop runs the server as Node through Electron. Commands Claude runs inherit its env, so
   // an Electron app they start (Consola itself, VS Code) would run as Node and exit.
   delete baseEnvironment.ELECTRON_RUN_AS_NODE;
