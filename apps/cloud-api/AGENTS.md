@@ -1585,7 +1585,7 @@ and the routes in `adapters/http/factories.ts`, all under `company/`.
   version saved before `factory.yml` named its factory (none, or a version 1
   file) still runs, and leaves the name and alias the factory has until its
   next save, which must carry a current `factory.yml`; migration
-  `0020_factory_alias` gave every factory then an alias from its name, by
+  `0021_factory_alias` gave every factory then an alias from its name, by
   `suggestFactoryAlias`'s rule, the oldest keeping it on a clash and each
   later one numbered `_2`, `_3`… (no alias made from a name holds a `_`, so
   none collides).

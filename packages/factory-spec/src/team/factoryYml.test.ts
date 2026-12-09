@@ -857,9 +857,11 @@ describe('completedFactoryYmlText', () => {
       [
         '# The repositories this factory works in.',
         `version: ${FACTORY_YML_VERSION}`,
-        'repos: [sprocket/catalog-portal] # the one',
+        "# The factory's name, as people see it.",
         'name: Catalog reviews',
+        '# Its short handle: lowercase letters, digits, `-` and `_`.',
         'alias: catalog-reviews',
+        'repos: [sprocket/catalog-portal] # the one',
         'defaults:',
         '  harness: claude',
         '  model: claude-sonnet-5-5',
@@ -877,12 +879,20 @@ describe('completedFactoryYmlText', () => {
     });
   });
 
-  it('adds only the name or alias the file lacks, and a version it lacks at its top', () => {
-    expect(completedFactoryYmlText('version: 2\nname: Ours\n', { factory })).toBe(
-      'version: 2\nname: Ours\nalias: catalog-reviews\n',
+  it('adds only the name or alias the file lacks, under the last of the three, and a version it lacks at its top', () => {
+    const aliasLine = '# Its short handle: lowercase letters, digits, `-` and `_`.\n';
+    expect(completedFactoryYmlText('version: 2\nname: Ours\nrepos: []\n', { factory })).toBe(
+      `version: 2\nname: Ours\n${aliasLine}alias: catalog-reviews\nrepos: []\n`,
+    );
+    // A name written after the repositories keeps the alias beside it.
+    expect(completedFactoryYmlText('version: 2\nrepos: []\nname: Ours', { factory })).toBe(
+      `version: 2\nrepos: []\nname: Ours\n${aliasLine}alias: catalog-reviews\n`,
     );
     expect(completedFactoryYmlText('name: Ours\nalias: ours\n', { factory })).toBe(
       `version: ${FACTORY_YML_VERSION}\nname: Ours\nalias: ours\n`,
+    );
+    expect(completedFactoryYmlText('repos: []\n', { factory })).toBe(
+      `version: ${FACTORY_YML_VERSION}\n# The factory's name, as people see it.\nname: Catalog reviews\n${aliasLine}alias: catalog-reviews\nrepos: []\n`,
     );
   });
 

@@ -440,14 +440,20 @@ function withoutTrailingNewlines(text: string): string {
   return text.slice(0, end);
 }
 
+/** The line over each key that names the factory, in a file Consola writes those keys into. */
+const NAMING_COMMENTS: Readonly<Record<Naming[0], string>> = {
+  name: "# The factory's name, as people see it.",
+  alias: '# Its short handle: lowercase letters, digits, `-` and `_`.',
+};
+
 /** A new `factory.yml`'s text for `name` and `alias`, as `newFactoryYmlText` writes it, unchecked. */
 function newText(name: string, alias: string): string {
   return [
     "# The version of this file's format, which Consola reads it by.",
     `version: ${FACTORY_YML_VERSION}`,
-    "# The factory's name, as people see it.",
+    NAMING_COMMENTS.name,
     `name: ${scalar(name)}`,
-    '# Its short handle: lowercase letters, digits, `-` and `_`.',
+    NAMING_COMMENTS.alias,
     `alias: ${scalar(alias)}`,
     '# The GitHub repositories it works in, each `owner/name`. A request that names none works in',
     '# the first.',
@@ -562,8 +568,9 @@ export function renameFactoryYmlText(
  * already stands: its name and alias, its repositories, a default it sets, its comments and its
  * other keys. So a version 1 file moves to the current one keeping its repositories, and a
  * template's defaults join a factory's file only where it is silent, never splitting a harness
- * from its model. Keys it lacks are added at its end, and a version it lacks at its top, every
- * other byte as written; a version that is no one-line scalar, a `defaults:` that holds nothing
+ * from its model. A version it lacks is added at its top, a name or alias it lacks under its
+ * version, each under the line a new file gives it, and defaults at its end, every other byte as
+ * written; a version that is no one-line scalar, a `defaults:` that holds nothing
  * yet, or a file that takes no line at its end or top (`takesLines`: a flow mapping, a `---` or
  * `...` marker) is completed through the YAML document instead, which keeps the comments but may
  * lay the file out anew. A file with nothing in it (empty, comments alone, `null`) is written as a
@@ -639,24 +646,35 @@ export function completedFactoryYmlText(
     return doc.toString({ lineWidth: 0 });
   }
 
-  let completed = text;
+  // A name or alias the file lacks goes under the last of its version, name and alias, each under
+  // its line as a new file has it, so the factory's identity reads in one place.
+  let anchorStart = -1;
+  for (const pair of [version, pairOf('name'), pairOf('alias')]) {
+    const value = pair?.value;
+    if (isOneLineScalar(value)) anchorStart = Math.max(anchorStart, value.range[0]);
+  }
+  const lineEnd = anchorStart === -1 ? -1 : text.indexOf('\n', anchorStart);
+  const at = anchorStart === -1 ? 0 : lineEnd === -1 ? text.length : lineEnd + 1;
+  const named = namings
+    .map(([key, value]) => `${NAMING_COMMENTS[key]}\n${key}: ${scalar(value)}\n`)
+    .join('');
+  const glue = named !== '' && at === text.length && !text.endsWith('\n') ? '\n' : '';
+  let completed = `${text.slice(0, at)}${glue}${named}${text.slice(at)}`;
+  // The version's line comes before `at`, so its range still holds in `completed`.
   if (setVersion && version !== undefined && isOneLineScalar(version.value)) {
     const [start, end] = version.value.range;
     completed = `${completed.slice(0, start)}${FACTORY_YML_VERSION}${completed.slice(end)}`;
   } else if (setVersion) {
     completed = `version: ${FACTORY_YML_VERSION}\n${completed}`;
   }
-  let added = namings.map(([key, value]) => `${key}: ${scalar(value)}\n`).join('');
-  if (missing.length > 0) {
-    added += `defaults:\n${missing.map(([key, value]) => `  ${key}: ${scalar(value)}\n`).join('')}`;
-  }
-  if (added === '') return completed;
-  return `${completed}${completed.endsWith('\n') ? '' : '\n'}${added}`;
+  if (missing.length === 0) return completed;
+  const filled = `defaults:\n${missing.map(([key, value]) => `  ${key}: ${scalar(value)}\n`).join('')}`;
+  return `${completed}${completed.endsWith('\n') ? '' : '\n'}${filled}`;
 }
 
 /**
  * The marks NFKD takes off a letter (accents and their kind), in the blocks migration
- * `0020_factory_alias` takes them from, so the alias it gave a factory from its name and the one
+ * `0021_factory_alias` takes them from, so the alias it gave a factory from its name and the one
  * suggested here are one. A mark of another block (Devanagari's, Hebrew's points) stays, and parts
  * the words it sits between, in both.
  */
@@ -690,7 +708,7 @@ const MAX_ALIAS_LENGTH = 63;
  * An alias for a factory's name, to suggest as a new factory is named: its words taken apart
  * (NFKD, so `𝐁old` is `Bold` and `℃` is `°C`), without accents, lowercased and joined by single
  * dashes, as many whole words as fit (a first word too long alone is cut), so it is also a name a
- * web address or a host name can hold. Migration `0020_factory_alias` gave every factory made
+ * web address or a host name can hold. Migration `0021_factory_alias` gave every factory made
  * before aliases its alias by the same steps, in the same order. A name with no letter or digit it
  * can use (Japanese, say, or only symbols) gives `FALLBACK_FACTORY_ALIAS`. Always an alias
  * `factory.yml` takes; whether another factory has it is the caller's to say.
