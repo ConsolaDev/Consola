@@ -595,23 +595,43 @@ Factories page lists them all.
   states: loading
   (still rows), unavailable with Try again, no factory yet (what a factory is,
   and New factory), and no match (New factory named “…”, and Clear search).
-- **A factory has three pages, and only those**, at
+- **A factory has four pages, and only those**, at
   `#/factories/<id>/<page>` (`factoryRouteOfHash`, `hashOfFactoryPage`), in
-  the panel's order (`FACTORY_PAGES`): New session (`session`), Factory
-  definition and Settings; the panel lists the factory's Runs between the
-  first two, the Runs list narrowed to it, no page of its own. A page comes
-  with its own epic; never list one that does nothing. A factory with no
-  page named, or one this build does not have, opens its definition
+  the panel's order (`FACTORY_PAGES`): New session (`session`), Automations
+  (`automations`, with `#/factories/<id>/automations/<name>` for one
+  automation's detail and editor, `hashOfFactoryAutomation`), Factory
+  definition and Settings; the panel lists the factory's Runs between New
+  session and Automations, the Runs list narrowed to it, no page of its own.
+  A page comes with its own epic; never list one that does nothing. A factory
+  with no page named, or one this build does not have, opens its definition
   (`DEFAULT_FACTORY_PAGE`), though New session is listed first: it is where a
-  person starts something with the factory, the other two what it is made of.
-  `#/factories` alone is the Factories page, and so is an id that cannot be
-  read; every factory address made before still opens its page.
+  person starts something with the factory, the others what it runs and is
+  made of. `#/factories` alone is the Factories page, and so is an id that
+  cannot be read; every factory address made before still opens its page.
 - **A factory's page** (`FactoryView`) sets its tile and name over a row of
   its facts (its alias, its team, where its files come from), then the page;
-  New session
-  and the definition lay themselves out on the whole sheet
+  New session, Automations and the definition lay themselves out on the whole
+  sheet
   (`factoryLayout`). A factory the list no longer holds is gone, or now
   another team's, and the page says so.
+- **Automations** (`FactoryAutomationsPage`, `AutomationDetailEditor`,
+  `AutomationTemplatesGallery`, `FactoryAutomations.css`) is a structured UI
+  over the factory's `automations/<name>/automation.md` files, loaded lazily
+  (`React.lazy`) so `@consola/factory-spec` stays out of the initial bundle.
+  The file stays the source of truth: every view reads the latest saved
+  version through `domain/factoryAutomations.ts` (`parseAgentTeam`,
+  `checkAgentTeamFiles`), keeping broken files visible with their issues, and
+  writes back through `POST /api/factories/{factoryId}/versions`. Flipping an
+  automation's switch on the list updates `enabled:` surgically (preserving
+  comments and prompt formatting) and saves immediately with optimistic UI
+  and rollback on conflict or refusal; editing triggers, filters, target
+  agent, name or prompt uses an explicit Save bar with live validation and
+  `automation.md` preview. Only GitHub `pull_request` events fire
+  automatically in `cloud-api` today, so the template catalog
+  (`domain/factoryAutomationTemplates.ts`) targets those events and adds new
+  templates disabled (`enabled: false`), scaffolding a starter orchestrator
+  when the factory has none; Slack `@mentions`/DMs are shown as a live status
+  strip linking to Settings › Slack.
 - **New session** (`FactorySessionPage`, `FactorySession.css`) starts a
   session with the factory, for its orchestrator, with the person's first
   message (`apps/cloud-api/AGENTS.md`, "Requests from the web"), as canvas

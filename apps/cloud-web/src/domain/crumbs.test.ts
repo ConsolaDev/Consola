@@ -70,6 +70,16 @@ describe('the bar', () => {
     expect(said(crumbs('#/factories/f-1/session', 'factories'))).toBe(
       'Consola / Software Factory / [New session]',
     );
+    expect(said(crumbs('#/factories/f-1/automations', 'factories'))).toBe(
+      'Consola / Software Factory / [Automations]',
+    );
+    const detail = crumbs('#/factories/f-1/automations/review-pull-requests', 'factories');
+    expect(said(detail)).toBe('Consola / Software Factory / Automations / [review-pull-requests]');
+    expect(detail[2]).toEqual({
+      kind: 'link',
+      label: 'Automations',
+      href: '#/factories/f-1/automations',
+    });
   });
 
   it('keeps the factory’s room while the list is read, and names none it cannot', () => {

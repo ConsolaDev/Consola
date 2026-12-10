@@ -7,15 +7,17 @@ import {
   FACTORY_PAGES,
   factoryHue,
   factoryRouteOfHash,
+  hashOfFactoryAutomation,
   hashOfFactoryPage,
 } from './factoryNav';
 import { sectionIdOfHash } from './sections';
 
 describe("a factory's pages", () => {
-  it('are a new session with it, its definition, then its settings, each with a label', () => {
-    expect(FACTORY_PAGES).toEqual(['session', 'definition', 'settings']);
+  it('are a new session with it, its automations, its definition, then its settings, each with a label', () => {
+    expect(FACTORY_PAGES).toEqual(['session', 'automations', 'definition', 'settings']);
     expect(FACTORY_PAGES.map((page) => FACTORY_PAGE_LABELS[page])).toEqual([
       'New session',
+      'Automations',
       'Factory definition',
       'Settings',
     ]);
@@ -29,8 +31,12 @@ describe("a factory's pages", () => {
 describe('the address of a factory page', () => {
   it('is #/factories/<id>/<page>, its definition when none is named', () => {
     expect(hashOfFactoryPage('f-1', 'settings')).toBe('#/factories/f-1/settings');
+    expect(hashOfFactoryPage('f-1', 'automations')).toBe('#/factories/f-1/automations');
     expect(hashOfFactoryPage('f-1', 'session')).toBe('#/factories/f-1/session');
     expect(hashOfFactoryPage('f-1')).toBe('#/factories/f-1/definition');
+    expect(hashOfFactoryAutomation('f-1', 'review-pull-requests')).toBe(
+      '#/factories/f-1/automations/review-pull-requests',
+    );
   });
 
   it('reads back what it writes, any id included', () => {
@@ -41,6 +47,11 @@ describe('the address of a factory page', () => {
           page,
         });
       }
+      expect(factoryRouteOfHash(hashOfFactoryAutomation(id, 'review-pr'))).toEqual({
+        factoryId: id,
+        page: 'automations',
+        automation: 'review-pr',
+      });
     }
   });
 
@@ -56,7 +67,7 @@ describe('the address of a factory page', () => {
     }
   });
 
-  it('ignores what follows the page', () => {
+  it('ignores what follows non-automation pages, and reads an automation slug on automations', () => {
     expect(factoryRouteOfHash('#/factories/f-1/settings/x')).toEqual({
       factoryId: 'f-1',
       page: 'settings',
@@ -64,6 +75,15 @@ describe('the address of a factory page', () => {
     expect(factoryRouteOfHash('#/factories/f-1/session/')).toEqual({
       factoryId: 'f-1',
       page: 'session',
+    });
+    expect(factoryRouteOfHash('#/factories/f-1/automations/')).toEqual({
+      factoryId: 'f-1',
+      page: 'automations',
+    });
+    expect(factoryRouteOfHash('#/factories/f-1/automations/review-pr?tab=edit')).toEqual({
+      factoryId: 'f-1',
+      page: 'automations',
+      automation: 'review-pr',
     });
     expect(factoryRouteOfHash('#/factories/a%20b%2Fc/session?x=1')).toEqual({
       factoryId: 'a b/c',

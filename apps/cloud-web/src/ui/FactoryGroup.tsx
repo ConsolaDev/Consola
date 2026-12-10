@@ -1,4 +1,12 @@
-import { ChevronsUpDown, FileCode, MessageSquarePlus, Plus, Settings2, Zap } from 'lucide-react';
+import {
+  ChevronsUpDown,
+  FileCode,
+  MessageSquarePlus,
+  Plus,
+  Settings2,
+  Workflow,
+  Zap,
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useId, useState } from 'react';
 import type { Factory, FactoriesState } from '../domain/factories';
@@ -25,6 +33,7 @@ import { StarButton } from './StarButton';
 const ROWS: ReadonlyArray<{ id: FactoryRowId; label: string; icon: LucideIcon }> = [
   { id: 'session', label: FACTORY_PAGE_LABELS.session, icon: MessageSquarePlus },
   { id: 'runs', label: FACTORY_RUNS_LABEL, icon: Zap },
+  { id: 'automations', label: FACTORY_PAGE_LABELS.automations, icon: Workflow },
   { id: 'definition', label: FACTORY_PAGE_LABELS.definition, icon: FileCode },
   { id: 'settings', label: FACTORY_PAGE_LABELS.settings, icon: Settings2 },
 ];
