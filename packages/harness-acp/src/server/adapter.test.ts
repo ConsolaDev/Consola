@@ -152,7 +152,7 @@ describe('makeAcpAdapterV2 session/load fallback and configureSession', () => {
 
           let makeRuntimeCalls = 0;
           let setConfigCalls = 0;
-          let setModeCalls = 0;
+          const setModeArgs: string[] = [];
           const instanceId = ProviderInstanceId.make('acpRegistry_reuse_test');
           const adapter = yield* makeAcpAdapterV2({
             instanceId,
@@ -179,9 +179,9 @@ describe('makeAcpAdapterV2 session/load fallback and configureSession', () => {
                       setConfigCalls += 1;
                       return runtime.setConfigOption(...args);
                     },
-                    setMode: (...args) => {
-                      setModeCalls += 1;
-                      return runtime.setMode(...args);
+                    setMode: (modeId) => {
+                      setModeArgs.push(modeId);
+                      return runtime.setMode(modeId);
                     },
                   };
                 }),
@@ -220,7 +220,9 @@ describe('makeAcpAdapterV2 session/load fallback and configureSession', () => {
           expect(makeRuntimeCalls).toBe(1);
           expect(ensured.nativeThreadRef?.nativeId).toBe('reused-1');
           expect(setConfigCalls).toBe(0);
-          expect(setModeCalls).toBe(0);
+          // runtime.setMode is still invoked for policyMode so flavor wrappers can remap modes,
+          // while AcpSessionRuntime.setMode suppresses the wire RPC (agent rejects any wire write).
+          expect(setModeArgs).toEqual(['auto']);
         }),
       ).pipe(Effect.provide(adapterTestLayer)),
   );

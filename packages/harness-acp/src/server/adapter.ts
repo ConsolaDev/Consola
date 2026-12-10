@@ -9516,11 +9516,10 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
           }
           const policyMode = flavor.sessionModeForPolicy?.(runtimePolicy);
           const modeLocked = flavor.lockSessionModeToPolicy && policyMode !== undefined;
-          let modeState = yield* runtime.getModeState;
-          if (policyMode !== undefined && modeState?.currentModeId !== policyMode) {
+          if (policyMode !== undefined) {
             yield* runtime.setMode(policyMode);
-            modeState = yield* runtime.getModeState;
           }
+          let modeState = yield* runtime.getModeState;
           if (
             !modeLocked &&
             modeSelection !== undefined &&
