@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { FACTORY_PAGE_LABELS } from './factoryMessages';
 import {
   DEFAULT_FACTORY_PAGE,
+  DEFAULT_FACTORY_SETTINGS_SECTION,
   FACTORIES_ID,
   FACTORY_HUES,
   FACTORY_PAGES,
+  FACTORY_SETTINGS_SECTIONS,
   factoryHue,
   factoryRouteOfHash,
+  factorySettingsSectionOf,
   hashOfFactoryAutomation,
   hashOfFactoryPage,
+  hashOfFactorySettings,
 } from './factoryNav';
 import { sectionIdOfHash } from './sections';
 
@@ -26,6 +30,11 @@ describe("a factory's pages", () => {
   it('open on its definition when none is named', () => {
     expect(DEFAULT_FACTORY_PAGE).toBe('definition');
   });
+
+  it('list its settings subsections in nav order, defaulting to general', () => {
+    expect(FACTORY_SETTINGS_SECTIONS).toEqual(['general', 'mcps', 'slack']);
+    expect(DEFAULT_FACTORY_SETTINGS_SECTION).toBe('general');
+  });
 });
 
 describe('the address of a factory page', () => {
@@ -37,6 +46,10 @@ describe('the address of a factory page', () => {
     expect(hashOfFactoryAutomation('f-1', 'review-pull-requests')).toBe(
       '#/factories/f-1/automations/review-pull-requests',
     );
+    expect(hashOfFactorySettings('f-1')).toBe('#/factories/f-1/settings');
+    expect(hashOfFactorySettings('f-1', 'general')).toBe('#/factories/f-1/settings/general');
+    expect(hashOfFactorySettings('f-1', 'mcps')).toBe('#/factories/f-1/settings/mcps');
+    expect(hashOfFactorySettings('f-1', 'slack')).toBe('#/factories/f-1/settings/slack');
   });
 
   it('reads back what it writes, any id included', () => {
@@ -52,6 +65,13 @@ describe('the address of a factory page', () => {
         page: 'automations',
         automation: 'review-pr',
       });
+      for (const section of FACTORY_SETTINGS_SECTIONS) {
+        expect(factoryRouteOfHash(hashOfFactorySettings(id, section))).toEqual({
+          factoryId: id,
+          page: 'settings',
+          settingsSection: section,
+        });
+      }
     }
   });
 
@@ -67,11 +87,35 @@ describe('the address of a factory page', () => {
     }
   });
 
-  it('ignores what follows non-automation pages, and reads an automation slug on automations', () => {
-    expect(factoryRouteOfHash('#/factories/f-1/settings/x')).toEqual({
+  it('reads known settings subsections and falls back to general for unknown or omitted ones', () => {
+    expect(factoryRouteOfHash('#/factories/f-1/settings/mcps?tab=1')).toEqual({
       factoryId: 'f-1',
       page: 'settings',
+      settingsSection: 'mcps',
     });
+    expect(factoryRouteOfHash('#/factories/f-1/settings/slack')).toEqual({
+      factoryId: 'f-1',
+      page: 'settings',
+      settingsSection: 'slack',
+    });
+    for (const hash of [
+      '#/factories/f-1/settings',
+      '#/factories/f-1/settings/',
+      '#/factories/f-1/settings/unknown',
+      '#/factories/f-1/settings/Slack',
+      '#/factories/f-1/settings?tab=team',
+    ]) {
+      const route = factoryRouteOfHash(hash);
+      expect(route, hash).toEqual({ factoryId: 'f-1', page: 'settings' });
+      expect(factorySettingsSectionOf(route?.settingsSection), hash).toBe('general');
+    }
+    expect(factorySettingsSectionOf('mcps')).toBe('mcps');
+    expect(factorySettingsSectionOf('slack')).toBe('slack');
+    expect(factorySettingsSectionOf('repositories')).toBe('general');
+    expect(factorySettingsSectionOf(undefined)).toBe('general');
+  });
+
+  it('ignores what follows session pages, and reads an automation slug on automations', () => {
     expect(factoryRouteOfHash('#/factories/f-1/session/')).toEqual({
       factoryId: 'f-1',
       page: 'session',
@@ -88,9 +132,6 @@ describe('the address of a factory page', () => {
     expect(factoryRouteOfHash('#/factories/a%20b%2Fc/session?x=1')).toEqual({
       factoryId: 'a b/c',
       page: 'session',
-    });
-    expect(factoryRouteOfHash('#/factories/f-1/settings?tab=team')).toMatchObject({
-      page: 'settings',
     });
   });
 

@@ -1,6 +1,6 @@
 import type { DashboardPlace } from './dashboardPlace';
 import { checkFactoryName } from './factories';
-import { hashOfFactoryPage } from './factoryNav';
+import { hashOfFactoryPage, hashOfFactorySettings } from './factoryNav';
 import { NO_FILTERS, withFactory } from './runFilters';
 import { hashOfRunsList } from './runsRoute';
 
@@ -37,7 +37,9 @@ export function currentFactoryOf<Factory extends { readonly id: string }>(
 export function destinationOfPick(place: DashboardPlace, factoryId: string): string {
   switch (place.kind) {
     case 'factory':
-      return hashOfFactoryPage(factoryId, place.page);
+      return place.page === 'settings' && place.settingsSection
+        ? hashOfFactorySettings(factoryId, place.settingsSection)
+        : hashOfFactoryPage(factoryId, place.page);
     case 'runs':
       return hashOfRunsList(withFactory(place.filters, factoryId));
     case 'run':

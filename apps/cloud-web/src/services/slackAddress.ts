@@ -33,6 +33,16 @@ export function leaveSlackLink(): void {
 }
 
 /**
+ * Whether the address holds a `?slack=` callback result, read without clearing anything: a
+ * factory's Settings modal checks this when no subsection is named so it opens directly on Slack,
+ * which then takes and clears the result itself (`takeSlackResult`).
+ */
+export function hasSlackResult(): boolean {
+  const url = new URL(window.location.href);
+  return readSlackResult(url.searchParams.get('slack')) !== null;
+}
+
+/**
  * How the last "Add to Slack" ended, as the API's callback named it in `?slack=`, read once. It
  * removes `slack` from the address and keeps the rest, the factory's settings in the hash
  * included, so a reload does not say it again.

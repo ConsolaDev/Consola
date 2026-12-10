@@ -1,7 +1,7 @@
 import { CircleDashed, CircleHelp, Minus, TriangleAlert, Users } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import type { Factory } from '../domain/factories';
-import { hashOfFactoryPage } from '../domain/factoryNav';
+import { hashOfFactorySettings } from '../domain/factoryNav';
 import type { ReadinessItem } from '../domain/factoryOnboarding';
 import {
   finishWords,
@@ -107,7 +107,7 @@ export function ReadyStep({
           <button
             type="button"
             className="fo-link"
-            onClick={() => onFinish(hashOfFactoryPage(factory.id, 'settings'))}
+            onClick={() => onFinish(hashOfFactorySettings(factory.id, 'slack'))}
           >
             <ServiceMark service="slack" size={13} />
             {templateId === 'codebase-qa' ? READY_SLACK_QA_ACTION : READY_SLACK_ACTION}

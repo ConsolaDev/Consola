@@ -51,6 +51,9 @@ describe('where picking a factory leads', () => {
         `#/factories/f-2/${page}`,
       );
     }
+    expect(destinationOfPick(placeOf('#/factories/f-1/settings/slack', 'factories'), 'f-2')).toBe(
+      '#/factories/f-2/settings/slack',
+    );
   });
 
   it("leads from Runs, any of it, to the picked factory's runs", () => {

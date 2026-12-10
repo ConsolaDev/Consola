@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { factoryNamedBy, openRowsOf, placeOf } from './dashboardPlace';
+import {
+  closeOverlayHash,
+  factoryNamedBy,
+  openRowsOf,
+  overlayOfHash,
+  placeOf,
+  sheetHashOf,
+} from './dashboardPlace';
 import { NO_FILTERS, togglePhase, withFactory } from './runFilters';
 
 describe('where the dashboard is', () => {
@@ -8,6 +15,12 @@ describe('where the dashboard is', () => {
       kind: 'factory',
       factoryId: 'f-1',
       page: 'settings',
+    });
+    expect(placeOf('#/factories/f-1/settings/slack', 'factories')).toEqual({
+      kind: 'factory',
+      factoryId: 'f-1',
+      page: 'settings',
+      settingsSection: 'slack',
     });
     expect(placeOf('#/factories/f-1', 'factories')).toEqual({
       kind: 'factory',
@@ -33,6 +46,81 @@ describe('where the dashboard is', () => {
     expect(placeOf('#/overview', 'overview')).toEqual({ kind: 'section', id: 'overview' });
     expect(placeOf('#/nowhere', 'overview')).toEqual({ kind: 'section', id: 'overview' });
     expect(placeOf('#/mcps', 'mcps')).toEqual({ kind: 'section', id: 'mcps' });
+  });
+});
+
+describe('modal overlays over the dashboard', () => {
+  it('opens workspace Settings or Factory Settings from their hashes, and none for sheet pages', () => {
+    expect(overlayOfHash('#/settings')).toEqual({ kind: 'settings' });
+    expect(overlayOfHash('#/settings/connections/slack')).toEqual({ kind: 'settings' });
+    expect(overlayOfHash('#/factories/f-1/settings')).toEqual({
+      kind: 'factory-settings',
+      factoryId: 'f-1',
+    });
+    expect(overlayOfHash('#/factories/f-1/settings/mcps')).toEqual({
+      kind: 'factory-settings',
+      factoryId: 'f-1',
+      section: 'mcps',
+    });
+    expect(overlayOfHash('#/factories/f-1/settings/unknown')).toEqual({
+      kind: 'factory-settings',
+      factoryId: 'f-1',
+    });
+    for (const hash of [
+      '',
+      '#/overview',
+      '#/factories',
+      '#/factories/f-1/definition',
+      '#/factories/f-1/session',
+      '#/factories/f-1/automations',
+      '#/runs',
+    ]) {
+      expect(overlayOfHash(hash), hash).toBeNull();
+    }
+  });
+
+  it('keeps the prior page behind the modal, or opens the factory default page on direct load', () => {
+    const factoryOverlay = overlayOfHash('#/factories/f-1/settings/slack');
+    expect(sheetHashOf('#/factories/f-1/settings/slack', factoryOverlay, '#/overview')).toBe(
+      '#/overview',
+    );
+    expect(
+      sheetHashOf('#/factories/f-1/settings/slack', factoryOverlay, '#/factories/f-1/automations'),
+    ).toBe('#/factories/f-1/automations');
+    expect(sheetHashOf('#/factories/f-1/settings/slack', factoryOverlay, '')).toBe('');
+    expect(sheetHashOf('#/factories/f-1/settings/slack', factoryOverlay, null)).toBe(
+      '#/factories/f-1/definition',
+    );
+
+    const workspaceOverlay = overlayOfHash('#/settings/teams');
+    expect(sheetHashOf('#/settings/teams', workspaceOverlay, '#/runs?factory=f-1')).toBe(
+      '#/runs?factory=f-1',
+    );
+    expect(sheetHashOf('#/settings/teams', workspaceOverlay, null)).toBe('');
+
+    expect(sheetHashOf('#/factories/f-1/session', null, '#/overview')).toBe(
+      '#/factories/f-1/session',
+    );
+  });
+
+  it('closes back to the page behind, or the factory default page on direct load', () => {
+    const factoryOverlay = { kind: 'factory-settings', factoryId: 'f-1', section: 'mcps' } as const;
+    expect(closeOverlayHash(factoryOverlay, '#/runs?factory=f-1', '#/overview')).toBe(
+      '#/runs?factory=f-1',
+    );
+    expect(closeOverlayHash(factoryOverlay, '#/factories/f-1/session', '#/overview')).toBe(
+      '#/factories/f-1/session',
+    );
+    // Opened from `/` (empty hash showing Overview): returns to Overview.
+    expect(closeOverlayHash(factoryOverlay, '', '#/overview')).toBe('#/overview');
+    // Direct load to `#/factories/f-1/settings/mcps`: returns to the factory's default page.
+    expect(closeOverlayHash(factoryOverlay, null, '#/overview')).toBe('#/factories/f-1/definition');
+
+    const workspaceOverlay = { kind: 'settings' } as const;
+    expect(closeOverlayHash(workspaceOverlay, '#/factories/f-1/definition', '#/overview')).toBe(
+      '#/factories/f-1/definition',
+    );
+    expect(closeOverlayHash(workspaceOverlay, null, '#/overview')).toBe('#/overview');
   });
 });
 

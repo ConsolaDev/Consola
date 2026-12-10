@@ -87,6 +87,7 @@ export function FactorySlackSection({
   factory,
   workspace,
   slackOpens = 'here',
+  variant = 'group',
 }: {
   factory: Factory;
   workspace: MyWorkspace;
@@ -95,6 +96,7 @@ export function FactorySlackSection({
    * time the page comes back into view, since that is where the person finishes it.
    */
   slackOpens?: SlackOpens;
+  variant?: 'group' | 'page';
 }) {
   const headingId = useId();
   const [arrival] = useState(() => takeSlackResult());
@@ -153,12 +155,19 @@ export function FactorySlackSection({
 
   return (
     <OpensSlack value={slackOpens}>
-      <section className="group" aria-labelledby={headingId}>
+      <section
+        className={variant === 'page' ? 'settings-section' : 'group'}
+        aria-labelledby={headingId}
+      >
         <h2
           ref={heading}
           id={headingId}
           tabIndex={-1}
-          className="group-label factory-slack-heading"
+          className={
+            variant === 'page'
+              ? 'settings-section-title factory-slack-heading'
+              : 'group-label factory-slack-heading'
+          }
         >
           Slack
         </h2>
@@ -866,12 +875,13 @@ function Disconnect({
         </div>
       )}
       {asking && (
-        // Escape here answers Keep.
+        // Escape here answers Keep, rather than closing Factory settings.
         <fieldset
           className="factory-confirm"
           onKeyDown={(event) => {
             if (event.key !== 'Escape') return;
             event.preventDefault();
+            event.stopPropagation();
             if (!pending) setAsking(false);
           }}
         >

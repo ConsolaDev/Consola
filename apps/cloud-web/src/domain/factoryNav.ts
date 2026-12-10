@@ -28,18 +28,38 @@ export type FactoryPageId = (typeof FACTORY_PAGES)[number];
  */
 export const DEFAULT_FACTORY_PAGE: FactoryPageId = 'definition';
 
+/**
+ * A factory's Settings modal subsections, in the order its nav lists them: General first
+ * (identity, team, files source), then MCP servers and Slack.
+ */
+export const FACTORY_SETTINGS_SECTIONS = ['general', 'mcps', 'slack'] as const;
+
+export type FactorySettingsSectionId = (typeof FACTORY_SETTINGS_SECTIONS)[number];
+
+/**
+ * The subsection a factory's Settings modal opens on when none is named
+ * (`#/factories/<id>/settings`, or a subsection this build does not have): General.
+ */
+export const DEFAULT_FACTORY_SETTINGS_SECTION: FactorySettingsSectionId = 'general';
+
 /** A factory's page, as the address names it. */
 export type FactoryRoute = {
   factoryId: string;
   page: FactoryPageId;
   /** The automation open on the Automations page (`#/factories/<id>/automations/<name>`), if any. */
   automation?: string;
+  /** The subsection open in the factory's Settings modal (`#/factories/<id>/settings/<section>`), if any. */
+  settingsSection?: FactorySettingsSectionId;
 };
 
 const FACTORIES_HASH = /^#\/factories(?:\/([^/?]*))?(?:\/([^/?]*))?(?:\/([^/?]*))?(?:[/?].*)?$/s;
 
 function isFactoryPage(value: string | undefined): value is FactoryPageId {
   return (FACTORY_PAGES as ReadonlyArray<string | undefined>).includes(value);
+}
+
+function isFactorySettingsSection(value: string | undefined): value is FactorySettingsSectionId {
+  return (FACTORY_SETTINGS_SECTIONS as ReadonlyArray<string | undefined>).includes(value);
 }
 
 /**
@@ -61,15 +81,41 @@ export function factoryRouteOfHash(hash: string): FactoryRoute | null {
       const automation = decodeURIComponent(encodedItem);
       if (automation !== '') return { factoryId, page: resolvedPage, automation };
     }
+    if (resolvedPage === 'settings' && encodedItem) {
+      const section = decodeURIComponent(encodedItem);
+      if (isFactorySettingsSection(section)) {
+        return { factoryId, page: resolvedPage, settingsSection: section };
+      }
+    }
     return { factoryId, page: resolvedPage };
   } catch {
     return null;
   }
 }
 
+/**
+ * The subsection a factory's Settings modal shows: the named subsection when this build has it,
+ * else General (`DEFAULT_FACTORY_SETTINGS_SECTION`).
+ */
+export function factorySettingsSectionOf(section: string | undefined): FactorySettingsSectionId {
+  return isFactorySettingsSection(section) ? section : DEFAULT_FACTORY_SETTINGS_SECTION;
+}
+
 /** The hash that opens a factory's page, its definition when none is named. */
 export function hashOfFactoryPage(factoryId: string, page: FactoryPageId = DEFAULT_FACTORY_PAGE) {
   return `${hashOfSection(FACTORIES_ID)}/${encodeURIComponent(factoryId)}/${page}`;
+}
+
+/**
+ * The hash that opens a factory's Settings modal, optionally on a specific subsection
+ * (`#/factories/<id>/settings/<section>`).
+ */
+export function hashOfFactorySettings(
+  factoryId: string,
+  section?: FactorySettingsSectionId,
+): string {
+  const base = hashOfFactoryPage(factoryId, 'settings');
+  return section ? `${base}/${section}` : base;
 }
 
 /** The hash that opens one automation inside a factory's Automations page. */

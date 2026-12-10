@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   currentSlackLinkToken,
   goToSlack,
+  hasSlackResult,
   leaveSlackLink,
   onSlackLinkChange,
   takeSlackResult,
@@ -62,6 +63,24 @@ describe('the link page’s address', () => {
     const { location } = pageAt('http://localhost:5175/#/slack/link/abc');
     leaveSlackLink();
     expect(location.replace).toHaveBeenCalledWith('#/');
+  });
+});
+
+describe('hasSlackResult', () => {
+  it('is false without a result and leaves the address alone', () => {
+    const { replaceState } = pageAt('http://localhost:5175/#/factories/f-1/settings');
+    expect(hasSlackResult()).toBe(false);
+    expect(replaceState).not.toHaveBeenCalled();
+  });
+
+  it('is true for a known or unknown result without clearing it', () => {
+    const known = pageAt('http://localhost:5175/?slack=installed#/factories/f-1/settings');
+    expect(hasSlackResult()).toBe(true);
+    expect(known.replaceState).not.toHaveBeenCalled();
+
+    const unknown = pageAt('http://localhost:5175/?slack=unexpected#/factories/f-1/settings');
+    expect(hasSlackResult()).toBe(true);
+    expect(unknown.replaceState).not.toHaveBeenCalled();
   });
 });
 
