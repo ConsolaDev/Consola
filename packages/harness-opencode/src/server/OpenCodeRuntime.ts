@@ -281,6 +281,22 @@ export interface OpenCodeCatalogModel {
 
 export type OpenCodeVariantCache = Map<string, OpenCodeCatalogModel | undefined>;
 
+/** Extract compact variant/context-window metadata from a provider catalog without retaining the raw payload. */
+export function seedOpenCodeVariantCache(
+  cache: OpenCodeVariantCache,
+  catalog: ProviderListResponse,
+): void {
+  for (const provider of catalog.all) {
+    for (const [modelID, catalogModel] of Object.entries(provider.models)) {
+      if (!catalogModel) continue;
+      cache.set(`${provider.id}/${modelID}`, {
+        variants: new Set(Object.keys(catalogModel.variants ?? {})),
+        contextWindow: catalogModel.limit?.input ?? catalogModel.limit?.context,
+      });
+    }
+  }
+}
+
 /** The model's catalog entry; a failed read returns undefined and is not cached. */
 export const readOpenCodeCatalogModel = Effect.fnUntraced(function* (
   client: OpencodeClient,
@@ -301,15 +317,21 @@ export const readOpenCodeCatalogModel = Effect.fnUntraced(function* (
   );
   if (response?.data === undefined) return undefined;
 
+  if (cache !== undefined) {
+    // Keep only compact per-model metadata; provider.list can return several megabytes.
+    seedOpenCodeVariantCache(cache, response.data);
+    if (!cache.has(key)) cache.set(key, undefined);
+    return cache.get(key);
+  }
+
   const catalogModel = response.data.all.find((provider) => provider.id === model.providerID)
     ?.models[model.modelID];
-  const entry: OpenCodeCatalogModel | undefined = catalogModel && {
-    variants: new Set(Object.keys(catalogModel.variants ?? {})),
-    contextWindow: catalogModel.limit?.input ?? catalogModel.limit?.context,
-  };
-  // Keep only what this model needs; provider.list can return several megabytes.
-  cache?.set(key, entry);
-  return entry;
+  return (
+    catalogModel && {
+      variants: new Set(Object.keys(catalogModel.variants ?? {})),
+      contextWindow: catalogModel.limit?.input ?? catalogModel.limit?.context,
+    }
+  );
 });
 
 export const resolveOpenCodeVariant = Effect.fnUntraced(function* (
@@ -674,8 +696,26 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
     // Registered before recording, so an interrupt while the ledger writes
     // still stops the group.
     yield* Scope.addFinalizer(runtimeScope, terminateChild);
-    const forgetServer = yield* serverLedger.track({ pid: Number(child.pid), port, args });
-    yield* Scope.addFinalizer(ledgerScope, forgetServer);
+    let forgetServer: Effect.Effect<void> | undefined;
+    let ledgerClosed = false;
+    yield* Scope.addFinalizer(
+      ledgerScope,
+      Effect.suspend(() => {
+        ledgerClosed = true;
+        return forgetServer ?? Effect.void;
+      }),
+    );
+    yield* Effect.uninterruptibleMask((restore) =>
+      restore(serverLedger.track({ pid: Number(child.pid), port, args })).pipe(
+        Effect.flatMap((forget) =>
+          ledgerClosed
+            ? forget
+            : Effect.sync(() => {
+                forgetServer = forget;
+              }),
+        ),
+      ),
+    ).pipe(Effect.forkIn(runtimeScope));
 
     const stdoutRef = yield* Ref.make<string | null>('');
     const stderrRef = yield* Ref.make<string | null>('');

@@ -205,6 +205,7 @@ export interface PiAdapterV2Options {
       request: ProviderContinuationRequests.ProviderContinuationRequest,
     ) => Effect.Effect<void>;
   };
+  readonly getCachedModels?: () => readonly unknown[] | null;
 }
 
 function contentText(content: unknown): string {
@@ -706,6 +707,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
       let contextWindow: number | null = null;
       const modelContextWindows = new Map<string, number>();
       let discoveredModels: readonly unknown[] | null = null;
+      let registrationState: unknown = undefined;
       let nextPromptId = 0;
       const pendingPromptResponses: Array<PiPromptSend & { readonly id: string }> = [];
       const pendingCompactResponses: Array<{
@@ -721,6 +723,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
       let rejectedHeldCount = 0;
 
       const sendPrompt = Effect.fnUntraced(function* (prompt: PiPromptSend) {
+        registrationState = undefined;
         if (nativeCompacting) {
           heldPrompts.push(prompt);
           return;
@@ -3192,6 +3195,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
           const resumeId = existing?.nativeThreadRef?.nativeId;
           const needsNewSession = resumeId == null && registrationAttempted;
           registrationAttempted = true;
+          registrationState = undefined;
           // This probe replaces switch_session as a resume's first request, so it keeps the lifecycle deadline.
           // It also recovers a failed spawn session before lifecycleRequest offers to its dead queue.
           let stateData =
@@ -3219,6 +3223,7 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
             baselineModel = null;
             baselineThinking = null;
             contextWindow = null;
+            registrationState = undefined;
             const result =
               resumeId != null && existing !== undefined
                 ? yield* reportingResume(
@@ -3234,7 +3239,15 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
             stateData = undefined;
           }
           stateData ??= yield* request({ type: 'get_state' });
-          if (discoveredModels === null) yield* discoverModels();
+          if (discoveredModels === null) {
+            const cachedModels = options.getCachedModels?.() ?? null;
+            if (cachedModels !== null && cachedModels.length > 0) {
+              for (const model of cachedModels) rememberModelContextWindow(model);
+              discoveredModels = cachedModels;
+            } else {
+              yield* discoverModels();
+            }
+          }
           contextWindow = rememberModelContextWindow(recordField(stateData, 'model'));
           // Capture each baseline before applying selections so our own choices cannot become Pi defaults.
           if (baselineModel === null && appliedModel === null) {
@@ -3308,11 +3321,17 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
             }
             threadState = { providerThread, activeTurn: null, supersededSessionFiles: new Set() };
           }
-          const baselineEntries = yield* request({ type: 'get_entries' }).pipe(
-            Effect.orElseSucceed(() => undefined),
-          );
-          lastKnownLeaf = recordString(baselineEntries, 'leafId') ?? null;
-          leafCursorStale = baselineEntries === undefined;
+          if (resumeId == null) {
+            lastKnownLeaf = null;
+            leafCursorStale = false;
+          } else {
+            const baselineEntries = yield* request({ type: 'get_entries' }).pipe(
+              Effect.orElseSucceed(() => undefined),
+            );
+            lastKnownLeaf = recordString(baselineEntries, 'leafId') ?? null;
+            leafCursorStale = baselineEntries === undefined;
+          }
+          registrationState = stateData;
           if (publish) {
             yield* emit({
               type: 'provider_thread.updated',
@@ -3343,11 +3362,16 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
         const thinking = getModelSelectionStringOptionValue(modelSelection, 'thinking');
         // pi.setModel and /preset can change the model without an RPC event.
         // Confirm cached selections against Pi before skipping them.
+        const freshRegistrationState = registrationState;
+        registrationState = undefined;
         const modelCached =
           modelSelection.model !== PI_INHERIT_MODEL_SLUG && modelSelection.model === appliedModel;
         let modelDrifted = false;
         if (modelCached || (thinking !== undefined && thinking === appliedThinking)) {
-          const state = yield* request({ type: 'get_state' });
+          const state =
+            !modelCached && freshRegistrationState !== undefined
+              ? freshRegistrationState
+              : yield* request({ type: 'get_state' });
           const stateModel = recordField(state, 'model');
           const piModel = `${recordString(stateModel, 'provider')}/${recordString(stateModel, 'id')}`;
           modelDrifted = modelCached && piModel !== appliedModel;
@@ -3435,25 +3459,36 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
         text: string,
         attachments: readonly ChatAttachment[],
       ) {
-        const images: Array<{ type: 'image'; data: string; mimeType: string }> = [];
-        const message = yield* providerMessageTextWithAttachmentPaths({
-          text,
-          attachments,
-          resolveAttachmentPath: host.resolveAttachmentPath,
-          resolveExtractedTextPath: host.resolveExtractedTextPath,
+        const imageAttachments = attachments.flatMap((attachment) => {
+          if (!attachment.mimeType.startsWith('image/')) return [];
+          const attachmentPath = host.resolveAttachmentPath(attachment);
+          return attachmentPath === null
+            ? []
+            : [{ path: attachmentPath, mimeType: attachment.mimeType }];
         });
-        for (const attachment of attachments) {
-          const path = host.resolveAttachmentPath(attachment);
-          if (path === null) continue;
-          if (attachment.mimeType.startsWith('image/')) {
-            const bytes = yield* fileSystem.readFile(path);
-            images.push({
-              type: 'image',
-              data: Buffer.from(bytes).toString('base64'),
-              mimeType: attachment.mimeType,
-            });
-          }
-        }
+        const [message, images] = yield* Effect.all(
+          [
+            providerMessageTextWithAttachmentPaths({
+              text,
+              attachments,
+              resolveAttachmentPath: host.resolveAttachmentPath,
+              resolveExtractedTextPath: host.resolveExtractedTextPath,
+            }),
+            Effect.forEach(
+              imageAttachments,
+              ({ path: attachmentPath, mimeType }) =>
+                fileSystem.readFile(attachmentPath).pipe(
+                  Effect.map((bytes) => ({
+                    type: 'image' as const,
+                    data: Buffer.from(bytes).toString('base64'),
+                    mimeType,
+                  })),
+                ),
+              { concurrency: 'unbounded' },
+            ),
+          ],
+          { concurrency: 'unbounded' },
+        );
         return { message, images };
       });
 
@@ -3555,15 +3590,19 @@ export const makePiAdapterV2 = Effect.fn('makePiAdapterV2')(function* (
               turnInput.message.createdBy === 'agent' &&
               turnInput.message.creationSource === 'provider';
             if (!continuation) yield* applySelection(turnInput.modelSelection);
-            if (turnInput.appThread.title !== appliedSessionName) {
+            const nextSessionName = turnInput.appThread.title;
+            if (nextSessionName !== appliedSessionName) {
+              appliedSessionName = nextSessionName;
               yield* request({
                 type: 'set_session_name',
-                name: turnInput.appThread.title,
+                name: nextSessionName,
               }).pipe(
-                Effect.tap(() =>
-                  Effect.sync(() => (appliedSessionName = turnInput.appThread.title)),
+                Effect.catch(() =>
+                  Effect.sync(() => {
+                    if (appliedSessionName === nextSessionName) appliedSessionName = null;
+                  }),
                 ),
-                Effect.ignore,
+                Effect.forkIn(scope),
               );
             }
             // Resolve attachments before turn installation so failures cannot strand activeTurn.

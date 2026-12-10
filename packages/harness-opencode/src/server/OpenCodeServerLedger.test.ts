@@ -378,4 +378,33 @@ describe.skipIf(observedPlatforms.length === 0)('OpenCode server startup', () =>
       expect(groupExists(pgid)).toBe(false);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it.live.skipIf(hostPlatform === 'win32')(
+    'defers process-table observation and orphan reaping until first track()',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const realSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: 'consola-opencode-lazy-' });
+        const spawnedCommands: string[] = [];
+        const trackingSpawner = ChildProcessSpawner.make((command) => {
+          if (command._tag === 'StandardCommand') spawnedCommands.push(command.command);
+          return realSpawner.spawn(command);
+        });
+        const server = yield* spawnGroup(SERVE_ARGS);
+
+        yield* Effect.gen(function* () {
+          const ledger = yield* OpenCodeServerLedger.OpenCodeServerLedger;
+          expect(spawnedCommands).toEqual([]);
+
+          const forget = yield* ledger.track({ pid: server.pid, port: 4096, args: SERVE_ARGS });
+          expect(spawnedCommands.some((cmd) => cmd.endsWith('ps'))).toBe(true);
+          yield* forget;
+        }).pipe(
+          Effect.provide(OpenCodeServerLedger.layer({ stateDir })),
+          Effect.provideService(HostProcess.Platform, 'darwin'),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, trackingSpawner),
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

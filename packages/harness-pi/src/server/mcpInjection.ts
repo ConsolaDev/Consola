@@ -222,6 +222,22 @@ function withoutToolSelectionArgs(args: readonly string[]): readonly string[] {
   return filtered;
 }
 
+function hashStringFnv1a(value: string): string {
+  let hash = 0x81_1c_9d_c5;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 0x01_00_01_93);
+  }
+  return `${(hash >>> 0).toString(16)}:${value.length}`;
+}
+
+const PI_CONSOLA_MCP_EXTENSION_HASH = hashStringFnv1a(PI_CONSOLA_MCP_EXTENSION_SOURCE);
+const PI_CONSOLA_MCP_EXTENSION_BYTE_LENGTH = Buffer.byteLength(
+  PI_CONSOLA_MCP_EXTENSION_SOURCE,
+  'utf8',
+);
+const materializedExtensionsByFs = new WeakMap<FileSystem.FileSystem, Map<string, string>>();
+
 function piConsolaMcpExtensionDestPath(cacheDir: string): string {
   return `${cacheDir.replaceAll('\\', '/')}/${PI_CONSOLA_MCP_EXTENSION_FILENAME}`;
 }
@@ -229,8 +245,20 @@ function piConsolaMcpExtensionDestPath(cacheDir: string): string {
 export const materializePiConsolaMcpExtension = Effect.fn('materializePiConsolaMcpExtension')(
   function* (cacheDir: string) {
     const fs = yield* FileSystem.FileSystem;
-    yield* fs.makeDirectory(cacheDir, { recursive: true });
     const dest = piConsolaMcpExtensionDestPath(cacheDir);
+    let cache = materializedExtensionsByFs.get(fs);
+    if (cache === undefined) {
+      cache = new Map();
+      materializedExtensionsByFs.set(fs, cache);
+    }
+    if (cache.get(dest) === PI_CONSOLA_MCP_EXTENSION_HASH) {
+      const stat = yield* fs.stat(dest).pipe(Effect.orElseSucceed(() => undefined));
+      if (stat !== undefined && Number(stat.size) === PI_CONSOLA_MCP_EXTENSION_BYTE_LENGTH) {
+        return dest;
+      }
+      cache.delete(dest);
+    }
+    yield* fs.makeDirectory(cacheDir, { recursive: true });
     const existing = yield* fs.readFileString(dest).pipe(Effect.orElseSucceed(() => ''));
     if (existing !== PI_CONSOLA_MCP_EXTENSION_SOURCE) {
       // Concurrent pi launches read this file: stage it in a per-call directory
@@ -244,6 +272,7 @@ export const materializePiConsolaMcpExtension = Effect.fn('materializePiConsolaM
         }),
       );
     }
+    cache.set(dest, PI_CONSOLA_MCP_EXTENSION_HASH);
     return dest;
   },
 );

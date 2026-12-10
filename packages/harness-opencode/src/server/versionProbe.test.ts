@@ -1,8 +1,11 @@
 import { assert, describe, it } from '@effect/vitest';
+import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import * as HttpClient from 'effect/http/HttpClient';
 import * as HttpClientError from 'effect/http/HttpClientError';
 import * as HttpClientRequest from 'effect/http/HttpClientRequest';
+import * as TestClock from 'effect/testing/TestClock';
 
 import * as OpenCodeRuntime from './OpenCodeRuntime.ts';
 import {
@@ -40,7 +43,7 @@ describe('OpenCode version probe', () => {
     assert.isUndefined(classifyOpenCodeCliVersion('opencode dev build\n'));
   });
 
-  it.effect('finds 2.x at /api/info without falling through to its HTML /global/health', () =>
+  it.effect('finds 2.x at /api/info without accepting its HTML /global/health', () =>
     Effect.gen(function* () {
       const paths: string[] = [];
       const probed = yield* probeServer(
@@ -49,7 +52,7 @@ describe('OpenCode version probe', () => {
         replayOpenCodeServer(OPENCODE_2_RESPONSES, 'pw', paths),
       );
       assert.deepStrictEqual(probed, { generation: 'v2', version: '2.0.18' });
-      assert.deepStrictEqual(paths, ['/api/info']);
+      assert.include(paths, '/api/info');
     }),
   );
 
@@ -64,6 +67,19 @@ describe('OpenCode version probe', () => {
       assert.deepStrictEqual(probed, { generation: 'v1', version: '1.18.32' });
       assert.deepStrictEqual(paths, ['/api/info', '/global/health']);
     }),
+  );
+
+  it.effect(
+    'probes /api/info and /global/health concurrently so a hung /api/info does not block 1.x',
+    () =>
+      Effect.gen(function* () {
+        const replay = replayOpenCodeServer(OPENCODE_1_RESPONSES, 'pw');
+        const http = HttpClient.make((request, url) =>
+          url.pathname === '/api/info' ? Effect.never : replay.execute(request),
+        );
+        const probed = yield* probeServer(SERVER_URL, 'pw', http);
+        assert.deepStrictEqual(probed, { generation: 'v1', version: '1.18.32' });
+      }),
   );
 
   it.effect("keeps a server URL's path prefix and query when probing", () =>
@@ -96,7 +112,7 @@ describe('OpenCode version probe', () => {
           probeServer(SERVER_URL, 'wrong', replayOpenCodeServer(responses, 'pw', paths)),
         );
         assert.match(error.detail, /401 Unauthorized/);
-        assert.deepStrictEqual(paths, ['/api/info']);
+        assert.include(paths, '/api/info');
       }
     }),
   );
@@ -160,7 +176,7 @@ describe('OpenCode version probe', () => {
     }),
   );
 
-  it.effect('remembers a probed 2.x runtime but re-probes 1.x and failures', () =>
+  it.effect('remembers 2.x permanently, caches 1.x briefly, and re-probes failures', () =>
     Effect.gen(function* () {
       const outputs = ['', 'opencode v2.0.18\n', '1.18.32\n', '1.18.32\n'];
       let calls = 0;
@@ -191,8 +207,40 @@ describe('OpenCode version probe', () => {
       assert.strictEqual(calls, 2);
       assert.strictEqual((yield* probe.refresh).generation, 'v1');
       assert.strictEqual(calls, 3);
+      // 1.x is cached briefly for concurrent startup bursts, while lastSuccess stays None for upgrades.
+      assert.isTrue((yield* probe.lastSuccess)._tag === 'None');
+      assert.strictEqual((yield* probe.get).generation, 'v1');
+      assert.strictEqual(calls, 3);
+      yield* TestClock.adjust('5 seconds');
       assert.strictEqual((yield* probe.get).generation, 'v1');
       assert.strictEqual(calls, 4);
+    }),
+  );
+
+  it.effect('deduplicates concurrent get and refresh calls into a single probe', () =>
+    Effect.gen(function* () {
+      let calls = 0;
+      const gate = yield* Deferred.make<void>();
+      const probe = yield* makeOpenCodeRuntimeProbe(
+        Effect.gen(function* () {
+          calls += 1;
+          yield* Deferred.await(gate);
+          return { generation: 'v1' as const, version: '1.18.32' };
+        }),
+      );
+
+      const both = yield* Effect.forkChild(
+        Effect.all([probe.refresh, probe.get, probe.refresh], { concurrency: 'unbounded' }),
+      );
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(gate, undefined);
+      const results = yield* Fiber.join(both);
+      assert.strictEqual(calls, 1);
+      assert.deepStrictEqual(results, [
+        { generation: 'v1', version: '1.18.32' },
+        { generation: 'v1', version: '1.18.32' },
+        { generation: 'v1', version: '1.18.32' },
+      ]);
     }),
   );
 });
