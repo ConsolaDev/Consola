@@ -5,13 +5,7 @@
  * `.claude.json` (`readClaudeFolderTrust`), Codex's from its `config.toml`
  * (`readCodexFolderTrust`); each answers "untrusted" wherever it is not sure.
  */
-import {
-  claudeLaunchArgPathsInFolder,
-  readClaudeFolderFiles,
-  readClaudeFolderTrust,
-} from '@consola/harness-claude/server';
 import type { ClaudeLaunchArgPath } from '@consola/harness-claude/server';
-import { probeCodexCliVersion, readCodexFolderTrust } from '@consola/harness-codex/server';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import * as Effect from 'effect/Effect';
 import type * as FileSystem from 'effect/FileSystem';
@@ -31,6 +25,9 @@ export const cliTrustsFolder = (
   Effect.gen(function* () {
     const environment = yield* HostProcess.Environment;
     if (record.driverId === 'claude') {
+      const { readClaudeFolderTrust } = yield* Effect.promise(
+        () => import('@consola/harness-claude/server'),
+      );
       const trust = yield* readClaudeFolderTrust({
         settings: { homePath: record.configDir ?? '' },
         cwd,
@@ -39,6 +36,9 @@ export const cliTrustsFolder = (
       return trust === 'trusted';
     }
     if (record.driverId === 'codex') {
+      const { readCodexFolderTrust } = yield* Effect.promise(
+        () => import('@consola/harness-codex/server'),
+      );
       const trust = yield* readCodexFolderTrust({
         homePath: record.configDir ?? '',
         cwd,
@@ -58,6 +58,9 @@ export const cliVersion = (
 ): Effect.Effect<string | null, never, ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {
     if (record.driverId !== 'codex') return null;
+    const { probeCodexCliVersion } = yield* Effect.promise(
+      () => import('@consola/harness-codex/server'),
+    );
     return yield* probeCodexCliVersion({
       binaryPath: record.binaryPath ?? 'codex',
       homePath: record.configDir,
@@ -71,12 +74,26 @@ export const cliVersion = (
  * session's folder, parsed as its harness parses its launch arguments (Claude's:
  * `claudeLaunchArgPathsInFolder`); none for a CLI that keeps folders out itself.
  */
-export const argumentsIntoFolder = (record: HarnessRecord): readonly ClaudeLaunchArgPath[] =>
-  record.driverId === 'claude' ? claudeLaunchArgPathsInFolder(launchArgsOf(record.extraArgs)) : [];
+export const argumentsIntoFolder = (
+  record: HarnessRecord,
+): Effect.Effect<readonly ClaudeLaunchArgPath[]> =>
+  record.driverId !== 'claude'
+    ? Effect.succeed([])
+    : Effect.promise(async () => {
+        const { claudeLaunchArgPathsInFolder } = await import('@consola/harness-claude/server');
+        return claudeLaunchArgPathsInFolder(launchArgsOf(record.extraArgs));
+      });
 
 /** What of `cwd` the record's CLI would load, relative to it, for the person's question. */
 export const folderLoads = (
   record: HarnessRecord,
   cwd: string,
 ): Effect.Effect<readonly string[], never, FileSystem.FileSystem | Path.Path> =>
-  record.driverId === 'claude' ? readClaudeFolderFiles(cwd) : Effect.succeed([]);
+  record.driverId !== 'claude'
+    ? Effect.succeed([])
+    : Effect.gen(function* () {
+        const { readClaudeFolderFiles } = yield* Effect.promise(
+          () => import('@consola/harness-claude/server'),
+        );
+        return yield* readClaudeFolderFiles(cwd);
+      });

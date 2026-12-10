@@ -14,6 +14,7 @@
  * said no, and is refused with the question to put to them where neither is known.
  */
 import * as Context from 'effect/Context';
+import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -23,7 +24,9 @@ import * as Path from 'effect/Path';
 import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
 import * as Semaphore from 'effect/Semaphore';
+import * as Stream from 'effect/Stream';
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
+import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import { ThreadId } from '@consola/conversation';
 import { FOLDER_QUESTION_TYPE } from '@consola/runner-protocol';
 import type { RuntimeMode } from '@consola/conversation';
@@ -159,23 +162,49 @@ const makeSessions = (
     >();
 
     // The record's instance, written into t3's settings when it is not there as it is, then
-    // awaited in t3's provider list, which the settings watcher fills.
+    // awaited in t3's provider list via `providers.streamChanges` (with a fallback check so an
+    // edge before subscription never stalls).
     const writeInstance = (instance: HarnessInstance) =>
-      Effect.gen(function* () {
-        const now = yield* settings.getSettings;
-        if (!sameConfig(now.providerInstances[instance.instanceId], instance.config)) {
-          yield* settings.updateSettings({
-            providerInstances: { ...now.providerInstances, [instance.instanceId]: instance.config },
-          });
-        }
-        while (
-          !(yield* providers.getProviders).some(
-            (provider) => provider.instanceId === instance.instanceId,
-          )
-        ) {
-          yield* Effect.sleep(Duration.millis(20));
-        }
-      }).pipe(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const hasInstance = (list: ReadonlyArray<{ readonly instanceId: string }>) =>
+            list.some((provider) => provider.instanceId === instance.instanceId);
+          const now = yield* settings.getSettings;
+          const needsWrite = !sameConfig(
+            now.providerInstances[instance.instanceId],
+            instance.config,
+          );
+          if (!needsWrite && hasInstance(yield* providers.getProviders)) {
+            return;
+          }
+          const ready = yield* Deferred.make<void>();
+          yield* providers.streamChanges.pipe(
+            Stream.filter(hasInstance),
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.andThen(Deferred.succeed(ready, undefined)),
+            Effect.forkScoped,
+          );
+          yield* Effect.yieldNow;
+          if (needsWrite) {
+            yield* settings.updateSettings({
+              providerInstances: {
+                ...now.providerInstances,
+                [instance.instanceId]: instance.config,
+              },
+            });
+          }
+          if (hasInstance(yield* providers.getProviders)) return;
+          yield* Effect.raceFirst(
+            Deferred.await(ready),
+            Effect.gen(function* () {
+              while (!hasInstance(yield* providers.getProviders)) {
+                yield* Effect.sleep(Duration.millis(50));
+              }
+            }),
+          );
+        }),
+      ).pipe(
         Effect.timeoutOrElse({
           duration: INSTANCE_WAIT,
           orElse: () =>
@@ -279,7 +308,7 @@ const makeSessions = (
             refused: `Session ${request.sessionId} is recorded in ${recordedRoot}, not in ${request.cwd}.`,
           };
         }
-        return { held };
+        return { held, thread, folderProject };
       }).pipe(
         Effect.mapError(
           (cause) =>
@@ -300,32 +329,50 @@ const makeSessions = (
     // recorded on (`held`); or the refusal, with the question for the person where the rule
     // waits for their answer. A conversation that began without its folder's settings goes on
     // without them, so its CLI's record is not read.
-    // A CLI's version as its binary last answered it, by its path: asked again only once the
-    // binary changed (its modification time or size), so reopening never waits on it.
+    // A CLI's version as its binary last answered it, by its resolved path: asked again only once
+    // the binary changed (its modification time or size), so reopening never waits on it.
     const versions = new Map<string, { readonly stamp: string; readonly version: string | null }>();
+    const resolveBinaryStamp = Effect.fn('MachineSessions.resolveBinaryStamp')(function* (
+      record: OpenRequest['harness'],
+    ) {
+      const binary = record.binaryPath ?? (record.driverId === 'codex' ? 'codex' : undefined);
+      if (binary === undefined) return null;
+      const statStamp = (candidate: string) =>
+        fileSystem.stat(candidate).pipe(
+          Effect.filterOrFail(
+            (info) => info.type === 'File',
+            () => new Error('not a file'),
+          ),
+          Effect.map((info) => ({
+            key: candidate,
+            stamp: JSON.stringify([
+              Option.getOrUndefined(info.mtime)?.getTime(),
+              Number(info.size),
+              record.configDir ?? '',
+            ]),
+          })),
+          Effect.orElseSucceed(() => null),
+        );
+      if (binary.startsWith('/')) return yield* statStamp(binary);
+      if (binary.includes('/')) return null;
+      const env = yield* HostProcess.Environment;
+      const dirs = (env.PATH ?? '').split(path.sep === '\\' ? ';' : ':').filter(Boolean);
+      for (const dir of dirs) {
+        const hit = yield* statStamp(path.join(dir, binary));
+        if (hit !== null) return hit;
+      }
+      return null;
+    });
     const versionOf = Effect.fn('MachineSessions.versionOf')(function* (
       record: OpenRequest['harness'],
     ) {
-      const binary = record.binaryPath;
-      const stamp =
-        binary === undefined || !binary.startsWith('/')
-          ? null
-          : yield* fileSystem.stat(binary).pipe(
-              Effect.map((info) =>
-                JSON.stringify([
-                  Option.getOrUndefined(info.mtime)?.getTime(),
-                  Number(info.size),
-                  record.configDir ?? '',
-                ]),
-              ),
-              Effect.orElseSucceed(() => null),
-            );
-      const cached = binary === undefined ? undefined : versions.get(binary);
-      if (stamp !== null && cached?.stamp === stamp) return cached.version;
+      const resolved = yield* resolveBinaryStamp(record);
+      const cached = resolved === null ? undefined : versions.get(resolved.key);
+      if (resolved !== null && cached?.stamp === resolved.stamp) return cached.version;
       const version = yield* cliVersion(record).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       );
-      if (binary !== undefined && stamp !== null) versions.set(binary, { stamp, version });
+      if (resolved !== null) versions.set(resolved.key, { stamp: resolved.stamp, version });
       return version;
     });
 
@@ -333,6 +380,7 @@ const makeSessions = (
       request: OpenRequest,
       held: FolderSettings | null,
       alreadyOpen = false,
+      prewarmedVersion?: string | null,
     ) {
       const known = machineHarnessOf(request.harness);
       if ('refused' in known) return yield* new MachineRefused({ reason: known.refused });
@@ -352,7 +400,8 @@ const makeSessions = (
           cwd: request.cwd,
           since: known.cliGateSince,
           cliTrusts,
-          version: yield* versionOf(request.harness),
+          version:
+            prewarmedVersion !== undefined ? prewarmedVersion : yield* versionOf(request.harness),
         });
         if (gate !== 'holds') return yield* new MachineRefused({ reason: gate.refused });
       }
@@ -382,8 +431,30 @@ const makeSessions = (
       return decision.settings;
     });
 
-    const openSession = (request: OpenRequest) =>
-      lock.withPermits(1)(
+    const openSession = Effect.fn('MachineSessions.open')(function* (request: OpenRequest) {
+      // Pre-warm `codex --version` outside the global session mutex so spawning the CLI probe
+      // never blocks concurrent opens or closes of other sessions.
+      let prewarmedVersion: string | null | undefined;
+      if (!open.has(request.sessionId)) {
+        const preKnown = machineHarnessOf(request.harness);
+        if (
+          !('refused' in preKnown) &&
+          preKnown.folderGate === 'cli' &&
+          preKnown.cliGateSince !== undefined
+        ) {
+          const preRecorded = yield* recordedOn(request);
+          if (preRecorded === null || !('refused' in preRecorded)) {
+            const cliTrusts =
+              preRecorded?.held === 'none'
+                ? false
+                : yield* withFiles(cliTrustsFolder(request.harness, request.cwd));
+            if (!cliTrusts) {
+              prewarmedVersion = yield* versionOf(request.harness);
+            }
+          }
+        }
+      }
+      return yield* lock.withPermits(1)(
         Effect.gen(function* () {
           const existing = open.get(request.sessionId);
           if (existing !== undefined) {
@@ -407,9 +478,15 @@ const makeSessions = (
           if (recorded !== null && 'refused' in recorded) {
             return yield* new MachineRefused({ reason: recorded.refused });
           }
-          const folderSettings = yield* folderSettingsFor(request, recorded?.held ?? null);
+          const folderSettings = yield* folderSettingsFor(
+            request,
+            recorded?.held ?? null,
+            false,
+            prewarmedVersion,
+          );
           // On the instance that loads nothing of the folder, no argument may bring its files in.
-          const intoFolder = folderSettings === 'none' ? argumentsIntoFolder(request.harness) : [];
+          const intoFolder =
+            folderSettings === 'none' ? yield* argumentsIntoFolder(request.harness) : [];
           if (intoFolder.length > 0) {
             return yield* new MachineRefused({
               reason: argumentsIntoFolderReason(request.harness.id, intoFolder),
@@ -440,6 +517,10 @@ const makeSessions = (
             textModel: 'none',
             stop: 'commands',
             running: 'machine',
+            preloaded: {
+              recorded: recorded === null ? null : recorded.thread,
+              ...(recorded === null ? {} : { folderProject: recorded.folderProject }),
+            },
           }).pipe(
             Scope.provide(scope),
             Effect.onError(() => Scope.close(scope, Exit.void)),
@@ -465,6 +546,7 @@ const makeSessions = (
           return session;
         }),
       );
+    });
 
     // Every session closes before the composition does.
     yield* Effect.addFinalizer(() => Effect.forEach([...open.keys()], close, { discard: true }));

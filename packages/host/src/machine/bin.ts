@@ -18,6 +18,7 @@
 import { join, resolve } from 'node:path';
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime';
 import * as Cause from 'effect/Cause';
+import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -115,27 +116,37 @@ export const machineCommand = (
     Effect.gen(function* () {
       const args = yield* parseMachineArgs(argv);
       yield* prepareStateFolder(args.stateDir);
-      const composition = machineComposition(args.stateDir);
+      // Defer background provider CLI health probes until after `ready` is printed.
+      const serverReady = yield* Deferred.make<void>();
+      const composition: CompositionOptions = {
+        ...machineComposition(args.stateDir),
+        serverReady: Deferred.await(serverReady),
+      };
       let sessions: MachineSessions | undefined;
-      let mcpLayer: CompositionOptions['mcp'];
       if (options?.consolaApps ?? true) {
-        // Listening before any session opens: every credential waits for the port.
+        // Bind the MCP listener concurrently with building the composition; `setPort` completes
+        // before `listenMachineHost` accepts any session open request.
         const mcp = yield* makeConsolaMcp(SESSION_CAPABILITIES);
-        const listening = yield* listenMachineMcp(
-          consolaToolServer({
-            mcp,
-            // The thread is the session's (its id the session's): its checkout is its folder.
-            folderOf: (threadId) => sessions?.get(threadId)?.cwd ?? null,
-          }),
+        const [, builtSessions] = yield* Effect.all(
+          [
+            listenMachineMcp(
+              consolaToolServer({
+                mcp,
+                // The thread is the session's (its id the session's): its checkout is its folder.
+                folderOf: (threadId) => sessions?.get(threadId)?.cwd ?? null,
+              }),
+            ).pipe(Effect.flatMap((listening) => mcp.setPort(listening.port))),
+            sessionsFor({ ...composition, mcp: mcp.layer }),
+          ],
+          { concurrency: 'unbounded' },
         );
-        yield* mcp.setPort(listening.port);
-        mcpLayer = mcp.layer;
+        sessions = builtSessions;
+      } else {
+        sessions = yield* sessionsFor(composition);
       }
-      sessions = yield* sessionsFor(
-        mcpLayer === undefined ? composition : { ...composition, mcp: mcpLayer },
-      );
       yield* listenMachineHost({ socketPath: args.socketPath, sessions });
       yield* Effect.sync(() => process.stdout.write(readyLine(args.socketPath)));
+      yield* Deferred.succeed(serverReady, undefined);
       if (args.endWithStdin) yield* Effect.sync(stopWhenStdinEnds);
       return yield* Effect.never;
     }),
