@@ -127,6 +127,7 @@ export const machineComposition = (stateDir: string): CompositionOptions => ({
   instances: { fromSettings: true },
   record: 'file',
   ports: 'scanned',
+  clientId: 'consola-desktop',
 });
 
 const sameConfig = (left: unknown, right: unknown): boolean =>

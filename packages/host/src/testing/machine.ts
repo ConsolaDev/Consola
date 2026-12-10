@@ -112,12 +112,16 @@ export const homeVariables = (home: string): Record<string, string> => ({
 /** The `PATH` of a machine whose CLIs are the fakes in `bin`; `/usr/bin:/bin` for `git`, `sh`. */
 export const pathWith = (bin: string): string => `${bin}:/usr/bin:/bin`;
 
-/** One run of a fake CLI: which, the HOME and config folders it saw, and its arguments. */
+/**
+ * One run of a fake CLI: which, the HOME and config folders it saw, the app it was told runs it
+ * (Claude Code's `CLAUDE_CODE_ENTRYPOINT`), and its arguments.
+ */
 export type CliCall = {
   cli: string;
   home: string;
   claudeConfigDir: string;
   codexHome: string;
+  entrypoint: string;
   args: string;
 };
 
@@ -128,7 +132,7 @@ export type CliCall = {
 const fakeCli = (name: string, record: string, version?: string) =>
   [
     '#!/bin/sh',
-    `printf '%s\\t%s\\t%s\\t%s\\t%s\\n' '${name}' "\${HOME-}" "\${CLAUDE_CONFIG_DIR-}" "\${CODEX_HOME-}" "$*" >> '${record}'`,
+    `printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' '${name}' "\${HOME-}" "\${CLAUDE_CONFIG_DIR-}" "\${CODEX_HOME-}" "\${CLAUDE_CODE_ENTRYPOINT-}" "$*" >> '${record}'`,
     ...(version === undefined ? [] : [`[ "$*" = "--version" ] && echo '${version}' && exit 0`]),
     'exit 1',
     '',
@@ -154,9 +158,15 @@ export const readCalls = (record: string): CliCall[] =>
     .split('\n')
     .filter((line) => line.length > 0)
     .map((line) => {
-      const [cli = '', home = '', claudeConfigDir = '', codexHome = '', args = ''] =
-        line.split('\t');
-      return { cli, home, claudeConfigDir, codexHome, args };
+      const [
+        cli = '',
+        home = '',
+        claudeConfigDir = '',
+        codexHome = '',
+        entrypoint = '',
+        args = '',
+      ] = line.split('\t');
+      return { cli, home, claudeConfigDir, codexHome, entrypoint, args };
     });
 
 /**

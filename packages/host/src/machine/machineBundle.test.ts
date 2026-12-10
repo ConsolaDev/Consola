@@ -323,6 +323,8 @@ describe('the machine host bundle', () => {
         .calls()
         .filter((cli) => cli.cli === 'claude' && cli.args.includes('stream-json'));
       expect(sdkRuns.length).toBeGreaterThan(0);
+      // The machine host is the desktop's, and the CLI the SDK starts is told so.
+      for (const run of sdkRuns) expect(run.entrypoint).toBe('consola-desktop');
       child.kill('SIGTERM');
       expect((await end).code).toBe(0);
     },

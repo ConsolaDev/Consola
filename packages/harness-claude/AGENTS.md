@@ -115,6 +115,14 @@ it:
   telemetry client). `createClaudeAdapterV2` reads it, `layerQueryRunner`
   requires it, and the adapter takes its pieces as `ClaudeAdapterHost`
   (`makeClaudeAdapterV2`'s `host`, which a `ProviderHost` satisfies).
+- **Who runs Claude.** Claude Code reports its entrypoint
+  (`CLAUDE_CODE_ENTRYPOINT`) to Anthropic as the app that runs it. Every Claude
+  process Consola starts (a probe, a title, a turn) takes it from the host's
+  `ProviderHost.clientId`: `consola-desktop` or `consola-cloud`
+  (`mergeClaudeProcessEnvironment`). One inherited from whatever launched
+  Consola is dropped, so with no `clientId` the Agent SDK reports its own
+  (`sdk-ts`). An instance's environment, then the Claude settings' `env`, may
+  still name another: the person's choice wins.
 - **harness-core's services and helpers**, one copy for every harness and the
   server: `ProviderInstallationGate`, `ProviderProcesses` (the Reference; the
   server's `process/providerProcesses.ts` used to provide it, so Claude never reaches

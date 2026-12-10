@@ -403,7 +403,11 @@ projection of its own.
   harness's default instance (`layerOrchestration`'s) or every instance the
   settings name of a harness the host registers, none by default, followed by
   t3's settings watcher (`fromSettings`, the machine host's); and its record,
-  in memory or t3's SQLite file in the state folder (`record: 'file'`).
+  in memory or t3's SQLite file in the state folder (`record: 'file'`). Each
+  composition also names the app its CLIs say runs them (`clientId`, handed
+  to the provider host): `consola-cloud` for the session host's,
+  `consola-desktop` for the machine host's. Claude Code sends it to Anthropic
+  as its entrypoint (`packages/harness-claude/AGENTS.md`, "Who runs Claude").
 - `threadRuntime.ts`: `ThreadRuntime.open(spec)` builds that for the session's
   harness in the caller's scope (`buildComposition`) and opens the session on it
   (`openSessionIn`): points t3's text model at the session's provider (below),
@@ -1457,7 +1461,7 @@ isolate that process, not the runtime's options, in two layers:
   `src/testing/machine.ts`, with `vi.stubEnv`, restored after the test):
   another temporary home and a `PATH` of fresh fakes before `/usr/bin:/bin`,
   with the same variables cleared. A fake records its call (its `HOME`,
-  `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and arguments) and exits 1. After each test
+  `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `CLAUDE_CODE_ENTRYPOINT` and arguments) and exits 1. After each test
   every recorded call must have seen that test's home and no config folder.
   The probe test turns OpenCode and Pi on and checks that a Claude session
   still runs only the fake `claude` and lists only Claude's provider; the

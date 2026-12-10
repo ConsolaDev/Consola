@@ -1647,12 +1647,14 @@ describe('the machine host', () => {
         },
       });
       expect((await call(socketPath, 'GET', MACHINE_SESSIONS_PATH)).json).toEqual({ sessions: [] });
-      // Its version was asked of the record's own binary, from the home folder.
+      // Its version was asked of the record's own binary, from the home folder, with no Claude
+      // entrypoint: that is Claude's alone.
       expect(readCalls(record)).toContainEqual({
         cli: 'codex',
         home: machine.home(),
         claudeConfigDir: '',
         codexHome: harness.configDir,
+        entrypoint: '',
         args: '--version',
       });
       // Asked once: another open of the unchanged binary is refused on the answer it gave.

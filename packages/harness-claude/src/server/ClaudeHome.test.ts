@@ -81,7 +81,7 @@ it.layer(NodeServices.layer)('ClaudeHome', (it) => {
   });
 
   it.effect(
-    "drops the launching Claude session and Electron's run-as-Node flag, and labels processes t3-code unless overridden, without reading settings while turned off",
+    "drops the launching Claude session and Electron's run-as-Node flag, and labels processes with the host's client id unless overridden, without reading settings while turned off",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -104,13 +104,33 @@ it.layer(NodeServices.layer)('ClaudeHome', (it) => {
         ];
 
         expect(
-          yield* mergeClaudeProcessEnvironment({ homePath, enabled: true }, undefined, host),
+          yield* mergeClaudeProcessEnvironment(
+            { homePath, enabled: true },
+            undefined,
+            host,
+            'consola-desktop',
+          ),
         ).toEqual({
-          CLAUDE_CODE_ENTRYPOINT: 't3-code',
+          CLAUDE_CODE_ENTRYPOINT: 'consola-desktop',
           KEEP: '1',
         });
+        // With no client id, the launching process's entrypoint is still dropped, so the Agent
+        // SDK reports its own.
         expect(
-          yield* mergeClaudeProcessEnvironment({ homePath, enabled: true }, instance, host),
+          yield* mergeClaudeProcessEnvironment(
+            { homePath, enabled: true },
+            undefined,
+            host,
+            undefined,
+          ),
+        ).toEqual({ KEEP: '1' });
+        expect(
+          yield* mergeClaudeProcessEnvironment(
+            { homePath, enabled: true },
+            instance,
+            host,
+            'consola-cloud',
+          ),
         ).toEqual({
           CLAUDE_CODE_ENTRYPOINT: 'instance',
           CLAUDE_EFFORT: 'low',
@@ -122,12 +142,20 @@ it.layer(NodeServices.layer)('ClaudeHome', (it) => {
           JSON.stringify({ env: { CLAUDE_CODE_ENTRYPOINT: 'custom' } }),
         );
         expect(
-          (yield* mergeClaudeProcessEnvironment({ homePath, enabled: true }, instance, host))
-            .CLAUDE_CODE_ENTRYPOINT,
+          (yield* mergeClaudeProcessEnvironment(
+            { homePath, enabled: true },
+            instance,
+            host,
+            'consola-cloud',
+          )).CLAUDE_CODE_ENTRYPOINT,
         ).toBe('custom');
         expect(
-          (yield* mergeClaudeProcessEnvironment({ homePath, enabled: false }, instance, host))
-            .CLAUDE_CODE_ENTRYPOINT,
+          (yield* mergeClaudeProcessEnvironment(
+            { homePath, enabled: false },
+            instance,
+            host,
+            'consola-cloud',
+          )).CLAUDE_CODE_ENTRYPOINT,
         ).toBe('instance');
       }),
   );

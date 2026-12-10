@@ -928,6 +928,8 @@ describe('ThreadRuntime', () => {
                 home: machine.home(),
                 claudeConfigDir: '',
                 codexHome: '',
+                // The session host runs cloud sessions, and its Claude says so.
+                entrypoint: 'consola-cloud',
               });
             }
           }),

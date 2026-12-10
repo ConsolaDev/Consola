@@ -159,6 +159,12 @@ export class ProviderHost extends Context.Service<
      * sign-in that leaves the app (Codex's managed ChatGPT sign-in) returns to by default.
      */
     readonly webAppUrl?: string;
+    /**
+     * The app that runs the agents, as an agent CLI tells its vendor (Claude Code's entrypoint):
+     * each host names itself (`consola-desktop`, `consola-cloud`). Absent, a harness names none,
+     * and the CLI's SDK reports its own default.
+     */
+    readonly clientId?: string | undefined;
     readonly credentials: (
       namespace: string,
       bindingId: string,
