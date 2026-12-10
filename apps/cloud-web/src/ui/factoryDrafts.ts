@@ -68,8 +68,9 @@ function subscribe(listener: () => void): () => void {
 
 /** Whether `factoryId` has unsaved edits in this tab, for the panel's mark. */
 export function useHasUnsavedEdits(workspaceId: string, factoryId: string): boolean {
-  return useSyncExternalStore(subscribe, () => {
+  const hasUnsaved = () => {
     const entry = kept.get(keyOf(workspaceId, factoryId));
     return entry ? isChanged(entry.draft) : false;
-  });
+  };
+  return useSyncExternalStore(subscribe, hasUnsaved, hasUnsaved);
 }

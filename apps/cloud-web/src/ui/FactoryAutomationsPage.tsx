@@ -38,7 +38,11 @@ import {
   messageForAutomationSave,
   messageForFactoriesState,
 } from '../domain/factoryMessages';
-import { hashOfFactoryAutomation, hashOfFactoryPage } from '../domain/factoryNav';
+import {
+  hashOfFactoryAutomation,
+  hashOfFactoryPage,
+  hashOfFactorySettings,
+} from '../domain/factoryNav';
 import { isInstalled } from '../domain/slack';
 import type { SlackApp, SlackAppAnswer } from '../domain/slack';
 import { installedWhere } from '../domain/slackMessages';
@@ -988,7 +992,7 @@ function SlackEntryCard({
             : 'Connect a Slack app in Factory settings so teammates can trigger this factory via @mentions and DMs.'}
         </p>
       </div>
-      <a className="auto-ghost-link" href={hashOfFactoryPage(factoryId, 'settings')}>
+      <a className="auto-ghost-link" href={hashOfFactorySettings(factoryId, 'slack')}>
         {connected ? 'Configure' : 'Set up Slack'}
         <ArrowRight size={13} aria-hidden="true" />
       </a>

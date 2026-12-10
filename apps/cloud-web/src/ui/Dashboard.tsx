@@ -10,16 +10,21 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { crumbsOf } from '../domain/crumbs';
-import { factoryNamedBy, openRowsOf, placeOf } from '../domain/dashboardPlace';
+import {
+  closeOverlayHash,
+  factoryNamedBy,
+  openRowsOf,
+  overlayOfHash,
+  placeOf,
+  sheetHashOf,
+} from '../domain/dashboardPlace';
 import type { NamedFactory } from '../domain/dashboardPlace';
 import { FACTORY_PAGE_LABELS } from '../domain/factoryMessages';
 import { FACTORIES_ID, factoryRouteOfHash, hashOfFactoryPage } from '../domain/factoryNav';
-import type { FactoryPageId } from '../domain/factoryNav';
 import { currentFactoryOf, destinationOfPick } from '../domain/factoryPicker';
 import { shownWithPresses, starredOf } from '../domain/factoryStars';
 import { runsHashOfOldSession } from '../domain/runsRoute';
 import { chooseSection, hashOfSection, sectionIdOfHash } from '../domain/sections';
-import { SETTINGS_SECTION_ID } from '../domain/settings';
 import { pagesOf, panelToggleWords, railSectionOf } from '../domain/shell';
 import type { FactoriesState, Factory } from '../domain/factories';
 import type { MyInvitation } from '../domain/invites';
@@ -37,7 +42,9 @@ import type { OnboardingResume } from './FactoryOnboarding';
 import { FactoriesContext } from './factoriesContext';
 import type { CreateFactoryOptions, HeldFactories } from './factoriesContext';
 import { FactoryGroup } from './FactoryGroup';
+import { FactorySettingsDialog } from './FactorySettingsDialog';
 import { FactoryView, factoryLayout } from './FactoryView';
+import type { FactorySheetPageId } from './FactoryView';
 import { GitHubReturnContext } from './gitHubReturnContext';
 import type { SheetGitHubReturn } from './gitHubReturnContext';
 import { PanelToggle } from './PanelToggle';
@@ -170,12 +177,18 @@ export function Dashboard({
     if (moved !== null) replaceHash(moved);
   }, [moved]);
   const hash = moved ?? address;
-  const settingsOpen = sectionIdOfHash(hash) === SETTINGS_SECTION_ID;
-  // The page under Settings: the last address before it opened.
-  const behind = useRef('');
-  if (!settingsOpen) behind.current = hash;
-  const shown = settingsOpen ? behind.current : hash;
-  const factoryRoute = factoryRouteOfHash(shown);
+  const overlay = overlayOfHash(hash);
+  const settingsOpen = overlay?.kind === 'settings';
+  const factorySettings = overlay?.kind === 'factory-settings' ? overlay : null;
+  const overlayOpen = overlay !== null;
+  // The page under Settings or Factory Settings: the last non-overlay address before it opened,
+  // or null when the person landed directly on an overlay URL.
+  const behind = useRef<string | null>(null);
+  if (!overlayOpen) behind.current = hash;
+  const shown = sheetHashOf(hash, overlay, behind.current);
+  const rawFactoryRoute = factoryRouteOfHash(shown);
+  const factoryRoute =
+    rawFactoryRoute && rawFactoryRoute.page !== 'settings' ? rawFactoryRoute : null;
   const section = chooseSection(SECTIONS, factoryRoute ? null : sectionIdOfHash(shown));
   const place = placeOf(shown, section.id);
   const rail = railSectionOf(
@@ -281,7 +294,10 @@ export function Dashboard({
     starFailure: stars.failure,
   };
 
-  const openFactory = factoryRoute;
+  const openFactory =
+    factoryRoute && factoryRoute.page !== 'settings'
+      ? { ...factoryRoute, page: factoryRoute.page }
+      : null;
   const openName = listed?.factories.find((factory) => factory.id === openFactory?.factoryId)?.name;
   const label = openFactory
     ? openFactory.page === 'automations' && openFactory.automation
@@ -290,6 +306,18 @@ export function Dashboard({
     : typeof run === 'object' && place.kind === 'run'
       ? run.title
       : section.label;
+  const settingsFactoryName = factorySettings
+    ? listed?.factories.find((factory) => factory.id === factorySettings.factoryId)?.name
+    : undefined;
+  const pageTitle = settingsOpen
+    ? 'Settings'
+    : factorySettings
+      ? `${settingsFactoryName ?? 'Factory'} · ${FACTORY_PAGE_LABELS.settings}`
+      : label;
+
+  const closeOverlay = () => {
+    if (overlay) openHash(closeOverlayHash(overlay, behind.current, hashOfSection(SECTIONS[0].id)));
+  };
 
   // The panel: kept shown or hidden on a wide window; on a narrow one, open over the page only
   // from the moment it was asked for until the address moves on.
@@ -322,7 +350,7 @@ export function Dashboard({
 
   return (
     <div className="shell" data-panel={panelShown ? 'shown' : 'hidden'}>
-      <title>{`${settingsOpen ? 'Settings' : label} · ${workspace.name} · Consola Cloud`}</title>
+      <title>{`${pageTitle} · ${workspace.name} · Consola Cloud`}</title>
       <Rail
         active={rail.id}
         foot={
@@ -347,7 +375,7 @@ export function Dashboard({
         id={panelId}
         rail={rail}
         pages={pagesOf(SECTIONS, rail.id)}
-        current={settingsOpen ? null : open.section}
+        current={overlayOpen ? null : open.section}
         shown={panelShown}
         panelRef={panel}
       >
@@ -366,7 +394,15 @@ export function Dashboard({
             workspaceId={workspace.id}
             state={shownState}
             current={current}
-            open={settingsOpen ? null : open.factory}
+            open={
+              settingsOpen
+                ? null
+                : factorySettings
+                  ? factorySettings.factoryId === current?.id
+                    ? 'settings'
+                    : null
+                  : open.factory
+            }
             onPick={pickFactory}
             onAll={showAllFactories}
             onNew={create}
@@ -425,11 +461,18 @@ export function Dashboard({
           me={me}
           workspace={workspace}
           onWorkspaceChanged={onSwitched}
-          onClose={() =>
-            openHash(
-              sectionIdOfHash(behind.current) ? behind.current : hashOfSection(SECTIONS[0].id),
-            )
-          }
+          onClose={closeOverlay}
+        />
+      )}
+      {factorySettings && (
+        <FactorySettingsDialog
+          key={`${workspace.id} ${factorySettings.factoryId}`}
+          factoryId={factorySettings.factoryId}
+          section={factorySettings.section}
+          state={factories.state}
+          workspace={workspace}
+          onChanged={factories.reload}
+          onClose={closeOverlay}
         />
       )}
       {creating && (teams || creating.made) && (
@@ -479,7 +522,7 @@ const SheetPage = memo(function SheetPage({
 }: SectionProps & {
   section: Section;
   factoryId: string | null;
-  factoryPage: FactoryPageId | null;
+  factoryPage: FactorySheetPageId | null;
   factoryAutomation: string | null;
   /** What the page says while its address gives way to the one it leads to; null otherwise. */
   opening: string | null;

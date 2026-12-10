@@ -1,12 +1,15 @@
-import { factoryRouteOfHash } from './factoryNav';
-import type { FactoryPageId } from './factoryNav';
+import { factoryRouteOfHash, hashOfFactoryPage } from './factoryNav';
+import type { FactoryPageId, FactorySettingsSectionId } from './factoryNav';
 import type { RunFilters } from './runFilters';
 import { RUNS_SECTION_ID, runsRouteOfHash } from './runsRoute';
+import { sectionIdOfHash } from './sections';
+import { SETTINGS_SECTION_ID } from './settings';
 
 /*
  * Where the dashboard is, read from the address once for everything that follows it: the
  * breadcrumb bar (`crumbs.ts`), which factory the panel's picker shows and where picking another
- * leads (`factoryPicker.ts`), and which of the panel's rows is the page on screen.
+ * leads (`factoryPicker.ts`), which modal overlay sits over the sheet, and which of the panel's
+ * rows is the page on screen.
  */
 
 /** A factory as the bar and the picker name it. */
@@ -20,7 +23,77 @@ export type DashboardPlace =
   | { kind: 'section'; id: string }
   | { kind: 'runs'; filters: RunFilters }
   | { kind: 'run'; runId: string }
-  | { kind: 'factory'; factoryId: string; page: FactoryPageId; automation?: string };
+  | {
+      kind: 'factory';
+      factoryId: string;
+      page: FactoryPageId;
+      automation?: string;
+      settingsSection?: FactorySettingsSectionId;
+    };
+
+/**
+ * Which modal overlay the address opens over the dashboard, or null when the address names a
+ * sheet page: workspace Settings (`#/settings/...`) or a factory's Settings
+ * (`#/factories/<id>/settings[/<section>]`).
+ */
+export type DashboardOverlay =
+  | { kind: 'settings' }
+  | { kind: 'factory-settings'; factoryId: string; section?: FactorySettingsSectionId };
+
+/**
+ * The modal overlay a hash opens, or null when the hash names a regular dashboard page.
+ * Workspace Settings takes precedence if matched.
+ */
+export function overlayOfHash(hash: string): DashboardOverlay | null {
+  if (sectionIdOfHash(hash) === SETTINGS_SECTION_ID) return { kind: 'settings' };
+  const factory = factoryRouteOfHash(hash);
+  if (factory?.page === 'settings') {
+    const overlay: DashboardOverlay = {
+      kind: 'factory-settings',
+      factoryId: factory.factoryId,
+    };
+    if (factory.settingsSection) overlay.section = factory.settingsSection;
+    return overlay;
+  }
+  return null;
+}
+
+/**
+ * The hash rendered on the sheet behind an open overlay:
+ * - No overlay: `hash` itself.
+ * - Workspace Settings: the last non-overlay address (`behind`), or `''` on a direct load (which
+ *   renders the dashboard's first section).
+ * - Factory Settings: the last non-overlay address (`behind`) when one was open before it, or
+ *   that factory's default page (`#/factories/<id>/definition`) on a direct load (`behind === null`).
+ */
+export function sheetHashOf(
+  hash: string,
+  overlay: DashboardOverlay | null,
+  behind: string | null,
+): string {
+  if (overlay === null) return hash;
+  if (overlay.kind === 'factory-settings') {
+    return behind ?? hashOfFactoryPage(overlay.factoryId);
+  }
+  return behind ?? '';
+}
+
+/**
+ * Where closing an open overlay leads: back to the last non-overlay address (`behind`) when one
+ * was open before it (falling back to `home` when `behind` had no section hash, e.g. `/` with an
+ * empty hash), or, on a direct load (`behind === null`), to `home` for workspace Settings and to
+ * the factory's default page for Factory Settings.
+ */
+export function closeOverlayHash(
+  overlay: DashboardOverlay,
+  behind: string | null,
+  home: string,
+): string {
+  if (behind !== null) {
+    return sectionIdOfHash(behind) ? behind : home;
+  }
+  return overlay.kind === 'factory-settings' ? hashOfFactoryPage(overlay.factoryId) : home;
+}
 
 /**
  * The place a hash names, given the section the dashboard chose for it (`chooseSection`, which

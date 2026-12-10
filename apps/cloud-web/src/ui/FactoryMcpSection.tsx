@@ -48,9 +48,11 @@ type AgentServers = FactoryMcpConnections['agents'][number];
 export function FactoryMcpSection({
   factory,
   workspace,
+  variant = 'group',
 }: {
   factory: Factory;
   workspace: MyWorkspace;
+  variant?: 'group' | 'page';
 }) {
   const headingId = useId();
   const [answer, setAnswer] = useState<FactoryAnswer | null>(null);
@@ -73,8 +75,11 @@ export function FactoryMcpSection({
   }, [load]);
 
   return (
-    <section className="group" aria-labelledby={headingId}>
-      <h2 id={headingId} className="group-label">
+    <section
+      className={variant === 'page' ? 'settings-section' : 'group'}
+      aria-labelledby={headingId}
+    >
+      <h2 id={headingId} className={variant === 'page' ? 'settings-section-title' : 'group-label'}>
         MCP servers
       </h2>
       <div className="group-box mcp-factory">

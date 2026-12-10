@@ -26,23 +26,19 @@ import type { Team } from '../domain/teams';
 import type { MyWorkspace } from '../domain/workspace';
 import { factoriesService } from '../services/factories';
 import { useHasUnsavedEdits } from './factoryDrafts';
-import { FactoryMcpSection } from './FactoryMcpSection';
-import { FactorySlackSection } from './FactorySlackSection';
 import { SourceChoice } from './SourceChoice';
 
 /**
- * A factory's Settings (`#/factories/<id>/settings`): Name and Alias, each renamed in place;
- * Team, given to another of the teams the API lists for the person by Move, which asks first,
- * since it changes who sees the factory; and Files, where they come from, shown and not
- * changeable yet. Whoever sees a factory may rename and move it, so there is no `canManage` to
- * read.
+ * The General subsection of a factory's Settings modal (`#/factories/<id>/settings/general`):
+ * Name and Alias, each renamed in place; Team, given to another of the teams the API lists for
+ * the person by Move, which asks first, since it changes who sees the factory; and Files, where
+ * they come from, shown and not changeable yet. Whoever sees a factory may rename and move it, so
+ * there is no `canManage` to read.
  *
  * A name and an alias are what the factory's `factory.yml` says, so a rename is saved as the
  * factory's next version, `factory.yml` renamed, by the person: refused while the latest files
  * have problems, which the definition shows. Every change reads the list again (`onChanged`), so
- * the panel and this page show what the API holds. Under it, the factory's Slack app
- * (`FactorySlackSection`), which only owners and admins set up, and its MCP servers
- * (`FactoryMcpSection`), with what its agents' files ask of them.
+ * the panel and the modal show what the API holds.
  */
 export function FactorySettingsPage({
   factory,
@@ -55,42 +51,39 @@ export function FactorySettingsPage({
   workspace: MyWorkspace;
   onChanged: () => Promise<void>;
 }) {
+  const headingId = useId();
   return (
-    <>
-      <section className="group" aria-labelledby="factory-settings-label">
-        <h2 id="factory-settings-label" className="group-label">
-          Settings
-        </h2>
-        <div className="group-box factory-settings">
-          <IdentitySetting
-            key={`name:${factory.name}`}
-            field="name"
-            factory={factory}
-            workspace={workspace}
-            onChanged={onChanged}
-          />
-          <IdentitySetting
-            key={`alias:${factory.alias}`}
-            field="alias"
-            factory={factory}
-            workspace={workspace}
-            onChanged={onChanged}
-          />
-          <TeamSetting
-            key={factory.teamId}
-            factory={factory}
-            teams={teams}
-            workspace={workspace}
-            onChanged={onChanged}
-          />
-          <div className="factory-setting">
-            <SourceChoice chosen={factory.source.kind} readOnly />
-          </div>
+    <section className="settings-section" aria-labelledby={headingId}>
+      <h2 id={headingId} className="settings-section-title">
+        General
+      </h2>
+      <div className="group-box factory-settings">
+        <IdentitySetting
+          key={`name:${factory.name}`}
+          field="name"
+          factory={factory}
+          workspace={workspace}
+          onChanged={onChanged}
+        />
+        <IdentitySetting
+          key={`alias:${factory.alias}`}
+          field="alias"
+          factory={factory}
+          workspace={workspace}
+          onChanged={onChanged}
+        />
+        <TeamSetting
+          key={factory.teamId}
+          factory={factory}
+          teams={teams}
+          workspace={workspace}
+          onChanged={onChanged}
+        />
+        <div className="factory-setting">
+          <SourceChoice chosen={factory.source.kind} readOnly />
         </div>
-      </section>
-      <FactorySlackSection key={factory.id} factory={factory} workspace={workspace} />
-      <FactoryMcpSection key={`mcp-${factory.id}`} factory={factory} workspace={workspace} />
-    </>
+      </div>
+    </section>
   );
 }
 
@@ -325,11 +318,13 @@ function TeamSetting({
         {others.length === 0 ? NO_OTHER_TEAM : MOVE_HINT}
       </p>
       {asking && target && (
+        // Escape here answers Keep, rather than closing Factory settings.
         <fieldset
           className="factory-confirm"
           onKeyDown={(event) => {
             if (event.key !== 'Escape') return;
             event.preventDefault();
+            event.stopPropagation();
             if (!pending) setAsking(false);
           }}
         >

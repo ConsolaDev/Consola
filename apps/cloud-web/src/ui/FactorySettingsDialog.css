@@ -1,0 +1,42 @@
+/* Minimal styles for the Factory Settings modal's factory identity header in the left nav.
+   The modal shell, nav, groups, items, body and close button reuse `SettingsDialog.css`. */
+
+.factory-settings-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.factory-settings-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.factory-settings-name {
+  overflow: hidden;
+  color: var(--gray-12);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.factory-settings-subtitle {
+  overflow: hidden;
+  color: var(--gray-a10);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-normal);
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .factory-settings-header {
+    display: none;
+  }
+}

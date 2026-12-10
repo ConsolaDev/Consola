@@ -317,7 +317,7 @@ describe('finishing on the Ready screen', () => {
 
   it('sends a skipped connection or a missing key where it is set up', () => {
     expect(finishAddress(line({ id: 'github' }), 'f-1')).toBe('#/settings/connections/github');
-    expect(finishAddress(line({ id: 'slack' }), 'f-1')).toBe('#/factories/f-1/settings');
+    expect(finishAddress(line({ id: 'slack' }), 'f-1')).toBe('#/factories/f-1/settings/slack');
     expect(
       finishAddress(line({ id: 'model-key', state: 'not_set', harness: 'claude' }), 'f-1'),
     ).toBe('#/settings/model-keys');
@@ -334,9 +334,9 @@ describe('finishing on the Ready screen', () => {
     ).toBeNull();
   });
 
-  it('gives the whole address of a factory’s Settings', () => {
+  it('gives the whole address of a factory’s Slack settings', () => {
     expect(factorySettingsAddress('https://cloud.example', 'f 1')).toBe(
-      'https://cloud.example/#/factories/f%201/settings',
+      'https://cloud.example/#/factories/f%201/settings/slack',
     );
   });
 });

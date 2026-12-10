@@ -59,6 +59,9 @@ describe('the bar', () => {
   it("puts a factory's page under the factory, whose name opens its definition", () => {
     const list = crumbs('#/factories/f-2/settings', 'factories');
     expect(said(list)).toBe('Consola / Support desk / [Settings]');
+    expect(said(crumbs('#/factories/f-2/settings/slack', 'factories'))).toBe(
+      'Consola / Support desk / [Settings]',
+    );
     expect(list[1]).toEqual({
       kind: 'factory',
       factory: support,

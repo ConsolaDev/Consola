@@ -11,7 +11,7 @@ import type {
   StepId,
 } from './factoryOnboarding';
 import { UNNAMED_FACTORY } from './factoryOnboardingMessages';
-import { hashOfFactoryPage } from './factoryNav';
+import { hashOfFactorySettings } from './factoryNav';
 import type { ModelKeys, ModelKeyState } from './modelKeys';
 import { modelName } from './runFacts';
 import { hashOfSettingsPage } from './settings';
@@ -277,15 +277,15 @@ export function finishAddress(item: ReadinessItem, factoryId: string): string | 
   if (item.state !== 'skipped') return null;
   return item.id === 'github'
     ? hashOfConnectionPage('github')
-    : hashOfFactoryPage(factoryId, 'settings');
+    : hashOfFactorySettings(factoryId, 'slack');
 }
 
 /**
- * The full address of a factory's Settings, to send someone who can set up its Slack app: the
- * page's origin, then the factory's hash.
+ * The full address of a factory's Slack settings, to send someone who can set up its Slack app:
+ * the page's origin, then the factory's Slack settings hash.
  */
 export function factorySettingsAddress(origin: string, factoryId: string): string {
-  return `${origin}/${hashOfFactoryPage(factoryId, 'settings')}`;
+  return `${origin}/${hashOfFactorySettings(factoryId, 'slack')}`;
 }
 
 /**

@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { unreadWords } from '../domain/connectionMessages';
 import { slackStatus } from '../domain/connectionsCatalogue';
-import { hashOfFactoryPage } from '../domain/factoryNav';
+import { hashOfFactorySettings } from '../domain/factoryNav';
 import { slackTeamLabel } from '../domain/slack';
 import type { FactorySlackApp, SlackConnectionsAnswer, SlackLink } from '../domain/slack';
 import {
@@ -190,7 +190,7 @@ function FactoryApp({ entry, index }: { entry: FactorySlackApp; index: number })
       <div className="connections-actions">
         <a
           className="connections-ghost"
-          href={hashOfFactoryPage(factory.id, 'settings')}
+          href={hashOfFactorySettings(factory.id, 'slack')}
           aria-label={`${factory.name}’s Slack settings`}
         >
           Settings

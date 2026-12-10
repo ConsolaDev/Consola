@@ -5,7 +5,7 @@ import { afterQuietRead, isSuccess, refreshesOnShow } from '../domain/connection
 import type { ConnectionsState } from '../domain/connections';
 import { hashOfConnectionPage } from '../domain/connectionsCatalogue';
 import type { TemplatesAnswer } from '../domain/factories';
-import { hashOfFactoryPage } from '../domain/factoryNav';
+import { hashOfFactoryPage, hashOfFactorySettings } from '../domain/factoryNav';
 import { SCRATCH } from '../domain/factoryOnboarding';
 import { accountsWords } from '../domain/factoryOnboardingMessages';
 import { repositoriesOf } from '../domain/factoryOnboardingView';
@@ -400,7 +400,7 @@ export function OverviewSetupHub({
           className="setup-foot-link"
           href={
             firstFactory
-              ? hashOfFactoryPage(firstFactory.id, 'settings')
+              ? hashOfFactorySettings(firstFactory.id, 'slack')
               : hashOfConnectionPage('slack')
           }
         >
