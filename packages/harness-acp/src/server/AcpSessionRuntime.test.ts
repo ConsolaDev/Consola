@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest';
 import * as EffectAcpErrors from '@consola/acp-protocol/errors';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import * as Cause from 'effect/Cause';
+import * as Clock from 'effect/Clock';
 import * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
@@ -218,5 +219,145 @@ describe('sweepStaleLinuxCgroupSiblings', () => {
       });
       assert.deepStrictEqual([...removed].sort(), ['consola-acp-4001-a', 't3-acp-4002-b']);
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+});
+
+describe('terminatePosixOwnedProcessTree', () => {
+  const makeIdentity = (
+    pid: number,
+    ppid: number,
+    pgid: number,
+    sid: number,
+  ): AcpSessionRuntime.AcpPosixProcessIdentity => ({
+    pid,
+    ppid,
+    pgid,
+    sid,
+    startTime: `start-${pid}`,
+    executable: `proc-${pid}`,
+  });
+
+  const makeMockController = (input: {
+    readonly initial: readonly AcpSessionRuntime.AcpPosixProcessIdentity[];
+    readonly exitOnSignal: (pid: number, signal: NodeJS.Signals) => boolean;
+  }) => {
+    const alive = new Map(input.initial.map((entry) => [entry.pid, entry]));
+    const signals: Array<{ readonly pid: number; readonly signal: NodeJS.Signals }> = [];
+    const controller: AcpSessionRuntime.AcpPosixProcessTreeController = {
+      snapshot: () => [...alive.values()],
+      identity: (pid) => alive.get(pid),
+      childPidsOf: (pid) =>
+        [...alive.values()].filter((entry) => entry.ppid === pid).map((entry) => entry.pid),
+      childrenOf: (pid) => [...alive.values()].filter((entry) => entry.ppid === pid),
+      signalProcess: (pid, signal) => {
+        signals.push({ pid, signal });
+        if (input.exitOnSignal(pid, signal)) {
+          alive.delete(pid);
+        }
+      },
+    };
+    return { controller, signals };
+  };
+
+  it.live(
+    'returns immediately once owned processes exit after SIGTERM without waiting for grace',
+    () =>
+      Effect.gen(function* () {
+        const current = makeIdentity(process.pid, 1, 9000, 9000);
+        const root = makeIdentity(50_001, process.pid, 50_001, 50_001);
+        const child = makeIdentity(50_002, 50_001, 50_001, 50_001);
+        const { controller, signals } = makeMockController({
+          initial: [current, root, child],
+          exitOnSignal: (_pid, signal) => signal === 'SIGTERM',
+        });
+
+        const startedAt = yield* Clock.currentTimeMillis;
+        yield* AcpSessionRuntime.terminatePosixOwnedProcessTree({
+          controller,
+          rootPid: root.pid,
+          grace: '5 seconds',
+        });
+        const elapsedMs = (yield* Clock.currentTimeMillis) - startedAt;
+
+        assert.isBelow(elapsedMs, 500);
+        assert.deepStrictEqual(
+          signals.filter((entry) => entry.signal === 'SIGKILL'),
+          [],
+        );
+        assert.deepStrictEqual(
+          signals.map((entry) => `${entry.pid}:${entry.signal}`),
+          ['50002:SIGTERM', '50001:SIGTERM'],
+        );
+      }),
+  );
+
+  it.effect('escalates to SIGKILL after grace for stubborn processes that ignore SIGTERM', () =>
+    Effect.gen(function* () {
+      const current = makeIdentity(process.pid, 1, 9000, 9000);
+      const root = makeIdentity(50_010, process.pid, 50_010, 50_010);
+      const { controller, signals } = makeMockController({
+        initial: [current, root],
+        exitOnSignal: (_pid, signal) => signal === 'SIGKILL',
+      });
+
+      yield* AcpSessionRuntime.terminatePosixOwnedProcessTree({
+        controller,
+        rootPid: root.pid,
+        grace: '30 millis',
+      });
+
+      assert.deepStrictEqual(
+        signals.map((entry) => `${entry.pid}:${entry.signal}`),
+        ['50010:SIGTERM', '50010:SIGKILL'],
+      );
+    }),
+  );
+});
+
+describe('clearResumeSessionId', () => {
+  it.live(
+    'reuses the initialized child process to create a fresh session after session/load fails',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const script = [
+            'const readline = require("node:readline");',
+            'const rl = readline.createInterface({ input: process.stdin });',
+            'let initializeCount = 0;',
+            'rl.on("line", (line) => {',
+            '  if (!line.trim()) return;',
+            '  const msg = JSON.parse(line);',
+            '  if (msg.method === "initialize") {',
+            '    initializeCount += 1;',
+            String.raw`    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 2, agentCapabilities: { loadSession: true } } }) + "\n");`,
+            '    return;',
+            '  }',
+            '  if (msg.method === "session/load") {',
+            String.raw`    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32002, message: "session not found" } }) + "\n");`,
+            '    return;',
+            '  }',
+            '  if (msg.method === "session/new") {',
+            String.raw`    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "fresh-init-" + initializeCount } }) + "\n");`,
+            '  }',
+            '});',
+          ].join('\n');
+          const runtime = yield* AcpSessionRuntime.make({
+            spawn: { command: process.execPath, args: ['-e', script], cwd: process.cwd() },
+            cwd: process.cwd(),
+            resumeSessionId: 'missing-session',
+            clientInfo,
+          });
+
+          const loadFailure = yield* runtime.start().pipe(Effect.flip);
+          assert.instanceOf(loadFailure, EffectAcpErrors.AcpRequestError);
+          assert.strictEqual(loadFailure.method, 'session/load');
+
+          assert.isDefined(runtime.clearResumeSessionId);
+          yield* runtime.clearResumeSessionId;
+          const fresh = yield* runtime.start();
+          // initialize ran only once on the reused child process.
+          assert.strictEqual(fresh.sessionId, 'fresh-init-1');
+        }),
+      ).pipe(Effect.provide(layerTest)),
   );
 });

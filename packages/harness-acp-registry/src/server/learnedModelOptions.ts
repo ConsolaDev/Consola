@@ -51,6 +51,7 @@ interface LearnedState {
   readonly saved:
     | { readonly version: string | null; readonly models: AcpRegistryLearnedModelOptions }
     | undefined;
+  readonly dirty: boolean;
 }
 
 /**
@@ -88,6 +89,7 @@ export const makeAcpRegistryLearnedModelOptionsStore = Effect.fn(
       saved?.binding === binding
         ? { version: saved.version, models: new Map(Object.entries(saved.models)) }
         : undefined,
+    dirty: false,
   });
   const lock = yield* Semaphore.make(1);
   const persist = (current: LearnedState) =>
@@ -104,15 +106,31 @@ export const makeAcpRegistryLearnedModelOptionsStore = Effect.fn(
       Effect.tapError(() => Effect.logWarning('Could not save ACP model options.')),
       Effect.ignore,
     );
-  const update = (next: (current: LearnedState) => LearnedState) =>
+  const update = (
+    next: (current: LearnedState) => LearnedState,
+    options?: { readonly persist?: boolean },
+  ) =>
     lock.withPermit(
       Ref.modify(state, (current) => {
         const updated = next(current);
-        return [updated === current ? undefined : updated, updated] as const;
+        if (updated === current) return [undefined, current] as const;
+        if (options?.persist === false) {
+          return [undefined, { ...updated, dirty: true }] as const;
+        }
+        return [updated, { ...updated, dirty: false }] as const;
       }).pipe(
-        Effect.flatMap((updated) => (updated === undefined ? Effect.void : persist(updated))),
+        Effect.flatMap((toPersist) => (toPersist === undefined ? Effect.void : persist(toPersist))),
       ),
     );
+  const flush = lock.withPermit(
+    Ref.modify(state, (current) =>
+      current.dirty
+        ? ([current, { ...current, dirty: false }] as const)
+        : ([undefined, current] as const),
+    ).pipe(
+      Effect.flatMap((toPersist) => (toPersist === undefined ? Effect.void : persist(toPersist))),
+    ),
+  );
 
   return {
     get: Ref.get(state).pipe(Effect.map((current) => current.models)),
@@ -123,12 +141,18 @@ export const makeAcpRegistryLearnedModelOptionsStore = Effect.fn(
         const learnedThisRun = current.version === null ? current.models : new Map();
         const stored =
           current.saved?.version === version ? current.saved.models : new Map<string, never>();
-        return { version, models: new Map([...stored, ...learnedThisRun]), saved: undefined };
+        return {
+          version,
+          models: new Map([...stored, ...learnedThisRun]),
+          saved: undefined,
+          dirty: false,
+        };
       }),
     learn: (
       modelId: string,
       options: readonly ProviderOptionDescriptor[],
       source: 'live' | 'discovered',
+      learnOptions?: { readonly persist?: boolean },
     ) =>
       update((current) => {
         const existing = current.models.get(modelId);
@@ -139,8 +163,9 @@ export const makeAcpRegistryLearnedModelOptionsStore = Effect.fn(
           return current;
         }
         return { ...current, models: new Map(current.models).set(modelId, options) };
-      }),
-    clear: update((current) => ({ ...current, models: new Map(), saved: undefined })),
+      }, learnOptions),
+    flush,
+    clear: update((current) => ({ ...current, models: new Map(), saved: undefined, dirty: false })),
   };
 });
 

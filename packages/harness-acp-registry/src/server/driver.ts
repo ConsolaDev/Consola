@@ -511,6 +511,7 @@ export const checkAcpRegistryProviderStatus = Effect.fn('AcpRegistryDriver.check
       readonly settings: AcpRegistrySettings;
       readonly cwd: string;
       readonly environment: NodeJS.ProcessEnv;
+      readonly inspection?: AcpRegistrySupport.AcpRegistryInspection;
       readonly modelDiscovery?: Omit<AcpRegistryModelDiscovery, 'onProbed'> & {
         readonly onProbed: (provider: ServerProvider) => Effect.Effect<readonly string[]>;
       };
@@ -521,8 +522,15 @@ export const checkAcpRegistryProviderStatus = Effect.fn('AcpRegistryDriver.check
     if (!input.settings.enabled) {
       return yield* buildInitialAcpRegistrySnapshot(input);
     }
-    const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
-    const inspected = yield* Effect.result(catalog.inspect(input.settings, input.environment));
+    const inspected =
+      input.inspection !== undefined
+        ? Result.succeed(input.inspection)
+        : yield* Effect.result(
+            (yield* AcpRegistrySupport.AcpRegistryCatalog).inspect(
+              input.settings,
+              input.environment,
+            ),
+          );
     if (Result.isFailure(inspected)) {
       return buildCheckedAcpRegistrySnapshot({
         ...input,
@@ -557,6 +565,9 @@ export const checkAcpRegistryProviderStatus = Effect.fn('AcpRegistryDriver.check
                     buildCheckedAcpRegistrySnapshot({ ...input, checkedAt, inspection, probe }),
                   ),
                 onDiscovered: modelDiscovery.onDiscovered,
+                ...(modelDiscovery.onBatchFinished === undefined
+                  ? {}
+                  : { onBatchFinished: modelDiscovery.onBatchFinished }),
               },
             }),
       }),
@@ -577,6 +588,52 @@ export const checkAcpRegistryProviderStatus = Effect.fn('AcpRegistryDriver.check
   },
 );
 
+const inspectAcpRegistryProviderReadiness = Effect.fn('AcpRegistryDriver.inspectProviderReadiness')(
+  function* (
+    input: SnapshotIdentity & {
+      readonly settings: AcpRegistrySettings;
+      readonly environment: NodeJS.ProcessEnv;
+    },
+  ): Effect.fn.Return<
+    {
+      readonly snapshot: ServerProvider;
+      readonly inspection: Option.Option<AcpRegistrySupport.AcpRegistryInspection>;
+    },
+    never,
+    AcpRegistrySupport.AcpRegistryCatalog
+  > {
+    const checkedAt = DateTime.formatIso(yield* DateTime.now);
+    if (!input.settings.enabled) {
+      return {
+        snapshot: yield* buildInitialAcpRegistrySnapshot(input),
+        inspection: Option.none(),
+      };
+    }
+    const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
+    const inspected = yield* Effect.result(catalog.inspect(input.settings, input.environment));
+    const snapshot = buildCheckedAcpRegistrySnapshot({
+      ...input,
+      checkedAt,
+      inspection: Result.isFailure(inspected)
+        ? {
+            status: 'failed',
+            message: `Could not inspect ACP Registry agent: ${inspected.failure.message}`,
+          }
+        : inspected.success,
+    });
+    return {
+      snapshot:
+        inspected._tag === 'Success' && inspected.success.status === 'ready'
+          ? {
+              ...snapshot,
+              message: 'Checking ACP authentication, models, and commands in the background...',
+            }
+          : snapshot,
+      inspection: Result.isSuccess(inspected) ? Option.some(inspected.success) : Option.none(),
+    };
+  },
+);
+
 export const checkAcpRegistryProviderReadiness = Effect.fn(
   'AcpRegistryDriver.checkProviderReadiness',
 )(function* (
@@ -585,28 +642,7 @@ export const checkAcpRegistryProviderReadiness = Effect.fn(
     readonly environment: NodeJS.ProcessEnv;
   },
 ): Effect.fn.Return<ServerProvider, never, AcpRegistrySupport.AcpRegistryCatalog> {
-  const checkedAt = DateTime.formatIso(yield* DateTime.now);
-  if (!input.settings.enabled) {
-    return yield* buildInitialAcpRegistrySnapshot(input);
-  }
-  const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
-  const inspected = yield* Effect.result(catalog.inspect(input.settings, input.environment));
-  const snapshot = buildCheckedAcpRegistrySnapshot({
-    ...input,
-    checkedAt,
-    inspection: Result.isFailure(inspected)
-      ? {
-          status: 'failed',
-          message: `Could not inspect ACP Registry agent: ${inspected.failure.message}`,
-        }
-      : inspected.success,
-  });
-  return inspected._tag === 'Success' && inspected.success.status === 'ready'
-    ? {
-        ...snapshot,
-        message: 'Checking ACP authentication, models, and commands in the background...',
-      }
-    : snapshot;
+  return (yield* inspectAcpRegistryProviderReadiness(input)).snapshot;
 });
 
 export type AcpRegistryDriverEnv =
@@ -782,8 +818,21 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
     });
     // A local executable's version comes only from probing it, so readiness checks reuse the last report.
     const reportedLocalVersion = yield* Ref.make<string | null>(null);
-    const checkProvider = checkAcpRegistryProviderReadiness(readinessInput).pipe(
+    const lastReadinessInspection = yield* Ref.make<{
+      readonly checkedAt: string;
+      readonly inspection: AcpRegistrySupport.AcpRegistryInspection;
+    } | null>(null);
+    const checkProvider = inspectAcpRegistryProviderReadiness(readinessInput).pipe(
       Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, catalog),
+      Effect.tap(({ snapshot, inspection }) =>
+        Ref.set(
+          lastReadinessInspection,
+          Option.isSome(inspection)
+            ? { checkedAt: snapshot.checkedAt, inspection: inspection.value }
+            : null,
+        ),
+      ),
+      Effect.map(({ snapshot }) => snapshot),
       Effect.flatMap((provider) =>
         Ref.get(reportedLocalVersion).pipe(
           Effect.map((version) =>
@@ -813,12 +862,14 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         provider: ServerProvider,
         modelsFromModelSelect: boolean,
       ) => Effect.Effect<void>,
+      inspection?: AcpRegistrySupport.AcpRegistryInspection,
     ) {
       const modelsFromSelectRef = yield* Ref.make(false);
       const provider = yield* checkAcpRegistryProviderStatus(
         {
           ...readinessInput,
           cwd: host.paths.cwd,
+          ...(inspection === undefined ? {} : { inspection }),
           modelDiscovery: {
             // Publish what the probe found first; discovery only adds options to it.
             onProbed: (provider) =>
@@ -835,8 +886,11 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
               const discovered = acpRegistryCurrentModelOptions(configuration);
               return discovered === undefined
                 ? Effect.void
-                : learnedModelOptions.learn(discovered.modelId, discovered.options, 'discovered');
+                : learnedModelOptions.learn(discovered.modelId, discovered.options, 'discovered', {
+                    persist: false,
+                  });
             },
+            onBatchFinished: () => learnedModelOptions.flush,
           },
         },
         (input) =>
@@ -884,18 +938,26 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         readonly modelsFromModelSelect: boolean;
         readonly runtimeChanged: boolean;
       }) => Effect.Effect<void>,
+      options?: { readonly skipRegistryRefresh?: boolean },
     ) {
-      if (hasRegistryAgent) {
-        yield* catalog
+      let indexChanged = false;
+      if (hasRegistryAgent && options?.skipRegistryRefresh !== true) {
+        indexChanged = yield* catalog
           .refreshIndex({
             maxAgeMs: PROBE_SUCCESS_TTL_MS,
             failureBackoffMs: REGISTRY_REFRESH_FAILURE_BACKOFF_MS,
           })
-          .pipe(Effect.ignore);
+          .pipe(Effect.orElseSucceed(() => false));
       }
-      const currentInspection = hasRegistryAgent
-        ? yield* catalog.inspect(effectiveConfig, processEnvironment).pipe(Effect.option)
-        : Option.none();
+      const cachedReadiness = yield* Ref.get(lastReadinessInspection);
+      const currentInspection =
+        !indexChanged &&
+        cachedReadiness !== null &&
+        cachedReadiness.checkedAt === baseSnapshot.checkedAt
+          ? Option.some(cachedReadiness.inspection)
+          : hasRegistryAgent
+            ? yield* catalog.inspect(effectiveConfig, processEnvironment).pipe(Effect.option)
+            : Option.none();
       const inspectedVersion =
         Option.isSome(currentInspection) && currentInspection.value.status === 'ready'
           ? currentInspection.value.version
@@ -975,6 +1037,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
               }),
             ),
           ),
+        Option.getOrUndefined(currentInspection),
       );
       yield* remember(enriched);
       return {
@@ -1003,6 +1066,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         publishSnapshot,
       }) {
         let targetSnapshot = snapshot;
+        let skipRegistryRefresh = false;
         if (!targetSnapshot.installed) {
           if (!hasRegistryAgent) return;
           const refresh = catalog
@@ -1015,6 +1079,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
             ? runtimeCoordinator.value.runBackgroundProbe(effectiveConfig.agentId, refresh)
             : refresh.pipe(Effect.asSome);
           if (Option.isNone(refreshed)) return;
+          skipRegistryRefresh = true;
           targetSnapshot = yield* checkProvider;
           if (!targetSnapshot.installed) {
             if (refreshed.value) {
@@ -1067,7 +1132,9 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
               yield* publishSnapshot(yield* withLiveRuntimeState(provider));
             }),
           );
-        const enrichment = enrichProviderCached(targetSnapshot, publishEnriched);
+        const enrichment = enrichProviderCached(targetSnapshot, publishEnriched, {
+          skipRegistryRefresh,
+        });
         const publishEnrichment = (
           Option.isSome(runtimeCoordinator)
             ? runtimeCoordinator.value.runBackgroundProbe(
@@ -1248,6 +1315,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
           ).pipe(
             Effect.andThen(clearLearnedModels),
             Effect.andThen(Ref.set(lastAcceptedCatalog, null)),
+            Effect.andThen(Ref.set(lastReadinessInspection, null)),
             Effect.andThen(invalidateEnrichmentCache),
           ),
         )
