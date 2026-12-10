@@ -31,7 +31,7 @@ describe('FACTORY_TEMPLATES', () => {
     ).toEqual([
       {
         id: 'code-review-team',
-        name: 'Code review team',
+        name: 'Code reviews',
         summary: 'Reviews every pull request',
         connections: { github: 'required', slack: 'optional' },
       },

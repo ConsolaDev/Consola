@@ -1707,7 +1707,7 @@ store in `adapters/persistence/runs.ts` and the routes in
   seeds what agent teams have, for every workspace in `organization`, read
   through the `MembershipReader` (`workspaceIds`, `memberIds`): the code
   review team (`seedCodeReviewTeam`, `application/seedTemplates.ts`), a
-  factory `Code review team` on each workspace's first team whose latest
+  factory `Code reviews` on each workspace's first team whose latest
   files are exactly `CODE_REVIEW_TEAM_FILES`, made when missing and saved
   again only when they differ, after `checkFactoryFiles`; and agent runs of
   it, each a cloud session and its run as the app records them
@@ -1717,7 +1717,7 @@ store in `adapters/persistence/runs.ts` and the routes in
   failed with no runner online, one a person stopped while it started,
   `demo-agent-run-<workspace>-no-runner` and `-stopped`). Each is recorded
   once: seeding again leaves a session already there as it is. A workspace
-  whose `Code review team` belongs to another team is left alone. It refuses
+  whose `Code reviews` belongs to another team is left alone. It refuses
   any database but a PGlite folder (`seedRefusal`, in `config.ts`), and
   refuses while anything listens on the configuration's `PORT`, on
   `127.0.0.1`, `::1` or its `API_HOST` (`seedProbeHosts`), since PGlite takes

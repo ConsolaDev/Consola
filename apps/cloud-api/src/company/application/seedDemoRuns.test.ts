@@ -96,7 +96,7 @@ describe('seedEveryWorkspace', () => {
     const platform = await teams.create('acme', 'Platform');
     if (platform === 'name-taken') throw new Error('Platform was taken');
     const made = await factories.create('acme', {
-      name: 'Code review team',
+      name: 'Code reviews',
       teamId: platform.id,
       personId: 'person-dana',
     });

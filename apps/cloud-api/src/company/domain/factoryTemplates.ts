@@ -64,7 +64,7 @@ export function factoryTemplate(
 /** The code review team: factory-spec's ready-made agent team, as it is written there. */
 export const CODE_REVIEW_TEAM_TEMPLATE: FactoryTemplate = factoryTemplate({
   id: 'code-review-team',
-  name: 'Code review team',
+  name: 'Code reviews',
   summary: 'Reviews every pull request',
   description:
     'An orchestrator and a review agent that review every pull request opened, reopened or marked ready in the repositories its GitHub connection covers, and post the review on GitHub.',

@@ -47,7 +47,7 @@ describe('seedCodeReviewTeam', () => {
     const [first] = await teams.list('acme');
     const [factory] = await factories.list('acme');
     expect(factory).toMatchObject({
-      name: 'Code review team',
+      name: 'Code reviews',
       teamId: first?.id,
       latestVersion: 2,
     });
@@ -76,7 +76,7 @@ describe('seedCodeReviewTeam', () => {
     const platform = await teams.create('acme', 'Platform');
     if (platform === 'name-taken') throw new Error('Platform was taken');
     const theirs = await factories.create('acme', {
-      name: 'Code review team',
+      name: 'Code reviews',
       teamId: platform.id,
       personId: 'person-fay',
     });
@@ -101,7 +101,7 @@ describe('seedDemoAgentRun', () => {
     const stores = createDrizzleStores(db);
     const team = await seedCodeReviewTeam({ teams, factories, membership }, 'acme');
     if (team.kind === 'taken') throw new Error('no team');
-    const factory = { id: team.factoryId, name: 'Code review team', version: team.version };
+    const factory = { id: team.factoryId, name: 'Code reviews', version: team.version };
     const seed = () =>
       seedDemoAgentRun(
         { sessions: stores.cloudSessions, runs: stores.runs },

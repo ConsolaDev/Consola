@@ -1543,7 +1543,7 @@ describe('agent teams', () => {
       body: [
         {
           id: 'code-review-team',
-          name: 'Code review team',
+          name: 'Code reviews',
           summary: 'Reviews every pull request',
           description: expect.any(String),
           connections: { github: 'required', slack: 'optional' },
