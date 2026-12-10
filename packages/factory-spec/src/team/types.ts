@@ -38,8 +38,33 @@ export type TeamAgent = {
   spawnableBy?: string[];
   /** The MCP servers it names (and the tools it narrows each to), as the steps design's agent files do. */
   mcpServers?: AgentServer[];
+  /**
+   * When present, narrows this agent's skills catalog to only these skills: local skill names
+   * (`code-review`), plugin skills (`<plugin>:<skill>`), or all skills of a plugin (`<plugin>:*`).
+   */
+  skills?: string[];
   /** Its `agent.md` body, without the blank lines around it. */
   instructions: string;
+};
+
+/** One workspace plugin referenced in `factory.yml`'s `plugins:` list. */
+export type FactoryPluginReference = {
+  /** The installed plugin's name (its marketplace entry's name). */
+  plugin: string;
+  /** When present, enables only these skills of the plugin (each a skill name or `*`). */
+  skills?: string[];
+  /** When present, enables only these subagents of the plugin (each an agent name or `*`). */
+  agents?: string[];
+};
+
+/** Declarative workspace plugin, skill, and subagent references from `factory.yml`. */
+export type FactoryPluginReferences = {
+  /** `factory.yml`'s `plugins:` list. */
+  plugins: FactoryPluginReference[];
+  /** `factory.yml`'s `skills:` list (local skill names, `<plugin>:<skill>`, or `<plugin>:*`). */
+  skills: string[];
+  /** `factory.yml`'s `agents:` list (`<plugin>:<agent>` or `<plugin>:*`). */
+  agents: string[];
 };
 
 /** A plain list is `in` ("is one of"); `not_in` excludes. An empty list restricts nothing. */
@@ -86,6 +111,11 @@ export type AgentTeam = {
    * the first. Empty when the factory lists none: such a request then works in no repository.
    */
   repositories: string[];
+  /**
+   * Declarative plugin, skill, and subagent references from `factory.yml` (`plugins:`, `skills:`,
+   * `agents:`). Present when `factory.yml` declares any of those keys.
+   */
+  pluginReferences?: FactoryPluginReferences;
 };
 
 /** The facts of a GitHub `pull_request` webhook event that matching and prompts read. */
@@ -213,9 +243,11 @@ export type AgentRunCaps = {
   promptCharacters: number;
   /** The most the whole plan may weigh as JSON, in bytes of UTF-8. */
   bytes: number;
+  /** The most dispatched agents a run may hold (defaults to 32 when omitted). */
+  agents?: number;
 };
 
-/** The skills of the plugins installed for the run's workspace, and the caps they must fit in. */
+/** The skills and subagents of the plugins installed for the run's workspace, and the caps they must fit in. */
 export type InstalledSkills = {
   plugins: readonly InstalledPluginSkills[];
   /** The installed plugins the caller could not offer, which the catalogue names with why. */
@@ -225,6 +257,12 @@ export type InstalledSkills = {
     }
   >;
   caps: AgentRunCaps;
+  /**
+   * When true, only plugins, skills, and subagents explicitly referenced by the factory
+   * (`factory.yml` `plugins`/`skills`/`agents` or `agent.md` `skills`) are carried; workspace
+   * plugins that are not referenced are omitted even when the factory declares no references.
+   */
+  requireExplicitPlugins?: boolean;
 };
 
 /**

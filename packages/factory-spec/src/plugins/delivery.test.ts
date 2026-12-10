@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   forRunDigest,
   forRunShown,
+  PLUGIN_FOR_RUN_VERSION,
   PLUGIN_SKILL_DESCRIPTION_MAX,
   pluginForRun,
   pluginSkillFiles,
@@ -446,7 +447,7 @@ describe('pluginForRun', () => {
     'scripts/run.sh': 'echo one',
   };
 
-  it('is the very object a run is planned with, and a person is shown exactly its files', () => {
+  it('is the very object a run is planned with, and a person is shown exactly its files and subagents', () => {
     const files = reviewKit({
       ...base,
       'hooks/hooks.json': '{}',
@@ -456,8 +457,19 @@ describe('pluginForRun', () => {
       'skills/checklist/logo.png': null,
     });
     const object = given(files);
-    const { refused, repository, marketplace, ...carried } = object;
+    const { refused, repository, marketplace, agents, ...carried } = object;
     expect(carried).toEqual(delivered(files));
+    expect(object.files.map((file) => file.path)).not.toContain(
+      'plugins/review-kit/agents/reviewer.md',
+    );
+    expect(agents).toEqual([
+      {
+        name: 'reviewer',
+        description: 'Checks a pull request.',
+        path: 'agents/reviewer.md',
+        instructions: 'Check it.',
+      },
+    ]);
     expect([refused, repository, marketplace]).toEqual([null, 'sprocket/kits', 'sprocket/market']);
     const shown = forRunShown(object);
     expect(shown.skills.map((each) => [each.name, each.path])).toEqual([
@@ -465,12 +477,16 @@ describe('pluginForRun', () => {
     ]);
     expect(shown.skills[0]?.files.map((file) => file.path)).toEqual(['skills/checklist/SKILL.md']);
     expect(shown.shared.map((file) => file.path)).toEqual(['scripts/run.sh']);
+    expect(shown.agents).toEqual(agents);
     const every = [...shown.shared, ...shown.skills.flatMap((each) => each.files)];
     expect(every.map((file) => [`plugins/review-kit/${file.path}`, file.text])).toEqual(
       object.files.map((file) => [file.path, file.content]),
     );
     expect(every.map((file) => file.text).join('\n')).not.toContain('${CLAUDE_SKILL_DIR}');
-    expect(shown.characters).toBe(every.reduce((total, file) => total + file.characters, 0));
+    expect(shown.characters).toBe(
+      every.reduce((total, file) => total + file.characters, 0) +
+        shown.agents.reduce((total, agent) => total + agent.instructions.length, 0),
+    );
     expect(shown.digest).toBe(forRunDigest(object));
   });
 
@@ -629,5 +645,147 @@ describe('pluginForRun', () => {
     const inPlace = { mcpServers: [{ tracker: {} }, 'https://sprocket.example/a.mcpb'], hooks: {} };
     const files = reviewKit(base, inPlace);
     expect(given(files).files).toHaveLength(2);
+  });
+
+  it('uses delivery version 2', () => {
+    expect(PLUGIN_FOR_RUN_VERSION).toBe(2);
+  });
+
+  it('extracts declared plugin subagents as structured CarriedAgent entries while keeping raw agents/ files stripped', () => {
+    const files = reviewKit(
+      {
+        ...base,
+        'agents/reviewer.md': [
+          '---',
+          'name: security-reviewer',
+          'description: Audits diffs for security issues.',
+          'model: claude-sonnet-4-5',
+          'mcpServers:',
+          '  - linear',
+          'skills:',
+          '  - checklist',
+          '  - review-kit:checklist',
+          '---',
+          'Inspect changes using ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh and $CLAUDE_PLUGIN_ROOT/README.md.',
+        ].join('\n'),
+        'agents/helper.txt': 'Not a declared agent.',
+        'agents/undeclared.md': skill('Undeclared agent when manifest names explicit agents.'),
+        'commands/run.md': skill('Command.'),
+        'hooks/hooks.json': '{}',
+        '.mcp.json': '{"mcpServers":{}}',
+      },
+      { agents: ['./agents/reviewer.md'] },
+    );
+    const object = given(files);
+    expect(object.refused).toBeNull();
+    expect(object.files.map((file) => file.path)).toEqual([
+      'plugins/review-kit/scripts/run.sh',
+      'plugins/review-kit/skills/checklist/SKILL.md',
+    ]);
+    expect(object.agents).toEqual([
+      {
+        name: 'security-reviewer',
+        description: 'Audits diffs for security issues.',
+        model: 'claude-sonnet-4-5',
+        path: 'agents/reviewer.md',
+        instructions: `Inspect changes using ${ROOT}/plugins/review-kit/scripts/run.sh and ${ROOT}/plugins/review-kit/README.md.`,
+        mcpServers: [{ name: 'linear' }],
+        skills: ['checklist', 'review-kit:checklist'],
+      },
+    ]);
+  });
+
+  it('counts carried plugin subagent instructions against CARRIED_CHARACTERS_MAX (including expanded root)', () => {
+    const agentBody = 'Inspect with ${CLAUDE_PLUGIN_ROOT}.';
+    const files = reviewKit({
+      ...base,
+      'agents/big.md': `---\ndescription: Big.\n---\n${'a'.repeat(CARRIED_CHARACTERS_MAX)}`,
+    });
+    const refused = given(files);
+    expect(refused.files).toEqual([]);
+    expect(refused.skills).toEqual([]);
+    expect(refused.agents).toEqual([]);
+    expect(refused.refused).toContain('hold more than the 1 MB one run carries');
+
+    // Post-expansion overflow also refuses whole.
+    const longRoot = `/${'r'.repeat(400)}`;
+    const expandedTokenLen = `${longRoot}/plugins/review-kit`.length;
+    const times = Math.floor(CARRIED_CHARACTERS_MAX / expandedTokenLen) + 1;
+    const expanded = pluginForRun(
+      pluginOf(
+        reviewKit({
+          'agents/expand.md': `---\ndescription: Expands.\n---\n${'${CLAUDE_PLUGIN_ROOT}'.repeat(times)}`,
+        }),
+      ),
+      reviewKit({
+        'agents/expand.md': `---\ndescription: Expands.\n---\n${'${CLAUDE_PLUGIN_ROOT}'.repeat(times)}`,
+      }),
+      { ...place, root: longRoot },
+    );
+    expect(expanded.agents).toEqual([]);
+    expect(expanded.refused).toContain('hold more than the 1 MB one run carries');
+
+    // Sanity check small agent passes.
+    const small = given(
+      reviewKit({ ...base, 'agents/small.md': `---\ndescription: Small.\n---\n${agentBody}` }),
+    );
+    expect(small.refused).toBeNull();
+    expect(small.agents).toHaveLength(1);
+  });
+
+  it('carries an agent-only plugin cleanly via pluginForRun while pluginSkillFiles remains skill-only', () => {
+    const files = reviewKit({
+      'agents/auditor.md': '---\ndescription: Audits PRs.\n---\nAudit the diff.',
+    });
+    const object = given(files);
+    expect(object.refused).toBeNull();
+    expect(object.skills).toEqual([]);
+    expect(object.files).toEqual([]);
+    expect(object.agents).toEqual([
+      {
+        name: 'auditor',
+        description: 'Audits PRs.',
+        path: 'agents/auditor.md',
+        instructions: 'Audit the diff.',
+      },
+    ]);
+    const skillOnly = pluginSkillFiles(pluginOf(files), files, ROOT, 'review-kit');
+    expect(skillOnly.skills).toEqual([]);
+    expect(skillOnly.files).toEqual([]);
+  });
+
+  it('changes forRunDigest and surfaces in forRunShown when any carried plugin subagent field changes', () => {
+    const withAgent = (agentContent: string, agentPath = 'agents/reviewer.md') =>
+      reviewKit({ ...base, [agentPath]: agentContent });
+    const baseAgent = [
+      '---',
+      'description: Reviews code.',
+      'model: claude-sonnet-4-5',
+      'mcpServers:',
+      '  - linear',
+      'skills:',
+      '  - checklist',
+      '---',
+      'Check every file.',
+    ].join('\n');
+    const baseline = given(withAgent(baseAgent));
+    const digest = forRunDigest(baseline);
+    expect(forRunShown(baseline).agents).toEqual(baseline.agents);
+
+    const variants: Array<[string, PluginFiles]> = [
+      [
+        'instructions',
+        withAgent(baseAgent.replace('Check every file.', 'Check every file carefully.')),
+      ],
+      ['description', withAgent(baseAgent.replace('Reviews code.', 'Reviews pull requests.'))],
+      ['model', withAgent(baseAgent.replace('claude-sonnet-4-5', 'claude-opus-4-5'))],
+      ['mcpServers', withAgent(baseAgent.replace('- linear', '- github'))],
+      ['skills', withAgent(baseAgent.replace('- checklist', '- other'))],
+      ['path', withAgent(baseAgent, 'agents/other-reviewer.md')],
+      ['agent removed', reviewKit(base)],
+    ];
+    for (const [label, files] of variants) {
+      expect([label, digestOf(files)]).not.toEqual([label, digest]);
+    }
   });
 });

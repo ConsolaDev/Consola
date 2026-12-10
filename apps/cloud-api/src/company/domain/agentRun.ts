@@ -119,11 +119,11 @@ const CHECKOUT_ROOM_BYTES = 1024;
 
 /**
  * The room a run's plan leaves for its way to its agents' MCP servers (`AgentRun.relay`), which the
- * app adds as it hands the run over: the relay's address and, for 17 agents, a token and the names
- * of 20 servers each, under 28 KiB of JSON at the longest names. So the skills a run carries never
+ * app adds as it hands the run over: the relay's address and, for 33 agents, a token and the names
+ * of 20 servers each, under 54 KiB of JSON at the longest names. So the skills a run carries never
  * keep it from being given its servers.
  */
-export const RELAY_ROOM_BYTES = 32 * 1024;
+export const RELAY_ROOM_BYTES = 64 * 1024;
 
 /**
  * What one agent run may carry, as the protocol caps it (`readAgentRun`): the plan carries an

@@ -97,9 +97,13 @@ describe('readAgentRun', () => {
     ['a short sha', { ...run, checkout: { ...run.checkout, sha: 'a'.repeat(39) } }],
     ['an uppercase sha', { ...run, checkout: { ...run.checkout, sha: 'A'.repeat(40) } }],
     ['agents not a list', { ...run, agents: review }],
-    ['more than 16 agents', { ...run, agents: agents(17) }],
+    ['more than 32 agents', { ...run, agents: agents(33) }],
     ['an agent named twice', { ...run, agents: [review, review] }],
     ['an agent with a bad name', { ...run, agents: [{ ...review, name: 'Review' }] }],
+    ['an agent with two colons', { ...run, agents: [{ ...review, name: 'a:b:c' }] }],
+    ['an agent with a leading colon', { ...run, agents: [{ ...review, name: ':review' }] }],
+    ['an agent with a trailing colon', { ...run, agents: [{ ...review, name: 'review:' }] }],
+    ['an agent with a dash after colon', { ...run, agents: [{ ...review, name: 'kit:-review' }] }],
     ['an agent with an unknown field', { ...run, agents: [{ ...review, tools: [] }] }],
     ['an agent without a description', { ...run, agents: [{ ...review, description: undefined }] }],
     [
@@ -138,6 +142,26 @@ describe('readAgentRun', () => {
     ],
   ])('refuses %s', (_name, value) => {
     expect(readAgentRun(wire(value)).ok).toBe(false);
+  });
+
+  it('reads 32 agents including namespaced <plugin>:<agent> identifiers', () => {
+    const namespaced = { ...review, name: 'review-kit:reviewer' };
+    const many = [namespaced, ...agents(31)];
+    const result = readAgentRun(
+      wire({
+        ...run,
+        agents: many,
+        relay: {
+          url: 'https://relay.sprocket.dev',
+          agents: [{ agent: 'review-kit:reviewer', token: 't'.repeat(64), servers: ['tracker'] }],
+        },
+      }),
+    );
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.agents).toHaveLength(32);
+      expect(result.value.agents[0]?.name).toBe('review-kit:reviewer');
+    }
   });
 
   it('reads 512 files, each with a path of 300 characters', () => {

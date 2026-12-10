@@ -1,6 +1,8 @@
 /*
  * A plugin's skills, commands and subagents: the Markdown files of its folder. Internal.
  */
+import { MAX_AGENT_SKILLS, readAgentServers } from '../agents';
+import type { AgentServer } from '../agents';
 import type { Folder } from './folder';
 import { COMPONENTS_MAX, PLUGIN_MANIFEST_PATH } from './limits';
 import { describedBy, isPersonOnly, readMarkdown } from './markdown';
@@ -288,6 +290,41 @@ export function commandsOf(
   return firstOfEachName([...commands, ...mapped], 'command', problems).slice(0, COMPONENTS_MAX);
 }
 
+function agentSkillsOf(raw: unknown, path: string, problems: Problems): string[] | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw)) {
+    problems.add(path, 'Expected `skills` to be a list of skill names.');
+    return undefined;
+  }
+  if (raw.length > MAX_AGENT_SKILLS) {
+    problems.add(path, `\`skills\` names more than the ${MAX_AGENT_SKILLS} skills Consola reads.`);
+  }
+  const seen = new Set<string>();
+  const skills: string[] = [];
+  for (const item of raw.slice(0, MAX_AGENT_SKILLS)) {
+    const label = labelOf(item);
+    if (label === undefined) {
+      problems.add(path, `\`skills\` names ${quoted(item)}, which is not a skill name.`);
+      continue;
+    }
+    const key = foldName(label);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    skills.push(label);
+  }
+  return skills.length > 0 ? skills : undefined;
+}
+
+function agentServersOf(raw: unknown, path: string, problems: Problems): AgentServer[] | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const parsed = readAgentServers(raw);
+  if (typeof parsed === 'string') {
+    problems.add(path, parsed);
+    return undefined;
+  }
+  return parsed.length > 0 ? parsed : undefined;
+}
+
 function agentAt(
   folder: Folder,
   { path, name }: NamedFile,
@@ -310,9 +347,16 @@ function agentAt(
   const description = descriptionOf(own(read.data, 'description')) ?? '';
   if (description === '') problems.add(path, 'It has no `description`.');
   const model = lineOf(own(read.data, 'model'), 100);
-  return model === undefined
-    ? { name: label, description, path }
-    : { name: label, description, model, path };
+  const mcpServers = agentServersOf(own(read.data, 'mcpServers'), path, problems);
+  const skills = agentSkillsOf(own(read.data, 'skills'), path, problems);
+  return {
+    name: label,
+    description,
+    ...(model !== undefined ? { model } : {}),
+    path,
+    ...(mcpServers !== undefined ? { mcpServers } : {}),
+    ...(skills !== undefined ? { skills } : {}),
+  };
 }
 
 export function agentsOf(

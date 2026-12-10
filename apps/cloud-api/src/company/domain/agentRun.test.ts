@@ -277,7 +277,7 @@ describe("an agent run's start, with the plugins installed for its workspace", (
       characters: AGENT_RUN_FILES_MAX_BYTES,
       pathCharacters: AGENT_RUN_FILE_PATH_MAX,
       promptCharacters: AGENT_RUN_PROMPT_MAX,
-      bytes: AGENT_RUN_MAX_BYTES - 1024 - 32 * 1024,
+      bytes: AGENT_RUN_MAX_BYTES - 1024 - 64 * 1024,
     });
   });
 
@@ -365,6 +365,7 @@ describe("an agent run's start, with the plugins installed for its workspace", (
             ),
           },
         ],
+        agents: [],
       },
     ]);
   });

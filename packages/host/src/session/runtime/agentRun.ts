@@ -435,7 +435,7 @@ export const openAgentRun = (
       if (!decided.ok) return toolError(decided.error);
       const agent = decided.agent;
       dispatchCount += 1;
-      const id = ThreadId.make(`${sessionId}-${agent.name}-${dispatchCount}`);
+      const id = ThreadId.make(`${sessionId}-${agent.name.replaceAll(':', '-')}-${dispatchCount}`);
       const model = yield* modelFor(agent.model, `the agent ${agent.name}`);
       input.onAgentThread?.(id, agent.name);
       const created = yield* orchestrator

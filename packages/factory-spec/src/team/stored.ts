@@ -30,6 +30,7 @@ import { parseSkill } from '../skills';
 import type { SkillFileEntry } from '../skills';
 import { documentValue } from '../yamlValue';
 import { parseAgentTeam } from './parse';
+import { parseFactoryReferences } from './references';
 import type { TeamFile } from './types';
 
 const OLD_STEPS = 'the old steps format, which factories no longer run';
@@ -67,6 +68,13 @@ function placeProblem(path: string): string | null {
 }
 
 const FACTORY_YML = 'factory.yml';
+const FACTORY_KEYS: ReadonlySet<string> = new Set([
+  'version',
+  'repos',
+  'plugins',
+  'skills',
+  'agents',
+]);
 
 /** `factory.yml`'s keys the steps design read, and what the team does instead. */
 const STEPS_KEYS: Readonly<Record<string, string>> = {
@@ -96,8 +104,9 @@ function keyLine(
 }
 
 /**
- * `factory.yml` as an agent team reads it: `version: 1`, and `repos:` by the rules the steps
- * design reads it with (`factoryRepositories` reads it for the team). An empty file is fine.
+ * `factory.yml` as an agent team reads it: `version: 1`, `repos:` by the rules the steps design
+ * reads it with (`factoryRepositories`), and optional declarative `plugins:`, `skills:` and
+ * `agents:` references. An empty file is fine.
  */
 function factoryYmlIssues(text: string): FactorySpecIssue[] {
   const lineCounter = new LineCounter();
@@ -127,10 +136,10 @@ function factoryYmlIssues(text: string): FactorySpecIssue[] {
 
   const issues: FactorySpecIssue[] = [];
   for (const key of Object.keys(root)) {
-    if (key === 'version' || key === 'repos') continue;
+    if (FACTORY_KEYS.has(key)) continue;
     const message = Object.prototype.hasOwnProperty.call(STEPS_KEYS, key)
       ? STEPS_KEYS[key]
-      : `Unknown key \`${key}\` in factory.yml: it takes \`version\` and \`repos\`.`;
+      : `Unknown key \`${key}\` in factory.yml: it takes \`version\`, \`repos\`, \`plugins\`, \`skills\` and \`agents\`.`;
     issues.push(issue(message, keyLine(doc, lineOf, key), [key]));
   }
   const read = envelope.safeParse(root);
@@ -139,6 +148,10 @@ function factoryYmlIssues(text: string): FactorySpecIssue[] {
       issues.push({ ...toIssue(each, [], doc, lineOf), file: FACTORY_YML });
     }
   }
+  parseFactoryReferences(root, (message, path) => {
+    const topKey = typeof path[0] === 'string' ? path[0] : '';
+    issues.push(issue(message, keyLine(doc, lineOf, topKey), path));
+  });
   return issues;
 }
 
@@ -194,6 +207,7 @@ export function checkAgentTeamFiles(files: readonly TeamFile[]): FactorySpecIssu
   }
 
   for (const { file, message } of parseAgentTeam(files).issues) {
+    if (file === FACTORY_YML) continue;
     const skill = SKILL_OF.exec(file)?.[1];
     if (skill !== undefined && refusedSkills.has(skill)) continue;
     issues.push({ message, file, path: '' });

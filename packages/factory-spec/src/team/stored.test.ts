@@ -132,7 +132,8 @@ describe('checkAgentTeamFiles', () => {
       expect.objectContaining({
         file: 'factory.yml',
         line: 9,
-        message: 'Unknown key `policy` in factory.yml: it takes `version` and `repos`.',
+        message:
+          'Unknown key `policy` in factory.yml: it takes `version`, `repos`, `plugins`, `skills` and `agents`.',
       }),
     ]);
   });
@@ -215,5 +216,41 @@ describe('checkAgentTeamFiles', () => {
         expect(parseAgentTeam(files).issues, files.map((f) => f.path).join()).toEqual([]);
       }
     }
+  });
+
+  it('checks declarative factory.yml plugins, skills, and agents references without duplicating issues', () => {
+    const valid = checkAgentTeamFiles([
+      file(
+        'factory.yml',
+        [
+          'version: 1',
+          'repos: [sprocket/catalog-portal]',
+          'plugins:',
+          '  - review-kit',
+          '  - linear-engineering:',
+          '      skills: [triage]',
+          '      agents: [triager]',
+          'skills: [review-kit:checklist]',
+          'agents: [linear-engineering:triager]',
+        ].join('\n') + '\n',
+      ),
+      file(
+        'agents/orchestrator/agent.md',
+        '---\nagentType: ORCHESTRATOR\ndescription: Leads.\nskills: [review-kit:*]\n---\nLead.\n',
+      ),
+    ]);
+    expect(valid).toEqual([]);
+
+    const invalid = checkAgentTeamFiles([
+      file('factory.yml', 'version: 1\nagents:\n  - bad-agent\n'),
+    ]);
+    expect(invalid).toEqual([
+      expect.objectContaining({
+        file: 'factory.yml',
+        line: 2,
+        path: 'agents[0]',
+        message: expect.stringContaining('must be `<plugin>:<agent>`'),
+      }),
+    ]);
   });
 });

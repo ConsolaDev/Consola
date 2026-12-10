@@ -341,3 +341,122 @@ describe("parseAgentTeam's repositories", () => {
     }
   });
 });
+
+describe('declarative factory and per-agent plugin/skill/agent references', () => {
+  const ORCHESTRATOR: TeamFile = {
+    path: 'agents/orchestrator/agent.md',
+    content: '---\nagentType: ORCHESTRATOR\ndescription: Leads.\n---\nLead.\n',
+  };
+  const yml = (content: string): TeamFile => ({ path: 'factory.yml', content });
+
+  it('parses factory.yml plugins, skills, and agents references', () => {
+    const { team, issues } = parseAgentTeam([
+      ORCHESTRATOR,
+      yml(
+        [
+          'version: 1',
+          'plugins:',
+          '  - review-kit',
+          '  - linear-engineering:',
+          '      skills: [triage, issue-sync]',
+          '      agents: [triager]',
+          'skills:',
+          '  - local-check',
+          '  - docs-kit:style-guide',
+          '  - ops-kit:*',
+          'agents:',
+          '  - security-kit:auditor',
+        ].join('\n') + '\n',
+      ),
+    ]);
+    expect(issues).toEqual([]);
+    expect(team.pluginReferences).toEqual({
+      plugins: [
+        { plugin: 'review-kit' },
+        {
+          plugin: 'linear-engineering',
+          skills: ['triage', 'issue-sync'],
+          agents: ['triager'],
+        },
+      ],
+      skills: ['local-check', 'docs-kit:style-guide', 'ops-kit:*'],
+      agents: ['security-kit:auditor'],
+    });
+  });
+
+  it('reports clear problems on invalid factory.yml plugin/skill/agent references', () => {
+    const { issues } = parseAgentTeam([
+      ORCHESTRATOR,
+      yml(
+        [
+          'version: 1',
+          'plugins:',
+          '  - ../escape',
+          '  - review-kit',
+          '  - review-kit',
+          '  - bad-kit: {}',
+          '  - extra-kit:',
+          '      hooks: [a]',
+          'skills:',
+          '  - bad:skill:extra',
+          '  - local-skill',
+          '  - local-skill',
+          'agents:',
+          '  - not-namespaced',
+          '  - BadPlugin:agent',
+        ].join('\n') + '\n',
+      ),
+    ]);
+    expect(issues.every((issue) => issue.file === 'factory.yml')).toBe(true);
+    expect(issues.map((issue) => issue.message)).toEqual([
+      expect.stringContaining('not a valid plugin name'),
+      expect.stringContaining('listed twice in `plugins`'),
+      expect.stringContaining('specify `skills` and/or `agents`'),
+      expect.stringContaining('Unknown key `hooks`'),
+      expect.stringContaining('not a valid skill reference'),
+      expect.stringContaining('listed twice in `skills`'),
+      expect.stringContaining('must be `<plugin>:<agent>`'),
+      expect.stringContaining('must be `<plugin>:<agent>`'),
+    ]);
+  });
+
+  it('parses optional skills in agent.md frontmatter and validates entries', () => {
+    const { team, issues } = parseAgentTeam([
+      {
+        path: 'agents/orchestrator/agent.md',
+        content: [
+          '---',
+          'agentType: ORCHESTRATOR',
+          'description: Leads.',
+          'skills:',
+          '  - local-check',
+          '  - review-kit:checklist',
+          '  - ops-kit:*',
+          '---',
+          'Lead.',
+        ].join('\n'),
+      },
+      {
+        path: 'agents/quiet/agent.md',
+        content: '---\ndescription: No skills.\nskills: []\n---\nWork.\n',
+      },
+    ]);
+    expect(issues).toEqual([]);
+    expect(team.orchestrator?.skills).toEqual(['local-check', 'review-kit:checklist', 'ops-kit:*']);
+    expect(team.agents.find((agent) => agent.name === 'quiet')?.skills).toEqual([]);
+
+    const bad = parseAgentTeam([
+      {
+        path: 'agents/broken/agent.md',
+        content: '---\ndescription: Bad.\nskills: [a:b:c]\n---\nWork.\n',
+      },
+    ]);
+    expect(bad.team.agents).toEqual([]);
+    expect(bad.issues).toEqual([
+      {
+        file: 'agents/broken/agent.md',
+        message: expect.stringContaining('not a valid skill reference'),
+      },
+    ]);
+  });
+});
