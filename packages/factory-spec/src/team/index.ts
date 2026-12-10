@@ -15,6 +15,8 @@ export type {
   AgentRunPlan,
   AgentTeam,
   AgentType,
+  FactoryPluginReference,
+  FactoryPluginReferences,
   InstalledPluginSkills,
   InstalledSkills,
   ListFilter,

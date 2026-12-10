@@ -550,6 +550,57 @@ describe('openAgentRun', () => {
       expect(readableThread(session, ORCHESTRATOR, 'session-sprocket-other')).toBeUndefined();
       expect(readableThread({ ...session, children: null }, ORCHESTRATOR, childId)).toBeUndefined();
     }).pipe(Effect.scoped, Effect.runPromise));
+
+  it('sanitizes colons in child ThreadId for <plugin>:<agent> while passing exact agent name to onAgentThread and reports', () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakeOrchestrator;
+      const named: Array<{ threadId: string; agent: string }> = [];
+      const pluginRun: AgentRun = {
+        agent: 'orchestrator',
+        prompt: 'Review PR #42.',
+        agents: [
+          {
+            name: 'review-kit:reviewer',
+            description: 'Plugin reviewer.',
+            instructions: 'Check the diff.',
+          },
+        ],
+        files: [],
+      };
+      const input = {
+        sessionId: ORCHESTRATOR,
+        threadId: ORCHESTRATOR,
+        projectId: ProjectId.make(`project:${ORCHESTRATOR}`),
+        run: pluginRun,
+        defaultModel: MODEL,
+        orchestrator: fake.orchestrator,
+        providers: {},
+        onAgentThread: (threadId: string, agent: string) => {
+          named.push({ threadId, agent });
+        },
+      } as unknown as AgentRunInput;
+      const handle = yield* openAgentRun(input);
+      yield* handle.start;
+      const answer = answered(
+        yield* handle.callTool(ORCHESTRATOR, 'delegate_task', {
+          agent: 'review-kit:reviewer',
+          task: 'Inspect auth changes.',
+        }),
+      );
+      const childId = String(answer.threadId);
+      expect(childId).toBe(`${ORCHESTRATOR}-review-kit-reviewer-1`);
+      expect(childId).not.toContain(':');
+      expect(answer.agent).toBe('review-kit:reviewer');
+      expect(named).toEqual([{ threadId: childId, agent: 'review-kit:reviewer' }]);
+      expect(handle.view().report.agents).toEqual([
+        { id: childId, agent: 'review-kit:reviewer', status: 'working' },
+      ]);
+      fake.end(childId, 'completed', 'No issues found.');
+      yield* waitUntil(() => reportsTo(fake.dispatched).length === 1, 'plugin agent report');
+      expect(reportsTo(fake.dispatched)[0]).toMatchObject({
+        text: `Report from agent \`review-kit:reviewer\` (id ${childId}, status completed):\n\nNo issues found.`,
+      });
+    }).pipe(Effect.scoped, Effect.runPromise));
 });
 
 describe('lastRunStatus', () => {

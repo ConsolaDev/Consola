@@ -1,3 +1,4 @@
+import type { AgentServer } from '../agents';
 import type { PluginSkillEntry, TeamSkillsFromPlugin } from '../team/types';
 
 /*
@@ -66,6 +67,10 @@ export type PluginAgent = {
   description: string;
   model?: string;
   path: string;
+  /** Optional MCP servers declared in the subagent's frontmatter (never bypasses workspace grants). */
+  mcpServers?: readonly AgentServer[];
+  /** Optional skill names declared in the subagent's frontmatter. */
+  skills?: readonly string[];
 };
 
 export type PluginMcpServer = {
@@ -96,14 +101,29 @@ export type PluginFiles = {
   binaries: readonly string[];
 };
 
+/** A declared plugin subagent carried into an agent run, with `${CLAUDE_PLUGIN_ROOT}` expanded. */
+export type CarriedAgent = {
+  name: string;
+  description: string;
+  model?: string;
+  /** Its Markdown file's path in the plugin. */
+  path: string;
+  /** Its Markdown body (frontmatter stripped), placeholders filled in. */
+  instructions: string;
+  mcpServers?: readonly AgentServer[];
+  skills?: readonly string[];
+};
+
 /** What a run gets of a plugin: the one object its plan reads of it (`pluginForRun`). */
 export type PluginForRun = TeamSkillsFromPlugin & {
   /** The GitHub repository its files came from, `owner/name`, which the catalogue names. */
   repository: string;
   /** The repository of the marketplace that lists it, whose list an admin trusted. */
   marketplace: string;
-  /** Why agents get none of it, when it has skills for them, in words. */
+  /** Why agents get none of it, when it has skills or subagents for them, in words. */
   refused: string | null;
+  /** The plugin's declared subagents carried as structured definitions (defaults to `[]` when omitted). */
+  agents?: readonly CarriedAgent[];
 };
 
 /** A file an agent run carries of a plugin. */
@@ -127,8 +147,10 @@ export type PluginCarried = {
   skills: CarriedSkill[];
   /** The files of no skill's folder, which every skill may read. Sorted by path, as each skill's. */
   shared: CarriedFile[];
+  /** The plugin's declared subagents offered to runs, sorted by path. */
+  agents: CarriedAgent[];
   characters: number;
-  /** Why agents get none of it, when it has skills for them, in words. */
+  /** Why agents get none of it, when it has skills or subagents for them, in words. */
   refused: string | null;
 };
 

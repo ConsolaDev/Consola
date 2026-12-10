@@ -11,14 +11,22 @@
  * `factory.yml`, its `repos:`, read as the steps design reads it (`factoryRepositories`), whose
  * problems are the steps design's parser's to report. Pure: no I/O.
  */
-import { stringify } from 'yaml';
+import { parseDocument, stringify } from 'yaml';
 import { readAgentServers } from '../agents';
 import { CONSOLA_SERVER_WORDS, MCP_SERVER_NAME_PATTERN } from '../servers';
 import { factoryRepositories, isIgnoredFileName } from '../factory';
 import { readFrontmatter, splitFrontmatter } from '../frontmatter';
+import { documentValue } from '../yamlValue';
+import {
+  AGENT_SKILLS_MAX,
+  parseFactoryReferences,
+  readSkillRefList,
+  TEAM_NAME_PATTERN,
+} from './references';
 import type {
   AgentTeam,
   AgentType,
+  FactoryPluginReferences,
   ListFilter,
   TeamAgent,
   TeamAutomation,
@@ -29,8 +37,7 @@ import type {
   TeamTriggerFilter,
 } from './types';
 
-/** An agent's, an automation's or a skill's name: its folder's. */
-export const TEAM_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+export { TEAM_NAME_PATTERN };
 
 const AGENT_TYPES: readonly AgentType[] = [
   'CUSTOM',
@@ -49,6 +56,7 @@ const AGENT_KEYS = [
   'harness',
   'spawnableBy',
   'mcpServers',
+  'skills',
 ];
 const AUTOMATION_KEYS = ['enabled', 'agent', 'worker', 'triggers'];
 const TRIGGER_KEYS = ['provider', 'event', 'filter'];
@@ -105,6 +113,7 @@ export function agentFileOf(agent: TeamAgent): TeamFile {
   if (agent.model !== undefined) front.model = agent.model;
   if (agent.harness !== undefined) front.harness = agent.harness;
   if (agent.spawnableBy !== undefined) front.spawnableBy = agent.spawnableBy;
+  if (agent.skills !== undefined) front.skills = agent.skills;
   const servers = (agent.mcpServers ?? [])
     .map((s) => (s.tools ? `  - ${s.name}: [${s.tools.join(', ')}]\n` : `  - ${s.name}\n`))
     .join('');
@@ -240,6 +249,12 @@ function parseAgent(name: string, file: TeamFile, problem: (message: string) => 
         'Only Claude agents reach MCP servers in the cloud for now: set `harness: claude`, or remove `mcpServers`.',
       );
     } else if (read.length > 0) agent.mcpServers = read;
+  }
+  if (has(data, 'skills')) {
+    const read = readSkillRefList(data.skills, 'skills', AGENT_SKILLS_MAX, (message) =>
+      fail(message),
+    );
+    if (read !== undefined) agent.skills = read;
   }
   if (agent.instructions === '') {
     fail("An agent.md's body is the agent's instructions; it is empty.");
@@ -484,6 +499,24 @@ export function parseAgentTeam(files: readonly TeamFile[]): {
     });
   }
 
+  let pluginReferences: FactoryPluginReferences | undefined;
+  const factoryYml = files.find((file) => file.path === 'factory.yml');
+  if (factoryYml !== undefined) {
+    try {
+      const doc = parseDocument(factoryYml.content, { prettyErrors: false });
+      if (doc.errors.length === 0) {
+        const read = documentValue(doc);
+        if (read.ok && isRecord(read.value)) {
+          pluginReferences = parseFactoryReferences(read.value, (message) =>
+            problemIn('factory.yml')(message),
+          );
+        }
+      }
+    } catch {
+      // Malformed YAML in factory.yml is reported by `checkAgentTeamFiles` / `parseFactory`.
+    }
+  }
+
   return {
     team: {
       agents,
@@ -491,6 +524,7 @@ export function parseAgentTeam(files: readonly TeamFile[]): {
       skills,
       ...(orchestrator ? { orchestrator } : {}),
       repositories: factoryRepositories(files),
+      ...(pluginReferences !== undefined ? { pluginReferences } : {}),
     },
     issues,
   };

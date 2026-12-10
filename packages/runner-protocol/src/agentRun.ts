@@ -43,7 +43,7 @@ export const DISPATCHED_SUMMARY_MAX = 2000;
 export const AGENT_RUN_FAILED_PREFIX = 'The run failed: ';
 
 const DESCRIPTION_MAX = 1000;
-const AGENTS_MAX = 16;
+const AGENTS_MAX = 32;
 /**
  * The most MCP servers one agent of a run may be given: as many as an agent's file may name, so a
  * start the cell can make is never refused here.
@@ -119,7 +119,7 @@ export type AgentRunReport = {
   agents?: DispatchedAgent[];
 };
 
-const AGENT_NAME = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+const AGENT_NAME = /^[a-z0-9][a-z0-9_-]{0,62}(?::[a-z0-9][a-z0-9_-]{0,62})?$/;
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const CHECKOUT_REF = /^refs\/(pull\/[1-9][0-9]{0,9}\/head|heads\/[A-Za-z0-9._/-]{1,200})$/;
 const SHA = /^[0-9a-f]{40}$/;

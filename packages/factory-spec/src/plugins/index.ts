@@ -20,6 +20,7 @@ export {
 export { marketplaceOfOne, readMarketplace, readMarketplaceFolder } from './marketplace';
 export { readPlugin } from './plugin';
 export type {
+  CarriedAgent,
   CarriedFile,
   CarriedSkill,
   Marketplace,

@@ -355,4 +355,60 @@ describe('the work a plugin can ask for', () => {
       `\`agents\` names more than the ${PATHS_MAX} paths Consola reads.`,
     );
   });
+
+  it('parses optional mcpServers and skills from plugin subagent frontmatter', () => {
+    const plugin = pluginOf(
+      reviewKit({
+        'agents/triager.md': [
+          '---',
+          'description: Triages incoming issues.',
+          'model: claude-sonnet-5-5',
+          'mcpServers:',
+          '  - tracker',
+          '  - docs:',
+          '      - search_pages',
+          '      - read_page',
+          'skills:',
+          '  - triage-guide',
+          '  - review-kit:checklist',
+          '  - triage-guide',
+          '---',
+          'Triage carefully.',
+        ].join('\n'),
+      }),
+    );
+    expect(plugin.problems).toEqual([]);
+    expect(plugin.agents).toEqual([
+      {
+        name: 'triager',
+        description: 'Triages incoming issues.',
+        model: 'claude-sonnet-5-5',
+        path: 'agents/triager.md',
+        mcpServers: [{ name: 'tracker' }, { name: 'docs', tools: ['search_pages', 'read_page'] }],
+        skills: ['triage-guide', 'review-kit:checklist'],
+      },
+    ]);
+  });
+
+  it('reports problems and omits invalid mcpServers or skills on plugin subagents', () => {
+    const plugin = pluginOf(
+      reviewKit({
+        'agents/broken.md': [
+          '---',
+          'description: Broken metadata.',
+          'mcpServers: tracker',
+          'skills: checklist',
+          '---',
+          'Still runs.',
+        ].join('\n'),
+      }),
+    );
+    expect(plugin.agents).toEqual([
+      { name: 'broken', description: 'Broken metadata.', path: 'agents/broken.md' },
+    ]);
+    expect(plugin.problems.map((problem) => problem.message)).toEqual([
+      expect.stringContaining('Expected `mcpServers`'),
+      'Expected `skills` to be a list of skill names.',
+    ]);
+  });
 });

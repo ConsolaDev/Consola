@@ -14,10 +14,12 @@ import { sha256Hex } from '../sha256';
 import { isRecord, oneLine, own, Problems, readJsonObject } from './text';
 import type { JsonRecord } from './text';
 import type {
+  CarriedAgent,
   CarriedFile,
   CarriedSkill,
   MarketplaceEntry,
   Plugin,
+  PluginAgent,
   PluginCarried,
   PluginFiles,
   PluginForRun,
@@ -29,6 +31,8 @@ export const PLUGINS_FOLDER = 'plugins';
 
 /** The longest description a skill's catalogue entry keeps, in characters. */
 export const PLUGIN_SKILL_DESCRIPTION_MAX = 300;
+/** The longest description a carried plugin subagent keeps, matching runner-protocol. */
+const PLUGIN_AGENT_DESCRIPTION_MAX = 1000;
 
 const SKILL_FILE = 'SKILL.md';
 
@@ -207,26 +211,33 @@ const WITHHELD_ASKED_MAX = 50;
 /** A file a run carries, as written, and the skill it belongs to, when it is in one's folder. */
 type Chosen = { path: string; content: string; skill: PluginSkill | undefined };
 
-/** Which of a plugin's files a run carries, as they are written: the one place that decides. */
+/** A declared plugin subagent a run carries, with its Markdown body as written. */
+type ChosenAgent = { agent: PluginAgent; body: string };
+
+/** Which of a plugin's files and subagents a run carries, as they are written: the one place that decides. */
 type Choice = {
   files: Chosen[];
+  agents: ChosenAgent[];
   characters: number;
   binaries: ReadonlyMap<PluginSkill, number>;
   /** The files of servers or hooks left out, which a skill may name. */
   withheld: string[];
-  /** Why none is carried, when the plugin has skills for agents, in words. */
+  /** Why none is carried, when the plugin has skills or subagents for agents, in words. */
   refused: string | null;
 };
 
 function chosenFiles(plugin: Plugin, folder: Folder, entry: MarketplaceEntry | undefined): Choice {
   const none = (refused: string | null): Choice => ({
     files: [],
+    agents: [],
     characters: 0,
     binaries: new Map(),
     withheld: [],
     refused,
   });
-  if (!plugin.skills.some((skill) => !skill.personOnly)) return none(null);
+  const hasSkills = plugin.skills.some((skill) => !skill.personOnly);
+  const hasAgents = plugin.agents.length > 0;
+  if (!hasSkills && !hasAgents) return none(null);
   const named = namedServerFiles(folder, entry);
   if (named === undefined) {
     return none(
@@ -273,29 +284,52 @@ function chosenFiles(plugin: Plugin, folder: Folder, entry: MarketplaceEntry | u
     }
     files.push({ path, content, skill });
   }
+
+  const agents: ChosenAgent[] = [];
+  for (const agent of plugin.agents) {
+    if (isServerOrHookFile(agent.path)) continue;
+    const read = folder.markdown(agent.path);
+    if (read === undefined) continue;
+    const body = read.body.trim();
+    if (body === '') continue;
+    characters += body.length;
+    if (characters > CARRIED_CHARACTERS_MAX) {
+      return none(TOO_MUCH);
+    }
+    agents.push({ agent, body });
+  }
+
   const paths = new Set(files.map((file) => file.path));
   const listed = plugin.skills.some(
     (skill) => !skill.personOnly && paths.has(joined(skill.path, SKILL_FILE)),
   );
-  if (!listed) return none('The files of its skills are not ones agents are given.');
-  return { files, characters, binaries, withheld, refused: null };
+  if (!listed && agents.length === 0) {
+    return none(hasSkills ? 'The files of its skills are not ones agents are given.' : null);
+  }
+  return { files, agents, characters, binaries, withheld, refused: null };
 }
 
 /** Why a plugin of too much is carried whole or not at all, in words. */
 const TOO_MUCH = `Its files for agents hold more than the ${CARRIED_CHARACTERS_MAX / 1024 / 1024} MB one run carries, so agents are given none of them.`;
 
-/** What a run carries of a plugin, and why it carries nothing, when it has skills for agents. */
+/** What a run carries of a plugin, and why it carries nothing, when it has skills or subagents for agents. */
 function carriedOf(
   plugin: Plugin,
   files: PluginFiles,
   root: string,
   name: string,
   entry: MarketplaceEntry | undefined,
-): TeamSkillsFromPlugin & { refused: string | null } {
+): TeamSkillsFromPlugin & { agents: CarriedAgent[]; refused: string | null } {
   const folder = folderOfFiles(files, new Problems());
   const chosen = chosenFiles(plugin, folder, entry);
-  const none = (refused: string | null) => ({ plugin: name, skills: [], files: [], refused });
-  if (chosen.files.length === 0) return none(chosen.refused);
+  const none = (refused: string | null) => ({
+    plugin: name,
+    skills: [],
+    files: [],
+    agents: [],
+    refused,
+  });
+  if (chosen.files.length === 0 && chosen.agents.length === 0) return none(chosen.refused);
 
   let end = root.length;
   while (end > 0 && root[end - 1] === '/') end -= 1;
@@ -311,6 +345,24 @@ function carriedOf(
     room -= filled.length;
     carried.push({ path: inFactory(path), content: filled });
   }
+
+  const carriedAgents: CarriedAgent[] = [];
+  for (const { agent, body } of chosen.agents) {
+    const filled = filledIn(body, pluginRoot, undefined, room);
+    if (filled === undefined) return none(TOO_MUCH);
+    room -= filled.length;
+    carriedAgents.push({
+      name: agent.name,
+      description: oneLine(agent.description, PLUGIN_AGENT_DESCRIPTION_MAX),
+      ...(agent.model !== undefined ? { model: agent.model } : {}),
+      path: agent.path,
+      instructions: filled,
+      ...(agent.mcpServers !== undefined ? { mcpServers: agent.mcpServers } : {}),
+      ...(agent.skills !== undefined ? { skills: agent.skills } : {}),
+    });
+  }
+  carriedAgents.sort((a, b) => byText(a.path, b.path) || byText(a.name, b.name));
+
   const paths = new Set(carried.map((file) => file.path));
   const asked = chosen.withheld.slice(0, WITHHELD_ASKED_MAX);
   const skills: PluginSkillEntry[] = plugin.skills.flatMap((skill) => {
@@ -328,7 +380,7 @@ function carriedOf(
       },
     ];
   });
-  return { plugin: name, skills, files: carried, refused: null };
+  return { plugin: name, skills, files: carried, agents: carriedAgents, refused: null };
 }
 
 /**
@@ -361,8 +413,12 @@ export function pluginSkillFiles(
   name: string,
   entry?: MarketplaceEntry,
 ): TeamSkillsFromPlugin {
-  const { refused: _words, ...carried } = carriedOf(plugin, files, root, name, entry);
-  return carried;
+  const {
+    refused: _words,
+    agents: _agents,
+    ...carried
+  } = carriedOf(plugin, files, root, name, entry);
+  return carried.skills.length === 0 ? { plugin: carried.plugin, skills: [], files: [] } : carried;
 }
 
 /**
@@ -373,7 +429,7 @@ export const entryDigest = (entry: MarketplaceEntry): string =>
   sha256Hex(JSON.stringify(entry.manifest));
 
 /** The version of what a digest is of. One that changes means nothing approved before matches. */
-export const PLUGIN_FOR_RUN_VERSION = 1;
+export const PLUGIN_FOR_RUN_VERSION = 2;
 
 /**
  * What a run gets of a plugin: the one object its plan reads of it, which a preview shows, whose
@@ -403,9 +459,9 @@ export function pluginForRun(
 /**
  * The digest of everything a run gets of a plugin: the name it is installed under, where it is from,
  * every skill offered with its name, description and path and what the catalogue says of its files,
- * and every file with its path and text, placeholders filled in, in whatever order they come. As
- * canonical JSON under a version,
- * so no two different objects have one.
+ * every file with its path and text, placeholders filled in, and every carried subagent with its
+ * name, description, model, path, instructions, servers and skills, in whatever order they come. As
+ * canonical JSON under a version, so no two different objects have one.
  */
 export function forRunDigest(given: PluginForRun): string {
   const skills = [...given.skills]
@@ -420,6 +476,17 @@ export function forRunDigest(given: PluginForRun): string {
   const files = [...given.files]
     .sort((a, b) => byText(a.path, b.path))
     .map(({ path, content }) => [path, sha256Hex(content)]);
+  const agents = [...(given.agents ?? [])]
+    .sort((a, b) => byText(a.path, b.path) || byText(a.name, b.name))
+    .map(({ name, description, model, path, instructions, mcpServers, skills: agentSkills }) => [
+      name,
+      description,
+      model ?? null,
+      path,
+      sha256Hex(instructions),
+      mcpServers ? mcpServers.map((server) => [server.name, server.tools ?? null]) : null,
+      agentSkills ? [...agentSkills] : null,
+    ]);
   return sha256Hex(
     JSON.stringify([
       'consola-plugin-for-run',
@@ -429,14 +496,15 @@ export function forRunDigest(given: PluginForRun): string {
       given.marketplace,
       skills,
       files,
+      agents,
     ]),
   );
 }
 
 /**
  * What a run gets of a plugin, as a person is shown it before they approve it: the same texts, each
- * file under the skill whose folder holds it most closely, the rest shared by them all. Nothing else
- * is read for it, so what is shown is exactly what is carried.
+ * file under the skill whose folder holds it most closely, the rest shared by them all, and each
+ * carried subagent. Nothing else is read for it, so what is shown is exactly what is carried.
  */
 export function forRunShown(given: PluginForRun): PluginCarried {
   const start = `${PLUGINS_FOLDER}/${given.plugin}/`;
@@ -459,11 +527,17 @@ export function forRunShown(given: PluginForRun): PluginCarried {
       text: content,
     });
   }
+  const agents = [...(given.agents ?? [])].sort(
+    (a, b) => byText(a.path, b.path) || byText(a.name, b.name),
+  );
+  const fileCharacters = given.files.reduce((total, file) => total + file.content.length, 0);
+  const agentCharacters = agents.reduce((total, agent) => total + agent.instructions.length, 0);
   return {
     digest: forRunDigest(given),
     skills,
     shared,
-    characters: given.files.reduce((total, file) => total + file.content.length, 0),
+    agents,
+    characters: fileCharacters + agentCharacters,
     refused: given.refused,
   };
 }
