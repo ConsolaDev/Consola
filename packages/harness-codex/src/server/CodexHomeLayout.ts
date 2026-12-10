@@ -435,7 +435,7 @@ export const materializeCodexShadowHome = Effect.fn('materializeCodexShadowHome'
             effectiveHomePath,
             entryName,
           }),
-    { discard: true },
+    { discard: true, concurrency: 'unbounded' },
   );
 
   yield* Effect.forEach(
@@ -451,7 +451,7 @@ export const materializeCodexShadowHome = Effect.fn('materializeCodexShadowHome'
         entryName,
       });
     },
-    { discard: true },
+    { discard: true, concurrency: 'unbounded' },
   );
 
   yield* ensureShadowAuthIsPrivate({

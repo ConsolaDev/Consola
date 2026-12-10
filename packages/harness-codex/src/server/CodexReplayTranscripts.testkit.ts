@@ -179,10 +179,11 @@ export function codexReplayPreamble(input: {
 }
 
 /**
- * Every turn/start follows a config/read, and a thread's first turn on a connection names it
- * unless the transcript names it itself. A thread start, resume or fork follows a config/read
- * unless it retries a failed request or the transcript reads config itself. Inserts those
- * exchanges and shifts later client ids.
+ * A thread start, resume or fork follows a config/read unless it retries a failed request or the
+ * transcript reads config itself. A thread's first turn on a connection names it unless the
+ * transcript names it itself, and reuses the config/read prefetched by thread/start or
+ * thread/resume (with matching cwd); later turns read config/read again. Inserts those exchanges
+ * and shifts later client ids.
  */
 export function withConfigReadBeforeTurnStart(
   entries: readonly CodexReplay.CodexAppServerReplayEntry[],
@@ -195,6 +196,25 @@ export function withConfigReadBeforeTurnStart(
   let transcriptReads = 0;
   let previousOutbound: { readonly method: string; readonly id: number } | undefined;
   let failedMethod: string | undefined;
+  let lastConfigRead:
+    | { readonly id: number | undefined; readonly cwd: string | undefined; failed: boolean }
+    | undefined;
+  let lastFailedResumeConfig:
+    | { readonly id: number | undefined; readonly cwd: string | undefined; failed: boolean }
+    | undefined;
+  let pendingThreadRequests = new Map<
+    number,
+    {
+      readonly method: 'thread/start' | 'thread/resume';
+      readonly paramsThreadId: string | undefined;
+      readonly paramsCwd: string | undefined;
+      readonly configRead:
+        | { readonly id: number | undefined; readonly cwd: string | undefined; failed: boolean }
+        | undefined;
+    }
+  >();
+  // null means thread/start omitted params.cwd in the fixture (subset match) so Turn 1 matches.
+  let prefetchedThreads = new Map<unknown, string | null>();
   for (const entry of entries) {
     const frame = entry.type === 'runtime_exit' ? undefined : entry.frame;
     if (!Predicate.isObject(frame) || typeof frame.id !== 'number') {
@@ -207,16 +227,34 @@ export function withConfigReadBeforeTurnStart(
         offset = 0;
         clientIds = new Map();
         namedThreads = new Set();
+        transcriptReads = 0;
+        previousOutbound = undefined;
+        failedMethod = undefined;
+        lastConfigRead = undefined;
+        lastFailedResumeConfig = undefined;
+        pendingThreadRequests = new Map();
+        prefetchedThreads = new Map();
       }
       if (frame.method === 'thread/name/set') namedThreads.add(params.threadId);
+      if (frame.method === 'thread/unsubscribe' || frame.method === 'thread/archive') {
+        prefetchedThreads.delete(params.threadId);
+      }
       const exchanges: Array<readonly [string, unknown, unknown]> = [];
       const isThreadRequest =
         frame.method === 'thread/start' ||
         frame.method === 'thread/resume' ||
         frame.method === 'thread/fork';
-      if (frame.method === 'config/read') transcriptReads += 1;
-      else if (isThreadRequest && transcriptReads > 0) transcriptReads -= 1;
-      else if (
+      const paramsCwd = typeof params.cwd === 'string' ? params.cwd : undefined;
+      let threadConfigRead:
+        | { readonly id: number | undefined; readonly cwd: string | undefined; failed: boolean }
+        | undefined;
+      if (frame.method === 'config/read') {
+        transcriptReads += 1;
+        lastConfigRead = { id: frame.id, cwd: paramsCwd, failed: false };
+      } else if (isThreadRequest && transcriptReads > 0) {
+        transcriptReads -= 1;
+        threadConfigRead = lastConfigRead;
+      } else if (
         isThreadRequest &&
         failedMethod !== frame.method &&
         previousOutbound?.method !== 'thread/unarchive'
@@ -226,17 +264,37 @@ export function withConfigReadBeforeTurnStart(
           { ...(params.cwd === undefined ? {} : { cwd: params.cwd }), includeLayers: false },
           { config: {}, origins: {} },
         ]);
+        threadConfigRead = { id: undefined, cwd: paramsCwd, failed: false };
+      } else if (
+        frame.method === 'thread/resume' &&
+        previousOutbound?.method === 'thread/unarchive'
+      ) {
+        threadConfigRead = lastFailedResumeConfig;
+      }
+      if (frame.method === 'thread/start' || frame.method === 'thread/resume') {
+        pendingThreadRequests.set(frame.id, {
+          method: frame.method,
+          paramsThreadId: typeof params.threadId === 'string' ? params.threadId : undefined,
+          paramsCwd,
+          configRead: threadConfigRead,
+        });
       }
       if (frame.method === 'turn/start') {
         if (!namedThreads.has(params.threadId)) {
           namedThreads.add(params.threadId);
           exchanges.push(['thread/name/set', { threadId: params.threadId, name: threadName }, {}]);
         }
-        exchanges.push([
-          'config/read',
-          { cwd: params.cwd, includeLayers: false },
-          { config: {}, origins: {} },
-        ]);
+        const prefetchedCwd = prefetchedThreads.get(params.threadId);
+        prefetchedThreads.delete(params.threadId);
+        const usesPrefetchedConfig =
+          prefetchedCwd !== undefined && (prefetchedCwd === null || prefetchedCwd === params.cwd);
+        if (!usesPrefetchedConfig) {
+          exchanges.push([
+            'config/read',
+            { cwd: params.cwd, includeLayers: false },
+            { config: {}, origins: {} },
+          ]);
+        }
       }
       for (const [method, requestParams, response] of exchanges) {
         const id = frame.id + offset;
@@ -256,8 +314,47 @@ export function withConfigReadBeforeTurnStart(
       result.push(withReplayRequestId(entry, frame.id + offset));
       continue;
     }
-    if (entry.type === 'emit_inbound' && frame.id === previousOutbound?.id && 'error' in frame) {
-      failedMethod = previousOutbound.method;
+    if (entry.type === 'emit_inbound' && frame.method === undefined) {
+      if (frame.id === previousOutbound?.id && 'error' in frame) {
+        failedMethod = previousOutbound.method;
+      }
+      if (lastConfigRead?.id === frame.id && 'error' in frame) {
+        lastConfigRead.failed = true;
+      }
+      const pendingThread = pendingThreadRequests.get(frame.id);
+      if (pendingThread !== undefined) {
+        pendingThreadRequests.delete(frame.id);
+        if ('error' in frame) {
+          if (pendingThread.method === 'thread/resume') {
+            lastFailedResumeConfig = pendingThread.configRead;
+          }
+        } else {
+          const responseResult = Predicate.isObject(frame.result) ? frame.result : undefined;
+          const responseThread =
+            responseResult && Predicate.isObject(responseResult.thread)
+              ? responseResult.thread
+              : undefined;
+          const threadId =
+            (typeof responseThread?.id === 'string' ? responseThread.id : undefined) ??
+            pendingThread.paramsThreadId;
+          if (threadId !== undefined) {
+            if (pendingThread.configRead !== undefined && !pendingThread.configRead.failed) {
+              if (pendingThread.method === 'thread/start') {
+                prefetchedThreads.set(
+                  threadId,
+                  pendingThread.paramsCwd ?? pendingThread.configRead.cwd ?? null,
+                );
+              } else {
+                const resumedCwd = pendingThread.paramsCwd ?? pendingThread.configRead.cwd;
+                if (resumedCwd !== undefined) prefetchedThreads.set(threadId, resumedCwd);
+                else prefetchedThreads.delete(threadId);
+              }
+            } else {
+              prefetchedThreads.delete(threadId);
+            }
+          }
+        }
+      }
     }
     const mapped = clientIds.get(frame.id);
     result.push(
