@@ -98,7 +98,7 @@ describe('seedEveryWorkspace', () => {
     if (platform === 'name-taken') throw new Error('Platform was taken');
     const made = await factories.create(
       'acme',
-      factoryMaking('Code review team', platform.id, 'person-dana'),
+      factoryMaking('Code reviews', platform.id, 'person-dana'),
     );
     if (typeof made === 'string') throw new Error(`not made: ${made}`);
 

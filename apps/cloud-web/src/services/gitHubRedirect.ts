@@ -1,6 +1,12 @@
 import { readGitHubReturn } from '../domain/connections';
 import type { GitHubReturn } from '../domain/connections';
 
+/** Whether the current address carries a GitHub callback result or choice token, without clearing it. */
+export function hasGitHubReturn(): boolean {
+  const { searchParams } = new URL(window.location.href);
+  return searchParams.has('github') || searchParams.has('choice');
+}
+
 /**
  * What the API's GitHub callback sent the page back with, read once: how the last Connect ended
  * (`?github=`), or the choice of installation it waits on (`?github=choose&choice=`). It removes

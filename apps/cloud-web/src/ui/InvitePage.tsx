@@ -16,6 +16,7 @@ import { messageForRefusal } from '../domain/refusal';
 import { signInWithAnotherAccount } from '../services/authClient';
 import { leaveInvite } from '../services/inviteAddress';
 import { acceptInvitation, declineInvitation, previewInvitation } from '../services/invites';
+import { markInvitedWorkspace } from '../services/onboardingStore';
 import { Footer } from './Footer';
 import './InvitePage.css';
 import { SignInMethods } from './SignInMethods';
@@ -80,6 +81,7 @@ export function InvitePage({
     setFailure(null);
     const answer = await acceptInvitation({ token });
     if (answer.kind === 'joined') {
+      markInvitedWorkspace(answer.workspace.id);
       // Load the joined workspace first, with the invite still up, so the dashboard never
       // shows the create form for a new account in between.
       await onJoined();

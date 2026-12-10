@@ -37,7 +37,7 @@ export const TEMPLATE_FOLDERS = {
     },
     {
       path: "factory.yml",
-      content: "# The version of this file's format, which Consola reads it by.\nversion: 2\n# The factory's name, as people see it.\nname: Code review team\n# Its short handle: lowercase letters, digits, `-` and `_`.\nalias: code-review-team\n# The GitHub repositories it works in, each `owner/name`. A request that names none works in\n# the first.\nrepos: []\n# Settings every agent gets unless its own agent.md sets them. The review agent names its own\n# model; the orchestrator runs on this one.\ndefaults:\n  # The harness an agent runs on, and the model it runs on there.\n  harness: claude\n  model: claude-sonnet-5-5\n",
+      content: "# The version of this file's format, which Consola reads it by.\nversion: 2\n# The factory's name, as people see it.\nname: Code reviews\n# Its short handle: lowercase letters, digits, `-` and `_`.\nalias: code-reviews\n# The GitHub repositories it works in, each `owner/name`. A request that names none works in\n# the first.\nrepos: []\n# Settings every agent gets unless its own agent.md sets them. The review agent names its own\n# model; the orchestrator runs on this one.\ndefaults:\n  # The harness an agent runs on, and the model it runs on there.\n  harness: claude\n  model: claude-sonnet-5-5\n",
     },
     {
       path: "skills/code-quality/SKILL.md",

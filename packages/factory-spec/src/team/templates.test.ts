@@ -38,8 +38,8 @@ describe('TEMPLATE_FOLDERS', () => {
 const TEMPLATES = {
   'code review team': {
     files: CODE_REVIEW_TEAM_FILES,
-    name: 'Code review team',
-    alias: 'code-review-team',
+    name: 'Code reviews',
+    alias: 'code-reviews',
   },
   'codebase Q&A': { files: CODEBASE_QA_FILES, name: 'Codebase Q&A', alias: 'codebase-q-a' },
   'bug fixer': { files: BUG_FIXER_FILES, name: 'Bug fixer', alias: 'bug-fixer' },

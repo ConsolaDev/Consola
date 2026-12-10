@@ -1,0 +1,467 @@
+/* Full-canvas split-pane first-run workspace onboarding (`CloudOnboarding.tsx`). Shares the
+   factory onboarding tokens and controls (`FactoryOnboarding.css`) without a modal backdrop so
+   a person creating their first workspace moves straight from workspace creation into their first
+   factory. Every class here is `co-`. */
+
+.co-canvas {
+  --fo-field-bg: color-mix(in oklch, var(--bg-sidebar) 70%, var(--bg));
+  --fo-gutter: clamp(28px, 5vw, 64px);
+  --fo-hairline-hover: color-mix(in oklch, var(--ink) 24%, transparent);
+
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.co-left,
+.co-canvas > .fo-form {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 24px var(--fo-gutter) 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.co-canvas .fo-actions {
+  max-width: 540px;
+  width: 100%;
+  background: var(--bg);
+}
+
+.co-canvas .fo-step-content,
+.co-canvas .fo-progress {
+  max-width: 540px;
+  width: 100%;
+}
+
+.co-canvas .fo-progress {
+  margin-top: 24px;
+  margin-bottom: 24px;
+}
+
+.co-top {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 36px;
+}
+
+.co-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.co-brand-mark {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.co-brand-mark .brand-mark {
+  width: 22px;
+  height: 22px;
+}
+
+.co-brand-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.co-top-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.co-signed-in {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.co-quiet-btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+
+.co-quiet-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.co-quiet-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.co-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0 calc(-1 * var(--fo-gutter));
+  padding: 20px var(--fo-gutter) 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.co-body-center {
+  justify-content: safe center;
+}
+
+.co-body-inner {
+  width: 100%;
+  max-width: 540px;
+}
+
+/* Pending invitations prioritized at the top of Step 1 */
+.co-invite-priority {
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--cyan);
+  border-radius: 10px;
+  background: color-mix(in oklch, var(--cyan) 9%, transparent);
+}
+
+.co-invite-priority-label {
+  color: var(--cyan-text);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.co-invite-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.co-invite-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+}
+
+.co-invite-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+}
+
+.co-invite-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 140px;
+}
+
+.co-invite-name {
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.co-invite-detail {
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.co-invite-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.co-invite-or {
+  margin: 0 0 14px;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+}
+
+/* Workspace name + optional icon trigger */
+.co-ws-name-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.co-icon-trigger {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--fo-field-bg);
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease;
+}
+
+.co-icon-trigger:hover:not(:disabled) {
+  border-color: var(--fo-hairline-hover);
+  background: var(--hover);
+}
+
+.co-icon-trigger > .workspace-icon[data-kind="initial"] {
+  background: none;
+}
+
+.co-slug-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+}
+
+.co-slug-line code {
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.co-slug-field {
+  margin-top: 14px;
+}
+
+.co-mono {
+  font-family: var(--font-mono);
+}
+
+.co-actions-note {
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+}
+
+/* Miniature live Consola Cloud shell preview on Step 1 */
+.co-preview-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px clamp(24px, 4vw, 56px);
+}
+
+.co-mini-shell {
+  width: 100%;
+  max-width: 420px;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-group);
+  background: var(--bg-sidebar);
+  box-shadow: var(--float-shadow);
+}
+
+.co-mini-shell-grid {
+  display: grid;
+  grid-template-columns: 38px 124px minmax(0, 1fr);
+  min-height: 272px;
+}
+
+.co-mini-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 0;
+  border-right: 1px solid var(--line);
+}
+
+.co-mini-brand {
+  display: inline-flex;
+  color: var(--text);
+}
+
+.co-mini-brand .brand-mark {
+  width: 16px;
+  height: 16px;
+}
+
+.co-mini-rail-pill {
+  width: 22px;
+  height: 20px;
+  border-radius: 5px;
+  background: var(--active);
+}
+
+.co-mini-rail-ws {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-top: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--bg);
+}
+
+.co-mini-rail-ws > .workspace-icon[data-kind="initial"],
+.co-mini-sheet-ws > .workspace-icon[data-kind="initial"] {
+  background: none;
+}
+
+.co-mini-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 10px;
+}
+
+.co-mini-panel-head {
+  padding: 0 6px 4px;
+  color: var(--text);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.co-mini-row {
+  display: flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 5px;
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+}
+
+.co-mini-row[data-active] {
+  background: var(--active);
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
+}
+
+.co-mini-group {
+  padding: 10px 6px 2px;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+}
+
+.co-mini-row-muted {
+  color: var(--text-3);
+}
+
+.co-mini-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 8px 8px 8px 0;
+  padding: 16px;
+  border: 1px solid var(--sheet-edge);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.co-mini-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.co-mini-sheet-ws {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--bg-sidebar);
+}
+
+.co-mini-sheet-title {
+  min-width: 0;
+}
+
+.co-mini-sheet-name {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.co-mini-sheet-slug {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.co-mini-divider {
+  height: 1px;
+  background: var(--line);
+}
+
+.co-mini-sheet-copy {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+
+.co-mini-sheet-copy strong {
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+}
+
+@media (max-width: 900px) {
+  .co-canvas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .co-canvas > .fo-preview {
+    display: none;
+  }
+
+  .co-signed-in {
+    display: none;
+  }
+}

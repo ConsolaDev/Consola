@@ -1,5 +1,9 @@
+import { useState } from 'react';
 import { regionName } from '../domain/workspace';
+import { clearInvitedWorkspace, isInvitedWelcomePending } from '../services/onboardingStore';
 import { CopySlug } from './CopySlug';
+import { useHeldFactories } from './factoriesContext';
+import { OverviewInvitedWelcome } from './OverviewInvitedWelcome';
 import { OverviewRuns } from './OverviewRuns';
 import type { SectionProps } from './sections';
 import { WorkspaceIcon } from './WorkspaceIcon';
@@ -7,10 +11,21 @@ import './OverviewPage.css';
 
 /**
  * The dashboard's first page, laid out as the desktop app lays a workspace out: the workspace
- * under its icon and name, over a quiet row of its facts (its slug, which copies itself); then its
- * runs, a tile for each phase worth a glance and the newest runs, as the Runs list draws them.
+ * under its icon and name, over a quiet row of its facts (its slug, which copies itself); then
+ * (for a teammate who just accepted an invite to a workspace with factories) a calm welcome strip;
+ * then its runs (or the live-derived Setup Hub while the workspace has 0 runs).
  */
 export function OverviewPage({ workspace }: SectionProps) {
+  const { state: factoriesState } = useHeldFactories();
+  const [invitedPending, setInvitedPending] = useState(() => isInvitedWelcomePending(workspace.id));
+  const showInvitedWelcome =
+    invitedPending && factoriesState?.kind === 'listed' && factoriesState.factories.length > 0;
+
+  function dismissInvitedWelcome() {
+    clearInvitedWorkspace(workspace.id);
+    setInvitedPending(false);
+  }
+
   return (
     <>
       <header className="overview-head">
@@ -26,7 +41,11 @@ export function OverviewPage({ workspace }: SectionProps) {
         </div>
       </header>
 
-      <OverviewRuns workspace={workspace} />
+      {showInvitedWelcome && (
+        <OverviewInvitedWelcome workspace={workspace} onDismiss={dismissInvitedWelcome} />
+      )}
+
+      <OverviewRuns workspace={workspace} hideSetupHub={showInvitedWelcome} />
     </>
   );
 }

@@ -1,23 +1,15 @@
-import { ArrowUpRight, Building2, LoaderCircle, Plus, TriangleAlert, User } from 'lucide-react';
+import { ArrowUpRight, LoaderCircle, Plus, TriangleAlert } from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import {
-  connectAccountLabel,
   connectedAtLong,
   connectedSentence,
   DISCONNECT_QUESTION,
   GITHUB_ASK_HINT,
-  GITHUB_CHOICE_HINT,
-  GITHUB_CHOICE_LABEL,
   GITHUB_CONNECT_HINT,
-  GITHUB_HELD_ELSEWHERE_HINT,
-  GITHUB_HELD_ELSEWHERE_LABEL,
   GITHUB_NOT_CONFIGURED,
   GITHUB_PURPOSE,
-  HELD_ELSEWHERE,
-  INSTALL_ELSEWHERE,
   INSTALLATION_GONE,
-  messageForChoiceFailure,
   messageForConnectFailure,
   messageForDisconnectFailure,
   messageForGitHubResult,
@@ -27,31 +19,17 @@ import {
   unreadWords,
   workflowsNote,
 } from '../domain/connectionMessages';
-import {
-  accountKind,
-  avatarUrl,
-  isSuccess,
-  justConnectedId,
-  resultOfChoice,
-  splitCandidates,
-} from '../domain/connections';
+import { accountKind, isSuccess, justConnectedId } from '../domain/connections';
 import type {
-  ChoiceState,
   Connections,
   ConnectionsState,
-  GitHubAccount,
-  GitHubCandidate,
   GitHubConnection,
   GitHubResult,
 } from '../domain/connections';
 import { gitHubStatus } from '../domain/connectionsCatalogue';
-import {
-  connectChosenGitHub,
-  disconnectGitHub,
-  loadGitHubChoice,
-  startGitHubConnect,
-} from '../services/api';
+import { disconnectGitHub, startGitHubConnect } from '../services/api';
 import { goToGitHub, takeGitHubReturn } from '../services/gitHubRedirect';
+import { clearGitHubReturnIntent } from '../services/onboardingStore';
 import {
   ConnectionsLoading,
   NoteCard,
@@ -59,8 +37,8 @@ import {
   ReadFailed,
   rise,
   ServiceHead,
-  ServiceTile,
 } from './ConnectionParts';
+import { GitHubAccountAvatar, GitHubAccountChooser } from './GitHubAccountChooser';
 
 /** How long a disconnected account takes to fade from its list before the list loads again. */
 const LEAVE_MS = 180;
@@ -146,7 +124,7 @@ export function GitHubConnectionPage({
       )}
 
       {choice !== null && (
-        <GitHubChoice
+        <GitHubAccountChooser
           workspaceId={workspaceId}
           choice={choice}
           onConnected={(result) => {
@@ -184,168 +162,6 @@ export function GitHubConnectionPage({
 }
 
 /**
- * The accounts the person who signed in to GitHub may connect: those they own with the app
- * installed already, which no workspace holds, with those another workspace holds marked and
- * not offered. Drawn as the accounts are (GitHub, then each account under it, with Connect
- * <account>), with Install on another account last. The API reads them from the signed choice,
- * and checks everything again when one is chosen; how that ends is the page's notice, and the
- * choice goes.
- */
-function GitHubChoice({
-  workspaceId,
-  choice,
-  onConnected,
-  onDismiss,
-}: {
-  workspaceId: string;
-  choice: string;
-  onConnected: (result: GitHubResult) => void;
-  onDismiss: () => void;
-}) {
-  const [state, setState] = useState<ChoiceState | null>(null);
-  // The account being connected, or the install page being opened.
-  const [pending, setPending] = useState<number | 'install' | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
-
-  useEffect(() => {
-    let current = true;
-    void loadGitHubChoice({ id: workspaceId }, choice).then((answer) => {
-      if (current) setState(answer);
-    });
-    return () => {
-      current = false;
-    };
-  }, [workspaceId, choice]);
-
-  async function connect(candidate: GitHubCandidate) {
-    setPending(candidate.id);
-    setFailure(null);
-    const answer = await connectChosenGitHub(
-      { id: workspaceId },
-      { choice, installationId: candidate.id },
-    );
-    if (answer.kind === 'connected' || answer.kind === 'already-connected') {
-      onConnected(resultOfChoice(answer));
-      return;
-    }
-    setFailure(messageForChoiceFailure(answer));
-    setPending(null);
-  }
-
-  async function installElsewhere() {
-    setPending('install');
-    setFailure(null);
-    const answer = await startGitHubConnect({ id: workspaceId });
-    if (answer.kind === 'started') {
-      // The page is left for GitHub's install page, which sends the person back here.
-      goToGitHub(answer.installUrl);
-      return;
-    }
-    setFailure(
-      answer.kind === 'signed-out'
-        ? messageForChoiceFailure(answer)
-        : messageForConnectFailure(answer),
-    );
-    setPending(null);
-  }
-
-  if (state === null) return <ConnectionsLoading label="Loading your GitHub accounts…" />;
-  if (state.kind !== 'loaded') {
-    return <Notice good={false} message={messageForChoiceFailure(state)} onDismiss={onDismiss} />;
-  }
-
-  const { candidates } = state;
-  const { available, heldElsewhere } = splitCandidates(candidates);
-  // With none to connect, every account is another workspace's: the group says so instead.
-  const allHeld = available.length === 0;
-  return (
-    <div className="connections-group">
-      <div className="connections-group-head">
-        <h3 className="connections-group-label">
-          {allHeld ? GITHUB_HELD_ELSEWHERE_LABEL : GITHUB_CHOICE_LABEL}
-        </h3>
-        <button
-          type="button"
-          className="connections-ghost"
-          disabled={pending !== null}
-          onClick={onDismiss}
-        >
-          Not now
-        </button>
-      </div>
-      <ul className="connections-list">
-        <li className="connections-service connections-rise">
-          <ServiceTile service="github" />
-          <div className="connections-text">
-            <span className="connections-name">GitHub</span>
-            <span className="connections-description">
-              {allHeld ? GITHUB_HELD_ELSEWHERE_HINT : GITHUB_CHOICE_HINT}
-            </span>
-          </div>
-        </li>
-        {[...available, ...heldElsewhere].map((candidate, index) => (
-          <li
-            key={candidate.id}
-            className="connections-account connections-rise"
-            style={rise(index + 1)}
-          >
-            <AccountAvatar account={candidate.account} gone={false} />
-            <div className="connections-text">
-              <span className="connections-account-name">
-                <span className="connections-name">{candidate.account.login}</span>
-              </span>
-              <span className="connections-meta">{accountKind(candidate.account)}</span>
-            </div>
-            <div className="connections-actions">
-              {candidate.heldElsewhere ? (
-                // Which workspace holds it is never said: only that one does.
-                <span className="settings-chip">{HELD_ELSEWHERE}</span>
-              ) : (
-                <button
-                  type="button"
-                  className="settings-button accent"
-                  disabled={pending !== null}
-                  onClick={() => void connect(candidate)}
-                >
-                  {pending === candidate.id && (
-                    <LoaderCircle className="connections-spin" size={16} aria-hidden="true" />
-                  )}
-                  {pending === candidate.id
-                    ? 'Connecting…'
-                    : connectAccountLabel(candidate.account.login)}
-                </button>
-              )}
-            </div>
-          </li>
-        ))}
-        <li className="connections-rise" style={rise(candidates.length + 1)}>
-          <button
-            type="button"
-            className="connections-add"
-            disabled={pending !== null}
-            onClick={() => void installElsewhere()}
-          >
-            <span className="connections-add-icon" aria-hidden="true">
-              {pending === 'install' ? (
-                <LoaderCircle className="connections-spin" size={16} />
-              ) : (
-                <Plus size={16} />
-              )}
-            </span>
-            {pending === 'install' ? 'Opening GitHub…' : INSTALL_ELSEWHERE}
-          </button>
-        </li>
-      </ul>
-      {failure && (
-        <p className="connections-error" role="alert">
-          {failure}
-        </p>
-      )}
-    </div>
-  );
-}
-
-/**
  * What the workspace holds of GitHub: its accounts, under their heading, with Connect another
  * account for those who may; or, before any is connected, how to connect it, with Connect for
  * those who may and who to ask for anyone else.
@@ -374,6 +190,7 @@ function GitHubAccounts({
     setFailure(null);
     const answer = await startGitHubConnect({ id: workspaceId });
     if (answer.kind === 'started') {
+      clearGitHubReturnIntent();
       // The page is left for GitHub, which sends the person back here.
       goToGitHub(answer.url);
       return;
@@ -548,7 +365,7 @@ function Installation({
       data-asking={asking || undefined}
       data-leaving={leaving || undefined}
     >
-      <AccountAvatar account={account} gone={repositories.kind === 'gone'} />
+      <GitHubAccountAvatar account={account} gone={repositories.kind === 'gone'} />
       <div className="connections-text">
         <span className="connections-account-name">
           <span className="connections-name">{account.login}</span>
@@ -635,35 +452,5 @@ function Installation({
         </div>
       )}
     </li>
-  );
-}
-
-/**
- * The account's picture from GitHub, square-cornered for an organization and round for a person,
- * as GitHub draws them. Its icon sits under it while it loads, and stays if it never does.
- */
-function AccountAvatar({ account, gone }: { account: GitHubAccount; gone: boolean }) {
-  const [shown, setShown] = useState<'loading' | 'loaded' | 'failed'>('loading');
-  const organization = account.type === 'Organization';
-  const Icon = organization ? Building2 : User;
-  return (
-    <span
-      className={organization ? 'connections-avatar organization' : 'connections-avatar'}
-      data-gone={gone || undefined}
-    >
-      <Icon size={16} aria-hidden="true" />
-      {shown !== 'failed' && (
-        <img
-          src={avatarUrl(account, 64)}
-          alt=""
-          width={28}
-          height={28}
-          loading="lazy"
-          data-loaded={shown === 'loaded' || undefined}
-          onLoad={() => setShown('loaded')}
-          onError={() => setShown('failed')}
-        />
-      )}
-    </span>
   );
 }

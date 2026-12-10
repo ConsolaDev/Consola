@@ -32,7 +32,7 @@ function sameFiles(a: readonly FactoryFile[], b: readonly FactoryFile[]): boolea
 
 /**
  * Installs the code review team in a workspace, for the demo seed: a factory with the name and
- * alias the template's `factory.yml` gives (`Code review team`, `code-review-team`) on the
+ * alias the template's `factory.yml` gives (`Code reviews`, `code-reviews`) on the
  * workspace's first team, whose latest files are exactly the template's, saved by the
  * workspace's first member (its owner, as `membership` lists them). It is made when missing, born
  * with its own `factory.yml` as any factory is, and a new version is saved only when its latest

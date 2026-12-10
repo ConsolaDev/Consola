@@ -1,6 +1,7 @@
-import { Factory as FactoryIcon, Plus, Search, SearchX } from 'lucide-react';
+import { ArrowRight, Factory as FactoryIcon, Plus, Search, SearchX } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { owningTeam } from '../domain/factories';
+import type { TemplatesAnswer } from '../domain/factories';
 import {
   messageForFactoriesState,
   NEW_FACTORY,
@@ -15,12 +16,16 @@ import {
   whenSaved,
 } from '../domain/factoryMessages';
 import { hashOfFactoryPage } from '../domain/factoryNav';
+import { SCRATCH } from '../domain/factoryOnboarding';
 import { factoriesMatching, newFactoryNameOf } from '../domain/factoryPicker';
 import { isStarred } from '../domain/factoryStars';
 import { fullTime } from '../domain/runWords';
+import { factoriesService } from '../services/factories';
 import { useHeldFactories } from './factoriesContext';
+import { TemplateTile } from './FactoryOnboardingParts';
 import { FactoryTile } from './FactoryTile';
 import { Highlighted } from './Highlighted';
+import type { SectionProps } from './sections';
 import { StarButton } from './StarButton';
 import { useNow } from './usePoll';
 import './FactoriesPage.css';
@@ -41,11 +46,24 @@ import './FactoriesPage.css';
  * It says when it is still loading, could not be read (with Try again), holds no factory yet
  * (inviting the first), or holds none that matches (offering one by the name typed).
  */
-export function FactoriesPage() {
+export function FactoriesPage({ workspace }: SectionProps) {
   const { state, reload, create, setStar, starFailure } = useHeldFactories();
   const [query, setQuery] = useState('');
+  const [templates, setTemplates] = useState<TemplatesAnswer | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const now = useNow(60_000);
+
+  const needsTemplates = state?.kind === 'listed' && state.factories.length === 0;
+  useEffect(() => {
+    if (!needsTemplates) return;
+    let live = true;
+    void factoriesService.loadTemplates({ id: workspace.id }).then((answer) => {
+      if (live) setTemplates(answer);
+    });
+    return () => {
+      live = false;
+    };
+  }, [needsTemplates, workspace.id]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -65,6 +83,15 @@ export function FactoriesPage() {
   const listed = state?.kind === 'listed' ? state : null;
   const shown = listed ? factoriesMatching(listed.factories, listed.teams, query) : [];
   const named = newFactoryNameOf(query);
+  const listedTemplates = templates?.kind === 'listed' ? templates.templates : [];
+  const templateChoices = [
+    ...listedTemplates.map((template) => ({
+      id: template.id,
+      name: template.name,
+      summary: template.summary,
+    })),
+    { id: SCRATCH.id, name: SCRATCH.name, summary: SCRATCH.summary },
+  ];
 
   return (
     <div className="factories-page">
@@ -132,16 +159,32 @@ export function FactoriesPage() {
           )}
         </div>
       ) : state.factories.length === 0 ? (
-        <div className="factories-empty">
+        <div className="factories-empty factories-empty-starters">
           <span className="factories-empty-tile" aria-hidden="true">
             <FactoryIcon size={20} />
           </span>
           <h2 className="factories-empty-title">{NO_FACTORIES_TITLE}</h2>
           <p className="factories-empty-words">{NO_FACTORIES_WORDS}</p>
-          <button type="button" className="button primary" onClick={() => create()}>
-            <Plus size={14} aria-hidden="true" />
-            {NEW_FACTORY}
-          </button>
+          <section className="factories-starters" aria-label="Start from a template">
+            {templateChoices.map((choice) => (
+              <button
+                key={choice.id}
+                type="button"
+                className="factories-starter-row"
+                onClick={() => create({ templateId: choice.id })}
+              >
+                <TemplateTile id={choice.id} size={28} />
+                <span className="factories-starter-text">
+                  <span className="factories-starter-name">{choice.name}</span>
+                  <span className="factories-starter-summary">{choice.summary}</span>
+                </span>
+                <span className="factories-starter-use">
+                  Use
+                  <ArrowRight size={13} aria-hidden="true" />
+                </span>
+              </button>
+            ))}
+          </section>
         </div>
       ) : shown.length === 0 ? (
         <div className="factories-empty" role="status">

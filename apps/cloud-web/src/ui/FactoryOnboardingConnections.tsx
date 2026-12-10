@@ -1,16 +1,27 @@
-import { ArrowUpRight, Lock, Search, Send, UserRound } from 'lucide-react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Clock,
+  LoaderCircle,
+  Lock,
+  Search,
+  Send,
+  UserRound,
+  Users,
+} from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   GITHUB_NOT_CONFIGURED,
   messageForConnectFailure,
+  messageForGitHubResult,
   STATUS_WORDS,
 } from '../domain/connectionMessages';
-import type { ConnectionsState } from '../domain/connections';
+import { isSuccess } from '../domain/connections';
+import type { ConnectionsState, GitHubReturn } from '../domain/connections';
 import type { Factory } from '../domain/factories';
 import type { Need } from '../domain/factoryOnboarding';
 import {
   accountsWords,
-  CHECK_AGAIN,
   CHOOSE_ON_GITHUB,
   CONNECT_GITHUB,
   COPY_INSTALL_LINK,
@@ -18,12 +29,18 @@ import {
   firstRepositoryWords,
   GITHUB_CARD_NAME,
   GITHUB_MEMBER_WORDS,
+  GITHUB_SKIP_CALLOUT_TITLE,
   GITHUB_TITLE,
-  GITHUB_WAITING,
   GITHUB_WHO,
   GITHUB_WHO_LABEL,
   githubLede,
+  githubSkipCalloutBody,
   INSTALL_LINK_COPIED,
+  INVITE_ADMIN_PLACEHOLDER,
+  INVITE_ADMIN_SEND,
+  INVITE_ADMIN_SENDING,
+  INVITE_ADMIN_TOGGLE,
+  invitedAdminWords,
   NO_REPOSITORIES_YET,
   noRepositoryMatches,
   OPENS_GITHUB_TAB,
@@ -31,6 +48,7 @@ import {
   REPOSITORIES_LABEL,
   REPOSITORY_SEARCH_PLACEHOLDER,
   SETTINGS_LINK_COPIED,
+  SKIP_GITHUB_LINK,
   SLACK_LOADING_WORDS,
   SLACK_MEMBER_WORDS,
   SLACK_REPOSITORY_BADGE,
@@ -48,12 +66,16 @@ import {
   repositoriesOf,
   toggledRepository,
 } from '../domain/factoryOnboardingView';
+import { messageForInviteOutcome } from '../domain/memberMessages';
 import { messageForRefusal } from '../domain/refusal';
 import type { SlackAppAnswer } from '../domain/slack';
+import type { Team } from '../domain/teams';
 import type { MyWorkspace } from '../domain/workspace';
 import { pageOrigin } from '../services/address';
 import { startGitHubConnect } from '../services/api';
-import { TryAgain } from './ConnectionParts';
+import { goToGitHub } from '../services/gitHubRedirect';
+import { membersService } from '../services/members';
+import { Notice, TryAgain } from './ConnectionParts';
 import { FactorySlackSection } from './FactorySlackSection';
 import {
   ChoiceCard,
@@ -62,6 +84,7 @@ import {
   DrawnCheck,
   StepHeading,
 } from './FactoryOnboardingParts';
+import { GitHubAccountChooser } from './GitHubAccountChooser';
 import { ServiceMark } from './serviceMarks';
 import { useAddressAhead } from './useAddressAhead';
 
@@ -118,23 +141,39 @@ export function GitHubStep({
   need,
   factoryName,
   workspace,
+  teams = [],
   connections,
   repositories,
+  gitHubReturn = null,
+  onClearGitHubReturn,
+  onBeforeGitHubConnect,
   onRepositories,
   onRefresh,
+  onSkip,
 }: {
   headingId: string;
   need: Need;
   factoryName: string;
-  workspace: { id: string };
+  workspace: { id: string; canManage?: boolean };
+  teams?: readonly Team[];
   connections: ConnectionsState | null;
   repositories: readonly string[];
+  /** Result or account choice carried back from a same-tab GitHub OAuth round-trip. */
+  gitHubReturn?: GitHubReturn | null;
+  onClearGitHubReturn?: () => void;
+  /** Persists draft & return intent right before navigating to GitHub in the same tab. */
+  onBeforeGitHubConnect?: () => void;
   onRepositories: (repositories: string[]) => void;
-  /** Reads the connections again, for the person's Check again or Try again. */
+  /** Reads the connections again, for Retry or right after picking an account. */
   onRefresh: () => Promise<void>;
+  /** Skips GitHub for now from the inline callout. */
+  onSkip?: () => void;
 }) {
   const loaded = connections?.kind === 'loaded' ? connections.connections : null;
   const connected = loaded !== null && loaded.github.installations.length > 0;
+  const choosing = !connected && gitHubReturn?.kind === 'choose';
+  const returnNotice =
+    gitHubReturn?.kind === 'ended' && !isSuccess(gitHubReturn.result) ? gitHubReturn.result : null;
   const status =
     connections === null
       ? null
@@ -152,20 +191,69 @@ export function GitHubStep({
         {githubLede(need, factoryName)}
       </StepHeading>
       <ServiceCard service="github" name={GITHUB_CARD_NAME} status={status} connected={connected} />
+      {returnNotice !== null && (
+        <Notice
+          good={false}
+          message={messageForGitHubResult(returnNotice)}
+          onDismiss={() => onClearGitHubReturn?.()}
+        />
+      )}
       {connections !== null && connections.kind !== 'loaded' && (
         <Unread refusal={connections} onRetry={onRefresh} />
+      )}
+      {choosing && gitHubReturn?.kind === 'choose' && (
+        <GitHubAccountChooser
+          workspaceId={workspace.id}
+          choice={gitHubReturn.choice}
+          onBeforeInstallElsewhere={onBeforeGitHubConnect}
+          onConnected={() => {
+            onClearGitHubReturn?.();
+            void onRefresh();
+          }}
+          onDismiss={() => onClearGitHubReturn?.()}
+        />
       )}
       {loaded !== null && connected && (
         <Repositories connections={loaded} picked={repositories} onPicked={onRepositories} />
       )}
-      {loaded !== null && !connected && !loaded.github.configured && (
+      {!choosing && loaded !== null && !connected && !loaded.github.configured && (
         <p className="fo-note">{GITHUB_NOT_CONFIGURED}</p>
       )}
-      {loaded !== null && !connected && loaded.github.configured && !loaded.canManage && (
-        <p className="fo-note">{GITHUB_MEMBER_WORDS}</p>
-      )}
-      {loaded !== null && !connected && loaded.github.configured && loaded.canManage && (
-        <WhoConnects workspace={workspace} onRefresh={onRefresh} />
+      {!choosing &&
+        loaded !== null &&
+        !connected &&
+        loaded.github.configured &&
+        !loaded.canManage && <p className="fo-note">{GITHUB_MEMBER_WORDS}</p>}
+      {!choosing &&
+        loaded !== null &&
+        !connected &&
+        loaded.github.configured &&
+        loaded.canManage && (
+          <WhoConnects
+            workspace={workspace}
+            teams={teams}
+            onBeforeConnect={onBeforeGitHubConnect}
+          />
+        )}
+      {loaded !== null && !connected && (
+        <div className="fo-optional-callout">
+          <span className="fo-optional-callout-icon" aria-hidden="true">
+            <Clock size={15} />
+          </span>
+          <div className="fo-optional-callout-body">
+            <div>
+              <strong>{GITHUB_SKIP_CALLOUT_TITLE}</strong> {githubSkipCalloutBody(factoryName)}
+            </div>
+            {onSkip && (
+              <div>
+                <button type="button" className="fo-link" onClick={onSkip}>
+                  {SKIP_GITHUB_LINK}
+                  <ArrowRight size={13} aria-hidden="true" />
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </>
   );
@@ -196,91 +284,76 @@ function Unread({
 }
 
 /**
- * Who installs Consola's GitHub App: the person, who signs in to GitHub in a new tab, or someone
- * else, an owner of their GitHub organization, who gets the install link; then the person
- * connects the account it went on here. Both addresses are read as the step shows and kept fresh
- * (`useAddressAhead`), so Connect GitHub is a link that opens its tab within the press.
+ * Who installs Consola's GitHub App: the person, who signs in to GitHub in this tab (returning
+ * right back to this step), or someone else, an owner of their GitHub organization, who gets the
+ * install link; then the person connects the account it went on here.
  */
 function WhoConnects({
   workspace,
-  onRefresh,
+  teams,
+  onBeforeConnect,
 }: {
-  workspace: { id: string };
-  onRefresh: () => Promise<void>;
+  workspace: { id: string; canManage?: boolean };
+  teams: readonly Team[];
+  onBeforeConnect?: () => void;
 }) {
   const group = useId();
   const [who, setWho] = useState<Who>('me');
-  // Whether the person opened GitHub's tab from here: Check again and the wait are said then.
-  const [opened, setOpened] = useState(false);
-  const [checking, setChecking] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [connectError, setConnectError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const first = useRef<HTMLInputElement>(null);
   const workspaceId = workspace.id;
   const read = useCallback(() => startGitHubConnect({ id: workspaceId }), [workspaceId]);
   const { answer, again } = useAddressAhead(read);
   const started = answer?.kind === 'started' ? answer : null;
-  const failure =
+  const readFailure =
     answer === null || answer.kind === 'started'
       ? null
       : answer.kind === 'signed-out'
         ? messageForRefusal(answer)
         : messageForConnectFailure(answer);
+  const failure = connectError ?? readFailure;
 
   useEffect(() => first.current?.focus(), []);
+
+  async function connect() {
+    if (connecting) return;
+    setConnecting(true);
+    setConnectError(null);
+    const target = started ?? (await startGitHubConnect({ id: workspaceId }));
+    if (target.kind === 'started') {
+      onBeforeConnect?.();
+      goToGitHub(target.url);
+      return;
+    }
+    setConnectError(
+      target.kind === 'signed-out' ? messageForRefusal(target) : messageForConnectFailure(target),
+    );
+    setConnecting(false);
+  }
 
   // Connect GitHub sits in the chosen card: the person's own install's main action, or, once
   // someone else installed the app, the quiet way to connect it here.
   const connectRow = (primary: boolean) => (
     <>
       <div className="fo-row">
-        {started !== null ? (
-          <a
-            className={primary && !opened ? 'button primary' : 'button'}
-            href={started.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => {
-              // GitHub opens beside the dialog, which reads the connections again on the way
-              // back; the next press gets an address of its own.
-              setOpened(true);
-              void again();
-            }}
-          >
+        <button
+          type="button"
+          className={primary ? 'button primary' : 'button'}
+          disabled={connecting}
+          aria-busy={connecting || undefined}
+          onClick={() => void connect()}
+        >
+          {connecting ? (
+            <LoaderCircle className="connections-spin" size={14} aria-hidden="true" />
+          ) : (
             <ServiceMark service="github" size={14} />
-            {CONNECT_GITHUB}
-            <ArrowUpRight size={14} aria-hidden="true" />
-            <span className="sr-only">{OPENS_GITHUB_TAB}</span>
-          </a>
-        ) : (
-          // Its address on its way (or refused, said below): drawn in place, waiting.
-          <button
-            type="button"
-            className={primary ? 'button primary' : 'button'}
-            aria-disabled="true"
-            aria-busy={answer === null || undefined}
-            data-waiting={answer === null ? '' : undefined}
-          >
-            <ServiceMark service="github" size={14} />
-            {CONNECT_GITHUB}
-            <ArrowUpRight size={14} aria-hidden="true" />
-          </button>
-        )}
-        {opened && (
-          <TryAgainLike
-            pending={checking}
-            label={CHECK_AGAIN}
-            onPress={() => {
-              setChecking(true);
-              void onRefresh().then(() => setChecking(false));
-            }}
-          />
-        )}
+          )}
+          {connecting ? 'Opening GitHub…' : CONNECT_GITHUB}
+        </button>
       </div>
-      {opened && (
-        <p className="fo-quiet" role="status">
-          {GITHUB_WAITING}
-        </p>
-      )}
       {failure !== null && (
         <div className="fo-row">
           <p className="fo-error" role="alert">
@@ -290,6 +363,7 @@ function WhoConnects({
             pending={retrying}
             label={TRY_AGAIN}
             onPress={() => {
+              setConnectError(null);
               setRetrying(true);
               void again().then(() => setRetrying(false));
             }}
@@ -323,19 +397,122 @@ function WhoConnects({
           detail={GITHUB_WHO.someone.detail}
           onChoose={() => setWho('someone')}
         >
-          {started !== null ? (
-            <CopyButton
-              text={started.installUrl}
-              label={COPY_INSTALL_LINK}
-              copiedWords={INSTALL_LINK_COPIED}
-            />
-          ) : (
-            <span className="fo-bone fo-bone-button" aria-hidden="true" />
-          )}
+          <div className="fo-row">
+            {started !== null ? (
+              <CopyButton
+                text={started.installUrl}
+                label={COPY_INSTALL_LINK}
+                copiedWords={INSTALL_LINK_COPIED}
+              />
+            ) : (
+              <span className="fo-bone fo-bone-button" aria-hidden="true" />
+            )}
+            <button
+              type="button"
+              className="fo-link"
+              aria-expanded={inviteOpen}
+              onClick={() => setInviteOpen((open) => !open)}
+            >
+              <Users size={14} aria-hidden="true" />
+              {INVITE_ADMIN_TOGGLE}
+            </button>
+          </div>
+          {inviteOpen && <InlineAdminInvite workspace={workspace} teams={teams} />}
           <p className="fo-quiet">{SOMEONE_ELSE_THEN}</p>
           {connectRow(false)}
         </ChoiceCard>
       </ChoiceGroup>
+    </div>
+  );
+}
+
+/** Quiet inline form inside "Someone else" to invite a GitHub org admin directly as workspace admin. */
+function InlineAdminInvite({
+  workspace,
+  teams,
+}: {
+  workspace: { id: string };
+  teams: readonly Team[];
+}) {
+  const inputId = useId();
+  const [email, setEmail] = useState('');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState<{ note: string; link: string | null } | null>(null);
+
+  async function submit() {
+    const trimmed = email.trim();
+    if (pending || trimmed === '') return;
+    setPending(true);
+    setError(null);
+    const defaultTeam = teams.find((team) => team.first) ?? teams[0];
+    const outcome = await membersService.invite(workspace, {
+      email: trimmed,
+      role: 'admin',
+      teamIds: defaultTeam ? [defaultTeam.id] : [],
+    });
+    setPending(false);
+    if (outcome.kind === 'invited') {
+      setEmail('');
+      setSent({
+        note: invitedAdminWords(outcome.invitation.email, outcome.email),
+        link: outcome.email === 'sent' ? null : outcome.link,
+      });
+      return;
+    }
+    setError(messageForInviteOutcome(outcome));
+  }
+
+  return (
+    <div className="fo-inline-invite">
+      <div className="fo-row">
+        <label className="sr-only" htmlFor={inputId}>
+          {INVITE_ADMIN_TOGGLE}
+        </label>
+        <input
+          id={inputId}
+          type="email"
+          className="fo-input fo-input-compact fo-inline-invite-input"
+          placeholder={INVITE_ADMIN_PLACEHOLDER}
+          autoComplete="off"
+          value={email}
+          readOnly={pending}
+          onChange={(event) => {
+            setEmail(event.target.value);
+            setError(null);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            void submit();
+          }}
+        />
+        <button
+          type="button"
+          className="button"
+          disabled={pending || email.trim() === ''}
+          onClick={() => void submit()}
+        >
+          {pending ? INVITE_ADMIN_SENDING : INVITE_ADMIN_SEND}
+        </button>
+      </div>
+      {sent && (
+        <div className="fo-inline-invite-sent" role="status">
+          <p className="fo-saved">{sent.note}</p>
+          {sent.link && (
+            <CopyButton
+              text={sent.link}
+              label="Copy invite link"
+              copiedWords="Invite link copied."
+            />
+          )}
+        </div>
+      )}
+      {error && (
+        <p className="fo-error" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

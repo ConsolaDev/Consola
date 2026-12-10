@@ -499,6 +499,61 @@ describe('issuePass', () => {
   });
 });
 
+describe('loadSessionOptions', () => {
+  const OPTIONS = 'GET /api/cloud-sessions/options';
+
+  it('reads the workspace’s repositories and harnesses, naming the workspace', async () => {
+    const { service, seen } = harness({
+      [OPTIONS]: {
+        status: 200,
+        body: { repositories: ['sprocket/catalog-portal'], harnesses: ['claude', 'codex'] },
+      },
+    });
+    expect(await service.loadSessionOptions(ACME)).toEqual({
+      kind: 'loaded',
+      options: { repositories: ['sprocket/catalog-portal'], harnesses: ['claude', 'codex'] },
+    });
+    expect(seen[0]?.workspace).toBe(ACME.id);
+  });
+
+  it('ignores harnesses this build does not know, and names runner or GitHub outages', async () => {
+    const newer = harness({
+      [OPTIONS]: { status: 200, body: { repositories: [], harnesses: ['claude', 'cursor'] } },
+    });
+    expect(await newer.service.loadSessionOptions(ACME)).toEqual({
+      kind: 'loaded',
+      options: { repositories: [], harnesses: ['claude'] },
+    });
+
+    const noRunner = harness({
+      [OPTIONS]: { status: 503, body: { error: 'no_runner' } },
+    });
+    expect(await noRunner.service.loadSessionOptions(ACME)).toEqual({ kind: 'no-runner' });
+
+    const noGitHub = harness({
+      [OPTIONS]: { status: 503, body: { error: 'github_unavailable' } },
+    });
+    expect(await noGitHub.service.loadSessionOptions(ACME)).toEqual({
+      kind: 'github-unavailable',
+    });
+  });
+
+  it('answers caller refusals and rejects malformed bodies', async () => {
+    const switched = harness({
+      [OPTIONS]: { status: 409, body: { error: 'workspace_switched' } },
+    });
+    expect(await switched.service.loadSessionOptions(ACME)).toEqual({ kind: 'switched' });
+
+    for (const body of [
+      { repositories: 'bad', harnesses: [] },
+      { repositories: [1], harnesses: [] },
+    ]) {
+      const bad = harness({ [OPTIONS]: { status: 200, body } });
+      expect(await bad.service.loadSessionOptions(ACME)).toEqual({ kind: 'unavailable' });
+    }
+  });
+});
+
 describe('appDocumentAddress', () => {
   const ADDRESS = 'POST /api/cloud-sessions/cs-1/app-documents/mcp-app%2F1/address';
   const url = 'http://cs-1-0123456789abcdef0123.apps.localhost:3200/mcp-app%2F1?grant=g.h.i';

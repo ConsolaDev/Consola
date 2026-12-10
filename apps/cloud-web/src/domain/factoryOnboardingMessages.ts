@@ -177,12 +177,18 @@ export const ACTION_WORDS = {
   skipIntro: 'Skip',
   replayIntro: 'Replay intro',
   create: 'Create factory',
+  createWithoutKey: 'Create without key',
   creating: 'Creating…',
   filling: 'Adding its files…',
   retry: 'Try again',
   close: 'Close',
   startSession: 'Start a session',
+  startFirstSession: 'Start your first session',
+  openSessionAnyway: 'Open New session anyway',
   openDefinition: 'Open its definition',
+  openOverview: 'Open Overview',
+  skipToWorkspace: 'Skip to workspace',
+  goToOverview: 'Go to Overview',
 } as const;
 
 /** The intro's three slides, on a person's first factory. */
@@ -224,8 +230,22 @@ export const SANDBOX_WORDS = {
 } as const;
 
 export const GOAL_TITLE = 'What should your factory do?';
+export const GOAL_FIRST_TITLE = 'What should your first factory do?';
 export const GOAL_LEDE =
   'Start from a template and make it yours later, or start from scratch. Every template is plain files you can change.';
+export const GOAL_FIRST_LEDE =
+  'A factory is a team of coding agents that runs in cloud sandboxes. Pick a template to get value right away, or start from plain files.';
+export const HOW_FACTORIES_WORK = 'How factories work';
+export const HIDE_PRIMER = 'Hide primer';
+export const PRIMER_POINTS = [
+  '1. An orchestrator leads specialist agents (review, implement) defined in plain markdown files.',
+  '2. Work arrives from GitHub pull requests, Slack mentions, or sessions you start here.',
+  '3. Each run boots an isolated cloud sandbox with your repo and your workspace’s model key.',
+] as const;
+export const INLINE_FACTORY_NAME_LABEL = 'Factory name';
+export function inlineTeamNote(teamName: string): string {
+  return `(owned by ${teamName})`;
+}
 export const GOAL_SEARCH_LABEL = 'Find a template';
 export const GOAL_SEARCH_PLACEHOLDER = 'Search templates…';
 export const GOAL_LIST_LABEL = 'Templates';
@@ -295,6 +315,20 @@ export const INSTALL_LINK_COPIED = 'Copied. Send it to an owner of your GitHub o
 export const COPY_REFUSED = 'The browser didn’t allow copying.';
 export const SOMEONE_ELSE_THEN =
   'Once they’ve installed it, press Connect GitHub here and pick their organization.';
+export const INVITE_ADMIN_TOGGLE = 'Invite them as admin';
+export const INVITE_ADMIN_PLACEHOLDER = 'org-admin@company.com';
+export const INVITE_ADMIN_SEND = 'Invite';
+export const INVITE_ADMIN_SENDING = 'Inviting…';
+export function invitedAdminWords(email: string, emailStatus: 'sent' | 'failed' | 'off'): string {
+  return emailStatus === 'sent'
+    ? `Invited ${email} as admin.`
+    : `Invited ${email} as admin. Copy the invite link below to share it.`;
+}
+export const GITHUB_SKIP_CALLOUT_TITLE = 'Don’t have GitHub access right now?';
+export function githubSkipCalloutBody(factoryName: string): string {
+  return `You can skip this for now and finish creating ${factoryName}. Connect GitHub anytime from Overview or Settings.`;
+}
+export const SKIP_GITHUB_LINK = 'Skip GitHub for now';
 export const GITHUB_MEMBER_WORDS =
   'Only an owner or admin of this workspace can connect GitHub. Ask one of them, or skip this for now.';
 export const GITHUB_CONNECTED = 'Connected';
@@ -409,6 +443,10 @@ export const KEY_NOT_ALLOWED = 'Only an owner or admin of the workspace can chan
 export const SAVE_KEY = 'Save key';
 export const SAVING_KEY = 'Saving…';
 export const KEY_SAVED = 'Key saved';
+export const MODEL_SKIP_CALLOUT_TITLE = 'Don’t have a key handy?';
+export function modelSkipCalloutBody(factoryName: string, harness: Harness): string {
+  return `You can still create ${factoryName} now and add a ${MODEL_KEY_WORDS[harness].label} key later in Settings or on Overview. Its files are ready to edit right away; runs unlock once a key is added.`;
+}
 
 /** The model step's preview: who runs, on what, and where. */
 export const DEFAULT_MODEL_WORDS: Record<Harness, string> = {
@@ -454,15 +492,26 @@ export const SLACK_PREVIEW = {
   time: '9:41',
 } as const;
 
-export function readyTitle(name: string): string {
+export function readyTitle(name: string, missingRequired = false, firstRun = false): string {
+  if (firstRun && missingRequired) return `${name} is created`;
   return `${name} is ready`;
 }
 
-export function readyLede(missingRequired: boolean): string {
+export function readyLede(missingRequired: boolean, firstRun = false): string {
+  if (firstRun) {
+    return missingRequired
+      ? 'Its files are saved. Finish the highlighted item below to run your first cloud session, or explore its files now.'
+      : 'Start your first session right now, or open its files to customize how its agents work.';
+  }
   return missingRequired
     ? 'It’s made. A few things it needs are still missing; each line says where to finish it.'
     : 'Start a session with it, or open its files and make it yours.';
 }
+
+export const READY_OPTIONAL_LABEL = 'Optional next:';
+export const READY_SLACK_ACTION = 'Set up Slack app';
+export const READY_SLACK_QA_ACTION = 'Set up Slack app (recommended for Q&A)';
+export const READY_INVITE_ACTION = 'Invite teammates';
 
 export const READY_LIST_LABEL = 'What it has';
 

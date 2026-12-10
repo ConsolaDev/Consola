@@ -1,5 +1,6 @@
-import { SearchX, Zap } from 'lucide-react';
+import { ArrowRight, Plus, SearchX, Zap } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { hashOfFactoryPage } from '../domain/factoryNav';
 import { hasFilters, NO_FILTERS, queryOfFilters } from '../domain/runFilters';
 import type { RunFilters } from '../domain/runFilters';
 import {
@@ -22,6 +23,7 @@ import type { WorkspaceMember } from '../domain/teams';
 import type { MyWorkspace } from '../domain/workspace';
 import { runsService } from '../services/runs';
 import { showRunsFilters } from '../services/runsAddress';
+import { useHeldFactories } from './factoriesContext';
 import { noteRunsListed } from './runCrumbs';
 import { RunRow } from './RunRow';
 import { RunsToolbar } from './RunsToolbar';
@@ -182,6 +184,9 @@ export function RunsList({
   const shown = view.kind === 'shown' && view.shown.query === query ? view.shown : null;
   const refused = view.kind === 'refused' && view.query === query ? view.answer : null;
   const narrowed = hasFilters(filters);
+  const { state: factoriesState, create: createFactory } = useHeldFactories();
+  const listedFactories = factoriesState?.kind === 'listed' ? factoriesState.factories : null;
+  const firstFactory = listedFactories?.[0] ?? null;
 
   // The bar names a run opened from here at once, under its factory, from what the list read.
   const listed = shown?.runs;
@@ -240,6 +245,17 @@ export function RunsList({
             </span>
             <h2 className="runs-empty-title">{NO_RUNS_TITLE}</h2>
             <p className="runs-empty-words">{noRunsWords(workspace.name)}</p>
+            {firstFactory ? (
+              <a className="button primary" href={hashOfFactoryPage(firstFactory.id, 'session')}>
+                Start a session with {firstFactory.name}
+                <ArrowRight size={14} aria-hidden="true" />
+              </a>
+            ) : listedFactories !== null ? (
+              <button type="button" className="button primary" onClick={() => createFactory()}>
+                <Plus size={14} aria-hidden="true" />
+                Create your first factory
+              </button>
+            ) : null}
           </div>
         )
       ) : (

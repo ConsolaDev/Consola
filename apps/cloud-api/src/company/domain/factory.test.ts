@@ -167,7 +167,7 @@ describe('checkFactoryFiles', () => {
     expect(checkFactoryFiles(VALID)).toEqual({ ok: true, identity: OPS_ALERTS });
     expect(checkFactoryFiles(CODE_REVIEW_TEAM_FILES)).toEqual({
       ok: true,
-      identity: { name: 'Code review team', alias: 'code-review-team' },
+      identity: { name: 'Code reviews', alias: 'code-reviews' },
     });
   });
 

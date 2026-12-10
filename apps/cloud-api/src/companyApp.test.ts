@@ -1685,7 +1685,7 @@ describe('agent teams', () => {
       body: [
         {
           id: 'code-review-team',
-          name: 'Code review team',
+          name: 'Code reviews',
           summary: 'Reviews every pull request',
           description: expect.any(String),
           connections: { github: 'required', slack: 'optional' },
@@ -1717,7 +1717,7 @@ describe('agent teams', () => {
     const saved = await saveFiles(factory.id, member, { baseVersion: 1, files: both });
     expect(saved).toMatchObject({ status: 201, body: { version: { version: 2 } } });
     // The template's factory.yml names the factory now.
-    expect(await factoriesSeenBy(member)).toEqual(['Code review team']);
+    expect(await factoriesSeenBy(member)).toEqual(['Code reviews']);
 
     const broken = [
       ...both,

@@ -1753,19 +1753,18 @@ store in `adapters/persistence/runs.ts` and the routes in
   through the `MembershipReader` (`workspaceIds`, `memberIds`): the code
   review team (`seedCodeReviewTeam`, `application/seedTemplates.ts`), a
   factory on each workspace's first team with the name and alias the
-  template's own `factory.yml` gives (`Code review team`,
-  `code-review-team`), whose latest files are exactly
-  `CODE_REVIEW_TEAM_FILES`, made when missing (born with its `factory.yml`, as
-  any factory) and saved again only when they differ, after
-  `checkFactoryFiles`; and agent runs of it, each a cloud session and its run
-  as the app records them
+  template's own `factory.yml` gives (`Code reviews`, `code-reviews`),
+  whose latest files are exactly `CODE_REVIEW_TEAM_FILES`, made when missing
+  (born with its `factory.yml`, as any factory) and saved again only when they
+  differ, after `checkFactoryFiles`; and agent runs of it, each a cloud
+  session and its run as the app records them
   (`agentRunRecord`): a finished one (`seedDemoAgentRun`: a stopped session
   holding the orchestrator's report, `demo-agent-run-<workspace>`), and two
   that never ran, so none claims a conversation that is not there (one
   failed with no runner online, one a person stopped while it started,
   `demo-agent-run-<workspace>-no-runner` and `-stopped`). Each is recorded
   once: seeding again leaves a session already there as it is. A workspace
-  whose `Code review team` (by name, or else by alias) belongs to another
+  whose `Code reviews` (by name, or else by alias) belongs to another
   team, or where another factory has the name or alias, is left alone. It
   refuses any database but a PGlite folder (`seedRefusal`, in `config.ts`), and
   refuses while anything listens on the configuration's `PORT`, on

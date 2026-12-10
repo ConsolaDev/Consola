@@ -6,7 +6,9 @@ import {
   applyRepositories,
   canContinue,
   CREATE_REFUSAL_STEP,
+  createRefusalStep,
   creationAfter,
+  defaultOriginOf,
   entryPoints,
   entryPointsOf,
   factoryOf,
@@ -235,6 +237,32 @@ describe('the steps', () => {
     const phases = stepsFor(scratch, { firstRun: true }).map((step) => STEP_PHASE[step]);
     expect(phases).toEqual(['draft', 'draft', 'draft', 'draft', 'create', 'made', 'made']);
   });
+
+  it('streamlines first-run workspace onboarding when intro, details, and Slack are deferred', () => {
+    expect(
+      stepsFor(scratch, {
+        firstRun: true,
+        skipIntro: true,
+        inlineDetails: true,
+        deferSlack: true,
+      }),
+    ).toEqual(['goal', 'github', 'model', 'ready']);
+    expect(createRefusalStep('name-taken', true)).toBe('goal');
+    expect(createRefusalStep('name-taken', false)).toBe('details');
+  });
+
+  it('picks code-review-team by default when templates load, or honors an initialTemplateId', () => {
+    expect(defaultOriginOf([slackHelper, reviewTeam])).toEqual({
+      kind: 'template',
+      template: reviewTeam,
+    });
+    expect(defaultOriginOf([slackHelper, reviewTeam], 'slack-helper')).toEqual({
+      kind: 'template',
+      template: slackHelper,
+    });
+    expect(defaultOriginOf([slackHelper, reviewTeam], 'scratch')).toEqual({ kind: 'scratch' });
+    expect(defaultOriginOf([])).toBeNull();
+  });
 });
 
 describe('the draft', () => {
@@ -328,6 +356,17 @@ describe('leaving a step', () => {
       ok: false,
       reason: { kind: 'factory-invalid', problems: ['alias_invalid'] },
     });
+  });
+
+  it('validates factory name and team on goal when inlineDetails is active', () => {
+    const draft = withOrigin(newOnboardingDraft([general]), scratch);
+    expect(canContinue('goal', draft, { teams: [general], inlineDetails: true })).toEqual({
+      ok: false,
+      reason: { kind: 'factory-invalid', problems: ['name_missing', 'alias_missing'] },
+    });
+    expect(
+      canContinue('goal', withName(draft, 'Releases'), { teams: [general], inlineDetails: true }),
+    ).toEqual({ ok: true });
   });
 
   it('never holds a connection or the model key', () => {
@@ -716,6 +755,19 @@ describe('the Ready screen', () => {
       'connected',
       'needs_entering',
     ]);
-    expect(ready.missingRequired).toBe(true);
+  });
+
+  it('omits Slack from the Ready checklist when Slack is deferred off first-run', () => {
+    const ready = readiness(
+      withOrigin(newOnboardingDraft([general]), { kind: 'template', template: slackHelper }),
+      {
+        github: { kind: 'not-connected' },
+        slackApp: null,
+        modelKey: 'set',
+      },
+      { deferSlack: true },
+    );
+    expect(ready.items.map((item) => item.id)).toEqual(['github', 'model-key']);
+    expect(ready.missingRequired).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { goToGitHub, takeGitHubReturn } from './gitHubRedirect';
+import { goToGitHub, hasGitHubReturn, takeGitHubReturn } from './gitHubRedirect';
 
 /** The tests run in Node, so the page's `window` is a stand-in with just what the module reads. */
 function pageAt(href: string) {
@@ -64,6 +64,19 @@ describe('takeGitHubReturn', () => {
     const { replaceState } = pageAt('http://localhost:5175/?choice=x.y#/settings/connections');
     expect(takeGitHubReturn()).toBeNull();
     expect(replaceState).toHaveBeenCalledWith(null, '', '/#/settings/connections');
+  });
+});
+
+describe('hasGitHubReturn', () => {
+  it('peeks at github or choice query params without mutating history', () => {
+    const { replaceState } = pageAt(
+      'http://localhost:5175/?github=choose&choice=tok#/settings/connections',
+    );
+    expect(hasGitHubReturn()).toBe(true);
+    expect(replaceState).not.toHaveBeenCalled();
+
+    pageAt('http://localhost:5175/?tab=1#/overview');
+    expect(hasGitHubReturn()).toBe(false);
   });
 });
 

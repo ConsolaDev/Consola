@@ -33,10 +33,13 @@ import { onRunsAddressChange } from '../services/runsAddress';
 import { isNarrowWindow, onNarrowWindowChange } from '../services/viewport';
 import { Crumbs } from './Crumbs';
 import { FactoryOnboarding } from './FactoryOnboarding';
+import type { OnboardingResume } from './FactoryOnboarding';
 import { FactoriesContext } from './factoriesContext';
-import type { HeldFactories } from './factoriesContext';
+import type { CreateFactoryOptions, HeldFactories } from './factoriesContext';
 import { FactoryGroup } from './FactoryGroup';
 import { FactoryView, factoryLayout } from './FactoryView';
+import { GitHubReturnContext } from './gitHubReturnContext';
+import type { SheetGitHubReturn } from './gitHubReturnContext';
 import { PanelToggle } from './PanelToggle';
 import { Rail } from './Rail';
 import { RAIL_SECTIONS } from './railSections';
@@ -133,6 +136,16 @@ function usePickedFactory(workspaceId: string): [string | null, (factoryId: stri
  * that page. An address that opens Settings directly (the API's GitHub callback) has the first
  * section behind it.
  */
+/** Non-Settings GitHub OAuth return handed from `App` to `Dashboard`. */
+export type DashboardGitHubArrival =
+  | {
+      kind: 'factory-dialog';
+      workspaceId: string;
+      firstRun: boolean;
+      resume: OnboardingResume;
+    }
+  | SheetGitHubReturn;
+
 export function Dashboard({
   me,
   workspace,
@@ -140,11 +153,15 @@ export function Dashboard({
   onSwitched,
   onCreate,
   invites,
+  initialGitHubReturn = null,
+  onClearGitHubReturn,
 }: Omit<SectionProps, 'onWorkspaceChanged'> & {
   workspaces: MyWorkspace[] | null;
   onSwitched: () => Promise<void>;
   onCreate: () => void;
   invites: MyInvitation[] | null;
+  initialGitHubReturn?: DashboardGitHubArrival | null;
+  onClearGitHubReturn?: () => void;
 }) {
   const address = useHash();
   // An address of the Sessions section, which is gone, leads to Runs, in place of itself.
@@ -178,8 +195,37 @@ export function Dashboard({
         : factories.state,
     [factories.state, stars.presses],
   );
-  // New factory open, with the name it opened with, and the factory once it is made.
-  const [creating, setCreating] = useState<{ name: string; made: Factory | null } | null>(null);
+  // New factory open, with the name/template it opened with, optional resumed GitHub OAuth state,
+  // and the factory once it is made.
+  const [creating, setCreating] = useState<{
+    name: string;
+    templateId?: string;
+    firstRun?: boolean;
+    resume?: OnboardingResume;
+    made: Factory | null;
+  } | null>(() =>
+    initialGitHubReturn?.kind === 'factory-dialog' &&
+    initialGitHubReturn.workspaceId === workspace.id
+      ? {
+          name: initialGitHubReturn.resume.snapshot.factoryName,
+          templateId: initialGitHubReturn.resume.snapshot.originId ?? undefined,
+          firstRun: initialGitHubReturn.firstRun,
+          resume: initialGitHubReturn.resume,
+          made: null,
+        }
+      : null,
+  );
+  const sheetGitHubReturn: SheetGitHubReturn | null =
+    initialGitHubReturn !== null && initialGitHubReturn.kind !== 'factory-dialog'
+      ? initialGitHubReturn
+      : null;
+  const clearSheetGitHubReturn = useCallback(() => {
+    onClearGitHubReturn?.();
+  }, [onClearGitHubReturn]);
+  const gitHubReturnContext = useMemo(
+    () => ({ pending: sheetGitHubReturn, clear: clearSheetGitHubReturn }),
+    [sheetGitHubReturn, clearSheetGitHubReturn],
+  );
   const listed = shownState?.kind === 'listed' ? shownState : null;
   // The teams the list last named in this workspace. New factory keeps them while a read fails
   // (the one it asks for after a refused create, say), rather than close and lose the draft.
@@ -211,7 +257,17 @@ export function Dashboard({
     run,
   });
 
-  const create = (name?: string) => setCreating({ name: name ?? '', made: null });
+  const create = (options?: CreateFactoryOptions) => {
+    if (typeof options === 'string') {
+      setCreating({ name: options, made: null });
+    } else {
+      setCreating({
+        name: options?.name ?? '',
+        templateId: options?.templateId,
+        made: null,
+      });
+    }
+  };
   const pickFactory = (factory: NamedFactory) => {
     keepPicked(factory.id);
     openHash(destinationOfPick(place, factory.id));
@@ -345,18 +401,20 @@ export function Dashboard({
             data-layout={openFactory ? factoryLayout(openFactory.page) : section.layout}
           >
             <FactoriesContext value={held}>
-              <SheetPage
-                me={me}
-                workspace={workspace}
-                onWorkspaceChanged={onSwitched}
-                section={section}
-                factoryId={openFactory?.factoryId ?? null}
-                factoryPage={openFactory?.page ?? null}
-                factoryAutomation={openFactory?.automation ?? null}
-                opening={moved !== null ? 'Opening Runs…' : null}
-                factories={factories.state}
-                onFactoriesChanged={factories.reload}
-              />
+              <GitHubReturnContext value={gitHubReturnContext}>
+                <SheetPage
+                  me={me}
+                  workspace={workspace}
+                  onWorkspaceChanged={onSwitched}
+                  section={section}
+                  factoryId={openFactory?.factoryId ?? null}
+                  factoryPage={openFactory?.page ?? null}
+                  factoryAutomation={openFactory?.automation ?? null}
+                  opening={moved !== null ? 'Opening Runs…' : null}
+                  factories={factories.state}
+                  onFactoriesChanged={factories.reload}
+                />
+              </GitHubReturnContext>
             </FactoriesContext>
           </main>
         </div>
@@ -376,19 +434,22 @@ export function Dashboard({
       )}
       {creating && (teams || creating.made) && (
         <FactoryOnboarding
-          key={workspace.id}
+          key={`${workspace.id}-${creating.templateId ?? ''}-${creating.resume ? 'resume' : 'new'}`}
           teams={teams ?? []}
           workspace={workspace}
           initialName={creating.name}
-          firstRun={listed?.factories.length === 0}
+          initialTemplateId={creating.templateId}
+          initialResume={creating.resume ?? null}
+          firstRun={creating.firstRun ?? listed?.factories.length === 0}
           onStale={factories.reload}
           onMade={(factory) => {
             setCreating((last) => last && { ...last, made: factory });
             void factories.reload();
           }}
           onClose={(destination) => {
-            const { made } = creating;
+            const { made, resume } = creating;
             setCreating(null);
+            if (resume) onClearGitHubReturn?.();
             if (made === null) return;
             keepPicked(made.id);
             openHash(destination ?? hashOfFactoryPage(made.id));

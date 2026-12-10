@@ -17,16 +17,22 @@ import {
   DESCRIBED_WORDS,
   DETAILS_LEDE,
   DETAILS_TITLE,
+  GOAL_FIRST_LEDE,
+  GOAL_FIRST_TITLE,
   GOAL_LEDE,
   GOAL_LIST_LABEL,
   GOAL_SEARCH_LABEL,
   GOAL_SEARCH_PLACEHOLDER,
   GOAL_TITLE,
+  HOW_FACTORIES_WORK,
+  INLINE_FACTORY_NAME_LABEL,
+  inlineTeamNote,
   INTRO_SLIDES,
   NAME_LABEL,
   NAME_PLACEHOLDER,
   noGoalMatches,
   ownedByWords,
+  PRIMER_POINTS,
   TEAM_LABEL,
   TEMPLATES_LOADING_WORDS,
   templatesUnreadWords,
@@ -75,12 +81,23 @@ type OriginOption = Extract<GoalOption, { kind: 'origin' }>;
  * arrows, Home and End move the choice, and Enter goes on with it. A search that hides the choice
  * moves it to the first row it shows (`shownGoal`), so the picture always shows what Enter takes.
  */
+export type InlineGoalDetails = {
+  name: string;
+  teamName: string | null;
+  problems: readonly NewFactoryProblem[] | null;
+  apiWords: FactoryFormMessages | null;
+  onName: (name: string) => void;
+};
+
 export function GoalStep({
   headingId,
   templates,
   chosen,
   query,
   words,
+  firstWorkspace = false,
+  inlineDetails = null,
+  showPrimer = false,
   onChoose,
   onQuery,
   onRetry,
@@ -92,12 +109,20 @@ export function GoalStep({
   query: string;
   /** Why the step cannot be left yet, once the person tried. */
   words: string | null;
+  /** True during first-run full-canvas workspace onboarding. */
+  firstWorkspace?: boolean;
+  /** When present, renders the factory name input inline under the templates list. */
+  inlineDetails?: InlineGoalDetails | null;
+  /** Shows the concise 3-point primer under the templates list. */
+  showPrimer?: boolean;
   onChoose: (origin: Origin) => void;
   onQuery: (query: string) => void;
   onRetry: () => Promise<void>;
 }) {
   const listId = useId();
+  const inlineNameId = useId();
   const search = useRef<HTMLInputElement>(null);
+  const inlineNameInput = useRef<HTMLInputElement>(null);
   const [retrying, setRetrying] = useState(false);
   const listed = templates?.kind === 'listed' ? templates.templates : [];
   const options = goalOptions(listed, query, DESCRIBED_WORDS);
@@ -106,7 +131,24 @@ export function GoalStep({
   const shownId = shown?.id ?? null;
   const optionId = (id: string) => `${listId}-${id}`;
 
+  const inlineMessages: FactoryFormMessages =
+    inlineDetails == null
+      ? {}
+      : inlineDetails.problems
+        ? { ...messagesForFactoryProblems(inlineDetails.problems), ...inlineDetails.apiWords }
+        : { ...inlineDetails.apiWords };
+  const inlineNameError =
+    inlineMessages.name ??
+    inlineMessages.alias ??
+    inlineMessages.team ??
+    inlineMessages.form ??
+    null;
+
   useEffect(() => search.current?.focus(), []);
+
+  useEffect(() => {
+    if (inlineNameError) inlineNameInput.current?.focus();
+  }, [inlineNameError]);
 
   // The choice follows the row shown, as the search or the templates' arrival hides it.
   const shownOrigin = shown?.origin ?? null;
@@ -152,8 +194,8 @@ export function GoalStep({
 
   return (
     <>
-      <StepHeading id={headingId} title={GOAL_TITLE}>
-        {GOAL_LEDE}
+      <StepHeading id={headingId} title={firstWorkspace ? GOAL_FIRST_TITLE : GOAL_TITLE}>
+        {firstWorkspace ? GOAL_FIRST_LEDE : GOAL_LEDE}
       </StepHeading>
       <div className="fo-search">
         <Search size={14} aria-hidden="true" />
@@ -231,7 +273,43 @@ export function GoalStep({
           {noGoalMatches(query.trim())}
         </p>
       )}
-      {words && (
+      {inlineDetails && (
+        <div className="fo-inline-name field">
+          <label className="label" htmlFor={inlineNameId}>
+            {INLINE_FACTORY_NAME_LABEL}
+            {inlineDetails.teamName && (
+              <span className="fo-inline-team"> {inlineTeamNote(inlineDetails.teamName)}</span>
+            )}
+          </label>
+          <input
+            ref={inlineNameInput}
+            id={inlineNameId}
+            className="fo-input fo-input-compact"
+            type="text"
+            value={inlineDetails.name}
+            placeholder={NAME_PLACEHOLDER}
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={inlineNameError ? true : undefined}
+            aria-describedby={inlineNameError ? `${inlineNameId}-error` : undefined}
+            onChange={(event) => inlineDetails.onName(event.target.value)}
+          />
+          {inlineNameError && (
+            <p id={`${inlineNameId}-error`} className="fo-error" role="alert">
+              {inlineNameError}
+            </p>
+          )}
+        </div>
+      )}
+      {showPrimer && (
+        <section className="fo-primer" aria-label={HOW_FACTORIES_WORK}>
+          <strong className="fo-primer-title">{HOW_FACTORIES_WORK}</strong>
+          {PRIMER_POINTS.map((point) => (
+            <span key={point}>{point}</span>
+          ))}
+        </section>
+      )}
+      {words && !inlineNameError && (
         <p className="fo-error" role="alert">
           {words}
         </p>
