@@ -508,50 +508,71 @@ const makeReconcile = <R>(input: {
       const previousOrder = [...previousEntries.keys()];
       const nextOrder: ProviderInstanceId[] = [];
 
-      for (const [rawInstanceId, entry] of nextRaw) {
-        const instanceId = ProviderInstanceId.make(rawInstanceId);
-        nextOrder.push(instanceId);
-
-        const existing = previousEntries.get(instanceId);
-        if (existing !== undefined && !replacedIds.has(instanceId)) {
-          if (entryEqual(existing.entry, entry)) {
-            builtEntries.set(instanceId, existing);
-          } else {
-            existing.setPresentation(entry);
-            builtEntries.set(instanceId, { ...existing, entry });
-            presentationChanged = true;
-            if (existing.entry.usageAccess !== entry.usageAccess) {
-              const { snapshot } = existing.instance;
-              yield* (snapshot.refreshUsage ?? snapshot.refresh).pipe(
-                Effect.ignore,
-                Effect.forkIn(existing.scope),
-              );
+      const resolvedEntries = yield* Effect.forEach(
+        nextRaw,
+        ([rawInstanceId, entry]) =>
+          Effect.gen(function* () {
+            const instanceId = ProviderInstanceId.make(rawInstanceId);
+            const existing = previousEntries.get(instanceId);
+            if (existing !== undefined && !replacedIds.has(instanceId)) {
+              if (entryEqual(existing.entry, entry)) {
+                return {
+                  instanceId,
+                  kind: 'existing' as const,
+                  live: existing,
+                  presentationChanged: false,
+                };
+              }
+              existing.setPresentation(entry);
+              if (existing.entry.usageAccess !== entry.usageAccess) {
+                const { snapshot } = existing.instance;
+                yield* (snapshot.refreshUsage ?? snapshot.refresh).pipe(
+                  Effect.ignore,
+                  Effect.forkIn(existing.scope),
+                );
+              }
+              return {
+                instanceId,
+                kind: 'existing' as const,
+                live: { ...existing, entry },
+                presentationChanged: true,
+              };
             }
-          }
-          continue;
-        }
-        const parked = parkedSnapshot(instanceId, entry);
-        if (parked !== undefined) {
-          builtUnavailable.set(instanceId, parked);
-          builtSecretsUnreadable.set(instanceId, entry);
-          continue;
-        }
+            const parked = parkedSnapshot(instanceId, entry);
+            if (parked !== undefined) {
+              return { instanceId, kind: 'parked' as const, entry, snapshot: parked };
+            }
+            const result = yield* buildEntry({
+              driversById,
+              blockedReason,
+              parentScope,
+              instanceId,
+              rawInstanceId,
+              entry,
+              deferSecrets,
+              carriedSecrets: carried.get(instanceId),
+            });
+            return { instanceId, kind: 'built' as const, entry, result };
+          }),
+        { concurrency: 'unbounded' },
+      );
 
-        const result = yield* buildEntry({
-          driversById,
-          blockedReason,
-          parentScope,
-          instanceId,
-          rawInstanceId,
-          entry,
-          deferSecrets,
-          carriedSecrets: carried.get(instanceId),
-        });
-        if (result.kind === 'live') {
-          builtEntries.set(instanceId, result.live);
+      for (const resolved of resolvedEntries) {
+        const { instanceId } = resolved;
+        nextOrder.push(instanceId);
+        if (resolved.kind === 'existing') {
+          builtEntries.set(instanceId, resolved.live);
+          if (resolved.presentationChanged) presentationChanged = true;
+        } else if (resolved.kind === 'parked') {
+          builtUnavailable.set(instanceId, resolved.snapshot);
+          builtSecretsUnreadable.set(instanceId, resolved.entry);
+        } else if (resolved.result.kind === 'live') {
+          builtEntries.set(instanceId, resolved.result.live);
         } else {
-          builtUnavailable.set(instanceId, result.snapshot);
-          if (result.secretsUnreadable) builtSecretsUnreadable.set(instanceId, entry);
+          builtUnavailable.set(instanceId, resolved.result.snapshot);
+          if (resolved.result.secretsUnreadable) {
+            builtSecretsUnreadable.set(instanceId, resolved.entry);
+          }
         }
       }
 

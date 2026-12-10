@@ -496,19 +496,27 @@ export const layer = Layer.effect(
     const bootSources = bootInstances.map(buildSnapshotSource);
     const fallbackProviders = yield* loadProviders(bootSources);
     const fallbackByInstance = new Map<ProviderInstanceId, ServerProvider>();
+    const bootSnapshotsByInstance = new Map<ProviderInstance, ServerProvider>();
     for (let index = 0; index < fallbackProviders.length; index++) {
       const provider = fallbackProviders[index];
       const source = bootSources[index];
-      if (provider === undefined || source === undefined) {
+      const instance = bootInstances[index];
+      if (provider === undefined || source === undefined || instance === undefined) {
         continue;
       }
       fallbackByInstance.set(source.instanceId, provider);
+      bootSnapshotsByInstance.set(instance, provider);
     }
     // Read after the snapshots: a snapshot read as awaiting is the pre-check placeholder.
+    const awaitingFlags = yield* Effect.forEach(
+      bootInstances,
+      (instance) => instance.snapshot.isAwaitingFirstCheck ?? Effect.succeed(false),
+      { concurrency: 'unbounded' },
+    );
     const awaitingBootInstances = new Set<ProviderInstance>();
-    for (const instance of bootInstances) {
-      if (yield* instance.snapshot.isAwaitingFirstCheck ?? Effect.succeed(false)) {
-        awaitingBootInstances.add(instance);
+    for (let index = 0; index < bootInstances.length; index++) {
+      if (awaitingFlags[index]) {
+        awaitingBootInstances.add(bootInstances[index]!);
       }
     }
 
@@ -1032,148 +1040,160 @@ export const layer = Layer.effect(
       return yield* instance.snapshot.resolveMaintenance(options);
     });
 
-    const syncLiveSources = syncSemaphore.withPermits(1)(
-      Effect.gen(function* () {
-        const instances = yield* instanceRegistry.listInstances;
-        const unavailableProviders = yield* instanceRegistry.listUnavailable;
-        const nextByInstance = new Map<ProviderInstanceId, ProviderInstance>(
-          instances.map((instance) => [instance.instanceId, instance] as const),
-        );
-        const knownInstanceIds = new Set<ProviderInstanceId>(nextByInstance.keys());
-        for (const provider of unavailableProviders) {
-          knownInstanceIds.add(snapshotInstanceKey(provider));
-        }
-        const previousSubs = yield* Ref.get(liveSubsRef);
-
-        const carriedOver = new Map<ProviderInstanceId, ProviderInstance>();
-        for (const [instanceId, previousInstance] of previousSubs) {
-          const nextInstance = nextByInstance.get(instanceId);
-          if (nextInstance !== undefined && nextInstance === previousInstance) {
-            carriedOver.set(instanceId, previousInstance);
+    const syncLiveSources = (
+      initialBootSnapshots?: ReadonlyMap<ProviderInstance, ServerProvider>,
+    ) =>
+      syncSemaphore.withPermits(1)(
+        Effect.gen(function* () {
+          const instances = yield* instanceRegistry.listInstances;
+          const unavailableProviders = yield* instanceRegistry.listUnavailable;
+          const nextByInstance = new Map<ProviderInstanceId, ProviderInstance>(
+            instances.map((instance) => [instance.instanceId, instance] as const),
+          );
+          const knownInstanceIds = new Set<ProviderInstanceId>(nextByInstance.keys());
+          for (const provider of unavailableProviders) {
+            knownInstanceIds.add(snapshotInstanceKey(provider));
           }
-        }
+          const previousSubs = yield* Ref.get(liveSubsRef);
 
-        const newlyAdded: Array<readonly [ProviderInstanceId, ProviderInstance]> = [];
-        for (const [instanceId, instance] of nextByInstance) {
-          if (carriedOver.has(instanceId)) {
-            continue;
+          const carriedOver = new Map<ProviderInstanceId, ProviderInstance>();
+          for (const [instanceId, previousInstance] of previousSubs) {
+            const nextInstance = nextByInstance.get(instanceId);
+            if (nextInstance !== undefined && nextInstance === previousInstance) {
+              carriedOver.set(instanceId, previousInstance);
+            }
           }
-          newlyAdded.push([instanceId, instance] as const);
-        }
 
-        const rebuiltInstanceIds = new Set(
-          newlyAdded
-            .map(([instanceId]) => instanceId)
-            .filter((instanceId) => previousSubs.has(instanceId)),
-        );
-        if (rebuiltInstanceIds.size > 0) {
+          const newlyAdded: Array<readonly [ProviderInstanceId, ProviderInstance]> = [];
+          for (const [instanceId, instance] of nextByInstance) {
+            if (carriedOver.has(instanceId)) {
+              continue;
+            }
+            newlyAdded.push([instanceId, instance] as const);
+          }
+
+          const rebuiltInstanceIds = new Set(
+            newlyAdded
+              .map(([instanceId]) => instanceId)
+              .filter((instanceId) => previousSubs.has(instanceId)),
+          );
+          if (rebuiltInstanceIds.size > 0) {
+            const [previousProviders, providers] = yield* Ref.modify(
+              providersRef,
+              (previousProviders) => {
+                const providers = previousProviders.map((provider) => {
+                  if (!rebuiltInstanceIds.has(provider.instanceId)) return provider;
+                  const { workspaceSnapshots: _workspaceSnapshots, ...machineSnapshot } = provider;
+                  return machineSnapshot;
+                });
+                return [[previousProviders, providers] as const, providers];
+              },
+            );
+            if (haveProvidersChanged(previousProviders, providers)) {
+              yield* PubSub.publish(changesPubSub, providers);
+            }
+          }
+
+          // Subscribe before reading so a probe completing mid-sync is observed by at least one path.
+          for (const [, instance] of newlyAdded) {
+            const source = buildSnapshotSource(instance);
+            yield* Stream.runForEach(source.streamChanges, (provider) =>
+              correlateSnapshotWithSource(source, provider).pipe(Effect.flatMap(syncProvider)),
+            ).pipe(Effect.forkScoped);
+            if (instance.workspaceRescans) {
+              yield* Stream.runForEach(instance.workspaceRescans, (cwd) =>
+                Queue.offer(workspaceRescans, { instance, cwd }),
+              ).pipe(Effect.forkScoped);
+            }
+          }
+          yield* Effect.yieldNow;
+
+          yield* Effect.forEach(
+            newlyAdded,
+            ([, instance]) =>
+              Effect.gen(function* () {
+                const isAwaitingBoot = awaitingBootInstances.has(instance);
+                // Boot shows the cached status until this instance's first check publishes a result.
+                if (
+                  isAwaitingBoot &&
+                  (yield* instance.snapshot.isAwaitingFirstCheck ?? Effect.succeed(false))
+                ) {
+                  return yield* refreshCompatibility;
+                }
+                const source = buildSnapshotSource(instance);
+                const bootSnapshot = isAwaitingBoot
+                  ? undefined
+                  : initialBootSnapshots?.get(instance);
+                if (bootSnapshot !== undefined) {
+                  // Already correlated during loadProviders and seeded by boot upsert; avoid a duplicate getSnapshot.
+                  yield* syncProvider(bootSnapshot);
+                  return;
+                }
+                const provider = yield* source.getSnapshot;
+                yield* correlateSnapshotWithSource(source, provider).pipe(
+                  Effect.flatMap(syncProvider),
+                );
+              }).pipe(Effect.ignoreCause({ log: true })),
+            { concurrency: 'unbounded', discard: true },
+          );
+          // A rename keeps the instance live, so its new label only arrives from a fresh read.
+          const published = new Map(
+            (yield* Ref.get(providersRef)).map((provider) => [provider.instanceId, provider]),
+          );
+          yield* Effect.forEach(
+            carriedOver.values(),
+            (instance) =>
+              Effect.gen(function* () {
+                // Its first check publishes the new label anyway; the placeholder must not replace the cache.
+                if (yield* instance.snapshot.isAwaitingFirstCheck ?? Effect.succeed(false)) return;
+                const provider = yield* instance.snapshot.getSnapshot;
+                const previous = published.get(instance.instanceId);
+                if (
+                  previous?.displayName !== provider.displayName ||
+                  previous?.accentColor !== provider.accentColor
+                ) {
+                  yield* syncProvider(provider);
+                }
+              }).pipe(Effect.ignoreCause({ log: true })),
+            { concurrency: 'unbounded', discard: true },
+          );
+          yield* upsertProviders(unavailableProviders, {
+            persist: false,
+            replace: true,
+          });
+
+          const nextSubs = new Map(carriedOver);
+          for (const [instanceId, instance] of newlyAdded) {
+            nextSubs.set(instanceId, instance);
+          }
+          yield* Ref.set(liveSubsRef, nextSubs);
+
           const [previousProviders, providers] = yield* Ref.modify(
             providersRef,
             (previousProviders) => {
-              const providers = previousProviders.map((provider) => {
-                if (!rebuiltInstanceIds.has(provider.instanceId)) return provider;
-                const { workspaceSnapshots: _workspaceSnapshots, ...machineSnapshot } = provider;
-                return machineSnapshot;
-              });
+              const providers = orderProviderSnapshots(
+                previousProviders.filter((provider) =>
+                  knownInstanceIds.has(snapshotInstanceKey(provider)),
+                ),
+              );
               return [[previousProviders, providers] as const, providers];
             },
           );
           if (haveProvidersChanged(previousProviders, providers)) {
             yield* PubSub.publish(changesPubSub, providers);
           }
-        }
-
-        // Subscribe before reading so a probe completing mid-sync is observed by at least one path.
-        for (const [, instance] of newlyAdded) {
-          const source = buildSnapshotSource(instance);
-          yield* Stream.runForEach(source.streamChanges, (provider) =>
-            correlateSnapshotWithSource(source, provider).pipe(Effect.flatMap(syncProvider)),
-          ).pipe(Effect.forkScoped);
-          if (instance.workspaceRescans) {
-            yield* Stream.runForEach(instance.workspaceRescans, (cwd) =>
-              Queue.offer(workspaceRescans, { instance, cwd }),
-            ).pipe(Effect.forkScoped);
-          }
-        }
-        yield* Effect.yieldNow;
-
-        yield* Effect.forEach(
-          newlyAdded,
-          ([, instance]) =>
-            Effect.gen(function* () {
-              const source = buildSnapshotSource(instance);
-              const provider = yield* source.getSnapshot;
-              // Boot shows the cached status until this instance's first check publishes a result.
-              if (
-                awaitingBootInstances.has(instance) &&
-                (yield* instance.snapshot.isAwaitingFirstCheck ?? Effect.succeed(false))
-              ) {
-                return yield* refreshCompatibility;
+          yield* Ref.update(maintenanceActionStatesRef, (previous) => {
+            const next = new Map(previous);
+            for (const instanceId of previous.keys()) {
+              if (!knownInstanceIds.has(instanceId)) {
+                next.delete(instanceId);
               }
-              yield* correlateSnapshotWithSource(source, provider).pipe(
-                Effect.flatMap(syncProvider),
-              );
-            }).pipe(Effect.ignoreCause({ log: true })),
-          { concurrency: 'unbounded', discard: true },
-        );
-        // A rename keeps the instance live, so its new label only arrives from a fresh read.
-        const published = new Map(
-          (yield* Ref.get(providersRef)).map((provider) => [provider.instanceId, provider]),
-        );
-        yield* Effect.forEach(
-          carriedOver.values(),
-          (instance) =>
-            Effect.gen(function* () {
-              // Its first check publishes the new label anyway; the placeholder must not replace the cache.
-              if (yield* instance.snapshot.isAwaitingFirstCheck ?? Effect.succeed(false)) return;
-              const provider = yield* instance.snapshot.getSnapshot;
-              const previous = published.get(instance.instanceId);
-              if (
-                previous?.displayName !== provider.displayName ||
-                previous?.accentColor !== provider.accentColor
-              ) {
-                yield* syncProvider(provider);
-              }
-            }).pipe(Effect.ignoreCause({ log: true })),
-          { concurrency: 'unbounded', discard: true },
-        );
-        yield* upsertProviders(unavailableProviders, {
-          persist: false,
-          replace: true,
-        });
-
-        const nextSubs = new Map(carriedOver);
-        for (const [instanceId, instance] of newlyAdded) {
-          nextSubs.set(instanceId, instance);
-        }
-        yield* Ref.set(liveSubsRef, nextSubs);
-
-        const [previousProviders, providers] = yield* Ref.modify(
-          providersRef,
-          (previousProviders) => {
-            const providers = orderProviderSnapshots(
-              previousProviders.filter((provider) =>
-                knownInstanceIds.has(snapshotInstanceKey(provider)),
-              ),
-            );
-            return [[previousProviders, providers] as const, providers];
-          },
-        );
-        if (haveProvidersChanged(previousProviders, providers)) {
-          yield* PubSub.publish(changesPubSub, providers);
-        }
-        yield* Ref.update(maintenanceActionStatesRef, (previous) => {
-          const next = new Map(previous);
-          for (const instanceId of previous.keys()) {
-            if (!knownInstanceIds.has(instanceId)) {
-              next.delete(instanceId);
             }
-          }
-          return next;
-        });
-      }),
-    );
-    const syncLiveSourcesAndContinue = syncLiveSources.pipe(
+            return next;
+          });
+        }),
+      );
+    const syncLiveSourcesAndContinue = syncLiveSources().pipe(
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) {
           return Effect.interrupt;
@@ -1193,7 +1213,7 @@ export const layer = Layer.effect(
       { publish: false },
     );
     const instanceChanges = yield* instanceRegistry.subscribeChanges;
-    yield* syncLiveSources;
+    yield* syncLiveSources(bootSnapshotsByInstance);
     yield* Stream.runForEach(
       Stream.fromSubscription(instanceChanges),
       () => syncLiveSourcesAndContinue,

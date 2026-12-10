@@ -593,10 +593,10 @@ export const readManagedPolicy = Effect.fn('readManagedPolicy')(function* (
   knownDrivers: readonly string[] = [],
 ) {
   const filePath = managedPolicyPath(platform);
-  const [platformPolicy, file] = yield* Effect.all([
-    readPlatformPolicy(platform, knownDrivers),
-    readManagedPolicyFile(filePath),
-  ]);
+  const [platformPolicy, file] = yield* Effect.all(
+    [readPlatformPolicy(platform, knownDrivers), readManagedPolicyFile(filePath)],
+    { concurrency: 'unbounded' },
+  );
   if (platformPolicy !== undefined && file !== undefined) {
     return yield* new ManagedPolicyFileError({
       path: platformPolicy.source,

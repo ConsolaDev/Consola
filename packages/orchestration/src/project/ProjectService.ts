@@ -621,6 +621,10 @@ export const make = Effect.gen(function* () {
         undefined,
         saveProjectSettings(input.projectId, { scripts: input.scripts }),
       );
+      folderSyncDue.set(
+        input.projectId,
+        (yield* Clock.currentTimeMillis) + FOLDER_SYNC_INTERVAL_MS,
+      );
       yield* projectEnrichment.invalidate([workspaceRoot]);
       return yield* readCommitted(input.projectId);
     },

@@ -438,14 +438,12 @@ export const readServerSettingsFromDisk = Effect.gen(function* () {
     Option.isNone(raw) ? managed.defaults : decodeSettingsFile(raw.value, managed).settings,
   );
 }).pipe(Effect.withSpan('ServerSettings.readServerSettingsFromDisk'));
-const LegacyProviderSettingsJson = fromLenientJson(
-  Schema.Struct({
-    providers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
-    bitbucket: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
-    github: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
-  }),
-);
-const decodeLegacyProviderSettingsJsonExit = Schema.decodeUnknownExit(LegacyProviderSettingsJson);
+const LegacyProviderSettings = Schema.Struct({
+  providers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+  bitbucket: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+  github: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+});
+const decodeLegacyProviderSettingsExit = Schema.decodeUnknownExit(LegacyProviderSettings);
 
 /**
  * A settings file as the server reads it: its settings, or the defaults when the file or its
@@ -459,7 +457,7 @@ function decodeSettingsFile(
   const decoded = Exit.isFailure(parsed)
     ? parsed
     : decodePersistedServerSettingsExit(managed.withDefaults(parsed.value));
-  const legacy = decodeLegacyProviderSettingsJsonExit(raw);
+  const legacy = Exit.isFailure(parsed) ? parsed : decodeLegacyProviderSettingsExit(parsed.value);
   const failure = Exit.isFailure(decoded)
     ? decoded.cause
     : Exit.isFailure(legacy)
@@ -875,11 +873,33 @@ const make = Effect.gen(function* () {
     },
   );
 
+  type SettingsFileStamp =
+    | { readonly exists: false }
+    | { readonly exists: true; readonly mtimeMs: number | null; readonly size: number };
+
+  const sameSettingsFileStamp = (a: SettingsFileStamp, b: SettingsFileStamp): boolean => {
+    if (!a.exists && !b.exists) return true;
+    if (!a.exists || !b.exists) return false;
+    return a.mtimeMs !== null && a.mtimeMs === b.mtimeMs && a.size === b.size;
+  };
+
+  const readSettingsFileStamp: Effect.Effect<SettingsFileStamp> = fs.stat(settingsPath).pipe(
+    Effect.map(
+      (info): SettingsFileStamp => ({
+        exists: true,
+        mtimeMs: Option.isSome(info.mtime) ? info.mtime.value.getTime() : null,
+        size: Number(info.size),
+      }),
+    ),
+    Effect.orElseSucceed((): SettingsFileStamp => ({ exists: false })),
+  );
+
   const loadSettingsFromDisk = Effect.gen(function* () {
     let settings = managed.defaults;
     let legacyProviders: Readonly<Record<string, unknown>> | undefined;
     let legacySourceControl: Parameters<typeof migrateLegacySourceControlSettings>[1] = {};
     let parseFailure = Option.none<unknown>();
+    let stamp = yield* readSettingsFileStamp;
 
     if (yield* readConfigExists) {
       const file = decodeSettingsFile(yield* readRawConfig, managed);
@@ -904,32 +924,35 @@ const make = Effect.gen(function* () {
 
     // A file that failed to decode must stay on disk for the user to repair.
     const settingsFileTrusted = Option.isNone(parseFailure);
-    const providerHistory = yield* sql<{
-      readonly providerName: string;
-      readonly providerInstanceId: string | null;
-    }>`
-      SELECT DISTINCT
-        provider_name AS "providerName",
-        provider_instance_id AS "providerInstanceId"
-      FROM projection_thread_sessions
-      WHERE provider_name IN ('cursor', 'grok', 'opencode')
-      UNION
-      SELECT DISTINCT
-        provider_name AS "providerName",
-        provider_instance_id AS "providerInstanceId"
-      FROM provider_session_runtime
-      WHERE provider_name IN ('cursor', 'grok', 'opencode')
-    `.pipe(
-      NodeSqliteClient.readOnly,
-      Effect.mapError(
-        (cause) =>
-          new ServerSettingsError({
-            settingsPath,
-            operation: 'read-provider-history',
-            cause,
-          }),
-      ),
-    );
+    const providerHistory =
+      legacyProviders === undefined
+        ? []
+        : yield* sql<{
+            readonly providerName: string;
+            readonly providerInstanceId: string | null;
+          }>`
+            SELECT DISTINCT
+              provider_name AS "providerName",
+              provider_instance_id AS "providerInstanceId"
+            FROM projection_thread_sessions
+            WHERE provider_name IN ('cursor', 'grok', 'opencode')
+            UNION
+            SELECT DISTINCT
+              provider_name AS "providerName",
+              provider_instance_id AS "providerInstanceId"
+            FROM provider_session_runtime
+            WHERE provider_name IN ('cursor', 'grok', 'opencode')
+          `.pipe(
+            NodeSqliteClient.readOnly,
+            Effect.mapError(
+              (cause) =>
+                new ServerSettingsError({
+                  settingsPath,
+                  operation: 'read-provider-history',
+                  cause,
+                }),
+            ),
+          );
 
     const legacyProjectRows =
       settings.projectSettingsFolded || !settingsFileTrusted
@@ -997,11 +1020,12 @@ const make = Effect.gen(function* () {
       hasLegacySourceControl
     ) {
       yield* writeSettingsAtomically(migrated);
+      stamp = yield* readSettingsFileStamp;
       for (const move of sourceControlMigration.secretMoves) {
         yield* secretStore.remove(move.from).pipe(Effect.ignore);
       }
     }
-    return { settings: migrated, parseFailure };
+    return { settings: migrated, parseFailure, stamp };
   });
 
   const settingsCache = yield* Cache.makeWith((_key: typeof cacheKey) => loadSettingsFromDisk, {
@@ -1349,7 +1373,12 @@ const make = Effect.gen(function* () {
             return materializedExit.value;
           }).pipe(Effect.ensuring(invalidateMaterialized)),
         );
-        yield* Cache.set(settingsCache, cacheKey, { settings: next, parseFailure: Option.none() });
+        const stamp = yield* readSettingsFileStamp;
+        yield* Cache.set(settingsCache, cacheKey, {
+          settings: next,
+          parseFailure: Option.none(),
+          stamp,
+        });
         const resolved = toEffective(materializedNext);
         materialized = { source: next, value: resolved };
         yield* emitChange(next);
@@ -1486,6 +1515,13 @@ const make = Effect.gen(function* () {
 
     const startup = Effect.gen(function* () {
       yield* startWatcher;
+      const cached = yield* Cache.getSuccess(settingsCache, cacheKey);
+      if (Option.isSome(cached)) {
+        const currentStamp = yield* readSettingsFileStamp;
+        if (sameSettingsFileStamp(cached.value.stamp, currentStamp)) {
+          return;
+        }
+      }
       yield* reloadSettings;
     });
 

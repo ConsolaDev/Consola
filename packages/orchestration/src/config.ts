@@ -4,9 +4,11 @@ import * as Effect from 'effect/Effect';
 import * as FileSystem from 'effect/FileSystem';
 import * as Layer from 'effect/Layer';
 import type * as LogLevel from 'effect/LogLevel';
+import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
 import type * as Redacted from 'effect/Redacted';
 import * as Schema from 'effect/Schema';
+import * as Scope from 'effect/Scope';
 
 import type { OtlpEndpointSource } from './contracts/index.ts';
 import { sweepStalePendingAttachments } from './attachmentStore.ts';
@@ -216,13 +218,24 @@ export const ensureServerDirectories = Effect.fn(function* (derivedPaths: Server
       ),
     );
 
-  const swept = sweepStalePendingAttachments({
-    attachmentsDir: derivedPaths.attachmentsDir,
-    nowMs: yield* Clock.currentTimeMillis,
-  });
-  if (swept.deleted > 0) {
-    yield* Effect.logInfo('Removed expired attachment uploads.', { deleted: swept.deleted });
-  }
+  const nowMs = yield* Clock.currentTimeMillis;
+  const scope = yield* Effect.serviceOption(Scope.Scope);
+  const sweepEffect = Effect.promise(() =>
+    sweepStalePendingAttachments({
+      attachmentsDir: derivedPaths.attachmentsDir,
+      nowMs,
+    }),
+  ).pipe(
+    Effect.flatMap((swept) =>
+      swept.deleted > 0
+        ? Effect.logInfo('Removed expired attachment uploads.', { deleted: swept.deleted })
+        : Effect.void,
+    ),
+    Effect.ignore,
+  );
+  yield* Option.isSome(scope)
+    ? Effect.forkIn(sweepEffect, scope.value)
+    : Effect.forkDetach(sweepEffect);
 });
 
 const makeTest = Effect.fn('ServerConfig.makeTest')(function* (

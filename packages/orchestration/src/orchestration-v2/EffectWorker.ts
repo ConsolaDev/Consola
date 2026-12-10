@@ -960,7 +960,11 @@ export const layerWithOptions = (
             return false;
           }
           const effect = claimed.value;
-          // Arm cancellation before rereading durable state to close the read-to-registration race.
+          if (effect.status === 'cancelled') {
+            yield* outbox.clearCancellation(effect.id);
+            return true;
+          }
+          // claimNext already armed the cancellation Deferred and folded any in-flight cancellation.
           const cancellation = outbox
             .awaitCancellation(effect.id)
             .pipe(Effect.as('cancelled' as const));
@@ -977,8 +981,7 @@ export const layerWithOptions = (
               ),
               Duration.millis(Math.max(0, claimedAt - eligibleAt)),
             );
-            // Recheck durable cancellation after registering the Deferred; cancellation may have committed after claim.
-            if (yield* wasCancelled(effect.id)) {
+            if (yield* outbox.isCancellationSignalled(effect.id)) {
               yield* outbox.clearCancellation(effect.id);
               return true;
             }
