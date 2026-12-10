@@ -168,6 +168,129 @@
   font-size: var(--font-size-sm);
 }
 
+/* Prominent inline skip callout on GitHub and Model steps: encourages setting up now while
+   making it obvious the person can skip and finish later without a pill badge. */
+.fo-optional-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--fo-field-bg);
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+
+.fo-optional-callout-icon {
+  display: inline-flex;
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-2);
+}
+
+.fo-optional-callout-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fo-optional-callout strong {
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
+}
+
+.fo-inline-name {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.fo-inline-team {
+  color: var(--text-3);
+  font-weight: var(--font-weight-normal);
+}
+
+.fo-input-compact {
+  height: 36px;
+  padding: 0 11px;
+  font-size: var(--font-size-sm);
+}
+
+.fo-primer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--fo-field-bg);
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+
+.fo-primer-title {
+  color: var(--text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.fo-inline-invite {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fo-inline-invite .fo-row {
+  flex-wrap: nowrap;
+}
+
+.fo-inline-invite-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.fo-inline-invite .button {
+  flex-shrink: 0;
+  height: 36px;
+}
+
+.fo-inline-invite-sent {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fo-optional-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--fo-field-bg);
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.fo-optional-strip-label {
+  color: var(--text);
+  font-weight: var(--font-weight-medium);
+}
+
+.fo-skip-btn {
+  min-height: 36px;
+  padding-inline: 14px;
+  border-radius: 7px;
+}
+
 .fo-row {
   display: flex;
   flex-wrap: wrap;

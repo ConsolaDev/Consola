@@ -98,17 +98,52 @@ export const STEP_PHASE: Record<StepId, 'draft' | 'create' | 'made'> = {
 };
 
 /**
- * The steps, in order. The intro shows only on a person's first factory; GitHub and Slack only
- * when the origin can use them. Before an origin is picked, Start from scratch's needs stand in.
+ * The steps, in order. The intro shows only on a person's first factory (unless skipped); GitHub
+ * and Slack only when the origin can use them (and Slack is deferred in first-run workspace
+ * onboarding). When the factory name sits inline on the Goal step (`inlineDetails`), the separate
+ * `details` step is left out. Before an origin is picked, Start from scratch's needs stand in.
  */
-export function stepsFor(origin: Origin | null, { firstRun }: { firstRun: boolean }): StepId[] {
+export function stepsFor(
+  origin: Origin | null,
+  {
+    firstRun,
+    skipIntro = false,
+    inlineDetails = false,
+    deferSlack = false,
+  }: {
+    firstRun: boolean;
+    skipIntro?: boolean;
+    inlineDetails?: boolean;
+    deferSlack?: boolean;
+  },
+): StepId[] {
   const { connections } = origin ? viewOf(origin) : SCRATCH;
-  const steps: StepId[] = firstRun ? ['intro', 'goal'] : ['goal'];
+  const steps: StepId[] = firstRun && !skipIntro ? ['intro', 'goal'] : ['goal'];
   if (connections.github !== 'unused') steps.push('github');
-  steps.push('details', 'model');
-  if (connections.slack !== 'unused') steps.push('slack');
+  if (!inlineDetails) steps.push('details');
+  steps.push('model');
+  if (!deferSlack && connections.slack !== 'unused') steps.push('slack');
   steps.push('ready');
   return steps;
+}
+
+/**
+ * The origin to pick by default once templates load: an explicitly requested template (or scratch),
+ * else `code-review-team` (or the first listed template) so the preview immediately teaches by
+ * showing a real multi-agent workflow. Null while nothing suitable is available.
+ */
+export function defaultOriginOf(
+  templates: readonly OnboardingTemplate[],
+  initialTemplateId?: string,
+): Origin | null {
+  if (initialTemplateId === SCRATCH.id) return { kind: 'scratch' };
+  if (initialTemplateId !== undefined) {
+    const matched = templates.find((template) => template.id === initialTemplateId);
+    return matched ? { kind: 'template', template: matched } : null;
+  }
+  const preferred =
+    templates.find((template) => template.id === 'code-review-team') ?? templates[0];
+  return preferred ? { kind: 'template', template: preferred } : null;
 }
 
 export type Harness = ModelKeyHarness;
@@ -190,20 +225,33 @@ export type ContinueRefusal =
   | { kind: 'factory-invalid'; problems: NewFactoryProblem[] };
 
 /** What leaving a step reads besides the draft. */
-export type ContinueFacts = { teams: readonly Team[] };
+export type ContinueFacts = {
+  teams: readonly Team[];
+  /** When true, the factory's name sits inline on the Goal step instead of a separate Details step. */
+  inlineDetails?: boolean;
+};
 
 /**
- * Whether a step is answered well enough to leave it. Only the goal (an origin) and the details (a
- * name and team the API would take) can hold the person; a connection can be skipped, and a
- * missing model key is said on the Ready screen.
+ * Whether a step is answered well enough to leave it. Only the goal (an origin, plus the name and
+ * team when `inlineDetails` puts them there) and the details (a name and team the API would take)
+ * can hold the person; a connection can be skipped, and a missing model key is said on the Ready
+ * screen.
  */
 export function canContinue(
   step: StepId,
   draft: OnboardingDraft,
   facts: ContinueFacts,
 ): { ok: true } | { ok: false; reason: ContinueRefusal } {
-  if (step === 'goal' && draft.origin === null) {
-    return { ok: false, reason: { kind: 'origin-missing' } };
+  if (step === 'goal') {
+    if (draft.origin === null) {
+      return { ok: false, reason: { kind: 'origin-missing' } };
+    }
+    if (facts.inlineDetails) {
+      const checked = checkNewFactory(draft, facts.teams);
+      if (!checked.ok) {
+        return { ok: false, reason: { kind: 'factory-invalid', problems: checked.problems } };
+      }
+    }
   }
   if (step === 'details') {
     const checked = checkNewFactory(draft, facts.teams);
@@ -360,6 +408,12 @@ export const CREATE_REFUSAL_STEP: Record<CreateRefusal['kind'], StepId> = {
   unavailable: 'model',
 };
 
+/** Where a refused create sends the person, accounting for inline details on the Goal step. */
+export function createRefusalStep(reason: CreateRefusal['kind'], inlineDetails: boolean): StepId {
+  const step = CREATE_REFUSAL_STEP[reason];
+  return step === 'details' && inlineDetails ? 'goal' : step;
+}
+
 /**
  * Whether Create makes the factory from where the making stands: only before one was asked for,
  * or after the API refused one. A press while one is on its way, or once it is made, sends none.
@@ -494,12 +548,14 @@ function slackReadiness(need: Need, app: Pick<SlackApp, 'state'> | null): Connec
 }
 
 /**
- * The Ready screen's checklist: GitHub, Slack and the harness's model key, each with where it
- * stands and its words, and whether anything the factory cannot work without is missing.
+ * The Ready screen's checklist: GitHub, Slack (unless deferred off the first-run path) and the
+ * harness's model key, each with where it stands and its words, and whether anything the factory
+ * cannot work without is missing.
  */
 export function readiness(
   draft: OnboardingDraft,
   facts: ReadinessFacts,
+  { deferSlack = false }: { deferSlack?: boolean } = {},
 ): { items: ReadinessItem[]; missingRequired: boolean } {
   const { connections } = draft.origin ? viewOf(draft.origin) : SCRATCH;
   const github = gitHubReadiness(connections.github, facts.github);
@@ -515,14 +571,18 @@ export function readiness(
       label: READINESS_LABELS.github,
       words: githubReadinessWords(github, githubRequired, draft.repositories),
     },
-    {
-      id: 'slack',
-      state: slack,
-      required: slackRequired,
-      missing: slackRequired && slack === 'skipped',
-      label: READINESS_LABELS.slack,
-      words: slackReadinessWords(slack, slackRequired),
-    },
+    ...(deferSlack
+      ? []
+      : [
+          {
+            id: 'slack' as const,
+            state: slack,
+            required: slackRequired,
+            missing: slackRequired && slack === 'skipped',
+            label: READINESS_LABELS.slack,
+            words: slackReadinessWords(slack, slackRequired),
+          },
+        ]),
     {
       id: 'model-key',
       harness: draft.harness,

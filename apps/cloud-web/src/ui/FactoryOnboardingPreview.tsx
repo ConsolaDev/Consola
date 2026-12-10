@@ -141,7 +141,15 @@ function Node({ agent, lead = false }: { agent: Agent; lead?: boolean }) {
 }
 
 /** A template as the goal's preview shows it: what it is, how it works, what it needs. */
-function TemplateArt({ template, origin }: { template: OnboardingTemplate; origin: Origin }) {
+function TemplateArt({
+  template,
+  origin,
+  displayName,
+}: {
+  template: OnboardingTemplate;
+  origin: Origin;
+  displayName?: string;
+}) {
   const needs = (['github', 'slack'] as const).filter(
     (service) => template.connections[service] !== 'unused',
   );
@@ -149,7 +157,7 @@ function TemplateArt({ template, origin }: { template: OnboardingTemplate; origi
     <div className="fo-art-template">
       <div className="fo-art-head">
         <TemplateTile id={template.id} size={36} />
-        <span className="fo-art-name">{template.name}</span>
+        <span className="fo-art-name">{displayName || template.name}</span>
       </div>
       <p className="fo-art-description">{template.description}</p>
       <span className="fo-art-label">{HOW_IT_WORKS}</span>
@@ -176,10 +184,12 @@ function TemplateArt({ template, origin }: { template: OnboardingTemplate; origi
 }
 
 /** The goal's preview: the template chosen, cross-fading into the next one chosen. */
-function GoalArt({ origin }: { origin: Origin }) {
+function GoalArt({ origin, displayName }: { origin: Origin; displayName?: string }) {
   const id = goalIdOf(origin) ?? SCRATCH.id;
   const leaving = useLeaving(origin, id);
-  const draw = (each: Origin) => <TemplateArt template={viewOf(each)} origin={each} />;
+  const draw = (each: Origin, name?: string) => (
+    <TemplateArt template={viewOf(each)} origin={each} displayName={name} />
+  );
   return (
     <div className="fo-fade-stack">
       {leaving && (
@@ -188,7 +198,7 @@ function GoalArt({ origin }: { origin: Origin }) {
         </div>
       )}
       <div key={id} className="fo-fade">
-        {draw(origin)}
+        {draw(origin, displayName)}
       </div>
     </div>
   );
@@ -210,12 +220,20 @@ function LiveTile({ name, hueOf, size }: { name: string; hueOf: string; size: nu
 }
 
 /** The GitHub step's preview: a review the factory posts on a pull request. */
-function ReviewArt({ name, hueOf }: { name: string; hueOf: string }) {
+function ReviewArt({
+  name,
+  hueOf,
+  repository,
+}: {
+  name: string;
+  hueOf: string;
+  repository: string;
+}) {
   return (
     <div className="fo-card fo-review">
       <div className="fo-review-head">
         <ServiceMark service="github" size={14} />
-        <span className="fo-mono">{REVIEW_PREVIEW.repository}</span>
+        <span className="fo-mono">{repository}</span>
         <span className="fo-faint">{REVIEW_PREVIEW.number}</span>
       </div>
       <p className="fo-review-title">{REVIEW_PREVIEW.title}</p>
@@ -440,10 +458,21 @@ export function FactoryOnboardingPreview({
       break;
     case 'goal':
       layout = 'centre';
-      art = <GoalArt origin={origin} />;
+      art = (
+        <GoalArt
+          origin={origin}
+          displayName={draft.name.trim() !== '' ? draft.name.trim() : undefined}
+        />
+      );
       break;
     case 'github':
-      art = <ReviewArt name={name} hueOf={hueOf} />;
+      art = (
+        <ReviewArt
+          name={name}
+          hueOf={hueOf}
+          repository={draft.repositories[0] ?? REVIEW_PREVIEW.repository}
+        />
+      );
       break;
     case 'details':
       art = <TileArt draft={draft} hueOf={hueOf} teamName={teamName} />;

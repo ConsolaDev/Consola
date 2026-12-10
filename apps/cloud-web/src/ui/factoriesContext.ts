@@ -10,10 +10,12 @@ import type { StarFailure } from './useFactoryStars';
  * already (`shownWithPresses`). The panel and the bar take the same list from `Dashboard`
  * itself, so every place agrees.
  */
+export type CreateFactoryOptions = string | { name?: string; templateId?: string };
+
 export type HeldFactories = {
   state: FactoriesState | null;
   reload: () => Promise<void>;
-  create: (name?: string) => void;
+  create: (options?: CreateFactoryOptions) => void;
   /** Stars the factory for the person, or takes their star off it (`useFactoryStars`). */
   setStar: (factory: NamedFactory, starred: boolean) => void;
   /** A press of a star that did not hold, said until the next press. */

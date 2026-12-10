@@ -1,4 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { Clock } from 'lucide-react';
+import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import type { Harness } from '../domain/factoryOnboarding';
 import {
   askForKeyWords,
@@ -12,7 +14,9 @@ import {
   KEYS_OFF,
   KEYS_UNREAD,
   MODEL_LEDE,
+  MODEL_SKIP_CALLOUT_TITLE,
   MODEL_TITLE,
+  modelSkipCalloutBody,
   SAVE_KEY,
   SAVING_KEY,
 } from '../domain/factoryOnboardingMessages';
@@ -54,21 +58,33 @@ function keyFailureWords(failure: ModelKeyFailure): string {
  * as Settings › Model keys takes it; anyone else is told who to ask, and may still create the
  * factory. Leaving the step makes the factory.
  */
+/** Handle allowing the outer flow to save an unsaved key typed into ModelStep before Create. */
+export type PendingKeyHandle = {
+  hasValue: () => boolean;
+  /** Saves the typed key. Resolves true if saved (or nothing typed), false if saving failed. */
+  save: () => Promise<boolean>;
+};
+
 export function ModelStep({
   headingId,
+  factoryName,
   harness,
   keys,
   workspace,
   createWords,
+  pendingKeyRef,
   onHarness,
   onKeysChanged,
 }: {
   headingId: string;
+  factoryName: string;
   harness: Harness;
   keys: KeysRead | null;
   workspace: { id: string };
   /** Why the last Create made no factory, when the person can try again from here. */
   createWords: string | null;
+  /** Lets Create save a typed-but-unsaved key first without losing it. */
+  pendingKeyRef?: RefObject<PendingKeyHandle | null>;
   onHarness: (harness: Harness) => void;
   onKeysChanged: () => Promise<void>;
 }) {
@@ -78,8 +94,15 @@ export function ModelStep({
   const help = keyHelpOf(loaded, harness);
   // The harness whose key was just saved here, so its check draws itself once.
   const [savedFor, setSavedFor] = useState<Harness | null>(null);
+  const showField = help === 'enter' || (help === 'ready' && savedFor === harness);
 
   useEffect(() => chosen.current?.focus(), []);
+
+  useEffect(() => {
+    if (!showField && pendingKeyRef) {
+      pendingKeyRef.current = null;
+    }
+  }, [showField, pendingKeyRef]);
 
   return (
     <>
@@ -129,10 +152,11 @@ export function ModelStep({
         {help === 'ask' && <p className="fo-note">{askForKeyWords(harness)}</p>}
         {/* A key saved here keeps its field, as Settings › Model keys does: the keyboard stays on
             it after Save, and a second key typed there replaces the first. */}
-        {(help === 'enter' || (help === 'ready' && savedFor === harness)) && (
+        {showField && (
           <KeyField
             harness={harness}
             workspace={workspace}
+            handleRef={pendingKeyRef}
             onSaved={async () => {
               setSavedFor(harness);
               await onKeysChanged();
@@ -144,6 +168,19 @@ export function ModelStep({
             <DrawnCheck size={16} />
             {KEY_SAVED}
           </p>
+        )}
+        {(help === 'enter' || help === 'ask') && (
+          <div className="fo-optional-callout">
+            <span className="fo-optional-callout-icon" aria-hidden="true">
+              <Clock size={15} />
+            </span>
+            <div className="fo-optional-callout-body">
+              <div>
+                <strong>{MODEL_SKIP_CALLOUT_TITLE}</strong>{' '}
+                {modelSkipCalloutBody(factoryName, harness)}
+              </div>
+            </div>
+          </div>
         )}
         {harness === 'codex' && <p className="fo-quiet">{CODEX_NOTE}</p>}
       </div>
@@ -166,10 +203,12 @@ export function ModelStep({
 function KeyField({
   harness,
   workspace,
+  handleRef,
   onSaved,
 }: {
   harness: Harness;
   workspace: { id: string };
+  handleRef?: RefObject<PendingKeyHandle | null>;
   onSaved: () => Promise<void>;
 }) {
   const id = useId();
@@ -178,20 +217,39 @@ function KeyField({
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
-  async function save() {
-    if (pending || key.trim() === '') return;
+  const save = useCallback(async (): Promise<boolean> => {
+    if (pending) return false;
+    if (key.trim() === '') return true;
     setPending(true);
     setProblem(null);
     // The key leaves the field as the request does, whatever the answer.
     const sent = key;
     setKey('');
     const answer = await modelKeysService.set(workspace, harness, sent);
-    if (answer.kind === 'saved') await onSaved();
-    else if (answer.kind === 'invalid') setProblem(MODEL_KEY_PROBLEM_WORDS[answer.problem]);
-    else setProblem(keyFailureWords(answer));
+    let ok = false;
+    if (answer.kind === 'saved') {
+      ok = true;
+      await onSaved();
+    } else if (answer.kind === 'invalid') {
+      setProblem(MODEL_KEY_PROBLEM_WORDS[answer.problem]);
+    } else {
+      setProblem(keyFailureWords(answer));
+    }
     setPending(false);
     field.current?.focus();
-  }
+    return ok;
+  }, [pending, key, workspace, harness, onSaved]);
+
+  useImperativeHandle(
+    handleRef,
+    () => ({
+      hasValue: () => key.trim() !== '',
+      save,
+    }),
+    [key, save],
+  );
+
+  const hasText = key.trim() !== '';
 
   return (
     <div className="field fo-key">
@@ -205,6 +263,7 @@ function KeyField({
           className="fo-input fo-key-input"
           type="password"
           name={`model-key-${harness}`}
+          placeholder={harness === 'claude' ? 'sk-ant-…' : 'sk-…'}
           autoComplete="off"
           data-1p-ignore
           data-lpignore="true"
@@ -225,8 +284,8 @@ function KeyField({
         />
         <button
           type="button"
-          className="button"
-          aria-disabled={pending || key.trim() === ''}
+          className={hasText ? 'button primary' : 'button'}
+          aria-disabled={pending || !hasText}
           onClick={() => void save()}
         >
           {pending ? SAVING_KEY : SAVE_KEY}

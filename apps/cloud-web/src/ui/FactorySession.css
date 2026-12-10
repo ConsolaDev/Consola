@@ -20,6 +20,13 @@
   min-width: 0;
 }
 
+.factory-session-identity-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
 .factory-session-name {
   margin: 0;
   overflow: hidden;
@@ -28,6 +35,118 @@
   font-weight: var(--font-weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.factory-session-summary {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.factory-session-stack {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Attached amber readiness fix strip sitting directly on top of the composer box.
+   Uses --warning-text so text keeps >= 4.5:1 contrast in both light and dark themes. */
+.factory-session-github-return {
+  margin-bottom: 12px;
+}
+
+.factory-session-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--line));
+  border-bottom: 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: color-mix(in srgb, var(--warning) 11%, transparent);
+  color: var(--warning-text);
+  font-size: var(--font-size-sm);
+}
+
+.factory-session-strip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.factory-session-strip-message {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  line-height: 1.45;
+}
+
+.factory-session-strip-icon {
+  flex: none;
+}
+
+.factory-session-strip-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.factory-session-strip-btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--font-size-sm);
+  text-decoration: none;
+}
+
+.factory-session-strip-link {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--cyan-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.factory-session-strip-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.factory-session-inline-key {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--warning) 28%, var(--line));
+}
+
+.factory-session-inline-key-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.factory-session-inline-key-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+.factory-session-inline-key-hint {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
 }
 
 .factory-session-composer {
@@ -43,6 +162,11 @@
   border-radius: var(--radius-lg);
   background: var(--bg-pop);
   transition: border-color 120ms ease;
+}
+
+.factory-session-box[data-attached] {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
 }
 
 /* The box wears a field's focus (`.input:focus`), not the text area inside it. */
@@ -143,9 +267,96 @@
   font-size: var(--font-size-sm);
 }
 
+/* Monospace readiness facts line directly under the composer box. */
+.factory-session-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 8px 0 0;
+  padding: 0 4px;
+  list-style: none;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.factory-session-fact + .factory-session-fact::before {
+  content: "";
+  display: inline-block;
+  width: 3px;
+  height: 3px;
+  margin: 0 8px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: middle;
+  opacity: 0.6;
+}
+
+.factory-session-fact[data-blocked] {
+  color: var(--warning-text);
+}
+
+/* Quiet clickable starter prompt chips shown while the factory has 0 runs. */
+.factory-session-starters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.factory-session-starters-label {
+  padding-left: 2px;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+}
+
+.factory-session-starter-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.factory-session-starter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--gray-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.factory-session-starter:hover {
+  border-color: var(--line-strong);
+  background: var(--hover);
+  color: var(--text);
+}
+
+.factory-session-starter:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.factory-session-starter-arrow {
+  flex: none;
+  color: var(--text-3);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .factory-session-box,
-  .factory-session-send {
+  .factory-session-send,
+  .factory-session-starter {
     transition: none;
   }
 }

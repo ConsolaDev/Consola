@@ -23,7 +23,10 @@ import type { PhaseCounts, RunList, RunsAnswer } from '../domain/runs';
 import { hashOfRunsList } from '../domain/runsRoute';
 import type { WorkspaceMember } from '../domain/teams';
 import type { MyWorkspace } from '../domain/workspace';
+import { isSetupHubDismissed, setSetupHubDismissed } from '../services/onboardingStore';
 import { runsService } from '../services/runs';
+import { useDashboardGitHubReturn } from './gitHubReturnContext';
+import { OverviewSetupHub } from './OverviewSetupHub';
 import { RunRow } from './RunRow';
 import { StatusGlyph } from './RunStatusIcon';
 import { useNow, usePoll } from './usePoll';
@@ -67,8 +70,19 @@ function shownAfter(previous: View, list: RunList): Shown {
  * API gives both (its counts and its first page), read again as the Runs list is: often while
  * anything counted can change, now and then once nothing can, never while the tab is hidden.
  */
-export function OverviewRuns({ workspace }: { workspace: MyWorkspace }) {
+export function OverviewRuns({
+  workspace,
+  hideSetupHub = false,
+}: {
+  workspace: MyWorkspace;
+  /** Suppresses the owner setup hub when the invited teammate welcome strip is already greeting them. */
+  hideSetupHub?: boolean;
+}) {
   const [view, setView] = useState<View>({ kind: 'loading' });
+  const [setupDismissed, setSetupDismissed] = useState(() => isSetupHubDismissed(workspace.id));
+  const { pending: pendingReturn } = useDashboardGitHubReturn();
+  const hasOverviewReturn =
+    pendingReturn?.kind === 'overview-hub' && pendingReturn.workspaceId === workspace.id;
   const members = useMembers(workspace.id);
   const now = useNow(30_000);
   // Whether a read has shown the runs: from then on a failed read keeps them, saying when.
@@ -118,9 +132,32 @@ export function OverviewRuns({ workspace }: { workspace: MyWorkspace }) {
 
   const shown = view.kind === 'shown' ? view.shown : null;
   if (shown && shown.list.runs.length === 0) {
+    if ((!hideSetupHub && !setupDismissed) || hasOverviewReturn) {
+      return (
+        <div className="overview-runs">
+          <OverviewSetupHub
+            workspace={workspace}
+            onDismiss={() => {
+              setSetupHubDismissed(workspace.id, true);
+              setSetupDismissed(true);
+            }}
+          />
+        </div>
+      );
+    }
     return (
       <div className="overview-runs">
-        <FirstRun list={shown.list} />
+        <FirstRun
+          list={shown.list}
+          onShowSetup={
+            !hideSetupHub
+              ? () => {
+                  setSetupHubDismissed(workspace.id, false);
+                  setSetupDismissed(false);
+                }
+              : undefined
+          }
+        />
       </div>
     );
   }
@@ -236,7 +273,7 @@ function Count({ value }: { value: number }) {
  * one comes from. The one factory the person sees is named, straight to its New session;
  * otherwise the factories, to pick one or make the first.
  */
-function FirstRun({ list }: { list: RunList }) {
+function FirstRun({ list, onShowSetup }: { list: RunList; onShowSetup?: () => void }) {
   const first = firstRunOf(list.facets.factories);
   return (
     <section className="overview-first" aria-labelledby="overview-first-label">
@@ -249,9 +286,16 @@ function FirstRun({ list }: { list: RunList }) {
         </h2>
         <p className="overview-first-words">{firstRunWords(first)}</p>
       </div>
-      <a className="button overview-first-go" href={first.hash}>
-        {firstRunAction(first)}
-      </a>
+      <div className="overview-first-actions">
+        {onShowSetup && (
+          <button type="button" className="setup-quiet-btn" onClick={onShowSetup}>
+            Show setup guide
+          </button>
+        )}
+        <a className="button overview-first-go" href={first.hash}>
+          {firstRunAction(first)}
+        </a>
+      </div>
     </section>
   );
 }

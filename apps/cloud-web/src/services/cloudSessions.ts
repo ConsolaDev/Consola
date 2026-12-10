@@ -3,12 +3,14 @@ import type {
   AgentRunReport,
   AgentRunState,
   CloudSession,
+  CloudSessionOptions,
   AgentRunOrigin,
   CloudSessionPass,
   DispatchedAgent,
   DispatchedAgentStatus,
   PassAnswer,
   SessionAnswer,
+  SessionOptionsAnswer,
   StopAnswer,
 } from '../domain/cloudSession';
 import type {
@@ -31,6 +33,7 @@ import { codeOf, UNAVAILABLE, workspaceCalls } from './workspaceCalls';
  */
 
 const NO_RUNNER = { kind: 'no-runner' } as const;
+const GITHUB_UNAVAILABLE = { kind: 'github-unavailable' } as const;
 const NOT_FOUND = { kind: 'not-found' } as const;
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -197,6 +200,19 @@ function isPass(body: unknown): body is CloudSessionPass {
 const isNoRunner = (status: number, error: unknown): boolean =>
   status === 503 && codeOf(error) === 'no_runner';
 
+/** The API's `github_unavailable`, which only comes as a 503. */
+const isGitHubUnavailable = (status: number, error: unknown): boolean =>
+  status === 503 && codeOf(error) === 'github_unavailable';
+
+function sessionOptionsOf(body: unknown): CloudSessionOptions | null {
+  if (!isObject(body) || !Array.isArray(body.repositories) || !Array.isArray(body.harnesses)) {
+    return null;
+  }
+  if (!body.repositories.every(isText)) return null;
+  const harnesses = body.harnesses.filter(isHarness);
+  return { repositories: [...body.repositories], harnesses };
+}
+
 /** The API's own `not_found`: a 404 without it is a proxy's, with no API behind it. */
 const isNotFound = (status: number, error: unknown): boolean =>
   status === 404 && codeOf(error) === 'not_found';
@@ -247,6 +263,8 @@ function factorySessionRefusalOf(status: number, error: unknown): FactorySession
 type Workspace = { id: string };
 
 export type CloudSessionsService = {
+  /** What a new session in the workspace can start on: covered repositories and runnable harnesses. */
+  loadSessionOptions(workspace: Workspace): Promise<SessionOptionsAnswer>;
   loadSession(workspace: Workspace, sessionId: string): Promise<SessionAnswer>;
   /**
    * Starts a session with a factory, for its orchestrator, with the person's first message: the
@@ -328,6 +346,23 @@ export function createCloudSessionsService(options: ApiOptions = {}): CloudSessi
         return documentAddressOf(answer.data);
       } catch {
         return undefined;
+      }
+    },
+
+    async loadSessionOptions(workspace) {
+      try {
+        const answer = await onWorkspace(workspace.id, (api) =>
+          api.GET('/api/cloud-sessions/options'),
+        );
+        if ('kind' in answer) return answer;
+        const { data, error, response } = answer;
+        const options = response.status === 200 ? sessionOptionsOf(data) : null;
+        if (options) return { kind: 'loaded', options };
+        if (isNoRunner(response.status, error)) return NO_RUNNER;
+        if (isGitHubUnavailable(response.status, error)) return GITHUB_UNAVAILABLE;
+        return UNAVAILABLE;
+      } catch {
+        return UNAVAILABLE;
       }
     },
 

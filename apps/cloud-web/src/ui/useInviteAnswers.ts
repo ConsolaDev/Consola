@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { inviteListFailure } from '../domain/inviteMessages';
 import type { MyInvitation } from '../domain/invites';
 import { acceptInvitation, declineInvitation } from '../services/invites';
+import { markInvitedWorkspace } from '../services/onboardingStore';
 
 /**
  * Join and Decline for the invites in a person's own list (the workspace menu and the empty
@@ -22,6 +23,9 @@ export function useInviteAnswers(reload: () => Promise<void>) {
     if (result.kind === 'unavailable') {
       setFailure(inviteListFailure('other'));
     } else {
+      if (result.kind === 'joined') {
+        markInvitedWorkspace(result.workspace.id);
+      }
       if (
         result.kind === 'closed' ||
         result.kind === 'not-found' ||

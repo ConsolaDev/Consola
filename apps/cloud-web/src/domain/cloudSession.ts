@@ -32,6 +32,7 @@ import { SLACK_VIA_WORDS } from './runWords';
 type Schemas = components['schemas'];
 
 export type CloudSession = Schemas['CloudSession'];
+export type CloudSessionOptions = Schemas['CloudSessionOptions'];
 export type CloudSessionPass = Schemas['CloudSessionPass'];
 export type CloudSessionStatus = CloudSession['status'];
 export type Harness = CloudSession['harness'];
@@ -318,6 +319,15 @@ export function sessionScreen(
       return { kind: 'failed', words: failedWords(session) };
   }
 }
+
+/** What reading a workspace's session options came to. */
+export type SessionOptionsAnswer =
+  | { kind: 'loaded'; options: CloudSessionOptions }
+  /** No runner of Consola's pool is online right now. */
+  | { kind: 'no-runner' }
+  /** GitHub did not answer when the workspace's repositories had to be listed. */
+  | { kind: 'github-unavailable' }
+  | Refusal;
 
 /** What reading one session came to. */
 export type SessionAnswer =

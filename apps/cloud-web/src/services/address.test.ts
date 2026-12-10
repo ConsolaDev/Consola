@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { currentHash, onHashChange, openHash, replaceHash } from './address';
+import { currentHash, onHashChange, openHash, replaceAddressHash, replaceHash } from './address';
 
 /** The tests run in Node, so the page's `window` is a stand-in with just what the module reads. */
 function pageAt(hash: string) {
@@ -47,6 +47,31 @@ describe('replaceHash', () => {
     const { replace } = pageAt('#/factories');
     replaceHash('#/overview');
     expect(replace).toHaveBeenCalledWith('#/overview');
+  });
+});
+
+describe('replaceAddressHash', () => {
+  it('replaces or clears the hash synchronously via history.replaceState without reloading', () => {
+    const replaceState = vi.fn();
+    vi.stubGlobal('window', {
+      location: { href: 'http://localhost:5175/?tab=1#/settings/connections' },
+      history: { state: { k: 1 }, replaceState },
+    });
+    replaceAddressHash('');
+    expect(replaceState).toHaveBeenCalledWith({ k: 1 }, '', '/?tab=1');
+
+    replaceAddressHash('#/overview');
+    expect(replaceState).toHaveBeenCalledWith({ k: 1 }, '', '/?tab=1#/overview');
+  });
+
+  it('does nothing when the hash already matches', () => {
+    const replaceState = vi.fn();
+    vi.stubGlobal('window', {
+      location: { href: 'http://localhost:5175/#/overview' },
+      history: { state: null, replaceState },
+    });
+    replaceAddressHash('#/overview');
+    expect(replaceState).not.toHaveBeenCalled();
   });
 });
 

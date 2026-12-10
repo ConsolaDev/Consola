@@ -35,6 +35,17 @@ export function replaceHash(hash: string): void {
 }
 
 /**
+ * Replaces the hash synchronously via `history.replaceState` with no page reload and no new
+ * history entry. Pass `''` to remove the hash cleanly (e.g. clearing `#/settings/connections`
+ * when returning from GitHub into full-canvas onboarding).
+ */
+export function replaceAddressHash(hash: string): void {
+  const url = new URL(window.location.href);
+  if (url.hash === hash) return;
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${hash}`);
+}
+
+/**
  * Hears every change of the hash, a link followed or back and forward included. Returns what
  * stops it.
  */
