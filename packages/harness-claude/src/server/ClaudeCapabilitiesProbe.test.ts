@@ -6,11 +6,15 @@ import { vi } from 'vite-plus/test';
 import * as ClaudeSdk from '@anthropic-ai/claude-agent-sdk';
 import { assert, it } from '@effect/vitest';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import * as FileSystem from 'effect/FileSystem';
 import * as Schema from 'effect/Schema';
 import * as TestClock from 'effect/testing/TestClock';
 
+import { shouldCacheClaudeCapabilitiesProbe } from './ClaudeDriver.ts';
 import {
   buildClaudeCapabilitiesProbeQueryOptions,
   probeClaudeCapabilities,
@@ -199,3 +203,128 @@ it.live.skipIf(HostProcess.Platform.defaultValue() === 'win32')(
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   60_000,
 );
+
+it.effect(
+  'fires onInitialized right after initializationResult without waiting on slow usage or getSettings',
+  () =>
+    Effect.gen(function* () {
+      const initialized = yield* Deferred.make<readonly string[]>();
+      const usageDeferred = Promise.withResolvers<unknown>();
+      const settingsDeferred = Promise.withResolvers<unknown>();
+      const query = vi.spyOn(ClaudeSdk, 'query').mockImplementation(
+        () =>
+          ({
+            initializationResult: async () => ({
+              account: { email: 'dev@example.com', subscriptionType: 'pro', tokenSource: 'oauth' },
+              commands: [],
+              models: [
+                {
+                  value: 'haiku',
+                  displayName: 'Haiku',
+                  description: '',
+                  resolvedModel: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
+                },
+              ],
+            }),
+            usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: () => usageDeferred.promise,
+            getSettings: () => settingsDeferred.promise,
+          }) as unknown as ReturnType<typeof ClaudeSdk.query>,
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(() => query.mockRestore()));
+      const configDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const probeFiber = yield* probeClaudeCapabilities(
+        yield* decodeClaudeSettings({ binaryPath: 'claude' }),
+        { PATH: (yield* HostProcess.Environment).PATH, CLAUDE_CONFIG_DIR: configDir },
+        undefined,
+        true,
+        {
+          onInitialized: (models) =>
+            Deferred.succeed(
+              initialized,
+              models.map((model) => model.value),
+            ).pipe(Effect.asVoid),
+        },
+      ).pipe(Effect.forkChild({ startImmediately: true }));
+
+      // onInitialized settles before usage or getSettings resolve.
+      const earlyModels = yield* Deferred.await(initialized);
+      assert.deepEqual(earlyModels, ['haiku']);
+      assert.isUndefined(probeFiber.pollUnsafe());
+
+      usageDeferred.resolve({ rate_limits_available: false, rate_limits: {} });
+      settingsDeferred.resolve({});
+      const capabilities = yield* Fiber.join(probeFiber);
+      assert.deepEqual(
+        capabilities.models?.map((model) => model.value),
+        ['haiku'],
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it('caches fresh capability probes when usageAccess is disabled or account has no OAuth usage', () => {
+  const baseCapabilities = {
+    email: undefined,
+    subscriptionType: undefined,
+    tokenSource: undefined,
+    apiKeySource: undefined,
+    apiProvider: undefined,
+    slashCommands: [],
+  };
+  const sampleUsage = { rate_limits_available: true, rate_limits: {} };
+
+  assert.isTrue(
+    shouldCacheClaudeCapabilitiesProbe(
+      Exit.succeed({
+        _tag: 'fresh',
+        usageAccessAllowed: false,
+        capabilities: baseCapabilities,
+      }),
+    ),
+  );
+  assert.isTrue(
+    shouldCacheClaudeCapabilitiesProbe(
+      Exit.succeed({
+        _tag: 'fresh',
+        usageAccessAllowed: true,
+        capabilities: { ...baseCapabilities, usage: sampleUsage },
+      }),
+    ),
+  );
+  assert.isTrue(
+    shouldCacheClaudeCapabilitiesProbe(
+      Exit.succeed({
+        _tag: 'fresh',
+        usageAccessAllowed: true,
+        capabilities: { ...baseCapabilities, apiKeySource: 'ANTHROPIC_API_KEY' },
+      }),
+    ),
+  );
+  assert.isTrue(
+    shouldCacheClaudeCapabilitiesProbe(
+      Exit.succeed({
+        _tag: 'fresh',
+        usageAccessAllowed: true,
+        capabilities: { ...baseCapabilities, apiProvider: 'bedrock' },
+      }),
+    ),
+  );
+  assert.isFalse(
+    shouldCacheClaudeCapabilitiesProbe(
+      Exit.succeed({
+        _tag: 'fresh',
+        usageAccessAllowed: true,
+        capabilities: { ...baseCapabilities, apiProvider: 'firstParty', apiKeySource: 'none' },
+      }),
+    ),
+  );
+  assert.isFalse(
+    shouldCacheClaudeCapabilitiesProbe(
+      Exit.succeed({
+        _tag: 'fallback',
+        usageAccessAllowed: false,
+        capabilities: baseCapabilities,
+      }),
+    ),
+  );
+  assert.isFalse(shouldCacheClaudeCapabilitiesProbe(Exit.fail('probe failed')));
+});

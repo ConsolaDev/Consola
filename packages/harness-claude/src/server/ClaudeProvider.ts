@@ -13,6 +13,8 @@ import type {
 import * as Cause from 'effect/Cause';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import * as FileSystem from 'effect/FileSystem';
 import * as Option from 'effect/Option';
 import * as Path from 'effect/Path';
@@ -26,7 +28,6 @@ import { envTrampoline, supportsEnvChdir } from '@consola/harness-core/server/en
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import * as SpawnWorker from './SpawnWorker.ts';
 import { resolveSpawnCommand } from '@consola/harness-core/server/shell';
-import { query as claudeQuery } from '@anthropic-ai/claude-agent-sdk';
 import type {
   ModelInfo as ClaudeModelInfo,
   Options as ClaudeQueryOptions,
@@ -36,6 +37,7 @@ import type {
   SettingSource,
   SpawnOptions as ClaudeSpawnOptions,
 } from '@anthropic-ai/claude-agent-sdk';
+import { loadClaudeAgentSdk } from './claudeAgentSdk.ts';
 
 import {
   buildServerProvider,
@@ -48,7 +50,7 @@ import {
   spawnAndCollect,
 } from '@consola/harness-core/server/snapshotProbe';
 import type { ServerProviderDraft } from '@consola/harness-core/server/snapshotProbe';
-import { resolveClaudeSdkExecutablePath } from './ClaudeExecutable.ts';
+import { claudeExecutableIsMissing, resolveClaudeSdkExecutablePath } from './ClaudeExecutable.ts';
 import {
   claudeSettingSources,
   claudeSignedOutMessage,
@@ -492,6 +494,13 @@ const probeClaudeCapabilities = (
   environment?: NodeJS.ProcessEnv,
   cwd?: string,
   includeStatus: boolean | 'usageOnly' = true,
+  options?: {
+    /**
+     * Called as soon as `initializationResult()` resolves, before the optional `usage` and
+     * `getSettings()` control requests run, so model routing can settle immediately.
+     */
+    readonly onInitialized?: (models: readonly ClaudeModelInfo[]) => Effect.Effect<void>;
+  },
 ) => {
   const includeUsage = includeStatus !== false;
   const includeSettings = includeStatus === true;
@@ -522,7 +531,8 @@ const probeClaudeCapabilities = (
           : undefined;
     return yield* Effect.tryPromise({
       try: async () => {
-        const q = claudeQuery({
+        const claudeSdk = await loadClaudeAgentSdk();
+        const q = claudeSdk.query({
           // oxlint-disable-next-line require-yield -- never yields, so no prompt reaches the API
           prompt: (async function* (): AsyncGenerator<SDKUserMessage> {
             await waitForAbortSignal(abort.signal);
@@ -548,6 +558,9 @@ const probeClaudeCapabilities = (
     ),
     Effect.flatMap(({ q, init, graceMs }) =>
       Effect.gen(function* () {
+        if (options?.onInitialized) {
+          yield* options.onInitialized(init.models ?? []);
+        }
         // Usage has its own deadline so a slow optional request cannot discard initialization.
         // Only the rate limits are read, so skip the local transcript scan that fills
         // `behaviors`: with a few GB of transcripts it outlasts the deadline.
@@ -614,7 +627,7 @@ const probeClaudeCapabilities = (
         ),
       ),
     ),
-    Effect.onError(() => abortProbe),
+    Effect.onExit((exit) => (Exit.isFailure(exit) ? abortProbe : Effect.void)),
     Effect.tapError((error) =>
       Effect.logWarning('Claude capability probe failed.', { errorTag: error._tag }),
     ),
@@ -707,12 +720,23 @@ export const checkClaudeProviderStatus = Effect.fn('checkClaudeProviderStatus')(
     });
   }
 
-  const versionProbe = yield* runClaudeCommand(
-    claudeSettings,
-    ['--version'],
-    providerProbeEnvironment(resolvedEnvironment),
-    cwd,
-  ).pipe(
+  const probeEnv = providerProbeEnvironment(resolvedEnvironment);
+  const claudeEnv = yield* makeClaudeEnvironment(claudeSettings, resolvedEnvironment);
+  // Start the capability probe concurrently with `--version` when the binary is found so
+  // startup does not serialize two CLI launches. If `--version` fails, interrupt the probe.
+  const canOverlapProbe =
+    resolveCapabilities !== undefined &&
+    !(yield* claudeExecutableIsMissing(claudeSettings.binaryPath, claudeEnv, cwd));
+  const capabilitiesFiber = canOverlapProbe
+    ? yield* resolveCapabilities(claudeSettings).pipe(
+        Effect.result,
+        Effect.forkChild({ startImmediately: true }),
+      )
+    : undefined;
+  const interruptCapabilitiesProbe =
+    capabilitiesFiber === undefined ? Effect.void : Fiber.interrupt(capabilitiesFiber);
+
+  const versionProbe = yield* runClaudeCommand(claudeSettings, ['--version'], probeEnv, cwd).pipe(
     Effect.timeoutOption(
       resolveProviderProbeTimeoutMs('claude', CLAUDE_VERSION_CHECK_TIMEOUT_MS, resolvedEnvironment),
     ),
@@ -720,6 +744,7 @@ export const checkClaudeProviderStatus = Effect.fn('checkClaudeProviderStatus')(
   );
 
   if (Result.isFailure(versionProbe)) {
+    yield* interruptCapabilitiesProbe;
     const error = versionProbe.failure;
     yield* Effect.logWarning('Claude Agent CLI health check failed.', {
       errorTag: error._tag,
@@ -742,6 +767,7 @@ export const checkClaudeProviderStatus = Effect.fn('checkClaudeProviderStatus')(
   }
 
   if (Option.isNone(versionProbe.success)) {
+    yield* interruptCapabilitiesProbe;
     return buildServerProvider({
       presentation: CLAUDE_PRESENTATION,
       enabled: claudeSettings.enabled,
@@ -761,6 +787,7 @@ export const checkClaudeProviderStatus = Effect.fn('checkClaudeProviderStatus')(
   const version = versionProbe.success.value;
   const parsedVersion = parseCliVersionResult(version);
   if (version.code !== 0) {
+    yield* interruptCapabilitiesProbe;
     yield* Effect.logWarning('Claude Agent CLI version probe exited with a non-zero status.', {
       exitCode: version.code,
       stdoutLength: version.stdout.length,
@@ -784,9 +811,12 @@ export const checkClaudeProviderStatus = Effect.fn('checkClaudeProviderStatus')(
   const updateRequiredModels = resolveClaudeUpdateRequiredModels(modelCatalog, parsedVersion);
   const versionUpgradeMessage = formatClaudeVersionUpgradeMessage(modelCatalog, parsedVersion);
 
-  const probeResult = resolveCapabilities
-    ? yield* resolveCapabilities(claudeSettings).pipe(Effect.result)
-    : undefined;
+  const probeResult =
+    capabilitiesFiber !== undefined
+      ? yield* Fiber.join(capabilitiesFiber)
+      : resolveCapabilities
+        ? yield* resolveCapabilities(claudeSettings).pipe(Effect.result)
+        : undefined;
   const capabilities =
     probeResult && Result.isSuccess(probeResult) ? probeResult.success : undefined;
   const probeFailure =

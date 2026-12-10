@@ -301,12 +301,17 @@ describe('the machine host bundle', () => {
   );
 
   it(
-    'does not start without the Claude Agent SDK beside it',
+    'starts without loading the Claude Agent SDK, and cannot run a Claude turn without it beside it',
     async () => {
-      const app = appFolder([SDK]);
-      const child = run(app, offlineState(), join(folder('mh-'), 's', 'host.sock'));
-      const { code, stderr } = await exited(child);
-      expect(code).not.toBe(0);
+      const { child, end, socketPath } = await started(appFolder([SDK]));
+      const message = await failedTurn(socketPath);
+      expect(message).toContain('could not start this turn');
+      expect(
+        machine.calls().filter((cli) => cli.cli === 'claude' && cli.args.includes('stream-json')),
+      ).toEqual([]);
+      child.kill('SIGTERM');
+      const { code, stderr } = await end;
+      expect(code).toBe(0);
       expect(stderr).toContain(SDK);
     },
     TEST_TIMEOUT_MS,

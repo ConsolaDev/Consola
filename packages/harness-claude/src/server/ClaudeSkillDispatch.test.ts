@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 
-import { planClaudeSkillDispatch } from './ClaudeSkillDispatch.ts';
+import { hasClaudeSkillMention, planClaudeSkillDispatch } from './ClaudeSkillDispatch.ts';
 import type { ClaudeSkillTarget } from './ClaudeSkillDispatch.ts';
 
 const skillPath = (name: string) => `/home/me/.claude/skills/${name}/SKILL.md`;
@@ -9,6 +9,22 @@ const skillMap = (names: Iterable<string>) =>
   new Map<string, ClaudeSkillTarget>([...names].map((name) => [name, { path: skillPath(name) }]));
 
 const SKILLS = skillMap(['2spec', 'implement', 'review', 're-release-version']);
+
+describe('hasClaudeSkillMention', () => {
+  it('returns false for prompts without skill mentions or only currency amounts', () => {
+    expect(hasClaudeSkillMention('fix the build')).toBe(false);
+    expect(hasClaudeSkillMention('pay $20 €20k £100M ¥1e6 tomorrow')).toBe(false);
+    expect(hasClaudeSkillMention('5$review inline')).toBe(false);
+  });
+
+  it('returns true for prompts with skill mentions and respects mentionsFrom offset', () => {
+    expect(hasClaudeSkillMention('please $review this diff')).toBe(true);
+    expect(hasClaudeSkillMention('€2spec for this')).toBe(true);
+    const history = 'Earlier: $review that PR\n';
+    expect(hasClaudeSkillMention(`${history}Now fix the tests`, history.length)).toBe(false);
+    expect(hasClaudeSkillMention(`${history}Now $implement the fix`, history.length)).toBe(true);
+  });
+});
 
 describe('planClaudeSkillDispatch', () => {
   // regression: #9128 skills picked from the composer did not run
