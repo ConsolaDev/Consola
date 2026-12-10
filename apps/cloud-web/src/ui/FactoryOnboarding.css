@@ -11,8 +11,8 @@
   --fo-hairline-hover: color-mix(in oklch, var(--ink) 24%, transparent);
   box-sizing: border-box;
   width: calc(100vw - 40px);
-  max-width: 920px;
-  height: min(620px, calc(100vh - 40px));
+  max-width: 1120px;
+  height: min(780px, calc(100vh - 40px));
   max-height: none;
   margin: auto;
   padding: 0;
@@ -34,7 +34,7 @@
    the dialog's height, however tall the step, which scrolls inside it. */
 .fo[open] {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 404px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 460px);
   grid-template-rows: minmax(0, 1fr);
 }
 
