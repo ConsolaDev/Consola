@@ -1414,6 +1414,7 @@ describe('CodexAdapterV2 session initialize', () => {
   it.effect.each([
     {
       method: 'config/read',
+      turnCwd: '/workspace/turn',
       entries: [
         ...turnPreamble.slice(0, 5),
         {
@@ -1436,13 +1437,13 @@ describe('CodexAdapterV2 session initialize', () => {
           frame: {
             id: 4,
             method: 'config/read',
-            params: { cwd: '/workspace', includeLayers: false },
+            params: { cwd: '/workspace/turn', includeLayers: false },
           },
         } satisfies CodexReplay.CodexAppServerReplayEntry,
       ],
     },
-    { method: 'turn/start', entries: turnPreamble.slice(0, 6) },
-  ])('fails a turn whose $method the shared app-server never answers', ({ entries }) =>
+    { method: 'turn/start', turnCwd: undefined, entries: turnPreamble.slice(0, 6) },
+  ])('fails a turn whose $method the shared app-server never answers', ({ entries, turnCwd }) =>
     Effect.gen(function* () {
       const written = yield* Deferred.make<void>();
       const session = yield* openReplaySession(
@@ -1454,16 +1455,19 @@ describe('CodexAdapterV2 session initialize', () => {
       );
       const threadId = ThreadId.make('thread-turn-start-unanswered');
       const providerThread = yield* session.ensureThread(threadId);
+      const turnInput = makeCodexTestTurnInput({
+        threadId,
+        providerThread,
+        now: yield* DateTime.now,
+        attemptId: RunAttemptId.make('turn-start-unanswered-attempt'),
+        text: 'Hello',
+      });
 
       const outcome = yield* session.runtime
         .startTurn(
-          makeCodexTestTurnInput({
-            threadId,
-            providerThread,
-            now: yield* DateTime.now,
-            attemptId: RunAttemptId.make('turn-start-unanswered-attempt'),
-            text: 'Hello',
-          }),
+          turnCwd === undefined
+            ? turnInput
+            : { ...turnInput, runtimePolicy: { ...turnInput.runtimePolicy, cwd: turnCwd } },
         )
         .pipe(
           Effect.exit,
@@ -4432,6 +4436,227 @@ describe('CodexAdapterV2 post-settle continuation', () => {
       assert.deepEqual(
         harness.terminalEvents().map((event) => event.status),
         ['completed', 'completed', 'completed'],
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect(
+    'reuses ensureThread config/read on Turn 1 (preserving reasoning summary) and refreshes on Turn 2',
+    () =>
+      Effect.gen(function* () {
+        const nativeThreadId = 'config-dedupe-thread';
+        const preamble = codexReplayPreamble({
+          nativeThreadId,
+          nativeTurnId: 'config-dedupe-turn-1',
+          prompt: 'first',
+        });
+        const turn1Start = preamble[5]!;
+        const turn1Frame =
+          turn1Start.type === 'expect_outbound' && Predicate.isObject(turn1Start.frame)
+            ? {
+                ...turn1Start.frame,
+                params: {
+                  ...(Predicate.isObject(turn1Start.frame.params) ? turn1Start.frame.params : {}),
+                  summary: 'concise',
+                },
+              }
+            : undefined;
+        const turn2Preamble = codexReplayPreamble({
+          nativeThreadId,
+          nativeTurnId: 'config-dedupe-turn-2',
+          prompt: 'second',
+        });
+        const configReads: unknown[] = [];
+        const turnSummaries: unknown[] = [];
+        const harness = yield* makeCodexReplayHarness(
+          makeCodexReplayTranscript({
+            scenario: 'codex-turn1-config-dedupe',
+            entries: [
+              ...preamble.slice(0, 3),
+              {
+                type: 'expect_outbound',
+                label: 'config/read',
+                frame: {
+                  id: 2,
+                  method: 'config/read',
+                  params: { cwd: '/workspace', includeLayers: false },
+                },
+              },
+              {
+                type: 'emit_inbound',
+                label: 'config/read',
+                frame: {
+                  id: 2,
+                  result: {
+                    config: {
+                      model_reasoning_summary: 'concise',
+                    },
+                    origins: {},
+                  },
+                },
+              },
+              withReplayRequestId(preamble[3]!, 3),
+              withReplayRequestId(preamble[4]!, 3),
+              {
+                type: 'expect_outbound',
+                label: 'turn/start',
+                frame: { ...turn1Frame, id: 4 },
+              },
+              withReplayRequestId(preamble[6]!, 4),
+              {
+                type: 'emit_inbound',
+                label: 'turn/completed',
+                frame: {
+                  method: 'turn/completed',
+                  params: {
+                    threadId: nativeThreadId,
+                    turn: makeCodexReplayTurn({ id: 'config-dedupe-turn-1', status: 'completed' }),
+                  },
+                },
+              },
+              withReplayRequestId(turn2Preamble[5]!, 5),
+              withReplayRequestId(turn2Preamble[6]!, 5),
+              {
+                type: 'emit_inbound',
+                label: 'turn/completed',
+                frame: {
+                  method: 'turn/completed',
+                  params: {
+                    threadId: nativeThreadId,
+                    turn: makeCodexReplayTurn({ id: 'config-dedupe-turn-2', status: 'completed' }),
+                  },
+                },
+              },
+            ],
+          }),
+          () => Effect.void,
+          (method, params) =>
+            Effect.sync(() => {
+              if (method === 'config/read') configReads.push(params);
+              if (method === 'turn/start' && Predicate.isObject(params)) {
+                turnSummaries.push(params.summary);
+              }
+            }),
+        );
+
+        const now = yield* DateTime.now;
+        yield* harness.runtime.startTurn(
+          makeCodexTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now,
+            attemptId: RunAttemptId.make('config-dedupe-1'),
+            text: 'first',
+          }),
+        );
+        yield* harness.awaitTerminal(1);
+        // Only the ensureThread config/read ran before Turn 1.
+        assert.strictEqual(configReads.length, 1);
+        assert.deepEqual(turnSummaries, ['concise']);
+
+        yield* harness.runtime.startTurn({
+          ...makeCodexTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now,
+            attemptId: RunAttemptId.make('config-dedupe-2'),
+            text: 'second',
+          }),
+          runOrdinal: 2,
+          providerTurnOrdinal: 2,
+        });
+        yield* harness.awaitTerminal(2);
+        // Turn 2 refreshes config/read and picks up the updated default summary.
+        assert.strictEqual(configReads.length, 2);
+        assert.deepEqual(turnSummaries, ['concise', 'auto']);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
+  it.effect('does not block Turn 1 turn/start while thread/name/set is unanswered', () =>
+    Effect.gen(function* () {
+      const nativeThreadId = 'non-blocking-name-thread';
+      const preamble = codexReplayPreamble({
+        nativeThreadId,
+        nativeTurnId: 'non-blocking-name-turn',
+        prompt: 'hello',
+      });
+      const methods: string[] = [];
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: 'codex-non-blocking-thread-name',
+          entries: [
+            ...preamble.slice(0, 5),
+            {
+              type: 'expect_outbound',
+              label: 'thread/name/set',
+              frame: {
+                id: 3,
+                method: 'thread/name/set',
+                params: { threadId: nativeThreadId, name: CODEX_TEST_THREAD_TITLE },
+              },
+            },
+            // Intentionally emit NO reply for thread/name/set; turn/start must proceed immediately.
+            withReplayRequestId(preamble[5]!, 4),
+            withReplayRequestId(preamble[6]!, 4),
+            {
+              type: 'emit_inbound',
+              label: 'turn/completed',
+              frame: {
+                method: 'turn/completed',
+                params: {
+                  threadId: nativeThreadId,
+                  turn: makeCodexReplayTurn({ id: 'non-blocking-name-turn', status: 'completed' }),
+                },
+              },
+            },
+          ],
+        }),
+        () => Effect.void,
+        (method) =>
+          Effect.sync(() => {
+            methods.push(method);
+          }),
+      );
+
+      yield* harness.runtime.startTurn(
+        makeCodexTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make('non-blocking-name-1'),
+          text: 'hello',
+        }),
+      );
+      yield* harness.awaitTerminal(1);
+
+      assert.deepEqual(methods, [
+        'initialize',
+        'config/read',
+        'thread/start',
+        'thread/name/set',
+        'turn/start',
+      ]);
+      assert.deepEqual(
+        harness.terminalEvents().map((event) => event.status),
+        ['completed'],
       );
     }).pipe(
       Effect.provide(

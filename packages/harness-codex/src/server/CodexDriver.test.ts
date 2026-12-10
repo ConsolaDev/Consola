@@ -961,4 +961,45 @@ it.layer(layerTest)('CodexDriver', (it) => {
       yield* Queue.take(probes);
     }),
   );
+
+  it.effect('materializes the shadow home once during driver hydration', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const sharedHome = yield* fs.makeTempDirectoryScoped({
+        prefix: 'consola-codex-shared-home-',
+      });
+      const shadowRoot = yield* fs.makeTempDirectoryScoped({
+        prefix: 'consola-codex-shadow-home-',
+      });
+      const shadowHome = NodePath.join(shadowRoot, 'shadow');
+      let sharedHomeReadDirectoryCount = 0;
+
+      yield* CodexDriver.create({
+        instanceId: ProviderInstanceId.make('codex-shadow-dedupe'),
+        displayName: 'Codex shadow dedupe',
+        enabled: false,
+        environment: [],
+        config: {
+          ...CodexDriver.defaultConfig(),
+          homePath: sharedHome,
+          shadowHomePath: shadowHome,
+        },
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          readDirectory: (path, options) =>
+            Effect.suspend(() => {
+              if (path === sharedHome) sharedHomeReadDirectoryCount += 1;
+              return fs.readDirectory(path, options);
+            }),
+        }),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn),
+      );
+
+      expect(sharedHomeReadDirectoryCount).toBe(1);
+      expect(yield* fs.readLink(NodePath.join(shadowHome, 'sessions'))).toBe(
+        NodePath.join(sharedHome, 'sessions'),
+      );
+    }),
+  );
 });

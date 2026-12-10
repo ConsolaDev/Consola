@@ -257,6 +257,7 @@ export const CodexDriver: ProviderDriver<
           Effect.map((value) => value.models),
         ),
         compatibility: installation.compatibility,
+        homeLayout,
       },
     ).pipe(
       Effect.mapError(

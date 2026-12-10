@@ -365,6 +365,7 @@ describe('the package is the Codex harness, over harness-core, the wire and its 
       `${PACKAGE}/server/CodexAdapterV2/CodexAppServerClientFactory`,
       `${PACKAGE}/server/CodexInstallation`,
       `${PACKAGE}/server/CodexManagedTokenBroker`,
+      `${PACKAGE}/server/CodexProvider/CodexCliVersionCache`,
       `${PACKAGE}/server/CodexUsageHistory`,
     ]);
   });
