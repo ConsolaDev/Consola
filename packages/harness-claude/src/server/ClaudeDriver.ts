@@ -8,6 +8,7 @@ import * as Duration from 'effect/Duration';
 import type * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
+import * as Fiber from 'effect/Fiber';
 import * as FileSystem from 'effect/FileSystem';
 import * as Path from 'effect/Path';
 import * as Queue from 'effect/Queue';
@@ -44,7 +45,10 @@ import {
   scopeClaudeUpgradeMessageToChannel,
 } from './ClaudeModelCatalog.ts';
 import {
+  claudeSettingsFileHasCustomModelRouting,
+  hasCustomClaudeModelRoutingEnv,
   makeClaudeCodeModelRoutes,
+  NO_MODEL_SETTINGS_KEY,
   resolveClaudeModelSettingsKey,
 } from './ClaudeCodeModelRoutes.ts';
 import { defaultProviderContinuationIdentity } from '@consola/harness-core/server/driver';
@@ -58,6 +62,7 @@ import {
 import type { ProviderSnapshotSettings } from '@consola/harness-core/server/snapshotSettings';
 import {
   claudeResolvedSettingSources,
+  claudeSettingSources,
   makeClaudeCapabilitiesCacheKey,
   makeClaudeContinuationGroupKey,
   mergeClaudeProcessEnvironment,
@@ -69,12 +74,44 @@ const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make('claudeAgent');
 const CAPABILITIES_PROBE_TTL = Duration.minutes(5);
+const WORKSPACE_RESCAN_DEFER = Duration.seconds(5);
 
 const withoutUsage = (capabilities: ClaudeCapabilitiesProbe): ClaudeCapabilitiesProbe => {
   const result = { ...capabilities };
   delete result.usage;
   return result;
 };
+
+/**
+ * Only fresh probes earn the cache TTL. Failures and fallbacks always retry. When usage is
+ * missing, retry only if usage access was enabled on a first-party subscription account (not
+ * when usage access is disabled, or on API-key / Bedrock / Vertex accounts without OAuth usage).
+ */
+export function shouldCacheClaudeCapabilitiesProbe(
+  exit: Exit.Exit<
+    {
+      readonly _tag: 'fresh' | 'fallback';
+      readonly usageAccessAllowed: boolean;
+      readonly capabilities: ClaudeCapabilitiesProbe;
+    },
+    unknown
+  >,
+): boolean {
+  if (!Exit.isSuccess(exit) || exit.value._tag !== 'fresh') {
+    return false;
+  }
+  const { usageAccessAllowed, capabilities } = exit.value;
+  if (capabilities.usage !== undefined) {
+    return true;
+  }
+  if (!usageAccessAllowed) {
+    return true;
+  }
+  const hasApiKey = Boolean(capabilities.apiKeySource) && capabilities.apiKeySource !== 'none';
+  const isNonFirstParty =
+    capabilities.apiProvider !== undefined && capabilities.apiProvider !== 'firstParty';
+  return hasApiKey || isNonFirstParty;
+}
 
 export type ClaudeDriverEnv =
   | ClaudeAdapterV2DriverEnv
@@ -121,10 +158,11 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const modelCatalog = catalogService
       .current(DRIVER_KIND)
       .pipe(Effect.map(resolveClaudeModelCatalog));
+    const hostEnvironment = yield* HostProcess.Environment;
     const processEnv = yield* mergeClaudeProcessEnvironment(
       { ...config, enabled },
       environment,
-      process.env,
+      hostEnvironment,
     );
     const fallbackContinuationIdentity = defaultProviderContinuationIdentity({
       driverKind: DRIVER_KIND,
@@ -165,23 +203,61 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     // The SDK's user source is the host's home, not a custom one; same rule as the adapter.
     const customHome =
       effectiveConfig.homePath.trim().length > 0 ||
-      processEnv.CLAUDE_CONFIG_DIR !== (yield* HostProcess.Environment).CLAUDE_CONFIG_DIR;
+      processEnv.CLAUDE_CONFIG_DIR !== hostEnvironment.CLAUDE_CONFIG_DIR;
+    const resolveModelSettingsKey = (cwd: string | null) =>
+      resolveClaudeModelSettingsKey(
+        claudeResolvedSettingSources(effectiveConfig, customHome),
+        cwd,
+      ).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      );
     // Only a successful probe records routes, so a failed one never sends turns back to slugs
-    // the backend rejects.
-    const modelRoutes = yield* makeClaudeCodeModelRoutes(
-      (cwd) =>
-        resolveClaudeModelSettingsKey(
-          claudeResolvedSettingSources(effectiveConfig, customHome),
-          cwd,
-        ).pipe(
-          Effect.provideService(FileSystem.FileSystem, fileSystem),
-          Effect.provideService(Path.Path, path),
-        ),
-      stateDir,
-    );
+    // the backend rejects. Standard direct first-party usage skips waiting for the first probe.
+    const modelRoutes = yield* makeClaudeCodeModelRoutes(resolveModelSettingsKey, stateDir, {
+      shouldWaitForFirstProbe: hasCustomClaudeModelRoutingEnv(processEnv)
+        ? Effect.succeed(true)
+        : Effect.gen(function* () {
+            if (customHome && claudeSettingSources(effectiveConfig).includes('user')) {
+              const customUserHasRouting = yield* claudeSettingsFileHasCustomModelRouting(
+                path.join(configDir, 'settings.json'),
+              ).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
+              if (customUserHasRouting) return true;
+            }
+            return (yield* resolveModelSettingsKey(stateDir)) !== NO_MODEL_SETTINGS_KEY;
+          }),
+    });
     // Retain reports until the registry subscribes; end its listener on teardown.
     const workspaceRescans = yield* Queue.unbounded<string, Cause.Done>();
     yield* Effect.addFinalizer(() => Queue.end(workspaceRescans));
+    // Defer and coalesce session-init workspace rescans so a full `claudeQuery()` workspace
+    // probe does not spawn right as Turn 1 starts streaming.
+    const driverScope = yield* Effect.scope;
+    const pendingWorkspaceRescans = new Map<
+      string,
+      { readonly token: symbol; readonly fiber: Fiber.Fiber<void, never> }
+    >();
+    const scheduleWorkspaceRescan = (cwd: string): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        const existing = pendingWorkspaceRescans.get(cwd);
+        if (existing !== undefined) {
+          yield* Fiber.interrupt(existing.fiber);
+        }
+        const token = Symbol('workspace-rescan');
+        const fiber = yield* Effect.sleep(WORKSPACE_RESCAN_DEFER).pipe(
+          Effect.andThen(Queue.offer(workspaceRescans, cwd)),
+          Effect.asVoid,
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (pendingWorkspaceRescans.get(cwd)?.token === token) {
+                pendingWorkspaceRescans.delete(cwd);
+              }
+            }),
+          ),
+          Effect.forkIn(driverScope),
+        );
+        pendingWorkspaceRescans.set(cwd, { token, fiber });
+      });
     const orchestrationAdapter = yield* createClaudeAdapterV2(
       {
         instanceId,
@@ -194,9 +270,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       {
         scopedLimitNames,
         onUsageLimits: (update) => snapshot.applyUsageLimits(update),
-        onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
+        onSessionInit: scheduleWorkspaceRescan,
         modelCatalog,
         routeModelCatalog: modelRoutes.route,
+        baseEnvironment: processEnv,
       },
     ).pipe(
       Effect.mapError(
@@ -227,33 +304,38 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     // A transient miss may reuse the last account once, but its usage windows keep their age.
     const lastGoodCapabilities = yield* Ref.make<ClaudeCapabilitiesProbe | undefined>(undefined);
     const capabilitiesProbeCache = yield* Cache.makeWith(
-      () =>
-        probeClaudeCapabilities(effectiveConfig, processEnv, stateDir).pipe(
+      (cacheKey: string) => {
+        const usageAccessAllowed = cacheKey.endsWith('\0true');
+        const readCachedOrganizationId = usageAccessAllowed
+          ? ClaudeResetCredits.readClaudeOrganizationId(accountConfigPath)
+          : Effect.undefined;
+        return probeClaudeCapabilities(effectiveConfig, processEnv, stateDir, true, {
+          onInitialized: (models) =>
+            modelRoutes.record(models).pipe(Effect.ensuring(modelRoutes.settle)),
+        }).pipe(
           Effect.flatMap((capabilities) =>
-            readOrganizationId.pipe(
+            readCachedOrganizationId.pipe(
               Effect.map((workspaceId) => ({
                 _tag: 'fresh' as const,
+                usageAccessAllowed,
                 capabilities:
                   workspaceId === undefined ? capabilities : { ...capabilities, workspaceId },
               })),
             ),
           ),
-          Effect.tap(({ capabilities }) =>
-            Ref.set(lastGoodCapabilities, capabilities).pipe(
-              Effect.andThen(modelRoutes.record(capabilities.models ?? [])),
-            ),
-          ),
+          Effect.tap(({ capabilities }) => Ref.set(lastGoodCapabilities, capabilities)),
           Effect.ensuring(modelRoutes.settle),
           Effect.catch((error) =>
             Ref.getAndSet(lastGoodCapabilities, undefined).pipe(
               Effect.flatMap((capabilities) =>
                 capabilities === undefined
                   ? Effect.fail(error)
-                  : readOrganizationId.pipe(
+                  : readCachedOrganizationId.pipe(
                       Effect.flatMap((workspaceId) =>
                         workspaceId === capabilities.workspaceId
                           ? Effect.succeed({
                               _tag: 'fallback' as const,
+                              usageAccessAllowed,
                               capabilities: withoutUsage(capabilities),
                             })
                           : Effect.fail(error),
@@ -264,16 +346,12 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           ),
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
-        ),
+        );
+      },
       {
         capacity: 1,
         timeToLive: (exit) =>
-          // Only fresh usage earns the TTL; failures, fallbacks and usage-less probes retry.
-          Exit.isSuccess(exit) &&
-          exit.value._tag === 'fresh' &&
-          exit.value.capabilities.usage !== undefined
-            ? CAPABILITIES_PROBE_TTL
-            : Duration.zero,
+          shouldCacheClaudeCapabilitiesProbe(exit) ? CAPABILITIES_PROBE_TTL : Duration.zero,
       },
     );
     const capabilitiesCacheKey = yield* makeClaudeCapabilitiesCacheKey(

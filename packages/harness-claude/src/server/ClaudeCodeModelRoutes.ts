@@ -4,8 +4,10 @@ import type {
   SettingSource,
   Settings as ClaudeSdkSettings,
 } from '@anthropic-ai/claude-agent-sdk';
+import { fromLenientJson } from '@consola/harness-core/shared/schemaJson';
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
+import * as FileSystem from 'effect/FileSystem';
 import * as Ref from 'effect/Ref';
 import * as Schema from 'effect/Schema';
 
@@ -22,6 +24,113 @@ const MODEL_SETTINGS_ENV_PREFIXES = [
   'VERTEX_',
 ];
 
+// Process env vars that can route Claude Code to a non-first-party backend (Bedrock, Vertex,
+// Foundry, custom gateway) or remap family model aliases. Standard first-party usage
+// (including ANTHROPIC_API_KEY and unrelated AWS_* shell vars) does not trigger backend routes.
+const CUSTOM_MODEL_ROUTING_ENV_PREFIXES = [
+  'CLAUDE_CODE_USE_',
+  'ANTHROPIC_DEFAULT_',
+  'ANTHROPIC_BEDROCK_',
+  'ANTHROPIC_VERTEX_',
+  'ANTHROPIC_FOUNDRY_',
+  'VERTEX_REGION_',
+] as const;
+
+const CUSTOM_MODEL_ROUTING_ENV_EXACT = new Set([
+  'ANTHROPIC_BASE_URL',
+  'ANTHROPIC_MODEL',
+  'ANTHROPIC_SMALL_FAST_MODEL',
+  'ANTHROPIC_CUSTOM_MODEL_OPTION',
+  'CLOUD_ML_REGION',
+]);
+
+function isDisabledUseBackendFlag(name: string, value: string): boolean {
+  if (!name.startsWith('CLAUDE_CODE_USE_')) return false;
+  const normalized = value.trim().toLowerCase();
+  return normalized === '0' || normalized === 'false';
+}
+
+function isDefaultAnthropicBaseUrl(name: string, value: string): boolean {
+  if (name !== 'ANTHROPIC_BASE_URL') return false;
+  return URL.parse(value)?.hostname.toLowerCase() === 'api.anthropic.com';
+}
+
+/**
+ * Whether `environment` configures a non-first-party backend or model-alias override that could
+ * cause Claude Code's capability probe to report backend-decorated model routes.
+ */
+export function hasCustomClaudeModelRoutingEnv(
+  environment: Readonly<Record<string, string | undefined>> | undefined,
+): boolean {
+  if (!environment) return false;
+  for (const [name, raw] of Object.entries(environment)) {
+    const value = raw?.trim();
+    if (!value) continue;
+    if (
+      CUSTOM_MODEL_ROUTING_ENV_EXACT.has(name) ||
+      CUSTOM_MODEL_ROUTING_ENV_PREFIXES.some((prefix) => name.startsWith(prefix))
+    ) {
+      if (!isDisabledUseBackendFlag(name, value) && !isDefaultAnthropicBaseUrl(name, value)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+const decodeClaudeModelRoutingSettings = Schema.decodeUnknownEffect(
+  fromLenientJson(
+    Schema.StructWithRest(
+      Schema.Struct({
+        availableModels: Schema.optionalKey(Schema.Unknown),
+        modelOverrides: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+        env: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+      }),
+      [Schema.Record(Schema.String, Schema.Unknown)],
+    ),
+  ),
+);
+
+function hasCustomClaudeModelRoutingSettings(
+  settings:
+    | {
+        readonly availableModels?: unknown;
+        readonly modelOverrides?: Readonly<Record<string, unknown>> | undefined;
+        readonly env?: Readonly<Record<string, unknown>> | undefined;
+      }
+    | undefined,
+): boolean {
+  if (!settings) return false;
+  if (settings.availableModels !== undefined && settings.availableModels !== null) return true;
+  if (settings.modelOverrides && Object.keys(settings.modelOverrides).length > 0) return true;
+  if (settings.env) {
+    for (const name of Object.keys(settings.env)) {
+      if (MODEL_SETTINGS_ENV_PREFIXES.some((prefix) => name.startsWith(prefix))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Reads a custom-home `settings.json` file (which the SDK's `resolveSettings` skips) and reports
+ * whether it may configure custom model routing. Missing files return `false`; unreadable present
+ * files conservatively return `true`.
+ */
+export const claudeSettingsFileHasCustomModelRouting = Effect.fn(
+  'claudeSettingsFileHasCustomModelRouting',
+)(function* (filePath: string): Effect.fn.Return<boolean, never, FileSystem.FileSystem> {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const exists = yield* fileSystem.exists(filePath).pipe(Effect.orElseSucceed(() => false));
+  if (!exists) return false;
+  return yield* fileSystem.readFileString(filePath).pipe(
+    Effect.flatMap(decodeClaudeModelRoutingSettings),
+    Effect.map(hasCustomClaudeModelRoutingSettings),
+    Effect.orElseSucceed(() => true),
+  );
+});
+
 /** Equal keys mean Claude Code resolves model ids the same way under both settings. */
 function claudeModelSettingsKey(settings: ClaudeSdkSettings): string {
   const sortedEntries = (record: Readonly<Record<string, string | undefined>> | undefined) =>
@@ -35,7 +144,7 @@ function claudeModelSettingsKey(settings: ClaudeSdkSettings): string {
   ]);
 }
 
-const NO_MODEL_SETTINGS_KEY = claudeModelSettingsKey({});
+export const NO_MODEL_SETTINGS_KEY = claudeModelSettingsKey({});
 
 class ClaudeModelSettingsReadError extends Schema.TaggedError<ClaudeModelSettingsReadError>()(
   'ClaudeModelSettingsReadError',
@@ -85,6 +194,14 @@ type ReportedModel = Pick<ClaudeModelInfo, 'value' | 'resolvedModel'>;
 export const makeClaudeCodeModelRoutes = Effect.fn('makeClaudeCodeModelRoutes')(function* (
   settingsKey: (cwd: string | null) => Effect.Effect<string | undefined>,
   probeCwd: string,
+  options?: {
+    /**
+     * When `false`, turns that start before the first probe finishes fast-path directly to the
+     * base catalog instead of blocking on `firstProbeSettled`. Once the probe settles, any
+     * recorded routes are still applied automatically. Defaults to waiting (`true`).
+     */
+    readonly shouldWaitForFirstProbe?: Effect.Effect<boolean>;
+  },
 ) {
   const firstProbeSettled = yield* Deferred.make<void>();
   const reported = yield* Ref.make<{
@@ -101,13 +218,22 @@ export const makeClaudeCodeModelRoutes = Effect.fn('makeClaudeCodeModelRoutes')(
       cwd: string | null,
       launchSettings?: ClaudeSdkSettings,
     ) {
-      // Leave room for the sequential version and capability probes before falling back once;
-      // an expired wait counts as settled so later calls do not wait again.
-      yield* Deferred.await(firstProbeSettled).pipe(
-        Effect.timeoutOption('2 minutes'),
-        Effect.andThen(Deferred.succeed(firstProbeSettled, undefined)),
-      );
       if (claudeModelSettingsKey(launchSettings ?? {}) !== NO_MODEL_SETTINGS_KEY) return base;
+      if (!(yield* Deferred.isDone(firstProbeSettled))) {
+        const shouldWait =
+          options?.shouldWaitForFirstProbe === undefined
+            ? true
+            : yield* options.shouldWaitForFirstProbe;
+        if (!shouldWait) {
+          return base;
+        }
+        // Leave room for the version and capability probes before falling back once;
+        // an expired wait counts as settled so later calls do not wait again.
+        yield* Deferred.await(firstProbeSettled).pipe(
+          Effect.timeoutOption('2 minutes'),
+          Effect.andThen(Deferred.succeed(firstProbeSettled, undefined)),
+        );
+      }
       const { models, settingsKey: probeKey } = yield* Ref.get(reported);
       const routed = withClaudeCodeModelRoutes(base, models);
       // Project settings can point an alias at another model, so routes hold only where the

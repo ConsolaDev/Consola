@@ -29174,3 +29174,313 @@ describe('ClaudeAdapterV2 query message stream', () => {
     }),
   );
 });
+
+describe('ClaudeAdapterV2 startup optimizations', () => {
+  it.effect(
+    'skips filesystem skill discovery on turns without a $skill mention and discovers skills when mentioned',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const baseFileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const root = yield* baseFileSystem.makeTempDirectoryScoped();
+          const cwd = path.join(root, 'repo');
+          const home = path.join(root, 'home');
+          const attachmentsDir = path.join(root, 'attachments');
+          const skillDir = path.join(cwd, '.claude', 'skills', 'review');
+          yield* baseFileSystem.makeDirectory(skillDir, { recursive: true });
+          yield* baseFileSystem.makeDirectory(home, { recursive: true });
+          yield* baseFileSystem.writeFileString(
+            path.join(skillDir, 'SKILL.md'),
+            '---\nname: review\ndescription: Review changes\n---\nReview the diff.\n',
+          );
+
+          const skillPathsTouched: string[] = [];
+          const recordIfSkillPath = (filePath: string) => {
+            if (filePath.includes('/skills') || filePath.includes('installed_plugins.json')) {
+              skillPathsTouched.push(filePath);
+            }
+          };
+          const fileSystem: FileSystem.FileSystem = {
+            ...baseFileSystem,
+            readDirectory: (filePath, options) => {
+              recordIfSkillPath(filePath);
+              return baseFileSystem.readDirectory(filePath, options);
+            },
+            readFileString: (filePath, encoding) => {
+              recordIfSkillPath(filePath);
+              return baseFileSystem.readFileString(filePath, encoding);
+            },
+          };
+
+          const offeredMessages: SDKUserMessage[] = [];
+          const sdkMessages = yield* Queue.unbounded<SDKMessage>();
+          const idAllocator = yield* IdAllocator.IdAllocatorV2;
+          const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+            instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+            settings: DEFAULT_CLAUDE_SETTINGS,
+            environment: { HOME: home, CLAUDE_CONFIG_DIR: home },
+            ...(yield* makeTestClaudeAdapterHost(attachmentsDir)),
+            fileSystem,
+            path,
+            random: yield* SecureRandom.SecureRandom,
+            idAllocator,
+            continuationRequests: { offer: () => Effect.void },
+            queryRunner: {
+              allocateSessionId: Effect.succeed('native-skill-shortcircuit'),
+              open: () =>
+                Effect.succeed({
+                  messages: Stream.fromQueue(sdkMessages),
+                  offer: (message) =>
+                    Effect.sync(() => {
+                      offeredMessages.push(message);
+                    }),
+                  setModel: () => Effect.void,
+                  applyFlagSettings: () => Effect.void,
+                  setPermissionMode: () => Effect.void,
+                  renameSession: () => Effect.void,
+                  backgroundTasks: () => Effect.succeed(false),
+                  mcpServerStatus: Effect.succeed([]),
+                  readMcpResource: () => Effect.die('unused'),
+                  callMcpTool: () => Effect.die('unused'),
+                  mcpAuthenticate: () => Effect.die('unused'),
+                  mcpSubmitOAuthCallbackUrl: () => Effect.die('unused'),
+                  reconnectMcpServer: () => Effect.die('unused'),
+                  listPermissionRules: Effect.die('unused'),
+                  stopTask: () => Effect.void,
+                  interrupt: Effect.void,
+                  close: Queue.shutdown(sdkMessages),
+                }),
+              forkSession: () => Effect.die('unused'),
+              subagentLaunchToolUseId: () => Effect.succeed(null),
+              subagentModel: () => Effect.succeed(null),
+              assertComplete: Effect.void,
+            },
+          });
+
+          const threadId = ThreadId.make('thread-skill-shortcircuit');
+          const runtimePolicy = { ...CLAUDE_TEST_RUNTIME_POLICY, cwd };
+          const runtime = yield* adapter.openSession({
+            threadId,
+            providerSessionId: ProviderSessionId.make('session-skill-shortcircuit'),
+            modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+            runtimePolicy,
+          });
+          const turn1Done = yield* Deferred.make<void>();
+          yield* runtime.events.pipe(
+            Stream.runForEach((event) =>
+              event.type === 'provider_turn.updated' && event.providerTurn.status === 'completed'
+                ? Deferred.succeed(turn1Done, undefined).pipe(Effect.asVoid)
+                : Effect.void,
+            ),
+            Effect.forkScoped,
+          );
+          const providerThread = yield* runtime.ensureThread({
+            threadId,
+            modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+            runtimePolicy,
+          });
+          const now = yield* DateTime.now;
+
+          // Turn 1: plain prompt without any $skill mention must not scan skills.
+          yield* runtime.startTurn(
+            makeClaudeTestTurnInput({
+              threadId,
+              providerThread,
+              now,
+              attemptId: RunAttemptId.make('attempt-plain'),
+              text: 'Fix the flaky test and pay $20 for coffee.',
+              attachments: [],
+              runtimePolicy,
+              providerTurnOrdinal: 1,
+            }),
+          );
+          assert.deepStrictEqual(skillPathsTouched, []);
+
+          // Complete turn 1 so turn 2 can start on the same session.
+          yield* Queue.offerAll(sdkMessages, [
+            {
+              type: 'system',
+              subtype: 'init',
+              session_id: 'native-skill-shortcircuit',
+              uuid: 'init-1',
+            } as unknown as SDKMessage,
+            {
+              type: 'result',
+              subtype: 'success',
+              session_id: 'native-skill-shortcircuit',
+              uuid: 'result-1',
+              result: 'Done.',
+              is_error: false,
+              num_turns: 1,
+              duration_ms: 10,
+              duration_api_ms: 10,
+              total_cost_usd: 0,
+              usage: {},
+            } as unknown as SDKMessage,
+          ]);
+          yield* Deferred.await(turn1Done);
+
+          // Turn 2: prompt with $review mention discovers skills and dispatches /review.
+          yield* runtime.startTurn(
+            makeClaudeTestTurnInput({
+              threadId,
+              providerThread,
+              now,
+              attemptId: RunAttemptId.make('attempt-skill'),
+              text: '$review the auth changes',
+              attachments: [],
+              runtimePolicy,
+              providerTurnOrdinal: 2,
+            }),
+          );
+          assert.isAbove(skillPathsTouched.length, 0);
+          assert.deepStrictEqual(offeredMessages.at(-1)?.message.content, [
+            { type: 'text', text: 'Ultrathink:\n/review the auth changes' },
+            { type: 'text', text: '/review the auth changes' },
+          ]);
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              IdAllocator.layer,
+              McpProviderSessions.layer,
+              NodeServices.layer,
+              NodeCrypto.layer,
+            ),
+          ),
+        ),
+      ),
+  );
+
+  it.effect(
+    'reads each Claude settings file at most once per turn for tool-search and auto-compact lookups',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const baseFileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const root = yield* baseFileSystem.makeTempDirectoryScoped();
+          const cwd = path.join(root, 'repo');
+          const home = path.join(root, 'home');
+          const attachmentsDir = path.join(root, 'attachments');
+          const localSettingsPath = path.join(cwd, '.claude', 'settings.local.json');
+          const projectSettingsPath = path.join(cwd, '.claude', 'settings.json');
+          const userSettingsPath = path.join(home, 'settings.json');
+          yield* baseFileSystem.makeDirectory(path.join(cwd, '.claude'), { recursive: true });
+          yield* baseFileSystem.makeDirectory(home, { recursive: true });
+          yield* baseFileSystem.writeFileString(
+            localSettingsPath,
+            JSON.stringify({ env: { ENABLE_TOOL_SEARCH: 'auto:5' } }),
+          );
+          yield* baseFileSystem.writeFileString(
+            projectSettingsPath,
+            JSON.stringify({ autoCompactWindow: 150_000 }),
+          );
+          yield* baseFileSystem.writeFileString(userSettingsPath, JSON.stringify({}));
+
+          const settingsReadCounts = new Map<string, number>();
+          const fileSystem: FileSystem.FileSystem = {
+            ...baseFileSystem,
+            readFileString: (filePath, encoding) => {
+              if (filePath.endsWith('settings.json') || filePath.endsWith('settings.local.json')) {
+                settingsReadCounts.set(filePath, (settingsReadCounts.get(filePath) ?? 0) + 1);
+              }
+              return baseFileSystem.readFileString(filePath, encoding);
+            },
+          };
+
+          const openedSettings: unknown[] = [];
+          const sdkMessages = yield* Queue.unbounded<SDKMessage>();
+          const idAllocator = yield* IdAllocator.IdAllocatorV2;
+          const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+            instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+            settings: DEFAULT_CLAUDE_SETTINGS,
+            environment: { HOME: home, CLAUDE_CONFIG_DIR: home },
+            ...(yield* makeTestClaudeAdapterHost(attachmentsDir)),
+            fileSystem,
+            path,
+            random: yield* SecureRandom.SecureRandom,
+            idAllocator,
+            continuationRequests: { offer: () => Effect.void },
+            queryRunner: {
+              allocateSessionId: Effect.succeed('native-settings-dedup'),
+              open: (openInput) =>
+                Effect.sync(() => {
+                  openedSettings.push(openInput.options.settings);
+                  return {
+                    messages: Stream.fromQueue(sdkMessages),
+                    offer: () => Effect.void,
+                    setModel: () => Effect.void,
+                    applyFlagSettings: () => Effect.void,
+                    setPermissionMode: () => Effect.void,
+                    renameSession: () => Effect.void,
+                    backgroundTasks: () => Effect.succeed(false),
+                    mcpServerStatus: Effect.succeed([]),
+                    readMcpResource: () => Effect.die('unused'),
+                    callMcpTool: () => Effect.die('unused'),
+                    mcpAuthenticate: () => Effect.die('unused'),
+                    mcpSubmitOAuthCallbackUrl: () => Effect.die('unused'),
+                    reconnectMcpServer: () => Effect.die('unused'),
+                    listPermissionRules: Effect.die('unused'),
+                    stopTask: () => Effect.void,
+                    interrupt: Effect.void,
+                    close: Queue.shutdown(sdkMessages),
+                  };
+                }),
+              forkSession: () => Effect.die('unused'),
+              subagentLaunchToolUseId: () => Effect.succeed(null),
+              subagentModel: () => Effect.succeed(null),
+              assertComplete: Effect.void,
+            },
+          });
+
+          const threadId = ThreadId.make('thread-settings-dedup');
+          const runtimePolicy = { ...CLAUDE_TEST_RUNTIME_POLICY, cwd };
+          const runtime = yield* adapter.openSession({
+            threadId,
+            providerSessionId: ProviderSessionId.make('session-settings-dedup'),
+            modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+            runtimePolicy,
+          });
+          const providerThread = yield* runtime.ensureThread({
+            threadId,
+            modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+            runtimePolicy,
+          });
+          const now = yield* DateTime.now;
+          settingsReadCounts.clear();
+
+          yield* runtime.startTurn(
+            makeClaudeTestTurnInput({
+              threadId,
+              providerThread,
+              now,
+              attemptId: RunAttemptId.make('attempt-settings-dedup'),
+              text: 'Hello Claude.',
+              attachments: [],
+              runtimePolicy,
+              providerTurnOrdinal: 1,
+            }),
+          );
+
+          // One pass covers resolveToolSearchOverride and all auto-compact lookups.
+          assert.strictEqual(settingsReadCounts.get(localSettingsPath), 1);
+          assert.strictEqual(settingsReadCounts.get(projectSettingsPath), 1);
+          assert.strictEqual(
+            (openedSettings[0] as { env?: Record<string, string> } | undefined)?.env
+              ?.ENABLE_TOOL_SEARCH,
+            'true',
+          );
+        }).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              IdAllocator.layer,
+              McpProviderSessions.layer,
+              NodeServices.layer,
+              NodeCrypto.layer,
+            ),
+          ),
+        ),
+      ),
+  );
+});

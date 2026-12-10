@@ -19,6 +19,20 @@ export interface ClaudeSkillDispatch {
   readonly commandText: string;
 }
 
+export function hasClaudeSkillMention(
+  prompt: string,
+  /** Mentions before this offset, such as inline handoff history, stay plain text. */
+  mentionsFrom = 0,
+): boolean {
+  for (const match of prompt.matchAll(SKILL_MENTION_PATTERN)) {
+    const start = (match.index ?? 0) + (match[1]?.length ?? 0);
+    if (start >= mentionsFrom) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function planClaudeSkillDispatch(
   prompt: string,
   skills: ReadonlyMap<string, ClaudeSkillTarget>,
