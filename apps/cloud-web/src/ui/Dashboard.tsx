@@ -284,7 +284,9 @@ export function Dashboard({
   const openFactory = factoryRoute;
   const openName = listed?.factories.find((factory) => factory.id === openFactory?.factoryId)?.name;
   const label = openFactory
-    ? `${openName ?? 'Factory'} · ${FACTORY_PAGE_LABELS[openFactory.page]}`
+    ? openFactory.page === 'automations' && openFactory.automation
+      ? `${openName ?? 'Factory'} · ${openFactory.automation}`
+      : `${openName ?? 'Factory'} · ${FACTORY_PAGE_LABELS[openFactory.page]}`
     : typeof run === 'object' && place.kind === 'run'
       ? run.title
       : section.label;
@@ -407,6 +409,7 @@ export function Dashboard({
                   section={section}
                   factoryId={openFactory?.factoryId ?? null}
                   factoryPage={openFactory?.page ?? null}
+                  factoryAutomation={openFactory?.automation ?? null}
                   opening={moved !== null ? 'Opening Runs…' : null}
                   factories={factories.state}
                   onFactoriesChanged={factories.reload}
@@ -469,6 +472,7 @@ const SheetPage = memo(function SheetPage({
   section,
   factoryId,
   factoryPage,
+  factoryAutomation,
   opening,
   factories,
   onFactoriesChanged,
@@ -476,6 +480,7 @@ const SheetPage = memo(function SheetPage({
   section: Section;
   factoryId: string | null;
   factoryPage: FactoryPageId | null;
+  factoryAutomation: string | null;
   /** What the page says while its address gives way to the one it leads to; null otherwise. */
   opening: string | null;
   factories: FactoriesState | null;
@@ -487,6 +492,7 @@ const SheetPage = memo(function SheetPage({
         key={`${workspace.id} ${factoryId}`}
         factoryId={factoryId}
         page={factoryPage}
+        automation={factoryAutomation}
         state={factories}
         personId={me.user.id}
         workspace={workspace}

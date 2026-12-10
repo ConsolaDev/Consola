@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { FactoriesState } from '../domain/factories';
 import { owningTeam } from '../domain/factories';
 import {
+  AUTOMATIONS_NOT_LOADED,
   DEFINITION_NOT_LOADED,
   FACTORY_GONE,
   messageForFactoriesState,
@@ -27,6 +28,7 @@ import './FactoryView.css';
 export function FactoryView({
   factoryId,
   page,
+  automation = null,
   state,
   personId,
   workspace,
@@ -34,6 +36,7 @@ export function FactoryView({
 }: {
   factoryId: string;
   page: FactoryPageId;
+  automation?: string | null;
   state: FactoriesState | null;
   personId: string;
   workspace: MyWorkspace;
@@ -81,6 +84,28 @@ export function FactoryView({
 
   if (page === 'session') {
     return <FactorySessionPage key={factory.id} factory={factory} workspace={workspace} />;
+  }
+
+  if (page === 'automations') {
+    return (
+      <Suspense
+        fallback={
+          <WideFrame>
+            <p className="factory-quiet" role="status">
+              Loading its automations…
+            </p>
+          </WideFrame>
+        }
+      >
+        <FactoryAutomationsPage
+          factory={factory}
+          automationName={automation}
+          personId={personId}
+          workspace={workspace}
+          onChanged={onChanged}
+        />
+      </Suspense>
+    );
   }
 
   if (page === 'definition') {
@@ -144,6 +169,14 @@ const FactoryDefinitionPage = lazy(() =>
   ),
 );
 
+// Automations also reads and checks the factory's files with `@consola/factory-spec`, so it loads lazily too.
+const FactoryAutomationsPage = lazy(() =>
+  import('./FactoryAutomationsPage').then(
+    (module) => ({ default: module.FactoryAutomationsPage }),
+    () => ({ default: AutomationsNotLoaded }),
+  ),
+);
+
 /** Where the definition would be, when its code could not be loaded. */
 function DefinitionNotLoaded() {
   return (
@@ -155,15 +188,26 @@ function DefinitionNotLoaded() {
   );
 }
 
+/** Where the automations view would be, when its code could not be loaded. */
+function AutomationsNotLoaded() {
+  return (
+    <WideFrame>
+      <div className="factory-notice">
+        <p role="alert">{AUTOMATIONS_NOT_LOADED}</p>
+      </div>
+    </WideFrame>
+  );
+}
+
 /** The margin a wide page's stand-ins keep. */
 function WideFrame({ children }: { children: ReactNode }) {
   return <div className="factory-wide-frame">{children}</div>;
 }
 
 /**
- * How a factory's page sits on the page's sheet: the definition takes the whole width, as Runs
- * does, and so does a new session, which centres its own column; Settings the reading column.
+ * How a factory's page sits on the page's sheet: the definition, automations and a new session
+ * take the whole width and lay themselves out; Settings takes the reading column.
  */
 export function factoryLayout(page: FactoryPageId): 'wide' | undefined {
-  return page === 'definition' || page === 'session' ? 'wide' : undefined;
+  return page === 'definition' || page === 'session' || page === 'automations' ? 'wide' : undefined;
 }
