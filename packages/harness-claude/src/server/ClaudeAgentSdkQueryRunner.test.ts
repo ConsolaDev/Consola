@@ -31,6 +31,8 @@ import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import * as TestProviderHost from '@consola/harness-testing/TestProviderHost';
 import {
   ClaudeAgentSdkQueryRunner,
+  ClaudeCodeNotFoundError,
+  ClaudeCodeStartupExitError,
   layerQueryRunner,
   makeClaudeDescendantPoll,
   spawnClaudeProcessGroup,
@@ -1278,4 +1280,135 @@ describe.skipIf(HostProcess.Platform.defaultValue() === 'win32')('Claude CLI pro
       assert.equal(runningAgents, 0);
     }).pipe(Effect.provide(runner));
   });
+
+  // When a missing CLI closes stdin before emitting exit, streamInput's write fails and the SDK
+  // aborts its internal transport with `errorClass: 'aborted'`. Startup diagnosis must still report
+  // ClaudeCodeNotFoundError rather than falling back to the generic provider failure message.
+  it.live(
+    'reports ClaudeCodeNotFoundError when prompt offer races with a missing CLI closing stdin',
+    () =>
+      Effect.gen(function* () {
+        const runner = yield* ClaudeAgentSdkQueryRunner;
+        const missingBinary = '/nonexistent/sprocket/bin/claude';
+        const stdinErrored = yield* Deferred.make<void>();
+        const session = yield* runner.open({
+          threadId: ThreadId.make('thread-missing-cli-epipe-race'),
+          providerSessionId: ProviderSessionId.make('session-missing-cli-epipe-race'),
+          options: {
+            sessionId: '22222222-2222-4222-8222-222222222222',
+            model: 'claude-sonnet-4-6',
+            tools: [],
+            permissionMode: 'default',
+            pathToClaudeCodeExecutable: missingBinary,
+            spawnClaudeCodeProcess: (spawnOptions) => {
+              const child = NodeChildProcess.spawn(
+                '/bin/sh',
+                ['-c', 'exec 0<&-; printf closed >&2; sleep 0.1; exit 127'],
+                {
+                  env: spawnOptions.env,
+                  signal: spawnOptions.signal,
+                  stdio: ['pipe', 'pipe', 'pipe'],
+                },
+              );
+              child.stdin.on('error', () => {
+                Deferred.doneUnsafe(stdinErrored, Effect.void);
+              });
+              child.stderr.setEncoding('utf8').on('data', () => {
+                if (!child.stdin.destroyed) child.stdin.write('trigger\n');
+              });
+              return child;
+            },
+          },
+        });
+        const drainFiber = yield* Stream.runDrain(session.messages).pipe(
+          Effect.exit,
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Deferred.await(stdinErrored);
+        yield* session.offer({
+          type: 'user',
+          message: { role: 'user', content: 'Say hello.' },
+          parent_tool_use_id: null,
+          session_id: '',
+        });
+        const exit = yield* Fiber.join(drainFiber);
+        assert.isTrue(Exit.isFailure(exit));
+        const runnerError = Exit.isFailure(exit) ? exit.cause.reasons[0] : undefined;
+        const error =
+          runnerError !== undefined && runnerError._tag === 'Fail' ? runnerError.error : undefined;
+        assert.instanceOf(error?.cause, ClaudeCodeNotFoundError);
+        assert.equal(
+          (error?.cause.cause as { readonly errorClass?: unknown } | undefined)?.errorClass,
+          'aborted',
+        );
+        assert.equal(
+          makeProviderFailure({ cause: error }).message,
+          `Claude Code is not installed at ${missingBinary}. Install Claude Code, or set this harness's binary path to your \`claude\`, then send the message again.`,
+        );
+      }).pipe(Effect.provide(realQueryRunner)),
+  );
+
+  it.live(
+    'recovers ClaudeCodeStartupExitError when prompt offer races with a crashing CLI closing stdin',
+    () =>
+      Effect.gen(function* () {
+        const cli = fakeClaudeCli('exec 0<&-; printf closed >&2; sleep 0.1; exit 42');
+        const dir = NodePath.dirname(cli);
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+        );
+        const runner = yield* ClaudeAgentSdkQueryRunner;
+        const stdinErrored = yield* Deferred.make<void>();
+        const session = yield* runner.open({
+          threadId: ThreadId.make('thread-startup-exit-epipe-race'),
+          providerSessionId: ProviderSessionId.make('session-startup-exit-epipe-race'),
+          options: {
+            sessionId: '33333333-3333-4333-8333-333333333333',
+            model: 'claude-sonnet-4-6',
+            tools: [],
+            permissionMode: 'default',
+            pathToClaudeCodeExecutable: cli,
+            spawnClaudeCodeProcess: (spawnOptions) => {
+              const child = NodeChildProcess.spawn(cli, [], {
+                env: spawnOptions.env,
+                signal: spawnOptions.signal,
+                stdio: ['pipe', 'pipe', 'pipe'],
+              });
+              child.stdin.on('error', () => {
+                Deferred.doneUnsafe(stdinErrored, Effect.void);
+              });
+              child.stderr.setEncoding('utf8').on('data', () => {
+                if (!child.stdin.destroyed) child.stdin.write('trigger\n');
+              });
+              return child;
+            },
+          },
+        });
+        const drainFiber = yield* Stream.runDrain(session.messages).pipe(
+          Effect.exit,
+          Effect.forkChild({ startImmediately: true }),
+        );
+        yield* Deferred.await(stdinErrored);
+        yield* session.offer({
+          type: 'user',
+          message: { role: 'user', content: 'Say hello.' },
+          parent_tool_use_id: null,
+          session_id: '',
+        });
+        const exit = yield* Fiber.join(drainFiber);
+        assert.isTrue(Exit.isFailure(exit));
+        const runnerError = Exit.isFailure(exit) ? exit.cause.reasons[0] : undefined;
+        const error =
+          runnerError !== undefined && runnerError._tag === 'Fail' ? runnerError.error : undefined;
+        assert.instanceOf(error?.cause, ClaudeCodeStartupExitError);
+        assert.equal(
+          (error?.cause.cause as { readonly errorClass?: unknown } | undefined)?.errorClass,
+          'aborted',
+        );
+        assert.include(
+          makeProviderFailure({ cause: error }).message,
+          'Claude Code process exited with code 42 before it started.',
+        );
+      }).pipe(Effect.provide(realQueryRunner)),
+  );
 });

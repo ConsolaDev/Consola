@@ -1083,6 +1083,35 @@ function claudeExecutableFailed(sdkError: unknown): boolean {
   );
 }
 
+// When streamInput writes a prompt just as a failing CLI closes stdin (EPIPE), the SDK aborts its
+// internal AbortController before exit completes and surfaces `errorClass: 'aborted'`.
+function claudeQueryAborted(sdkError: unknown): boolean {
+  return (
+    typeof sdkError === 'object' &&
+    sdkError !== null &&
+    (sdkError as Record<string, unknown>).errorClass === 'aborted'
+  );
+}
+
+function claudeSpawnedProcessExit(
+  code: number | null,
+  signal: NodeJS.Signals | null | undefined,
+): { readonly status: string; readonly code: string } | undefined {
+  if (code !== null && code !== 0) {
+    return {
+      status: `Claude Code process exited with code ${code}`,
+      code: 'process_exited_nonzero',
+    };
+  }
+  if (typeof signal === 'string' && /^SIG[A-Z0-9]{1,8}$/u.test(signal)) {
+    return {
+      status: `Claude Code process terminated by signal ${signal}`,
+      code: 'process_killed_by_signal',
+    };
+  }
+  return undefined;
+}
+
 function claudeProcessExitFailure(
   cause: Cause.Cause<ClaudeAgentSdkQueryRunnerError>,
 ): { readonly message: string; readonly code: string } | undefined {
@@ -1902,6 +1931,8 @@ export const layerQueryRunner: Layer.Layer<
       let spawnedProcess: ClaudeSpawnedProcess | undefined;
       let processExited = false;
       let processExit: Promise<void> | undefined;
+      let spawnedExitStatus: { readonly status: string; readonly code: string } | undefined;
+      let closedByCaller = false;
       const spawnClaudeCodeProcess = (spawnOptions: ClaudeSpawnOptions) => {
         const child = spawnProcess(spawnOptions);
         spawnedProcess = child;
@@ -1910,10 +1941,18 @@ export const layerQueryRunner: Layer.Layer<
         child.once('exit', releaseAgent);
         child.on('error', releaseAgent);
         processExited = child.exitCode !== null || child.signalCode != null;
+        if (processExited) {
+          spawnedExitStatus = claudeSpawnedProcessExit(child.exitCode, child.signalCode);
+        }
         processExit = new Promise<void>((resolve) => {
           if (processExited) resolve();
           else {
-            child.once('exit', () => {
+            child.once('exit', (code, signal) => {
+              processExited = true;
+              spawnedExitStatus ??= claudeSpawnedProcessExit(code, signal);
+              resolve();
+            });
+            child.once('error', () => {
               processExited = true;
               resolve();
             });
@@ -1992,7 +2031,10 @@ export const layerQueryRunner: Layer.Layer<
               }),
             ).pipe(
               Effect.onError(() =>
-                Queue.shutdown(promptQueue).pipe(
+                Effect.sync(() => {
+                  closedByCaller = true;
+                }).pipe(
+                  Effect.andThen(Queue.shutdown(promptQueue)),
                   // SDK disposal can return before process exit; await the owned child's exit before retrying.
                   Effect.andThen(
                     Effect.tryPromise({
@@ -2027,19 +2069,30 @@ export const layerQueryRunner: Layer.Layer<
           Stream.catch((cause) =>
             Stream.fromEffect(
               Effect.gen(function* () {
+                const sdkStartupExit = answered ? undefined : claudeProcessExit(cause);
+                const queryAborted = !closedByCaller && claudeQueryAborted(cause);
                 if (!answered) {
-                  yield* Effect.promise(() => stderrClosed).pipe(
-                    Effect.timeoutOption(CLAUDE_STDERR_DRAIN_TIMEOUT),
-                  );
+                  // When streamInput writes a prompt just as a failing CLI closes stdin (EPIPE),
+                  // the SDK aborts its transport before reporting exit; await the child's exit
+                  // alongside stderr drain so startup and missing-CLI diagnostics stay intact.
+                  const waitForSpawnedExit =
+                    sdkStartupExit === undefined && queryAborted && processExit !== undefined;
+                  yield* Effect.promise(() =>
+                    waitForSpawnedExit
+                      ? Promise.all([stderrClosed, processExit]).then(() => undefined)
+                      : stderrClosed,
+                  ).pipe(Effect.timeoutOption(CLAUDE_STDERR_DRAIN_TIMEOUT));
                 }
                 const refusedRoot = !answered && stderrTail.includes(CLAUDE_ROOT_REFUSAL);
-                const startupExit = answered ? undefined : claudeProcessExit(cause);
+                const startupExit = answered
+                  ? undefined
+                  : (sdkStartupExit ?? (!closedByCaller ? spawnedExitStatus : undefined));
                 // A CLI that never started may be one that is not there: say so, in words.
                 const missing =
                   binaryPath !== undefined &&
                   !answered &&
                   !refusedRoot &&
-                  (startupExit !== undefined || claudeExecutableFailed(cause)) &&
+                  (startupExit !== undefined || claudeExecutableFailed(cause) || queryAborted) &&
                   (yield* claudeExecutableIsMissing(
                     binaryPath,
                     queryOptions.env ?? (yield* HostProcess.Environment),
@@ -2302,9 +2355,10 @@ export const layerQueryRunner: Layer.Layer<
           ),
         ),
         // A job started since the last poll is recorded before the CLI is told to exit.
-        close: Effect.suspend(() =>
-          processExited || descendants === undefined ? Effect.void : descendants.refresh,
-        ).pipe(
+        close: Effect.suspend(() => {
+          closedByCaller = true;
+          return processExited || descendants === undefined ? Effect.void : descendants.refresh;
+        }).pipe(
           Effect.andThen(Queue.shutdown(promptQueue)),
           Effect.andThen(closeClaudeQuery(queryRuntime)),
           Effect.tap(() =>
