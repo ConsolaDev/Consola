@@ -56,6 +56,9 @@ let probeProblem: string | null = null;
 /** The background probe currently running, if any. Never rejects. */
 let retryInFlight: Promise<void> | null = null;
 
+/** An async initial probe started ahead of any synchronous `getLoginEnv()`, if still running. */
+let initialProbe: Promise<NodeJS.ProcessEnv> | null = null;
+
 function getLoginShell(): string {
   if (os.platform() === 'win32') {
     return process.env.COMSPEC || 'powershell.exe';
@@ -150,6 +153,72 @@ export function getLoginEnv(): NodeJS.ProcessEnv {
 }
 
 /**
+ * The cached login environment when already resolved and no retry is in flight, or null.
+ * Lets async callers stay on the synchronous fast path once the probe has settled.
+ */
+export function getCachedLoginEnv(): NodeJS.ProcessEnv | null {
+  return cachedEnv && !retryInFlight ? cachedEnv : null;
+}
+
+/**
+ * Resolves the login shell environment without blocking Electron's main thread.
+ *
+ * Deduplicates concurrent callers, reuses any already-cached answer (waiting for an
+ * in-flight retry if one is running), and falls back to the bare environment with
+ * bounded background retries if the shell probe fails.
+ */
+export function resolveLoginEnv(): Promise<NodeJS.ProcessEnv> {
+  if (cachedEnv) {
+    return retryInFlight
+      ? retryInFlight.then(() => cachedEnv ?? stripInheritedSession({ ...process.env }))
+      : Promise.resolve(cachedEnv);
+  }
+
+  if (os.platform() === 'win32') {
+    cachedEnv = stripInheritedSession({ ...process.env });
+    return Promise.resolve(cachedEnv);
+  }
+
+  if (initialProbe) return initialProbe;
+
+  const shell = getLoginShell();
+  initialProbe = probeInBackground(shell)
+    .then(
+      (raw) => {
+        cachedEnv = fromLoginShell(raw);
+        probeProblem = null;
+        return cachedEnv;
+      },
+      (error: unknown) => {
+        // A synchronous `getLoginEnv()` may have settled while this probe ran:
+        // keep its result (and any retry it already scheduled) rather than clobbering it.
+        if (cachedEnv) return cachedEnv;
+        console.error('Failed to probe login shell environment:', error);
+        cachedEnv = stripInheritedSession({ ...process.env });
+        probeProblem = describeProbeFailure(shell, error, RETRY_TIMEOUT_MS);
+        const backoff = RETRY_BACKOFF_MS[0];
+        if (backoff !== undefined) {
+          setTimeout(() => retryProbe(shell, 1), backoff).unref?.();
+        }
+        return cachedEnv;
+      },
+    )
+    .finally(() => {
+      initialProbe = null;
+    });
+
+  return initialProbe;
+}
+
+/**
+ * Starts probing the login shell in the background so `getCachedLoginEnv()` /
+ * `resolveLoginEnv()` / `getLoginEnv()` are ready before the first process launches.
+ */
+export function warmLoginEnv(): void {
+  void resolveLoginEnv();
+}
+
+/**
  * Ask the login shell again, without blocking the main process.
  *
  * Started synchronously, so a `loginEnvRetry` in the same tick as the failed
@@ -208,6 +277,9 @@ function probeInBackground(shell: string): Promise<string> {
  * that keeps failing delays a launch by at most one retry.
  */
 export function loginEnvRetry(): Promise<void> | null {
+  if (initialProbe) {
+    return initialProbe.then(() => undefined);
+  }
   getLoginEnv();
   return retryInFlight;
 }

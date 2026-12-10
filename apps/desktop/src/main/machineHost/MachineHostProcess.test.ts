@@ -1,5 +1,7 @@
 import {
+  chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -26,6 +28,8 @@ const socket = argv[argv.indexOf('--socket') + 1];
 appendFileSync(process.env.FAKE_HOST_RECORD, JSON.stringify({
   argv,
   electronAsNode: process.env.ELECTRON_RUN_AS_NODE ?? null,
+  compileCache: process.env.NODE_COMPILE_CACHE ?? null,
+  disableCompileCache: process.env.NODE_DISABLE_COMPILE_CACHE ?? null,
   login: process.env.SPROCKET_LOGIN ?? null,
   cwd: process.cwd(),
 }) + '\\n');
@@ -49,6 +53,11 @@ afterEach(async () => {
   for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+function baseProcessEnv(): NodeJS.ProcessEnv {
+  const { NODE_COMPILE_CACHE: _cache, NODE_DISABLE_COMPILE_CACHE: _disable, ...rest } = process.env;
+  return rest;
+}
+
 function setUp(
   mode: string,
   overrides: Partial<ConstructorParameters<typeof MachineHostProcess>[0]> = {},
@@ -59,16 +68,17 @@ function setUp(
   writeFileSync(script, FAKE_HOST);
   const record = join(dir, 'starts.jsonl');
   const lines: string[] = [];
+  const baseEnv = (): NodeJS.ProcessEnv => ({
+    ...baseProcessEnv(),
+    SPROCKET_LOGIN: 'from the login shell',
+    FAKE_HOST: mode,
+    FAKE_HOST_RECORD: record,
+  });
   const options: ConstructorParameters<typeof MachineHostProcess>[0] = {
     program: () => ({ program: { command: process.execPath, args: [script], cwd: dir } }),
     stateDir: join(dir, 'state'),
     socketPath: join(dir, 's', 'host.sock'),
-    env: () => ({
-      ...process.env,
-      SPROCKET_LOGIN: 'from the login shell',
-      FAKE_HOST: mode,
-      FAKE_HOST_RECORD: record,
-    }),
+    env: baseEnv,
     log: (line) => lines.push(line),
     restartDelaysMs: [20, 20],
     stopGraceMs: 500,
@@ -86,12 +96,14 @@ function setUp(
               JSON.parse(line) as {
                 argv: string[];
                 electronAsNode: string | null;
+                compileCache: string | null;
+                disableCompileCache: string | null;
                 login: string | null;
                 cwd: string;
               },
           )
       : [];
-  return { dir, host, starts, lines, options };
+  return { dir, host, starts, lines, options, baseEnv };
 }
 
 const until = async (check: () => boolean, ms = 10_000) => {
@@ -118,9 +130,14 @@ describe('MachineHostProcess', () => {
         '--end-with-stdin',
       ],
       electronAsNode: '1',
+      compileCache: join(dir, 'state', 'compile-cache'),
+      disableCompileCache: null,
       login: 'from the login shell',
       cwd: expect.stringContaining('consola-mh-'),
     });
+    if (process.platform !== 'win32') {
+      expect(lstatSync(join(dir, 'state')).mode & 0o777).toBe(0o700);
+    }
     // Ready asked again answers at once.
     await expect(host.ready(1)).resolves.toBe(join(dir, 's', 'host.sock'));
   });
@@ -196,12 +213,12 @@ describe('MachineHostProcess', () => {
   it('is failing from a start that ends before it is ready until a start is ready', async () => {
     let launches = 0;
     const seen: boolean[] = [];
-    const { options } = setUp('refused');
+    const { options, baseEnv } = setUp('refused');
     const flaky: MachineHostProcess = new MachineHostProcess({
       ...options,
       env: () => {
         launches += 1;
-        return { ...options.env(), FAKE_HOST: launches === 1 ? 'refused' : 'serve' };
+        return { ...baseEnv(), FAKE_HOST: launches === 1 ? 'refused' : 'serve' };
       },
       // As it schedules the start again: the first start ended before its ready line.
       log: (line) => {
@@ -250,5 +267,80 @@ describe('MachineHostProcess', () => {
     there = true;
     await expect(later.ready()).resolves.toBe(join(dir, 's', 'host.sock'));
     expect(starts()).toHaveLength(1);
+  });
+
+  it('lets callers override NODE_COMPILE_CACHE or disable it with NODE_DISABLE_COMPILE_CACHE', async () => {
+    const { dir, starts, options, baseEnv } = setUp('serve');
+    const customCache = join(dir, 'custom-cache');
+    const custom = new MachineHostProcess({
+      ...options,
+      env: () => ({ ...baseEnv(), NODE_COMPILE_CACHE: customCache }),
+    });
+    hosts.push(custom);
+    custom.start();
+    await custom.ready();
+    expect(starts()[0]?.compileCache).toBe(customCache);
+    await custom.stop();
+
+    const disabledSetup = setUp('serve');
+    const disabled = new MachineHostProcess({
+      ...disabledSetup.options,
+      env: () => ({ ...disabledSetup.baseEnv(), NODE_DISABLE_COMPILE_CACHE: '1' }),
+    });
+    hosts.push(disabled);
+    disabled.start();
+    await disabled.ready();
+    expect(disabledSetup.starts()[0]?.compileCache).toBeNull();
+    expect(disabledSetup.starts()[0]?.disableCompileCache).toBe('1');
+  });
+
+  it('leaves an existing world-readable stateDir untouched and omits default NODE_COMPILE_CACHE', async () => {
+    if (process.platform === 'win32') return;
+    const { dir, starts, options } = setUp('serve');
+    mkdirSync(options.stateDir, { recursive: true });
+    chmodSync(options.stateDir, 0o755);
+    const host = new MachineHostProcess(options);
+    hosts.push(host);
+    host.start();
+    await host.ready();
+    expect(lstatSync(join(dir, 'state')).mode & 0o777).toBe(0o755);
+    expect(starts()[0]?.compileCache).toBeNull();
+  });
+
+  it('waits for an async env without blocking start, and does not spawn if stopped first', async () => {
+    const { dir, starts, options, baseEnv } = setUp('serve');
+    let resolveEnv!: (env: NodeJS.ProcessEnv) => void;
+    const asyncHost = new MachineHostProcess({
+      ...options,
+      env: () =>
+        new Promise<NodeJS.ProcessEnv>((resolve) => {
+          resolveEnv = resolve;
+        }),
+    });
+    hosts.push(asyncHost);
+    asyncHost.start();
+    expect(asyncHost.status).toBe('starting');
+    expect(asyncHost.pid).toBeUndefined();
+    const waiting = asyncHost.ready();
+    resolveEnv(baseEnv());
+    await expect(waiting).resolves.toBe(join(dir, 's', 'host.sock'));
+    expect(starts()).toHaveLength(1);
+
+    const stoppedSetup = setUp('serve');
+    let resolveStoppedEnv!: (env: NodeJS.ProcessEnv) => void;
+    const stoppedHost = new MachineHostProcess({
+      ...stoppedSetup.options,
+      env: () =>
+        new Promise<NodeJS.ProcessEnv>((resolve) => {
+          resolveStoppedEnv = resolve;
+        }),
+    });
+    hosts.push(stoppedHost);
+    stoppedHost.start();
+    await stoppedHost.stop();
+    resolveStoppedEnv(stoppedSetup.baseEnv());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(stoppedSetup.starts()).toHaveLength(0);
+    expect(stoppedHost.pid).toBeUndefined();
   });
 });

@@ -75,8 +75,8 @@ export interface MachineHostOptions {
   program: () => { program: MachineHostProgram } | { problem: string };
   stateDir: string;
   socketPath: string;
-  /** The login environment; read at every start. */
-  env: () => NodeJS.ProcessEnv;
+  /** The login environment; read at every start. May resolve asynchronously so startup does not block main. */
+  env: () => NodeJS.ProcessEnv | Promise<NodeJS.ProcessEnv>;
   /** Where the host's stderr goes, appended; absent, its lines go to `log`. */
   logFile?: string;
   log?: (line: string) => void;
@@ -95,6 +95,14 @@ export function oldLogOf(file: string): string {
 
 type Waiter = { resolve: (socketPath: string) => void; reject: (error: Error) => void };
 
+function isPromiseLike<T>(value: T | Promise<T>): value is Promise<T> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as PromiseLike<T>).then === 'function'
+  );
+}
+
 export class MachineHostProcess {
   private child: ChildProcess | null = null;
   private state: MachineHostState = 'idle';
@@ -110,6 +118,7 @@ export class MachineHostProcess {
   private readonly waiters = new Set<Waiter>();
   private readonly exitListeners = new Set<() => void>();
   private stopping: Promise<void> | null = null;
+  private launchGeneration = 0;
 
   constructor(private readonly options: MachineHostOptions) {}
 
@@ -197,6 +206,7 @@ export class MachineHostProcess {
   public stop(): Promise<void> {
     if (this.stopping) return this.stopping;
     this.state = 'stopped';
+    this.launchGeneration += 1;
     this.clearTimers();
     this.rejectWaiters(new MachineHostUnavailable('Consola is quitting.'));
     const child = this.child;
@@ -229,6 +239,35 @@ export class MachineHostProcess {
     }
     this.state = this.failures > 0 ? 'restarting' : 'starting';
     const { program } = located;
+    const generation = ++this.launchGeneration;
+    let envResult: NodeJS.ProcessEnv | Promise<NodeJS.ProcessEnv>;
+    try {
+      envResult = this.options.env();
+    } catch (error) {
+      this.log(`The machine host did not start: ${String(error)}`);
+      if (this.gaveUp()) return;
+      this.scheduleRestart();
+      return;
+    }
+    if (isPromiseLike(envResult)) {
+      void envResult.then(
+        (resolvedEnv) => {
+          if (this.state === 'stopped' || this.launchGeneration !== generation) return;
+          this.spawnChild(program, resolvedEnv);
+        },
+        (error: unknown) => {
+          if (this.state === 'stopped' || this.launchGeneration !== generation) return;
+          this.log(`The machine host did not start: ${String(error)}`);
+          if (this.gaveUp()) return;
+          this.scheduleRestart();
+        },
+      );
+      return;
+    }
+    this.spawnChild(program, envResult);
+  }
+
+  private spawnChild(program: MachineHostProgram, baseEnv: NodeJS.ProcessEnv): void {
     const args = [
       ...program.args,
       '--state-dir',
@@ -237,12 +276,21 @@ export class MachineHostProcess {
       this.options.socketPath,
       END_WITH_STDIN_FLAG,
     ];
+    const compileCache =
+      !('NODE_COMPILE_CACHE' in baseEnv) && !('NODE_DISABLE_COMPILE_CACHE' in baseEnv)
+        ? this.defaultCompileCache()
+        : undefined;
+    const env: NodeJS.ProcessEnv = {
+      ...(compileCache ? { NODE_COMPILE_CACHE: compileCache } : {}),
+      ...baseEnv,
+      ELECTRON_RUN_AS_NODE: '1',
+    };
     const stderr = this.openLog();
     let child: ChildProcess;
     try {
       child = (this.options.spawn ?? nodeSpawn)(program.command, args, {
         cwd: program.cwd,
-        env: { ...this.options.env(), ELECTRON_RUN_AS_NODE: '1' },
+        env,
         stdio: ['pipe', 'pipe', stderr ?? 'pipe'],
       });
     } catch (error) {
@@ -287,6 +335,41 @@ export class MachineHostProcess {
     child.stdin?.on('error', () => undefined);
     child.once('error', (error) => this.log(`The machine host failed: ${error.message}`));
     child.once('exit', (code, signal) => this.exited(child, ready, code, signal));
+  }
+
+  /**
+   * The V8 bytecode compile cache inside `stateDir`, once `stateDir` is confirmed to be our own
+   * private (`0700`) folder.
+   *
+   * Node creates `NODE_COMPILE_CACHE` (and its parents) with the default umask (`0755`) before the
+   * host's `prepareStateFolder` runs, which refuses a `stateDir` others may open. Creating a
+   * missing `stateDir` at `0700` here keeps warm-start bytecode caching working on fresh installs
+   * while leaving any existing path (a link, another user's folder, or a `0755` folder) untouched
+   * for `prepareStateFolder` to check.
+   */
+  private defaultCompileCache(): string | undefined {
+    const dir = this.options.stateDir;
+    const cacheDir = path.join(dir, 'compile-cache');
+    try {
+      const stat = fs.lstatSync(dir);
+      if (!stat.isDirectory()) return undefined;
+      if (process.platform !== 'win32') {
+        const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
+        if (uid !== undefined && stat.uid !== uid) return undefined;
+        if ((stat.mode & 0o077) !== 0) return undefined;
+      }
+      return cacheDir;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return undefined;
+    }
+    try {
+      fs.mkdirSync(path.dirname(dir), { recursive: true });
+      fs.mkdirSync(dir, { mode: 0o700 });
+      if (process.platform !== 'win32') fs.chmodSync(dir, 0o700);
+      return cacheDir;
+    } catch {
+      return undefined;
+    }
   }
 
   private isReadyLine(line: string): boolean {
