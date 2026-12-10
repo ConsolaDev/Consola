@@ -475,13 +475,22 @@ export interface MaintenanceProbeCacheState {
   readonly inFlight: Map<string, Deferred.Deferred<Option.Option<string | null>>>;
 }
 
+const defaultMaintenanceProbeCache: MaintenanceProbeCacheState = {
+  values: new Map(),
+  inFlight: new Map(),
+};
+
 export const MaintenanceProbeCache = Context.Reference<MaintenanceProbeCacheState>(
   '@consola/harness-core/server/maintenanceResolver/MaintenanceProbeCache',
   {
-    defaultValue: () => ({
-      values: new Map(),
-      inFlight: new Map(),
-    }),
+    defaultValue: () => defaultMaintenanceProbeCache,
+  },
+);
+
+const MaintenanceProbeCacheEnabled = Context.Reference<boolean>(
+  '@consola/harness-core/server/maintenanceResolver/MaintenanceProbeCacheEnabled',
+  {
+    defaultValue: () => false,
   },
 );
 
@@ -501,8 +510,13 @@ const runCachedHostProbe = Effect.fn('runCachedHostProbe')(function* (
   args: readonly string[],
   env: NodeJS.ProcessEnv,
 ) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const cache = yield* MaintenanceProbeCache;
+  const cacheEnabled =
+    (yield* MaintenanceProbeCacheEnabled) || cache !== defaultMaintenanceProbeCache;
+  if (!cacheEnabled) {
+    return yield* runProbe(command, args, env);
+  }
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const key = [kind, String(spawnerCacheId(spawner)), command, environmentCacheKey(env)].join('\0');
   const nowNanos = yield* Clock.monotonicTimeNanos;
   const cached = cache.values.get(key);
@@ -1557,13 +1571,15 @@ export const resolveProviderMaintenanceCapabilitiesEffect = Effect.fn(
     if (!realCommandPath) {
       return yield* resolver.resolve(null);
     }
-    return yield* resolver.resolve({
-      binaryPath,
-      resolvedCommandPath,
-      realCommandPath,
-      env,
-      platform: yield* HostProcess.Platform,
-    });
+    return yield* resolver
+      .resolve({
+        binaryPath,
+        resolvedCommandPath,
+        realCommandPath,
+        env,
+        platform: yield* HostProcess.Platform,
+      })
+      .pipe(Effect.provideService(MaintenanceProbeCacheEnabled, true));
   },
   (effect, _resolver, options) =>
     Effect.flatMap(effect, (capabilities) =>

@@ -33,6 +33,7 @@ import {
   npmGlobalPrefixFromCommandPath,
   parseChocolateyLatestVersion,
   parseHomebrewLatestVersion,
+  resolveHomebrewProviderMaintenance,
   resolveLatestProviderVersion,
   resolvePackageManagedProviderMaintenance,
   resolveProviderMaintenanceCapabilitiesEffect,
@@ -3128,5 +3129,72 @@ it.effect.skipIf(windowsHost)(
       expect(spawned.filter((args) => args[0] === 'pnpm' && args[1] === '--version')).toEqual([
         ['pnpm', '--version'],
       ]);
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect.skipIf(windowsHost)(
+  'does not retain stale brew --prefix across direct resolveHomebrewProviderMaintenance calls',
+  () =>
+    Effect.gen(function* () {
+      const tempDir = yield* makeTempDir('t3-direct-brew-probe');
+      const brewPrefix = NodePath.join(tempDir, 'homebrew');
+      const brewPath = NodePath.join(brewPrefix, 'bin', 'brew');
+      const binaryPath = NodePath.join(brewPrefix, 'bin', 'tool-one');
+      const realCommandPath = NodePath.join(
+        brewPrefix,
+        'Cellar',
+        'tool-one',
+        '1.0.0',
+        'bin',
+        'tool-one',
+      );
+      for (const file of [brewPath, binaryPath, realCommandPath]) {
+        NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
+        NodeFS.writeFileSync(file, '#!/bin/sh\n');
+        NodeFS.chmodSync(file, 0o755);
+      }
+
+      let reportedPrefix = brewPrefix;
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.succeed(
+          ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(1),
+            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+            isRunning: Effect.succeed(false),
+            kill: () => Effect.void,
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.make(new TextEncoder().encode(`${reportedPrefix}\n`)),
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          }),
+        ),
+      );
+
+      const ownership = homebrewOwnershipFromCommandPath(realCommandPath)!;
+      const context = {
+        binaryPath,
+        resolvedCommandPath: binaryPath,
+        realCommandPath,
+        platform: 'darwin' as const,
+        env: { PATH: '' },
+      };
+
+      const first = yield* resolveHomebrewProviderMaintenance(
+        { provider: driver('toolOne'), packageName: null },
+        ownership,
+        context,
+      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      expect(first?.update?.lockKey).toBe('homebrew');
+
+      reportedPrefix = NodePath.join(tempDir, 'other-homebrew');
+      const second = yield* resolveHomebrewProviderMaintenance(
+        { provider: driver('toolOne'), packageName: null },
+        ownership,
+        context,
+      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      expect(second).toBeNull();
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
