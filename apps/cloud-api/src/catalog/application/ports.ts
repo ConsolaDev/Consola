@@ -17,6 +17,7 @@ import type {
   ContentKey,
   ListingPart,
   PinnedContent,
+  PublicReads,
   ReadyEntry,
 } from '../domain/catalog.js';
 
@@ -34,11 +35,11 @@ export type ResolvedRepository = {
 export type RateLimited = { kind: 'rate-limited'; resetsAt: string | null };
 
 export type Resolved =
-  | { kind: 'resolved'; resolved: ResolvedRepository }
-  | { kind: 'not-found' }
-  | { kind: 'no-such-ref' }
+  | { kind: 'resolved'; resolved: ResolvedRepository; notModifiedCalls?: number }
+  | { kind: 'not-found'; notModifiedCalls?: number }
+  | { kind: 'no-such-ref'; notModifiedCalls?: number }
   | RateLimited
-  | { kind: 'unavailable' };
+  | { kind: 'unavailable'; notModifiedCalls?: number };
 
 export type WantedFolder = { path: string; keep: 'files' | 'digest' };
 
@@ -50,7 +51,7 @@ export type FolderRead =
       digest: string;
       leftOut: ReadonlyArray<{ path: string; message: string }>;
     }
-  | { ok: false; message: string };
+  | { ok: false; message: string; skipped?: true };
 
 export type FoldersAnswer =
   | { kind: 'read'; folders: readonly FolderRead[] }
@@ -59,9 +60,15 @@ export type FoldersAnswer =
   | RateLimited
   | { kind: 'unavailable' };
 
+export type ReadFoldersOptions = {
+  /** Stop collecting additional folders once this many kept bytes have been accumulated. */
+  maxBytes?: number | undefined;
+};
+
 /**
- * GitHub as anyone sees it. No read takes a credential: none is ever handed to the catalog, so
- * nothing it stores was read with one.
+ * GitHub as anyone sees it. Archive reads (`readFolders`) take no credential so public visibility is
+ * always proved on download. Metadata reads (`resolve`, `isPublic`) may use an optional token for
+ * rate-limit headroom only; private repositories are still refused.
  */
 export type PublicRepositoryReader = {
   resolve(repository: string, ref: string | null): Promise<Resolved>;
@@ -69,12 +76,16 @@ export type PublicRepositoryReader = {
   isPublic(
     repository: string,
   ): Promise<
-    { kind: 'public'; id: number } | { kind: 'not-found' } | RateLimited | { kind: 'unavailable' }
+    | { kind: 'public'; id: number; notModified?: true }
+    | { kind: 'not-found'; notModified?: true }
+    | RateLimited
+    | { kind: 'unavailable' }
   >;
   readFolders(
     repository: string,
     sha: string,
     folders: readonly WantedFolder[],
+    options?: ReadFoldersOptions,
   ): Promise<FoldersAnswer>;
 };
 
@@ -86,6 +97,8 @@ declare const readAsAnyone: unique symbol;
  */
 export type ReadAsAnyone<T> = T & { readonly [readAsAnyone]: true };
 
+export type ResolvedPublic = Extract<Resolved, { kind: 'resolved' }>;
+
 /** A list as one read with no credential found it. */
 export type PublicList = {
   repositoryId: number;
@@ -94,13 +107,15 @@ export type PublicList = {
   readAt: string;
   marketplace: Marketplace;
   problems: PluginProblem[];
-  /** The read it came from. */
-  proof: ReadAsAnyone<FoldersAnswer>;
+  /** The read it came from, or the public resolve confirming an unchanged commit. */
+  proof: ReadAsAnyone<FoldersAnswer | ResolvedPublic>;
 };
 
 /** What a sync found: its list, and what it made of the list's entries. */
 export type SyncedListing = {
   list: PublicList;
+  /** True when the listing's commit and manifest did not change since the previous sync. */
+  listUnchanged?: boolean;
   written: ReadonlyMap<string, WrittenRow<Plugin>>;
   /** Rows this sync reached and found right as they are. */
   unchanged: readonly string[];
@@ -291,4 +306,6 @@ export type CatalogPorts = {
   run: RunInLane;
   /** Where a sync that stopped on an error is logged, with the error as `err`. */
   log: Log;
+  /** Hourly read limits for public GitHub metadata calls (defaults to unauthenticated PUBLIC_READS). */
+  reads?: PublicReads | undefined;
 };

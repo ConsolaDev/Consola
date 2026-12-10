@@ -62,8 +62,13 @@ export type FolderRead =
       /** What was left out and why: a link, which is never followed. */
       leftOut: Array<{ path: string; message: string }>;
     }
-  /** More files or bytes than Consola keeps of one plugin, in words. */
-  | { ok: false; message: string };
+  /** More files or bytes than Consola keeps of one plugin, in words, or skipped past a read budget. */
+  | { ok: false; message: string; skipped?: true };
+
+export type ReadFoldersOptions = {
+  /** Stop collecting additional folders once this many kept bytes have been accumulated. */
+  maxBytes?: number | undefined;
+};
 
 /**
  * Reads GitHub repositories, and nothing else: no call leaves GitHub's own API and archive hosts.
@@ -76,19 +81,23 @@ export type RepositoryReader = {
     repository: string,
     asked: { ref?: string | undefined; token?: string | undefined },
   ): Promise<
-    | { kind: 'resolved'; resolved: ResolvedRepository }
+    | { kind: 'resolved'; resolved: ResolvedRepository; notModifiedCalls?: number }
     /** None of that name that the token, or anyone, can read. */
-    | { kind: 'not-found' }
+    | { kind: 'not-found'; notModifiedCalls?: number }
     /** The repository is there, and no branch, tag or commit of it has that name. */
-    | { kind: 'no-such-ref' }
+    | { kind: 'no-such-ref'; notModifiedCalls?: number }
     | RateLimited
-    | { kind: 'unavailable' }
+    | { kind: 'unavailable'; notModifiedCalls?: number }
   >;
-  /** Whether anyone can see the repository now, and its id: one call, with no token. */
+  /** Whether anyone can see the repository now, and its id: one metadata call. */
   isPublic(
     repository: string,
+    token?: string,
   ): Promise<
-    { kind: 'public'; id: number } | { kind: 'not-found' } | RateLimited | { kind: 'unavailable' }
+    | { kind: 'public'; id: number; notModified?: true }
+    | { kind: 'not-found'; notModified?: true }
+    | RateLimited
+    | { kind: 'unavailable' }
   >;
   /** Folders of the repository at a commit, in the order asked, from one download. */
   readFolders(
@@ -96,6 +105,7 @@ export type RepositoryReader = {
     sha: string,
     folders: readonly WantedFolder[],
     token?: string,
+    options?: ReadFoldersOptions,
   ): Promise<
     | { kind: 'read'; folders: FolderRead[] }
     | { kind: 'not-found' }

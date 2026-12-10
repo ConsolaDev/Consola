@@ -99,8 +99,9 @@ async function quietly<T>(what: string, write: () => Promise<T>): Promise<T> {
 }
 
 /** Whether a list is what one read with no credential found, of that repository at that commit. */
-const isPublicList = (list: PublicList): boolean =>
-  list.proof.kind === 'read' && isReadAsAnyone(list.proof, list);
+const isPublicList = (list: PublicList, allowResolved = false): boolean =>
+  (list.proof.kind === 'read' || (allowResolved && list.proof.kind === 'resolved')) &&
+  isReadAsAnyone(list.proof, list);
 
 const refKeyOf = (ref: string | null) => ref ?? '';
 
@@ -855,7 +856,8 @@ export function createCatalogStore(db: Database): CatalogStore {
 
     async saveSync(key, startedAt, synced) {
       const { list } = synced;
-      if (!isPublicList(list)) throw new Error(NOT_READ_AS_ANYONE);
+      const listUnchanged = synced.listUnchanged === true;
+      if (!isPublicList(list, listUnchanged)) throw new Error(NOT_READ_AS_ANYONE);
       const now = new Date(synced.now);
       return quietly('Saving a public listing’s sync', () =>
         db.transaction(async (tx) => {
@@ -871,10 +873,14 @@ export function createCatalogStore(db: Database): CatalogStore {
                 ? null
                 : sql`coalesce(${publicPluginListings.syncRoundAt}, ${publicPluginListings.syncStartedAt})`,
             })
-            .where(itsSync(key, startedAt))
+            .where(
+              listUnchanged
+                ? and(itsSync(key, startedAt), eq(publicPluginListings.commit, list.commit))
+                : itsSync(key, startedAt),
+            )
             .returning({ repositoryId: publicPluginListings.repositoryId });
           if (saved.length === 0) return 'superseded' as const;
-          await keepListed(tx, key, list);
+          if (!listUnchanged) await keepListed(tx, key, list);
 
           // What has no room is left out, or its row stays as it was.
           const before = await tx

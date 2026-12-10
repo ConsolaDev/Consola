@@ -83,13 +83,28 @@ export async function readOwnList(
   own: OwnRepository,
   ref: string | null,
   readAt: string,
+  before?: Pick<Listing, 'commit' | 'marketplace' | 'problems'>,
 ): Promise<ListAnswer> {
   const found = await own.resolve(ref);
   if (found.kind === 'no-such-ref') {
     return { kind: 'invalid', problems: [{ path: '', message: noRefWords(ref) }] };
   }
   if (found.kind !== 'resolved') return found;
-  const read = await own.readFolders(found.resolved.sha, [{ path: MANIFESTS, keep: 'files' }]);
+  const { id, repository, sha } = found.resolved;
+  if (before && before.commit !== '' && sha === before.commit && before.problems.length === 0) {
+    return {
+      kind: 'read',
+      list: {
+        repository,
+        repositoryId: id,
+        commit: sha,
+        readAt,
+        marketplace: before.marketplace,
+        problems: before.problems,
+      },
+    };
+  }
+  const read = await own.readFolders(sha, [{ path: MANIFESTS, keep: 'files' }]);
   switch (read.kind) {
     case 'not-found':
     case 'unavailable':
@@ -108,7 +123,6 @@ export async function readOwnList(
   const parsed = readMarketplaceFolder(folder.files);
   if (!parsed.ok) return { kind: 'invalid', problems: parsed.problems };
   const { marketplace, problems } = parsed;
-  const { id, repository, sha } = found.resolved;
   return {
     kind: 'read',
     list: { repository, repositoryId: id, commit: sha, readAt, marketplace, problems },
@@ -133,7 +147,7 @@ function ownSource(ports: SyncPorts, key: PrivateKey, opening: Opened): FolderSo
       const states = await store.contentsKnown(key, folders, isoOf(clock.nowSeconds()));
       return { states, unasked: new Set<string>(), stop: null };
     },
-    async read(folders) {
+    async read(folders, budget) {
       const [first] = folders;
       const states = new Map<string, FolderState>();
       if (!first) return { kind: 'stored', states };
@@ -156,13 +170,81 @@ function ownSource(ports: SyncPorts, key: PrivateKey, opening: Opened): FolderSo
         return read;
       }
       const readAt = isoOf(clock.nowSeconds());
-      const kept = await store.keepContent(key, { commit, paths, read, readAt });
-      if (kept === 'gone') throw new MarketplaceGone();
-      for (const [index, folder] of folders.entries()) {
-        const state = kept[index];
-        if (state) states.set(folderKey(folder), state);
+      if (read.kind === 'too-large') {
+        const kept = await store.keepContent(key, { commit, paths, read, readAt });
+        if (kept === 'gone') throw new MarketplaceGone();
+        for (const [index, folder] of folders.entries()) {
+          const state = kept[index];
+          if (state) states.set(folderKey(folder), state);
+        }
+        return { kind: 'stored', states };
       }
-      return { kind: 'stored', states };
+      const maxBytes = budget?.maxBytes ?? Number.POSITIVE_INFINITY;
+      const maxStored = budget?.maxStored ?? Number.POSITIVE_INFINITY;
+      const batchSize = Math.max(1, budget?.batchSize ?? SYNC_LIMITS.foldersPerDownload);
+      const deadline = budget?.deadline ?? Number.POSITIVE_INFINITY;
+      const files = new Map<string, { digest: string; files: PluginFiles }>();
+      const noRoom = new Set<string>();
+      let keptBytes = 0;
+      let keptStored = 0;
+      let batchIndices: number[] = [];
+      const flush = async () => {
+        if (batchIndices.length === 0) return;
+        const batchPaths: string[] = [];
+        const batchFolders: typeof read.folders = [];
+        for (const index of batchIndices) {
+          const path = paths[index];
+          const got = read.folders[index];
+          if (path !== undefined && got !== undefined) {
+            batchPaths.push(path);
+            batchFolders.push(got);
+          }
+        }
+        const kept = await store.keepContent(key, {
+          commit,
+          paths: batchPaths,
+          read: { kind: 'read', folders: batchFolders },
+          readAt,
+        });
+        if (kept === 'gone') throw new MarketplaceGone();
+        for (const [at, index] of batchIndices.entries()) {
+          const folder = folders[index];
+          const state = kept[at];
+          if (folder && state) states.set(folderKey(folder), state);
+        }
+        batchIndices = [];
+      };
+      for (let index = 0; index < folders.length; index++) {
+        const folder = folders[index];
+        const got = read.folders[index];
+        if (!folder || !got) continue;
+        if (!got.ok && got.skipped) continue;
+        if (batchIndices.length === 0) {
+          if (keptStored >= maxStored) {
+            noRoom.add(folderKey(folder));
+            continue;
+          }
+          if (keptBytes >= maxBytes || clock.nowSeconds() >= deadline) break;
+        }
+        batchIndices.push(index);
+        if (got.ok) {
+          const folderBytes = got.files.texts.reduce(
+            (sum, text) => sum + Buffer.byteLength(text.content, 'utf8'),
+            0,
+          );
+          keptBytes += folderBytes;
+          keptStored += folderBytes;
+          files.set(folderKey(folder), { digest: got.digest, files: got.files });
+        }
+        if (batchIndices.length >= batchSize) await flush();
+      }
+      await flush();
+      return {
+        kind: 'stored',
+        states,
+        files,
+        ...(noRoom.size > 0 ? { noRoom } : {}),
+      };
     },
     files: (folder, digest) => store.privateFiles(key, { ...folder, digest }),
   };
@@ -285,7 +367,7 @@ async function syncStarted(
   try {
     const answer: ListAnswer = given
       ? { kind: 'read', list: given }
-      : await readOwnList(opening.own, before.ref, isoOf(now()));
+      : await readOwnList(opening.own, before.ref, isoOf(now()), before.listing);
     if (answer.kind === 'invalid') {
       const words = answer.problems[0]?.message ?? 'It is no list of plugins.';
       const problem = `Its list could not be read: ${words}`;

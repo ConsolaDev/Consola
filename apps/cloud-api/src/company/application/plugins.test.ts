@@ -1,7 +1,7 @@
 import { memoryLog } from '@consola/logging/testing';
 import { generateDrizzleJson, generateMigration } from 'drizzle-kit/api';
 import { sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createGitHubStores } from '../adapters/persistence/gitHubStores.js';
 import * as gitHubTables from '../adapters/persistence/gitHubTables.js';
 import type { OpenDatabase } from '../adapters/persistence/database.js';
@@ -2634,7 +2634,7 @@ describe('how much a private marketplace may hold', () => {
     expect(await textBytes()).toBeLessThan(4000);
     gitHub.askedSince();
     await refresh(owner, id);
-    expect(gitHub.askedSince().filter((each) => each.what === 'read')).toHaveLength(1);
+    expect(gitHub.askedSince().filter((each) => each.what === 'read')).toHaveLength(0);
     expect(await statesOf(id)).toEqual(['one ready', ...names.map((name) => `${name} refused`)]);
   });
 
@@ -3682,5 +3682,67 @@ describe('opening a plugin', () => {
     });
     catalogState.isStale = false;
     expect(await plugins.previewUpdate(owner, installId)).toMatchObject({ kind: 'read' });
+  });
+});
+
+describe('private marketplace sync optimizations', () => {
+  it('reuses the stored marketplace with zero archive downloads when the commit is unchanged', async () => {
+    const repo = gitHub.repository(REPOSITORY, standardFiles(), {
+      private: true,
+      coveredBy: INSTALLATION,
+    });
+    const sourceId = await added();
+    gitHub.askedSince();
+
+    await refresh(owner, sourceId);
+    // Only resolve was called — zero readFolders calls.
+    expect(gitHub.askedSince().map((each) => `${each.what} ${each.repository}`)).toEqual([
+      `resolve ${REPOSITORY}`,
+    ]);
+    expect((await pluginsOf(sourceId)).map((each) => each.name)).toEqual([
+      'review-kit',
+      'diff-tools',
+      'notes',
+    ]);
+
+    // Pushing a new commit re-reads the manifest and picks up added plugins.
+    repo.push({
+      ...standardFiles(),
+      '.claude-plugin/marketplace.json': marketplaceFile([
+        { name: 'review-kit', description: 'Reviews', displayName: 'Review kit' },
+        { name: 'diff-tools' },
+        { name: 'notes' },
+        { name: 'extra' },
+      ]),
+      ...pluginFilesAt('plugins/extra', 'extra'),
+    });
+    gitHub.askedSince();
+    await refresh(owner, sourceId);
+    expect(gitHub.askedSince().some((each) => each.what === 'read')).toBe(true);
+    expect((await pluginsOf(sourceId)).map((each) => each.name)).toContain('extra');
+  });
+
+  it('downloads 15 private plugins in one readFolders call, flushes in batches, and parses from memory', async () => {
+    const pluginNames = Array.from({ length: 15 }, (_, index) => `p${index}`);
+    const files: Record<string, string> = {
+      '.claude-plugin/marketplace.json': marketplaceFile(pluginNames.map((name) => ({ name }))),
+      ...Object.assign({}, ...pluginNames.map((name) => pluginFilesAt(`plugins/${name}`, name))),
+    };
+    gitHub.repository(REPOSITORY, files, { private: true, coveredBy: INSTALLATION });
+
+    const readFoldersSpy = vi.spyOn(gitHub.reader, 'readFolders');
+    const privateFilesSpy = vi.spyOn(store, 'privateFiles');
+    const keepContentSpy = vi.spyOn(store, 'keepContent');
+
+    const sourceId = await added();
+    // One download for `.claude-plugin` manifest, then ONE single-pass download for all 15 plugins.
+    expect(readFoldersSpy).toHaveBeenCalledTimes(2);
+    expect(readFoldersSpy.mock.calls[0]?.[2].map((each) => each.path)).toEqual(['.claude-plugin']);
+    expect(readFoldersSpy.mock.calls[1]?.[2]).toHaveLength(15);
+    // Stored in two batches (10 + 5) without re-downloading.
+    expect(keepContentSpy).toHaveBeenCalledTimes(2);
+    // Newly downloaded folders were parsed in memory without querying Postgres back.
+    expect(privateFilesSpy).not.toHaveBeenCalled();
+    expect(await pluginsOf(sourceId)).toHaveLength(15);
   });
 });

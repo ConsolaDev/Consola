@@ -129,6 +129,26 @@ export const PUBLIC_READS = {
   automaticOfWorkspace: { calls: 2, downloads: 20 },
 };
 
+export type PublicReads = typeof PUBLIC_READS;
+
+/**
+ * Scaled hourly read limits when `GITHUB_PUBLIC_CATALOG_TOKEN` is configured for public catalog
+ * metadata calls (GitHub allows 5,000 authenticated REST calls/hour vs. 60 unauthenticated).
+ * Archive downloads remain unauthenticated on `codeload.github.com`, so download and failed-lookup
+ * budgets remain unchanged.
+ */
+export const AUTHENTICATED_PUBLIC_READS: PublicReads = {
+  seconds: PUBLIC_READS.seconds,
+  asker: { calls: 400, downloads: PUBLIC_READS.asker.downloads },
+  failed: { ...PUBLIC_READS.failed },
+  askers: { calls: 3520, downloads: PUBLIC_READS.askers.downloads },
+  round: { calls: 960, downloads: PUBLIC_READS.round.downloads },
+  roundSync: { calls: 320, downloads: PUBLIC_READS.roundSync.downloads },
+  links: { calls: 640, downloads: PUBLIC_READS.links.downloads },
+  automatic: { calls: 320, downloads: PUBLIC_READS.automatic.downloads },
+  automaticOfWorkspace: { calls: 80, downloads: PUBLIC_READS.automaticOfWorkspace.downloads },
+};
+
 /** How many of one workspace's opened plugins may wait to be read at once. */
 export const READS_WAITING_MAX = 10;
 /** How many workspaces' opened plugins are read at a time. */

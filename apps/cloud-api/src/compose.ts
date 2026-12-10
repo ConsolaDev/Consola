@@ -89,6 +89,7 @@ import { createPluginSyncs } from './company/application/pluginSync.js';
 import { createLanes } from './shared/lanes.js';
 import { createCatalogStore } from './catalog/adapters/persistence/catalogStore.js';
 import { createCatalog } from './catalog/application/catalog.js';
+import { AUTHENTICATED_PUBLIC_READS } from './catalog/domain/catalog.js';
 import { createModelKeys } from './company/application/modelKeys.js';
 import type { ClaimPorts } from './company/application/runnerClaims.js';
 import { createPoolSweeper } from './company/application/runnerPool.js';
@@ -622,19 +623,26 @@ export async function composeApi(
   const pluginStore = createPluginStore(db.company);
   const repositoryReader = createRepositoryReader({ log });
   const runPluginSync = createLanes(PLUGIN_SYNCS_AT_ONCE);
+  const publicCatalogToken = config.githubPublicCatalogToken ?? undefined;
   const catalog = createCatalog({
-    // The catalog's reader takes no credential, so none ever reaches it.
+    // Archive downloads (`readFolders`) take no credential so public visibility is always proved
+    // on download. Metadata calls may use an optional token for rate-limit headroom only.
     reader: {
-      resolve: (repository, ref) => repositoryReader.resolve(repository, { ref: ref ?? undefined }),
-      isPublic: (repository) => repositoryReader.isPublic(repository),
-      readFolders: (repository, sha, folders) =>
-        repositoryReader.readFolders(repository, sha, folders),
+      resolve: (repository, ref) =>
+        repositoryReader.resolve(repository, {
+          ref: ref ?? undefined,
+          token: publicCatalogToken,
+        }),
+      isPublic: (repository) => repositoryReader.isPublic(repository, publicCatalogToken),
+      readFolders: (repository, sha, folders, options) =>
+        repositoryReader.readFolders(repository, sha, folders, undefined, options),
     },
     store: createCatalogStore(db.catalog),
     users: createPluginCatalogUse(db.company),
     clock: systemClock,
     run: runPluginSync,
     log,
+    reads: publicCatalogToken ? AUTHENTICATED_PUBLIC_READS : undefined,
   });
   const pluginRepositories = {
     reader: repositoryReader,

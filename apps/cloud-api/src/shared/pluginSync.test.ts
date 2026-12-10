@@ -172,11 +172,11 @@ describe('syncEntries', () => {
     expect(open.opened.sort()).toEqual(['moved', 'review-kit']);
   });
 
-  // Holding every plugin's files until the end would let one large list take the memory.
-  it('reads a few folders a download, and opens each plugin’s files only once all are stored', async () => {
+  // One archive download per (home, repository, commit) group, passing batchSize for bounded flushes.
+  it('downloads each repository at a commit once, passing batchSize for bounded flushing', async () => {
     const { sync, open } = running({ limits: { foldersPerDownload: 2 } });
     await sync(names(5).map((name) => at(name)));
-    expect(open.reads).toEqual([['p0', 'p1'], ['p2', 'p3'], ['p4']]);
+    expect(open.reads).toEqual([names(5)]);
     expect(open.opened).toEqual(names(5));
   });
 
@@ -238,7 +238,7 @@ describe('syncEntries', () => {
       at('three'),
       at('kept', { ...kept, checkedAt: '2026-12-02T08:00:00.000Z' }),
     ]);
-    expect(open.reads).toEqual([['one'], ['two']]);
+    expect(open.reads).toEqual([['one', 'two', 'three', 'kept']]);
     expect(read.written.get('three')).toEqual({
       state: 'refused',
       problem: 'There is no room for it.',
@@ -374,13 +374,21 @@ describe('syncEntries', () => {
   });
 
   describe('that GitHub does not answer', () => {
+    const atRepo = (name: string, row: RowFacts | null = null): EntryToSync => ({
+      name,
+      row,
+      place: {
+        kind: 'folder',
+        folder: { home: 'public', repository: `sprocket/${name}`, commit: COMMIT, path: name },
+      },
+    });
+
     it('for one entry goes on with the rest, and leaves that one unread', async () => {
       const { sync } = running({
-        limits: { foldersPerDownload: 1 },
         refuses: ({ path }) => (path === 'p0' || path === 'p1' ? { kind: 'unavailable' } : null),
       });
       const row = { ...rowOf('p1'), digest: 'old' };
-      const read = await sync([at('p0'), at('p1', row), at('p2')]);
+      const read = await sync([atRepo('p0'), atRepo('p1', row), atRepo('p2')]);
       expect(read.written.get('p0')).toEqual({ state: 'unread', folder: null });
       expect(read.unchanged).toEqual(['p1']);
       expect(read.written.get('p2')).toMatchObject({ state: 'ready' });
@@ -423,10 +431,10 @@ describe('syncEntries', () => {
 
     it('stops asking after a few, and leaves the rest', async () => {
       const { sync, open } = running({
-        limits: { foldersPerDownload: 1, unanswered: 3 },
+        limits: { unanswered: 3 },
         refuses: () => ({ kind: 'unavailable' }),
       });
-      const read = await sync(names(9).map((name) => at(name)));
+      const read = await sync(names(9).map((name) => atRepo(name)));
       expect(open.reads).toHaveLength(3);
       expect(read.left).toEqual(names(9));
       expect([...read.written.keys()]).toEqual(names(3));
@@ -438,10 +446,9 @@ describe('syncEntries', () => {
     it('is told apart from a limit, which left others', async () => {
       const limited = { kind: 'rate-limited', resetsAt: null } as const;
       const { sync } = running({
-        limits: { foldersPerDownload: 1 },
         refuses: ({ path }) => (path === 'p0' ? { kind: 'unavailable' } : limited),
       });
-      const read = await sync(names(3).map((name) => at(name)));
+      const read = await sync(names(3).map((name) => atRepo(name)));
       expect([read.left, read.silent, read.limit]).toEqual([names(3), ['p0'], limited]);
     });
 
@@ -455,6 +462,80 @@ describe('syncEntries', () => {
       const some = { left: ['notes', 'review-kit'], silent: ['notes'] };
       expect(isSilenceOver(some, roundAt, AT + 9 * 3600)).toBe(false);
       expect(isSilenceOver({ left: [], silent: [] }, roundAt, AT + 9 * 3600)).toBe(false);
+    });
+  });
+
+  describe('single-pass downloads and in-memory parsing', () => {
+    it('downloads more than foldersPerDownload folders from one repository commit in a single read call', async () => {
+      const budgets: Array<{ batchSize: number; maxBytes: number }> = [];
+      const readCalls: string[][] = [];
+      const base = fakeSource('public', () => null);
+      const source: FolderSource<string> = {
+        ...base.source,
+        async read(folders, budget) {
+          readCalls.push(folders.map(({ path }) => path));
+          if (budget) budgets.push({ batchSize: budget.batchSize, maxBytes: budget.maxBytes });
+          return base.source.read(folders, budget);
+        },
+      };
+      const read = await syncEntries<string, string>({
+        entries: names(25).map((name) => at(name)),
+        roundAt: null,
+        sources: { public: source, private: fakeSource('private', () => null).source },
+        read: (name, files) => ({ ok: true, summary: `${name} from ${files ?? 'nothing'}` }),
+        nowSeconds: () => AT,
+        full: 'There is no room for it.',
+        limits: { foldersPerDownload: 10 },
+      });
+      expect(readCalls).toHaveLength(1);
+      expect(readCalls[0]).toEqual(names(25));
+      expect(budgets).toEqual([{ batchSize: 10, maxBytes: expect.any(Number) as number }]);
+      expect(read.written.size).toBe(25);
+      expect(read.left).toEqual([]);
+    });
+
+    it('parses newly downloaded folders from in-memory files and only queries source.files for cached folders', async () => {
+      const base = fakeSource('public', () => null);
+      base.stored.set(folderKey(folder('cached')), {
+        state: 'read',
+        digest: 'digest of cached',
+        bytes: 100,
+      });
+      const source: FolderSource<string> = {
+        ...base.source,
+        async read(folders) {
+          const answer = await base.source.read(folders);
+          if (answer.kind !== 'stored') return answer;
+          const files = new Map(
+            folders.map((each) => [
+              folderKey(each),
+              { digest: `digest of ${each.path}`, files: `in-memory ${each.path}` },
+            ]),
+          );
+          return { ...answer, files };
+        },
+      };
+      const read = await syncEntries<string, string>({
+        entries: [at('cached'), at('fresh-one'), at('fresh-two')],
+        roundAt: null,
+        sources: { public: source, private: fakeSource('private', () => null).source },
+        read: (name, files) => ({ ok: true, summary: `${name} from ${files ?? 'nothing'}` }),
+        nowSeconds: () => AT,
+        full: 'There is no room for it.',
+      });
+      expect(base.opened).toEqual(['cached']);
+      expect(read.written.get('cached')).toMatchObject({
+        state: 'ready',
+        summary: 'cached from files of cached',
+      });
+      expect(read.written.get('fresh-one')).toMatchObject({
+        state: 'ready',
+        summary: 'fresh-one from in-memory fresh-one',
+      });
+      expect(read.written.get('fresh-two')).toMatchObject({
+        state: 'ready',
+        summary: 'fresh-two from in-memory fresh-two',
+      });
     });
   });
 });
