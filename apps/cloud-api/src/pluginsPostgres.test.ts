@@ -9,6 +9,7 @@ import { createPluginStore } from './company/adapters/persistence/plugins.js';
 import type { PluginStore } from './company/application/pluginPorts.js';
 import { INSTALLED_MAX, installFactsOf, neededBy } from './company/domain/plugins.js';
 import type { ApprovedInstall } from './company/domain/plugins.js';
+import { withPluginSyncLock } from './compose.js';
 import { migrateDatabase, openDatabase } from './persistence/database.js';
 import type { OpenDatabase } from './persistence/database.js';
 
@@ -105,6 +106,40 @@ describe.skipIf(url === '')('the plugins’ stores, on Postgres', () => {
       const digest = 'p0';
       const files = await stores[0]?.files({ repository, commit, path: 'p0', digest });
       expect(files?.texts).toHaveLength(12);
+    });
+
+    it('runs only one periodic sync round across concurrent connections via advisory lock', async () => {
+      let entered!: () => void;
+      const firstEntered = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      let finish!: () => void;
+      const firstDone = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const ran: string[] = [];
+
+      const first = withPluginSyncLock(database.catalog, async () => {
+        ran.push('first');
+        entered();
+        await firstDone;
+      });
+      await firstEntered;
+
+      const second = await withPluginSyncLock(database.catalog, async () => {
+        ran.push('second');
+      });
+      expect(second).toBe(false);
+      expect(ran).toEqual(['first']);
+
+      finish();
+      expect(await first).toBe(true);
+
+      const third = await withPluginSyncLock(database.catalog, async () => {
+        ran.push('third');
+      });
+      expect(third).toBe(true);
+      expect(ran).toEqual(['first', 'third']);
     });
   });
 

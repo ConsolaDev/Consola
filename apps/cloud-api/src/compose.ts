@@ -904,12 +904,25 @@ export async function composeApi(
         () => catalog.cleanUp(),
         () => pluginSyncs.cleanUp(),
       ];
+      let running = false;
       const round = () => {
-        for (const each of work) {
-          each().catch((error: unknown) => {
+        if (running) return;
+        running = true;
+        withPluginSyncLock(db.catalog, async () => {
+          await Promise.all(
+            work.map((each) =>
+              each().catch((error: unknown) => {
+                log.error("The plugin syncs' round stopped on an error.", { err: error });
+              }),
+            ),
+          );
+        })
+          .catch((error: unknown) => {
             log.error("The plugin syncs' round stopped on an error.", { err: error });
+          })
+          .finally(() => {
+            running = false;
           });
-        }
       };
       // One now: a list that was never read is read at once.
       round();
@@ -919,4 +932,98 @@ export async function composeApi(
     },
     pool: sharedPool ? createPoolControl(sharedPool, sharedPool.waits) : null,
   };
+}
+
+/**
+ * The advisory-lock key pair for the periodic plugin sync & cleanup round across replicas
+ * (disjoint from accounts' 1-2, runnerLeases' 3, and workspace plugins' 268_001).
+ */
+const PLUGIN_SYNC_ROUND_LOCK_CLASS = 268_002;
+const PLUGIN_SYNC_ROUND_LOCK_KEY = 1;
+
+type AdvisoryLockRow = { locked?: boolean };
+
+type PoolClientLike = {
+  query(text: string, values?: unknown[]): Promise<{ rows: AdvisoryLockRow[] }>;
+  release(destroy?: boolean | Error): void;
+};
+
+type PoolLike = {
+  connect(): Promise<PoolClientLike>;
+};
+
+type QueryableLike = {
+  query(text: string, values?: unknown[]): Promise<{ rows: AdvisoryLockRow[] }>;
+};
+
+const isPool = (client: unknown): client is PoolLike =>
+  typeof client === 'object' &&
+  client !== null &&
+  'connect' in client &&
+  typeof client.connect === 'function';
+
+const isQueryable = (client: unknown): client is QueryableLike =>
+  typeof client === 'object' &&
+  client !== null &&
+  'query' in client &&
+  typeof client.query === 'function';
+
+/**
+ * Runs `work` only while holding Postgres's non-blocking session advisory lock for the periodic
+ * plugin sync round, so multiple replicas do not run overlapping rounds at once. Returns `false`
+ * quietly when another replica holds the lock.
+ */
+export async function withPluginSyncLock(
+  db: AppDatabase['catalog'],
+  work: () => Promise<void>,
+): Promise<boolean> {
+  const client: unknown = '$client' in db ? db.$client : undefined;
+  if (isPool(client)) {
+    const conn = await client.connect();
+    let locked = false;
+    let destroy = false;
+    try {
+      const result = await conn.query('select pg_try_advisory_lock($1, $2) as locked', [
+        PLUGIN_SYNC_ROUND_LOCK_CLASS,
+        PLUGIN_SYNC_ROUND_LOCK_KEY,
+      ]);
+      locked = result.rows[0]?.locked === true;
+      if (!locked) return false;
+      await work();
+      return true;
+    } finally {
+      if (locked) {
+        try {
+          await conn.query('select pg_advisory_unlock($1, $2)', [
+            PLUGIN_SYNC_ROUND_LOCK_CLASS,
+            PLUGIN_SYNC_ROUND_LOCK_KEY,
+          ]);
+        } catch {
+          // Never return a connection that may still hold the session lock to the pool.
+          destroy = true;
+        }
+      }
+      conn.release(destroy);
+    }
+  }
+  if (isQueryable(client)) {
+    const result = await client.query('select pg_try_advisory_lock($1, $2) as locked', [
+      PLUGIN_SYNC_ROUND_LOCK_CLASS,
+      PLUGIN_SYNC_ROUND_LOCK_KEY,
+    ]);
+    if (result.rows[0]?.locked !== true) return false;
+    try {
+      await work();
+      return true;
+    } finally {
+      await client
+        .query('select pg_advisory_unlock($1, $2)', [
+          PLUGIN_SYNC_ROUND_LOCK_CLASS,
+          PLUGIN_SYNC_ROUND_LOCK_KEY,
+        ])
+        .catch(() => {});
+    }
+  }
+  await work();
+  return true;
 }

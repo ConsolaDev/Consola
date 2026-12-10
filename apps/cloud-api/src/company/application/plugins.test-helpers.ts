@@ -161,6 +161,9 @@ export function fakeGitHub() {
       };
     },
     async mintToken(installationId, scope) {
+      if (state.down) return { kind: 'unavailable' };
+      const ids = covered.get(installationId) ?? [];
+      if (scope.repositoryIds.some((id) => !ids.includes(id))) return { kind: 'refused' };
       const token = `ghs_sprocket_${minted.length + 1}`;
       minted.push({ installationId, ...scope });
       const [repositoryId = -1] = scope.repositoryIds;
@@ -169,7 +172,10 @@ export function fakeGitHub() {
         kind: 'minted',
         token,
         expiresAt: new Date(Date.UTC(2026, 11, 2, 12)),
-        repositories: scope.repositoryIds.map((id) => ({ id, fullName: `sprocket/${id}` })),
+        repositories: scope.repositoryIds.map((id) => {
+          const found = repositories.find((each) => each.id === id);
+          return { id, fullName: found?.name ?? `sprocket/${id}` };
+        }),
         permissions: { ...scope.permissions, metadata: 'read' },
       };
     },

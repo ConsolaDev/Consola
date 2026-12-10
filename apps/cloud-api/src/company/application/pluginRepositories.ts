@@ -211,9 +211,75 @@ export async function coversPrivate(
   return false;
 }
 
-/** A private marketplace's own repository, by its id on GitHub, which a rename keeps. */
-export const openPrivateRepository = (
+/**
+ * A private marketplace's own repository, by its id on GitHub, which a rename keeps. Tries
+ * minting a narrowed token directly on each workspace installation without listing every
+ * repository each installation covers; falls back cleanly to the next installation when one does
+ * not cover it.
+ */
+export async function openPrivateRepository(
   ports: RepositoryAccessPorts,
   workspaceId: string,
   repositoryId: number,
-) => openWithToken(ports, workspaceId, (each) => each.id === repositoryId);
+  repository?: string,
+): Promise<Opening> {
+  const { github, limits } = ports;
+  if (!github) return { kind: 'not-found' };
+  let unanswered = false;
+  let limitedUntil: number | null = null;
+  for (const installation of await ports.installations.ofWorkspace(workspaceId)) {
+    const until = limits.until(installation.id);
+    if (until !== null) {
+      limitedUntil = Math.min(limitedUntil ?? until, until);
+      continue;
+    }
+    const minted = await mintGitHubToken(ports, {
+      workspaceId,
+      installationId: installation.id,
+      purpose: 'plugin-read',
+      repositoryIds: [repositoryId],
+      checkCoverage: false,
+    });
+    switch (minted.kind) {
+      case 'minted': {
+        const { token } = minted;
+        const fullName =
+          minted.repositories.find((each) => each.id === repositoryId)?.fullName || repository;
+        if (!fullName) {
+          await github.revokeToken(token);
+          unanswered = true;
+          continue;
+        }
+        let revoked = false;
+        return {
+          kind: 'opened',
+          own: opened(ports.reader, { repository: fullName, repositoryId }, token),
+          installationId: installation.id,
+          async close() {
+            if (revoked) return;
+            revoked = true;
+            await github.revokeToken(token);
+          },
+        };
+      }
+      case 'installation-not-found':
+      case 'installation-gone':
+      case 'not-covered':
+      case 'refused':
+        continue;
+      case 'not-configured':
+        return { kind: 'not-found' };
+      case 'invalid':
+      case 'not-as-asked':
+      case 'unavailable':
+        unanswered = true;
+        continue;
+    }
+  }
+  // An installation whose limit is reached, or GitHub said nothing of, may be the one.
+  if (limitedUntil !== null) return { kind: 'rate-limited', resetsAt: isoOf(limitedUntil) };
+  return { kind: unanswered ? 'unavailable' : 'not-found' };
+}
+
+/** Alias for `openPrivateRepository`, opening a known private repository by its GitHub id. */
+export const openPrivateById = openPrivateRepository;
