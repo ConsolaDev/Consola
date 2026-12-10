@@ -42,13 +42,7 @@ import {
 } from './ClaudeTurnTokenUsage.ts';
 import type { ClaudeLedgerUsage, ClaudeModelLedger } from './ClaudeTurnTokenUsage.ts';
 import { toMcpElicitationResponse } from '@consola/harness-core/shared/mcpElicitation';
-import {
-  forkSession as forkClaudeSession,
-  getSessionMessages,
-  getSubagentMessages,
-  query,
-  resolveSettings as resolveClaudeSettings,
-} from '@anthropic-ai/claude-agent-sdk';
+import { loadClaudeAgentSdk } from './claudeAgentSdk.ts';
 import type {
   CanUseTool,
   ElicitationRequest,
@@ -1960,11 +1954,23 @@ export const layerQueryRunner: Layer.Layer<
         });
         return child;
       };
+      const claudeSdk = yield* Effect.tryPromise({
+        try: () => loadClaudeAgentSdk(),
+        catch: (cause) => queryRunnerError(cause, 'query'),
+      }).pipe(
+        Effect.tapError((error) =>
+          Effect.logError('orchestration-v2.claude-sdk-load-failed', {
+            threadId: input.threadId,
+            providerSessionId: input.providerSessionId,
+            detail: error.cause instanceof Error ? error.cause.message : String(error.cause),
+          }),
+        ),
+      );
       const queryRuntime = yield* Effect.uninterruptibleMask((restore) =>
         Effect.try({
           try: () =>
             withoutClaudeCanUseToolShadowedWarning(() =>
-              query({
+              claudeSdk.query({
                 prompt,
                 options: { ...options, spawnClaudeCodeProcess },
               }),
@@ -2422,7 +2428,8 @@ export const layerQueryRunner: Layer.Layer<
           unknown
         > = usesHostConfig
           ? Effect.tryPromise({
-              try: () => forkClaudeSession(input.sessionId, input.options),
+              try: async () =>
+                (await loadClaudeAgentSdk()).forkSession(input.sessionId, input.options),
               catch: (cause) => queryRunnerError(cause, 'forkSession'),
             })
           : forkClaudeSessionInWorker(input).pipe(
@@ -2444,8 +2451,8 @@ export const layerQueryRunner: Layer.Layer<
         // fork's first run appends messages.
         const headMessageId = usesHostConfig
           ? yield* Effect.tryPromise({
-              try: () =>
-                getSessionMessages(
+              try: async () =>
+                (await loadClaudeAgentSdk()).getSessionMessages(
                   result.sessionId,
                   input.options.dir === undefined ? {} : { dir: input.options.dir },
                 ),
@@ -2476,8 +2483,8 @@ export const layerQueryRunner: Layer.Layer<
             },
           });
           const messages = yield* Effect.tryPromise({
-            try: () =>
-              getSubagentMessages(input.sessionId, input.agentId, {
+            try: async () =>
+              (await loadClaudeAgentSdk()).getSubagentMessages(input.sessionId, input.agentId, {
                 ...(input.dir === null ? {} : { dir: input.dir }),
                 limit: 1,
               }),
@@ -2496,8 +2503,8 @@ export const layerQueryRunner: Layer.Layer<
         input: ClaudeAgentSdkSubagentLookupInput,
       ) {
         const messages = yield* Effect.tryPromise({
-          try: () =>
-            getSubagentMessages(
+          try: async () =>
+            (await loadClaudeAgentSdk()).getSubagentMessages(
               input.sessionId,
               input.agentId,
               input.dir === null ? {} : { dir: input.dir },
@@ -4164,8 +4171,8 @@ export const resolveClaudeModeAvailability = Effect.fn('ClaudeAdapterV2.resolveM
     const remote = yield* readBypassSettings(path.join(homePath, 'remote-settings.json'));
     const home = customHome ? yield* readBypassSettings(path.join(homePath, 'settings.json')) : {};
     const resolved = yield* Effect.tryPromise({
-      try: () =>
-        resolveClaudeSettings({
+      try: async () =>
+        (await loadClaudeAgentSdk()).resolveSettings({
           ...(cwd === null ? {} : { cwd }),
           settingSources: claudeResolvedSettingSources(input.settings, customHome),
           serverManagedSettings: claudeSdkBypassSettings(remote),
@@ -6475,8 +6482,8 @@ export const makeClaudeAdapterV2 = Effect.fn('makeClaudeAdapterV2')(function* (
       );
       if (Option.isSome(fromEnvironment)) return fromEnvironment.value;
       const resolved = yield* Effect.tryPromise({
-        try: () =>
-          resolveClaudeSettings({
+        try: async () =>
+          (await loadClaudeAgentSdk()).resolveSettings({
             ...(cwd === null ? {} : { cwd }),
             settingSources: claudeResolvedSettingSources(adapterOptions.settings, customHome),
           }),

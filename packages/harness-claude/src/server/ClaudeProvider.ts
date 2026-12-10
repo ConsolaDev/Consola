@@ -28,7 +28,6 @@ import { envTrampoline, supportsEnvChdir } from '@consola/harness-core/server/en
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
 import * as SpawnWorker from './SpawnWorker.ts';
 import { resolveSpawnCommand } from '@consola/harness-core/server/shell';
-import { query as claudeQuery } from '@anthropic-ai/claude-agent-sdk';
 import type {
   ModelInfo as ClaudeModelInfo,
   Options as ClaudeQueryOptions,
@@ -38,6 +37,7 @@ import type {
   SettingSource,
   SpawnOptions as ClaudeSpawnOptions,
 } from '@anthropic-ai/claude-agent-sdk';
+import { loadClaudeAgentSdk } from './claudeAgentSdk.ts';
 
 import {
   buildServerProvider,
@@ -531,7 +531,8 @@ const probeClaudeCapabilities = (
           : undefined;
     return yield* Effect.tryPromise({
       try: async () => {
-        const q = claudeQuery({
+        const claudeSdk = await loadClaudeAgentSdk();
+        const q = claudeSdk.query({
           // oxlint-disable-next-line require-yield -- never yields, so no prompt reaches the API
           prompt: (async function* (): AsyncGenerator<SDKUserMessage> {
             await waitForAbortSignal(abort.signal);
