@@ -29,6 +29,18 @@ const workerExits = vi.hoisted(() => new WeakMap<NodeWorkerThreads.Worker, Promi
 const silentWorkers = vi.hoisted(() => ({ on: false, readyOnTerminate: false }));
 const failingWorkers = vi.hoisted(() => ({ message: undefined as string | undefined }));
 const checkpointWorkers = vi.hoisted((): NodeWorkerThreads.Worker[] => []);
+const openedDatabasePaths = vi.hoisted((): string[] => []);
+
+vi.mock('node:sqlite', async (importOriginal) => {
+  const actual = await importOriginal<typeof NodeSqlite>();
+  class RecordedDatabaseSync extends actual.DatabaseSync {
+    constructor(...args: ConstructorParameters<typeof actual.DatabaseSync>) {
+      super(...args);
+      openedDatabasePaths.push(String(args[0]));
+    }
+  }
+  return { ...actual, DatabaseSync: RecordedDatabaseSync };
+});
 
 vi.mock('node:worker_threads', async (importOriginal) => {
   const actual = await importOriginal<typeof NodeWorkerThreads>();
@@ -1047,4 +1059,26 @@ it.effect('keeps writes moving while an outside reader pins the WAL, then trims 
       assert.deepEqual(yield* sql`SELECT COUNT(*) FROM blobs`.values, [[23]]);
     }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true })));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  'defers checkpoint worker startup until after initial DB open and avoids :memory: probe',
+  () =>
+    Effect.gen(function* () {
+      const { filename } = yield* makeTempDatabase;
+      const checkpointsBefore = checkpointWorkers.length;
+      const openedBefore = openedDatabasePaths.length;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        // Opening the client reads sqlite_version() from the writer worker's ready payload without
+        // opening a throwaway :memory: DatabaseSync or eagerly spawning a checkpoint worker.
+        assert.deepEqual(openedDatabasePaths.slice(openedBefore), []);
+        assert.equal(checkpointWorkers.length, checkpointsBefore);
+
+        yield* sql`UPDATE counters SET value = 42 WHERE id = 1`;
+        yield* eventLoopTurn;
+        assert.equal(checkpointWorkers.length, checkpointsBefore + 1);
+        assert.deepEqual(yield* sql`SELECT value FROM counters WHERE id = 1`, [{ value: 42 }]);
+      }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true })));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

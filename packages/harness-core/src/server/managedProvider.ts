@@ -10,6 +10,7 @@ import type * as Scope from 'effect/Scope';
 import * as Stream from 'effect/Stream';
 import * as Semaphore from 'effect/Semaphore';
 import * as ProviderHost from './ProviderHost.ts';
+import { invalidateCachedProviderMaintenance } from './maintenanceResolver.ts';
 import {
   applyUsageLimitsUpdate,
   makeUsageLimits,
@@ -131,6 +132,7 @@ export const makeManagedServerProvider = Effect.fn('makeManagedServerProvider')(
   const settingsRef = yield* Ref.make(initialSettings);
   const recheckPendingRef = yield* Ref.make(false);
   const enrichmentFiberRef = yield* Ref.make<Fiber.Fiber<void, unknown> | null>(null);
+  const maintenanceRefreshFiberRef = yield* Ref.make<Fiber.Fiber<void, unknown> | null>(null);
   const scope = yield* Effect.scope;
 
   const publishEnrichedSnapshot = Effect.fn('publishEnrichedSnapshot')(function* (
@@ -577,13 +579,33 @@ export const makeManagedServerProvider = Effect.fn('makeManagedServerProvider')(
     Effect.forkScoped,
   );
 
+  const invalidateMaintenance = invalidateCachedProviderMaintenance(input.resolveMaintenance);
+  const triggerMaintenanceRefresh = invalidateMaintenance
+    ? invalidateMaintenance
+    : Effect.gen(function* () {
+        const previousFiber = yield* Ref.getAndSet(maintenanceRefreshFiberRef, null);
+        if (previousFiber) {
+          yield* Fiber.interrupt(previousFiber).pipe(Effect.ignore);
+        }
+        const fiber = yield* input
+          .resolveMaintenance({ fresh: true })
+          .pipe(
+            Effect.asVoid,
+            Effect.ignoreCause({ log: true }),
+            Effect.forkIn(scope, { startImmediately: true }),
+          );
+        yield* Ref.set(maintenanceRefreshFiberRef, fiber);
+      });
+
   return {
     resolveMaintenance: input.resolveMaintenance,
     getSnapshot: Ref.get(snapshotStateRef).pipe(Effect.map((state) => state.snapshot)),
     isAwaitingFirstCheck: Ref.get(snapshotStateRef).pipe(Effect.map((state) => !state.checked)),
-    refresh: input
-      .resolveMaintenance({ fresh: true })
-      .pipe(Effect.andThen(refreshSnapshot), Effect.tapError(Effect.logError), Effect.orDie),
+    refresh: triggerMaintenanceRefresh.pipe(
+      Effect.andThen(refreshSnapshot),
+      Effect.tapError(Effect.logError),
+      Effect.orDie,
+    ),
     applyUsageLimits,
     refreshUsage: refreshUsage(),
     get streamChanges() {

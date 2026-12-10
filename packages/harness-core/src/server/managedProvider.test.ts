@@ -11,6 +11,7 @@ import * as Ref from 'effect/Ref';
 import * as Stream from 'effect/Stream';
 import * as TestClock from 'effect/testing/TestClock';
 import * as ProviderHost from './ProviderHost.ts';
+import { makeCachedProviderMaintenanceResolution } from './maintenanceResolver.ts';
 import { makeManagedServerProvider } from './managedProvider.ts';
 import { DEFAULT_PROVIDER_HOST_SETTINGS, ServerSettingsError } from '../settings.ts';
 import type { ServerProvider } from '../serverProvider.ts';
@@ -1175,6 +1176,76 @@ describe('makeManagedServerProvider', () => {
           assert.deepStrictEqual(switched.usageLimits, switchedFailure);
           yield* (yield* Deferred.await(staleEnrichment))();
           assert.strictEqual((yield* provider.getSnapshot).auth.email, 'b@example.com');
+        }),
+      ).pipe(Effect.provide(layerAlwaysRunTest)),
+  );
+
+  it.effect(
+    'refresh starts checkProvider without blocking on a slow custom resolveMaintenance',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const settingsRef = yield* Ref.make<TestSettings>({ enabled: true });
+          const maintenanceStarted = yield* Deferred.make<void>();
+          const releaseMaintenance = yield* Deferred.make<void>();
+          const provider = yield* makeManagedServerProvider({
+            resolveMaintenance: (options) =>
+              options?.fresh
+                ? Deferred.succeed(maintenanceStarted, undefined).pipe(
+                    Effect.andThen(Deferred.await(releaseMaintenance)),
+                    Effect.as(maintenanceCapabilities),
+                  )
+                : Effect.succeed(maintenanceCapabilities),
+            getSettings: Ref.get(settingsRef),
+            streamSettings: Stream.empty,
+            haveSettingsChanged: (a, b) => a.enabled !== b.enabled,
+            initialSnapshot: () => Effect.succeed(initialSnapshot),
+            checkProvider: Effect.succeed(refreshedSnapshot),
+            refreshOnInterval: false,
+          });
+          yield* Stream.take(provider.streamChanges, 1).pipe(Stream.runDrain);
+
+          const refreshed = yield* provider.refresh;
+          assert.deepStrictEqual(refreshed, refreshedSnapshot);
+          yield* Deferred.await(maintenanceStarted);
+          yield* Deferred.succeed(releaseMaintenance, undefined);
+        }),
+      ).pipe(Effect.provide(layerAlwaysRunTest)),
+  );
+
+  it.effect(
+    'refresh lazily invalidates makeCachedProviderMaintenanceResolution without eager probes',
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const settingsRef = yield* Ref.make<TestSettings>({ enabled: true });
+          const maintenanceCalls = yield* Ref.make(0);
+          const resolveMaintenance = yield* makeCachedProviderMaintenanceResolution(
+            Ref.updateAndGet(maintenanceCalls, (count) => count + 1).pipe(
+              Effect.as(maintenanceCapabilities),
+            ),
+          );
+          const provider = yield* makeManagedServerProvider({
+            resolveMaintenance,
+            getSettings: Ref.get(settingsRef),
+            streamSettings: Stream.empty,
+            haveSettingsChanged: (a, b) => a.enabled !== b.enabled,
+            initialSnapshot: () => Effect.succeed(initialSnapshot),
+            checkProvider: Effect.succeed(refreshedSnapshot),
+            refreshOnInterval: false,
+          });
+          yield* Stream.take(provider.streamChanges, 1).pipe(Stream.runDrain);
+
+          yield* provider.resolveMaintenance();
+          assert.strictEqual(yield* Ref.get(maintenanceCalls), 1);
+
+          // refresh invalidates lazily without spawning maintenance probes inline.
+          yield* provider.refresh;
+          assert.strictEqual(yield* Ref.get(maintenanceCalls), 1);
+
+          // The next resolveMaintenance call recomputes fresh capabilities.
+          yield* provider.resolveMaintenance();
+          assert.strictEqual(yield* Ref.get(maintenanceCalls), 2);
         }),
       ).pipe(Effect.provide(layerAlwaysRunTest)),
   );

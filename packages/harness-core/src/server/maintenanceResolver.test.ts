@@ -33,6 +33,7 @@ import {
   npmGlobalPrefixFromCommandPath,
   parseChocolateyLatestVersion,
   parseHomebrewLatestVersion,
+  resolveHomebrewProviderMaintenance,
   resolveLatestProviderVersion,
   resolvePackageManagedProviderMaintenance,
   resolveProviderMaintenanceCapabilitiesEffect,
@@ -2952,3 +2953,248 @@ it('pins only owned package-manager installs and preserves their execution conte
   }
   expect(makeTargetedProviderUpdateAction(capabilities, '2.0.0; rm -rf /')).toBeNull();
 });
+
+it.effect.skipIf(windowsHost)(
+  'caches host-wide mise ls and skips per-provider mise which/ls probes when binaries are outside mise',
+  () =>
+    Effect.gen(function* () {
+      const tempDir = yield* makeTempDir('t3-mise-probe-cache');
+      const miseBinDir = NodePath.join(tempDir, 'mise-bin');
+      const misePath = NodePath.join(miseBinDir, 'mise');
+      const toolOne = NodePath.join(tempDir, 'usr', 'local', 'bin', 'tool-one');
+      const toolTwo = NodePath.join(tempDir, 'usr', 'local', 'bin', 'tool-two');
+      for (const file of [misePath, toolOne, toolTwo]) {
+        NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
+        NodeFS.writeFileSync(file, '#!/bin/sh\n');
+        NodeFS.chmodSync(file, 0o755);
+      }
+
+      const spawned: Array<readonly string[]> = [];
+      const spawner = ChildProcessSpawner.make((command) => {
+        if (command._tag === 'StandardCommand') {
+          spawned.push([command.command, ...command.args.map(String)]);
+        }
+        return Effect.succeed(
+          ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(1),
+            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+            isRunning: Effect.succeed(false),
+            kill: () => Effect.void,
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.make(new TextEncoder().encode('{}')),
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          }),
+        );
+      });
+
+      const resolverOne = makePackageManagedProviderMaintenanceResolver({
+        provider: driver('toolOne'),
+        npmPackageName: '@example/tool-one',
+        mise: { tool: 'tool-one' },
+        nativeUpdate: { args: ['update'] },
+      });
+      const resolverTwo = makePackageManagedProviderMaintenanceResolver({
+        provider: driver('toolTwo'),
+        npmPackageName: '@example/tool-two',
+        mise: { tool: 'tool-two' },
+        nativeUpdate: { args: ['update'] },
+      });
+
+      const env = { PATH: miseBinDir };
+      const [first, second] = yield* Effect.all(
+        [
+          resolveProviderMaintenanceCapabilitiesEffect(resolverOne, { binaryPath: toolOne, env }),
+          resolveProviderMaintenanceCapabilitiesEffect(resolverTwo, { binaryPath: toolTwo, env }),
+        ],
+        { concurrency: 'unbounded' },
+      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+
+      expect(first.update?.lockKey).toBe('toolOne-native');
+      expect(second.update?.lockKey).toBe('toolTwo-native');
+      // Only one shared `mise ls --json --installed` ran across both providers, and zero
+      // per-provider `mise which` or `mise ls <tool>` probes were spawned.
+      expect(spawned).toEqual([[misePath, 'ls', '--json', '--installed']]);
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect.skipIf(windowsHost)(
+  'caches host-wide brew --prefix and pnpm --version probes across providers',
+  () =>
+    Effect.gen(function* () {
+      const tempDir = yield* makeTempDir('t3-host-probe-cache');
+      const brewPrefix = NodePath.join(tempDir, 'homebrew');
+      const brewPath = NodePath.join(brewPrefix, 'bin', 'brew');
+      const brewBinOne = NodePath.join(
+        brewPrefix,
+        'Cellar',
+        'tool-one',
+        '1.0.0',
+        'bin',
+        'tool-one',
+      );
+      const brewBinTwo = NodePath.join(
+        brewPrefix,
+        'Cellar',
+        'tool-two',
+        '1.0.0',
+        'bin',
+        'tool-two',
+      );
+      const pnpmBinOne = NodePath.join(
+        tempDir,
+        'pnpm',
+        'global',
+        '5',
+        'node_modules',
+        '.bin',
+        'tool-one',
+      );
+      const pnpmBinTwo = NodePath.join(
+        tempDir,
+        'pnpm',
+        'global',
+        '5',
+        'node_modules',
+        '.bin',
+        'tool-two',
+      );
+      for (const file of [brewPath, brewBinOne, brewBinTwo, pnpmBinOne, pnpmBinTwo]) {
+        NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
+        NodeFS.writeFileSync(file, '#!/bin/sh\n');
+        NodeFS.chmodSync(file, 0o755);
+      }
+
+      const spawned: Array<readonly string[]> = [];
+      const spawner = ChildProcessSpawner.make((command) => {
+        const args =
+          command._tag === 'StandardCommand' ? [command.command, ...command.args.map(String)] : [];
+        spawned.push(args);
+        const stdout = args[1] === '--prefix' ? `${brewPrefix}\n` : '10.6.0\n';
+        return Effect.succeed(
+          ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(1),
+            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+            isRunning: Effect.succeed(false),
+            kill: () => Effect.void,
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.make(new TextEncoder().encode(stdout)),
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          }),
+        );
+      });
+
+      const resolverOne = makePackageManagedProviderMaintenanceResolver({
+        provider: driver('toolOne'),
+        npmPackageName: '@example/tool-one',
+        nativeUpdate: null,
+      });
+      const resolverTwo = makePackageManagedProviderMaintenanceResolver({
+        provider: driver('toolTwo'),
+        npmPackageName: '@example/tool-two',
+        nativeUpdate: null,
+      });
+
+      const env = { PATH: '' };
+      yield* Effect.all(
+        [
+          resolveProviderMaintenanceCapabilitiesEffect(resolverOne, {
+            binaryPath: brewBinOne,
+            env,
+          }),
+          resolveProviderMaintenanceCapabilitiesEffect(resolverTwo, {
+            binaryPath: brewBinTwo,
+            env,
+          }),
+          resolveProviderMaintenanceCapabilitiesEffect(resolverOne, {
+            binaryPath: pnpmBinOne,
+            env,
+          }),
+          resolveProviderMaintenanceCapabilitiesEffect(resolverTwo, {
+            binaryPath: pnpmBinTwo,
+            env,
+          }),
+        ],
+        { concurrency: 'unbounded' },
+      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+
+      expect(spawned.filter((args) => args[1] === '--prefix')).toEqual([[brewPath, '--prefix']]);
+      expect(spawned.filter((args) => args[0] === 'pnpm' && args[1] === '--version')).toEqual([
+        ['pnpm', '--version'],
+      ]);
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect.skipIf(windowsHost)(
+  'does not retain stale brew --prefix across direct resolveHomebrewProviderMaintenance calls',
+  () =>
+    Effect.gen(function* () {
+      const tempDir = yield* makeTempDir('t3-direct-brew-probe');
+      const brewPrefix = NodePath.join(tempDir, 'homebrew');
+      const brewPath = NodePath.join(brewPrefix, 'bin', 'brew');
+      const binaryPath = NodePath.join(brewPrefix, 'bin', 'tool-one');
+      const realCommandPath = NodePath.join(
+        brewPrefix,
+        'Cellar',
+        'tool-one',
+        '1.0.0',
+        'bin',
+        'tool-one',
+      );
+      for (const file of [brewPath, binaryPath, realCommandPath]) {
+        NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
+        NodeFS.writeFileSync(file, '#!/bin/sh\n');
+        NodeFS.chmodSync(file, 0o755);
+      }
+
+      let reportedPrefix = brewPrefix;
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.succeed(
+          ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(1),
+            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+            isRunning: Effect.succeed(false),
+            kill: () => Effect.void,
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.make(new TextEncoder().encode(`${reportedPrefix}\n`)),
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          }),
+        ),
+      );
+
+      const ownership = homebrewOwnershipFromCommandPath(realCommandPath)!;
+      const context = {
+        binaryPath,
+        resolvedCommandPath: binaryPath,
+        realCommandPath,
+        platform: 'darwin' as const,
+        env: { PATH: '' },
+      };
+
+      const first = yield* resolveHomebrewProviderMaintenance(
+        { provider: driver('toolOne'), packageName: null },
+        ownership,
+        context,
+      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      expect(first?.update?.lockKey).toBe('homebrew');
+
+      reportedPrefix = NodePath.join(tempDir, 'other-homebrew');
+      const second = yield* resolveHomebrewProviderMaintenance(
+        { provider: driver('toolOne'), packageName: null },
+        ownership,
+        context,
+      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      expect(second).toBeNull();
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);

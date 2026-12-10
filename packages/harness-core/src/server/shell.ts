@@ -37,18 +37,11 @@ type ExecFileSyncLike = (
   },
 ) => string;
 
-function canExecuteFile(filePath: string): boolean {
-  try {
-    NodeFS.accessSync(filePath, NodeFS.constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export interface CommandAvailabilityOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly extendEnv?: boolean;
+  /** When false, negative (null) lookups are neither read from nor written to `CommandResolutionCache`. */
+  readonly cacheMisses?: boolean;
 }
 
 export type CommandAvailabilityChecker = (
@@ -237,27 +230,33 @@ function envCaptureEnd(name: string): string {
   return `__CONSOLA_ENV_${name}_END__`;
 }
 
-const DEBUG_TRAP_SHELLS = new Set(['bash', 'zsh', 'sh', 'ksh', 'ksh93']);
-const POSIX_CAPTURE_SYNTAX = { assignment: '__CONSOLA_PRINTENV=$(', orElse: ' || ' };
-const PRINTENV_CAPTURE_SYNTAX = new Map(
-  [...DEBUG_TRAP_SHELLS, 'dash', 'ash'].map((shell) => [shell, POSIX_CAPTURE_SYNTAX] as const),
-).set('fish', { assignment: 'set -l __CONSOLA_PRINTENV (', orElse: '; or ' });
+const DIRECT_DEBUG_TRAP_SHELLS = new Set(['bash', 'zsh']);
+const SUBSHELL_DEBUG_TRAP_SHELLS = new Set(['sh', 'ksh', 'ksh93']);
+const POSIX_PRINTENV_SHELLS = new Set([
+  ...DIRECT_DEBUG_TRAP_SHELLS,
+  ...SUBSHELL_DEBUG_TRAP_SHELLS,
+  'dash',
+  'ash',
+]);
 // Network PATH entries must be probed inside the shell's deadline, away from the desktop thread.
 const PRINTENV_LOOKUP_COMMAND = `/bin/sh -c 'command -v printenv || { [ -n "$1" ] && PATH="$1" command -v printenv; } || printf %s /usr/bin/printenv' t3`;
 
 export function buildEnvironmentCaptureCommand(shell: string, names: readonly string[]): string {
   const executableName = NodePath.basename(shell).toLowerCase();
   const isNushell = executableName.startsWith('nu');
-  const syntax = PRINTENV_CAPTURE_SYNTAX.get(executableName);
-  const supportsFallback = syntax !== undefined;
+  const isPosixShell = POSIX_PRINTENV_SHELLS.has(executableName);
+  const isFish = executableName === 'fish';
   const inheritedPath = resolvePathEnvironmentVariable(process.env)
     .split(POSIX_PATH_DELIMITER)
     .filter(Boolean)
     .map((entry) => NodePath.posix.resolve(entry))
     .join(POSIX_PATH_DELIMITER);
-  const lookupPrintenv = `${PRINTENV_LOOKUP_COMMAND} '${inheritedPath.replaceAll("'", String.raw`'\''`)}'`;
-  const { assignment, orElse } = syntax ?? POSIX_CAPTURE_SYNTAX;
-  const resolvePrintenv = `${assignment}${lookupPrintenv}); `;
+  const quotedInheritedPath = `'${inheritedPath.replaceAll("'", String.raw`'\''`)}'`;
+  const resolvePrintenv = isPosixShell
+    ? `if command -v printenv >/dev/null 2>&1; then __CONSOLA_PRINTENV=printenv; elif [ -n ${quotedInheritedPath} ] && __CONSOLA_PRINTENV=$(PATH=${quotedInheritedPath} command -v printenv 2>/dev/null) && [ -n "$__CONSOLA_PRINTENV" ]; then :; else __CONSOLA_PRINTENV=/usr/bin/printenv; fi; `
+    : isFish
+      ? `if command -sq printenv; set -l __CONSOLA_PRINTENV printenv; else; set -l __CONSOLA_PRINTENV (${PRINTENV_LOOKUP_COMMAND} ${quotedInheritedPath}); end; `
+      : '';
 
   const capture = names
     .map((name) => {
@@ -286,11 +285,15 @@ export function buildEnvironmentCaptureCommand(shell: string, names: readonly st
         ].join('; ');
       }
 
+      const printValue = isPosixShell
+        ? `[ -n "\${${name}-}" ] && "$__CONSOLA_PRINTENV" ${name} || true`
+        : isFish
+          ? `if set -qx ${name}; "$__CONSOLA_PRINTENV" ${name}; or true; end`
+          : `printenv ${name} || true`;
+
       return [
         `printf '%s\\n' '${envCaptureStart(name)}'`,
-        supportsFallback
-          ? `printenv ${name}${orElse}"$__CONSOLA_PRINTENV" ${name}${orElse}true`
-          : `printenv ${name} || true`,
+        printValue,
         `printf '%s\\n' '${envCaptureEnd(name)}'`,
       ].join('; ');
     })
@@ -298,8 +301,11 @@ export function buildEnvironmentCaptureCommand(shell: string, names: readonly st
 
   // A DEBUG trap that echoes each command (e.g. into the terminal title) would print the markers.
   // OpenBSD ksh (also its /bin/sh) exits on `trap - DEBUG`, so try it in a subshell first.
-  const command = supportsFallback ? resolvePrintenv + capture : capture;
-  return DEBUG_TRAP_SHELLS.has(executableName)
+  const command = resolvePrintenv + capture;
+  if (DIRECT_DEBUG_TRAP_SHELLS.has(executableName)) {
+    return `trap - DEBUG 2>/dev/null || true; ${command}`;
+  }
+  return SUBSHELL_DEBUG_TRAP_SHELLS.has(executableName)
     ? `(trap - DEBUG) 2>/dev/null && trap - DEBUG; ${command}`
     : command;
 }
@@ -774,7 +780,12 @@ const isExecutableFile = Effect.fnUntraced(function* (
     return windowsPathExtensions.includes(extension.toUpperCase());
   }
 
-  return canExecuteFile(filePath);
+  return yield* Effect.promise(() =>
+    NodeFS.promises.access(filePath, NodeFS.constants.X_OK).then(
+      () => true,
+      () => false,
+    ),
+  );
 });
 
 // Keep case variants: Windows can make PATH directories case-sensitive.
@@ -837,10 +848,24 @@ const findOnPath = Effect.fnUntraced(function* (
   const listings = platform === 'win32' ? yield* PathDirectoryListings : undefined;
   const matches: string[] = [];
   for (const pathEntry of pathEntries) {
-    let listing = listings && (yield* Cache.get(listings, pathEntry));
-    if (listings && listing?.names && listing.modified !== (yield* directoryMtime(pathEntry))) {
-      yield* Cache.invalidate(listings, pathEntry);
-      listing = yield* Cache.get(listings, pathEntry);
+    let listing:
+      | {
+          readonly modified: number | null | undefined;
+          readonly names: ReadonlySet<string> | undefined;
+          readonly reusable: boolean;
+        }
+      | undefined;
+    if (listings) {
+      const cachedListing = yield* Cache.getOption(listings, pathEntry);
+      if (Option.isSome(cachedListing)) {
+        listing = cachedListing.value;
+        if (listing.names && listing.modified !== (yield* directoryMtime(pathEntry))) {
+          yield* Cache.invalidate(listings, pathEntry);
+          listing = yield* Cache.get(listings, pathEntry);
+        }
+      } else {
+        listing = yield* Cache.get(listings, pathEntry);
+      }
     }
     for (const candidate of commandCandidates) {
       if (isAbsentFromListing(listing?.names, candidate)) continue;
@@ -901,8 +926,13 @@ const resolveCommandPathForPlatform = Effect.fn('shell.resolveCommandPathForPlat
   ].join(COMMAND_RESOLUTION_CACHE_KEY_SEPARATOR);
   const cache = yield* CommandResolutionCache;
   const nowNanos = yield* Clock.monotonicTimeNanos;
+  const cacheMisses = options.cacheMisses !== false;
   const cached = cwd === null ? undefined : cache.get(cacheKey);
-  if (cached !== undefined && cached.expiresAtNanos > nowNanos) {
+  if (
+    cached !== undefined &&
+    cached.expiresAtNanos > nowNanos &&
+    (cacheMisses || cached.resolvedPath !== null)
+  ) {
     return cached.resolvedPath;
   }
 
@@ -914,7 +944,9 @@ const resolveCommandPathForPlatform = Effect.fn('shell.resolveCommandPathForPlat
     () => true,
     cwd,
   );
-  if (cwd !== null) cacheCommandResolution(cache, cacheKey, resolvedPath, nowNanos);
+  if (cwd !== null && (cacheMisses || resolvedPath !== null)) {
+    cacheCommandResolution(cache, cacheKey, resolvedPath, nowNanos);
+  }
   return resolvedPath;
 });
 
@@ -924,6 +956,7 @@ export const resolveCommandPath = Effect.fn('shell.resolveCommandPath', {
   return yield* resolveCommandPathForPlatform(command, {
     env: options.env ?? (yield* HostProcess.Environment),
     platform: yield* HostProcess.Platform,
+    ...(options.cacheMisses !== undefined ? { cacheMisses: options.cacheMisses } : {}),
   });
 });
 
@@ -1037,21 +1070,31 @@ export function npmShimExecutable(
   return isFile(executable) ? executable : undefined;
 }
 
-export type XcodeGitLocator = (env: NodeJS.ProcessEnv) => string | undefined;
+export type XcodeGitLocator = (
+  env: NodeJS.ProcessEnv,
+) => string | undefined | Promise<string | undefined>;
 
 // xcrun honors DEVELOPER_DIR and the `xcode-select` choice, as the shim does.
-function locateXcodeGitWithXcrun(env: NodeJS.ProcessEnv): string | undefined {
-  try {
-    const located = NodeChildProcess.execFileSync('/usr/bin/xcrun', ['--find', 'git'], {
-      encoding: 'utf8',
-      env,
-      timeout: 5000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
-    return NodePath.isAbsolute(located) ? located : undefined;
-  } catch {
-    return undefined;
-  }
+function locateXcodeGitWithXcrun(env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    NodeChildProcess.execFile(
+      '/usr/bin/xcrun',
+      ['--find', 'git'],
+      {
+        encoding: 'utf8',
+        env,
+        timeout: 5000,
+      },
+      (error, stdout) => {
+        if (error !== null) {
+          resolve(undefined);
+          return;
+        }
+        const located = stdout.trim();
+        resolve(NodePath.isAbsolute(located) ? located : undefined);
+      },
+    );
+  });
 }
 
 export const XcodeGitLocation = Context.Reference<XcodeGitLocator>(
@@ -1072,7 +1115,7 @@ const resolveMacosGit = Effect.fnUntraced(function* (
   const locateXcodeGit = yield* XcodeGitLocation;
   const cache = yield* CommandResolutionCache;
   const pathValue = resolvePathEnvironmentVariable(env);
-  const nowNanos = yield* Clock.currentTimeNanos;
+  const nowNanos = yield* Clock.monotonicTimeNanos;
   // Read after the clock, so the lookup below starts in the directory the key names.
   const cwd = pathSearchCwd(pathValue, 'darwin');
   const cacheKey = [
@@ -1084,11 +1127,11 @@ const resolveMacosGit = Effect.fnUntraced(function* (
     ...(cwd === undefined ? [] : [cwd]),
   ].join(COMMAND_RESOLUTION_CACHE_KEY_SEPARATOR);
   const cached = cwd === null ? undefined : cache.get(cacheKey);
-  // An Xcode update or removal deletes the binary; look again instead of failing the spawn.
   if (cached !== undefined && cached.expiresAtNanos > nowNanos) {
     const cachedPath = cached.resolvedPath;
     if (
       cachedPath === null ||
+      resolveExecutable === resolveSpawnExecutableWithNode ||
       (yield* Effect.promise(async () => resolveExecutable(cachedPath, 'darwin', env))) !==
         undefined
     ) {
@@ -1096,7 +1139,8 @@ const resolveMacosGit = Effect.fnUntraced(function* (
     }
   }
   const pathGit = yield* Effect.promise(async () => resolveExecutable('git', 'darwin', env));
-  const located = pathGit === MACOS_GIT_SHIM ? locateXcodeGit(env) : undefined;
+  const located =
+    pathGit === MACOS_GIT_SHIM ? yield* Effect.promise(async () => locateXcodeGit(env)) : undefined;
   const realGit =
     located !== undefined &&
     (yield* Effect.promise(async () => resolveExecutable(located, 'darwin', env))) !== undefined
@@ -1199,7 +1243,7 @@ export const resolveSpawnCommand = Effect.fnUntraced(function* (
     env.MSYSTEM ? 'msystem' : '',
     command,
   ].join(COMMAND_RESOLUTION_CACHE_KEY_SEPARATOR);
-  const nowNanos = yield* Clock.currentTimeNanos;
+  const nowNanos = yield* Clock.monotonicTimeNanos;
   const cached = explicitPath ? undefined : cache.get(cacheKey);
   let resolvedExecutable: string | null;
   if (cached !== undefined && cached.expiresAtNanos > nowNanos) {
