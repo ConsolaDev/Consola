@@ -68,30 +68,48 @@ const makeLayerSetup = <E, R>(migrate: Effect.Effect<unknown, E, R>) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      // CLI and server write from separate processes; wait rather than fail with SQLITE_BUSY.
-      yield* sql`PRAGMA busy_timeout = 5000;`;
-      yield* sql`PRAGMA foreign_keys = ON;`;
-      // Existing databases need doctor's offline VACUUM to add pointer maps for this mode.
-      const tables = yield* sql<{
-        readonly count: number;
-      }>`SELECT COUNT(*) AS count FROM sqlite_schema WHERE type = 'table'`;
-      if (tables[0]?.count === 0) yield* sql`PRAGMA auto_vacuum = INCREMENTAL;`;
-      yield* sql`PRAGMA journal_mode = WAL;`;
-      // FULL fsyncs every event commit; NORMAL syncs only at WAL checkpoints.
-      // App crashes lose nothing; OS crashes or power loss can roll back post-checkpoint commits without corruption.
-      yield* sql`PRAGMA synchronous = NORMAL;`;
-      // macOS fsync misses drive caches; F_FULLFSYNC flushes them at checkpoints and is ignored elsewhere.
-      yield* sql`PRAGMA checkpoint_fullfsync = ON;`;
-      // Keep statement journals and sort spills off the disk.
-      // Large statements and open savepoints can increase peak memory use.
-      yield* sql`PRAGMA temp_store = MEMORY;`;
-      // PASSIVE checkpoints retain peak WAL size until the last connection closes.
-      yield* sql.unsafe(`PRAGMA journal_size_limit = ${WAL_SIZE_LIMIT_BYTES};`);
+      const { hasStat1 } = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const conn = yield* sql.reserve;
+          // CLI and server write from separate processes; wait rather than fail with SQLITE_BUSY.
+          yield* conn.executeUnprepared('PRAGMA busy_timeout = 5000', [], undefined);
+          yield* conn.executeUnprepared('PRAGMA foreign_keys = ON', [], undefined);
+          // Existing databases need doctor's offline VACUUM to add pointer maps for this mode.
+          const schemaRows = (yield* conn.executeUnprepared(
+            `SELECT
+              COUNT(*) AS count,
+              SUM(CASE WHEN name = 'sqlite_stat1' THEN 1 ELSE 0 END) AS hasStat1
+            FROM sqlite_schema
+            WHERE type = 'table'`,
+            [],
+            undefined,
+          )) as ReadonlyArray<{ readonly count: number; readonly hasStat1: number | null }>;
+          const schemaRow = schemaRows[0];
+          if ((schemaRow?.count ?? 0) === 0) {
+            yield* conn.executeUnprepared('PRAGMA auto_vacuum = INCREMENTAL', [], undefined);
+          }
+          yield* conn.executeUnprepared('PRAGMA journal_mode = WAL', [], undefined);
+          // FULL fsyncs every event commit; NORMAL syncs only at WAL checkpoints.
+          // App crashes lose nothing; OS crashes or power loss can roll back post-checkpoint commits without corruption.
+          yield* conn.executeUnprepared('PRAGMA synchronous = NORMAL', [], undefined);
+          // macOS fsync misses drive caches; F_FULLFSYNC flushes them at checkpoints and is ignored elsewhere.
+          yield* conn.executeUnprepared('PRAGMA checkpoint_fullfsync = ON', [], undefined);
+          // Keep statement journals and sort spills off the disk.
+          // Large statements and open savepoints can increase peak memory use.
+          yield* conn.executeUnprepared('PRAGMA temp_store = MEMORY', [], undefined);
+          // PASSIVE checkpoints retain peak WAL size until the last connection closes.
+          yield* conn.executeUnprepared(
+            `PRAGMA journal_size_limit = ${WAL_SIZE_LIMIT_BYTES}`,
+            [],
+            undefined,
+          );
+          return { hasStat1: (schemaRow?.hasStat1 ?? 0) > 0 };
+        }),
+      ).pipe(Effect.withTracerEnabled(false));
       yield* migrate;
       // Collecting stats scans every page, and stale small-table stats cause scans after growth; use indexes by default.
       // Connections cache stats; reload after deleting them.
-      const statTables = yield* sql`SELECT 1 FROM sqlite_schema WHERE name = 'sqlite_stat1'`;
-      if (statTables.length > 0) {
+      if (hasStat1) {
         yield* sql`DELETE FROM sqlite_stat1;`;
         yield* sql`ANALYZE sqlite_schema;`;
       }

@@ -856,6 +856,13 @@ export interface ProjectionStoreV2Shape {
   readonly canStartQueuedRun: (
     threadId: ThreadId,
   ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
+  readonly getMessageDispatchPrecheck: (threadId: ThreadId) => Effect.Effect<
+    {
+      readonly hasPendingUserMessage: boolean;
+      readonly canStartQueuedRun: boolean;
+    },
+    ProjectionStoreV2Error
+  >;
   readonly getHeldQueuedRuns: (
     threadId: ThreadId,
   ) => Effect.Effect<readonly OrchestrationV2Run[], ProjectionStoreV2Error>;
@@ -6807,6 +6814,45 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         )
         .pipe(Effect.mapError(controlReadError(threadId)));
 
+    const getMessageDispatchPrecheck: ProjectionStoreV2Shape['getMessageDispatchPrecheck'] = (
+      threadId,
+    ) =>
+      sql<{ readonly hasPendingUserMessage: number; readonly canStartQueuedRun: number }>`
+        SELECT
+          EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_turn_items
+            WHERE thread_id = ${threadId} AND type = 'user_message' AND status = 'pending'
+          ) AS hasPendingUserMessage,
+          (
+            thread.archived_at IS NULL
+            AND thread.deleted_at IS NULL
+            AND EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_runs
+              WHERE thread_id = ${threadId} AND status = 'queued'
+                AND json_extract(payload_json, '$.queueHeld') IS NOT 1
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_runs
+              WHERE thread_id = ${threadId}
+                AND status IN ('preparing', 'starting', 'running', 'waiting')
+            )
+          ) AS canStartQueuedRun
+        FROM orchestration_v2_projection_threads AS thread
+        WHERE thread.thread_id = ${threadId}
+      `.pipe(
+        Effect.flatMap((rows) => {
+          const row = rows[0];
+          if (row === undefined) {
+            return Effect.fail(new ProjectionStoreThreadNotFoundError({ threadId }));
+          }
+          return Effect.succeed({
+            hasPendingUserMessage: row.hasPendingUserMessage === 1,
+            canStartQueuedRun: row.canStartQueuedRun === 1,
+          });
+        }),
+        Effect.mapError(controlReadError(threadId)),
+      );
+
     const getHeldQueuedRuns: ProjectionStoreV2Shape['getHeldQueuedRuns'] = (threadId) =>
       sql<PayloadRow>`
         SELECT payload_json FROM orchestration_v2_projection_runs
@@ -10162,6 +10208,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getDelegatedChildControls: readOnReader(getDelegatedChildControls),
       getRun: readOnReader(getRun),
       canStartQueuedRun: readOnReader(canStartQueuedRun),
+      getMessageDispatchPrecheck: readOnReader(getMessageDispatchPrecheck),
       getHeldQueuedRuns: readOnReader(getHeldQueuedRuns),
       getPendingNativeUserInputs: readOnReader(getPendingNativeUserInputs),
       hasUnpairedRunInterruptRequest: readOnReader(hasUnpairedRunInterruptRequest),

@@ -1,6 +1,8 @@
 import * as Migrator from 'effect/sql/Migrator';
 import * as Effect from 'effect/Effect';
+import * as Predicate from 'effect/Predicate';
 import * as SqlClient from 'effect/sql/SqlClient';
+import type * as SqlError from 'effect/sql/SqlError';
 import * as Option from 'effect/Option';
 import * as Ref from 'effect/Ref';
 import * as DatabaseMigrationProgress from './DatabaseMigrationProgress.ts';
@@ -9,6 +11,12 @@ import {
   DATABASE_MIGRATIONS_FINISHED_MESSAGE,
   DATABASE_MIGRATIONS_STARTED_MESSAGE,
 } from '../shared/databaseMigrationLog.ts';
+import {
+  CREATE_MIGRATIONS_TABLE_SQL,
+  FRESH_SCHEMA_DDL_STATEMENTS,
+  FRESH_SCHEMA_SEED_STATEMENTS,
+  FRESH_SCHEMA_SNAPSHOT_VERSION,
+} from './FreshSchemaSnapshot.ts';
 import { reconcileV2PreviewMigration } from './reconcileV2PreviewMigration.ts';
 
 import Migration0001 from './Migrations/001_OrchestrationEvents.ts';
@@ -256,16 +264,56 @@ const migrationEntries = [
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
 
-const makeMigrationLoader = (throughId?: number) =>
-  Migrator.fromRecord(
-    Object.fromEntries(
-      migrationEntries
-        .filter(([id]) => throughId === undefined || id <= throughId)
-        .map(([id, name, migration]) => [`${id}_${name}`, migration]),
+const manifestNames = new Map<number, string>(migrationEntries.map(([id, name]) => [id, name]));
+const snapshotEntries = migrationEntries.filter(([id]) => id <= FRESH_SCHEMA_SNAPSHOT_VERSION);
+const INSERT_SNAPSHOT_MIGRATIONS_SQL = `INSERT INTO "effect_sql_migrations" (migration_id, name) VALUES ${snapshotEntries
+  .map(([id, name]) => `(${id}, '${name.replaceAll("'", "''")}')`)
+  .join(', ')}`;
+
+const FIRST_V2_MIGRATION_ID = 55;
+
+type RecordedMigrationRow = {
+  readonly migration_id: number;
+  readonly name: string;
+};
+
+const isMissingMigrationsTableError = (error: SqlError.SqlError): boolean => {
+  const seen = new Set<unknown>();
+  const queue: unknown[] = [error];
+  while (queue.length > 0) {
+    const current = queue.pop();
+    if (!Predicate.isObject(current) || seen.has(current)) continue;
+    seen.add(current);
+    if (
+      typeof current.message === 'string' &&
+      /no such table:\s*effect_sql_migrations/i.test(current.message)
+    ) {
+      return true;
+    }
+    if ('reason' in current) queue.push(current.reason);
+    if ('cause' in current) queue.push(current.cause);
+  }
+  return false;
+};
+
+const readMigrationLedger = (
+  sql: SqlClient.SqlClient,
+): Effect.Effect<readonly RecordedMigrationRow[] | null, SqlError.SqlError> =>
+  sql<RecordedMigrationRow>`
+    SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id ASC
+  `.pipe(
+    Effect.catchTag('SqlError', (error) =>
+      isMissingMigrationsTableError(error) ? Effect.succeed(null) : Effect.fail(error),
     ),
   );
 
-const FIRST_V2_MIGRATION_ID = 55;
+const hasV2PreviewRows = (recorded: readonly RecordedMigrationRow[] | null): boolean =>
+  recorded?.some(
+    (row) => row.name === 'OrchestrationV2' && (row.migration_id === 53 || row.migration_id === 54),
+  ) ?? false;
+
+const latestRecordedMigrationId = (recorded: readonly RecordedMigrationRow[] | null): number =>
+  recorded?.at(-1)?.migration_id ?? 0;
 
 export function skippedV2Migrations(
   recorded: ReadonlyArray<{ readonly id: number; readonly name: string }>,
@@ -287,118 +335,153 @@ export function skippedV2Migrations(
 }
 
 // Migrators skip ids up to the highest recorded; reject collisions that would skip V2 schema.
-const assertV2MigrationsCanRun = Effect.fn('assertV2MigrationsCanRun')(function* (
+const assertV2MigrationsCanRunFromLedger = (
+  recorded: readonly RecordedMigrationRow[] | null,
   throughId?: number,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const tables = yield* sql`
-    SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
-  `;
-  if (tables.length === 0) return;
-  const recorded = yield* sql<{
-    readonly migration_id: number;
-    readonly name: string;
-  }>`SELECT migration_id, name FROM effect_sql_migrations`;
+): Effect.Effect<void, Migrator.MigrationError> => {
+  if (recorded === null) return Effect.void;
   const skipped = skippedV2Migrations(
     recorded.map((row) => ({ id: row.migration_id, name: row.name })),
     throughId,
   );
-  const latestRecordedId = Math.max(0, ...recorded.map((row) => row.migration_id));
-  if (skipped.length === 0) return;
-  return yield* new Migrator.MigrationError({
-    kind: 'BadState',
-    message: `This database's migration history would skip required schema migrations: ${skipped.join(', ')}. The migrator skips every id up to the highest recorded id (${latestRecordedId}), regardless of name. It was probably written by a different build. Start the build that wrote it, or report this migration history so an upgrade path can be added.`,
-  });
-});
+  if (skipped.length === 0) return Effect.void;
+  const latestRecordedId = latestRecordedMigrationId(recorded);
+  return Effect.fail(
+    new Migrator.MigrationError({
+      kind: 'BadState',
+      message: `This database's migration history would skip required schema migrations: ${skipped.join(', ')}. The migrator skips every id up to the highest recorded id (${latestRecordedId}), regardless of name. It was probably written by a different build. Start the build that wrote it, or report this migration history so an upgrade path can be added.`,
+    }),
+  );
+};
 
 const latestMigrationId = Math.max(...migrationEntries.map(([id]) => id));
 
 // Mirrors the Migrator, which runs only ids above the highest recorded, plus the V2-preview reconciliation.
 export const hasPendingMigrations = Effect.fn('hasPendingMigrations')(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const tables = yield* sql`
-    SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
-  `;
-  if (tables.length === 0) return true;
-  const rows = yield* sql<{ readonly latestId: number | null; readonly previewRows: number }>`
-    SELECT
-      MAX(migration_id) AS latestId,
-      SUM(name = 'OrchestrationV2' AND migration_id IN (53, 54)) AS previewRows
-    FROM effect_sql_migrations
-  `;
-  const row = rows[0];
-  return (row?.latestId ?? 0) < latestMigrationId || (row?.previewRows ?? 0) > 0;
+  const recorded = yield* readMigrationLedger(sql);
+  if (recorded === null) return true;
+  return latestRecordedMigrationId(recorded) < latestMigrationId || hasV2PreviewRows(recorded);
 });
 
 const run = Migrator.make({});
 
+const applyFreshSchemaSnapshot = (sql: SqlClient.SqlClient) =>
+  sql
+    .withTransaction(
+      Effect.gen(function* () {
+        yield* sql.unsafe(CREATE_MIGRATIONS_TABLE_SQL).unprepared;
+        for (const statement of FRESH_SCHEMA_DDL_STATEMENTS) {
+          yield* sql.unsafe(statement).unprepared;
+        }
+        for (const statement of FRESH_SCHEMA_SEED_STATEMENTS) {
+          yield* sql.unsafe(statement).unprepared;
+        }
+        yield* sql.unsafe(INSERT_SNAPSHOT_MIGRATIONS_SQL).unprepared;
+      }),
+    )
+    .pipe(Effect.withTracerEnabled(false));
+
 export interface RunMigrationsOptions {
   readonly toMigrationInclusive?: number | undefined;
+  /** @internal Skip the squashed fresh-DB snapshot and run migrations 1..N sequentially (used by parity tests). */
+  readonly disableSnapshot?: boolean | undefined;
 }
 
 export const runMigrations = Effect.fn('runMigrations')(function* ({
   toMigrationInclusive,
+  disableSnapshot,
 }: RunMigrationsOptions = {}) {
   const progress = yield* Effect.serviceOption(DatabaseMigrationProgress.DatabaseMigrationProgress);
+  const sql = yield* SqlClient.SqlClient;
+
+  // Single fast-path ledger read reused across pending check, preview check, V2 guard, and divergence check.
+  let recorded = yield* readMigrationLedger(sql);
+  const hasPreview = hasV2PreviewRows(recorded);
+  let latestRecordedId = latestRecordedMigrationId(recorded);
   // The desktop waits past its readiness budget until the finished line follows this one.
-  const hasPending = yield* hasPendingMigrations();
+  const hasPending = recorded === null || latestRecordedId < latestMigrationId || hasPreview;
   if (hasPending) yield* Effect.log(DATABASE_MIGRATIONS_STARTED_MESSAGE);
+
   const includesV2 =
     toMigrationInclusive === undefined || toMigrationInclusive >= FIRST_V2_MIGRATION_ID;
-  // The reconcile takes the write lock; CLI startup must not contend with the server for a no-op.
-  const previewMigrations = includesV2 && hasPending ? yield* reconcileV2PreviewMigration() : [];
-  if (includesV2) {
-    yield* assertV2MigrationsCanRun(toMigrationInclusive);
+  // The reconcile takes the write lock; only run when V2 preview rows are actually recorded.
+  const previewMigrations = includesV2 && hasPreview ? yield* reconcileV2PreviewMigration() : [];
+  if (previewMigrations.length > 0) {
+    recorded = yield* readMigrationLedger(sql);
+    latestRecordedId = latestRecordedMigrationId(recorded);
   }
-  const sql = yield* SqlClient.SqlClient;
-  const ledger = yield* sql`
-    SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
-  `;
-  const [latest] =
-    ledger.length === 0
-      ? []
-      : yield* sql<{
-          readonly id: number | null;
-        }>`SELECT MAX(migration_id) AS id FROM effect_sql_migrations`;
-  const latestRecordedId = latest?.id ?? 0;
+  if (includesV2) {
+    yield* assertV2MigrationsCanRunFromLedger(recorded, toMigrationInclusive);
+  }
+
+  const executedMigrations: Array<readonly [id: number, name: string]> = [...previewMigrations];
+
+  // Fresh-DB fast path: apply consolidated V2 schema snapshot in a single transaction.
+  if (
+    disableSnapshot !== true &&
+    recorded === null &&
+    (toMigrationInclusive === undefined || toMigrationInclusive >= FRESH_SCHEMA_SNAPSHOT_VERSION)
+  ) {
+    const existingTables = yield* sql`
+      SELECT 1 FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' LIMIT 1
+    `;
+    if (existingTables.length === 0) {
+      yield* applyFreshSchemaSnapshot(sql);
+      for (const [id, name] of snapshotEntries) {
+        executedMigrations.push([id, name]);
+      }
+      latestRecordedId = FRESH_SCHEMA_SNAPSHOT_VERSION;
+      recorded = snapshotEntries.map(([id, name]) => ({ migration_id: id, name }));
+    }
+  }
+
   const pending = migrationEntries.filter(
     ([id]) =>
       id > latestRecordedId && (toMigrationInclusive === undefined || id <= toMigrationInclusive),
   );
   // One transaction per migration: an index build on a large database can take minutes, and a
   // restart then resumes after the last finished migration instead of rolling all of them back.
-  const executedMigrations: Array<readonly [id: number, name: string]> = [...previewMigrations];
-  yield* Effect.gen(function* () {
-    for (const [index, [id, name]] of pending.entries()) {
-      if (Option.isSome(progress)) {
-        yield* Ref.set(progress.value.current, { current: index + 1, total: pending.length });
-      }
-      if (latestRecordedId > 0) {
-        yield* Effect.log(
-          `${DATABASE_MIGRATION_PROGRESS_MESSAGE} (${index + 1} of ${pending.length})`,
-        ).pipe(
-          Effect.annotateLogs({
-            migration: `${id}_${name}`,
-            progress: `${index + 1} of ${pending.length}`,
-          }),
+  let ranIncrementalMigrations = false;
+  if (pending.length > 0) {
+    ranIncrementalMigrations = true;
+    yield* Effect.gen(function* () {
+      for (const [index, [id, name, migration]] of pending.entries()) {
+        if (Option.isSome(progress)) {
+          yield* Ref.set(progress.value.current, { current: index + 1, total: pending.length });
+        }
+        if (latestRecordedId > 0) {
+          yield* Effect.log(
+            `${DATABASE_MIGRATION_PROGRESS_MESSAGE} (${index + 1} of ${pending.length})`,
+          ).pipe(
+            Effect.annotateLogs({
+              migration: `${id}_${name}`,
+              progress: `${index + 1} of ${pending.length}`,
+            }),
+          );
+        }
+        executedMigrations.push(
+          ...(yield* run({
+            loader: Effect.succeed([[id, name, Effect.succeed(migration)]] as const),
+          })),
         );
       }
-      executedMigrations.push(...(yield* run({ loader: makeMigrationLoader(id) })));
-    }
-  }).pipe(
-    Effect.ensuring(Option.isSome(progress) ? Ref.set(progress.value.current, null) : Effect.void),
-  );
+    }).pipe(
+      Effect.ensuring(
+        Option.isSome(progress) ? Ref.set(progress.value.current, null) : Effect.void,
+      ),
+    );
+  }
   const migrations = executedMigrations.map(([id, name]) => `${id}_${name}`);
   yield* migrations.length === 0
     ? Effect.logDebug('Database schema is current')
     : Effect.log(DATABASE_MIGRATIONS_FINISHED_MESSAGE).pipe(Effect.annotateLogs({ migrations }));
 
-  const recorded = yield* sql<{
-    readonly migration_id: number;
-    readonly name: string;
-  }>`SELECT migration_id, name FROM effect_sql_migrations`;
-  const manifestNames = new Map<number, string>(migrationEntries.map(([id, name]) => [id, name]));
-  const divergent = recorded.flatMap((row) => {
+  const finalRecorded =
+    ranIncrementalMigrations || recorded === null
+      ? ((yield* readMigrationLedger(sql)) ?? [])
+      : recorded;
+  const divergent = finalRecorded.flatMap((row) => {
     const expected = manifestNames.get(row.migration_id);
     if (expected === undefined) {
       return [`${row.migration_id}:${row.name} (unknown to this build)`];

@@ -16758,9 +16758,15 @@ const makeOrchestrator = Effect.fn('orchestrationV2.Orchestrator.layer')(functio
         command.dispatchMode.type === 'defer_start')
     ) {
       yield* mapDispatchError(command)(
-        requeueUnreadSteers(command.threadId).pipe(
-          Effect.andThen(startNextQueuedRun(command.threadId, { latestRunEnded: true })),
-        ),
+        Effect.gen(function* () {
+          const precheck = yield* projectionStore.getMessageDispatchPrecheck(command.threadId);
+          if (precheck.hasPendingUserMessage) {
+            yield* requeueUnreadSteers(command.threadId);
+            yield* startNextQueuedRun(command.threadId, { latestRunEnded: true });
+          } else if (precheck.canStartQueuedRun) {
+            yield* startNextQueuedRun(command.threadId, { latestRunEnded: true });
+          }
+        }),
       );
     }
 

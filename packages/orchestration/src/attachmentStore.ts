@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeCrypto from 'node:crypto';
 import * as NodeFS from 'node:fs';
+import * as NodeFSPromises from 'node:fs/promises';
 import * as NodePath from 'node:path';
 
 import type { ChatAttachment } from '@consola/conversation';
@@ -260,13 +261,13 @@ export function planAttachmentClaim(input: {
   };
 }
 
-export function sweepStalePendingAttachments(input: {
+export async function sweepStalePendingAttachments(input: {
   readonly attachmentsDir: string;
   readonly nowMs: number;
-}): { readonly deleted: number } {
+}): Promise<{ readonly deleted: number }> {
   let entries: string[];
   try {
-    entries = NodeFS.readdirSync(input.attachmentsDir);
+    entries = await NodeFSPromises.readdir(input.attachmentsDir);
   } catch {
     return { deleted: 0 };
   }
@@ -295,12 +296,13 @@ export function sweepStalePendingAttachments(input: {
     }
     try {
       const maxAgeMs = isPartial ? PARTIAL_UPLOAD_MAX_AGE_MS : PENDING_ATTACHMENT_MAX_AGE_MS;
-      if (input.nowMs - NodeFS.statSync(resolved).mtimeMs > maxAgeMs) {
-        NodeFS.unlinkSync(resolved);
+      const stats = await NodeFSPromises.stat(resolved);
+      if (input.nowMs - stats.mtimeMs > maxAgeMs) {
+        await NodeFSPromises.unlink(resolved);
         deleted += 1;
       }
     } catch {
-      continue;
+      // Ignore files that disappeared or cannot be stat'd/unlinked concurrently.
     }
   }
 

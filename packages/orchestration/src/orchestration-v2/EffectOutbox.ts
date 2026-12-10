@@ -247,6 +247,7 @@ export interface EffectOutboxV2Shape {
   }) => Effect.Effect<readonly string[], EffectOutboxError>;
   readonly signalCancellations: (effectIds: readonly string[]) => Effect.Effect<void>;
   readonly awaitCancellation: (effectId: string) => Effect.Effect<void>;
+  readonly isCancellationSignalled: (effectId: string) => Effect.Effect<boolean>;
   readonly clearCancellation: (effectId: string) => Effect.Effect<void>;
   /** Resolves once the effect is neither pending nor running, or right away when it does not exist. */
   readonly awaitSettled: (effectId: string) => Effect.Effect<void, EffectOutboxError>;
@@ -331,6 +332,16 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
     const sql = yield* SqlClient.SqlClient;
     const available = yield* Queue.dropping<void>(64);
     const cancellationSignals = new Map<string, Deferred.Deferred<void>>();
+    const earlyCancellations = new Set<string>();
+    const EARLY_CANCELLATION_LIMIT = 512;
+    const recordEarlyCancellation = (effectId: string) => {
+      if (earlyCancellations.has(effectId)) return;
+      if (earlyCancellations.size >= EARLY_CANCELLATION_LIMIT) {
+        const oldest = earlyCancellations.values().next().value;
+        if (oldest !== undefined) earlyCancellations.delete(oldest);
+      }
+      earlyCancellations.add(effectId);
+    };
     const settledSignals = new Map<string, Deferred.Deferred<void>>();
     const signalSettled = (effectIds: readonly string[]) =>
       Effect.forEach(
@@ -533,7 +544,11 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           effectIds,
           (effectId) => {
             const signal = cancellationSignals.get(effectId);
-            return signal === undefined ? Effect.void : Deferred.succeed(signal, undefined);
+            if (signal === undefined) {
+              recordEarlyCancellation(effectId);
+              return Effect.void;
+            }
+            return Deferred.succeed(signal, undefined);
           },
           { discard: true },
         );
@@ -541,9 +556,18 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         if (effectIds.length > 0) yield* notifyAvailable(effectIds.length);
       }),
       awaitCancellation: (effectId) => Deferred.await(cancellationSignal(effectId)),
+      isCancellationSignalled: (effectId) =>
+        Effect.sync(() => {
+          const signal = cancellationSignals.get(effectId);
+          return (
+            earlyCancellations.has(effectId) ||
+            (signal !== undefined && Deferred.isDoneUnsafe(signal))
+          );
+        }),
       clearCancellation: (effectId) =>
         Effect.sync(() => {
           cancellationSignals.delete(effectId);
+          earlyCancellations.delete(effectId);
         }),
       awaitSettled: Effect.fn('EffectOutbox.awaitSettled')(function* (effectId) {
         // Registered before the read, so a settle right after it still resolves.
@@ -620,11 +644,20 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             const rows = yield* claimStatement.pipe(Effect.withTracerEnabled(false));
             const row = rows[0];
             if (row === undefined) return Option.none();
+            const cancelledBeforeRegister = earlyCancellations.delete(row.effect_id);
+            const signal = Deferred.makeUnsafe<void>();
+            if (!cancelledBeforeRegister) {
+              cancellationSignals.set(row.effect_id, signal);
+            }
             const decoded = yield* Effect.result(rowToEffect(row));
             if (Result.isSuccess(decoded)) {
-              cancellationSignals.set(row.effect_id, Deferred.makeUnsafe<void>());
+              if (cancelledBeforeRegister || Deferred.isDoneUnsafe(signal)) {
+                cancellationSignals.delete(row.effect_id);
+                return Option.some({ ...decoded.success, status: 'cancelled' as const });
+              }
               return Option.some(decoded.success);
             }
+            cancellationSignals.delete(row.effect_id);
             // Left running, an unreadable row would block every later effect on its thread.
             yield* Effect.logWarning('Failing an orchestration effect this build cannot decode', {
               effectId: row.effect_id,

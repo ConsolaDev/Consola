@@ -1016,19 +1016,31 @@ export const layer: Layer.Layer<
           runs: current.runs,
           turnItems: current.turnItems,
         });
-      const recoveryResult = yield* Effect.result(
-        projectionStore.getRuntimeRecoveryProjection(projection.thread.id),
+      // selectInheritedBackgroundTurnItems only selects items from prior interrupted/failed/cancelled runs.
+      const hasPriorRunEligibleForInheritedBackground = projection.runs.some(
+        (candidate) =>
+          candidate.ordinal < run.ordinal &&
+          candidate.status !== 'completed' &&
+          candidate.status !== 'rolled_back',
       );
-      if (recoveryResult._tag === 'Failure') {
-        if (input.willRetry === true) return yield* recoveryResult.failure;
-        yield* settleStartFailure({
-          signal: 'runtime-recovery-read-failure',
-          title: "Couldn't read thread state",
-          error: recoveryResult.failure,
-        });
-        return;
+      let inheritedBackgroundTurnItems: ReturnType<
+        typeof RunExecutionService.selectInheritedBackgroundTurnItems
+      > = [];
+      if (hasPriorRunEligibleForInheritedBackground) {
+        const recoveryResult = yield* Effect.result(
+          projectionStore.getRuntimeRecoveryProjection(projection.thread.id),
+        );
+        if (recoveryResult._tag === 'Failure') {
+          if (input.willRetry === true) return yield* recoveryResult.failure;
+          yield* settleStartFailure({
+            signal: 'runtime-recovery-read-failure',
+            title: "Couldn't read thread state",
+            error: recoveryResult.failure,
+          });
+          return;
+        }
+        inheritedBackgroundTurnItems = selectInheritedBackgroundItems(recoveryResult.success);
       }
-      const inheritedBackgroundTurnItems = selectInheritedBackgroundItems(recoveryResult.success);
       const providerSessionId = providerThread.providerSessionId;
       const runControls = makeRunControls({
         threadId: projection.thread.id,
