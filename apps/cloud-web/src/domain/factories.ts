@@ -144,8 +144,8 @@ export type FactoryFile = components['schemas']['FactoryFile'];
 
 /**
  * Ready-made factory files a person can start from (`GET /api/factory-templates`), such as the
- * code review team: they join a factory's files as unsaved changes (`withFiles`), and reach the
- * API only through the ordinary save, which checks them as any other files.
+ * code review team: offered when creating a new factory, and saved through the ordinary save,
+ * which checks them as any other files.
  */
 export type FactoryTemplate = components['schemas']['FactoryTemplate'];
 
