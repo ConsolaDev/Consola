@@ -5,11 +5,14 @@ import * as SecureRandom from 'effect/crypto/SecureRandom';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as Option from 'effect/Option';
+import * as PubSub from 'effect/PubSub';
 import * as Ref from 'effect/Ref';
 import * as Stream from 'effect/Stream';
 import * as ServerSecretStore from '@consola/orchestration/auth/ServerSecretStore.ts';
 import * as McpSessionRegistry from '@consola/orchestration/mcp/McpSessionRegistry.ts';
-import { CodexInstallation } from '@consola/harness-codex/server';
+import * as ProjectEnrichmentService from '@consola/orchestration/project/ProjectEnrichmentService.ts';
+import * as RepositoryIdentityResolver from '@consola/orchestration/project/RepositoryIdentityResolver.ts';
+import * as ServerLifecycleEvents from '@consola/orchestration/serverLifecycleEvents.ts';
 import * as TerminalManager from '@consola/orchestration/terminal/Manager.ts';
 
 /**
@@ -142,28 +145,60 @@ export const layerTerminals = Layer.succeed(
   }),
 );
 
-const NO_CODEX = 'This session runs no Codex: its harness is another CLI.';
-const noCodex = (operation: string) =>
-  new CodexInstallation.CodexInstallationError({ operation, detail: NO_CODEX });
+const EMPTY_ENRICHMENT: ProjectEnrichmentService.ProjectEnrichment = {
+  repositoryIdentity: null,
+  faviconPath: null,
+  repositoryIdentityResolved: false,
+};
 
 /**
- * t3's Codex installation service runs the machine's `codex` as it is built (`codex --version`,
- * then `codex app-server --help`: `reuseLocal` in `CodexInstallation.ts`), whatever the session
- * runs. Only Codex's driver reads it (and t3's managed Codex, which the host never hydrates), so a
- * session on another harness gets this one: it runs nothing, finds no Codex, and installs none.
+ * t3's project enrichment forks background workers to resolve repository identities (spawning
+ * git) and project favicons for the sidebar. The host advertises `repositoryIdentity: false` and
+ * serves neither, so it skips the workers and answers empty enrichment immediately.
  */
-export const layerNoCodexInstallation = Layer.succeed(
-  CodexInstallation.CodexInstallation,
-  CodexInstallation.CodexInstallation.of({
-    managedDirectory: '',
-    resolve: Effect.fn('HostNoCodexInstallation.resolve')(() => Effect.fail(noCodex('resolve'))),
-    acquire: Effect.fn('HostNoCodexInstallation.acquire')(() => Effect.fail(noCodex('acquire'))),
-    compatibility: Effect.fn('HostNoCodexInstallation.compatibility')(() => Effect.undefined),
-    start: Effect.fail(noCodex('start')),
-    cancel: Effect.fn('HostNoCodexInstallation.cancel')(() => Effect.fail(noCodex('cancel'))),
-    state: Effect.die(new Error(NO_CODEX)),
-    changes: Stream.empty,
-    checkForUpdate: Effect.void,
-    remove: Effect.fn('HostNoCodexInstallation.remove')(() => Effect.fail(noCodex('remove'))),
-  }),
+export const layerNoProjectEnrichment = Layer.mergeAll(
+  Layer.effect(
+    ProjectEnrichmentService.ProjectEnrichmentService,
+    Effect.map(PubSub.unbounded<ProjectEnrichmentService.ProjectEnrichmentChange>(), (pubsub) =>
+      ProjectEnrichmentService.ProjectEnrichmentService.of({
+        peek: Effect.fn('HostProjectEnrichment.peek')(() => Effect.succeed(EMPTY_ENRICHMENT)),
+        request: Effect.fn('HostProjectEnrichment.request')(() => Effect.void),
+        getAvailable: Effect.fn('HostProjectEnrichment.getAvailable')(() =>
+          Effect.succeed(EMPTY_ENRICHMENT),
+        ),
+        readRepositoryIdentity: Effect.fn('HostProjectEnrichment.readRepositoryIdentity')(() =>
+          Effect.succeed(null),
+        ),
+        invalidate: Effect.fn('HostProjectEnrichment.invalidate')(() => Effect.void),
+        refreshRepositoryIdentity: Effect.fn('HostProjectEnrichment.refreshRepositoryIdentity')(
+          () => Effect.void,
+        ),
+        subscribeChanges: PubSub.subscribe(pubsub),
+      }),
+    ),
+  ),
+  Layer.succeed(
+    RepositoryIdentityResolver.RepositoryIdentityResolver,
+    RepositoryIdentityResolver.RepositoryIdentityResolver.of({
+      resolve: Effect.fn('HostRepositoryIdentityResolver.resolve')(() => Effect.succeed(null)),
+    }),
+  ),
 );
+
+/**
+ * Signals to `ProviderHostLive` when the host has finished booting and printed `ready`, so
+ * background provider CLI probes wait until startup work is out of the way instead of contending
+ * for CPU and I/O during `Layer.build` and session open.
+ */
+export const layerServerLifecycleEvents = (awaitReady: Effect.Effect<void>) =>
+  Layer.succeed(
+    ServerLifecycleEvents.ServerLifecycleEvents,
+    ServerLifecycleEvents.ServerLifecycleEvents.of({
+      publish: Effect.fn('HostServerLifecycleEvents.publish')((event) =>
+        Effect.succeed({ ...event, sequence: 1 }),
+      ),
+      snapshot: Effect.succeed({ sequence: 0, events: [] }),
+      stream: Stream.empty,
+      awaitReady,
+    }),
+  );

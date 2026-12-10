@@ -85,7 +85,7 @@ const built = await esbuild.build({
   external: MACHINE_RUN_TIME_PACKAGES,
   plugins: [refuseCursor],
   banner: { js: BANNER },
-  keepNames: true,
+  minify: true,
   logLevel: 'warning',
   metafile: true,
 });

@@ -16,7 +16,7 @@ import type { ThreadHandle } from '../../runtime/threadRuntime.ts';
 import { FOLLOW_UP_PATH, serveFollowUp } from './followUpHttp.ts';
 import { MCP_PATH, serveMcp } from '../../adapters/mcpHttp.ts';
 import { parsePassKey, verifyPassWith } from './passVerifier.ts';
-import type { PassKeyInvalid } from './passVerifier.ts';
+import type { PassKey, PassKeyInvalid } from './passVerifier.ts';
 import { hostEnvironment, listenHost } from '../../adapters/rpcServer.ts';
 import type {
   HostAccess,
@@ -35,6 +35,8 @@ export interface SessionServerOptions {
   readonly sessionId: string;
   /** The cell's Ed25519 public key, as an SPKI PEM, that every pass is signed by. */
   readonly publicKeyPem: string;
+  /** Already-parsed key for `publicKeyPem`, avoiding a duplicate `importSPKI` parse at startup. */
+  readonly passKey?: PassKey;
   /**
    * A `--dev` host (`session/bin.ts`): its key pair is its own, and it takes the long pass it
    * signed with it (`PassLifetime` `dev`). Only on loopback: `listenSessionHost` refuses one bound
@@ -131,12 +133,15 @@ export const sessionHostServed = (
  * `publicKeyPem` is not an Ed25519 public key. `listenSessionHost` serves with it.
  */
 export const sessionHostAccess = (
-  options: Pick<SessionServerOptions, 'sessionId' | 'host' | 'publicKeyPem' | 'dev' | 'runtime'>,
+  options: Pick<
+    SessionServerOptions,
+    'sessionId' | 'host' | 'publicKeyPem' | 'passKey' | 'dev' | 'runtime'
+  >,
 ): Effect.Effect<HostAccess, PassKeyInvalid> =>
   Effect.gen(function* () {
     // The key is parsed once, before the port is bound: a key that does not parse fails the
     // start, rather than refusing every pass as it arrives.
-    const key = yield* parsePassKey(options.publicKeyPem);
+    const key = options.passKey ?? (yield* parsePassKey(options.publicKeyPem));
     const lifetime: PassLifetime = options.dev === true ? 'dev' : 'cell';
     const verify = (pass: string) =>
       Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>

@@ -40,6 +40,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime';
 import * as Cause from 'effect/Cause';
 import * as Clock from 'effect/Clock';
 import * as Context from 'effect/Context';
+import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -50,26 +51,18 @@ import * as Schema from 'effect/Schema';
 import * as Scope from 'effect/Scope';
 import { readAgentRun, readRecordCopyPoint } from '@consola/runner-protocol';
 import type { AgentRun, RecordCopyPoint } from '@consola/runner-protocol';
-import { makeDevAccess } from './adapters/devPass.ts';
 import type { DevAccess } from './adapters/devPass.ts';
-import { FollowFailed, followSessionHost, listenForFollowers } from './adapters/followServer.ts';
-import { HOST_END_WRITE_WAIT, makeHostOutput, stdoutSink } from './adapters/hostOutput.ts';
-import { PassKeyInvalid, parsePassKey } from './adapters/passVerifier.ts';
-import { makeSessionSpeaker } from './adapters/sessionLines.ts';
-import { listenSessionHost } from './adapters/sessionServer.ts';
-import { prepareSocketPath } from '../adapters/socketPath.ts';
+import { FollowFailed, followSessionHost } from './adapters/followServer.ts';
+import type { PassKey, PassKeyInvalid } from './adapters/passVerifier.ts';
 import type { SocketPathRefused } from '../adapters/socketPath.ts';
 import type { HostListening } from '../adapters/rpcServer.ts';
-import { currentStatus, reportAgentRun, reportSession } from './adapters/stdoutEvents.ts';
-import { followRecord } from './adapters/stdoutRecord.ts';
 import { isLoopback } from './core/bind.ts';
 import { isIdle } from './core/idle.ts';
 import type { SessionHostSpec } from './core/sessionHostSpec.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
-import { openSession } from './runtime/agentRunSession.ts';
 import type { SessionHandle } from './runtime/agentRunSession.ts';
 import type { SandboxLinkRequester } from './runtime/sandboxLinks.ts';
-import * as ThreadRuntime from '../runtime/threadRuntime.ts';
+import type * as ThreadRuntime from '../runtime/threadRuntime.ts';
 
 export const DEFAULT_PORT = 7420;
 /** Only this machine, unless the caller asks for more: the host never binds wider by itself. */
@@ -303,20 +296,26 @@ export const parseFollowArgs = (
   });
 
 /** The key every pass is checked against and, with `--dev`, the pass to print. */
-type Access = { readonly publicKeyPem: string; readonly devPass: DevAccess | null };
+type Access = {
+  readonly publicKeyPem: string;
+  readonly passKey?: PassKey;
+  readonly devPass: DevAccess | null;
+};
 
 /**
- * The cell's pass key, read and checked before the session starts, so a missing or misconfigured
- * key costs no CLI start. `listenSessionHost` parses it again as it binds.
+ * The cell's pass key, read and parsed once before the session starts, so a missing or
+ * misconfigured key costs no CLI start and `listenSessionHost` reuses the parsed key.
  */
 const readPassKey = (file: string): Effect.Effect<Access, StartFailed | PassKeyInvalid> =>
-  Effect.try({
-    try: () => readFileSync(file, 'utf8'),
-    catch: () => new StartFailed({ problem: `Cannot read the pass public key file ${file}.` }),
-  }).pipe(
-    Effect.tap(parsePassKey),
-    Effect.map((publicKeyPem) => ({ publicKeyPem, devPass: null })),
-  );
+  Effect.gen(function* () {
+    const publicKeyPem = yield* Effect.try({
+      try: () => readFileSync(file, 'utf8'),
+      catch: () => new StartFailed({ problem: `Cannot read the pass public key file ${file}.` }),
+    });
+    const { parsePassKey } = yield* Effect.promise(() => import('./adapters/passVerifier.ts'));
+    const passKey = yield* parsePassKey(publicKeyPem);
+    return { publicKeyPem, passKey, devPass: null };
+  });
 
 /**
  * An agent run's file (`--agent-run`), read with the protocol's `readAgentRun` before any CLI
@@ -344,7 +343,8 @@ const readAgentRunFile = (file: string): Effect.Effect<AgentRun, StartFailed> =>
 
 /** A dev host's key pair and pass, made as it is about to listen, so the pass lasts its time. */
 const devAccess = (sessionId: string): Effect.Effect<Access> =>
-  makeDevAccess(sessionId).pipe(
+  Effect.promise(() => import('./adapters/devPass.ts')).pipe(
+    Effect.flatMap(({ makeDevAccess }) => makeDevAccess(sessionId)),
     Effect.map((devPass) => ({ publicKeyPem: devPass.publicKeyPem, devPass })),
   );
 
@@ -404,6 +404,7 @@ const untilIdle = (
   handle: SessionHandle,
   listening: HostListening,
   idleMinutes: number,
+  currentStatus: (handle: SessionHandle) => 'idle' | 'waiting' | 'working',
 ): Effect.Effect<void> =>
   Effect.gen(function* () {
     let clientSeenAt = yield* Clock.currentTimeMillis;
@@ -469,29 +470,51 @@ export const runSession = (
   StartFailed | PassKeyInvalid | ThreadRuntime.ThreadRuntimeError | ThreadRuntime.ThreadStreamEnded
 > =>
   Effect.gen(function* () {
+    const [
+      { listenForFollowers },
+      { HOST_END_WRITE_WAIT, makeHostOutput, stdoutSink },
+      { makeSessionSpeaker },
+      { listenSessionHost },
+      { prepareSocketPath },
+      { currentStatus, reportAgentRun, reportSession },
+      { followRecord },
+      { openSession },
+    ] = yield* Effect.promise(() =>
+      Promise.all([
+        import('./adapters/followServer.ts'),
+        import('./adapters/hostOutput.ts'),
+        import('./adapters/sessionLines.ts'),
+        import('./adapters/sessionServer.ts'),
+        import('../adapters/socketPath.ts'),
+        import('./adapters/stdoutEvents.ts'),
+        import('./adapters/stdoutRecord.ts'),
+        import('./runtime/agentRunSession.ts'),
+      ]),
+    );
     // Where every line goes: stdout, whose broken pipe never ends the process, or a follower in
     // its place. Each line of the session's is said through the speaker, which keeps what was
     // said for a follower.
     const output = yield* makeHostOutput(stdoutSink());
     const speaker = yield* makeSessionSpeaker(output);
     const say = speaker.say;
-    const cellKey =
-      args.access.type === 'key' ? yield* readPassKey(args.access.publicKeyFile) : null;
-    const spec: SessionHostSpec =
-      args.agentRunFile === undefined
-        ? args.spec
-        : { ...args.spec, agentRun: yield* readAgentRunFile(args.agentRunFile) };
-    yield* folderMustExist(spec.cwd);
-    // The follow socket's path is checked before any CLI starts: one the host cannot listen on
-    // is a start failure.
     const followSocket = args.followSocket;
-    if (followSocket !== undefined) {
-      yield* prepareSocketPath(followSocket).pipe(
-        Effect.mapError(followSocketRefused(followSocket)),
-      );
-    }
+    const [cellKey, agentRunSpec, , , stateDir] = yield* Effect.all(
+      [
+        args.access.type === 'key' ? readPassKey(args.access.publicKeyFile) : Effect.succeed(null),
+        args.agentRunFile === undefined ? Effect.undefined : readAgentRunFile(args.agentRunFile),
+        folderMustExist(args.spec.cwd),
+        followSocket === undefined
+          ? Effect.void
+          : prepareSocketPath(followSocket).pipe(
+              Effect.mapError(followSocketRefused(followSocket)),
+            ),
+        args.stateDir === null ? temporaryStateDir : Effect.succeed(args.stateDir),
+      ],
+      { concurrency: 'unbounded' },
+    );
+    const spec: SessionHostSpec =
+      agentRunSpec === undefined ? args.spec : { ...args.spec, agentRun: agentRunSpec };
     yield* Effect.sync(() => process.stderr.write(`${folderWarning(spec.cwd)}\n`));
-    const stateDir = args.stateDir ?? (yield* temporaryStateDir);
     // A session a cell started (a runner reads its lines) gives sandbox links: the agent's ask is
     // a `sandbox-link` line, which the runner reads; a `--dev` host has no runner to hear one.
     const served: { port: number | null } = { port: null };
@@ -502,8 +525,10 @@ export const runSession = (
             hostPort: () => served.port,
             ask: (port) => say({ type: 'sandbox-link', port }),
           };
+    // Defer background provider CLI health probes until after `ready` is printed.
+    const serverReady = yield* Deferred.make<void>();
     const handle = yield* openSession(spec, { ...options, links }).pipe(
-      Effect.provide(runtimeFor({ stateDir })),
+      Effect.provide(runtimeFor({ stateDir, serverReady: Deferred.await(serverReady) })),
     );
     const access = cellKey ?? (yield* devAccess(args.spec.sessionId));
     const listening = yield* listenSessionHost({
@@ -511,6 +536,7 @@ export const runSession = (
       host: args.bind,
       sessionId: args.spec.sessionId,
       publicKeyPem: access.publicKeyPem,
+      ...(access.passKey === undefined ? {} : { passKey: access.passKey }),
       dev: access.devPass !== null,
       runtime: handle,
     }).pipe(
@@ -539,6 +565,7 @@ export const runSession = (
         expiresInSeconds: access.devPass.expiresInSeconds,
       });
     }
+    yield* Deferred.succeed(serverReady, undefined);
     // The session's record, for the runner to copy out: its `record-done` is printed as the
     // session stops, however it stops (this scope's close does it, before the thread closes), by
     // the printer printing then: stdout's, or the last follower's.
@@ -574,7 +601,10 @@ export const runSession = (
       );
     }
     // Idle, or a thread whose snapshot would go stale (`ended`): the session fails, exit 1.
-    yield* Effect.raceFirst(untilIdle(handle, listening, args.idleMinutes), handle.ended);
+    yield* Effect.raceFirst(
+      untilIdle(handle, listening, args.idleMinutes, currentStatus),
+      handle.ended,
+    );
     yield* Fiber.interrupt(reporting);
     if (reportingRun !== null) yield* Fiber.interrupt(reportingRun);
     // No follower takes over from here: the record's end and the exit line go to the reader now.
@@ -632,11 +662,13 @@ export const SHUTDOWN_GRACE = Duration.seconds(15);
 const describeFailure = (cause: Cause.Cause<unknown>): string => {
   const error = Cause.squash(cause);
   if (Schema.is(UsageError)(error)) return `${error.message}\n\n${USAGE}`;
+  if (Schema.is(StartFailed)(error) || Schema.is(FollowFailed)(error)) {
+    return error.message;
+  }
   if (
-    Schema.is(StartFailed)(error) ||
-    Schema.is(FollowFailed)(error) ||
-    Schema.is(PassKeyInvalid)(error) ||
-    Schema.is(ThreadRuntime.ThreadStreamEnded)(error)
+    error instanceof Error &&
+    '_tag' in error &&
+    (error._tag === 'PassKeyInvalid' || error._tag === 'ThreadStreamEnded')
   ) {
     return error.message;
   }
@@ -695,9 +727,22 @@ export const runHostProcess = <E>(program: Effect.Effect<void, E>): void => {
 };
 
 /**
- * The host's process for `argv`: a session on the production runtime. `main.ts`, the bin, calls
- * it once it has loaded this module, its early signal handlers swapped for `runHostProcess`'s.
+ * The host's process for `argv`: `follow` avoids loading the session runtime altogether, while
+ * `session` loads `ThreadRuntime` on demand. `main.ts`, the bin, calls it once it has loaded this
+ * module, its early signal handlers swapped for `runHostProcess`'s.
  */
 export const main = (argv: readonly string[]): void => {
-  runHostProcess(sessionCommand(argv, ThreadRuntime.layer));
+  if (argv[0] === 'follow') {
+    runHostProcess(followCommand(argv));
+    return;
+  }
+  runHostProcess(
+    parseSessionArgs(argv).pipe(
+      Effect.flatMap((args) =>
+        Effect.promise(() => import('../runtime/threadRuntime.ts')).pipe(
+          Effect.flatMap((runtime) => runSession(args, runtime.layer)),
+        ),
+      ),
+    ),
+  );
 };

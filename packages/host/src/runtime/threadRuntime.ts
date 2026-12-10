@@ -75,8 +75,8 @@ import { viewedImagePathOf } from '../core/turnItemImage.ts';
 import { isThreadAttachmentId, readStoredImage } from './attachmentReads.ts';
 import { dispatchWithStoredAttachments, makeAttachmentUploads } from './attachmentUploads.ts';
 import type { AttachmentUploads } from './attachmentUploads.ts';
-import { defaultModelSelection, hostDriverFor, titleModelSelection } from './drivers.ts';
 import type { HostDriversEnv } from './drivers.ts';
+import { defaultModelSelection, titleModelSelection } from './harnessKnowledge.ts';
 import {
   layerOrchestration,
   layerOrchestrationForTests,
@@ -368,6 +368,7 @@ export type OpenedThread = {
   readonly modelSelection: ModelSelection;
   readonly orchestrator: Orchestrator.OrchestratorV2['Service'];
   readonly providers: ProviderRegistry.ProviderRegistry['Service'];
+  readonly initialProjection?: OrchestrationV2ThreadProjection;
 };
 
 /**
@@ -640,6 +641,11 @@ export class HostIdRefused extends Schema.TaggedError<HostIdRefused>()('HostIdRe
 export interface ThreadRuntimeOptions {
   /** Where t3's server paths live; nothing the host keeps there is a credential. */
   readonly stateDir: string;
+  /**
+   * Completes once the host has printed `ready` and finished startup, delaying background
+   * provider health probes (`ProviderHostLive`) until after boot.
+   */
+  readonly serverReady?: Effect.Effect<void>;
 }
 
 /** What only a test may change: see `layerForTests`. */
@@ -753,6 +759,14 @@ export interface OpenPolicy {
   readonly running: 'machine' | 'none';
   /** For tests: the stream that keeps the snapshot current ends after this many stored events. */
   readonly endEventsAfter?: number;
+  /**
+   * Already-read thread shell and optional folder project from the caller (e.g. `machineSessions`
+   * after checking `recordedOn`), avoiding duplicate SQLite lookups during `openSessionIn`.
+   */
+  readonly preloaded?: {
+    readonly recorded: OrchestrationV2ThreadShell | null;
+    readonly folderProject?: Option.Option<{ readonly id: ProjectId }>;
+  };
 }
 
 /** Two lists of side chats say the same. */
@@ -1032,9 +1046,10 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
   // followed as it is, in its own project, never filed again. A new thread goes in its folder's
   // project: one the record already holds for the folder (t3 keeps one project per folder, so
   // another session there filed it), else one of the session's own.
-  const recorded = yield* orchestrator
-    .getThreadShell(threadId)
-    .pipe(Effect.mapError(failed('open')));
+  const recorded =
+    policy.preloaded !== undefined
+      ? policy.preloaded.recorded
+      : yield* orchestrator.getThreadShell(threadId).pipe(Effect.mapError(failed('open')));
   // A session's thread is a thread of its own, never one forked from another (a side chat, whose
   // id a client chose): opened as a session, a side chat would be served as another session's.
   if (recorded !== null && recorded.lineage.parentThreadId !== null) {
@@ -1044,7 +1059,9 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
   }
   const folderProject =
     recorded === null
-      ? yield* projects.getByWorkspaceRoot(spec.cwd).pipe(Effect.mapError(failed('open')))
+      ? policy.preloaded?.folderProject !== undefined
+        ? policy.preloaded.folderProject
+        : yield* projects.getByWorkspaceRoot(spec.cwd).pipe(Effect.mapError(failed('open')))
       : Option.none();
   const projectId =
     recorded?.projectId ??
@@ -1149,6 +1166,7 @@ export const openSessionIn = Effect.fn('ThreadRuntime.openSessionIn')(function* 
       modelSelection,
       orchestrator,
       providers: Context.get(context, ProviderRegistry.ProviderRegistry),
+      initialProjection: current.projection,
     })
     .pipe(Effect.mapError(failed('open')), toStderr);
   const children: ChildThreads | null = added;
@@ -1444,15 +1462,19 @@ const make = (
       new ThreadRuntimeError({ sessionId: spec.sessionId, operation: 'open', cause });
     // What the addition gives the provider sessions (an agent run's `/mcp`); else none.
     const mcp = addition.mcp;
+    const localReady = options.serverReady === undefined ? yield* Deferred.make<void>() : undefined;
+    const serverReady =
+      options.serverReady ?? (localReady === undefined ? Effect.void : Deferred.await(localReady));
     const context = yield* buildComposition(
       orchestration({
         stateDir: options.stateDir,
         harness: spec.harness,
         ...(mcp === undefined ? {} : { mcp }),
+        serverReady,
       }),
       failed,
     );
-    return yield* openSessionIn(context, spec, addition, {
+    const opened = yield* openSessionIn(context, spec, addition, {
       runtimeMode,
       // The session host offers no change of a running thread's access mode: a cloud session's
       // is not set in its chat, and an agent run's is part of its design.
@@ -1462,6 +1484,8 @@ const make = (
       running: 'none',
       ...(endEventsAfter === undefined ? {} : { endEventsAfter }),
     });
+    if (localReady !== undefined) yield* Deferred.succeed(localReady, undefined);
+    return opened;
   });
 
   return Layer.succeed(
@@ -1498,9 +1522,8 @@ export const layerForTests = (
     options,
     seam.runtimeMode ?? HOST_RUNTIME_MODE,
     (orchestrationOptions) =>
-      layerOrchestrationForTests(
-        orchestrationOptions,
-        seam.drivers ?? [hostDriverFor(orchestrationOptions.harness)],
-      ),
+      seam.drivers === undefined
+        ? layerOrchestration(orchestrationOptions)
+        : layerOrchestrationForTests(orchestrationOptions, seam.drivers),
     seam.endEventsAfter,
   );

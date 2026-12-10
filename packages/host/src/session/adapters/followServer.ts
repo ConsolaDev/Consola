@@ -40,7 +40,8 @@ import type { HostOutput, LineSink } from './hostOutput.ts';
 import { linesForNewReader } from './sessionLines.ts';
 import type { SessionSpeaker } from './sessionLines.ts';
 import type { FollowedRecord } from './stdoutRecord.ts';
-import { encodeHostLine } from './stdoutEvents.ts';
+
+const encodeHostLine = (line: unknown): string => `${JSON.stringify(line)}\n`;
 
 /** How long a follower has to write its request once it connects; then its socket is closed. */
 export const FOLLOW_REQUEST_WAIT = Duration.seconds(5);

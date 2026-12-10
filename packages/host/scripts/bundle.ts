@@ -134,8 +134,7 @@ const built = await esbuild.build({
   external: RUN_TIME_PACKAGES,
   plugins: [refuseCursor],
   banner: { js: BANNER },
-  // Names stay as written where two modules share one, for code that reads a class's name.
-  keepNames: true,
+  minify: true,
   logLevel: 'warning',
   metafile: true,
 });

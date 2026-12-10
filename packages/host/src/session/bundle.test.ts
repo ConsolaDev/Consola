@@ -184,10 +184,11 @@ const OPTIONAL_REQUIRES = ['bufferutil', 'utf-8-validate'];
 
 /**
  * Every module a bundled file requires by name as it runs, which esbuild leaves as calls in it
- * and its metafile does not list in full: `__require("…")` (a CommonJS `require` of a module it
- * did not bundle), and a call of each function made with `createRequire`, as t3 loads a package
- * from beside the running file (`requireForFff("@ff-labs/fff-node")`). A call written inside a
- * string (ajv's generated code) is not one.
+ * and its metafile does not list in full: `__require("…")` (or its minified esbuild require shim
+ * helper, a CommonJS `require` of a module it did not bundle), and a call of each function made
+ * with `createRequire`, as t3 loads a package from beside the running file
+ * (`requireForFff("@ff-labs/fff-node")`). A call written inside a string (ajv's generated code)
+ * is not one.
  */
 const runTimeRequiresOf = (text: string): string[] => {
   const escaped = (name: string) => name.replaceAll('$', String.raw`\$`);
@@ -199,8 +200,13 @@ const runTimeRequiresOf = (text: string): string[] => {
     `(?:^|[^\\w$.])([\\w$]+)\\s*=\\s*(?:/\\*\\s*@__PURE__\\s*\\*/\\s*)?(?:[\\w$]+\\.)?(?:${[...makers].map(escaped).join('|')})\\(`,
     'g',
   );
+  // esbuild emits its CJS require shim as `var __require = ((x) => typeof require !== "undefined" ? require : ...)`
+  // or, under `minify: true`, `var $u=(e=>typeof require<"u"?require:...)`.
+  const esbuildShim =
+    /(?:^|[^\w$.])([\w$]+)\s*=\s*(?:\/\*\s*@__PURE__\s*\*\/\s*)?\(\s*\(?[\w$]+\)?\s*=>\s*typeof\s+require\s*(?:!==\s*["']undefined["']|<\s*["']u["'])\s*\?\s*require\s*:/g;
   const requirers = new Set(['__require']);
   for (const [, name] of text.matchAll(made)) if (name !== undefined) requirers.add(name);
+  for (const [, name] of text.matchAll(esbuildShim)) if (name !== undefined) requirers.add(name);
   const targets = new Set<string>();
   for (const name of requirers) {
     const call = new RegExp(
@@ -368,6 +374,8 @@ describe('the host bundle', () => {
           'import { createRequire as sX } from "node:module";',
           'const require = __consolaCreateRequire(import.meta.url);',
           'var a = __require("bufferutil");',
+          'var $u=(e=>typeof require<"u"?require:e)(function(e){});',
+          'var b = $u("utf-8-validate");',
           'requireForFff = NodeModule4.createRequire(import.meta.url);',
           '({ FileFinder } = requireForFff("@ff-labs/fff-node"));',
           'var iX = sX(import.meta.url);',
@@ -376,7 +384,7 @@ describe('the host bundle', () => {
           'other("not-a-require");',
         ].join('\n'),
       ),
-    ).toEqual(['@ff-labs/fff-node', 'bufferutil', 'ffi-rs']);
+    ).toEqual(['@ff-labs/fff-node', 'bufferutil', 'ffi-rs', 'utf-8-validate']);
   });
 
   it.each(['claude', 'codex'])(

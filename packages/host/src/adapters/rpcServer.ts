@@ -102,7 +102,7 @@ import { redactServerSettingsForClient } from '@consola/orchestration/serverSett
 import { providerSecretFieldsOf } from '@consola/orchestration/provider/ProviderSettingsCatalog.ts';
 import { sentImageOf } from '../core/attachmentRead.ts';
 import { hostRefusalWords } from '../core/commandPolicy.ts';
-import { HOST_SETTINGS_FORMS } from '../runtime/drivers.ts';
+import { HOST_SETTINGS_FORMS } from '../runtime/harnessKnowledge.ts';
 import type { SettingsClient } from '@consola/orchestration/serverSettings.ts';
 import { withSocketHeartbeat } from '@consola/orchestration/socketHeartbeat.ts';
 import { withOutputWindow } from '@consola/orchestration/terminal/OutputProtocol.ts';
@@ -356,31 +356,20 @@ const CLOSE_HANDSHAKE_TIMEOUT = Duration.seconds(5);
  */
 export const HOST_VERSION = '0.0.0';
 
-/** The registered harnesses' secret settings fields, which a client is shown redacted. */
-const HOST_SECRET_FIELDS = providerSecretFieldsOf(HOST_SETTINGS_FORMS);
+type HostRpcGroupType = ReturnType<typeof buildHostRpcGroup>;
 
-/** t3's `WsRpcGroup`, with Consola's own methods beside it. */
-const HostRpcGroup = WsRpcGroup.merge(AttachmentUploadRpcGroup)
-  .merge(AttachmentReadRpcGroup)
-  .merge(TurnItemImageRpcGroup)
-  .merge(SideChatsRpcGroup)
-  .merge(RunningRpcGroup);
+function buildHostRpcGroup() {
+  return WsRpcGroup.merge(AttachmentUploadRpcGroup)
+    .merge(AttachmentReadRpcGroup)
+    .merge(TurnItemImageRpcGroup)
+    .merge(SideChatsRpcGroup)
+    .merge(RunningRpcGroup);
+}
 
-type WsRpc = RpcGroup.Rpcs<typeof HostRpcGroup>;
+type WsRpc = RpcGroup.Rpcs<HostRpcGroupType>;
 type ServedMethod = (typeof SERVED_METHODS)[number];
 type ServedRpc = Extract<WsRpc, { readonly _tag: ServedMethod }>;
 type OtherRpc = Exclude<WsRpc, ServedRpc>;
-
-const servedMethods: ReadonlySet<string> = new Set(SERVED_METHODS);
-const isServed = (rpc: WsRpc): rpc is ServedRpc => servedMethods.has(rpc._tag);
-const isOther = (rpc: WsRpc): rpc is OtherRpc => !isServed(rpc);
-const wsRpcs = Array.from(HostRpcGroup.requests.values());
-// Two groups, as t3's `ws.ts` splits its own: typing every handler against every RPC at once
-// costs the type checker handlers × RPCs. The refusals are one handler each for some 250
-// methods, typed against no method (a refusal reads no payload and answers nothing).
-const ServedRpcGroup = RpcGroup.make(...wsRpcs.filter(isServed));
-const otherRpcs = wsRpcs.filter(isOther);
-const OtherRpcGroup = RpcGroup.make(...otherRpcs) as unknown as RpcGroup.RpcGroup<Rpc.Any>;
 
 /** A handler for a method this host does not serve: a stream or a single answer, as declared. */
 const notOffered = (rpc: WsRpc) => {
@@ -389,6 +378,46 @@ const notOffered = (rpc: WsRpc) => {
     ? () => Stream.die(refusal)
     : () => Effect.die(refusal);
 };
+
+interface BuiltRpcGroups {
+  readonly hostSecretFields: ReturnType<typeof providerSecretFieldsOf>;
+  readonly hostRpcGroup: HostRpcGroupType;
+  readonly servedRpcGroup: RpcGroup.RpcGroup<ServedRpc>;
+  readonly otherRpcGroup: RpcGroup.RpcGroup<Rpc.Any>;
+  readonly refusals: RpcGroup.HandlersFrom<Rpc.Any>;
+}
+
+let cachedRpcGroups: BuiltRpcGroups | undefined;
+
+/**
+ * Lazily builds the merged RPC groups and ~250 refusal handlers on the first WebSocket upgrade
+ * rather than at module evaluation time, keeping cold host boot fast.
+ */
+function getRpcGroups(): BuiltRpcGroups {
+  if (cachedRpcGroups !== undefined) return cachedRpcGroups;
+  const hostRpcGroup = buildHostRpcGroup();
+  const servedMethods: ReadonlySet<string> = new Set(SERVED_METHODS);
+  const isServed = (rpc: WsRpc): rpc is ServedRpc => servedMethods.has(rpc._tag);
+  const isOther = (rpc: WsRpc): rpc is OtherRpc => !isServed(rpc);
+  const wsRpcs = Array.from(hostRpcGroup.requests.values());
+  // Two groups, as t3's `ws.ts` splits its own: typing every handler against every RPC at once
+  // costs the type checker handlers × RPCs. The refusals are one handler each for some 250
+  // methods, typed against no method (a refusal reads no payload and answers nothing).
+  const servedRpcGroup = RpcGroup.make(...wsRpcs.filter(isServed));
+  const otherRpcs = wsRpcs.filter(isOther);
+  const otherRpcGroup = RpcGroup.make(...otherRpcs) as unknown as RpcGroup.RpcGroup<Rpc.Any>;
+  const refusals = Object.fromEntries(
+    otherRpcs.map((rpc) => [rpc._tag, notOffered(rpc)]),
+  ) as unknown as RpcGroup.HandlersFrom<Rpc.Any>;
+  cachedRpcGroups = {
+    hostSecretFields: providerSecretFieldsOf(HOST_SETTINGS_FORMS),
+    hostRpcGroup,
+    servedRpcGroup,
+    otherRpcGroup,
+    refusals,
+  };
+  return cachedRpcGroups;
+}
 
 /** The client's settings capabilities, read from its socket's URL as t3's `ws.ts` read them. */
 const readSettingsClient = (url: URL): SettingsClient => {
@@ -624,6 +653,7 @@ const layerHandlers = (
 ) =>
   Layer.effectContext(
     Effect.gen(function* () {
+      const { hostSecretFields, servedRpcGroup, otherRpcGroup, refusals } = getRpcGroups();
       const { runtime, sessionId, environment } = session;
       const threadId = ThreadId.make(sessionId);
       const { server } = runtime;
@@ -635,7 +665,7 @@ const layerHandlers = (
         const settings = redactServerSettingsForClient(
           yield* server.settings,
           settingsClient,
-          HOST_SECRET_FIELDS,
+          hostSecretFields,
         );
         const config: ServerConfig = {
           environment,
@@ -892,7 +922,7 @@ const layerHandlers = (
               ),
         );
 
-      const served = ServedRpcGroup.of({
+      const served = servedRpcGroup.of({
         // t3's `ws.ts` handler, for the session's own thread, its side chats and its subagents'
         // threads alone (`itemsOf`).
         [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input) =>
@@ -1096,7 +1126,7 @@ const layerHandlers = (
                       settings: redactServerSettingsForClient(
                         settings,
                         settingsClient,
-                        HOST_SECRET_FIELDS,
+                        hostSecretFields,
                       ),
                     },
                   }),
@@ -1113,12 +1143,9 @@ const layerHandlers = (
             }),
           ),
       });
-      const refusals = Object.fromEntries(
-        otherRpcs.map((rpc) => [rpc._tag, notOffered(rpc)]),
-      ) as unknown as RpcGroup.HandlersFrom<Rpc.Any>;
-      const refused = yield* OtherRpcGroup.toHandlers(refusals);
+      const refused = yield* otherRpcGroup.toHandlers(refusals);
       return Context.merge(
-        yield* ServedRpcGroup.toHandlers(served),
+        yield* servedRpcGroup.toHandlers(served),
         refused as Context.Context<Rpc.ToHandler<OtherRpc>>,
       );
     }),
@@ -1172,7 +1199,7 @@ const serveRpc = Effect.fn('host.serveRpc')(function* (
 ) {
   const { until, sessionEnd } = admission;
   const { protocol, httpEffect } = yield* RpcServer.makeProtocolWithHttpEffectWebsocket;
-  yield* RpcServer.make(HostRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
+  yield* RpcServer.make(getRpcGroups().hostRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
     Effect.provideService(RpcServer.Protocol, withOutputWindow(protocol)),
     Effect.provide(
       Layer.merge(

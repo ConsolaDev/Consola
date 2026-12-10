@@ -199,6 +199,8 @@ export type AgentRunInput = {
   readonly defaultModel: ModelSelection;
   readonly orchestrator: Orchestrator.OrchestratorV2['Service'];
   readonly providers: ProviderRegistry.ProviderRegistry['Service'];
+  /** Initial orchestrator projection already read during session open, avoiding a duplicate fetch. */
+  readonly initialProjection?: OrchestrationV2ThreadProjection;
 };
 
 /**
@@ -221,7 +223,8 @@ export const openAgentRun = (
     let dispatchCount = 0;
     let completion: Completion | null = null;
     let orchestratorModel = input.defaultModel;
-    let orchestratorProjection = (yield* orchestrator.getThreadSnapshot(orchestratorId)).projection;
+    let orchestratorProjection =
+      input.initialProjection ?? (yield* orchestrator.getThreadSnapshot(orchestratorId)).projection;
     const warned = new Set<string>();
 
     const evaluateView = (): AgentRunView =>

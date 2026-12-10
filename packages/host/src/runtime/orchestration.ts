@@ -3,15 +3,12 @@ import { homedir } from 'node:os';
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto';
 import * as NodeServices from '@effect/platform-node/NodeServices';
 import type { ProviderInstanceConfig } from '@consola/harness-core';
-import * as AcpRegistrySupport from '@consola/harness-acp-registry/server/AcpRegistrySupport';
-import { ClaudeAdapterV2 } from '@consola/harness-claude/server';
 import type { AnyProviderDriver } from '@consola/harness-core/server/driver';
 import * as ProviderContinuationRequests from '@consola/harness-core/server/ProviderContinuationRequests';
 import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
 import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
-import * as OpenCodeRuntime from '@consola/harness-opencode/server/OpenCodeRuntime';
-import * as OpenCodeServerLedger from '@consola/harness-opencode/server/OpenCodeServerLedger';
 import * as HostProcess from '@consola/harness-core/server/HostProcess';
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as FetchHttpClient from 'effect/http/FetchHttpClient';
 import * as Layer from 'effect/Layer';
@@ -22,7 +19,6 @@ import * as HostPowerMonitor from '@consola/orchestration/background/HostPowerMo
 import * as ServerEnvironment from '@consola/orchestration/environment/ServerEnvironment.ts';
 import * as GitManager from '@consola/orchestration/git/GitManager.ts';
 import * as GitWorkflowService from '@consola/orchestration/git/GitWorkflowService.ts';
-import { CodexAdapterV2 } from '@consola/harness-codex/server';
 import * as EffectWorker from '@consola/orchestration/orchestration-v2/EffectWorker.ts';
 import * as Orchestrator from '@consola/orchestration/orchestration-v2/Orchestrator.ts';
 import * as ProjectionStore from '@consola/orchestration/orchestration-v2/ProjectionStore.ts';
@@ -35,8 +31,6 @@ import * as SqlitePersistence from '@consola/orchestration/persistence/Sqlite.ts
 import * as ManagedPolicy from '@consola/orchestration/policy/ManagedPolicy.ts';
 import * as PortScanner from '@consola/orchestration/preview/PortScanner.ts';
 import * as WorktreeSetupTracker from '@consola/orchestration/project/WorktreeSetupTracker.ts';
-import { CodexInstallation } from '@consola/harness-codex/server';
-import { CodexManagedTokenBroker } from '@consola/harness-codex/server';
 import * as ModelManifest from '@consola/orchestration/provider/ModelManifest.ts';
 import * as ProviderHostLive from '@consola/orchestration/provider/ProviderHostLive.ts';
 import * as ProviderInstallationGate from '@consola/harness-core/server/ProviderInstallationGate';
@@ -47,10 +41,6 @@ import * as ThreadTitleModel from '@consola/orchestration/orchestration-v2/Threa
 import * as ResetCreditCoordinator from '@consola/harness-core/server/resetCreditCoordinator';
 import * as PullRequestFilesViewed from '@consola/orchestration/persistence/PullRequestFilesViewed.ts';
 import * as ProcessRunner from '@consola/harness-core/server/processRunner';
-import * as ProjectEnrichmentService from '@consola/orchestration/project/ProjectEnrichmentService.ts';
-import * as ProjectFaviconResolver from '@consola/orchestration/project/ProjectFaviconResolver.ts';
-import * as T3ProjectFileLoader from '@consola/orchestration/project/T3ProjectFileLoader.ts';
-import * as RepositoryIdentityResolver from '@consola/orchestration/project/RepositoryIdentityResolver.ts';
 import * as ProviderRegistry from '@consola/orchestration/provider/ProviderRegistry.ts';
 import * as PullRequestProviderRegistry from '@consola/orchestration/pullRequest/PullRequestProviderRegistry.ts';
 import * as PullRequestReadCache from '@consola/orchestration/pullRequest/PullRequestReadCache.ts';
@@ -71,13 +61,23 @@ import * as TaskFolders from '@consola/orchestration/workspace/TaskFolders.ts';
 import * as TaskFolderStore from '@consola/orchestration/workspace/TaskFolderStore.ts';
 import type { SessionSpec } from '../core/sessionSpec.ts';
 import {
-  HOST_DRIVERS,
+  layerHarnessInfrastructure,
+  layerInfrastructureForDrivers,
+  loadHostDriver,
+  makeLazyHostDrivers,
+} from './driverLoaders.ts';
+import {
   HOST_MANIFEST_CHECKS,
   HOST_SETTINGS_FORMS,
   HOST_TURN_FAILURES,
-  hostDriverFor,
-} from './drivers.ts';
+} from './harnessKnowledge.ts';
 import * as HostStandIns from './standIns.ts';
+
+/** Whether this composition holds an ephemeral in-memory record or a persistent file on disk. */
+const CompositionRecordKind = Context.Reference<'memory' | 'file'>(
+  '@consola/host/CompositionRecordKind',
+  { defaultValue: () => 'file' },
+);
 
 export interface OrchestrationOptions {
   /** Where t3's server paths live (`userdata/`, `caches/`, `worktrees/`). */
@@ -91,6 +91,11 @@ export interface OrchestrationOptions {
    * `layerMcp`).
    */
   readonly mcp?: typeof HostStandIns.layerMcp;
+  /**
+   * Completes once the host has printed `ready` and finished startup, delaying background
+   * provider health probes (`ProviderHostLive`) until after boot.
+   */
+  readonly serverReady?: Effect.Effect<void>;
 }
 
 /** Which provider instances a composition hydrates (`CompositionOptions.instances`). */
@@ -124,6 +129,8 @@ export interface CompositionOptions {
   readonly ports: 'scanned' | 'none';
   /** As `OrchestrationOptions.mcp`. */
   readonly mcp?: typeof HostStandIns.layerMcp;
+  /** As `OrchestrationOptions.serverReady`. */
+  readonly serverReady?: Effect.Effect<void>;
 }
 
 /**
@@ -151,41 +158,56 @@ const isManagedCodex = (entry: ProviderInstanceConfig): boolean =>
  * t3's provider instances, hydrated by the orchestration (`ProviderInstanceRegistryHydration.layer`)
  * from `drivers`, the host's, never a built-in list (the orchestration has none, and t3's included
  * Cursor): the instances the settings derive, for those drivers only and never a managed Codex,
- * over what the drivers' adapters need from their harnesses.
+ * over only the infrastructure the active drivers need.
  */
-const layerProviderInstances = <R>(
-  drivers: ReadonlyArray<AnyProviderDriver<R>>,
-  followsSettings: boolean,
-) => {
-  const kinds = new Set(drivers.map((driver) => driver.driverKind));
-  const includes = (entry: ProviderInstanceConfig) =>
-    kinds.has(entry.driver) && !isManagedCodex(entry);
-  const instances = ProviderInstanceRegistryHydration.layer({
-    drivers,
-    infrastructure: Layer.mergeAll(
-      ClaudeAdapterV2.layerQueryRunner,
-      CodexAdapterV2.layerAppServerClientFactory,
-      AcpRegistrySupport.layerFromHost,
-    ),
-    includes,
-  });
-  if (!followsSettings) return instances;
-  // t3's settings watcher, held to the same instances: each settings change reconciles the
-  // registry with what the settings now derive.
-  const watcher = Layer.unwrap(
+const layerProviderInstances = (
+  options: CompositionOptions,
+  explicitDrivers?: ReadonlyArray<AnyProviderDriver<never>>,
+) =>
+  Layer.unwrap(
     Effect.gen(function* () {
-      const settings = yield* ServerSettings.ServerSettingsService;
-      const initial = yield* settings.getSettings;
-      return ProviderInstanceRegistryHydration.layerSettingsWatcher(
-        settings.streamChanges,
-        initial,
+      const fromSettings = !('harness' in options.instances);
+      let drivers: ReadonlyArray<AnyProviderDriver<never>>;
+      let infrastructure: Layer.Layer<never, never, never>;
+      if (explicitDrivers !== undefined) {
+        drivers = fromSettings ? explicitDrivers.map(withoutDefaultInstance) : explicitDrivers;
+        infrastructure = layerInfrastructureForDrivers(drivers);
+      } else if ('harness' in options.instances) {
+        const harness = options.instances.harness;
+        drivers = [yield* loadHostDriver(harness)];
+        infrastructure = layerHarnessInfrastructure(harness);
+      } else {
+        const compositionScope = yield* Effect.scope;
+        drivers = yield* makeLazyHostDrivers(compositionScope);
+        infrastructure = Layer.empty;
+      }
+
+      const kinds = new Set(drivers.map((driver) => driver.driverKind));
+      const includes = (entry: ProviderInstanceConfig) =>
+        kinds.has(entry.driver) && !isManagedCodex(entry);
+      const instances = ProviderInstanceRegistryHydration.layer({
         drivers,
+        infrastructure,
         includes,
+      });
+      if (!fromSettings) return instances;
+      // t3's settings watcher, held to the same instances: each settings change reconciles the
+      // registry with what the settings now derive.
+      const watcher = Layer.unwrap(
+        Effect.gen(function* () {
+          const settings = yield* ServerSettings.ServerSettingsService;
+          const initial = yield* settings.getSettings;
+          return ProviderInstanceRegistryHydration.layerSettingsWatcher(
+            settings.streamChanges,
+            initial,
+            drivers,
+            includes,
+          );
+        }),
       );
+      return watcher.pipe(Layer.provideMerge(instances));
     }),
   );
-  return watcher.pipe(Layer.provideMerge(instances));
-};
 
 /**
  * What the orchestration asks of the harnesses the host registers (`drivers.ts`), since it names
@@ -255,7 +277,11 @@ const layerTaskFolders = TaskFolders.layer.pipe(
  * where no ports are scanned, the port scanner (t3's mock).
  */
 /** t3's config, persistence, settings and background policy beneath its provider services. */
-const layerServerBase = (stateDir: string, record: CompositionOptions['record']) =>
+const layerServerBase = (
+  stateDir: string,
+  record: CompositionOptions['record'],
+  serverReady?: Effect.Effect<void>,
+) =>
   BackgroundPolicy.layer.pipe(
     // t3's power monitor with no desktop app to report the host's power state: unknown.
     Layer.provideMerge(Layer.effect(HostPowerMonitor.HostPowerMonitor, HostPowerMonitor.make())),
@@ -266,6 +292,12 @@ const layerServerBase = (stateDir: string, record: CompositionOptions['record'])
       record === 'file' ? SqlitePersistence.layerConfig : SqlitePersistence.layerMemory,
     ),
     Layer.provideMerge(ServerConfig.layerEmbedded(stateDir)),
+    Layer.provideMerge(Layer.succeed(CompositionRecordKind, record)),
+    Layer.provideMerge(
+      serverReady === undefined
+        ? Layer.empty
+        : HostStandIns.layerServerLifecycleEvents(serverReady),
+    ),
     // The host process's own environment and home, read when the composition is built, so every
     // t3 service agrees with what a CLI it starts inherits (t3 caches its defaults for good).
     Layer.provideMerge(Layer.sync(HostProcess.Environment, () => process.env)),
@@ -296,28 +328,8 @@ const layerPortScanner = PortScanner.layer.pipe(
 );
 
 const layerServerInfrastructure = (options: CompositionOptions) =>
-  OpenCodeRuntime.layer.pipe(
-    Layer.provide(
-      Layer.unwrap(
-        Effect.gen(function* () {
-          const config = yield* ServerConfig.ServerConfig;
-          return OpenCodeServerLedger.layer({ stateDir: config.stateDir });
-        }),
-      ),
-    ),
-    Layer.provideMerge(CodexManagedTokenBroker.layer),
-    // t3's probes the `codex` on the PATH as it is built, so only a composition that may run
-    // Codex (a Codex session, or one hydrated from the settings) composes it, and builds it on
-    // its first use (`layerLazy`): the host's Codex, never managed, asks only its compatibility,
-    // which runs nothing, so a machine host with no Codex harness, or with one, runs no `codex`
-    // but a record's own.
-    Layer.provideMerge(
-      !('harness' in options.instances) || options.instances.harness === 'codex'
-        ? CodexInstallation.CodexInstallation.layerLazy
-        : HostStandIns.layerNoCodexInstallation,
-    ),
-    // t3's own provider host, over the same config, settings and (refusing) secret store.
-    Layer.provideMerge(ProviderHostLive.layer),
+  // t3's own provider host, over the same config, settings and (refusing) secret store.
+  ProviderHostLive.layer.pipe(
     Layer.provideMerge(ServerEnvironment.layerIdentity),
     Layer.provideMerge(ModelManifest.layerModelCatalog),
     Layer.provideMerge(ModelManifest.layer),
@@ -331,7 +343,7 @@ const layerServerInfrastructure = (options: CompositionOptions) =>
         ProviderEventLoggers.NoOpProviderEventLoggers,
       ),
     ),
-    Layer.provideMerge(layerServerBase(options.stateDir, options.record)),
+    Layer.provideMerge(layerServerBase(options.stateDir, options.record, options.serverReady)),
   );
 
 /**
@@ -340,13 +352,11 @@ const layerServerInfrastructure = (options: CompositionOptions) =>
  * server, with provider instances hydrated from `drivers`. Every service is t3's own but those in
  * `standIns.ts`.
  */
-const makeOrchestration = <R>(
+const makeOrchestration = (
   options: CompositionOptions,
-  given: ReadonlyArray<AnyProviderDriver<R>>,
-) => {
-  const fromSettings = !('harness' in options.instances);
-  const drivers = fromSettings ? given.map(withoutDefaultInstance) : given;
-  return Layer.mergeAll(
+  explicitDrivers?: ReadonlyArray<AnyProviderDriver<never>>,
+) =>
+  Layer.mergeAll(
     RuntimeLayer.layer,
     // t3's worker for the requests adapters queue (a background task's wake-up), as
     // `layerProduction` runs it.
@@ -361,26 +371,19 @@ const makeOrchestration = <R>(
     Layer.provide(layerTaskFolders),
     Layer.provide(layerGitWorkflow),
     Layer.provide(layerSourceControlProviderRegistry),
-    Layer.provide(ProjectEnrichmentService.layer),
-    Layer.provide(
-      Layer.mergeAll(
-        RepositoryIdentityResolver.layer,
-        ProjectFaviconResolver.layer.pipe(Layer.provide(T3ProjectFileLoader.layer)),
-      ),
-    ),
+    Layer.provide(HostStandIns.layerNoProjectEnrichment),
     // Merged: `projects.searchEntries` searches the session's folder with it (t3's `ws.ts`
     // handler), over the fff index `WorkspaceSearchIndex.ts` loads.
     Layer.provideMerge(WorkspaceEntries.layer),
     Layer.provide(WorkspacePaths.layer),
     // Merged, not only provided: the server-config RPCs read t3's provider list from it.
     Layer.provideMerge(ProviderRegistry.layer),
-    Layer.provideMerge(layerProviderInstances(drivers, fromSettings)),
+    Layer.provideMerge(layerProviderInstances(options, explicitDrivers)),
     Layer.provide(options.mcp ?? HostStandIns.layerMcp),
     Layer.provide(HostStandIns.layerTerminals),
     Layer.provideMerge(Layer.mergeAll(IdAllocator.layer, VcsProcess.layer, ProcessRunner.layer)),
     Layer.provideMerge(layerServerInfrastructure(options)),
   );
-};
 
 /** A session host's composition: in memory, its one harness's default instance alone. */
 const sessionComposition = (options: OrchestrationOptions): CompositionOptions => ({
@@ -389,25 +392,23 @@ const sessionComposition = (options: OrchestrationOptions): CompositionOptions =
   record: 'memory',
   ports: 'none',
   ...(options.mcp === undefined ? {} : { mcp: options.mcp }),
+  ...(options.serverReady === undefined ? {} : { serverReady: options.serverReady }),
 });
 
 /**
  * The host's orchestration: one provider instance, hydrated from the guarded driver of the
- * session's harness only (`hostDriverFor`).
+ * session's harness only (`loadHostDriver`).
  */
 export const layerOrchestration = (options: OrchestrationOptions) =>
-  makeOrchestration(sessionComposition(options), [hostDriverFor(options.harness)]);
+  makeOrchestration(sessionComposition(options));
 
 /**
  * A composition of the orchestration for many sessions: every instance the settings name of a
- * harness the host registers (`HOST_DRIVERS`, each guarded, none with a default instance), over
- * the record `options` names. `threadRuntime.ts` `buildComposition` builds and starts it.
+ * harness the host registers (loaded lazily on first instance creation, none with a default
+ * instance), over the record `options` names. `threadRuntime.ts` `buildComposition` builds and
+ * starts it.
  */
-export const layerComposition = (options: CompositionOptions) =>
-  makeOrchestration(
-    options,
-    'harness' in options.instances ? [hostDriverFor(options.instances.harness)] : HOST_DRIVERS,
-  );
+export const layerComposition = (options: CompositionOptions) => makeOrchestration(options);
 
 /**
  * The orchestration over other drivers, for tests only (t3's replay adapter in place of a CLI):
@@ -416,13 +417,17 @@ export const layerComposition = (options: CompositionOptions) =>
 export const layerOrchestrationForTests = <R>(
   options: OrchestrationOptions,
   drivers: ReadonlyArray<AnyProviderDriver<R>>,
-) => makeOrchestration(sessionComposition(options), drivers);
+) =>
+  makeOrchestration(
+    sessionComposition(options),
+    drivers as unknown as ReadonlyArray<AnyProviderDriver<never>>,
+  );
 
 /** `layerComposition` over other drivers, for tests only, as `layerOrchestrationForTests`. */
 export const layerCompositionForTests = <R>(
   options: CompositionOptions,
   drivers: ReadonlyArray<AnyProviderDriver<R>>,
-) => makeOrchestration(options, drivers);
+) => makeOrchestration(options, drivers as unknown as ReadonlyArray<AnyProviderDriver<never>>);
 
 /**
  * t3's shutdown of the orchestration, as closing `startOrchestration`'s scope runs it: prepare
@@ -447,16 +452,19 @@ export const shutdownOrchestration = Effect.gen(function* () {
  * t3's startup and shutdown of the orchestration, in the order `serverRuntimeStartup.ts` runs
  * them (less keybindings, legacy imports and the HTTP server): start the settings runtime,
  * recover provider runtimes, recover delegated tasks, then fork the effect worker that starts
- * turns. Closing the scope runs `shutdownOrchestration`.
+ * turns. Ephemeral in-memory compositions start with an empty record and never watch settings on
+ * disk, so they skip the no-op settings start and recovery passes. Closing the scope runs
+ * `shutdownOrchestration`.
  */
 export const startOrchestration = Effect.gen(function* () {
-  const settings = yield* ServerSettings.ServerSettingsService;
-  const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
-  const orchestrator = yield* Orchestrator.OrchestratorV2;
-
   yield* Effect.addFinalizer(() => shutdownOrchestration);
-  yield* settings.start;
-  yield* recovery.recover;
-  yield* orchestrator.recoverDelegatedTasks;
+  if ((yield* CompositionRecordKind) !== 'memory') {
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* settings.start;
+    yield* recovery.recover;
+    yield* orchestrator.recoverDelegatedTasks;
+  }
   yield* EffectWorker.runDaemon.pipe(Effect.forkScoped);
 });

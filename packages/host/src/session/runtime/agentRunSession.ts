@@ -120,6 +120,9 @@ const open = (
           defaultModel: thread.modelSelection,
           orchestrator: thread.orchestrator,
           providers: thread.providers,
+          ...(thread.initialProjection === undefined
+            ? {}
+            : { initialProjection: thread.initialProjection }),
         }),
     });
     const session: SessionHandle = {
