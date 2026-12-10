@@ -1,6 +1,7 @@
 import type { Session } from '../../shared/workspace';
 import type { HeldSubagents } from './conversationSubagents';
 import type { HeldRunning } from './conversationRunning';
+import type { HeldSideChats } from './conversationSideChats';
 
 /**
  * The conversations this window holds open, by session: the light half of
@@ -34,6 +35,8 @@ export interface HeldConversation {
   readonly subagents?: HeldSubagents;
   /** What its agent has running, for the info panel. */
   readonly running?: HeldRunning;
+  /** Its side chats, for the info panel. */
+  readonly sideChats?: HeldSideChats;
   close(): void;
 }
 
