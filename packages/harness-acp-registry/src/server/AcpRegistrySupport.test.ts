@@ -13,6 +13,7 @@ import * as FileSystem from 'effect/FileSystem';
 import * as Path from 'effect/Path';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
+import * as Option from 'effect/Option';
 import * as Schema from 'effect/Schema';
 import * as TestClock from 'effect/testing/TestClock';
 import * as HttpClient from 'effect/http/HttpClient';
@@ -941,7 +942,8 @@ describe('AcpRegistrySupport', () => {
           runtimeTempDir,
           registryUrl,
         });
-        expect(yield* fileSystem.exists(`${runtimeTempDir}/run-killed`)).toBe(false);
+        // Layer/catalog creation must not perform synchronous filesystem cleanup.
+        expect(yield* fileSystem.exists(`${runtimeTempDir}/run-killed`)).toBe(true);
 
         const temp = yield* Effect.scoped(
           Effect.gen(function* () {
@@ -950,6 +952,7 @@ describe('AcpRegistrySupport', () => {
               '/workspace',
               { TMPDIR: '/tmp' },
             );
+            expect(yield* fileSystem.exists(`${runtimeTempDir}/run-killed`)).toBe(false);
             const directory = resolved.spawn.env?.TMPDIR ?? '';
             expect(directory.startsWith(`${runtimeTempDir}/run-`)).toBe(true);
             expect(yield* fileSystem.exists(directory)).toBe(true);
@@ -2384,6 +2387,138 @@ describe('AcpRegistrySupport', () => {
       ),
     );
   });
+
+  it.effect(
+    'short-circuits uvx installs via verified receipt and rejects tampered symlinks outside the install root',
+    () => {
+      const agent = makeAgent({
+        uvx: { package: 'fast-agent-acp==0.10.1', args: ['--acp'] },
+      });
+      return Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: 'consola-acp-registry-uv-receipt-',
+        });
+        const toolchain = yield* makeFakeUvToolchain(cacheDir);
+        const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+          cacheDir,
+          toolsDir: `${cacheDir}/tools`,
+          registryUrl,
+        });
+
+        // First resolution installs via uv and writes the install receipt.
+        const first = yield* resolver.resolve(settings(), '/workspace', toolchain.environment);
+        expect(first.spawn.command).toBe(toolchain.executablePath);
+        const firstLog = (yield* fileSystem.readFileString(toolchain.logPath)).trim();
+        expect(firstLog.length).toBeGreaterThan(0);
+
+        // Second resolution hits the verified receipt fast path and spawns zero uv subprocesses.
+        yield* fileSystem.writeFileString(toolchain.logPath, '');
+        const second = yield* resolver.resolve(settings(), '/workspace', toolchain.environment);
+        expect(second.spawn.command).toBe(toolchain.executablePath);
+        expect((yield* fileSystem.readFileString(toolchain.logPath)).trim()).toBe('');
+
+        // Tampering with the executable via a symlink escaping the uvx install root rejects the receipt.
+        const escapedTarget = path.join(cacheDir, 'escaped-binary');
+        yield* fileSystem.writeFileString(escapedTarget, '#!/bin/sh\n');
+        yield* fileSystem.chmod(escapedTarget, 0o755);
+        yield* fileSystem.remove(toolchain.executablePath);
+        yield* fileSystem.symlink(escapedTarget, toolchain.executablePath);
+        yield* fileSystem.writeFileString(toolchain.logPath, '');
+
+        const third = yield* resolver.resolve(settings(), '/workspace', toolchain.environment);
+        expect(third.spawn.command).toBe(toolchain.executablePath);
+        expect((yield* fileSystem.readFileString(toolchain.logPath)).trim().length).toBeGreaterThan(
+          0,
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          layerResolver((request) =>
+            Effect.succeed(HttpClientResponse.fromWeb(request, new Response(makeRegistry(agent)))),
+          ),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    'seeds cold registry.json cache freshness from file mtime and honors invalidation',
+    () => {
+      const v1 = makeAgent({ npx: { package: 'example-agent@1.0.0' } });
+      const v2 = {
+        ...makeAgent({ npx: { package: 'example-agent@2.0.0' } }),
+        version: '2.0.0',
+      };
+      let currentAgent = v2;
+      let requests = 0;
+
+      return Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: 'consola-acp-registry-mtime-seed-',
+        });
+        const registryCachePath = `${cacheDir}/acp-registry/registry.json`;
+        yield* fileSystem.makeDirectory(`${cacheDir}/acp-registry`, { recursive: true });
+        yield* fileSystem.writeFileString(registryCachePath, makeRegistry(v1));
+        const fileInfo = yield* fileSystem.stat(registryCachePath);
+        const mtimeMs = Option.getOrThrow(fileInfo.mtime).getTime();
+
+        // Advance test clock to 5s after the on-disk mtime so the cold cache is within maxAgeMs.
+        yield* TestClock.setTime(mtimeMs + 5000);
+
+        const resolver = yield* AcpRegistrySupport.makeAcpRegistryCatalog({
+          cacheDir,
+          toolsDir: `${cacheDir}/tools`,
+          registryUrl,
+        });
+
+        // Cold start with a fresh registry.json must skip the live network fetch.
+        expect(yield* resolver.refreshIndex({ maxAgeMs: 60_000, failureBackoffMs: 10_000 })).toBe(
+          false,
+        );
+        expect(requests).toBe(0);
+        expect(yield* resolver.inspect(settings())).toMatchObject({
+          status: 'ready',
+          version: '1.2.3',
+        });
+        expect(requests).toBe(0);
+
+        // Once maxAgeMs elapses past mtime, refreshIndex fetches v2 from the network.
+        yield* TestClock.adjust('60 seconds');
+        expect(yield* resolver.refreshIndex({ maxAgeMs: 60_000, failureBackoffMs: 10_000 })).toBe(
+          true,
+        );
+        expect(requests).toBe(1);
+        expect(yield* resolver.inspect(settings())).toMatchObject({
+          status: 'ready',
+          version: '2.0.0',
+        });
+
+        // Explicit invalidation still forces an immediate fetch regardless of freshness.
+        currentAgent = {
+          ...makeAgent({ npx: { package: 'example-agent@2.0.0', args: ['--fresh'] } }),
+          version: '2.0.0',
+        };
+        yield* resolver.invalidateIndex();
+        expect(yield* resolver.refreshIndex({ maxAgeMs: 60_000, failureBackoffMs: 10_000 })).toBe(
+          true,
+        );
+        expect(requests).toBe(2);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          layerResolver((request) => {
+            requests += 1;
+            return Effect.succeed(
+              HttpClientResponse.fromWeb(request, new Response(makeRegistry(currentAgent))),
+            );
+          }),
+        ),
+      );
+    },
+  );
 });
 
 describe('acpRegistryManagedBinaryDirectories', () => {

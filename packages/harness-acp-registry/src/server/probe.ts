@@ -402,6 +402,8 @@ export interface AcpRegistryModelDiscovery {
     result: AcpRegistryConfigurationProbeResult,
   ) => Effect.Effect<readonly string[]>;
   readonly onDiscovered: (configuration: AcpRegistryLiveConfiguration) => Effect.Effect<void>;
+  /** Flushes learned options after each discovery batch completes or times out. */
+  readonly onBatchFinished?: () => Effect.Effect<void>;
 }
 
 export interface AcpRegistryConfigurationProbeInput {
@@ -409,6 +411,7 @@ export interface AcpRegistryConfigurationProbeInput {
   readonly settings: AcpRegistrySettings;
   readonly cwd: string;
   readonly environment: NodeJS.ProcessEnv;
+  readonly resolved?: AcpRegistrySupport.ResolvedAcpRegistryAgent;
   readonly modelDiscovery?: AcpRegistryModelDiscovery;
 }
 
@@ -463,7 +466,10 @@ const discoverAcpRegistryModelOptions = Effect.fn('AcpRegistryProbe.discoverMode
               Effect.ignore,
             ),
           { discard: true },
-        ).pipe(Effect.timeoutOption(MODEL_DISCOVERY_BATCH_TIMEOUT));
+        ).pipe(
+          Effect.timeoutOption(MODEL_DISCOVERY_BATCH_TIMEOUT),
+          Effect.ensuring(discovery.onBatchFinished?.() ?? Effect.void),
+        );
         // An agent too slow for one batch is left for a later probe.
         if (Option.isNone(finished)) return;
       }
@@ -528,9 +534,11 @@ export const probeAcpRegistryConfiguration = Effect.fn('AcpRegistryProbe.probeCo
     const pty = yield* Effect.serviceOption(PtyAdapter.PtyAdapter);
 
     // Downloads and package installs have their own bounded timeouts inside AcpRegistryCatalog.
-    const resolved = yield* catalog
-      .resolve(input.settings, input.cwd, input.environment)
-      .pipe(Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError));
+    const resolved =
+      input.resolved ??
+      (yield* catalog
+        .resolve(input.settings, input.cwd, input.environment)
+        .pipe(Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError)));
 
     const openSession = Effect.gen(function* () {
       const spawn = yield* isolateDeepSeekProbeHistory(

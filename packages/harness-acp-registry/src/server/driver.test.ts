@@ -33,6 +33,7 @@ import {
   isAcpRegistryCacheValid,
   updateAcpRegistryEnrichmentCache,
 } from './driver.ts';
+import { makeAcpRegistryLearnedModelOptionsStore } from './learnedModelOptions.ts';
 import {
   acpRegistryAdvertisesModelCatalog,
   acpRegistryProbeResult,
@@ -1728,4 +1729,195 @@ it.layer(driverLayer, { excludeTestServices: true })('AcpRegistryDriver', (it) =
       ),
     ).toBe(false);
   });
+
+  it.effect('batches learnedModelOptions disk writes until flush when persist is false', () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cacheDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: 'acp-learned-batch-',
+      });
+      const settings = decodeSettings({ agentId: 'test-agent' });
+      const instanceId = ProviderInstanceId.make('acpRegistry_batch_learned');
+      let writes = 0;
+      const countingFs = FileSystem.makeNoop({
+        ...fileSystem,
+        rename: (oldPath, newPath) =>
+          Effect.sync(() => {
+            writes += 1;
+          }).pipe(Effect.andThen(fileSystem.rename(oldPath, newPath))),
+      });
+
+      const store = yield* makeAcpRegistryLearnedModelOptionsStore({
+        cacheDir,
+        instanceId,
+        settings,
+      }).pipe(Effect.provideService(FileSystem.FileSystem, countingFs));
+      yield* store.setVersion('1.0.0');
+      writes = 0;
+
+      yield* store.learn(
+        'model-a',
+        [
+          {
+            type: 'select',
+            id: 'reasoning',
+            label: 'Reasoning',
+            role: 'reasoning',
+            currentValue: 'medium',
+            options: [
+              { id: 'low', label: 'Low' },
+              { id: 'medium', label: 'Medium', isDefault: true },
+            ],
+          },
+        ],
+        'discovered',
+        { persist: false },
+      );
+      yield* store.learn(
+        'model-b',
+        [
+          {
+            type: 'select',
+            id: 'reasoning',
+            label: 'Reasoning',
+            role: 'reasoning',
+            currentValue: 'high',
+            options: [{ id: 'high', label: 'High', isDefault: true }],
+          },
+        ],
+        'discovered',
+        { persist: false },
+      );
+      // Deferred learns update in-memory state without writing to disk yet.
+      expect(writes).toBe(0);
+      expect(Array.from((yield* store.get).keys()).sort()).toEqual(['model-a', 'model-b']);
+
+      // Flush performs a single atomic write for the whole batch.
+      yield* store.flush;
+      expect(writes).toBe(1);
+
+      // A second flush with no dirty changes performs zero writes.
+      yield* store.flush;
+      expect(writes).toBe(1);
+
+      // Reloading from disk confirms all batched models persisted for the version.
+      const reloaded = yield* makeAcpRegistryLearnedModelOptionsStore({
+        cacheDir,
+        instanceId,
+        settings,
+      });
+      yield* reloaded.setVersion('1.0.0');
+      expect(Array.from((yield* reloaded.get).keys()).sort()).toEqual(['model-a', 'model-b']);
+    }),
+  );
+
+  it.effect(
+    'reuses readiness inspection during background enrichment instead of calling inspect 3x per probe cycle',
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const directory = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: 'acp-driver-single-inspect-',
+        });
+        const agentPath = path.join(directory, 'agent.mjs');
+        const modelsPath = path.join(directory, 'models.json');
+        yield* fileSystem.writeFileString(agentPath, fakeAgentSource);
+        yield* fileSystem.writeFileString(modelsPath, JSON.stringify(['model-a', 'model-b']));
+
+        let inspectCalls = 0;
+        let resolveCalls = 0;
+        const readyInspection: AcpRegistrySupport.AcpRegistryInspection = {
+          status: 'ready',
+          agentId: 'test-agent',
+          version: '1.0.0',
+          distribution: 'npx',
+          launchIdentity: 'v1',
+        };
+        const countingCatalog: AcpRegistrySupport.AcpRegistryCatalog['Service'] = {
+          ...catalogWithInspection(readyInspection),
+          inspect: () =>
+            Effect.sync(() => {
+              inspectCalls += 1;
+              return readyInspection;
+            }),
+          refreshIndex: () => Effect.succeed(false),
+          resolve: () =>
+            Effect.sync(() => {
+              resolveCalls += 1;
+              return {
+                distribution: 'npx' as const,
+                spawn: { command: process.execPath, args: [agentPath, modelsPath] },
+              };
+            }),
+        };
+
+        // Passing a pre-computed readiness inspection into checkAcpRegistryProviderStatus avoids re-inspecting.
+        const direct = yield* checkAcpRegistryProviderStatus(
+          {
+            ...identity,
+            settings: decodeSettings({ agentId: 'test-agent' }),
+            cwd: directory,
+            environment: {},
+            inspection: readyInspection,
+          },
+          () =>
+            Effect.succeed({
+              probe: {
+                instanceId: identity.instanceId,
+                ready: true as const,
+                icon: null,
+                agentVersion: '1.0.0',
+                authMethods: [],
+                models: [{ id: 'model-a', name: 'model-a', description: null }],
+                currentModelId: 'model-a',
+                configOptions: [],
+                sessionManagement: noSessionManagement,
+              },
+              slashCommands: [],
+              skills: [],
+            }),
+        ).pipe(Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, countingCatalog));
+        expect(direct.status).toBe('ready');
+        expect(inspectCalls).toBe(0);
+
+        const instance = yield* AcpRegistryDriver.create({
+          instanceId: ProviderInstanceId.make('acpRegistry_single_inspect'),
+          displayName: identity.displayName,
+          enabled: true,
+          environment: [],
+          config: decodeSettings({ agentId: 'test-agent' }),
+        }).pipe(Effect.provideService(AcpRegistrySupport.AcpRegistryCatalog, countingCatalog));
+
+        // Let the initial creation-time checks settle, then measure one full refresh + probe cycle.
+        const initialEnriched = yield* instance.snapshot.streamChanges.pipe(
+          Stream.filter(
+            (snapshot) =>
+              snapshot.installed && snapshot.models.some((model) => model.slug === 'model-a'),
+          ),
+          Stream.runHead,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* instance.snapshot.refresh;
+        expect(Option.isSome(yield* Fiber.join(initialEnriched))).toBe(true);
+
+        inspectCalls = 0;
+        resolveCalls = 0;
+        yield* fileSystem.writeFileString(modelsPath, JSON.stringify(['model-a', 'model-c']));
+        const refreshed = yield* instance.snapshot.streamChanges.pipe(
+          Stream.filter(
+            (snapshot) =>
+              snapshot.installed && snapshot.models.some((model) => model.slug === 'model-c'),
+          ),
+          Stream.runHead,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* instance.invalidateCaches ?? Effect.void;
+        yield* instance.snapshot.refresh;
+        expect(Option.isSome(yield* Fiber.join(refreshed))).toBe(true);
+        // 1 inspect for readiness check + 1 for auth.refreshMethods (0 in enrichProviderCached & checkAcpRegistryProviderStatus).
+        expect(inspectCalls).toBe(2);
+        expect(resolveCalls).toBe(1);
+      }),
+  );
 });

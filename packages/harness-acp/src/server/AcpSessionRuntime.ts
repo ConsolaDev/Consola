@@ -925,40 +925,67 @@ export function terminatePosixOwnedProcessTree(input: {
         }
       }
     }
+    return signalled.size;
   };
-
-  return Effect.gen(function* () {
-    const passes = Math.max(2, Math.min(input.discoveryPasses ?? 4, 8));
-    for (let pass = 0; pass < passes; pass += 1) {
-      yield* Effect.try({
-        try: () => signalPhase('SIGTERM', false),
-        catch: (cause) => cause as AcpProcessGroupTerminationError,
-      });
-      yield* Effect.sleep('10 millis');
-    }
-    yield* Effect.try({
-      try: () => signalPhase('SIGTERM', true),
-      catch: (cause) => cause as AcpProcessGroupTerminationError,
-    });
-    const grace = input.grace ?? '1 second';
-    if (grace !== 0) yield* Effect.sleep(grace);
-    for (let pass = 0; pass < passes; pass += 1) {
-      yield* Effect.try({
-        try: () => signalPhase('SIGKILL', true),
-        catch: (cause) => cause as AcpProcessGroupTerminationError,
-      });
-      yield* Effect.sleep('10 millis');
-    }
-    const finalTable = snapshot();
-    discover(finalTable);
-    const survivors = new Map(finalTable.map((entry) => [entry.pid, entry]));
-    const residual = [...ledger.values()].filter((owned) => {
+  const residualOwnedProcesses = () => {
+    const table = snapshot();
+    discover(table);
+    const survivors = new Map(table.map((entry) => [entry.pid, entry]));
+    return [...ledger.values()].filter((owned) => {
       const observed = survivors.get(owned.pid);
       if (!samePosixProcessIdentity(owned, observed) || observed === undefined) {
         return false;
       }
       return !posixProcessIsZombie(observed);
     });
+  };
+  const readResidualOwnedProcesses = Effect.try({
+    try: residualOwnedProcesses,
+    catch: (cause) => cause as AcpProcessGroupTerminationError,
+  });
+
+  return Effect.gen(function* () {
+    const passes = Math.max(2, Math.min(input.discoveryPasses ?? 4, 8));
+    for (let pass = 0; pass < passes; pass += 1) {
+      const signalled = yield* Effect.try({
+        try: () => signalPhase('SIGTERM', false),
+        catch: (cause) => cause as AcpProcessGroupTerminationError,
+      });
+      if (signalled === 0) break;
+      yield* Effect.sleep('10 millis');
+    }
+    yield* Effect.try({
+      try: () => signalPhase('SIGTERM', true),
+      catch: (cause) => cause as AcpProcessGroupTerminationError,
+    });
+    if ((yield* readResidualOwnedProcesses).length === 0) {
+      return;
+    }
+    const grace = input.grace ?? '1 second';
+    const graceMs = Duration.toMillis(Duration.fromInputUnsafe(grace));
+    if (graceMs > 0) {
+      const deadline = (yield* Clock.currentTimeMillis) + graceMs;
+      while (true) {
+        const remainingMs = deadline - (yield* Clock.currentTimeMillis);
+        if (remainingMs <= 0) break;
+        yield* Effect.sleep(Duration.millis(Math.min(remainingMs, 20)));
+        if ((yield* readResidualOwnedProcesses).length === 0) {
+          return;
+        }
+      }
+    }
+    for (let pass = 0; pass < passes; pass += 1) {
+      const signalled = yield* Effect.try({
+        try: () => signalPhase('SIGKILL', true),
+        catch: (cause) => cause as AcpProcessGroupTerminationError,
+      });
+      if (signalled === 0) break;
+      yield* Effect.sleep('10 millis');
+      if ((yield* readResidualOwnedProcesses).length === 0) {
+        return;
+      }
+    }
+    const residual = yield* readResidualOwnedProcesses;
     if (residual.length > 0) {
       return yield* fail(
         `ACP process tree ${input.rootPid} retained owned processes: ${residual.map((entry) => entry.pid).join(', ')}`,
@@ -1073,6 +1100,8 @@ export class AcpSessionRuntime extends Context.Service<
       EffectAcpErrors.AcpError
     >;
     readonly authenticate?: (methodId: string) => Effect.Effect<void, EffectAcpErrors.AcpError>;
+    /** Clears any configured resumeSessionId so a subsequent `start()` creates a fresh session on the same initialized runtime. */
+    readonly clearResumeSessionId?: Effect.Effect<void>;
     readonly start: () => Effect.Effect<AcpSessionRuntimeStartResult, EffectAcpErrors.AcpError>;
     readonly getEvents: () => Stream.Stream<AcpSessionRuntimeEvent, never>;
     readonly drainEvents: Effect.Effect<void>;
@@ -1230,6 +1259,8 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
   const configOptionsRef = yield* SubscriptionRef.make(sessionConfigOptionsFromSetup(undefined));
   const initializeStateRef = yield* Ref.make<AcpInitializeState>({ _tag: 'NotStarted' });
   const startStateRef = yield* Ref.make<AcpStartState>({ _tag: 'NotStarted' });
+  const resumeSessionIdRef = yield* Ref.make<string | undefined>(options.resumeSessionId);
+  const authenticatedEagerlyRef = yield* Ref.make(false);
   const startupMetadataRef = yield* Ref.make<readonly EffectAcpSchema.SessionNotification[]>([]);
   const notificationSemaphore = yield* Semaphore.make(1);
   const terminationErrorRef = yield* Ref.make<Option.Option<EffectAcpErrors.AcpError>>(
@@ -2389,8 +2420,9 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
         | EffectAcpSchema.LoadSessionResponse
         | EffectAcpSchema.NewSessionResponse;
       const additionalDirectories = sessionSetupFields(initializeResult);
-      if (options.resumeSessionId) {
-        sessionId = options.resumeSessionId;
+      const resumeSessionId = yield* Ref.get(resumeSessionIdRef);
+      if (resumeSessionId) {
+        sessionId = resumeSessionId;
         if (
           initializeResult.agentCapabilities?.loadSession === true &&
           options.resumeMethod !== 'resume'
@@ -2438,7 +2470,7 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
       return { sessionId, sessionSetupResult };
     });
 
-    if (options.authenticateEagerly === true) {
+    if (options.authenticateEagerly === true && !(yield* Ref.get(authenticatedEagerlyRef))) {
       // The configured method is authoritative here: Antigravity accepts
       // methods (API key, Vertex) it does not list in `initialize`.
       const authenticatePayload = {
@@ -2449,6 +2481,7 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
         authenticatePayload,
         acp.agent.authenticate(authenticatePayload),
       );
+      yield* Ref.set(authenticatedEagerlyRef, true);
     }
     const { sessionId, sessionSetupResult } = yield* setupSession.pipe(
       Effect.catchIf(
@@ -2634,6 +2667,7 @@ export const make = Effect.fn('AcpSessionRuntime.make')(function* (
         ),
         Effect.asVoid,
       ),
+    clearResumeSessionId: Ref.set(resumeSessionIdRef, undefined),
     start: () => start,
     getEvents: () => Stream.fromQueue(eventQueue),
     drainEvents,

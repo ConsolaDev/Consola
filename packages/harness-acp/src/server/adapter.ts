@@ -167,7 +167,7 @@ export const ACP_PROTOCOL = 'acp.ndjson-jsonrpc' as const;
 const ACP_DEFERRED_FINALIZE_DEBOUNCE: Duration.Input = '3000 millis';
 // A model can stay silent this long before the first token of a reply the agent started itself.
 const ACP_OPEN_REPLY_QUIET_LIMIT: Duration.Input = '2 minutes';
-const ACP_BUSY_PROMPT_RETRY_INTERVAL: Duration.Input = '1 second';
+const ACP_BUSY_PROMPT_RETRY_DELAYS_MILLIS: readonly number[] = [50, 100, 200, 500, 1000];
 // Agents such as omp advertise a loaded session's commands shortly after answering session/load.
 const ACP_LOADED_COMMANDS_WAIT: Duration.Input = '2 seconds';
 const ACP_PROMPT_INACTIVITY_SLICE_MILLIS = 60_000;
@@ -210,21 +210,28 @@ function mergeAcpAppContext(
   return merged;
 }
 
-function sendPromptWhenIdle<A>(
+export function sendPromptWhenIdle<A>(
   turn: { readonly interrupted: boolean; readonly finalized: boolean },
   prompt: () => Effect.Effect<A, EffectAcpErrors.AcpError>,
   superseded: () => boolean = () => false,
+  attempt = 0,
 ): Effect.Effect<A, EffectAcpErrors.AcpError> {
   // A Stop or a prompt-steer can land during the wait, so both are rechecked before each resend.
   const stopped = () => turn.interrupted || turn.finalized || superseded();
+  const delayMillis =
+    ACP_BUSY_PROMPT_RETRY_DELAYS_MILLIS[
+      Math.min(attempt, ACP_BUSY_PROMPT_RETRY_DELAYS_MILLIS.length - 1)
+    ] ?? 1000;
   return prompt().pipe(
     Effect.catchIf(
       (error) => isAgentBusyPromptError(error) && !stopped(),
       (error) =>
-        Effect.sleep(ACP_BUSY_PROMPT_RETRY_INTERVAL).pipe(
+        Effect.sleep(Duration.millis(delayMillis)).pipe(
           Effect.andThen(
             Effect.suspend(() =>
-              stopped() ? Effect.fail(error) : sendPromptWhenIdle(turn, prompt, superseded),
+              stopped()
+                ? Effect.fail(error)
+                : sendPromptWhenIdle(turn, prompt, superseded, attempt + 1),
             ),
           ),
         ),
@@ -9215,8 +9222,26 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
                 error: initialStart.failure,
               });
               itemIdentityVersion = 2;
+              const runtimeDied = yield* Ref.get(runtimeRestartRequired);
               yield* Ref.set(runtimeRestartRequired, false);
               prepareClaimableTerminalEnvironment(yield* readMcpContext(input.threadId));
+              if (
+                initialStart.failure._tag === 'AcpRequestError' &&
+                !runtimeDied &&
+                runtime.clearResumeSessionId !== undefined
+              ) {
+                const retryStartup = runtime.clearResumeSessionId.pipe(
+                  Effect.andThen(runtime.start()),
+                );
+                const reused = yield* Effect.result(
+                  flavor.withRuntimeStartup?.(retryStartup) ?? retryStartup,
+                );
+                if (Result.isSuccess(reused)) {
+                  return reused.success;
+                }
+                yield* Ref.set(runtimeRestartRequired, false);
+                prepareClaimableTerminalEnvironment(yield* readMcpContext(input.threadId));
+              }
               return yield* startAcpRuntime(input.threadId);
             });
         yield* Ref.set(activeSessionId, started.sessionId);
@@ -9342,11 +9367,16 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
                   (choice) => choice.value === requestedModel,
                 )
               ) {
-                yield* runtime
-                  .setConfigOption(modelOption.id, requestedModel, {
-                    resendCurrentValue: flavor.alwaysSetModel === true,
-                  })
-                  .pipe(Effect.mapError(rejectedModel));
+                if (
+                  flavor.alwaysSetModel === true ||
+                  modelOption.currentValue.trim() !== requestedModel.trim()
+                ) {
+                  yield* runtime
+                    .setConfigOption(modelOption.id, requestedModel, {
+                      resendCurrentValue: flavor.alwaysSetModel === true,
+                    })
+                    .pipe(Effect.mapError(rejectedModel));
+                }
                 appliedModel = requestedModel;
               }
             } else if (
@@ -9449,15 +9479,16 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
             if (!availableConfigIds.has(selection.id)) continue;
             // Advertised values union models; skip per-model rejections instead of failing session open.
             const option = configOptions.find((candidate) => candidate.id === selection.id);
-            if (
-              option !== undefined &&
-              option.type === 'select' &&
-              typeof selection.value === 'string'
-            ) {
-              const advertisedValues = option.options.flatMap((entry) =>
-                'value' in entry ? [entry.value] : entry.options.map((choice) => choice.value),
-              );
-              if (!advertisedValues.includes(selection.value)) continue;
+            if (option !== undefined) {
+              if (option.type === 'boolean') {
+                if (option.currentValue === selection.value) continue;
+              } else if (typeof selection.value === 'string') {
+                if (option.currentValue.trim() === selection.value.trim()) continue;
+                const advertisedValues = option.options.flatMap((entry) =>
+                  'value' in entry ? [entry.value] : entry.options.map((choice) => choice.value),
+                );
+                if (!advertisedValues.includes(selection.value)) continue;
+              }
             }
             yield* runtime.setConfigOption(selection.id, selection.value).pipe(
               Effect.catchTags({
@@ -9488,7 +9519,7 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
           if (policyMode !== undefined) {
             yield* runtime.setMode(policyMode);
           }
-          const modeState = yield* runtime.getModeState;
+          let modeState = yield* runtime.getModeState;
           if (
             !modeLocked &&
             modeSelection !== undefined &&
@@ -9497,8 +9528,9 @@ export const makeAcpAdapterV2 = Effect.fn('makeAcpAdapterV2')(function* (
             modeState.currentModeId !== modeSelection.value
           ) {
             yield* runtime.setMode(modeSelection.value);
+            modeState = yield* runtime.getModeState;
           }
-          const effectiveModeState = yield* runtime.getModeState;
+          const effectiveModeState = modeState;
           const effectiveConfigOptions = yield* runtime.getConfigOptions;
           const planSensitiveOptions = effectiveConfigOptions.filter(
             (
