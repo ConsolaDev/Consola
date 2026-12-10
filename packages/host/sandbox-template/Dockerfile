@@ -80,6 +80,15 @@ RUN mkdir -p /opt/consola \
  && rm /tmp/fff-node.patch \
  && npm cache clean --force
 COPY consola-host.mjs claude-history-worker.mjs /opt/consola/
+# Pre-warm Node 26's V8 bytecode cache for consola-host.mjs at image build time.
+# NODE_COMPILE_CACHE_PORTABLE=1 omits the builder's UID from the cache folder
+# name so USER user hits the read-only cache at runtime without write access.
+ENV NODE_COMPILE_CACHE=/opt/consola/compile-cache
+ENV NODE_COMPILE_CACHE_PORTABLE=1
+RUN mkdir -p /opt/consola/compile-cache \
+ && (node /opt/consola/consola-host.mjs --help >/dev/null 2>&1 || true) \
+ && test -n "$(ls -A /opt/consola/compile-cache)" \
+ && chmod -R a+rX /opt/consola/compile-cache
 COPY --chmod=0755 consola-session-start /usr/local/bin/consola-session-start
 COPY --chmod=0755 consola-session-finish /usr/local/bin/consola-session-finish
 COPY --chmod=0755 consola-session-follow /usr/local/bin/consola-session-follow

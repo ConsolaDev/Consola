@@ -134,10 +134,7 @@ const built = await esbuild.build({
   external: RUN_TIME_PACKAGES,
   plugins: [refuseCursor],
   banner: { js: BANNER },
-  // Minify syntax and whitespace while preserving identifiers (`__require` and readable stacks).
-  minifySyntax: true,
-  minifyWhitespace: true,
-  keepNames: true,
+  minify: true,
   logLevel: 'warning',
   metafile: true,
 });

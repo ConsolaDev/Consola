@@ -86,7 +86,6 @@ const built = await esbuild.build({
   plugins: [refuseCursor],
   banner: { js: BANNER },
   minify: true,
-  keepNames: true,
   logLevel: 'warning',
   metafile: true,
 });
