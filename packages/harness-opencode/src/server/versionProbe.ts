@@ -110,61 +110,82 @@ const probeOpenCodeServer = Effect.fn('probeOpenCodeServer')(function* (
   const authorization = serverPassword
     ? `Basic ${Buffer.from(`opencode:${serverPassword}`, 'utf8').toString('base64')}`
     : undefined;
-  for (const path of ['/api/info', '/global/health'] as const) {
-    const url = new URL(baseUrl);
-    url.pathname = `${url.pathname.replace(/\/+$/, '')}${path}`;
-    const request = HttpClientRequest.get(url.href);
-    const result = yield* client
-      .execute(
-        authorization
-          ? HttpClientRequest.setHeader(request, 'authorization', authorization)
-          : request,
-      )
-      .pipe(
-        Effect.flatMap((response) =>
-          Effect.map(response.text, (body) =>
-            classifyOpenCodeProbeResponse(path, {
-              status: response.status,
-              contentType: response.headers['content-type'],
-              body,
-            }),
-          ),
-        ),
-        Effect.mapError(
-          (cause) =>
-            new OpenCodeRuntime.OpenCodeRuntimeError({
-              operation: 'probeOpenCodeServer',
-              detail: "Couldn't reach the OpenCode server.",
-              cause,
-            }),
-        ),
-        Effect.timeoutOrElse({
-          duration: resolveProviderProbeTimeoutMs(
-            'opencode',
-            OPENCODE_SERVER_PROBE_TIMEOUT_MS,
-            environment,
-          ),
-          orElse: () =>
-            Effect.fail(
-              new OpenCodeRuntime.OpenCodeRuntimeError({
-                operation: 'probeOpenCodeServer',
-                detail: 'Timed out while checking the OpenCode server version.',
+  const timeoutMs = resolveProviderProbeTimeoutMs(
+    'opencode',
+    OPENCODE_SERVER_PROBE_TIMEOUT_MS,
+    environment,
+  );
+  let firstError: OpenCodeRuntime.OpenCodeRuntimeError | undefined;
+  const probeEndpoint = (path: '/api/info' | '/global/health') =>
+    Effect.suspend(() => {
+      const url = new URL(baseUrl);
+      url.pathname = `${url.pathname.replace(/\/+$/, '')}${path}`;
+      const request = HttpClientRequest.get(url.href);
+      return client
+        .execute(
+          authorization
+            ? HttpClientRequest.setHeader(request, 'authorization', authorization)
+            : request,
+        )
+        .pipe(
+          Effect.flatMap((response) =>
+            Effect.map(response.text, (body) =>
+              classifyOpenCodeProbeResponse(path, {
+                status: response.status,
+                contentType: response.headers['content-type'],
+                body,
               }),
             ),
+          ),
+          Effect.mapError(
+            (cause) =>
+              new OpenCodeRuntime.OpenCodeRuntimeError({
+                operation: 'probeOpenCodeServer',
+                detail: "Couldn't reach the OpenCode server.",
+                cause,
+              }),
+          ),
+          Effect.timeoutOrElse({
+            duration: timeoutMs,
+            orElse: () =>
+              Effect.fail(
+                new OpenCodeRuntime.OpenCodeRuntimeError({
+                  operation: 'probeOpenCodeServer',
+                  detail: 'Timed out while checking the OpenCode server version.',
+                }),
+              ),
+          }),
+          Effect.tapError((error) =>
+            Effect.sync(() => {
+              firstError ??= error;
+            }),
+          ),
+          Effect.filterOrFail(
+            (result): result is ProbedOpenCode | 'unauthorized' => result !== undefined,
+            () => 'unidentified' as const,
+          ),
+        );
+    });
+  const outcome = yield* Effect.race(
+    probeEndpoint('/api/info'),
+    probeEndpoint('/global/health'),
+  ).pipe(
+    Effect.mapError(
+      () =>
+        firstError ??
+        new OpenCodeRuntime.OpenCodeRuntimeError({
+          operation: 'probeOpenCodeServer',
+          detail: 'The server did not identify itself as OpenCode.',
         }),
-      );
-    if (result === 'unauthorized') {
-      return yield* new OpenCodeRuntime.OpenCodeRuntimeError({
-        operation: 'probeOpenCodeServer',
-        detail: '401 Unauthorized: the OpenCode server rejected the password.',
-      });
-    }
-    if (result !== undefined) return result;
+    ),
+  );
+  if (outcome === 'unauthorized') {
+    return yield* new OpenCodeRuntime.OpenCodeRuntimeError({
+      operation: 'probeOpenCodeServer',
+      detail: '401 Unauthorized: the OpenCode server rejected the password.',
+    });
   }
-  return yield* new OpenCodeRuntime.OpenCodeRuntimeError({
-    operation: 'probeOpenCodeServer',
-    detail: 'The server did not identify itself as OpenCode.',
-  });
+  return outcome;
 });
 
 export const probeOpenCodeRuntime = (
@@ -183,19 +204,47 @@ export const probeOpenCodeRuntime = (
     ? probeOpenCodeServer(settings.serverUrl, settings.serverPassword, environment)
     : probeOpenCodeBinary(settings.binaryPath, environment);
 
-// Only 2.x is kept: 1.x can be upgraded in place while Consola runs, and 2.x converts the shared
-// database, so going back is unsupported.
-export const makeOpenCodeRuntimeProbe = <E>(probe: Effect.Effect<ProbedOpenCode, E>) =>
-  Effect.map(
-    Cache.makeWith(() => probe, {
+// 2.x is kept permanently: 2.x converts the shared database, so going back is unsupported.
+// 1.x is cached briefly to deduplicate startup bursts while still detecting in-place upgrades.
+const OPENCODE_V1_PROBE_TTL = Duration.seconds(5);
+
+export const makeOpenCodeRuntimeProbe = Effect.fn('makeOpenCodeRuntimeProbe')(function* <E>(
+  probe: Effect.Effect<ProbedOpenCode, E>,
+) {
+  let inFlight = 0;
+  const cache = yield* Cache.makeWith(
+    () => {
+      inFlight += 1;
+      return probe.pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            inFlight -= 1;
+          }),
+        ),
+      );
+    },
+    {
       capacity: 1,
       timeToLive: (exit) =>
-        Exit.isSuccess(exit) && exit.value.generation === 'v2' ? Duration.infinity : Duration.zero,
-    }),
-    (cache) => ({
-      get: Cache.get(cache, undefined),
-      refresh: Cache.refresh(cache, undefined),
-      lastSuccess: Cache.getSuccess(cache, undefined),
-      record: (probed: ProbedOpenCode) => Cache.set(cache, undefined, probed),
-    }),
+        Exit.isSuccess(exit)
+          ? exit.value.generation === 'v2'
+            ? Duration.infinity
+            : OPENCODE_V1_PROBE_TTL
+          : Duration.zero,
+    },
   );
+  const get = Cache.get(cache, undefined);
+  // Deduplicate concurrent refresh + get calls into the same in-flight probe.
+  const refresh = Effect.suspend(() =>
+    inFlight > 0 ? get : Cache.invalidate(cache, undefined).pipe(Effect.andThen(get)),
+  );
+  return {
+    get,
+    refresh,
+    // Only 2.x is treated as a sticky lastSuccess so in-place 1.x -> 2.x upgrades are picked up.
+    lastSuccess: Cache.getSuccess(cache, undefined).pipe(
+      Effect.map(Option.filter((probed) => probed.generation === 'v2')),
+    ),
+    record: (probed: ProbedOpenCode) => Cache.set(cache, undefined, probed),
+  };
+});

@@ -136,4 +136,46 @@ it.layer(layerTest)('OpenCodeRuntime inventory', (it) => {
       NodeAssert.deepEqual(inventory.skills, []);
     }),
   );
+
+  it.effect('reuses seeded variant cache without calling client.provider.list()', () =>
+    Effect.gen(function* () {
+      const cache: OpenCodeRuntime.OpenCodeVariantCache = new Map();
+      OpenCodeRuntime.seedOpenCodeVariantCache(cache, {
+        connected: ['openai'],
+        default: {},
+        all: [
+          {
+            id: 'openai',
+            models: {
+              'gpt-5.4': {
+                variants: { high: {}, low: {} },
+                limit: { context: 200_000 },
+              },
+            },
+          },
+        ],
+      } as never);
+      let providerListCalls = 0;
+      const client = {
+        provider: {
+          list: () => {
+            providerListCalls += 1;
+            return Promise.resolve({ data: { all: [] } });
+          },
+        },
+      } as unknown as OpencodeClient;
+
+      const model = yield* OpenCodeRuntime.readOpenCodeCatalogModel(
+        client,
+        { providerID: 'openai', modelID: 'gpt-5.4' },
+        undefined,
+        cache,
+      );
+      NodeAssert.equal(providerListCalls, 0);
+      NodeAssert.deepEqual(model, {
+        variants: new Set(['high', 'low']),
+        contextWindow: 200_000,
+      });
+    }),
+  );
 });

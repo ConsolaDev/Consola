@@ -35,12 +35,14 @@ const readCatalog = <E>(
       return models.map((model) => {
         const providerName = providerNames.get(model.providerID);
         const baseCost = model.cost.find((cost) => cost.tier === undefined);
+        const contextWindow = model.limit.input ?? model.limit.context;
         return {
           providerID: model.providerID,
           id: model.id,
           name: model.name,
           ...(providerName ? { providerName } : {}),
           variants: model.variants.map((variant) => ({ id: variant.id })),
+          ...(contextWindow !== undefined ? { contextWindow } : {}),
           family: model.family,
           released: model.time.released,
           deprecated: model.status === 'deprecated',

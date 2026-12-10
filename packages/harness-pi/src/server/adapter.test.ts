@@ -56,7 +56,7 @@ import {
 } from '@consola/harness-core/shared/toolOutput';
 import { makePiAdapterV2, PiAdapterV2Driver, PI_PROVIDER } from './adapter.ts';
 import type { PiAdapterV2Options } from './adapter.ts';
-import { makePiRpcConnection } from './rpc.ts';
+import { makePiRpcConnection, terminatePiProcess } from './rpc.ts';
 import type { PiRpcRecord } from './rpc.ts';
 import { loadMcpBridge } from './mcpBridge.testkit.ts';
 import { PI_CONSOLA_SERVICE_TIER_COMMAND } from './mcpExtensionSource.ts';
@@ -1395,6 +1395,20 @@ describe('PiAdapterV2', () => {
         yield* Queue.take(offers);
         yield* fake.emit({ type: 'agent_settled' });
         yield* fake.emit({ type: 'compaction_start', reason: 'manual' });
+        // Ensure the event pump observed compaction_start before startTurn runs (set_session_name is forked).
+        yield* fake.emit({
+          type: 'extension_ui_request',
+          method: 'setStatus',
+          statusKey: 'compaction-fence',
+          statusText: 'compacting',
+        });
+        yield* takeEvent(
+          (event) =>
+            event.type === 'provider_session.updated' &&
+            event.providerSession.extensionStatuses?.some(
+              (status) => status.key === 'compaction-fence',
+            ) === true,
+        );
         fake.deferNextLifecycle('prompt');
         yield* startTurn(runtime, providerThread);
         yield* fake.emit({
@@ -4168,7 +4182,6 @@ describe('PiAdapterV2', () => {
         parentId,
         message: { role: 'assistant', content: [] },
       });
-      fake.queueEntries({ entries: [root], leafId: 'root' });
       const providerThread = yield* runtime.ensureThread({
         threadId: THREAD_ID,
         modelSelection: modelSelection('default'),
@@ -4209,7 +4222,7 @@ describe('PiAdapterV2', () => {
       });
 
       yield* settle('prompt A', 1, {
-        entries: [user('uA', 'root'), reply('aA', 'uA')],
+        entries: [root, user('uA', 'root'), reply('aA', 'uA')],
         leafId: 'aA',
       });
       const promptB = yield* settle('prompt B', 2, {
@@ -7889,5 +7902,78 @@ process.stdout.write('{"type":"ready"}\\n');
         yield* Fiber.join(closing);
         assert.isTrue(closedBeforeGrace);
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    'exits terminatePiProcess without sleeping when the process group is already gone',
+    () =>
+      Effect.gen(function* () {
+        const signals: NodeJS.Signals[] = [];
+        let exited = false;
+        const terminating = yield* terminatePiProcess(
+          (signal) => {
+            signals.push(signal);
+            if (signal === 'SIGTERM') exited = true;
+            return true;
+          },
+          () => exited,
+          () => exited,
+        ).pipe(Effect.forkChild);
+        // TestClock never advances: an unconditional 20ms sleep before checking groupGone would hang here.
+        yield* Fiber.join(terminating);
+        assert.deepEqual(signals, ['SIGTERM']);
+      }),
+  );
+
+  it.effect(
+    'trims redundant Turn-1 RPCs when cached models are supplied and does not block prompt on set_session_name',
+    () =>
+      Effect.gen(function* () {
+        const sessionNameGate = yield* Deferred.make<void>();
+        const fake = yield* makeFakePiWithResponses((request, response) =>
+          request['type'] === 'set_session_name'
+            ? Deferred.await(sessionNameGate).pipe(Effect.as(response))
+            : Effect.succeed(response),
+        );
+        const adapter = yield* makePiAdapterV2({
+          instanceId: PI_INSTANCE_ID,
+          settings: { enabled: true, binaryPath: 'pi', launchArgs: '', customModels: [] },
+          environment: {},
+          getCachedModels: () => [
+            { provider: 'anthropic', id: 'claude-sonnet', contextWindow: 200_000 },
+          ],
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fake.spawner));
+
+        const runtime = yield* adapter.openSession({
+          threadId: THREAD_ID,
+          providerSessionId: SESSION_ID,
+          modelSelection: modelSelection('default'),
+          runtimePolicy,
+        });
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection('default'),
+          runtimePolicy,
+        });
+        assert.equal(
+          runtime.getModelContextWindow?.(modelSelection('anthropic/claude-sonnet')),
+          200_000,
+        );
+
+        yield* startTurn(runtime, providerThread, 'default', [], 'Hello fast turn', {
+          instanceId: PI_INSTANCE_ID,
+          model: 'default',
+          options: [{ id: 'thinking', value: 'high' }],
+        });
+        const prompt = yield* fake.takeRequest('prompt');
+        assert.equal(prompt['message'], 'Hello fast turn');
+
+        const types = fake.allRequests().map((request) => request['type']);
+        assert.equal(types.filter((type) => type === 'get_entries').length, 0);
+        assert.equal(types.filter((type) => type === 'get_available_models').length, 0);
+        assert.equal(types.filter((type) => type === 'get_state').length, 1);
+
+        yield* Deferred.succeed(sessionNameGate, undefined);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 });

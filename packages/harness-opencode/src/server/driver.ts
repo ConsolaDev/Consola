@@ -25,6 +25,7 @@ import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner';
 import * as OpenCode2TextGeneration from './v2/textGeneration.ts';
 import { makeOpenCodeTextGeneration } from './textGeneration.ts';
 import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLatestVersions';
+import * as ProviderEventLoggers from '@consola/harness-core/server/ProviderEventLoggers';
 import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import { expandHomePath } from '@consola/harness-core/server/pathExpansion';
 import { AgentScope } from '@consola/harness-core/server/AgentScope';
@@ -283,6 +284,7 @@ export const OpenCodeDriver: ProviderDriver<
     const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
     const digest = yield* Digest.Digest;
     const host = yield* ProviderHost.ProviderHost;
+    const providerEventLoggers = yield* ProviderEventLoggers.ProviderEventLoggers;
     const processEnv = yield* mergeProviderInstanceEnvironment(environment);
     const continuationIdentity = defaultProviderContinuationIdentity({
       driverKind: DRIVER_KIND,
@@ -309,6 +311,11 @@ export const OpenCodeDriver: ProviderDriver<
       );
     const runtimeProbe = yield* makeOpenCodeRuntimeProbe(
       probeRuntime(providerProbeEnvironment(processEnv)),
+    );
+    const localBinaryProbe = yield* makeOpenCodeRuntimeProbe(
+      probeOpenCodeBinary(effectiveConfig.binaryPath, providerProbeEnvironment(processEnv)).pipe(
+        Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, openCodeRuntime),
+      ),
     );
     // A mise shim cannot install OpenCode offline; a session or text generation the user started
     // may, so without a cached result it probes once online and caches what mise installed.
@@ -347,13 +354,7 @@ export const OpenCodeDriver: ProviderDriver<
     const cachedMaintenance = yield* makeCachedProviderMaintenanceResolution(
       maintenanceFor(
         isLocalOpenCodeServerUrl(effectiveConfig.serverUrl)
-          ? probeOpenCodeBinary(
-              effectiveConfig.binaryPath,
-              providerProbeEnvironment(processEnv),
-            ).pipe(
-              Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, openCodeRuntime),
-              Effect.catch(() => runtimeProbe.get),
-            )
+          ? localBinaryProbe.get.pipe(Effect.catch(() => runtimeProbe.get))
           : runtimeProbe.get,
       ),
     );
@@ -361,18 +362,22 @@ export const OpenCodeDriver: ProviderDriver<
       !effectiveConfig.enabled
         ? Effect.succeed(noUpdate)
         : options?.fresh === true
-          ? runtimeProbe.refresh.pipe(
-              Effect.ignore,
-              Effect.andThen(cachedMaintenance({ fresh: true })),
-            )
+          ? (isLocalOpenCodeServerUrl(effectiveConfig.serverUrl)
+              ? Effect.all([runtimeProbe.refresh, localBinaryProbe.refresh], {
+                  concurrency: 'unbounded',
+                })
+              : runtimeProbe.refresh
+            ).pipe(Effect.ignore, Effect.andThen(cachedMaintenance({ fresh: true })))
           : cachedMaintenance();
-    const openCodeV1Adapter = yield* OpenCodeAdapterV2.OpenCodeAdapterV2Driver.create({
+    const v1VariantCache: OpenCodeRuntime.OpenCodeVariantCache = new Map();
+    const openCodeV1Adapter = yield* OpenCodeAdapterV2.makeOpenCodeAdapterV2({
       instanceId,
-      displayName,
-      accentColor,
-      environment,
-      enabled,
-      config: effectiveConfig,
+      settings: effectiveConfig,
+      environment: processEnv,
+      variantCache: v1VariantCache,
+      ...(providerEventLoggers.native === undefined
+        ? {}
+        : { nativeEventLogger: providerEventLoggers.native }),
     }).pipe(
       Effect.mapError(
         (cause) =>
@@ -384,6 +389,20 @@ export const OpenCodeDriver: ProviderDriver<
           }),
       ),
     );
+    const openCode2CatalogCache = new Map<string, readonly OpenCode2Model[]>();
+    const openCode2CatalogKey = (url: string, directory: string | undefined) =>
+      `${url}\0${directory ?? ''}`;
+    const rememberOpenCode2Catalog = (
+      url: string,
+      directory: string | undefined,
+      models: readonly OpenCode2Model[],
+    ) => {
+      if (models.length === 0) return;
+      openCode2CatalogCache.set(openCode2CatalogKey(url, directory), models);
+    };
+    const getCachedOpenCode2Models = (url: string, directory: string) =>
+      openCode2CatalogCache.get(openCode2CatalogKey(url, directory)) ??
+      openCode2CatalogCache.get(openCode2CatalogKey(url, undefined));
     const openCode2Server = yield* OpenCode2Server.make({
       binaryPath: effectiveConfig.binaryPath,
       serverUrl: effectiveConfig.serverUrl,
@@ -401,20 +420,26 @@ export const OpenCodeDriver: ProviderDriver<
       probe: runtimeProbe,
       resolve: resolveRuntime,
       v1: openCodeV1Adapter,
-      v2: yield* OpenCode2AdapterV2.make(instanceId).pipe(
-        Effect.provideService(OpenCode2Server.OpenCode2Server, openCode2Server),
-      ),
+      v2: yield* OpenCode2AdapterV2.make(instanceId, {
+        getCachedModels: getCachedOpenCode2Models,
+      }).pipe(Effect.provideService(OpenCode2Server.OpenCode2Server, openCode2Server)),
     });
     const catalogWatch = yield* makeOpenCode2CatalogWatch(processEnv);
     // An external server may not have the host's cwd; without a location it uses its own default.
     const machineDirectory = (connection: OpenCode2Server.OpenCode2Connection) =>
       connection.external ? undefined : host.paths.cwd;
-    const followMachineCatalog = (connection: OpenCode2Server.OpenCode2Connection) =>
-      catalogWatch.follow(
+    const followMachineCatalog = (connection: OpenCode2Server.OpenCode2Connection) => {
+      const directory = machineDirectory(connection);
+      return catalogWatch.follow(
         connection.url,
         connection.events,
-        loadOpenCode2DirectoryCatalog(connection.client, machineDirectory(connection)),
+        loadOpenCode2DirectoryCatalog(connection.client, directory).pipe(
+          Effect.tap((models) =>
+            Effect.sync(() => rememberOpenCode2Catalog(connection.url, directory, models)),
+          ),
+        ),
       );
+    };
     // Locations whose scan Consola saw end on the current server; a scan is announced only once.
     let scans = { url: '', scanned: new Set<string>() };
     // Skills that appear after a location's scan, such as a new SKILL.md or an MCP server's skills,
@@ -480,11 +505,15 @@ export const OpenCodeDriver: ProviderDriver<
       followScans(connection).pipe(Effect.andThen(followMachineCatalog(connection))),
     ).pipe(Effect.forkScoped);
     const loadOpenCode2Models = yield* makeOpenCode2ModelLoader(
-      openCode2Server.withConnection((connection) =>
-        followMachineCatalog(connection).pipe(
-          Effect.andThen(loadOpenCode2Catalog(connection.client, machineDirectory(connection))),
-        ),
-      ),
+      openCode2Server.withConnection((connection) => {
+        const directory = machineDirectory(connection);
+        return followMachineCatalog(connection).pipe(
+          Effect.andThen(loadOpenCode2Catalog(connection.client, directory)),
+          Effect.tap((models) =>
+            Effect.sync(() => rememberOpenCode2Catalog(connection.url, directory, models)),
+          ),
+        );
+      }),
       processEnv,
     );
     const listOpenCode2Workspace = (cwd: string) =>
@@ -608,10 +637,7 @@ export const OpenCodeDriver: ProviderDriver<
         // while that independently managed server still runs the previous binary.
         installedVersion:
           effectiveConfig.enabled && isLocalOpenCodeServerUrl(effectiveConfig.serverUrl)
-            ? probeOpenCodeBinary(
-                effectiveConfig.binaryPath,
-                providerProbeEnvironment(processEnv),
-              ).pipe(
+            ? localBinaryProbe.refresh.pipe(
                 Effect.map((probed) => probed.version),
                 Effect.orElseSucceed(() => undefined),
               )
@@ -623,6 +649,7 @@ export const OpenCodeDriver: ProviderDriver<
           loadOpenCode2Models,
           processEnv,
           host.compatibility,
+          (catalog) => OpenCodeRuntime.seedOpenCodeVariantCache(v1VariantCache, catalog),
         ).pipe(
           Effect.annotateLogs({ providerInstanceId: instanceId }),
           Effect.annotateSpans({ providerInstanceId: instanceId }),
@@ -665,6 +692,15 @@ export const OpenCodeDriver: ProviderDriver<
           // A project's opencode.jsonc can define its own providers.
           models: OpenCodeRuntime.loadOpenCodeProviderCatalog(client).pipe(
             Effect.timeoutOption('10 seconds'),
+            Effect.tap(
+              Option.match({
+                onNone: () => Effect.void,
+                onSome: (catalog) =>
+                  Effect.sync(() =>
+                    OpenCodeRuntime.seedOpenCodeVariantCache(v1VariantCache, catalog.providerList),
+                  ),
+              }),
+            ),
             Effect.map(
               Option.flatMapNullishOr((catalog) =>
                 openCodeProviderModels(effectiveConfig, catalog),
@@ -840,7 +876,11 @@ export const OpenCodeDriver: ProviderDriver<
                       // A project's opencode.jsonc can define its own providers.
                       openCode2Server
                         .withConnection(({ client, events, url }) => {
-                          const read = loadOpenCode2DirectoryCatalog(client, cwd);
+                          const read = loadOpenCode2DirectoryCatalog(client, cwd).pipe(
+                            Effect.tap((models) =>
+                              Effect.sync(() => rememberOpenCode2Catalog(url, cwd, models)),
+                            ),
+                          );
                           return readSettledOpenCode2Catalog(read, processEnv).pipe(
                             Effect.tap((settled) =>
                               catalogWatch.follow(url, events, read, {
@@ -921,7 +961,10 @@ export const OpenCodeDriver: ProviderDriver<
               ),
             ),
       workspaceRescans: Stream.merge(catalogWatch.rescans, Stream.fromQueue(skillRescans)),
-      invalidateCaches: openCode2Server.forget,
+      invalidateCaches: Effect.sync(() => {
+        v1VariantCache.clear();
+        openCode2CatalogCache.clear();
+      }).pipe(Effect.andThen(openCode2Server.forget)),
       afterUpdate,
       orchestrationAdapter,
       textGeneration,

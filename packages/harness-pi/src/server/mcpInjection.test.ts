@@ -229,4 +229,46 @@ describe('materializePiConsolaMcpExtension', () => {
       expect(anomalies).toEqual([]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it.effect('memoizes materialization per directory and recovers after external deletion', () =>
+    Effect.gen(function* () {
+      const realFs = yield* NodeFS.FileSystem;
+      const path = yield* NodePath.Path;
+      const directory = yield* realFs.makeTempDirectoryScoped({ prefix: 'consola-pi-memo-' });
+      const counts = { makeDirectory: 0, readFileString: 0, writeFileString: 0 };
+      const wrappedFs = NodeFS.FileSystem.of({
+        ...realFs,
+        makeDirectory: (dirPath, options) => {
+          counts.makeDirectory += 1;
+          return realFs.makeDirectory(dirPath, options);
+        },
+        readFileString: (filePath, encoding) => {
+          counts.readFileString += 1;
+          return realFs.readFileString(filePath, encoding);
+        },
+        writeFileString: (filePath, data, options) => {
+          counts.writeFileString += 1;
+          return realFs.writeFileString(filePath, data, options);
+        },
+      });
+      const run = materializePiConsolaMcpExtension(directory).pipe(
+        Effect.provideService(NodeFS.FileSystem, wrappedFs),
+      );
+
+      const firstPath = yield* run;
+      expect(firstPath).toBe(path.join(directory, 'pi-consola-mcp-extension.ts'));
+      expect(counts.writeFileString).toBe(1);
+
+      const beforeSecond = { ...counts };
+      const secondPath = yield* run;
+      expect(secondPath).toBe(firstPath);
+      expect(counts).toEqual(beforeSecond);
+
+      yield* realFs.remove(firstPath, { force: true });
+      const thirdPath = yield* run;
+      expect(thirdPath).toBe(firstPath);
+      expect(counts.writeFileString).toBe(2);
+      expect(yield* realFs.readFileString(thirdPath)).toBe(PI_CONSOLA_MCP_EXTENSION_SOURCE);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 });

@@ -185,16 +185,24 @@ export const make = Effect.fn('OpenCodeServerLedger.make')(function* (input: {
     );
 
   const ownerPid = input.ownerPid ?? process.pid;
-  const ownerProcess = yield* observe(ownerPid);
-  const owner =
-    ownerProcess === undefined ? undefined : { pid: ownerPid, startTime: ownerProcess.startTime };
+  const getOwner = yield* Effect.cached(
+    Effect.suspend(() => observe(ownerPid)).pipe(
+      Effect.map((ownerProcess) =>
+        ownerProcess === undefined
+          ? undefined
+          : { pid: ownerPid, startTime: ownerProcess.startTime },
+      ),
+    ),
+  );
 
   const track: OpenCodeServerLedger['Service']['track'] = Effect.fn('OpenCodeServerLedger.track')(
     function* (server) {
       if (!recordable) return Effect.void;
       const pgid = server.pid;
       // Any live member identifies a leaderless group; pgid cannot be reused while members remain.
-      const leader = yield* observe(pgid);
+      const [owner, leader] = yield* Effect.all([getOwner, observe(pgid)], {
+        concurrency: 'unbounded',
+      });
       const members =
         leader !== undefined && !leader.zombie && leader.pgid === pgid
           ? [leader]
@@ -305,9 +313,20 @@ export const layer = (input: { readonly stateDir: string }) =>
   Layer.effect(
     OpenCodeServerLedger,
     Effect.gen(function* () {
+      const scope = yield* Effect.scope;
       const ledger = yield* make(input);
-      yield* ledger.reapOrphans.pipe(Effect.forkScoped);
-      return OpenCodeServerLedger.of({ track: ledger.track });
+      let reaped = false;
+      const ensureReaped = Effect.suspend(() => {
+        if (reaped) return Effect.void;
+        reaped = true;
+        return ledger.reapOrphans.pipe(Effect.forkIn(scope), Effect.asVoid);
+      });
+      return OpenCodeServerLedger.of({
+        track: Effect.fn('OpenCodeServerLedger.track')(function* (server) {
+          yield* ensureReaped;
+          return yield* ledger.track(server);
+        }),
+      });
     }),
   );
 

@@ -13,7 +13,7 @@ import * as ProviderLatestVersions from '@consola/harness-core/server/ProviderLa
 import * as ProviderHost from '@consola/harness-core/server/ProviderHost';
 import { piUsageReader } from './usage.ts';
 import { makePiTextGeneration } from './textGeneration.ts';
-import { PiAdapterV2Driver } from './adapter.ts';
+import { makePiAdapterV2 } from './adapter.ts';
 import type { PiAdapterV2DriverEnv } from './adapter.ts';
 import { ProviderDriverError } from '@consola/harness-core/server/errors';
 import {
@@ -122,13 +122,12 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
       ),
     );
 
-    const orchestrationAdapter = yield* PiAdapterV2Driver.create({
+    let cachedRawModels: readonly unknown[] | null = null;
+    const orchestrationAdapter = yield* makePiAdapterV2({
       instanceId,
-      displayName,
-      accentColor,
-      environment,
-      enabled,
-      config,
+      settings: effectiveConfig,
+      environment: processEnv,
+      getCachedModels: () => cachedRawModels,
     }).pipe(
       Effect.mapError(
         (cause) =>
@@ -146,16 +145,22 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
       host.compatibility,
     );
 
-    const checkProvider = fileSystem
-      .makeDirectory(probeCwd, { recursive: true })
-      .pipe(
-        Effect.ignore,
-        Effect.andThen(
-          checkPiProviderStatus(effectiveConfig, processEnv, probeCwd, host.compatibility),
+    const checkProvider = fileSystem.makeDirectory(probeCwd, { recursive: true }).pipe(
+      Effect.ignore,
+      Effect.andThen(
+        checkPiProviderStatus(
+          effectiveConfig,
+          processEnv,
+          probeCwd,
+          host.compatibility,
+          (models) => {
+            cachedRawModels = models;
+          },
         ),
-        Effect.map(stampIdentity),
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      );
+      ),
+      Effect.map(stampIdentity),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
 
     const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
     const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<PiSettings>>({

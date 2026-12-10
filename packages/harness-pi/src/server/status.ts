@@ -188,12 +188,16 @@ const readPiInventory = Effect.fn('PiProviderStatus.readPiInventory')(function* 
   cwd?: string,
 ) {
   const connection = yield* makePiDiscoveryConnection(piSettings, environment, launchArgs, cwd);
-  const stateData = yield* connection.request({ type: 'get_state' }, timeoutMs);
-  const modelsData = yield* connection.request({ type: 'get_available_models' }, timeoutMs);
-  const commandsData = yield* connection
-    .request({ type: 'get_commands' }, timeoutMs)
-    .pipe(Effect.orElseSucceed(() => undefined));
-  return { stateData, modelsData, commandsData };
+  return yield* Effect.all(
+    {
+      stateData: connection.request({ type: 'get_state' }, timeoutMs),
+      modelsData: connection.request({ type: 'get_available_models' }, timeoutMs),
+      commandsData: connection
+        .request({ type: 'get_commands' }, timeoutMs)
+        .pipe(Effect.orElseSucceed(() => undefined)),
+    },
+    { concurrency: 'unbounded' },
+  );
 }, Effect.scoped);
 
 // Text generation runs Pi with --no-extensions, so it cannot load models that an
@@ -223,6 +227,7 @@ const discoverPiViaRpc = Effect.fn('PiProviderStatus.discoverPiViaRpc')(function
   environment: NodeJS.ProcessEnv,
   launchArgs: readonly string[],
   cwd?: string,
+  onRawModels?: (models: readonly unknown[]) => void,
 ) {
   const timeoutMs = resolveProviderProbeTimeoutMs('pi', PI_RPC_DISCOVERY_TIMEOUT_MS, environment);
   // This optional probe must finish before the normal discovery deadline so
@@ -265,6 +270,8 @@ const discoverPiViaRpc = Effect.fn('PiProviderStatus.discoverPiViaRpc')(function
         readPiInventory(piSettings, environment, [...launchArgs, '--no-approve'], timeoutMs, cwd),
     ),
   );
+  const rawModels = recordField(modelsData, 'models');
+  if (Array.isArray(rawModels)) onRawModels?.(rawModels);
   const discoveredModels = yield* Effect.fromResult(parseDiscoveredModels(modelsData, stateData));
   const { slashCommands, skills } = parsePiDiscoveredCommands(commandsData);
   const textGenerationModelSlugs = yield* Fiber.join(textGenerationModelSlugsFiber);
@@ -432,6 +439,7 @@ export const checkPiProviderStatus = Effect.fn('checkPiProviderStatus')(function
   environment: NodeJS.ProcessEnv = process.env,
   cwd?: string,
   compatibility: ProviderCompatibilityLookup = noCompatibilityPolicy,
+  onRawModels?: (models: readonly unknown[]) => void,
 ): Effect.fn.Return<ServerProviderDraft, never, ChildProcessSpawner.ChildProcessSpawner> {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   const fallbackModels = piModelsFromSettings(piSettings.customModels);
@@ -575,6 +583,7 @@ export const checkPiProviderStatus = Effect.fn('checkPiProviderStatus')(function
     probeEnvironment,
     resolvedLaunchArgs.args,
     cwd,
+    onRawModels,
   ).pipe(
     Effect.timeoutOption(
       resolveProviderProbeTimeoutMs('pi', PI_RPC_DISCOVERY_TIMEOUT_MS, environment),

@@ -529,6 +529,7 @@ export interface OpenCode2Model extends OpenCodeRelease {
   readonly name: string;
   readonly providerName?: string;
   readonly variants: ReadonlyArray<{ readonly id: string }>;
+  readonly contextWindow?: number;
 }
 
 // Sub-provider names distinguish overlapping catalog entries.
@@ -1001,6 +1002,7 @@ export const checkOpenCodeProviderStatus = Effect.fn('checkOpenCodeProviderStatu
   >,
   environment?: NodeJS.ProcessEnv,
   compatibility: ProviderCompatibilityLookup = noCompatibilityPolicy,
+  onProviderCatalog?: (catalog: ProviderListResponse) => void,
 ): Effect.fn.Return<
   ServerProviderDraft,
   never,
@@ -1157,6 +1159,7 @@ export const checkOpenCodeProviderStatus = Effect.fn('checkOpenCodeProviderStatu
     };
   }
 
+  onProviderCatalog?.(inventoryExit.value.providerList);
   const catalogModels = openCodeProviderModels(openCodeSettings, inventoryExit.value);
   const models =
     catalogModels ??

@@ -479,6 +479,7 @@ export interface OpenCodeAdapterV2Options {
   readonly settings: OpenCodeSettings;
   readonly environment: NodeJS.ProcessEnv;
   readonly nativeEventLogger?: ProviderEventLoggers.EventNdjsonLogger;
+  readonly variantCache?: OpenCodeRuntime.OpenCodeVariantCache;
 }
 
 export interface OpenCodeProtocolLogEvent {
@@ -1052,6 +1053,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
   const messageIdClock = yield* Ref.make({ epochMillis: -1, counter: 0 });
+  const variantCachesByServer = new Map<string, OpenCodeRuntime.OpenCodeVariantCache>();
 
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: options.instanceId,
@@ -1134,7 +1136,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn('makeOpenCodeAdapterV2')(function
         const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event, Cause.Done>();
         let nativeStreamFailure: OrchestrationV2ProviderFailure | null = null;
         const threads = new Map<string, OpenCodeThreadState>();
-        const variantCache: OpenCodeRuntime.OpenCodeVariantCache = new Map();
+        let variantCache = options.variantCache ?? variantCachesByServer.get(connection.url);
+        if (variantCache === undefined) {
+          variantCache = new Map();
+          variantCachesByServer.set(connection.url, variantCache);
+        }
         const commandReceipts = new Map<string, Deferred.Deferred<void>>();
         const commandControllers = new Map<string, Set<AbortController>>();
         const pendingRequests = new Map<string, PendingOpenCodeRequest>();
