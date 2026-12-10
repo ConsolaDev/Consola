@@ -627,6 +627,13 @@ export function isProviderNativeSubagentThread(
 
 export const IDLE_COMPACTION_TEXT = '/compact';
 
+/**
+ * Context size below which Consola does not suggest or run a Claude compaction:
+ * the stale-thread Compact chip and idle compaction. Matches Claude Code's
+ * idleCompaction default of 200K.
+ */
+export const COMPACTION_SUGGESTION_MIN_TOKENS = 200_000;
+
 interface CompactionMessageFields {
   readonly role: string;
   readonly text: string;

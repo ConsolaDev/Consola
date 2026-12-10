@@ -195,6 +195,19 @@ last to import it, and the copy is gone):
 - **Issue trackers** (`issue-tracker-linear`, `issue-tracker-jira`): nothing
   imported them any more, and they went.
 
+Idle compaction, which 42.14 cut, came back from t3: its window
+(`orchestration-v2/IdleCompaction.ts`) and its service
+(`IdleCompactionService.ts`), which t3's `server.ts` started as a worker layer.
+When a run completes on a Claude thread of 200K tokens or more
+(`COMPACTION_SUGGESTION_MIN_TOKENS`, now in `@consola/conversation`) whose
+instance compacts before the cache expires (`resolveIdleCompaction`,
+`beforeCacheExpires`), the service waits until 2 minutes before the prompt
+cache of Claude's last request expires (the turn's `promptCacheExpiresAt`).
+Then it dispatches `/compact` as a visible turn. Its timers live in memory, so
+a restart skips a compaction that was waiting. The host provides it in its
+compositions and `startOrchestration` starts it (`packages/host/AGENTS.md`,
+"The thread runtime").
+
 ## The port scanner
 
 `preview/PortScanner.ts` finds the servers agents start. What an agent runs
@@ -274,7 +287,10 @@ snapshots (`provider/ProviderRegistry.antigravity.test.ts`, from t3's
 (`textGeneration/TextGeneration.test.ts`, a title kept to its instance
 included), where a thread's title goes
 (`orchestration-v2/ThreadTitleRegenerationService.test.ts`: its own title
-model before its project's and the server's), the manifest's fallback to its
+model before its project's and the server's), when an idle Claude thread
+compacts (`orchestration-v2/IdleCompaction.test.ts`: the window, and the
+service's `/compact` over a real projection store and the test clock), the
+manifest's fallback to its
 bundled policy (`provider/ModelManifest.test.ts`) and a managed policy that
 names drivers the host does not register (`policy/managedProviders.test.ts`), and the
 tests of what it took from t3's copy, beside their modules (`contracts/`,

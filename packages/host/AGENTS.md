@@ -379,7 +379,8 @@ projection of its own.
 - `orchestration.ts`: `layerOrchestration`, t3's `runtimeLayer.ts` `layer` (the
   orchestration core: orchestrator, ingestion, run execution, provider
   sessions, effect worker, title generation) plus its
-  `layerEventInfrastructure` and t3's provider-continuation worker, over the
+  `layerEventInfrastructure`, t3's provider-continuation worker and t3's idle
+  compaction (`IdleCompactionService`), over the
   infrastructure t3's `server.ts` builds for it, less the HTTP server: an
   embedded orchestration's `ServerConfig` (the orchestration's `config.ts`
   `layerEmbedded`: t3's paths under the state folder, `<stateDir>/userdata/…`,
@@ -397,8 +398,11 @@ projection of its own.
   (`layerNoCodexInstallation`, "Stand-ins"), and built there on its first
   use (`layerLazy`).
   `startOrchestration` runs t3's startup order (`serverRuntimeStartup.ts`):
-  settings, recovery, delegated tasks, then the effect worker; closing the
-  scope shuts the providers down. `layerComposition(options)` is the same
+  settings, recovery, delegated tasks, then the effect worker. Last it starts
+  idle compaction, which sends `/compact` shortly before a Claude thread's
+  prompt cache expires where its instance asks for it
+  (`packages/orchestration/AGENTS.md`, "What it cut"). Closing the scope shuts
+  the providers down. `layerComposition(options)` is the same
   composition with two choices (`CompositionOptions`): its instances, one
   harness's default instance (`layerOrchestration`'s) or every instance the
   settings name of a harness the host registers, none by default, followed by
