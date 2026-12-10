@@ -135,7 +135,7 @@ export type RunRead =
 /**
  * One run the caller sees: its first agent, its request, the session holding its conversation,
  * and the agents of the team that takes it, as the factory version it started from defines them
- * (never the latest).
+ * (never the latest), with the models they ask for on the harness that session runs on.
  */
 export async function readRun(
   teams: TeamStore,
@@ -153,7 +153,11 @@ export async function readRun(
   }
   const { factory } = found.run;
   const version = await factories.version(workspaceId, factory.id, factory.version);
-  return { kind: 'found', ...found, agents: version ? runAgentsOf(version.files) : [] };
+  return {
+    kind: 'found',
+    ...found,
+    agents: version ? runAgentsOf(version.files, found.harness) : [],
+  };
 }
 
 export type RunRecordAnswer =

@@ -20,10 +20,12 @@ import {
   readiness,
   SCRATCH,
   SCRATCH_FILES,
+  SCRATCH_MODEL,
   saveOf,
   STEP_PHASE,
   startsSession,
   stepsFor,
+  withAlias,
   withHarness,
   withName,
   withOrigin,
@@ -102,12 +104,65 @@ const slackHelper: OnboardingTemplate = {
   starts: [],
 };
 
+/** A template's own factory.yml, as factory-spec's templates write theirs. */
+const TEMPLATE_YML = `# The version of this file's format, which Consola reads it by.
+version: 2
+# The factory's name, as people see it.
+name: Code review team
+# Its short handle: lowercase letters, digits, \`-\` and \`_\`.
+alias: code-review-team
+# The GitHub repositories it works in, each \`owner/name\`. A request that names none works in
+# the first.
+repos: []
+# Settings every agent gets unless its own agent.md sets them. The reviewer names its own
+# model; the orchestrator runs on this one.
+defaults:
+  # The harness an agent runs on, and the model it runs on there.
+  harness: claude
+  model: claude-sonnet-5-5
+`;
+
+/** The review team as factory-spec writes a template: its orchestrator on factory.yml's model. */
+const namedTeam: OnboardingTemplate = {
+  ...reviewTeam,
+  files: [
+    { path: 'agents/orchestrator/agent.md', content: ORCHESTRATOR.replace(/^model:.*\n/m, '') },
+    { path: 'agents/reviewer/agent.md', content: REVIEWER },
+    { path: 'automations/review/automation.md', content: AUTOMATION },
+    { path: 'factory.yml', content: TEMPLATE_YML },
+  ],
+};
+
 const review: Origin = { kind: 'template', template: reviewTeam };
+const named: Origin = { kind: 'template', template: namedTeam };
 const scratch: Origin = { kind: 'scratch' };
+
+/** What the factory is made with, which its factory.yml names it with. */
+const reviews = { name: 'Reviews', alias: 'reviews' };
+
+/** The lines `newFactoryYmlText` writes for `reviews`, up to its repositories. */
+const NEW_YML_HEAD = `# The version of this file's format, which Consola reads it by.
+version: 2
+# The factory's name, as people see it.
+name: Reviews
+# Its short handle: lowercase letters, digits, \`-\` and \`_\`.
+alias: reviews
+# The GitHub repositories it works in, each \`owner/name\`. A request that names none works in
+# the first.
+`;
+
+/** The lines `newFactoryYmlText` writes after its repositories: its defaults, commented out. */
+const NEW_YML_DEFAULTS = `# Settings every agent gets unless its own agent.md sets them, such as the harness it runs on
+# and the model it runs on there:
+# defaults:
+#   harness: claude
+#   model: claude-sonnet-5-5
+`;
 
 const factory: Factory = {
   id: 'f-1',
   name: 'Code review team',
+  alias: 'code-review-team',
   teamId: 't-1',
   source: { kind: 'stored' },
   latestVersion: 1,
@@ -128,17 +183,21 @@ function contentOf(files: ReadonlyArray<{ path: string; content: string }>, path
 }
 
 describe('Start from scratch', () => {
-  it('is one orchestrator the checker finds no problem with', () => {
+  it('is one orchestrator, naming no model, and its factory.yml written as it is made', () => {
     expect(SCRATCH.files).toBe(SCRATCH_FILES);
     expect(SCRATCH_FILES.map((file) => file.path)).toEqual(['agents/orchestrator/agent.md']);
-    expect(checkFactory(SCRATCH_FILES)).toEqual([]);
+    expect(contentOf(SCRATCH_FILES, 'agents/orchestrator/agent.md')).not.toMatch(/^model:/m);
+    const files = filesFor(scratch, { harness: 'claude', repositories: [] }, reviews);
+    expect(files.map((file) => file.path)).toEqual(['agents/orchestrator/agent.md', 'factory.yml']);
+    expect(checkFactory(files)).toEqual([]);
   });
 
   it('still has no problem on Codex, working in a repository', () => {
-    const files = filesFor(scratch, {
-      harness: 'codex',
-      repositories: ['sprocket/catalog-portal'],
-    });
+    const files = filesFor(
+      scratch,
+      { harness: 'codex', repositories: ['sprocket/catalog-portal'] },
+      reviews,
+    );
     expect(checkFactory(files)).toEqual([]);
   });
 });
@@ -215,16 +274,31 @@ describe('the draft', () => {
 
   it('names the factory after the template until the person types a name', () => {
     let draft = withOrigin(newOnboardingDraft([general]), review);
-    expect(draft.name).toBe('Code review team');
+    expect(draft).toMatchObject({ name: 'Code review team', alias: 'code-review-team' });
     draft = withOrigin(draft, scratch);
-    expect(draft.name).toBe('');
+    expect(draft).toMatchObject({ name: '', alias: '' });
     draft = withOrigin(withName(draft, 'Reviews'), review);
-    expect(draft.name).toBe('Reviews');
+    expect(draft).toMatchObject({ name: 'Reviews', alias: 'reviews' });
   });
 
-  it('keeps a name it was opened with', () => {
+  it('keeps a name it was opened with, and the alias it suggests', () => {
     const draft = withOrigin(newOnboardingDraft([general], 'Releases'), review);
-    expect(draft.name).toBe('Releases');
+    expect(draft).toMatchObject({ name: 'Releases', alias: 'releases', aliasEdited: false });
+  });
+
+  it('lets the alias follow the name until the person types one, and again once emptied', () => {
+    let draft = withName(newOnboardingDraft([general]), 'Café reviews');
+    expect(draft.alias).toBe('cafe-reviews');
+    draft = withAlias(draft, 'Ship');
+    expect(draft).toMatchObject({ alias: 'ship', aliasEdited: true });
+    draft = withName(draft, 'Releases');
+    expect(draft.alias).toBe('ship');
+    draft = withAlias(draft, '');
+    expect(draft).toMatchObject({ alias: '', aliasEdited: false });
+    expect(withName(draft, 'Deploys').alias).toBe('deploys');
+    // A name the template fills in carries its alias along, as typing it would.
+    const followed = withOrigin(withName(withAlias(draft, ''), ''), review);
+    expect(followed).toMatchObject({ name: 'Code review team', alias: 'code-review-team' });
   });
 
   it('lets a cleared name follow the next template again', () => {
@@ -267,21 +341,28 @@ describe('leaving a step', () => {
     expect(canContinue('goal', withOrigin(draft, scratch), { teams })).toEqual({ ok: true });
   });
 
-  it('holds the details until the API would take the name and team', () => {
+  it('holds the details until the API would take the name, alias and team', () => {
     const draft = withOrigin(newOnboardingDraft(teams), scratch);
     expect(canContinue('details', draft, { teams })).toEqual({
       ok: false,
-      reason: { kind: 'factory-invalid', problems: ['name_missing', 'team_missing'] },
+      reason: {
+        kind: 'factory-invalid',
+        problems: ['name_missing', 'alias_missing', 'team_missing'],
+      },
     });
     const filled = withTeam(withName(draft, 'Releases'), 't-1');
     expect(canContinue('details', filled, { teams })).toEqual({ ok: true });
+    expect(canContinue('details', withAlias(filled, 'Re leases'), { teams })).toEqual({
+      ok: false,
+      reason: { kind: 'factory-invalid', problems: ['alias_invalid'] },
+    });
   });
 
   it('validates factory name and team on goal when inlineDetails is active', () => {
     const draft = withOrigin(newOnboardingDraft([general]), scratch);
     expect(canContinue('goal', draft, { teams: [general], inlineDetails: true })).toEqual({
       ok: false,
-      reason: { kind: 'factory-invalid', problems: ['name_missing'] },
+      reason: { kind: 'factory-invalid', problems: ['name_missing', 'alias_missing'] },
     });
     expect(
       canContinue('goal', withName(draft, 'Releases'), { teams: [general], inlineDetails: true }),
@@ -306,80 +387,136 @@ describe('leaving a step', () => {
 });
 
 describe('the files', () => {
-  it('keeps every file as written on Claude', () => {
+  it('keeps every agent as written on Claude', () => {
     expect(applyHarness(reviewTeam.files, 'claude')).toEqual(reviewTeam.files);
   });
 
-  it('puts every agent on Codex and drops its Claude model', () => {
+  it('drops an agent’s Claude model on Codex, and writes no harness into it', () => {
     const files = applyHarness(reviewTeam.files, 'codex');
     expect(contentOf(files, 'agents/reviewer/agent.md')).toBe(`---
 description: Reviews changes.
 agentType: REVIEW
-harness: codex
 ---
 Review the change carefully.
 `);
     expect(contentOf(files, 'automations/review/automation.md')).toBe(AUTOMATION);
-    expect(checkFactory(files)).toEqual([]);
   });
 
-  it('sets Codex once over a harness already named', () => {
-    const named = [
-      {
-        path: 'agents/a/agent.md',
-        content: '---\ndescription: A.\nharness: claude\nagentType: ORCHESTRATOR\n---\nBody.\n',
-      },
-    ];
-    expect(contentOf(applyHarness(named, 'codex'), 'agents/a/agent.md')).toBe(
-      '---\ndescription: A.\nagentType: ORCHESTRATOR\nharness: codex\n---\nBody.\n',
+  it('keeps a model Codex runs, and an agent on a harness of its own, as written', () => {
+    const agent = (front: string) => ({
+      path: 'agents/a/agent.md',
+      content: `---\ndescription: A.\nagentType: ORCHESTRATOR\n${front}---\nBody.\n`,
+    });
+    const onCodex = (front: string) =>
+      contentOf(applyHarness([agent(front)], 'codex'), 'agents/a/agent.md');
+    expect(onCodex('model: gpt-5-codex\n')).toBe(agent('model: gpt-5-codex\n').content);
+    const onClaude = 'harness: claude\nmodel: claude-opus-5-5\n';
+    expect(onCodex(onClaude)).toBe(agent(onClaude).content);
+    expect(onCodex('harness: codex\nmodel: "claude-opus-5-5"\n')).toBe(
+      agent('harness: codex\n').content,
     );
+    expect(onCodex('model: opus\n')).toBe(agent('').content);
   });
 
-  it('writes a factory.yml listing the repositories', () => {
-    const files = applyRepositories(reviewTeam.files, ['sprocket/catalog-portal', 'sprocket/api']);
+  it('names the factory in a new factory.yml for scratch, its orchestrator on Sonnet by default', () => {
+    const files = filesFor(scratch, { harness: 'claude', repositories: [] }, reviews);
     expect(contentOf(files, 'factory.yml')).toBe(
-      'version: 1\nrepos:\n  - sprocket/catalog-portal\n  - sprocket/api\n',
+      `${NEW_YML_HEAD}repos: []\n${NEW_YML_DEFAULTS}defaults:\n  harness: claude\n  model: ${SCRATCH_MODEL}\n`,
+    );
+    expect(SCRATCH_MODEL).toBe('claude-sonnet-5-5');
+  });
+
+  it('sets Codex as the default harness with no model, for scratch and a template alike', () => {
+    const scratchYml = contentOf(
+      filesFor(scratch, { harness: 'codex', repositories: [] }, reviews),
+      'factory.yml',
+    );
+    const expected = `${NEW_YML_HEAD}repos: []\n${NEW_YML_DEFAULTS}defaults:\n  harness: codex\n`;
+    expect(scratchYml).toBe(expected);
+    const files = filesFor(named, { harness: 'codex', repositories: [] }, reviews);
+    expect(contentOf(files, 'factory.yml')).toBe(expected);
+    // Every agent then runs Codex's default: no Claude model is left anywhere.
+    for (const file of files) expect(file.content, file.path).not.toMatch(/^\s*model:/m);
+    expect(checkFactory(files)).toEqual([]);
+  });
+
+  it('keeps a template’s own factory.yml on Claude, naming the factory as it is made', () => {
+    const files = filesFor(named, { harness: 'claude', repositories: [] }, reviews);
+    expect(contentOf(files, 'factory.yml')).toBe(
+      TEMPLATE_YML.replace('name: Code review team', 'name: Reviews').replace(
+        'alias: code-review-team',
+        'alias: reviews',
+      ),
+    );
+    expect(files.map((file) => file.path)).toEqual(namedTeam.files.map((file) => file.path));
+    expect(contentOf(files, 'agents/reviewer/agent.md')).toBe(REVIEWER);
+    expect(checkFactory(files)).toEqual([]);
+  });
+
+  it('gives a template with no factory.yml one naming the factory, with no model of scratch’s', () => {
+    const files = filesFor(review, { harness: 'claude', repositories: [] }, reviews);
+    expect(contentOf(files, 'factory.yml')).toBe(
+      `${NEW_YML_HEAD}repos: []\n${NEW_YML_DEFAULTS}defaults:\n  harness: claude\n`,
     );
     expect(checkFactory(files)).toEqual([]);
   });
 
-  it('leaves the files alone with no repository and no factory.yml', () => {
-    expect(applyRepositories(reviewTeam.files, [])).toEqual(reviewTeam.files);
+  it('lists the repositories in factory.yml’s repos:', () => {
+    const files = filesFor(
+      named,
+      { harness: 'claude', repositories: ['sprocket/catalog-portal', 'sprocket/api'] },
+      reviews,
+    );
+    expect(contentOf(files, 'factory.yml')).toContain(
+      '# the first.\nrepos:\n  - sprocket/catalog-portal\n  - sprocket/api\n# Settings',
+    );
+    expect(checkFactory(files)).toEqual([]);
   });
 
-  it('replaces an existing repos: list and keeps the other lines', () => {
+  it('leaves the files alone with no factory.yml', () => {
+    expect(applyRepositories(reviewTeam.files, ['sprocket/catalog-portal'])).toEqual(
+      reviewTeam.files,
+    );
+  });
+
+  it('replaces an existing repos: list, writes [] for none, and keeps the other lines', () => {
     const yml = (content: string) => [{ path: 'factory.yml', content }];
-    const block = '# The team.\nversion: 1\nrepos:\n  - sprocket/old\n\n  - sprocket/older\n';
+    const block = '# The team.\nversion: 2\nrepos:\n  - sprocket/old\n\n  - sprocket/older\n';
     expect(contentOf(applyRepositories(yml(block), ['sprocket/new']), 'factory.yml')).toBe(
-      '# The team.\nversion: 1\nrepos:\n  - sprocket/new\n',
+      '# The team.\nversion: 2\nrepos:\n  - sprocket/new\n',
     );
-    const flow = 'version: 1\nrepos: [sprocket/old]\n# kept\n';
+    expect(contentOf(applyRepositories(yml(block), []), 'factory.yml')).toBe(
+      '# The team.\nversion: 2\nrepos: []\n',
+    );
+    const flow = 'version: 2\nrepos: [sprocket/old]\n# kept\n';
     expect(contentOf(applyRepositories(yml(flow), ['sprocket/new']), 'factory.yml')).toBe(
-      'version: 1\nrepos:\n  - sprocket/new\n# kept\n',
+      'version: 2\nrepos:\n  - sprocket/new\n# kept\n',
     );
-    expect(contentOf(applyRepositories(yml(flow), []), 'factory.yml')).toBe('version: 1\n# kept\n');
-    expect(contentOf(applyRepositories(yml('version: 1\n'), ['sprocket/new']), 'factory.yml')).toBe(
-      'version: 1\nrepos:\n  - sprocket/new\n',
+    expect(contentOf(applyRepositories(yml('version: 2\n'), ['sprocket/new']), 'factory.yml')).toBe(
+      'version: 2\nrepos:\n  - sprocket/new\n',
     );
-    const written = applyRepositories(yml(block), ['sprocket/new']);
-    expect(checkFactory([...written, ...reviewTeam.files])).toEqual([]);
   });
 
-  it('applies the harness and the repositories together', () => {
-    const files = filesFor(review, { harness: 'codex', repositories: ['sprocket/catalog-portal'] });
+  it('applies the harness, the name and the repositories together', () => {
+    const files = filesFor(
+      review,
+      { harness: 'codex', repositories: ['sprocket/catalog-portal'] },
+      reviews,
+    );
     expect(files.map((file) => file.path).sort()).toEqual([
       'agents/orchestrator/agent.md',
       'agents/reviewer/agent.md',
       'automations/review/automation.md',
       'factory.yml',
     ]);
-    expect(contentOf(files, 'agents/orchestrator/agent.md')).toContain('harness: codex');
+    expect(contentOf(files, 'agents/orchestrator/agent.md')).not.toMatch(/^(harness|model):/m);
+    expect(contentOf(files, 'factory.yml')).toContain('alias: reviews\n');
     expect(checkFactory(files)).toEqual([]);
   });
 });
 
 describe('making the factory', () => {
-  const files = filesFor(review, { harness: 'claude', repositories: [] });
+  const files = filesFor(review, { harness: 'claude', repositories: [] }, reviews);
   const run = (...events: Array<Parameters<typeof creationAfter>[1]>): Creation =>
     events.reduce(creationAfter, IDLE);
   const unavailable: FactorySave = { kind: 'unavailable' };
@@ -475,6 +612,7 @@ describe('making the factory', () => {
     expect(refused).toEqual({ kind: 'create-failed', reason: { kind: 'name-taken' } });
     expect(factoryOf(refused)).toBeNull();
     expect(CREATE_REFUSAL_STEP['name-taken']).toBe('details');
+    expect(CREATE_REFUSAL_STEP['alias-taken']).toBe('details');
     expect(CREATE_REFUSAL_STEP.unavailable).toBe('model');
     expect(creationAfter(refused, { kind: 'create', files }).kind).toBe('creating');
   });
@@ -489,6 +627,15 @@ describe('making the factory', () => {
   it('says each failure in words', () => {
     expect(createRefusalWords({ kind: 'name-taken' })).toBe(
       'Another factory already has that name.',
+    );
+    expect(createRefusalWords({ kind: 'alias-taken' })).toBe(
+      'Another factory already has that alias.',
+    );
+    expect(createRefusalWords({ kind: 'invalid', problems: ['alias_invalid'] })).toBe(
+      'Use lowercase letters, digits, dashes and underscores, starting with a letter or a digit.',
+    );
+    expect(fillRefusalWords({ kind: 'alias-taken' })).toBe(
+      'The factory is made, but its files weren’t saved: their factory.yml gives it an alias another factory has. Open its definition to change it.',
     );
     expect(fillRefusalWords({ kind: 'invalid', issues: [{ message: 'x', path: '' }] })).toBe(
       'The factory is made, but its files have 1 problem, so they weren’t saved. Open its definition to fix them.',

@@ -10,6 +10,7 @@ import { listRuns, readRun } from './runs.js';
 import { seedEveryWorkspace } from './seedDemoRuns.js';
 import { callerAs as caller, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
+import { factoryMaking } from '../domain/factory.test-helpers.js';
 
 let db: Database;
 let close: () => Promise<void>;
@@ -95,11 +96,10 @@ describe('seedEveryWorkspace', () => {
     await makeTestWorkspace(db, membership, 'acme', [['person-dana', 'owner']]);
     const platform = await teams.create('acme', 'Platform');
     if (platform === 'name-taken') throw new Error('Platform was taken');
-    const made = await factories.create('acme', {
-      name: 'Code reviews',
-      teamId: platform.id,
-      personId: 'person-dana',
-    });
+    const made = await factories.create(
+      'acme',
+      factoryMaking('Code reviews', platform.id, 'person-dana'),
+    );
     if (typeof made === 'string') throw new Error(`not made: ${made}`);
 
     expect(await seedEveryWorkspace(ports(), NOW)).toEqual([

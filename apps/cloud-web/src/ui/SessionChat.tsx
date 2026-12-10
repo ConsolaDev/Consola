@@ -77,6 +77,7 @@ export function SessionChat({
   ended,
   connect,
   agent = null,
+  agentModelFrom = 'agent',
   request = null,
   readsLinks,
   onConversation,
@@ -93,6 +94,11 @@ export function SessionChat({
    * composer says the model and where it is set, and offers no other.
    */
   agent?: string | null;
+  /**
+   * Where that agent's model is set, as the run's reading of its agents says (`RunAgent`): its
+   * file, `factory.yml`'s defaults, or neither. Its file until the run is read.
+   */
+  agentModelFrom?: 'agent' | 'defaults' | null;
   /**
    * How an agent run's first message reads (`requestFramingOf`): Consola's prompt to its
    * orchestrator, introduced by what started the run, the prompt folded. None for a person's own.
@@ -147,6 +153,7 @@ export function SessionChat({
           sessionId={sessionId}
           workspaceId={workspaceId}
           agent={agent}
+          agentModelFrom={agentModelFrom}
           request={request}
           ended={ended}
           readsLinks={readsLinks}
@@ -208,6 +215,7 @@ function ChatView({
   sessionId,
   workspaceId,
   agent,
+  agentModelFrom,
   request,
   ended,
   readsLinks,
@@ -218,6 +226,7 @@ function ChatView({
   sessionId: string;
   workspaceId: string;
   agent: string | null;
+  agentModelFrom: 'agent' | 'defaults' | null;
   request: RequestFraming | null;
   ended: boolean;
   readsLinks: boolean;
@@ -263,6 +272,7 @@ function ChatView({
     <ModelControls
       view={view}
       agent={agent}
+      agentModelFrom={agentModelFrom}
       selection={modelSelection ?? view.threadModel}
       onPick={setPicked}
       favourites={favourites}
@@ -548,14 +558,15 @@ function ConnectionLine({
 }
 
 /**
- * What the composer's bottom row says of the model: an agent run's, said with the file that sets
- * it; for a person's session, the picker of the thread's own provider's models (a session keeps
+ * What the composer's bottom row says of the model: an agent run's, said with where it is set
+ * (its file, or `factory.yml`'s defaults); for a person's session, the picker of the thread's own provider's models (a session keeps
  * its harness), with the thread's access mode said beside it. Nothing until the thread and its
  * provider are known.
  */
 function ModelControls({
   view,
   agent,
+  agentModelFrom,
   selection,
   onPick,
   favourites,
@@ -563,6 +574,7 @@ function ModelControls({
 }: {
   view: SessionChatView;
   agent: string | null;
+  agentModelFrom: 'agent' | 'defaults' | null;
   selection: ModelPickerProps['selection'] | null;
   onPick: (picked: ModelPickerProps['selection']) => void;
   favourites: NonNullable<ModelPickerProps['favourites']>;
@@ -575,7 +587,7 @@ function ModelControls({
       <ModelLabel
         providers={provider === null ? [] : [provider]}
         selection={threadModel}
-        note={agentModelNote(agent)}
+        note={agentModelNote(agent, agentModelFrom)}
         description={AGENT_MODEL_WORDS}
       />
     );

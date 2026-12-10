@@ -5,7 +5,13 @@ import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
 import { fileGroups } from '../domain/factories';
 import type { FileEntry, SkillGroup } from '../domain/factories';
 import type { FileMark } from '../domain/factoryDraft';
-import { kindOfPath, NEW_KINDS, namingParts, namingStart } from '../domain/factoryKinds';
+import {
+  fileActionsOf,
+  kindOfPath,
+  NEW_KINDS,
+  namingParts,
+  namingStart,
+} from '../domain/factoryKinds';
 import type { NameCheck, NamingTarget, NewKind } from '../domain/factoryKinds';
 import {
   moreLabel,
@@ -44,8 +50,9 @@ const FOLDER_KINDS: Record<string, NewKind> = {
  * it. Making or renaming opens a naming field in place, the path's fixed parts around it and one
  * sentence under it (`nameSentence`), its description; Enter takes a name only once it is fine,
  * Escape cancels, as does leaving the field with nothing new typed. Each file's ⋯, also on a
- * right-click, renames or deletes it (`factory.yml` only deletes, a skill's `SKILL.md` neither: the
- * skill's own ⋯ acts on its folder); F2 and Delete do the same on the row with the keyboard.
+ * right-click, renames or deletes it, as `fileActionsOf` says: `factory.yml` neither, since every
+ * factory holds it, a skill's `SKILL.md` neither (the skill's own ⋯ acts on its folder), a file
+ * the team does not read only Delete; F2 and Delete do the same on the row with the keyboard.
  * Deleted files wait at the foot, under "Removed on save", with Restore.
  *
  * Each file says what Save will do to it: a dot once its text changed, "new" for one the saved
@@ -141,21 +148,20 @@ export const FactoryFileTree = forwardRef<
     />
   );
 
-  const rowActions = (path: string): Action[] => {
-    const kind = kindOfPath(path);
-    if (kind === 'skill') return [];
-    const remove: Action = {
-      label: 'Delete',
-      danger: true,
-      onSelect: () =>
-        removing(
-          (row) => row === path,
-          () => props.onRemove(path),
-        ),
-    };
-    if (kind === 'factory' || kind === null) return [remove];
-    return [{ label: 'Rename', onSelect: () => onStartNaming({ type: 'rename', path }) }, remove];
-  };
+  const rowActions = (path: string): Action[] =>
+    fileActionsOf(path).map((action) =>
+      action === 'rename'
+        ? { label: 'Rename', onSelect: () => onStartNaming({ type: 'rename', path }) }
+        : {
+            label: 'Delete',
+            danger: true,
+            onSelect: () =>
+              removing(
+                (row) => row === path,
+                () => props.onRemove(path),
+              ),
+          },
+    );
 
   const fileRow = (file: FileEntry) => {
     if (naming?.target.type === 'rename' && naming.target.path === file.path) {
@@ -306,7 +312,10 @@ export const FactoryFileTree = forwardRef<
 /** A choice in a row's menus. */
 type Action = { label: string; danger?: boolean; onSelect: () => void };
 
-/** The + at the tree's top: every kind, and `factory.yml` while the factory has none. */
+/**
+ * The + at the tree's top: every kind, and `factory.yml` while the factory has none (one made
+ * before every factory had one).
+ */
 function NewMenu({
   canAddFactoryYml,
   onStartNaming,

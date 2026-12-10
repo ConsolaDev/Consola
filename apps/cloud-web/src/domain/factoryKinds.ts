@@ -11,10 +11,12 @@ import type { FactoryDraft } from './factoryDraft';
  * events to; the automation's skeleton starts nothing until the person turns it on
  * (`enabled: false`).
  *
+ * `factory.yml` is no kind a person names: every factory holds one, naming it, so it is never
+ * renamed or deleted here, and one is added only to a factory made before that (`factoryYml.ts`).
+ *
  * The name rule is the narrowest of factory-spec's (an agent's or automation's folder,
- * `TEAM_NAME_PATTERN`, and a skill's, `AUTOMATION_NAME_PATTERN`), copied so the page's bundle does
- * not load factory-spec before the checker is wanted; `factoryKinds.test.ts` pins the copy against
- * the checker for every kind a name makes.
+ * `TEAM_NAME_PATTERN`, and a skill's, `AUTOMATION_NAME_PATTERN`), so one name is good for every
+ * kind; `factoryKinds.test.ts` pins it against the checker for every kind a name makes.
  */
 
 /** An agent's, automation's or skill's name: its folder's. */
@@ -76,12 +78,6 @@ export function holdsAgent(paths: Iterable<string>): boolean {
   return false;
 }
 
-export const FACTORY_YML_SKELETON = `# The repositories this factory works in, as owner/name. A session works in
-# the first; with none listed, its agents start in an empty folder.
-version: 1
-repos: []
-`;
-
 // A body is a paragraph on one line, as the editor's rendered view reads it best.
 const AUTOMATION_SKELETON = `---
 # Starts nothing until you set enabled: true.
@@ -124,13 +120,11 @@ How to do it, step by step.
  * dispatches.
  */
 export function skeletonFor(
-  kind: NewKind | 'factory' | 'skill-file',
+  kind: NewKind | 'skill-file',
   name: string,
   { firstAgent = false }: { firstAgent?: boolean } = {},
 ): string {
   switch (kind) {
-    case 'factory':
-      return FACTORY_YML_SKELETON;
     case 'automation':
       return AUTOMATION_SKELETON;
     case 'agent':
@@ -140,6 +134,21 @@ export function skeletonFor(
     case 'skill-file':
       return '';
   }
+}
+
+/** What a file's ⋯ (and its right-click, F2 and Delete) does to it. */
+export type FileAction = 'rename' | 'delete';
+
+/**
+ * What a file's menu offers: `factory.yml` nothing, since every factory holds it and it names the
+ * factory; a skill's `SKILL.md` nothing either, its skill's own menu acting on the folder; a file
+ * the team does not read (a steps file among them) only Delete; any other file both.
+ */
+export function fileActionsOf(path: string): readonly FileAction[] {
+  const kind = kindOfPath(path);
+  if (kind === 'factory' || kind === 'skill') return [];
+  if (kind === null) return ['delete'];
+  return ['rename', 'delete'];
 }
 
 /**

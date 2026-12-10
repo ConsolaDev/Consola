@@ -1,11 +1,12 @@
 import type { components } from './apiContract';
+import { ALIAS_TAKEN_IN_FILE, NAME_TAKEN_IN_FILE } from './factoryMessages';
 
 /**
  * What is wrong with a factory's files, wherever it was found: by the page's own check as the
  * person edits (`factoryCheck.ts`, factory-spec's parser in the browser) or in the API's answer
- * to a save (`invalid_files`). Both speak factory-spec's issues, so they read alike. This module
- * is light on purpose: it does not import the parser, so the page can say the API's answer
- * without loading it.
+ * to a save (`invalid_files`, and a `factory.yml` naming the factory as another is named). Both
+ * speak factory-spec's issues, so they read alike. This module does not import the parser: it says
+ * the API's answer as it comes.
  */
 
 /** A problem with the files, as the factory schema words it. */
@@ -109,4 +110,28 @@ export function messageParts(message: string): MessagePart[] {
   return parts
     .map((text, index) => ({ text, code: index % 2 === 1 }))
     .filter((part) => part.text !== '');
+}
+
+/** The line of a top-level key of a YAML text, from 1, or null where it holds none. */
+function keyLine(text: string, key: string): number | null {
+  const at = text.split('\n').findIndex((line) => new RegExp(`^["']?${key}["']?\\s*:`).test(line));
+  return at === -1 ? null : at + 1;
+}
+
+/**
+ * A save refused because `factory.yml` (its text, `factoryYml`) gives the factory a name or an
+ * alias another factory of the workspace has (`name_taken`, `alias_taken`): a problem on that
+ * key's line, which the page lists with the API's other findings, so the person opens the file
+ * where it is.
+ */
+export function takenProblem(
+  which: 'name' | 'alias',
+  factoryYml: string | undefined,
+): FactoryProblem {
+  return {
+    message: which === 'name' ? NAME_TAKEN_IN_FILE : ALIAS_TAKEN_IN_FILE,
+    file: 'factory.yml',
+    line: factoryYml === undefined ? null : keyLine(factoryYml, which),
+    cause: null,
+  };
 }

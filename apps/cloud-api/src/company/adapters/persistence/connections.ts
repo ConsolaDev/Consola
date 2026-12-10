@@ -16,7 +16,7 @@ import {
   mcpCalls,
 } from './connectionTables.js';
 import type { Database } from './database.js';
-import { UNIQUE_VIOLATION, failedWith } from './sqlState.js';
+import { UNIQUE_VIOLATION, brokenConstraint, failedWith } from './sqlState.js';
 
 /** The one secret an MCP connection holds. */
 const SECRET_ROLE = 'bot';
@@ -57,18 +57,6 @@ function settingsParse(text: string): boolean {
   } catch {
     return false;
   }
-}
-
-/** The name of the constraint a failed statement broke, read through its causes. */
-function brokenConstraint(error: unknown): string | null {
-  let current = error;
-  for (let depth = 0; current instanceof Error && depth < 5; depth++) {
-    const named = current as { constraint?: unknown; constraint_name?: unknown };
-    if (typeof named.constraint === 'string') return named.constraint;
-    if (typeof named.constraint_name === 'string') return named.constraint_name;
-    current = current.cause;
-  }
-  return null;
 }
 
 const NAME_INDEXES = new Set(['connection_workspace_name', 'connection_factory_name']);

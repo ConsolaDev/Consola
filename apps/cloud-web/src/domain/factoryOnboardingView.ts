@@ -1,3 +1,4 @@
+import { agentHarnessOf, agentModelOf, parseAgentTeam } from '@consola/factory-spec';
 import type { Connections } from './connections';
 import { hashOfConnectionPage } from './connectionsCatalogue';
 import { filesFor, SCRATCH, STEP_PHASE } from './factoryOnboarding';
@@ -192,33 +193,38 @@ export function keyHelpOf(keys: ModelKeys | null, harness: Harness): KeyHelp {
   return keys.canManage ? 'enter' : 'ask';
 }
 
-/** The model an agent runs on: a Claude model the file names, or the harness's own default. */
+/** The model an agent runs on: one its files name, or the harness's own default. */
 export type AgentModel = { kind: 'named'; name: string } | { kind: 'default'; harness: Harness };
 
 export type PreviewAgent = OnboardingTemplate['agents'][number] & { model: AgentModel };
 
-const MODEL_IN_FRONTMATTER = /^model\s*:\s*["']?([^"'\s#]+)/m;
-
-function modelOfFile(content: string): string | null {
-  const [, frontmatter] = content.split(/^---\s*$/m);
-  if (frontmatter === undefined) return null;
-  return MODEL_IN_FRONTMATTER.exec(frontmatter)?.[1] ?? null;
-}
+/**
+ * What names the factory in the files `agentModelsOf` reads: any name and alias would do, since
+ * the models an agent runs on never depend on them.
+ */
+const ANY_FACTORY = { name: 'Factory', alias: 'factory' } as const;
 
 /**
  * The origin's agents, each with the model it will run on, read from the very files the factory
- * is made with: on Codex every agent runs Codex's default, since its files name no model then.
+ * is made with, as a run reads them (factory-spec's `agentModelOf`): its own `model:`, else
+ * `factory.yml`'s `defaults.model` on its harness, else the harness's default. On Codex every
+ * agent runs Codex's default, since its files and `factory.yml` name no Claude model then.
  */
 export function agentModelsOf(origin: Origin, harness: Harness): PreviewAgent[] {
   const view = origin.kind === 'scratch' ? SCRATCH : origin.template;
-  const files = filesFor(origin, { harness, repositories: [] });
+  const { team } = parseAgentTeam(filesFor(origin, { harness, repositories: [] }, ANY_FACTORY));
+  // Every agent of a run shares its session, so runs on its first agent's harness.
+  const lead = team.orchestrator ?? team.agents[0];
+  const runHarness = lead ? agentHarnessOf(team, lead) : harness;
   return view.agents.map((agent) => {
-    const file = files.find((each) => each.path === `agents/${agent.name}/agent.md`);
-    const model = file ? modelOfFile(file.content) : null;
+    const read = team.agents.find((each) => each.name === agent.name);
+    const model = read ? agentModelOf(team, read, runHarness) : undefined;
     return {
       ...agent,
       model:
-        model === null ? { kind: 'default', harness } : { kind: 'named', name: modelName(model) },
+        model === undefined
+          ? { kind: 'default', harness: runHarness }
+          : { kind: 'named', name: modelName(model.model) },
     };
   });
 }

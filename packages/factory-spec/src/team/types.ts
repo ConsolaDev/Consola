@@ -23,13 +23,23 @@ export type AgentType =
   | 'REVIEW'
   | 'VERIFY';
 
+/** A harness an agent of a team runs on: Claude Code's CLI or Codex's. */
+export type AgentHarness = 'claude' | 'codex';
+
 export type TeamAgent = {
   name: string;
   description: string;
   agentType: AgentType;
-  /** Passed through as written. */
+  /**
+   * The model its own `agent.md` names, as written. What it runs on is this, or else
+   * `factory.yml`'s default on that default's harness (`agentModelOf`).
+   */
   model?: string;
-  harness?: 'claude' | 'codex';
+  /**
+   * The harness its own `agent.md` names, as written. What it runs on is this, or else
+   * `factory.yml`'s default, or else `claude` (`agentHarnessOf`).
+   */
+  harness?: AgentHarness;
   /**
    * Who may dispatch this agent. Absent: only the orchestrator may dispatch a non-orchestrator agent, and
    * nobody an orchestrator. `[]`: nobody. A list: only those agents.
@@ -80,11 +90,39 @@ export type AgentTeam = {
   skills: TeamSkill[];
   orchestrator?: TeamAgent;
   /**
-   * `factory.yml`'s `repos:`, each `owner/name`, in the order written, as the steps design reads it
-   * (`factoryRepositories`). A request that names no repository, such as one from Slack, works in
-   * the first. Empty when the factory lists none: such a request then works in no repository.
+   * `factory.yml`'s `repos:`, each `owner/name`, in the order written (`factoryRepositories`). A
+   * request that names no repository, such as one from Slack, works in the first. Empty when the
+   * factory lists none: such a request then works in no repository.
    */
   repositories: string[];
+  /**
+   * `factory.yml`'s `defaults:`, what every agent gets unless its own `agent.md` sets it
+   * (`agentHarnessOf`, `agentModelOf`). Empty with no `factory.yml`, one written before version 2,
+   * or one that cannot be read.
+   */
+  defaults: FactoryDefaults;
+};
+
+/** Settings every agent of a factory gets unless its own `agent.md` sets them. */
+export type FactoryDefaults = {
+  /** The harness an agent whose `agent.md` names none runs on; `claude` with none. */
+  harness?: AgentHarness;
+  /**
+   * A model of `harness`: what an agent whose `agent.md` names no model runs on, when the run is
+   * on `harness`. On another harness, or with no `harness` (which the stored check refuses), that
+   * harness's default runs instead.
+   */
+  model?: string;
+};
+
+/** The model an agent runs on, and where that is set (`agentModelOf`). */
+export type AgentModel = {
+  model: string;
+  /**
+   * `agent`: its own `agent.md`'s `model:`. `defaults`: `factory.yml`'s `defaults.model`, on
+   * `defaults.harness`.
+   */
+  from: 'agent' | 'defaults';
 };
 
 /** The facts of a GitHub `pull_request` webhook event that matching and prompts read. */
@@ -182,8 +220,16 @@ export type AgentRunPlan = {
   agent: string;
   /** Its whole first message. */
   prompt: string;
+  /**
+   * The model it runs on (`agentModelOf`) on the run's harness, its own (`agentHarnessOf`): its own
+   * `agent.md`'s, else `factory.yml`'s default when the run is on the default's harness. Absent
+   * otherwise: the harness's default.
+   */
   model?: string;
-  /** Who it may dispatch, each with its composed standing preamble. */
+  /**
+   * Who it may dispatch, each with its composed standing preamble and its model, as `model` is:
+   * every agent of a run runs on the run's harness, whatever its own `agent.md` names.
+   */
   agents: Array<{ name: string; description: string; instructions: string; model?: string }>;
   /** Every skill file and every `agents/<name>/agent.md`, by factory-relative path. */
   files: TeamFile[];

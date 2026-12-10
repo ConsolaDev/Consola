@@ -545,16 +545,19 @@ they see or move one there.
 | Route | Does |
 | --- | --- |
 | `GET /api/factories` | the factories the caller sees |
-| `POST /api/factories` `{"name","teamId"}` | make a blank factory, owned by the team: its first version holds no files |
+| `POST /api/factories` `{"name","alias","teamId"}` | make a factory, owned by the team: its first version holds a `factory.yml` naming it, alone |
 | `GET /api/factories/{factoryId}` | the factory, and its latest version with its files |
-| `PATCH /api/factories/{factoryId}` `{"name"?,"teamId"?}` | rename it, move it to another team, or both at once |
+| `PATCH /api/factories/{factoryId}` `{"name"?,"alias"?,"teamId"?}` | rename it, give it another alias, move it to another team, or any of them at once; a new name or alias is saved as the next version, `factory.yml` renamed |
 | `GET /api/factories/{factoryId}/versions/{version}` | one version, an earlier one or the latest |
 | `POST /api/factories/{factoryId}/versions` `{"baseVersion","files"}` | save the files as the next version |
 
 A save is refused with every problem factory-spec's `checkAgentTeamFiles`
 finds, each naming its file (400 `invalid_files`; the old steps format's
-files are among them), and when `baseVersion` is no longer the latest
-(409 `version_moved`, with the latest). The tables are `factory`,
+files are among them, and a set with no `factory.yml` in the current
+version), when `baseVersion` is no longer the latest (409 `version_moved`,
+with the latest), and when its `factory.yml` names the factory as another of
+the workspace is named (409 `name_taken`, `alias_taken`). A save takes the
+name and alias its `factory.yml` gives. The tables are `factory`,
 `factory_version` and `factory_file`.
 
 Runs are the agent runs of each factory: a request handed to an agent of its

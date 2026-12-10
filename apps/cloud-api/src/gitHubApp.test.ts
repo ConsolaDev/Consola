@@ -1879,7 +1879,7 @@ describe("GitHub's webhooks", () => {
       const made = await send(
         'POST',
         '/api/factories',
-        { name: 'Reviews', teamId: first?.id },
+        { name: 'Reviews', alias: 'reviews', teamId: first?.id },
         sprocket.headers,
       );
       expect(made.status).toBe(201);

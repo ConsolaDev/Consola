@@ -26,6 +26,7 @@ import {
   STEP_PHASE,
   stepsFor,
   viewOf,
+  withAlias,
   withHarness,
   withName,
   withOrigin,
@@ -505,7 +506,8 @@ export function FactoryOnboardingFlow({
       if (!saved) return;
     }
     setCreateRefused(null);
-    dispatch({ kind: 'create', files: filesFor(draft.origin, draft) });
+    // Its factory.yml names it as the API is asked to make it, so the save renames nothing.
+    dispatch({ kind: 'create', files: filesFor(draft.origin, draft, checked.factory) });
     const answer = await factoriesService.createFactory(workspace, checked.factory);
     const next = dispatch({ kind: 'create-answered', answer });
     if (next.kind === 'create-failed') {
@@ -743,11 +745,13 @@ export function FactoryOnboardingFlow({
               <DetailsStep
                 headingId={headingId}
                 name={draft.name}
+                alias={draft.alias}
                 teamId={draft.teamId}
                 teams={teams}
                 problems={detailProblems}
                 apiWords={createDetailWords}
                 onName={(name) => change(withName(draft, name))}
+                onAlias={(alias) => change(withAlias(draft, alias))}
                 onTeam={(teamId) => change(withTeam(draft, teamId))}
               />
             )}

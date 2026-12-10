@@ -4,6 +4,12 @@ import { agentModelNote, failedWords } from './cloudSessionMessages';
 describe("where an agent run's model is set", () => {
   it("is its agent's file in the factory", () => {
     expect(agentModelNote('orchestrator')).toBe('set in agents/orchestrator/agent.md');
+    expect(agentModelNote('orchestrator', 'agent')).toBe('set in agents/orchestrator/agent.md');
+  });
+
+  it("is factory.yml's defaults where its file sets none, else the harness's default", () => {
+    expect(agentModelNote('orchestrator', 'defaults')).toBe('set in factory.yml’s defaults');
+    expect(agentModelNote('orchestrator', null)).toBe('the harness’s default');
   });
 });
 

@@ -10,6 +10,7 @@ import type { FactoryStore, TeamStore } from './ports.js';
 import { seedCodeReviewTeam, seedDemoAgentRun } from './seedTemplates.js';
 import { fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
+import { factoryMaking } from '../domain/factory.test-helpers.js';
 
 let db: Database;
 let close: () => Promise<void>;
@@ -75,11 +76,10 @@ describe('seedCodeReviewTeam', () => {
     await acme();
     const platform = await teams.create('acme', 'Platform');
     if (platform === 'name-taken') throw new Error('Platform was taken');
-    const theirs = await factories.create('acme', {
-      name: 'Code reviews',
-      teamId: platform.id,
-      personId: 'person-fay',
-    });
+    const theirs = await factories.create(
+      'acme',
+      factoryMaking('Code reviews', platform.id, 'person-fay'),
+    );
     if (typeof theirs === 'string') throw new Error(theirs);
     expect(await seedCodeReviewTeam({ teams, factories, membership }, 'acme')).toEqual({
       kind: 'taken',

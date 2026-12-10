@@ -1,3 +1,4 @@
+import { suggestFactoryAlias } from '@consola/factory-spec';
 import { describe, expect, it } from 'vitest';
 import { checkFactoryFiles } from './factory.js';
 import { FACTORY_TEMPLATES, factoryTemplate } from './factoryTemplates.js';
@@ -14,9 +15,12 @@ const automation = (name: string, front: string) => ({
 
 describe('FACTORY_TEMPLATES', () => {
   it.each(FACTORY_TEMPLATES.map((t) => [t.id, t] as const))(
-    '%s saves as it is: an agent team with no issue',
+    '%s saves as it is: an agent team with no issue, its factory.yml naming the template',
     (_, template) => {
-      expect(checkFactoryFiles(template.files)).toEqual({ ok: true });
+      expect(checkFactoryFiles(template.files)).toEqual({
+        ok: true,
+        identity: { name: template.name, alias: suggestFactoryAlias(template.name) },
+      });
     },
   );
 

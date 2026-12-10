@@ -17,6 +17,7 @@ import { createDrizzleStores } from '../persistence/stores.js';
 import { slackSignatures } from '../slack/eventSignatures.js';
 import { registerSlackEventRoutes, SLACK_EVENT_ROUTES } from './slackEvents.js';
 import { postSlackEvent } from './slackEventsContract.js';
+import { factoryMaking } from '../../domain/factory.test-helpers.js';
 
 // Slack's events route on an app of its own, as the composition registers it, on the real stores.
 // The whole API, with the front door, is the composition's suite (`src/slackEventsApp.test.ts`).
@@ -41,11 +42,10 @@ beforeEach(async () => {
   const { teams, factories } = createDrizzleStores(db);
   const [first] = await teams.list('sprocket');
   if (!first) throw new Error('Sprocket has no first team');
-  const made = await factories.create('sprocket', {
-    name: 'Code review',
-    teamId: first.id,
-    personId: 'person-dana',
-  });
+  const made = await factories.create(
+    'sprocket',
+    factoryMaking('Code review', first.id, 'person-dana'),
+  );
   if (typeof made === 'string') throw new Error(made);
   factory = made;
   lines = memoryLog();

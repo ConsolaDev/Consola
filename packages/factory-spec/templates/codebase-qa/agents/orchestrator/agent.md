@@ -1,7 +1,6 @@
 ---
 description: Answers questions about the repository from its code, and changes nothing.
 agentType: ORCHESTRATOR
-model: claude-sonnet-5-5
 ---
 # Codebase Q&A
 

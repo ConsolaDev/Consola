@@ -195,6 +195,19 @@ function namedIn(chat: ChatFacts): (slug: string) => string {
 /** What marks a model as what was requested, until a turn says what it ran on. */
 const REQUESTED = 'requested';
 
+/** Where the factory's defaults are set, as a sentence names them. */
+const DEFAULTS = 'factory.yml’s defaults';
+
+/**
+ * Who asks an agent to run on `model`, in a sentence: its own file, or the factory's defaults
+ * where its file names none (`modelFrom`). An answer from before the API said where is its file's.
+ */
+function askedFor(agent: RunAgent, model: string): string {
+  return agent.modelFrom === 'defaults'
+    ? `${DEFAULTS} ask for ${model}`
+    : `${agent.file} asks for ${model}`;
+}
+
 function modelFact(input: RunFactsInput, standing: Standing): Fact | null {
   const { detail, session, chat } = input;
   const { thread } = chat;
@@ -211,14 +224,19 @@ function modelFact(input: RunFactsInput, standing: Standing): Fact | null {
   if (ran !== undefined) {
     const unset =
       agent?.model === null ? ` ${agent.file} names none, so this is the harness’s default.` : '';
-    return fact(name(ran), `${ran}, as its last turn reported.${unset}`);
+    const defaults =
+      agent?.modelFrom === 'defaults' && agent.model !== null && sameModel(agent.model, ran)
+        ? ` ${DEFAULTS} ask for it: ${agent.file} names none.`
+        : '';
+    return fact(name(ran), `${ran}, as its last turn reported.${unset}${defaults}`);
   }
   const setTo = thread?.setTo?.model;
   if (setTo !== undefined) {
     return fact(`${name(setTo)} · ${REQUESTED}`, `${setTo}: no turn has reported its model yet.`);
   }
   if (agent && agent.model !== null) {
-    return fact(`${name(agent.model)} · ${REQUESTED}`, `${agent.file} asks for ${agent.model}.`);
+    const unset = agent.modelFrom === 'defaults' ? `: ${agent.file} names none` : '';
+    return fact(`${name(agent.model)} · ${REQUESTED}`, `${askedFor(agent, agent.model)}${unset}.`);
   }
   if (agent && session) {
     return fact(`${HARNESS_NAMES[session.harness]}’s default`, `${agent.file} names no model.`);
@@ -235,7 +253,7 @@ function modelNotes({ detail, chat }: RunFactsInput): string[] {
   const agent = agentNamed(detail.agents, detail.agent);
   const asked = agent?.model ?? null;
   if (agent && asked !== null && !sameModel(asked, ran)) {
-    notes.push(`${agent.file} asks for ${name(asked)}.`);
+    notes.push(`${askedFor(agent, name(asked))}.`);
   }
   const setTo = chat.thread?.setTo?.model;
   if (setTo !== undefined && !sameModel(setTo, ran) && !(asked && sameModel(asked, setTo))) {
@@ -488,11 +506,17 @@ export const CONVERSATION_LOST_WORDS =
 /** Under the agents a run dispatched: each has a conversation of its own, which Usage does not read. */
 export const DISPATCHED_NOT_COUNTED_WORDS = 'Usage doesn’t count what these agents used.';
 
-/** What a file asks an agent to run on, beside its report: what it ran on is not known here. */
-export function askedModelWords({ file, model }: RunAgent): string {
-  return model === null
-    ? `${file} names no model, so it was given the harness’s default.`
-    : `${file} asks for ${modelName(model)}.`;
+/**
+ * What an agent is asked to run on, beside its report: its file's model, or the factory's
+ * defaults' where its file names none and the run is on their harness. What it ran on is not
+ * known here.
+ */
+export function askedModelWords(agent: RunAgent): string {
+  const { file, model } = agent;
+  if (model === null) return `${file} names no model, so it was given the harness’s default.`;
+  return agent.modelFrom === 'defaults'
+    ? `${file} names no model, so ${askedFor(agent, modelName(model))}.`
+    : `${askedFor(agent, modelName(model))}.`;
 }
 
 /** Where an agent run works: one row of it, some a link. */

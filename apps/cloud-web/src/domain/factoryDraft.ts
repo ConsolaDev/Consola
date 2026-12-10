@@ -1,4 +1,5 @@
 import type { FactoryFile, FactoryVersion } from './factories';
+import { FACTORY_YML, withRenameCarried } from './factoryYml';
 
 /**
  * A person's changes to a factory's files, over the version they were made from: files edited,
@@ -344,7 +345,9 @@ function skillFolderOf(path: string): string | null {
  * named (`BroughtIn`).
  *
  * - A file the person did not touch takes their version, their adds and removals included.
- * - A file both changed keeps the person's text. One the person removed stays removed.
+ * - A file both changed keeps the person's text. One the person removed stays removed. In
+ *   `factory.yml`, a rename theirs made (from Settings, say) is carried into the person's text
+ *   wherever they left the name or alias as it was (`withRenameCarried`).
  * - A rename is followed as a rename: a file the person only renamed takes their text at its new
  *   name; one they renamed and edited keeps the person's text.
  * - A skill's folder renamed or removed takes the files their version adds inside it along.
@@ -387,8 +390,12 @@ export function broughtIn(draft: FactoryDraft, latest: Version): BroughtIn {
     } else if (there === saved) {
       live.push(file);
     } else if (edited) {
-      live.push(file);
-      if (file.content !== there) said.bothChanged.push(file.path);
+      const content =
+        file.path === FACTORY_YML && file.from === FACTORY_YML && saved !== undefined
+          ? withRenameCarried(file.content, saved, there)
+          : file.content;
+      live.push(content === file.content ? file : { ...file, content });
+      if (content !== there) said.bothChanged.push(file.path);
     } else {
       live.push({ ...file, content: there });
       said.followed.push(file.path);

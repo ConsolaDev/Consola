@@ -1,4 +1,4 @@
-import { hasAgentTeam, parseAgentTeam } from '@consola/factory-spec';
+import { agentHarnessOf, hasAgentTeam, parseAgentTeam } from '@consola/factory-spec';
 import type { AgentTeam, TeamAgent } from '@consola/factory-spec';
 import type { AgentRun, Harness } from '@consola/runner-protocol';
 import { agentRunRecord, FAILURE_WORDS } from '../domain/agentRun.js';
@@ -35,7 +35,10 @@ export type OrchestratorStart = {
    * token).
    */
   repository: string | null;
-  /** The orchestrator's harness, `claude` when it names none. */
+  /**
+   * The harness the orchestrator runs on, and so the session (`agentHarnessOf`): its own, else
+   * `factory.yml`'s `defaults.harness`, else `claude`.
+   */
   harness: Harness;
 };
 
@@ -63,8 +66,9 @@ export type OrchestratorRefusal =
  * 3. the request works in the first repository the factory lists (`factory.yml`'s `repos:`), or
  *    in none when it lists none;
  * 4. the pool's facts take it (`startRefusal`): a runner online, that repository covered, if
- *    there is one (in any case, answered as the facts spell it), a model key for the
- *    orchestrator's harness (`claude` when it names none), and a runner that runs it.
+ *    there is one (in any case, answered as the facts spell it), a model key for the harness the
+ *    orchestrator runs on (`agentHarnessOf`: its own, else `factory.yml`'s default, else
+ *    `claude`), and a runner that runs it.
  */
 export async function prepareOrchestratorStart(
   ports: Pick<AgentRunPorts, 'factories' | 'serversForRun' | 'pool'>,
@@ -91,7 +95,7 @@ export async function prepareOrchestratorStart(
   }
   // A factory that lists no repository works in none: nothing to clone, and no git token.
   const wanted = team.repositories.at(0) ?? null;
-  const harness = orchestrator.harness ?? 'claude';
+  const harness = agentHarnessOf(team, orchestrator);
   const facts = await ports.pool.startFacts(workspaceId);
   const refusal = startRefusal(facts, { repository: wanted, harness });
   if (refusal === 'no_model_key') return refuse({ kind: REFUSAL_CODES.no_model_key, harness });

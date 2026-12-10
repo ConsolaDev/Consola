@@ -1,4 +1,4 @@
-import { planAgentRun, planWebRequest } from '@consola/factory-spec';
+import { agentHarnessOf, planAgentRun, planWebRequest } from '@consola/factory-spec';
 import type {
   AgentRunPlaces,
   AgentTeam,
@@ -62,9 +62,14 @@ export function agentRunOrigin(
   };
 }
 
-/** The harness an agent run's first agent runs on: its own, or `claude` when it names none. */
+/**
+ * The harness an agent run's first agent runs on, and so the run (factory-spec's
+ * `agentHarnessOf`): its own `harness:`, else `factory.yml`'s `defaults.harness`, else `claude`.
+ * An automation's agent is always one of its team (`parseAgentTeam`); were it not, its plan
+ * refuses the run, and the run is said to be on the factory's default.
+ */
 export function agentRunHarness(team: AgentTeam, automation: TeamAutomation): Harness {
-  return team.agents.find((agent) => agent.name === automation.agent)?.harness ?? 'claude';
+  return agentHarnessOf(team, team.agents.find((agent) => agent.name === automation.agent) ?? {});
 }
 
 /** What a person's session with a factory is called when the first line of their message says nothing. */

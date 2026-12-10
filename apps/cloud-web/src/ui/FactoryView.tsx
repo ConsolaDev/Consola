@@ -20,7 +20,7 @@ import './FactoryView.css';
  * A factory's page, as the address names it (`#/factories/<id>/<page>`): a new session with it,
  * a centred column of its own (`FactorySessionPage`); its definition, which has the whole width
  * and a bar of its own; or its settings, under the factory's tile and name and a row of its facts
- * (its team, where its files come from). The factory is the one the panel's list holds (`useFactories`),
+ * (its alias, its team, where its files come from). The factory is the one the panel's list holds (`useFactories`),
  * so the two always agree: one missing from it is gone, or now belongs to a team the person is
  * not in, and the page says so. `onChanged` reads the list again.
  */
@@ -111,6 +111,12 @@ export function FactoryView({
         <div className="factory-head-text">
           <h1 className="factory-name">{factory.name}</h1>
           <div className="factory-facts">
+            {factory.alias !== '' && (
+              <span>
+                <span className="sr-only">Alias: </span>
+                {factory.alias}
+              </span>
+            )}
             <span>
               <span className="sr-only">Team: </span>
               {teamLabel(owningTeam(factory, state.teams))}

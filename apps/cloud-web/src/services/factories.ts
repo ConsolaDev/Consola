@@ -1,4 +1,4 @@
-import { isFactoryNameProblem } from '../domain/factories';
+import { isFactoryFieldProblem } from '../domain/factories';
 import type {
   FactoriesState,
   Factory,
@@ -26,17 +26,40 @@ import type { Refusal } from './workspaceCalls';
  * answer included, is `unavailable`.
  */
 
-/** Whether `value` has a factory's shape, as far as the page reads one. */
-function isFactory(value: unknown): value is Factory {
+/** A factory as an API may list one: with its alias, or, deployed before aliases, none. */
+type ListedFactory = Omit<Factory, 'alias'> & { alias?: string | null };
+
+/** Whether `value` has a factory's shape, as far as the page reads one, its alias or not. */
+function isListedFactory(value: unknown): value is ListedFactory {
   if (typeof value !== 'object' || value === null) return false;
-  const { id, name, teamId, source } = value as Record<string, unknown>;
+  const { id, name, alias, teamId, source } = value as Record<string, unknown>;
   return (
     typeof id === 'string' &&
     typeof name === 'string' &&
+    (alias === undefined || alias === null || typeof alias === 'string') &&
     typeof teamId === 'string' &&
     typeof source === 'object' &&
     source !== null
   );
+}
+
+/**
+ * `value` as a factory, as far as the page reads one, or null. Its alias is read leniently: an API
+ * deployed before aliases gives none, and a rolling deploy may serve the page from one for a
+ * moment, so a missing alias reads as unknown (`''`) and the list still shows. Nothing sends that
+ * back: a rename sends only the field the person typed, checked first (`checkFactoryAlias` refuses
+ * an empty one), and a `factory.yml` the page writes takes the alias the name suggests
+ * (`identityOf`).
+ */
+function factoryOf(value: unknown): Factory | null {
+  return isListedFactory(value) ? { ...value, alias: value.alias ?? '' } : null;
+}
+
+/** `values` as factories, when every one reads as one (`factoryOf`); else null. */
+function factoriesOf(values: unknown): Factory[] | null {
+  if (!Array.isArray(values)) return null;
+  const read = values.map(factoryOf);
+  return read.every((factory) => factory !== null) ? read : null;
 }
 
 /** Whether `value` has an issue's shape, as far as the page reads one. */
@@ -125,12 +148,23 @@ export type FactoriesService = {
   loadFactories(workspace: { id: string }): Promise<FactoriesState>;
   /** One factory the person sees, with its latest version's files. */
   loadFactory(workspace: { id: string }, factoryId: string): Promise<FactoryRead>;
-  /** Makes a blank factory, its files stored by Consola, owned by `teamId`. */
+  /**
+   * Makes a factory owned by `teamId`, its files stored by Consola: its first version holds a
+   * `factory.yml` naming it, alone.
+   */
   createFactory(
     workspace: { id: string },
-    factory: { name: string; teamId: string },
+    factory: { name: string; alias: string; teamId: string },
   ): Promise<FactoryChange>;
-  renameFactory(workspace: { id: string }, factoryId: string, name: string): Promise<FactoryChange>;
+  /**
+   * Gives the factory a new name or alias: the API saves it as the factory's next version, its
+   * latest files with `factory.yml` renamed, by the person.
+   */
+  renameFactory(
+    workspace: { id: string },
+    factoryId: string,
+    change: { name: string } | { alias: string },
+  ): Promise<FactoryChange>;
   /** Gives the factory to another team, which owns it from then on. */
   moveFactory(workspace: { id: string }, factoryId: string, teamId: string): Promise<FactoryChange>;
   /**
@@ -151,6 +185,21 @@ export type FactoriesService = {
   setStar(workspace: { id: string }, factoryId: string, starred: boolean): Promise<StarAnswer>;
 };
 
+/** An answer's `issues`, when it holds issues every one of which reads as one; else null. */
+function issuesOf(body: unknown): FactoryIssue[] | null {
+  const issues = typeof body === 'object' && body !== null && 'issues' in body ? body.issues : null;
+  return Array.isArray(issues) && issues.every(isIssue) ? issues : null;
+}
+
+/** An answer's `latestVersion`, when it is a number; else null. */
+function latestVersionOf(body: unknown): number | null {
+  const latest =
+    typeof body === 'object' && body !== null && 'latestVersion' in body
+      ? body.latestVersion
+      : null;
+  return typeof latest === 'number' ? latest : null;
+}
+
 /** What a change's answer comes to, for the statuses every change shares. */
 function changeOf(
   answer: { data?: unknown; error?: unknown; response: Response } | Refusal,
@@ -158,19 +207,27 @@ function changeOf(
   if ('kind' in answer) return answer;
   const { status } = answer.response;
   const code = codeOf(answer.error);
-  if ((status === 200 || status === 201) && isFactory(answer.data)) {
-    return { kind: 'changed', factory: answer.data };
-  }
+  const factory = factoryOf(answer.data);
+  if ((status === 200 || status === 201) && factory) return { kind: 'changed', factory };
   if (status === 400 && code === 'invalid_factory') {
     const problems = (answer.error as { problems?: unknown }).problems;
     return {
       kind: 'invalid',
-      problems: Array.isArray(problems) ? problems.filter(isFactoryNameProblem) : [],
+      problems: Array.isArray(problems) ? problems.filter(isFactoryFieldProblem) : [],
     };
+  }
+  if (status === 400 && code === 'invalid_files') {
+    const issues = issuesOf(answer.error);
+    if (issues) return { kind: 'invalid-files', issues };
   }
   if (status === 404 && code === 'team_not_found') return { kind: 'team-not-found' };
   if (status === 404 && code === 'factory_not_found') return { kind: 'factory-not-found' };
   if (status === 409 && code === 'name_taken') return { kind: 'name-taken' };
+  if (status === 409 && code === 'alias_taken') return { kind: 'alias-taken' };
+  if (status === 409 && code === 'version_moved') {
+    const latestVersion = latestVersionOf(answer.error);
+    if (latestVersion !== null) return { kind: 'version-moved', latestVersion };
+  }
   return UNAVAILABLE;
 }
 
@@ -202,13 +259,12 @@ export function createFactoriesService(options: ApiOptions = {}): FactoriesServi
         ]);
         if ('kind' in factories) return factories;
         if ('kind' in teams) return teams;
-        const listed = factories.data?.factories;
+        const listed = factoriesOf(factories.data?.factories);
         const seenTeams = teams.data?.teams;
         if (
           factories.response.status === 200 &&
           teams.response.status === 200 &&
-          Array.isArray(listed) &&
-          listed.every(isFactory) &&
+          listed &&
           Array.isArray(seenTeams)
         ) {
           return { kind: 'listed', factories: listed, teams: seenTeams };
@@ -226,8 +282,9 @@ export function createFactoriesService(options: ApiOptions = {}): FactoriesServi
         );
         if ('kind' in answer) return answer;
         const { data, error, response } = answer;
-        if (response.status === 200 && isFactory(data?.factory) && isVersion(data?.version)) {
-          return { kind: 'found', factory: data.factory, version: data.version };
+        const factory = factoryOf(data?.factory);
+        if (response.status === 200 && factory && isVersion(data?.version)) {
+          return { kind: 'found', factory, version: data.version };
         }
         const code = codeOf(error);
         if (response.status === 404 && code === 'factory_not_found') return { kind: 'not-found' };
@@ -241,11 +298,11 @@ export function createFactoriesService(options: ApiOptions = {}): FactoriesServi
       return change(workspace.id, (api) => api.POST('/api/factories', { body: factory }));
     },
 
-    renameFactory(workspace, factoryId, name) {
+    renameFactory(workspace, factoryId, renamed) {
       return change(workspace.id, (api) =>
         api.PATCH('/api/factories/{factoryId}', {
           params: { path: { factoryId } },
-          body: { name },
+          body: 'name' in renamed ? { name: renamed.name } : { alias: renamed.alias },
         }),
       );
     },
@@ -275,13 +332,15 @@ export function createFactoriesService(options: ApiOptions = {}): FactoriesServi
           return { kind: 'saved', version: data.version };
         }
         if (status === 400 && code === 'invalid_files') {
-          const issues = (error as { issues?: unknown }).issues;
-          if (Array.isArray(issues) && issues.every(isIssue)) return { kind: 'invalid', issues };
+          const issues = issuesOf(error);
+          if (issues) return { kind: 'invalid', issues };
         }
         if (status === 409 && code === 'version_moved') {
-          const latestVersion = (error as { latestVersion?: unknown }).latestVersion;
-          if (typeof latestVersion === 'number') return { kind: 'version-moved', latestVersion };
+          const latestVersion = latestVersionOf(error);
+          if (latestVersion !== null) return { kind: 'version-moved', latestVersion };
         }
+        if (status === 409 && code === 'name_taken') return { kind: 'name-taken' };
+        if (status === 409 && code === 'alias_taken') return { kind: 'alias-taken' };
         if (status === 404 && code === 'factory_not_found') return { kind: 'not-found' };
         if (status === 413) return { kind: 'too-large' };
         return UNAVAILABLE;

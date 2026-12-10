@@ -25,6 +25,7 @@ import {
   withSkillRenamed,
 } from './factoryDraft';
 import type { FactoryDraft } from './factoryDraft';
+import { factoryYmlFor } from './factoryYml';
 
 const V3 = {
   version: 3,
@@ -381,6 +382,25 @@ describe('broughtIn', () => {
     );
     expect(isChanged(draft)).toBe(false);
     expect(bothChanged).toEqual([]);
+  });
+
+  it('carries a rename saved meanwhile into the person’s own edit of factory.yml', () => {
+    const base = factoryYmlFor({ name: 'Catalog reviews', alias: 'catalog-reviews' });
+    const renamed = base.replace('name: Catalog reviews', 'name: Storefront reviews');
+    const mine = base.replace('repos: []', 'repos: [sprocket/catalog-portal]');
+    const { draft, bothChanged } = broughtIn(
+      withEdit(
+        draftOf({ version: 2, files: [{ path: 'factory.yml', content: base }] }),
+        'factory.yml',
+        mine,
+      ),
+      { version: 3, files: [{ path: 'factory.yml', content: renamed }] },
+    );
+    expect(contentOf(draft, 'factory.yml')).toBe(
+      renamed.replace('repos: []', 'repos: [sprocket/catalog-portal]'),
+    );
+    // Theirs and the person's both changed it: the person checks it before saving.
+    expect(bothChanged).toEqual(['factory.yml']);
   });
 
   it('keeps an edited file the newer version took away, so nothing typed is lost', () => {

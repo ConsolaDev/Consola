@@ -1,10 +1,17 @@
 import { Check, Search } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { messagesForFactoryProblems, NO_TEAMS_TO_OWN, TEAM_HINT } from '../domain/factoryMessages';
+import {
+  ALIAS_HINT,
+  messagesForFactoryProblems,
+  NO_TEAMS_TO_OWN,
+  TEAM_HINT,
+} from '../domain/factoryMessages';
 import type { FactoryFormMessages } from '../domain/factoryMessages';
 import type { Origin } from '../domain/factoryOnboarding';
 import {
+  ALIAS_LABEL,
+  ALIAS_PLACEHOLDER,
   CHOOSE_TEAM,
   COMING_SOON,
   DESCRIBED_WORDS,
@@ -130,7 +137,12 @@ export function GoalStep({
       : inlineDetails.problems
         ? { ...messagesForFactoryProblems(inlineDetails.problems), ...inlineDetails.apiWords }
         : { ...inlineDetails.apiWords };
-  const inlineNameError = inlineMessages.name ?? inlineMessages.team ?? inlineMessages.form ?? null;
+  const inlineNameError =
+    inlineMessages.name ??
+    inlineMessages.alias ??
+    inlineMessages.team ??
+    inlineMessages.form ??
+    null;
 
   useEffect(() => search.current?.focus(), []);
 
@@ -307,32 +319,38 @@ export function GoalStep({
 }
 
 /**
- * The factory's name, filled from the template until the person types one, and its team: a
- * choice only when they are in more than one; otherwise the step says which team owns it.
- * Problems show only once they tried to go on (`problems`), and then follow their typing.
+ * The factory's name, filled from the template until the person types one; its alias, which
+ * follows the name until the person types their own, in the code face with its rule under it;
+ * and its team: a choice only when they are in more than one; otherwise the step says which team
+ * owns it. Problems show only once they tried to go on (`problems`), and then follow their typing.
  */
 export function DetailsStep({
   headingId,
   name,
+  alias,
   teamId,
   teams,
   problems,
   apiWords,
   onName,
+  onAlias,
   onTeam,
 }: {
   headingId: string;
   name: string;
+  alias: string;
   teamId: string | null;
   teams: readonly Team[];
   problems: readonly NewFactoryProblem[] | null;
-  /** What the API said of the name or the team when it refused to make the factory. */
+  /** What the API said of the name, the alias or the team when it refused to make the factory. */
   apiWords: FactoryFormMessages | null;
   onName: (name: string) => void;
+  onAlias: (alias: string) => void;
   onTeam: (teamId: string) => void;
 }) {
   const id = useId();
   const nameInput = useRef<HTMLInputElement>(null);
+  const aliasInput = useRef<HTMLInputElement>(null);
   const teamSelect = useRef<HTMLSelectElement>(null);
   const messages: FactoryFormMessages = {
     ...(problems ? messagesForFactoryProblems(problems) : {}),
@@ -351,11 +369,13 @@ export function DetailsStep({
 
   // A refusal takes the keyboard to the first field it is about.
   const nameProblem = messages.name;
+  const aliasProblem = messages.alias;
   const teamProblem = teamWords;
   useEffect(() => {
     if (nameProblem) nameInput.current?.focus();
+    else if (aliasProblem) aliasInput.current?.focus();
     else if (teamProblem) teamSelect.current?.focus();
-  }, [nameProblem, teamProblem]);
+  }, [nameProblem, aliasProblem, teamProblem]);
 
   return (
     <>
@@ -382,6 +402,33 @@ export function DetailsStep({
           {messages.name && (
             <p id={`${id}-name-error`} className="fo-error">
               {messages.name}
+            </p>
+          )}
+        </div>
+
+        <div className="field">
+          <label className="label" htmlFor={`${id}-alias`}>
+            {ALIAS_LABEL}
+          </label>
+          <input
+            ref={aliasInput}
+            id={`${id}-alias`}
+            className="fo-input fo-alias-input"
+            value={alias}
+            placeholder={ALIAS_PLACEHOLDER}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            aria-invalid={messages.alias ? true : undefined}
+            aria-describedby={`${id}-alias-hint${messages.alias ? ` ${id}-alias-error` : ''}`}
+            onChange={(event) => onAlias(event.target.value)}
+          />
+          <p id={`${id}-alias-hint`} className="hint">
+            {ALIAS_HINT}
+          </p>
+          {messages.alias && (
+            <p id={`${id}-alias-error`} className="fo-error">
+              {messages.alias}
             </p>
           )}
         </div>

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { memoryLog } from '@consola/logging/testing';
 import type { MemoryLog } from '@consola/logging/testing';
 import type { Database } from '../adapters/persistence/database.js';
+import { codeReviewTeamIn } from '../domain/factory.test-helpers.js';
 import { openTestDatabase } from '../adapters/persistence/database.test-helpers.js';
 import { createSlackStores } from '../adapters/persistence/slackStores.js';
 import { createDrizzleStores } from '../adapters/persistence/stores.js';
@@ -384,8 +385,8 @@ async function saveFiles(files: readonly FactoryFile[]) {
   if (saved.kind !== 'saved') throw new Error(saved.kind);
 }
 
-const REPOS = { path: 'factory.yml', content: 'version: 1\nrepos: [Sprocket/Catalog-Portal]\n' };
-const TEAM_FILES: FactoryFile[] = [...CODE_REVIEW_TEAM_FILES, REPOS];
+const TEAM_FILES: FactoryFile[] = codeReviewTeamIn(['Sprocket/Catalog-Portal']);
+const REPOS = TEAM_FILES.filter((file) => file.path === 'factory.yml');
 const PERMALINK = 'https://sprocket.slack.com/archives/C0CATALOG/p1795000000000100';
 
 /** What the bot posted for everyone, in order: in which thread, and what it said. */
@@ -544,7 +545,7 @@ describe('starting a request from Slack', () => {
 
   it('says in the thread that a factory with no orchestrator in its files takes no request', async () => {
     expect(await handle(mention())).toEqual({ kind: 'no-orchestrator' });
-    await saveFiles([REPOS]);
+    await saveFiles(REPOS);
     expect(await handle(mention())).toEqual({ kind: 'no-orchestrator' });
     const words = `This factory has no orchestrator in its files, so it can't take requests from Slack yet: ${PUBLIC_URL}/#/factories/${factory.id}/definition`;
     expect(postedInThreads()).toEqual([
@@ -1028,7 +1029,7 @@ describe('a reply in the thread of an open request', () => {
 
   it("reaches the open run however the factory's files, its servers or its runner changed since", async () => {
     await hostUp();
-    await saveFiles([REPOS]);
+    await saveFiles(REPOS);
     serverProblems.set('review', [
       { server: 'linear', code: 'not_in_cloud_runs_yet', message: 'Cloud runs cannot reach it.' },
     ]);

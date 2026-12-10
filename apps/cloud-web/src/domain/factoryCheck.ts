@@ -9,7 +9,8 @@ import type { FactoryProblem } from './factoryProblems';
  * would say, but for the limits only the API keeps (how many files and bytes a factory may hold),
  * which its answer to the save says.
  *
- * It reads `factory.yml` (its version and repositories), every agent, automation and skill and the
+ * It reads `factory.yml` (its version, the factory's name and alias, its repositories and
+ * defaults; a set with none, or a version 1 file, is a problem), every agent, automation and skill and the
  * references across them, and says of any other path what it is: a file in the old steps format
  * (`automations/<name>.yaml`, `agents/<name>.md`) says where the team keeps the same thing.
  *

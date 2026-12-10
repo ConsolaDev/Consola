@@ -1,0 +1,15 @@
+# The version of this file's format, which Consola reads it by.
+version: 2
+# The factory's name, as people see it.
+name: Code reviews
+# Its short handle: lowercase letters, digits, `-` and `_`.
+alias: code-reviews
+# The GitHub repositories it works in, each `owner/name`. A request that names none works in
+# the first.
+repos: []
+# Settings every agent gets unless its own agent.md sets them. The review agent names its own
+# model; the orchestrator runs on this one.
+defaults:
+  # The harness an agent runs on, and the model it runs on there.
+  harness: claude
+  model: claude-sonnet-5-5

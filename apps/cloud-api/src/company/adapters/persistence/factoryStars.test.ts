@@ -6,6 +6,7 @@ import { openTestDatabase } from './database.test-helpers.js';
 import { createFactoryStore } from './factories.js';
 import { createFactoryStarStore } from './factoryStars.js';
 import { createTeamStore, openWorkspace } from './teams.js';
+import { factoryMaking } from '../../domain/factory.test-helpers.js';
 
 let db: Database;
 let close: () => Promise<void>;
@@ -18,11 +19,7 @@ async function workspaceWith(workspaceId: string, name: string): Promise<Factory
   await db.transaction((tx) => openWorkspace(tx, { workspaceId, ownerId: 'person-dana' }));
   const [first] = await teams.list(workspaceId);
   if (!first) throw new Error(`${workspaceId} has no first team`);
-  const factory = await factories.create(workspaceId, {
-    name,
-    teamId: first.id,
-    personId: 'person-dana',
-  });
+  const factory = await factories.create(workspaceId, factoryMaking(name, first.id, 'person-dana'));
   if (typeof factory === 'string') throw new Error(`${name} was not made: ${factory}`);
   return factory;
 }

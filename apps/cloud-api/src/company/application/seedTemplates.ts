@@ -1,6 +1,6 @@
 import { agentRunRecord } from '../domain/agentRun.js';
 import type { CloudSession } from '../domain/cloudSession.js';
-import { checkFactoryFiles } from '../domain/factory.js';
+import { checkFactoryFiles, newFactoryFiles } from '../domain/factory.js';
 import type { FactoryFile } from '../domain/factory.js';
 import { CODE_REVIEW_TEAM_TEMPLATE } from '../domain/factoryTemplates.js';
 import type {
@@ -15,7 +15,10 @@ import { recordRun } from './runs.js';
 /** What seeding the code review team did in one workspace. */
 export type TemplateSeed =
   | { kind: 'created' | 'updated' | 'unchanged'; factoryId: string; version: number }
-  /** A factory of that name belongs to another team than the first: it is someone's, left alone. */
+  /**
+   * A factory of that name or alias belongs to another team than the first, or another factory
+   * has the name or the alias: it is someone's, left alone.
+   */
   | { kind: 'taken'; factoryId: string };
 
 /** Whether two sets of files hold the same paths with the same texts. */
@@ -28,12 +31,13 @@ function sameFiles(a: readonly FactoryFile[], b: readonly FactoryFile[]): boolea
 }
 
 /**
- * Installs the code review team in a workspace, for the demo seed: a factory named after the
- * template (`Code reviews`) on the workspace's first team, whose latest files are exactly the
- * template's, saved by the workspace's first member (its owner, as `membership` lists them). It
- * is made when missing, and a new version is saved only when its latest files differ. The files
- * go through `checkFactoryFiles` first, as any save does, so a template the app would refuse
- * throws here.
+ * Installs the code review team in a workspace, for the demo seed: a factory with the name and
+ * alias the template's `factory.yml` gives (`Code reviews`, `code-reviews`) on the
+ * workspace's first team, whose latest files are exactly the template's, saved by the
+ * workspace's first member (its owner, as `membership` lists them). It is made when missing, born
+ * with its own `factory.yml` as any factory is, and a new version is saved only when its latest
+ * files differ. The files go through `checkFactoryFiles` first, as any save does, so a template
+ * the app would refuse throws here.
  */
 export async function seedCodeReviewTeam(
   ports: { teams: TeamStore; factories: FactoryStore; membership: MembershipReader },
@@ -45,19 +49,22 @@ export async function seedCodeReviewTeam(
   if (!check.ok) {
     throw new Error(`The ${template.name} template does not save: ${JSON.stringify(check.issues)}`);
   }
+  const { identity } = check;
   const first = (await teams.list(workspaceId)).find((team) => team.first);
   if (!first) throw new Error(`Workspace ${workspaceId} has no first team.`);
   const savedBy = (await membership.memberIds(workspaceId))[0] ?? 'demo-seed';
 
   let kind: 'created' | 'updated' | 'unchanged' = 'unchanged';
-  let factory = (await factories.list(workspaceId)).find(
-    (f) => f.name.toLowerCase() === template.name.toLowerCase(),
-  );
+  const listed = await factories.list(workspaceId);
+  let factory =
+    listed.find((f) => f.name.toLowerCase() === identity.name.toLowerCase()) ??
+    listed.find((f) => f.alias === identity.alias);
   if (!factory) {
     const made = await factories.create(workspaceId, {
-      name: template.name,
+      ...identity,
       teamId: first.id,
       personId: savedBy,
+      files: newFactoryFiles(identity),
     });
     if (typeof made === 'string') throw new Error(`The factory was not made: ${made}`);
     factory = made;
@@ -71,7 +78,12 @@ export async function seedCodeReviewTeam(
       baseVersion: factory.latestVersion,
       files: template.files,
       personId: savedBy,
+      identity,
     });
+    // Another factory of the workspace has the template's name or alias: it is left alone.
+    if (saved.kind === 'name-taken' || saved.kind === 'alias-taken') {
+      return { kind: 'taken', factoryId: factory.id };
+    }
     if (saved.kind !== 'saved') {
       throw new Error(`The template's files were not saved: ${saved.kind}`);
     }

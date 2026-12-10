@@ -21,6 +21,7 @@ import type { McpConnectionPorts, McpConnectionView } from './mcpConnections.js'
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
 import type { FactoryStore, TeamStore } from './ports.js';
+import { factoryMaking } from '../domain/factory.test-helpers.js';
 
 const W = 'sprocket';
 const KEY = Buffer.alloc(32, 7).toString('base64');
@@ -124,7 +125,7 @@ async function sprocket(): Promise<{ support: Factory; deploys: Factory }> {
   const general = (await teams.list(W)).find((team) => team.first);
   if (!general) throw new Error('Sprocket has no first team');
   const make = async (name: string, teamId: string) => {
-    const factory = await factories.create(W, { name, teamId, personId: 'person-dana' });
+    const factory = await factories.create(W, factoryMaking(name, teamId, 'person-dana'));
     if (typeof factory === 'string') throw new Error(`${name} was not made: ${factory}`);
     return factory;
   };

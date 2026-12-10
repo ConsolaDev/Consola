@@ -87,6 +87,7 @@ export function SessionConversation({
   onRetry,
   onConversation,
   onFacts,
+  agentModelFrom,
 }: {
   session: CloudSession;
   access: ChatAccess;
@@ -97,6 +98,8 @@ export function SessionConversation({
   onConversation?: (showing: ConversationShowing) => void;
   /** Told what the chat knows of how the run ran, as that changes. */
   onFacts?: (facts: ChatFacts) => void;
+  /** Where an agent run's first agent's model is set, as the run's agents say; its file if unknown. */
+  agentModelFrom?: 'agent' | 'defaults' | null;
 }) {
   const screen = sessionScreen(session);
   const run = isAgentRun(session) ? session : null;
@@ -142,6 +145,7 @@ export function SessionConversation({
                 ended={isEnded(session.status)}
                 connect={connect}
                 agent={run ? run.origin.agent : null}
+                agentModelFrom={agentModelFrom}
                 request={run ? requestFramingOf(run.origin) : null}
                 readsLinks={run === null}
                 onConversation={onConversation}

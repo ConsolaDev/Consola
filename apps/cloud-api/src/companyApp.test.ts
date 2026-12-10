@@ -1,5 +1,12 @@
 import { createHmac, generateKeyPairSync, randomBytes } from 'node:crypto';
-import { CODE_REVIEW_TEAM_FILES } from '@consola/factory-spec';
+import {
+  BUG_FIXER_FILES,
+  CODE_REVIEW_TEAM_FILES,
+  CODEBASE_QA_FILES,
+  newFactoryYmlText,
+  suggestFactoryAlias,
+} from '@consola/factory-spec';
+import type { TeamFile } from '@consola/factory-spec';
 import {
   PASS_AUDIENCE,
   PASS_MAX_LIFETIME_SECONDS,
@@ -794,6 +801,7 @@ describe('teams', () => {
 type FactoryBody = {
   id: string;
   name: string;
+  alias: string;
   teamId: string;
   source: { kind: 'stored' };
   latestVersion: number;
@@ -803,7 +811,8 @@ type FactoryBody = {
 type FileBody = { path: string; content: string };
 
 async function makeFactory(who: Member, name: string, teamId: string) {
-  const answer = await ask(postFactory, '/api/factories', who, { body: { name, teamId } });
+  const alias = suggestFactoryAlias(name);
+  const answer = await ask(postFactory, '/api/factories', who, { body: { name, alias, teamId } });
   expect(answer.status).toBe(201);
   return answer.body as FactoryBody;
 }
@@ -821,8 +830,11 @@ const saveFiles = (
 ) => ask(postFactoryVersion, `/api/factories/${factoryId}/versions`, who, { body });
 
 const REVIEWER = '---\ndescription: Reviews pull requests.\n---\nYou review pull requests.\n';
+/** A factory.yml naming a factory, with a comment, and the repository it works in. */
+const ymlOf = (name: string, alias = suggestFactoryAlias(name)) =>
+  `version: 2\nname: ${name} # as people see it\nalias: ${alias}\nrepos: [sprocket/catalog-portal]\n`;
 const FILES: FileBody[] = [
-  { path: 'factory.yml', content: 'version: 1\nrepos: [sprocket/catalog-portal]\n' },
+  { path: 'factory.yml', content: ymlOf('Deploys') },
   { path: 'agents/reviewer/agent.md', content: REVIEWER },
 ];
 
@@ -831,12 +843,13 @@ describe('factories', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
-  it('are made blank, naming the team that owns them, and read with their latest version', async () => {
+  it('are made with a factory.yml naming them, and the team that owns them, and read with their latest version', async () => {
     const { owner, member, general } = await acmeWithMembers();
     const deploys = await makeFactory(owner, 'Deploys', general.id);
     expect(deploys).toEqual({
       id: expect.any(String),
       name: 'Deploys',
+      alias: 'deploys',
       teamId: general.id,
       source: { kind: 'stored' },
       latestVersion: 1,
@@ -852,7 +865,12 @@ describe('factories', () => {
           version: 1,
           savedAt: deploys.updatedAt,
           savedBy: owner.personId,
-          files: [],
+          files: [
+            {
+              path: 'factory.yml',
+              content: newFactoryYmlText({ name: 'Deploys', alias: 'deploys' }),
+            },
+          ],
         },
       },
     });
@@ -884,7 +902,7 @@ describe('factories', () => {
     const versions = `/api/factories/${deploys.id}/versions`;
     expect((await ask(getFactoryVersion, `${versions}/1`, admin)).body).toMatchObject({
       version: 1,
-      files: [],
+      files: [{ path: 'factory.yml' }],
     });
     expect((await ask(getFactoryVersion, `${versions}/2`, admin)).body).toEqual(
       (saved.body as { version: unknown }).version,
@@ -907,7 +925,7 @@ describe('factories', () => {
     const answer = await saveFiles(deploys.id, owner, {
       baseVersion: 1,
       files: [
-        { path: 'factory.yml', content: 'version: 1\nrepos: []\nbogus: 1\n' },
+        { path: 'factory.yml', content: `${ymlOf('Deploys')}bogus: 1\n` },
         { path: 'agents/reviewer/agent.md', content: '---\ncolour: blue\n---\nYou review.\n' },
         { path: 'automations/nightly.yaml', content: 'on: manual\n' },
         { path: 'notes.txt', content: 'Remember the milk.' },
@@ -922,8 +940,9 @@ describe('factories', () => {
     expect(issues).toContainEqual(
       expect.objectContaining({
         file: 'factory.yml',
-        line: 3,
-        message: 'Unknown key `bogus` in factory.yml: it takes `version` and `repos`.',
+        line: 5,
+        message:
+          'Unknown key `bogus` in factory.yml: it takes `version`, `name`, `alias`, `repos` and `defaults`.',
       }),
     );
     expect(issues).toContainEqual(
@@ -1040,25 +1059,40 @@ describe('factories', () => {
     const teamNotFound = { status: 404, body: { error: 'team_not_found' } };
     expect(
       await ask(postFactory, '/api/factories', member, {
-        body: { name: 'Mine', teamId: platform.id },
+        body: { name: 'Mine', alias: 'mine', teamId: platform.id },
       }),
     ).toEqual(teamNotFound);
     expect(
       await ask(postFactory, '/api/factories', owner, {
-        body: { name: 'Mine', teamId: 'no-such-team' },
+        body: { name: 'Mine', alias: 'mine', teamId: 'no-such-team' },
       }),
     ).toEqual(teamNotFound);
 
     await makeFactory(member, 'Deploys', general.id);
     expect(
       await ask(postFactory, '/api/factories', admin, {
-        body: { name: 'DEPLOYS', teamId: general.id },
+        body: { name: 'DEPLOYS', alias: 'other', teamId: general.id },
       }),
     ).toEqual({ status: 409, body: { error: 'name_taken' } });
     expect(
-      await ask(postFactory, '/api/factories', admin, { body: { name: ' ', teamId: general.id } }),
-    ).toEqual({ status: 400, body: { error: 'invalid_factory', problems: ['name_missing'] } });
-    for (const body of [{ name: 'Mine' }, { name: 7, teamId: general.id }, 'not json']) {
+      await ask(postFactory, '/api/factories', admin, {
+        body: { name: 'Ship it', alias: 'deploys', teamId: general.id },
+      }),
+    ).toEqual({ status: 409, body: { error: 'alias_taken' } });
+    expect(
+      await ask(postFactory, '/api/factories', admin, {
+        body: { name: ' ', alias: 'Ship it', teamId: general.id },
+      }),
+    ).toEqual({
+      status: 400,
+      body: { error: 'invalid_factory', problems: ['name_missing', 'alias_invalid'] },
+    });
+    for (const body of [
+      { name: 'Mine' },
+      { name: 'Mine', teamId: general.id },
+      { name: 7, alias: 'mine', teamId: general.id },
+      'not json',
+    ]) {
       expect(await ask(postFactory, '/api/factories', owner, { body })).toEqual({
         status: 400,
         body: { error: 'invalid_request' },
@@ -1072,23 +1106,50 @@ describe('factories', () => {
     const deploys = await makeFactory(owner, 'Deploys', general.id);
     const path = `/api/factories/${deploys.id}`;
 
-    // The member, in General alone, renames it.
+    // The member, in General alone, renames it: a version they saved, factory.yml renamed.
     expect(await ask(patchFactory, path, member, { body: { name: ' Ship it ' } })).toEqual({
       status: 200,
-      body: { ...deploys, name: 'Ship it' },
+      body: { ...deploys, name: 'Ship it', latestVersion: 2, updatedAt: expect.any(String) },
+    });
+    expect((await ask(getFactory, path, owner)).body).toMatchObject({
+      version: {
+        version: 2,
+        savedBy: member.personId,
+        files: [
+          {
+            path: 'factory.yml',
+            content: newFactoryYmlText({ name: 'Ship it', alias: 'deploys' }),
+          },
+        ],
+      },
     });
     // An admin, in General alone too, moves it to Platform and renames it, in one change.
     expect(
       await ask(patchFactory, path, admin, {
-        body: { name: 'Platform deploys', teamId: platform.id },
+        body: { name: 'Platform deploys', alias: 'platform-deploys', teamId: platform.id },
       }),
     ).toEqual({
       status: 200,
-      body: { ...deploys, name: 'Platform deploys', teamId: platform.id },
+      body: {
+        ...deploys,
+        name: 'Platform deploys',
+        alias: 'platform-deploys',
+        teamId: platform.id,
+        latestVersion: 3,
+        updatedAt: expect.any(String),
+      },
     });
     expect((await ask(getFactory, path, owner)).body).toMatchObject({
-      factory: { name: 'Platform deploys', teamId: platform.id, latestVersion: 1 },
-      version: { version: 1, files: [] },
+      factory: { name: 'Platform deploys', teamId: platform.id, latestVersion: 3 },
+      version: {
+        version: 3,
+        files: [
+          {
+            path: 'factory.yml',
+            content: newFactoryYmlText({ name: 'Platform deploys', alias: 'platform-deploys' }),
+          },
+        ],
+      },
     });
     // Platform owns it now, and General owns nothing.
     expect(await ask(deleteTeam, `/api/teams/${platform.id}`, owner)).toEqual({
@@ -1132,6 +1193,71 @@ describe('factories', () => {
     });
   });
 
+  it('refuse a rename while the latest files cannot be saved, with their problems, and change nothing', async () => {
+    const { owner, general } = await acmeWithMembers();
+    const deploys = await makeFactory(owner, 'Deploys', general.id);
+    // A version saved before every factory.yml named its factory.
+    const { factories: store } = createDrizzleStores(harness.db.company);
+    await store.save(owner.workspaceId, deploys.id, {
+      baseVersion: 1,
+      personId: owner.personId,
+      files: [
+        { path: 'factory.yml', content: 'version: 1\nrepos: [sprocket/catalog-portal]\n' },
+        { path: 'agents/reviewer/agent.md', content: REVIEWER },
+      ],
+    });
+    const path = `/api/factories/${deploys.id}`;
+    const before = (await ask(getFactory, path, owner)).body;
+    for (const body of [{ name: 'Ship it' }, { alias: 'ship-it' }]) {
+      expect(await ask(patchFactory, path, owner, { body })).toEqual({
+        status: 400,
+        body: {
+          error: 'invalid_files',
+          issues: [
+            {
+              file: 'factory.yml',
+              path: 'version',
+              line: 1,
+              message:
+                'This factory.yml is version 1. Set `version: 2` and add `name` and `alias`.',
+            },
+          ],
+        },
+      });
+    }
+    expect((await ask(getFactory, path, owner)).body).toEqual(before);
+    // The next save names it, and with it, the factory.
+    const named = [{ path: 'factory.yml', content: ymlOf('Ship it') }, FILES[1]];
+    expect((await saveFiles(deploys.id, owner, { baseVersion: 2, files: named })).status).toBe(201);
+    expect((await ask(getFactory, path, owner)).body).toMatchObject({
+      factory: { name: 'Ship it', alias: 'ship-it', latestVersion: 3 },
+    });
+  });
+
+  it("take the name and alias a save's factory.yml gives, and refuse one another factory has", async () => {
+    const { owner, member, general } = await acmeWithMembers();
+    const deploys = await makeFactory(owner, 'Deploys', general.id);
+    await makeFactory(owner, 'Reviews', general.id);
+    const naming = (name: string, alias: string) => [
+      { path: 'factory.yml', content: ymlOf(name, alias) },
+      FILES[1],
+    ];
+    expect(
+      await saveFiles(deploys.id, member, { baseVersion: 1, files: naming('REVIEWS', 'deploys') }),
+    ).toEqual({ status: 409, body: { error: 'name_taken' } });
+    expect(
+      await saveFiles(deploys.id, member, { baseVersion: 1, files: naming('Deploys', 'reviews') }),
+    ).toEqual({ status: 409, body: { error: 'alias_taken' } });
+    expect(
+      (await saveFiles(deploys.id, member, { baseVersion: 1, files: naming('Ship it', 'ship') }))
+        .status,
+    ).toBe(201);
+    expect(await factoriesSeenBy(member)).toEqual(['Reviews', 'Ship it']);
+    expect((await ask(getFactory, `/api/factories/${deploys.id}`, member)).body).toMatchObject({
+      factory: { name: 'Ship it', alias: 'ship', latestVersion: 2 },
+    });
+  });
+
   it('keep their names unique when renamed, and refuse a change that is none', async () => {
     const { owner, general } = await acmeWithMembers();
     const deploys = await makeFactory(owner, 'Deploys', general.id);
@@ -1142,12 +1268,24 @@ describe('factories', () => {
       status: 409,
       body: { error: 'name_taken' },
     });
-    expect((await ask(patchFactory, path, owner, { body: { name: 'deploys' } })).status).toBe(200);
-    expect(await ask(patchFactory, path, owner, { body: { name: ' ' } })).toEqual({
-      status: 400,
-      body: { error: 'invalid_factory', problems: ['name_missing'] },
+    expect(await ask(patchFactory, path, owner, { body: { alias: 'reviews' } })).toEqual({
+      status: 409,
+      body: { error: 'alias_taken' },
     });
-    for (const body of [{}, { name: 7 }, { teamId: null }, { colour: 'blue' }, [], 'not json']) {
+    expect((await ask(patchFactory, path, owner, { body: { name: 'deploys' } })).status).toBe(200);
+    expect(await ask(patchFactory, path, owner, { body: { name: ' ', alias: '-x' } })).toEqual({
+      status: 400,
+      body: { error: 'invalid_factory', problems: ['name_missing', 'alias_invalid'] },
+    });
+    for (const body of [
+      {},
+      { name: 7 },
+      { alias: 7 },
+      { teamId: null },
+      { colour: 'blue' },
+      [],
+      'not json',
+    ]) {
       expect(await ask(patchFactory, path, owner, { body })).toEqual({
         status: 400,
         body: { error: 'invalid_request' },
@@ -1166,7 +1304,7 @@ describe('factories', () => {
     const deploys = await makeFactory(owner, 'Deploys', general.id);
     expect((await saveFiles(deploys.id, owner, { baseVersion: 1, files: FILES })).status).toBe(201);
     for (const baseVersion of [1, 3, -1, 2 ** 40]) {
-      expect(await saveFiles(deploys.id, admin, { baseVersion, files: [] })).toEqual({
+      expect(await saveFiles(deploys.id, admin, { baseVersion, files: FILES })).toEqual({
         status: 409,
         body: { error: 'version_moved', latestVersion: 2 },
       });
@@ -1206,7 +1344,9 @@ describe('factories', () => {
     const notFound = { status: 404, body: { error: 'factory_not_found' } };
     expect(await factoriesSeenBy(stranger)).toEqual([]);
     expect(await ask(getFactory, `/api/factories/${deploys.id}`, stranger)).toEqual(notFound);
-    expect(await saveFiles(deploys.id, stranger, { baseVersion: 1, files: [] })).toEqual(notFound);
+    expect(await saveFiles(deploys.id, stranger, { baseVersion: 1, files: FILES })).toEqual(
+      notFound,
+    );
     expect(
       await ask(patchFactory, `/api/factories/${deploys.id}`, stranger, { body: { name: 'Mine' } }),
     ).toEqual(notFound);
@@ -1519,7 +1659,9 @@ const PULL_REQUEST_OPENED = {
 };
 
 /** The code review team's files, as a save sends them. */
-const CODE_REVIEW_TEAM = CODE_REVIEW_TEAM_FILES.map(({ path, content }) => ({ path, content }));
+const filesOf = (files: readonly TeamFile[]) =>
+  files.map(({ path, content }) => ({ path, content }));
+const CODE_REVIEW_TEAM = filesOf(CODE_REVIEW_TEAM_FILES);
 
 /** Every line the app writes to the console while a test runs. */
 function captureLogs(): () => string {
@@ -1558,18 +1700,24 @@ describe('agent teams', () => {
           ],
           files: CODE_REVIEW_TEAM,
         },
-        expect.objectContaining({ id: 'codebase-qa' }),
-        expect.objectContaining({ id: 'bug-fixer' }),
+        expect.objectContaining({ id: 'codebase-qa', files: filesOf(CODEBASE_QA_FILES) }),
+        expect.objectContaining({ id: 'bug-fixer', files: filesOf(BUG_FIXER_FILES) }),
       ],
     });
+    // Each template's files hold its factory.yml, which names the factory it makes.
+    for (const template of answer.body as Array<{ files: Array<{ path: string }> }>) {
+      expect(template.files.map((file) => file.path)).toContain('factory.yml');
+    }
   });
 
   it("save with another agent beside them with no issue, and refuse a team's problems by file", async () => {
     const { owner, member, general } = await acmeWithMembers();
     const factory = await makeFactory(owner, 'Reviews', general.id);
-    const both = [...FILES, ...CODE_REVIEW_TEAM];
+    const both = [FILES[1], ...CODE_REVIEW_TEAM];
     const saved = await saveFiles(factory.id, member, { baseVersion: 1, files: both });
     expect(saved).toMatchObject({ status: 201, body: { version: { version: 2 } } });
+    // The template's factory.yml names the factory now.
+    expect(await factoriesSeenBy(member)).toEqual(['Code reviews']);
 
     const broken = [
       ...both,
@@ -1637,8 +1785,14 @@ describe('agent teams', () => {
             name: 'orchestrator',
             file: 'agents/orchestrator/agent.md',
             model: 'claude-sonnet-5-5',
+            modelFrom: 'defaults',
           },
-          { name: 'review', file: 'agents/review/agent.md', model: 'claude-opus-5-5' },
+          {
+            name: 'review',
+            file: 'agents/review/agent.md',
+            model: 'claude-opus-5-5',
+            modelFrom: 'agent',
+          },
         ],
       },
     });
@@ -1930,7 +2084,7 @@ describe('who is asking, read on every request', () => {
       [postTeam, '/api/teams', { name: 'Platform' }],
       [patchTeam, `/api/teams/${general.id}`, { name: 'Everyone' }],
       [deleteTeamMember, `/api/teams/${general.id}/members/${admin.personId}`, undefined],
-      [postFactory, '/api/factories', { name: 'Reviews', teamId: general.id }],
+      [postFactory, '/api/factories', { name: 'Reviews', alias: 'reviews', teamId: general.id }],
       [patchFactory, `/api/factories/${deploys.id}`, { name: 'Ship it' }],
       [
         postFactoryVersion,

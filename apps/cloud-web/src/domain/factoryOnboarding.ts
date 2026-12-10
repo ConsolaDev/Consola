@@ -1,5 +1,10 @@
+import {
+  completedFactoryYmlText,
+  newFactoryYmlText,
+  renameFactoryYmlText,
+} from '@consola/factory-spec';
 import type { ServiceStatus } from './connectionsCatalogue';
-import { checkNewFactory } from './factories';
+import { checkNewFactory, newFactoryNaming, withFactoryAlias, withFactoryName } from './factories';
 import type { Factory, FactoryChange, FactorySave, NewFactoryProblem } from './factories';
 import {
   entryPointWords,
@@ -13,6 +18,8 @@ import type { ModelKeyHarness, ModelKeyState } from './modelKeys';
 import { isInstalled } from './slack';
 import type { SlackApp } from './slack';
 import type { Team } from './teams';
+import { FACTORY_YML } from './factoryYml';
+import type { FactoryIdentity } from './factoryYml';
 
 /**
  * New factory's onboarding: the steps that take a person from "what should it do?" to a working
@@ -46,14 +53,22 @@ export type OnboardingTemplate = {
  */
 export type Origin = { kind: 'scratch' } | { kind: 'template'; template: OnboardingTemplate };
 
-/** Start from scratch's one file: an orchestrator for the person to describe. */
+/**
+ * The model Start from scratch's orchestrator runs on, on Claude: its `factory.yml`'s
+ * `defaults.model`, so its `agent.md` names none.
+ */
+export const SCRATCH_MODEL = 'claude-sonnet-5-5';
+
+/**
+ * Start from scratch's one file: an orchestrator for the person to describe. Its `factory.yml`,
+ * which names the factory, is written as the factory is made (`filesFor`).
+ */
 export const SCRATCH_FILES: readonly OnboardingFile[] = [
   {
     path: 'agents/orchestrator/agent.md',
     content: `---
 description: Leads this factory.
 agentType: ORCHESTRATOR
-model: claude-sonnet-5-5
 ---
 Write what this factory does here: the work it takes on, how to go about it, and what to hand back.
 `,
@@ -153,6 +168,10 @@ export type OnboardingDraft = {
   name: string;
   /** Whether the person typed the name: until then it follows the template picked. */
   nameEdited: boolean;
+  /** The factory's alias, which follows the name (`suggestFactoryAlias`) until the person types one. */
+  alias: string;
+  /** Whether the person typed the alias: emptying it hands it back to the name. */
+  aliasEdited: boolean;
   teamId: string | null;
   harness: Harness;
   /** Each `owner/name`, once. */
@@ -161,13 +180,14 @@ export type OnboardingDraft = {
 
 /**
  * The draft before anything is picked: the team chosen when the person could choose only one, and
- * `initialName` (the picker's "New factory named …") kept as the person's own.
+ * `initialName` (the picker's "New factory named …") kept as the person's own, with the alias it
+ * suggests.
  */
 export function newOnboardingDraft(teams: readonly Team[], initialName = ''): OnboardingDraft {
   const [only, ...others] = teams;
   return {
     origin: null,
-    name: initialName,
+    ...newFactoryNaming(initialName),
     nameEdited: initialName.trim() !== '',
     teamId: only && others.length === 0 ? only.id : null,
     harness: 'claude',
@@ -175,15 +195,29 @@ export function newOnboardingDraft(teams: readonly Team[], initialName = ''): On
   };
 }
 
-/** The origin picked. A name the person has not typed becomes the template's; scratch suggests none. */
+/**
+ * The origin picked. A name the person has not typed becomes the template's; scratch suggests
+ * none. The alias follows the name, as typing it would.
+ */
 export function withOrigin(draft: OnboardingDraft, origin: Origin): OnboardingDraft {
   if (draft.nameEdited) return { ...draft, origin };
-  return { ...draft, origin, name: origin.kind === 'template' ? origin.template.name : '' };
+  return withFactoryName(
+    { ...draft, origin },
+    origin.kind === 'template' ? origin.template.name : '',
+  );
 }
 
-/** The name as typed. A name cleared away counts as not typed, so the next template's fills it. */
+/**
+ * The name as typed, the alias following it unless the person typed their own. A name cleared
+ * away counts as not typed, so the next template's fills it.
+ */
 export function withName(draft: OnboardingDraft, name: string): OnboardingDraft {
-  return { ...draft, name, nameEdited: name.trim() !== '' };
+  return withFactoryName({ ...draft, nameEdited: name.trim() !== '' }, name);
+}
+
+/** The alias as typed, lowercased. Emptying it hands it back to the name (`withFactoryAlias`). */
+export function withAlias(draft: OnboardingDraft, alias: string): OnboardingDraft {
+  return withFactoryAlias(draft, alias);
 }
 
 export function withTeam(draft: OnboardingDraft, teamId: string): OnboardingDraft {
@@ -263,19 +297,24 @@ export function canContinue(
 }
 
 const AGENT_FILE = /^agents\/[^/]+\/agent\.md$/;
-const MODEL_LINE = /^model\s*:/;
-const HARNESS_LINE = /^harness\s*:/;
+const MODEL_LINE = /^model\s*:\s*["']?([^"'\s#]+)/;
+const HARNESS_LINE = /^harness\s*:\s*["']?([^"'\s#]+)/;
+/** A model of Claude's: an id of Anthropic's, or one of Claude Code's names for its models. */
+const CLAUDE_MODEL = /^(?:claude-|opus|sonnet|haiku)/i;
 
 /**
- * How each harness rewrites an agent's frontmatter lines (between its `---` fences). Claude keeps
- * them as written. Codex names itself and drops `model:`, since a Claude model's name means
- * nothing to Codex, which then runs its default.
+ * How each harness rewrites an agent's frontmatter lines (between its `---` fences). The harness
+ * itself is `factory.yml`'s `defaults.harness` (`factoryYmlFor`), never written into an agent.
+ * Claude keeps them as written. Codex drops a Claude model the agent names, since it means
+ * nothing to Codex, which then runs its default; an agent that names a harness of its own other
+ * than Codex keeps its model, which is that harness's.
  */
 const FRONTMATTER_FOR: Record<Harness, (lines: string[]) => string[]> = {
   claude: (lines) => lines,
   codex: (lines) => {
-    const kept = lines.filter((line) => !MODEL_LINE.test(line) && !HARNESS_LINE.test(line));
-    return [...kept, 'harness: codex'];
+    const own = lines.map((line) => HARNESS_LINE.exec(line)?.[1]).find(Boolean);
+    if (own !== undefined && own !== 'codex') return lines;
+    return lines.filter((line) => !CLAUDE_MODEL.test(MODEL_LINE.exec(line)?.[1] ?? ''));
   },
 };
 
@@ -287,7 +326,7 @@ function withFrontmatter(content: string, rewrite: (lines: string[]) => string[]
   return [lines[0], ...rewrite(lines.slice(1, close)), ...lines.slice(close)].join('\n');
 }
 
-/** The files with every agent set to run on `harness`. Other files are left as they are. */
+/** The agents' files as they are on `harness` (`FRONTMATTER_FOR`). Other files are left as they are. */
 export function applyHarness(files: readonly OnboardingFile[], harness: Harness): OnboardingFile[] {
   const rewrite = FRONTMATTER_FOR[harness];
   return files.map((file) =>
@@ -297,32 +336,50 @@ export function applyHarness(files: readonly OnboardingFile[], harness: Harness)
   );
 }
 
-const FACTORY_YML = 'factory.yml';
+/**
+ * The new factory's `factory.yml`, in the current version, naming it `factory` (its name and
+ * alias as the API was asked to make it with), with `harness` as `defaults.harness`. On Claude,
+ * `defaults.model` is the origin's: a template's own file is kept, its comments and defaults as
+ * written, with the factory's name and alias (`completedFactoryYmlText`, `renameFactoryYmlText`),
+ * and Start from scratch's orchestrator runs on `SCRATCH_MODEL`. On Codex the file is a new one
+ * (`newFactoryYmlText`) with `defaults.harness` alone: a template's defaults are Claude's, and a
+ * Claude model means nothing to Codex, which runs its default. The caller checks the name and
+ * alias first.
+ */
+export function factoryYmlFor(origin: Origin, harness: Harness, factory: FactoryIdentity): string {
+  const own = viewOf(origin).files.find((file) => file.path === FACTORY_YML)?.content;
+  if (harness === 'claude' && own !== undefined) {
+    const completed = completedFactoryYmlText(own, { factory, defaults: { harness } });
+    return renameFactoryYmlText(completed, factory);
+  }
+  const defaults =
+    harness === 'claude' && origin.kind === 'scratch'
+      ? { harness, model: SCRATCH_MODEL }
+      : { harness };
+  return completedFactoryYmlText(newFactoryYmlText(factory), { factory, defaults });
+}
+
 const REPOS_LINE = /^repos\s*:/;
 /** A line still inside a top-level key's value: indented, a block list's item, or a list's end. */
 const CONTINUES = /^(\s|-|\])/;
 
 function reposBlock(repositories: readonly string[]): string[] {
   return repositories.length === 0
-    ? []
+    ? ['repos: []']
     : ['repos:', ...repositories.map((repository) => `  - ${repository}`)];
 }
 
 /**
- * The files with `factory.yml`'s `repos:` listing `repositories`, each `owner/name`. An existing
- * `repos:` is replaced (or removed, for none) and every other line kept; a factory with no
- * `factory.yml` gets one only when there is a repository to list.
+ * The files with `factory.yml`'s `repos:` listing `repositories`, each `owner/name`, or `[]` for
+ * none. An existing `repos:` is replaced and every other line kept; a file with none gets one at
+ * its end. Files with no `factory.yml` are left as they are: `filesFor` always writes one.
  */
 export function applyRepositories(
   files: readonly OnboardingFile[],
   repositories: readonly string[],
 ): OnboardingFile[] {
   const existing = files.find((file) => file.path === FACTORY_YML);
-  if (!existing) {
-    if (repositories.length === 0) return [...files];
-    const content = ['version: 1', ...reposBlock(repositories), ''].join('\n');
-    return [...files, { path: FACTORY_YML, content }];
-  }
+  if (!existing) return [...files];
   const lines = existing.content.split('\n');
   const start = lines.findIndex((line) => REPOS_LINE.test(line));
   let next: string[];
@@ -341,12 +398,22 @@ export function applyRepositories(
   return files.map((file) => (file === existing ? { path: FACTORY_YML, content } : file));
 }
 
-/** The new factory's files: the origin's, on the draft's harness, working in its repositories. */
+/**
+ * The new factory's files: the origin's, on the draft's harness, with a `factory.yml` naming
+ * `factory` (`factoryYmlFor`), in place of the origin's own or after its other files, working in
+ * the draft's repositories. The caller checks the name and alias first (`checkNewFactory`).
+ */
 export function filesFor(
   origin: Origin,
   draft: Pick<OnboardingDraft, 'harness' | 'repositories'>,
+  factory: FactoryIdentity,
 ): OnboardingFile[] {
-  return applyRepositories(applyHarness(viewOf(origin).files, draft.harness), draft.repositories);
+  const files = applyHarness(viewOf(origin).files, draft.harness);
+  const yml = { path: FACTORY_YML, content: factoryYmlFor(origin, draft.harness, factory) };
+  const named = files.some((file) => file.path === FACTORY_YML)
+    ? files.map((file) => (file.path === FACTORY_YML ? yml : file))
+    : [...files, yml];
+  return applyRepositories(named, draft.repositories);
 }
 
 /** Why `POST /api/factories` made no factory. */
@@ -356,9 +423,10 @@ export type CreateRefusal = Exclude<FactoryChange, { kind: 'changed' }>;
 export type FillRefusal = Exclude<FactorySave, { kind: 'saved' }>;
 
 /**
- * Making the factory: created empty (`POST /api/factories`), then filled by saving its files as
- * the version after the empty one. The files are fixed at Create, so a retry saves the very same
- * ones, and a factory once made is never made again: only a failed save is retried.
+ * Making the factory: created holding its `factory.yml` alone (`POST /api/factories`), then
+ * filled by saving its files as the version after that one. The files are fixed at Create, so a
+ * retry saves the very same ones, and a factory once made is never made again: only a failed save
+ * is retried.
  */
 export type Creation =
   | { kind: 'idle' }
@@ -388,6 +456,8 @@ export const FILL_RETRYABLE: Record<FillRefusal['kind'], boolean> = {
   unavailable: true,
   invalid: false,
   'version-moved': false,
+  'name-taken': false,
+  'alias-taken': false,
   'too-large': false,
   'not-found': false,
   switched: false,
@@ -401,8 +471,12 @@ export const FILL_RETRYABLE: Record<FillRefusal['kind'], boolean> = {
 export const CREATE_REFUSAL_STEP: Record<CreateRefusal['kind'], StepId> = {
   invalid: 'details',
   'name-taken': 'details',
+  'alias-taken': 'details',
   'team-not-found': 'details',
   'factory-not-found': 'model',
+  // A rename's alone: a create is never answered so, and the person tries again where they are.
+  'invalid-files': 'model',
+  'version-moved': 'model',
   switched: 'model',
   'signed-out': 'model',
   unavailable: 'model',
@@ -428,8 +502,8 @@ export function mayRetry(state: Creation): boolean {
 }
 
 /**
- * Whether a session can start with the factory: only once its files are saved, since the empty
- * version it is created as has no orchestrator to start.
+ * Whether a session can start with the factory: only once its files are saved, since the version
+ * it is created as, its `factory.yml` alone, has no orchestrator to start.
  */
 export function startsSession(state: Creation): boolean {
   return state.kind === 'created';
@@ -460,7 +534,7 @@ export function creationAfter(state: Creation, event: CreationEvent): Creation {
   }
 }
 
-/** The save to send while filling: every file, made from the empty version the API created. */
+/** The save to send while filling: every file, made from the first version the API created. */
 export function saveOf(
   state: Creation,
 ): { factoryId: string; baseVersion: number; files: readonly OnboardingFile[] } | null {
