@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ALIAS_TAKEN_IN_FILE, NAME_TAKEN_IN_FILE } from './factoryMessages';
 import {
   messageParts,
   ownProblems,
@@ -6,7 +7,9 @@ import {
   problemOf,
   problemPath,
   sortedProblems,
+  takenProblem,
 } from './factoryProblems';
+import { factoryYmlFor } from './factoryYml';
 import type { FactoryProblem } from './factoryProblems';
 
 const PATHS = [
@@ -114,5 +117,30 @@ describe('messageParts', () => {
       { text: 'b', code: true },
       { text: ' c `d', code: false },
     ]);
+  });
+});
+
+describe('takenProblem', () => {
+  it('says a name or alias another factory has on its line of factory.yml', () => {
+    const text = factoryYmlFor({ name: 'Catalog reviews', alias: 'catalog-reviews' });
+    const lines = text.split('\n');
+    expect(takenProblem('name', text)).toEqual({
+      message: NAME_TAKEN_IN_FILE,
+      file: 'factory.yml',
+      line: lines.indexOf('name: Catalog reviews') + 1,
+      cause: null,
+    });
+    expect(takenProblem('alias', text)).toMatchObject({
+      message: ALIAS_TAKEN_IN_FILE,
+      line: lines.indexOf('alias: catalog-reviews') + 1,
+    });
+  });
+
+  it('says it on the file when the key cannot be found', () => {
+    expect(takenProblem('alias', 'version: 2\n')).toMatchObject({
+      file: 'factory.yml',
+      line: null,
+    });
+    expect(takenProblem('name', undefined)).toMatchObject({ file: 'factory.yml', line: null });
   });
 });

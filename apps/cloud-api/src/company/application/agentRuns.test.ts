@@ -19,6 +19,7 @@ import {
 import { FAILURE_WORDS } from '../domain/agentRun.js';
 import type { CloudSession } from '../domain/cloudSession.js';
 import type { Caller } from '../domain/caller.js';
+import { newFactoryFiles } from '../domain/factory.js';
 import type { FactoryFile } from '../domain/factory.js';
 import type { ServerProblem } from '../domain/mcpConnections.js';
 import type { StartRefusal } from '../domain/runnerLease.js';
@@ -31,6 +32,7 @@ import { fakePool, REFUSED_BY } from './sessionPool.test-helpers.js';
 import type { FakeFacts } from './sessionPool.test-helpers.js';
 import { callerAs, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
+import { factoryMaking } from '../domain/factory.test-helpers.js';
 
 let db: Database;
 let close: () => Promise<void>;
@@ -128,7 +130,7 @@ async function holdAcme() {
 async function factoryWith(files: readonly FactoryFile[], name = 'Reviews') {
   const [first] = await teams.list('acme');
   if (!first) throw new Error('Acme has no first team');
-  const made = await factories.create('acme', { name, teamId: first.id, personId: 'person-dana' });
+  const made = await factories.create('acme', factoryMaking(name, first.id, 'person-dana'));
   if (typeof made === 'string') throw new Error(made);
   const saved = await factories.save('acme', made.id, {
     baseVersion: 1,
@@ -249,14 +251,104 @@ describe('the agents of an agent run', () => {
     await startAgentRunsFor(ports, eventOf());
     const saved = await factories.save('acme', factory.id, {
       baseVersion: 2,
-      files: [{ path: 'factory.yml', content: 'version: 1\n' }],
+      files: newFactoryFiles({ name: 'Code review', alias: 'code-review' }),
       personId: 'person-dana',
     });
     expect(saved.kind).toBe('saved');
 
     expect((await runOf('run-1')).agents).toEqual([
-      { name: 'orchestrator', file: 'agents/orchestrator/agent.md', model: 'claude-sonnet-5-5' },
-      { name: 'review', file: 'agents/review/agent.md', model: 'claude-opus-5-5' },
+      {
+        name: 'orchestrator',
+        file: 'agents/orchestrator/agent.md',
+        model: 'claude-sonnet-5-5',
+        modelFrom: 'defaults',
+      },
+      {
+        name: 'review',
+        file: 'agents/review/agent.md',
+        model: 'claude-opus-5-5',
+        modelFrom: 'agent',
+      },
+    ]);
+  });
+});
+
+/** The code review team with `change` made to the text of the file at `path`. */
+const templateWith = (path: string, change: (content: string) => string): FactoryFile[] =>
+  CODE_REVIEW_TEAM_FILES.map((file) =>
+    file.path === path ? { ...file, content: change(file.content) } : file,
+  );
+
+/** A pool whose runner runs both harnesses, with a key for each. */
+const BOTH_HARNESSES = {
+  harnessesRun: ['claude', 'codex'],
+  harnessesWithKeys: ['claude', 'codex'],
+} satisfies Partial<FakeFacts>;
+
+describe('the harness of an agent run', () => {
+  it("is factory.yml's default when its first agent names none, with the default's model", async () => {
+    await holdAcme();
+    await factoryWith(
+      templateWith('factory.yml', (content) =>
+        content
+          .replace('harness: claude', 'harness: codex')
+          .replace('model: claude-sonnet-5-5', 'model: gpt-5.1-codex'),
+      ),
+    );
+    const { ports, queued } = portsFor(BOTH_HARNESSES);
+    await startAgentRunsFor(ports, eventOf());
+
+    const [run] = await agentRunSessions();
+    expect(run).toMatchObject({ status: 'starting', harness: 'codex' });
+    const handed = queued[0]?.agentRun;
+    expect(handed?.model).toBe('gpt-5.1-codex');
+    expect(handed?.agents.map(({ name, model }) => [name, model])).toEqual([
+      ['review', 'claude-opus-5-5'],
+    ]);
+    expect(
+      (await runOf('run-1')).agents.map(({ name, model, modelFrom }) => [name, model, modelFrom]),
+    ).toEqual([
+      ['orchestrator', 'gpt-5.1-codex', 'defaults'],
+      ['review', 'claude-opus-5-5', 'agent'],
+    ]);
+  });
+
+  it("is refused for want of a key for factory.yml's default harness, by its name", async () => {
+    await holdAcme();
+    await factoryWith(
+      templateWith('factory.yml', (content) =>
+        content.replace('harness: claude', 'harness: codex').replace(/\n {2}model: .*\n/, '\n'),
+      ),
+    );
+    const { ports, queued } = portsFor({ ...BOTH_HARNESSES, harnessesWithKeys: ['claude'] });
+    await startAgentRunsFor(ports, eventOf());
+    const [run] = await agentRunSessions();
+    expect(run).toMatchObject({ status: 'failed', harness: 'codex', errorCode: 'no_model_key' });
+    expect(queued).toEqual([]);
+  });
+
+  it("gives no agent factory.yml's model on a run whose first agent runs on another harness", async () => {
+    await holdAcme();
+    await factoryWith(
+      templateWith('agents/orchestrator/agent.md', (content) =>
+        content.replace('agentType: ORCHESTRATOR\n', 'agentType: ORCHESTRATOR\nharness: codex\n'),
+      ),
+    );
+    const { ports, queued } = portsFor(BOTH_HARNESSES);
+    await startAgentRunsFor(ports, eventOf());
+
+    const [run] = await agentRunSessions();
+    expect(run).toMatchObject({ status: 'starting', harness: 'codex' });
+    expect(queued[0]?.agentRun).not.toHaveProperty('model');
+    // The run's page says what its files ask for on the harness its session runs on.
+    expect((await runOf('run-1')).agents).toEqual([
+      { name: 'orchestrator', file: 'agents/orchestrator/agent.md', model: null, modelFrom: null },
+      {
+        name: 'review',
+        file: 'agents/review/agent.md',
+        model: 'claude-opus-5-5',
+        modelFrom: 'agent',
+      },
     ]);
   });
 });

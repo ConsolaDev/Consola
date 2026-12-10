@@ -232,11 +232,39 @@ describe('the agents’ models', () => {
     ]);
   });
 
-  it('reads scratch’s one orchestrator', () => {
+  it('reads scratch’s one orchestrator, on factory.yml’s default on Claude', () => {
     const [orchestrator, ...others] = agentModelsOf({ kind: 'scratch' }, 'claude');
     expect(others).toEqual([]);
     expect(orchestrator?.name).toBe(SCRATCH.agents[0]?.name);
     expect(orchestrator?.model).toEqual({ kind: 'named', name: 'Claude Sonnet 5.5' });
+    const [onCodex] = agentModelsOf({ kind: 'scratch' }, 'codex');
+    expect(onCodex?.model).toEqual({ kind: 'default', harness: 'codex' });
+  });
+
+  it('runs an agent that names no model on its template’s factory.yml default', () => {
+    const files = [
+      {
+        path: 'agents/orchestrator/agent.md',
+        content: '---\ndescription: Leads the review.\nagentType: ORCHESTRATOR\n---\nLead.\n',
+      },
+      review.files[1],
+      {
+        path: 'factory.yml',
+        content:
+          'version: 2\nname: Code review team\nalias: code-review-team\ndefaults:\n  harness: claude\n  model: claude-haiku-5-5\n',
+      },
+    ].filter((file) => file !== undefined);
+    const template = { ...review, files };
+    expect(
+      agentModelsOf({ kind: 'template', template }, 'claude').map((agent) => agent.model),
+    ).toEqual([
+      { kind: 'named', name: 'Claude Haiku 5.5' },
+      { kind: 'named', name: 'Claude Sonnet 5.5' },
+    ]);
+    expect(agentModelsOf({ kind: 'template', template }, 'codex').map((a) => a.model)).toEqual([
+      { kind: 'default', harness: 'codex' },
+      { kind: 'default', harness: 'codex' },
+    ]);
   });
 });
 

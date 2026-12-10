@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FactoryStore, RunFilter, RunStore, TeamStore } from '../../application/ports.js';
+import type { CloudSession } from '../../domain/cloudSession.js';
 import type { Factory } from '../../domain/factory.js';
 import { checkRun } from '../../domain/run.js';
 import type { RunWrite } from '../../domain/run.js';
+import { createCloudSessionStore } from './cloudSessions.js';
 import type { Database } from './database.js';
 import { createFactoryStore } from './factories.js';
 import { createRunStore } from './runs.js';
-import { runs as runTable } from './tables.js';
+import { cloudSessions as cloudSessionTable, runs as runTable } from './tables.js';
 import { createTeamStore, openWorkspace } from './teams.js';
 import { openTestDatabase } from './database.test-helpers.js';
+import { factoryMaking } from '../../domain/factory.test-helpers.js';
 
 let db: Database;
 let close: () => Promise<void>;
@@ -36,7 +39,7 @@ async function workspaceWithFactory(workspaceId: string, name = 'Deploys'): Prom
 }
 
 async function madeFactory(workspaceId: string, name: string, teamId: string) {
-  const factory = await factories.create(workspaceId, { name, teamId, personId: 'person-dana' });
+  const factory = await factories.create(workspaceId, factoryMaking(name, teamId, 'person-dana'));
   if (typeof factory === 'string') throw new Error(`${name} was not made: ${factory}`);
   return factory;
 }
@@ -139,7 +142,36 @@ describe('the run store', () => {
       agent: 'orchestrator',
       request: { text: 'Review nightly.' },
       conversation: 'nightly',
+      // No session holds it here.
+      harness: null,
     });
+  });
+
+  it("reads the harness its conversation's session runs on, in its own workspace alone", async () => {
+    const session = (workspaceId: string, harness: CloudSession['harness']): CloudSession => ({
+      id: 'nightly',
+      workspaceId,
+      personId: null,
+      repository: 'acme/api',
+      harness,
+      status: 'running',
+      title: null,
+      hostUrl: null,
+      error: null,
+      errorCode: null,
+      runnerId: null,
+      createdAt: 1000,
+      endedAt: null,
+      origin: null,
+      agentRun: null,
+    });
+    expect(await record(agentRun('nightly'))).toBe('recorded');
+    const sessions = createCloudSessionStore(db);
+    await sessions.insert(session('globex', 'claude'));
+    expect((await runs.get('acme', 'nightly', null))?.harness).toBeNull();
+    await db.delete(cloudSessionTable);
+    await sessions.insert(session('acme', 'codex'));
+    expect((await runs.get('acme', 'nightly', null))?.harness).toBe('codex');
   });
 
   it('lists runs newest first, a page at a time', async () => {

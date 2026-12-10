@@ -671,6 +671,12 @@ legend.fo-group-label {
   border-color: var(--danger);
 }
 
+/* An alias is a handle, so it is set as code is. With `.fo-input`, so it outweighs that rule's
+   `font: inherit` wherever the two are declared. */
+.fo-input.fo-alias-input {
+  font-family: var(--font-mono);
+}
+
 .fo-select {
   padding-right: 34px;
   appearance: none;

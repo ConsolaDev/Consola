@@ -9,6 +9,7 @@ import {
   SLACK_PLAIN_REPLY_RULE,
 } from './plan';
 import type {
+  AgentRunPlan,
   AgentTeam,
   PullRequestEvent,
   SlackRequest,
@@ -35,6 +36,12 @@ const event: PullRequestEvent = {
 };
 const { team } = parseAgentTeam(CODE_REVIEW_TEAM_FILES);
 const automation = team.automations[0];
+/** The code-review template with its factory.yml listing `sprocket/catalog-portal`. */
+const TEMPLATE_IN_A_REPOSITORY: TeamFile[] = CODE_REVIEW_TEAM_FILES.map((file) =>
+  file.path === 'factory.yml'
+    ? { ...file, content: file.content.replace('repos: []', 'repos: [sprocket/catalog-portal]') }
+    : file,
+);
 const sectionsOf = (text: string) => text.split('\n').filter((line) => /^# /.test(line));
 /** The lines of `text` outside every fence, so a message's own lines never count as sections. */
 const outsideFences = (text: string) => {
@@ -52,8 +59,9 @@ const outsideFences = (text: string) => {
 describe('planAgentRun on the code-review template', () => {
   const plan = planAgentRun(team, automation, event, places);
 
-  it('gives the orchestrator the first turn, on its model', () => {
+  it("gives the orchestrator the first turn, on factory.yml's default model, as its file names none", () => {
     expect(plan.agent).toBe('orchestrator');
+    expect(team.orchestrator?.model).toBeUndefined();
     expect(plan.model).toBe('claude-sonnet-5-5');
   });
 
@@ -130,8 +138,10 @@ describe('planAgentRun on the code-review template', () => {
     expect(plan.prompt).toContain('The automation `review-pull-requests` started this run');
   });
 
-  it('puts every agent file and every skill file in the sandbox, unchanged', () => {
-    const expected = CODE_REVIEW_TEAM_FILES.filter((f) => !f.path.startsWith('automations/'));
+  it('puts every agent file and every skill file in the sandbox, unchanged, and nothing else', () => {
+    const expected = CODE_REVIEW_TEAM_FILES.filter(
+      (f) => f.path.startsWith('agents/') || f.path.startsWith('skills/'),
+    );
     expect(plan.files).toEqual([...expected].sort((a, b) => (a.path < b.path ? -1 : 1)));
   });
 });
@@ -155,6 +165,125 @@ describe('planAgentRun on hostile event text', () => {
       '# How this factory runs in Consola',
       '# What started this run',
     ]);
+  });
+});
+
+describe("each plan on factory.yml's default model", () => {
+  const files: TeamFile[] = [
+    {
+      path: 'factory.yml',
+      content:
+        'version: 2\nname: Sprocket\nalias: sprocket\ndefaults:\n  harness: claude\n  model: claude-opus-5-5\n',
+    },
+    { path: 'agents/lead/agent.md', content: '---\nagentType: ORCHESTRATOR\n---\nLead.\n' },
+    { path: 'agents/scout/agent.md', content: '---\ndescription: Scouts.\n---\nScout.\n' },
+    {
+      path: 'agents/pinned/agent.md',
+      content: '---\ndescription: Pinned.\nmodel: claude-haiku-5-5\n---\nPinned.\n',
+    },
+    {
+      path: 'automations/a/automation.md',
+      content: '---\ntriggers:\n  - provider: github\n    event: pull_request_opened\n---\nGo.\n',
+    },
+  ];
+  const parsed = parseAgentTeam(files);
+  const slackRequest: SlackRequest = {
+    kind: 'mention',
+    text: 'Look.',
+    slackUserId: 'U0123ABCD',
+    channelId: 'C0456EFGH',
+    permalink: 'https://sprocket.slack.com/archives/C0456EFGH/p1',
+    repository: null,
+  };
+  const plans = [
+    planAgentRun(parsed.team, parsed.team.automations[0], event, places),
+    planSlackRequest(parsed.team, slackRequest, places),
+    planWebRequest(parsed.team, { text: 'Look.', repository: null }, places),
+  ];
+
+  it('runs every agent that names no model on the default, and the others on their own', () => {
+    expect(parsed.issues).toEqual([]);
+    for (const plan of plans) {
+      expect(plan.agent).toBe('lead');
+      expect(plan.model).toBe('claude-opus-5-5');
+      expect(plan.agents.map(({ name, model }) => ({ name, model }))).toEqual([
+        { name: 'pinned', model: 'claude-haiku-5-5' },
+        { name: 'scout', model: 'claude-opus-5-5' },
+      ]);
+    }
+  });
+
+  it("sends each agent's file as written, with no default model written into it", () => {
+    const lead = plans[0].files.find((file) => file.path === 'agents/lead/agent.md');
+    expect(lead?.content).toBe('---\nagentType: ORCHESTRATOR\n---\nLead.\n');
+  });
+
+  it('sets no model with no default and none in the file', () => {
+    const none = parseAgentTeam(files.filter((file) => file.path !== 'factory.yml')).team;
+    const plan = planSlackRequest(none, slackRequest, places);
+    expect(plan.model).toBeUndefined();
+    expect(plan.agents.find((agent) => agent.name === 'scout')?.model).toBeUndefined();
+  });
+
+  /** The team with factory.yml's `defaults:`, and the lead's and the scout's frontmatter, as given. */
+  const teamWith = (defaults: string, front: { lead?: string; scout?: string }) => {
+    const parsed = parseAgentTeam(
+      files.map((each) => {
+        if (each.path === 'factory.yml') {
+          return { ...each, content: `version: 2\nname: Sprocket\nalias: sprocket\n${defaults}` };
+        }
+        if (each.path === 'agents/lead/agent.md') {
+          return {
+            ...each,
+            content: `---\nagentType: ORCHESTRATOR\n${front.lead ?? ''}---\nLead.\n`,
+          };
+        }
+        if (each.path === 'agents/scout/agent.md') {
+          return {
+            ...each,
+            content: `---\ndescription: Scouts.\n${front.scout ?? ''}---\nScout.\n`,
+          };
+        }
+        return each;
+      }),
+    );
+    expect(parsed.issues).toEqual([]);
+    return parsed.team;
+  };
+  const plansOf = (team: AgentTeam) => [
+    planAgentRun(team, team.automations[0], event, places),
+    planSlackRequest(team, slackRequest, places),
+    planWebRequest(team, { text: 'Look.', repository: null }, places),
+  ];
+  const modelsOf = (plan: AgentRunPlan) => [
+    plan.model,
+    ...plan.agents.map(({ name, model }) => `${name}: ${model ?? "the harness's default"}`),
+  ];
+
+  it('gives no agent the default model when the first agent runs on another harness, but each its own', () => {
+    const team = teamWith('defaults:\n  harness: claude\n  model: claude-opus-5-5\n', {
+      lead: 'harness: codex\n',
+    });
+    for (const plan of plansOf(team)) {
+      expect(modelsOf(plan)).toEqual([
+        undefined,
+        'pinned: claude-haiku-5-5',
+        "scout: the harness's default",
+      ]);
+    }
+  });
+
+  it("runs on factory.yml's harness and its model, and dispatches every agent on that harness, whatever its own says", () => {
+    const team = teamWith('defaults:\n  harness: codex\n  model: gpt-5.1-codex\n', {
+      scout: 'harness: claude\n',
+    });
+    for (const plan of plansOf(team)) {
+      expect(modelsOf(plan)).toEqual([
+        'gpt-5.1-codex',
+        'pinned: claude-haiku-5-5',
+        'scout: gpt-5.1-codex',
+      ]);
+    }
   });
 });
 
@@ -196,6 +325,7 @@ describe('planAgentRun on a hand-built team', () => {
       automations: [],
       skills: [],
       repositories: [],
+      defaults: {},
     };
     const plan = planAgentRun(
       handMade,
@@ -219,10 +349,7 @@ describe('planAgentRun on a hand-built team', () => {
 });
 
 describe('planSlackRequest on the code-review template', () => {
-  const files: TeamFile[] = [
-    ...CODE_REVIEW_TEAM_FILES,
-    { path: 'factory.yml', content: 'version: 1\nrepos: [sprocket/catalog-portal]\n' },
-  ];
+  const files = TEMPLATE_IN_A_REPOSITORY;
   const { team: slackTeam } = parseAgentTeam(files);
   const request: SlackRequest = {
     kind: 'mention',
@@ -636,6 +763,7 @@ describe('planSlackRequest on a team with no orchestrator', () => {
       automations: [],
       skills: [],
       repositories: [],
+      defaults: {},
     };
     expect(planSlackRequest(handMade, request, places).agent).toBe('boss');
     expect(() => planSlackRequest({ ...handMade, agents: [] }, request, places)).toThrow(
@@ -645,10 +773,7 @@ describe('planSlackRequest on a team with no orchestrator', () => {
 });
 
 describe('planWebRequest on the code-review template', () => {
-  const files: TeamFile[] = [
-    ...CODE_REVIEW_TEAM_FILES,
-    { path: 'factory.yml', content: 'version: 1\nrepos: [sprocket/catalog-portal]\n' },
-  ];
+  const files = TEMPLATE_IN_A_REPOSITORY;
   const { team: webTeam } = parseAgentTeam(files);
   const request: WebRequest = {
     text: 'Why does the checkout test flake?\nIt failed twice today.',

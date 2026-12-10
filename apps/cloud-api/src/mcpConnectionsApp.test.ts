@@ -1,3 +1,4 @@
+import { suggestFactoryAlias } from '@consola/factory-spec';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ROUTES } from './compose.js';
 import { startApi } from './testing/harness.js';
@@ -95,7 +96,7 @@ async function factoryOf(owner: Member, teamId?: string, name = 'Code review') {
   const made = await harness.app.request('/api/factories', {
     method: 'POST',
     headers: owner.headers,
-    body: JSON.stringify({ name, teamId: team }),
+    body: JSON.stringify({ name, alias: suggestFactoryAlias(name), teamId: team }),
   });
   expect(made.status).toBe(201);
   return { ...((await made.json()) as { id: string }), teamId: team };

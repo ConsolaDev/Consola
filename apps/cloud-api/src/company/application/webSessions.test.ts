@@ -24,12 +24,10 @@ import type { FakeFacts } from './sessionPool.test-helpers.js';
 import { holdSprocket } from './slack.test-helpers.js';
 import { startWebSession } from './webSessions.js';
 import type { WebSessionPorts } from './webSessions.js';
+import { codeReviewTeamIn, factoryMaking } from '../domain/factory.test-helpers.js';
 
 const NOW = 1_795_000_000;
-const TEAM_IN_A_REPOSITORY = [
-  ...CODE_REVIEW_TEAM_FILES,
-  { path: 'factory.yml', content: 'version: 1\nrepos: [Sprocket/Catalog-Portal]\n' },
-];
+const TEAM_IN_A_REPOSITORY = codeReviewTeamIn(['Sprocket/Catalog-Portal']);
 
 let db: Database;
 let close: () => Promise<void>;
@@ -181,11 +179,10 @@ describe('startWebSession', () => {
   });
 
   it('refuses a factory with no orchestrator, recording nothing', async () => {
-    const bare = await createDrizzleStores(db).factories.create('sprocket', {
-      name: 'Bare',
-      teamId: factory.teamId,
-      personId: 'person-dana',
-    });
+    const bare = await createDrizzleStores(db).factories.create(
+      'sprocket',
+      factoryMaking('Bare', factory.teamId, 'person-dana'),
+    );
     if (typeof bare === 'string') throw new Error(bare);
     expect(await startWebSession(ports(), fay(), bare.id, TEXT)).toEqual({
       kind: 'no_orchestrator',
@@ -216,6 +213,48 @@ describe('startWebSession', () => {
     ).toEqual({ kind: 'harness_not_offered' });
     expect(queued).toEqual([]);
     expect(await createDrizzleStores(db).cloudSessions.find('session-1')).toBeNull();
+  });
+
+  it("starts the orchestrator on factory.yml's default harness when its file names none, and asks a key for that one", async () => {
+    // The factory's next version runs on Codex by its defaults.
+    const files = TEAM_IN_A_REPOSITORY.map((file) =>
+      file.path === 'factory.yml'
+        ? {
+            ...file,
+            content: file.content
+              .replace('harness: claude', 'harness: codex')
+              .replace('model: claude-sonnet-5-5', 'model: gpt-5.1-codex'),
+          }
+        : file,
+    );
+    const saved = await createDrizzleStores(db).factories.save('sprocket', factory.id, {
+      baseVersion: factory.latestVersion,
+      files,
+      personId: 'person-dana',
+    });
+    if (saved.kind !== 'saved') throw new Error(saved.kind);
+
+    expect(
+      await startWebSession(
+        ports({ harnessesRun: ['claude', 'codex'], harnessesWithKeys: ['claude'] }),
+        fay(),
+        factory.id,
+        TEXT,
+      ),
+    ).toEqual({ kind: 'no_model_key', harness: 'codex' });
+    expect(queued).toEqual([]);
+
+    const answer = await startWebSession(
+      ports({ harnessesRun: ['codex'], harnessesWithKeys: ['codex'] }),
+      fay(),
+      factory.id,
+      TEXT,
+    );
+    if (answer.kind !== 'ok') throw new Error(answer.kind);
+    expect(answer.session).toMatchObject({ harness: 'codex', status: 'starting' });
+    expect(queued.map(({ session, agentRun }) => [session.harness, agentRun?.model])).toEqual([
+      ['codex', 'gpt-5.1-codex'],
+    ]);
   });
 
   it('ends the session failed when its runner cannot be told, and still answers it', async () => {

@@ -3,15 +3,16 @@
  * it dropped the steps design (2026-11-28). The cloud's API checks a set with this before it stores
  * it, and its web app the set a person is editing, so the two always say the same.
  *
- *   factory.yml                         `version: 1` and `repos:`, the repositories it works in
+ *   factory.yml                         what the factory is and its runs' settings, required
  *   agents/<name>/agent.md              an agent
  *   automations/<name>/automation.md    an automation
  *   skills/<name>/…                     a skill: its `SKILL.md` and the files beside it
  *
  * Any other path is a problem of its own, worded for what it is: a steps file
  * (`automations/<name>.yaml`, `agents/<name>.md`, `environments/…`) says where the team keeps the
- * same thing, and so do `factory.yml`'s steps keys (`automations:`, `mcpServers:`). No files, or
- * `factory.yml` alone, is a factory too: one with no team yet.
+ * same thing, and so do `factory.yml`'s steps keys (`automations:`, `mcpServers:`). `factory.yml`
+ * alone is a factory too: one with no team yet. `factory.yml` must be in the current version
+ * (`readFactoryYml`); an older one is refused with how to move it, though a run still reads it.
  *
  * Every issue `parseAgentTeam` finds is one here, so a set this passes is one an agent run reads
  * with no issue. A skill also keeps the rules of `parseSkill` (its frontmatter's `name` and
@@ -20,15 +21,10 @@
  * The steps design's parser (`parseFactory`) is not used here: the desktop's folder still runs on
  * it. Pure; never throws.
  */
-import { LineCounter, isMap, isPair, isScalar, parseDocument } from 'yaml';
-import { z } from 'zod';
-import type { Document } from 'yaml';
-import { formatPath, toIssue } from '../issues';
 import type { FactorySpecIssue } from '../issues';
-import { reposSchema } from '../schema';
 import { parseSkill } from '../skills';
 import type { SkillFileEntry } from '../skills';
-import { documentValue } from '../yamlValue';
+import { MISSING_FACTORY_YML, readFactoryYml } from './factoryYml';
 import { parseAgentTeam } from './parse';
 import type { TeamFile } from './types';
 
@@ -68,80 +64,6 @@ function placeProblem(path: string): string | null {
 
 const FACTORY_YML = 'factory.yml';
 
-/** `factory.yml`'s keys the steps design read, and what the team does instead. */
-const STEPS_KEYS: Readonly<Record<string, string>> = {
-  automations: `\`automations:\` is in ${OLD_STEPS}. An automation is a file of its own now: \`automations/<name>/automation.md\`.`,
-  mcpServers: `\`mcpServers:\` is in ${OLD_STEPS}. An agent names the MCP servers it uses in its own \`agent.md\`.`,
-};
-
-const envelope = z.object({
-  version: z.literal(1, { error: 'Expected `version: 1` at the top of the file.' }),
-  repos: reposSchema(),
-});
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/** The line a top-level key is written on, from 1. */
-function keyLine(
-  doc: Document,
-  lineOf: (offset: number | undefined) => number | undefined,
-  key: string,
-): number | undefined {
-  if (!isMap(doc.contents)) return undefined;
-  const pair = doc.contents.items.find(
-    (item) => isPair(item) && isScalar(item.key) && item.key.value === key,
-  );
-  return pair && isScalar(pair.key) ? lineOf(pair.key.range?.[0]) : undefined;
-}
-
-/**
- * `factory.yml` as an agent team reads it: `version: 1`, and `repos:` by the rules the steps
- * design reads it with (`factoryRepositories` reads it for the team). An empty file is fine.
- */
-function factoryYmlIssues(text: string): FactorySpecIssue[] {
-  const lineCounter = new LineCounter();
-  const doc = parseDocument(text, { lineCounter, prettyErrors: false });
-  const lineOf = (offset: number | undefined) =>
-    offset === undefined ? undefined : lineCounter.linePos(offset).line;
-  const issue = (message: string, line: number | undefined, path: Array<string | number> = []) => ({
-    message,
-    file: FACTORY_YML,
-    path: formatPath(path),
-    ...(line !== undefined ? { line } : {}),
-  });
-
-  if (doc.errors.length > 0) {
-    return doc.errors.map((error) =>
-      issue(
-        error.message.split('\n')[0].trim(),
-        error.linePos?.[0]?.line ?? lineOf(error.pos?.[0]),
-      ),
-    );
-  }
-  const value = documentValue(doc);
-  if (!value.ok) return [issue(value.message, 1)];
-  const root = value.value;
-  if (root === null || root === undefined) return [];
-  if (!isRecord(root)) return [issue('factory.yml is a mapping of keys, such as `version: 1`.', 1)];
-
-  const issues: FactorySpecIssue[] = [];
-  for (const key of Object.keys(root)) {
-    if (key === 'version' || key === 'repos') continue;
-    const message = Object.prototype.hasOwnProperty.call(STEPS_KEYS, key)
-      ? STEPS_KEYS[key]
-      : `Unknown key \`${key}\` in factory.yml: it takes \`version\` and \`repos\`.`;
-    issues.push(issue(message, keyLine(doc, lineOf, key), [key]));
-  }
-  const read = envelope.safeParse(root);
-  if (!read.success) {
-    for (const each of read.error.issues) {
-      issues.push({ ...toIssue(each, [], doc, lineOf), file: FACTORY_YML });
-    }
-  }
-  return issues;
-}
-
 const SKILL_PATH = /^skills\/([^/]+)\/(.+)$/;
 const SKILL_OF = /^skills\/([^/]+)(?:\/|$)/;
 const utf8 = new TextEncoder();
@@ -165,10 +87,13 @@ function skillIssues(name: string, entries: SkillFileEntry[]): FactorySpecIssue[
 /** Every problem with a factory's files read as an agent team, each naming its file. */
 export function checkAgentTeamFiles(files: readonly TeamFile[]): FactorySpecIssue[] {
   const issues: FactorySpecIssue[] = [];
+  if (!files.some((file) => file.path === FACTORY_YML)) {
+    issues.push({ message: MISSING_FACTORY_YML, file: FACTORY_YML, path: '' });
+  }
   const skills = new Map<string, SkillFileEntry[]>();
   for (const { path, content } of [...files].sort((a, b) => (a.path < b.path ? -1 : 1))) {
     if (path === FACTORY_YML) {
-      issues.push(...factoryYmlIssues(content));
+      issues.push(...readFactoryYml(content).issues);
       continue;
     }
     const problem = placeProblem(path);

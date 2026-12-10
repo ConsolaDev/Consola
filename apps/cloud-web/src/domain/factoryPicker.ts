@@ -119,11 +119,11 @@ export function factoriesNamed<Factory extends { readonly name: string }>(
 }
 
 /**
- * The factories the Factories page lists for its search: those whose name, or whose team's name
- * (its second line), holds what is typed, in the API's order.
+ * The factories the Factories page lists for its search: those whose name, alias (beside its
+ * name) or team's name (its second line) holds what is typed, in the API's order.
  */
 export function factoriesMatching<
-  Factory extends { readonly name: string; readonly teamId: string },
+  Factory extends { readonly name: string; readonly alias?: string; readonly teamId: string },
 >(
   factories: readonly Factory[],
   teams: ReadonlyArray<{ readonly id: string; readonly name: string }>,
@@ -131,7 +131,11 @@ export function factoriesMatching<
 ): Factory[] {
   return factories.filter((factory) => {
     const team = teams.find((listed) => listed.id === factory.teamId);
-    return holds(factory.name, query) || (team !== undefined && holds(team.name, query));
+    return (
+      holds(factory.name, query) ||
+      (factory.alias !== undefined && holds(factory.alias, query)) ||
+      (team !== undefined && holds(team.name, query))
+    );
   });
 }
 

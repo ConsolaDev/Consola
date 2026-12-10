@@ -69,10 +69,14 @@ const run: RunSummary = {
   updatedAt: '2026-12-02T10:00:00.000Z',
 };
 
-const orchestrator = (model: string | null): RunAgent => ({
+const orchestrator = (
+  model: string | null,
+  modelFrom: RunAgent['modelFrom'] = model === null ? null : 'agent',
+): RunAgent => ({
   name: 'orchestrator',
   file: 'agents/orchestrator/agent.md',
   model,
+  modelFrom,
 });
 
 const thread: ThreadFacts = {
@@ -245,6 +249,30 @@ describe('harnessFacts', () => {
     // The file asked for what the turn was set to: said once.
     expect(harnessFacts(input({ chat: rerouted })).notes).toEqual([
       'agents/orchestrator/agent.md asks for Claude Sonnet 5.5.',
+    ]);
+  });
+
+  it('says a model the factory’s defaults give, where the file names none', () => {
+    const given = [orchestrator('claude-opus-5-5', 'defaults')];
+    const requested = harnessFacts(
+      input({ session: starting, chat: NO_CHAT_FACTS, agents: given }),
+    ).facts.find(({ id }) => id === 'model');
+    expect(requested).toMatchObject({
+      value: 'Claude Opus 5.5 · requested',
+      title:
+        'factory.yml’s defaults ask for claude-opus-5-5: agents/orchestrator/agent.md names none.',
+    });
+    // A turn ran on it: its tip says where it was asked for.
+    expect(
+      harnessFacts(input({ agents: [orchestrator('claude-sonnet-5-5', 'defaults')] })).facts.find(
+        ({ id }) => id === 'model',
+      )?.title,
+    ).toBe(
+      'claude-sonnet-5-5, as its last turn reported. factory.yml’s defaults ask for it: agents/orchestrator/agent.md names none.',
+    );
+    // A turn ran on another model: what the defaults asked for is said beside it.
+    expect(harnessFacts(input({ agents: given })).notes).toEqual([
+      'factory.yml’s defaults ask for Claude Opus 5.5.',
     ]);
   });
 
@@ -511,6 +539,9 @@ describe('askedModelWords', () => {
     );
     expect(askedModelWords(orchestrator(null))).toBe(
       'agents/orchestrator/agent.md names no model, so it was given the harness’s default.',
+    );
+    expect(askedModelWords(orchestrator('claude-sonnet-5-5', 'defaults'))).toBe(
+      'agents/orchestrator/agent.md names no model, so factory.yml’s defaults ask for Claude Sonnet 5.5.',
     );
   });
 });

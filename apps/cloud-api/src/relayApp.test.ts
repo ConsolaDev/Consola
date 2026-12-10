@@ -155,7 +155,11 @@ async function aRunningRun(): Promise<Running> {
   const made = await harness.app.request('/api/factories', {
     method: 'POST',
     headers: owner.headers,
-    body: JSON.stringify({ name: 'Support desk', teamId: list.find((t) => t.first)?.id }),
+    body: JSON.stringify({
+      name: 'Support desk',
+      alias: 'support-desk',
+      teamId: list.find((t) => t.first)?.id,
+    }),
   });
   expect(made.status).toBe(201);
   const { id: factoryId } = (await made.json()) as { id: string };

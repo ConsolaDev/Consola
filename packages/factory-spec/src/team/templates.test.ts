@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseAgentTeam } from './parse';
+import { factoryYmlOf, suggestFactoryAlias } from './factoryYml';
+import { agentHarnessOf, agentModelOf, parseAgentTeam } from './parse';
 import { checkAgentTeamFiles } from './stored';
 import { TEMPLATE_FOLDERS } from './templates.generated';
 import { BUG_FIXER_FILES, CODE_REVIEW_TEAM_FILES, CODEBASE_QA_FILES } from './templates';
@@ -35,23 +36,50 @@ describe('TEMPLATE_FOLDERS', () => {
 });
 
 const TEMPLATES = {
-  'code review team': CODE_REVIEW_TEAM_FILES,
-  'codebase Q&A': CODEBASE_QA_FILES,
-  'bug fixer': BUG_FIXER_FILES,
+  'code review team': {
+    files: CODE_REVIEW_TEAM_FILES,
+    name: 'Code review team',
+    alias: 'code-review-team',
+  },
+  'codebase Q&A': { files: CODEBASE_QA_FILES, name: 'Codebase Q&A', alias: 'codebase-q-a' },
+  'bug fixer': { files: BUG_FIXER_FILES, name: 'Bug fixer', alias: 'bug-fixer' },
 };
 
-describe.each(Object.entries(TEMPLATES))('the %s template', (_, files) => {
-  it('is an agent team with no issue', () => {
+describe.each(Object.entries(TEMPLATES))('the %s template', (_, { files, name, alias }) => {
+  it('is a whole factory: its factory.yml says what it is, and the check finds nothing', () => {
+    expect(factoryYmlOf(files)).toEqual({
+      version: 2,
+      name,
+      alias,
+      repos: [],
+      defaults: { harness: 'claude', model: 'claude-sonnet-5-5' },
+    });
+    expect(alias).toBe(suggestFactoryAlias(name));
     expect(checkAgentTeamFiles(files)).toEqual([]);
   });
 
-  it('runs its orchestrator on Sonnet and every other agent on Opus, on no fixed harness', () => {
-    const { team } = parseAgentTeam(files);
-    expect(team.orchestrator?.model).toBe('claude-sonnet-5-5');
+  it("runs its orchestrator on factory.yml's Sonnet and every other agent on its own Opus", () => {
+    const { team, issues } = parseAgentTeam(files);
+    expect(issues).toEqual([]);
+    if (!team.orchestrator) throw new Error('the template has no orchestrator');
+    // Its runs start on the orchestrator, so every agent runs on the orchestrator's harness.
+    const harness = agentHarnessOf(team, team.orchestrator);
+    expect(harness).toBe('claude');
+    expect(agentModelOf(team, team.orchestrator, harness)).toEqual({
+      model: 'claude-sonnet-5-5',
+      from: 'defaults',
+    });
     for (const agent of team.agents.filter((a) => a !== team.orchestrator)) {
-      expect(agent.model, agent.name).toBe('claude-opus-5-5');
+      expect(agentModelOf(team, agent, harness), agent.name).toEqual({
+        model: 'claude-opus-5-5',
+        from: 'agent',
+      });
     }
     expect(team.agents.filter((agent) => agent.harness || agent.mcpServers)).toEqual([]);
+    const orchestrator = files.find(
+      (file) => file.path === `agents/${team.orchestrator?.name}/agent.md`,
+    );
+    expect(orchestrator?.content).not.toMatch(/^(model|harness):/m);
   });
 });
 

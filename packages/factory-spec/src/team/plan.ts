@@ -6,7 +6,7 @@
  * session a person starts with the factory in Consola's web app (`planWebRequest`). All compose
  * the same standing instructions; only what started the run differs (`RunStart`).
  */
-import { agentFileOf } from './parse';
+import { agentFileOf, agentHarnessOf, agentModelOf } from './parse';
 import type {
   AgentRunPlaces,
   AgentRunPlan,
@@ -198,15 +198,23 @@ function planFor(
     .map((file) => ({ path: file.path, content: file.content }))
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 
+  // Each agent's model as it runs, so the runner and the host take it as they always took an
+  // agent's own: every agent of the run runs on the target's harness, in its session, so its own
+  // file's model, else factory.yml's default when that is the default's harness.
+  const harness = agentHarnessOf(team, target);
+  const modelOf = (agent: TeamAgent) => {
+    const model = agentModelOf(team, agent, harness)?.model;
+    return model !== undefined ? { model } : {};
+  };
   return {
     agent: target.name,
     prompt: `${prompt}\n`,
-    ...(target.model !== undefined ? { model: target.model } : {}),
+    ...modelOf(target),
     agents: dispatchableBy(team, target.name).map((agent) => ({
       name: agent.name,
       description: agent.description,
       instructions: `${preambleOf(team, agent, places, start)}\n`,
-      ...(agent.model !== undefined ? { model: agent.model } : {}),
+      ...modelOf(agent),
     })),
     files,
   };

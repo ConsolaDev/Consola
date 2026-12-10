@@ -4,7 +4,7 @@ import { draftOf, withRemoved } from './factoryDraft';
 import {
   bodyLine,
   checkNaming,
-  FACTORY_YML_SKELETON,
+  fileActionsOf,
   folderFor,
   holdsAgent,
   kindOfPath,
@@ -18,6 +18,7 @@ import {
   skillOf,
 } from './factoryKinds';
 import type { NameFacts, NewKind } from './factoryKinds';
+import { factoryYmlFor } from './factoryYml';
 
 const file = (path: string, content: string) => ({ path, content });
 
@@ -25,27 +26,26 @@ const file = (path: string, content: string) => ({ path, content });
 const made = (kind: NewKind, name: string, firstAgent = false) =>
   file(pathFor(kind, name), skeletonFor(kind, name, { firstAgent }));
 
+/** The `factory.yml` every factory holds, naming it, as a new one is made. */
+const named = file('factory.yml', factoryYmlFor({ name: 'Catalog reviews', alias: 'catalog' }));
+
+/** What the page's check says of a factory holding `files` beside its `factory.yml`. */
+const checked = (...files: Array<{ path: string; content: string }>) =>
+  checkFactory([named, ...files]);
+
 describe('the skeletons', () => {
   const lead = made('agent', 'lead', true);
-  const each = [
-    file('factory.yml', FACTORY_YML_SKELETON),
-    lead,
-    made('agent', 'reviewer'),
-    made('skill', 'triage'),
-  ];
+  const each = [lead, made('agent', 'reviewer'), made('skill', 'triage')];
 
   it('each pass the checker alone, an automation beside the orchestrator it goes to', () => {
-    for (const one of each) expect(checkFactory([one]), one.path).toEqual([]);
-    expect(checkFactory([lead, made('automation', 'nightly')])).toEqual([]);
+    expect(checked()).toEqual([]);
+    for (const one of each) expect(checked(one), one.path).toEqual([]);
+    expect(checked(lead, made('automation', 'nightly'))).toEqual([]);
   });
 
   it('pass it all together, with an empty file inside the skill', () => {
     expect(
-      checkFactory([
-        ...each,
-        made('automation', 'nightly'),
-        file('skills/triage/refs/queries.md', ''),
-      ]),
+      checked(...each, made('automation', 'nightly'), file('skills/triage/refs/queries.md', '')),
     ).toEqual([]);
   });
 
@@ -55,11 +55,11 @@ describe('the skeletons', () => {
     );
     expect(skeletonFor('agent', 'reviewer')).toMatch(/^agentType: CUSTOM$/m);
     // Two orchestrators are a problem, so a second agent never is one.
-    expect(checkFactory([lead, made('agent', 'reviewer')])).toEqual([]);
+    expect(checked(lead, made('agent', 'reviewer'))).toEqual([]);
   });
 
   it('say an automation needs an orchestrator, in a factory with none', () => {
-    expect(checkFactory([made('automation', 'nightly')])).toEqual([
+    expect(checked(made('automation', 'nightly'))).toEqual([
       expect.objectContaining({
         file: 'automations/nightly/automation.md',
         message: expect.stringContaining('the factory has no orchestrator'),
@@ -69,11 +69,6 @@ describe('the skeletons', () => {
 
   it('start an automation that starts nothing until the person turns it on', () => {
     expect(skeletonFor('automation', 'nightly')).toMatch(/^enabled: false$/m);
-  });
-
-  it('read factory.yml as the repositories the factory works in, none yet', () => {
-    expect(FACTORY_YML_SKELETON).toMatch(/^repos: \[\]$/m);
-    expect(FACTORY_YML_SKELETON).not.toMatch(/automations:/);
   });
 
   it('name a skill by its folder, and leave a file inside a skill empty', () => {
@@ -90,7 +85,7 @@ describe('the name rule', () => {
       for (const kind of NEW_KINDS) {
         // An automation goes to the orchestrator, so it is checked beside one.
         const lead = kind === 'automation' ? [made('agent', 'lead', true)] : [];
-        const accepted = checkFactory([...lead, made(kind, name)]).length === 0;
+        const accepted = checked(...lead, made(kind, name)).length === 0;
         expect(accepted, `${kind} ${JSON.stringify(name)}`).toBe(NAME_RULE.test(name));
       }
     }
@@ -98,8 +93,29 @@ describe('the name rule', () => {
 
   it('is narrower than an agent’s or automation’s: no `_`, which a skill may not have', () => {
     expect(NAME_RULE.test('a_b')).toBe(false);
-    expect(checkFactory([made('agent', 'a_b', true)])).toEqual([]);
-    expect(checkFactory([made('skill', 'a_b')])).not.toEqual([]);
+    expect(checked(made('agent', 'a_b', true))).toEqual([]);
+    expect(checked(made('skill', 'a_b'))).not.toEqual([]);
+  });
+});
+
+describe('what a file’s menu offers', () => {
+  it('never renames or deletes factory.yml, which every factory holds', () => {
+    expect(fileActionsOf('factory.yml')).toEqual([]);
+  });
+
+  it('acts on a skill through its folder, never its SKILL.md', () => {
+    expect(fileActionsOf('skills/triage/SKILL.md')).toEqual([]);
+    expect(fileActionsOf('skills/triage/refs/queries.md')).toEqual(['rename', 'delete']);
+  });
+
+  it('renames and deletes an agent or an automation, by its folder', () => {
+    expect(fileActionsOf('agents/reviewer/agent.md')).toEqual(['rename', 'delete']);
+    expect(fileActionsOf('automations/nightly/automation.md')).toEqual(['rename', 'delete']);
+  });
+
+  it('only deletes a file the team does not read, a steps file among them', () => {
+    expect(fileActionsOf('automations/nightly.yaml')).toEqual(['delete']);
+    expect(fileActionsOf('README.md')).toEqual(['delete']);
   });
 });
 
@@ -295,7 +311,8 @@ describe('naming a file', () => {
 
 describe('the caret in a new file', () => {
   it('lands on the first line of its body', () => {
-    expect(bodyLine(FACTORY_YML_SKELETON)).toBe(3);
+    // Past factory.yml's first comment, on its version.
+    expect(bodyLine(named.content)).toBe(2);
     expect(bodyLine(skeletonFor('automation', 'nightly'))).toBe(9);
     expect(bodyLine(skeletonFor('agent', 'reviewer'))).toBe(6);
     expect(bodyLine(skeletonFor('agent', 'lead', { firstAgent: true }))).toBe(6);

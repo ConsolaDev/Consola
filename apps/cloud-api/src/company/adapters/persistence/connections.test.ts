@@ -17,6 +17,7 @@ import { openTestDatabase } from './database.test-helpers.js';
 import { createFactoryStore } from './factories.js';
 import { factories } from './tables.js';
 import { createTeamStore, openWorkspace } from './teams.js';
+import { factoryMaking } from '../../domain/factory.test-helpers.js';
 
 let db: Database;
 let close: () => Promise<void>;
@@ -33,11 +34,10 @@ async function factoryOf(workspaceId: string, name: string): Promise<Factory> {
   }
   const [first] = await teams.list(workspaceId);
   if (!first) throw new Error('no first team');
-  const made = await createFactoryStore(db).create(workspaceId, {
-    name,
-    teamId: first.id,
-    personId: 'person-dana',
-  });
+  const made = await createFactoryStore(db).create(
+    workspaceId,
+    factoryMaking(name, first.id, 'person-dana'),
+  );
   if (typeof made === 'string') throw new Error(`not made: ${made}`);
   return made;
 }

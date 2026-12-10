@@ -1,7 +1,6 @@
 ---
 description: Orchestrates the factory workflow and dispatches each gated step.
 agentType: ORCHESTRATOR
-model: claude-sonnet-5-5
 ---
 # Orchestrator
 

@@ -1521,7 +1521,8 @@ from a git repo). The rules are in `domain/factory.ts`, the use cases in
 and the routes in `adapters/http/factories.ts`, all under `company/`.
 
 - **Three tables**, each with its `workspace_id`: `factory` (`factory_id`,
-  which the app gives it, `name`, `team_id`, `source`, `latest_version`),
+  which the app gives it, `name`, `alias`, `team_id`, `source`,
+  `latest_version`),
   `factory_version` (`version`, `saved_by_person_id`, `saved_at`) and
   `factory_file` (`path`, `content`), a row per file of a version. A factory
   points at its team through both ids, so its team is always one of its own
@@ -1540,8 +1541,11 @@ and the routes in `adapters/http/factories.ts`, all under `company/`.
   app's Starred group reads them from the list (`apps/cloud-web/AGENTS.md`,
   "Factories").
 - **The files** are an agent team's (below, "Agent runs"), each a path inside
-  the factory's folder and its text: `factory.yml` (`version: 1` and `repos:`,
-  the repositories it works in), `agents/<name>/agent.md`,
+  the factory's folder and its text: `factory.yml` (its `version`, the
+  factory's `name` and `alias`, `repos:`, the repositories it works in, and
+  `defaults:`, what every agent gets unless its `agent.md` sets it;
+  `packages/factory-spec/AGENTS.md` says how its versions move),
+  `agents/<name>/agent.md`,
   `automations/<name>/automation.md` and `skills/<name>/…`. The steps design
   was dropped on 2026-11-28, and its files (`automations/<name>.yaml`,
   `agents/<name>.md`, `environments/`, `factory.yml`'s `automations:` and
@@ -1549,12 +1553,13 @@ and the routes in `adapters/http/factories.ts`, all under `company/`.
   issue saying where the team keeps the same thing. So is any other path, a
   folder a later slice of the steps roadmap was to read (`evals/`,
   `connections/`) and a file in an agent's or automation's folder beside its
-  own included. No files, or `factory.yml` alone, is a factory with no team
-  yet: stored, and taking no session until it has an orchestrator
-  (`prepareOrchestratorStart`). Files are text: a binary file in a skill cannot
-  be saved yet. Versions saved before the steps design was dropped stay as
-  they were; their steps files show as problems when a person opens them, and
-  the next save must move or remove them.
+  own included. Every set holds a `factory.yml` in the current version, naming
+  the factory; `factory.yml` alone is a factory with no team yet: stored, and
+  taking no session until it has an orchestrator (`prepareOrchestratorStart`).
+  Files are text: a binary file in a skill cannot be saved yet. Versions
+  saved before the steps design was dropped stay as they were; their steps
+  files show as problems when a person opens them, and the next save must
+  move or remove them.
 - **A set is stored only if it is an agent team with no issue**
   (`checkFactoryFiles`). The set is checked first: at most `FACTORY_FILES_MAX`
   files and `FACTORY_BYTES_MAX` bytes, each path inside the folder and given
@@ -1569,8 +1574,25 @@ and the routes in `adapters/http/factories.ts`, all under `company/`.
   never write a second schema here. A save answers the version it saved,
   nothing beside it (201 `{ version }`). A body over `SAVE_BODY_MAX` is 413
   `too_large` before it is read.
-- **Versions.** A factory is made blank: version 1, holding no files. Each
-  save is the next version, never a change to one. A save names
+- **The file is the truth for the name and the alias.** `factory.name` and
+  `factory.alias` are a copy of the latest version's `factory.yml`
+  (`checkFactoryFiles` answers them as `identity`), written by the save's
+  compare-and-set on `latest_version`, in the same statement, so listing and
+  uniqueness read no file and the two never disagree. A save whose
+  `factory.yml` names the factory anew renames it; one that would give it a
+  name or alias another factory of the workspace has saves nothing (409
+  `name_taken`, `alias_taken`, told apart by the index the write broke). A
+  version saved before `factory.yml` named its factory (none, or a version 1
+  file) still runs, and leaves the name and alias the factory has until its
+  next save, which must carry a current `factory.yml`; migration
+  `0021_factory_alias` gave every factory then an alias from its name, by
+  `suggestFactoryAlias`'s rule, the oldest keeping it on a clash and each
+  later one numbered `_2`, `_3`… (no alias made from a name holds a `_`, so
+  none collides).
+- **Versions.** A factory is born with a `factory.yml`: version 1 holds
+  exactly factory-spec's `newFactoryYmlText` for the name and alias it was
+  made with (`newFactoryFiles`), never an empty set. Each save is the next
+  version, never a change to one. A save names
   `baseVersion`, the version its files were edited from, and lands only while
   that is still the latest, by a compare-and-set on `latest_version` (409
   `version_moved`, with the latest, otherwise), so a save never undoes one it
@@ -1589,17 +1611,34 @@ and the routes in `adapters/http/factories.ts`, all under `company/`.
   there (`judgeFactoryChange`; only who sees was decided). A factory the
   caller does not see is 404 `factory_not_found`, and a team they do not see
   404 `team_not_found`, so a member learns nothing of another team's.
-- **Names** are checked as teams' are (`checkFactoryName`, 400
-  `invalid_factory`) and are unique in the workspace whatever their case
-  (`factory_name_unique`, on `lower(name)`; 409 `name_taken`).
-- **The order of the checks**: what was sent (the name, or the files), then
-  whether the caller sees the factory, then the team, then the base version,
-  then what the store finds. What the caller sees is read just before the
-  write.
+- **Names and aliases.** A name is checked as a team's is (`checkFactoryName`)
+  and is unique in the workspace whatever its case (`factory_name_unique`, on
+  `lower(name)`; 409 `name_taken`). An alias, the factory's short handle, is
+  `factory.yml`'s rule (`checkFactoryAlias`: trimmed, 1 to 63 lowercase
+  letters, digits, `-` and `_`, starting with a letter or a digit) and unique
+  in the workspace as it is (`factory_alias_unique`; 409 `alias_taken`). Both
+  are sent when a factory is made (`POST /api/factories` takes `name`,
+  `alias` and `teamId`: the web app suggests the alias with
+  `suggestFactoryAlias`), and every problem with either is one 400
+  `invalid_factory`, its `problems` naming each (`name_…`, `alias_…`).
+- **The order of the checks**: what was sent (the name and alias, or the
+  files), then whether the caller sees the factory, then the team, then the
+  base version, then what the store finds. What the caller sees is read just
+  before the write.
 - **Renaming and moving** is one route, `PATCH /api/factories/{factoryId}`,
-  with a new `name`, a new `teamId`, or both. Both at once is one statement,
-  made whole or not at all. Its versions, its latest version and when that
-  was saved stay as they are. `source` is not changed there.
+  with a new `name`, `alias` or `teamId`, or any of them. A new name or alias
+  is a save by the caller: the latest files with `factory.yml`'s `name` and
+  `alias` changed and every other byte kept (`renamedFactoryFiles`, on
+  factory-spec's `renameFactoryYmlText`), checked as any save is, written as
+  the next version under the same compare-and-set, a move asked with it in
+  the same statement. A save landing first is taken in: the rename is made
+  again on the new latest, up to three looks, then 409 `version_moved`.
+  Latest files that cannot be saved as they are (no current `factory.yml`, or
+  any other issue) are 400 `invalid_files` with their own issues, and nothing
+  changes: the person fixes the definition first. A name and alias the
+  factory has already write nothing, judged again on each look, so a save
+  that landed first with the same rename is not written twice. A move alone
+  changes the row and no file. `source` is not changed there.
 - **A team that owns a factory** is not deleted (409 `owns_factories`): the
   factory's foreign key to its team refuses it, and the team store answers
   `owns-factories`. The same key checks a move, and holds the team's row
@@ -1688,10 +1727,16 @@ store in `adapters/persistence/runs.ts` and the routes in
   the factory version the run started from (`runAgentsOf`,
   `domain/runAgents.ts`, factory-spec's `parseAgentTeam`, so an agent whose
   file has a problem is left out, as when a run starts), never the latest:
-  each agent's name, its file and the model its file asks for, as written, or
-  null when it names none. It is what the file asks for, never what ran (the
-  session's host runs on its harness's default when the harness offers no
-  such model, and only the run's conversation says which model answered).
+  each agent's name, its file, and the model the files ask it to run on, as
+  written, on the harness the run's session records (`agentModelOf`: its own
+  `model:`, else `factory.yml`'s `defaults.model` when that harness is
+  `defaults.harness`), with `modelFrom` saying which (`agent`, `defaults`),
+  both null when neither applies. The store reads the harness from the session
+  (`RunFound.harness`), never from the files again; a run no session holds
+  (only a test records one) says each agent's own model alone. It is what the
+  files ask for, never what ran
+  (the session's host runs on its harness's default when the harness offers
+  no such model, and only the run's conversation says which model answered).
   Empty when that version holds no team.
 - **What the steps engine left** went with migration
   `0015_runs_without_steps`: the `run_approval` table and the approval route,
@@ -1707,18 +1752,22 @@ store in `adapters/persistence/runs.ts` and the routes in
   seeds what agent teams have, for every workspace in `organization`, read
   through the `MembershipReader` (`workspaceIds`, `memberIds`): the code
   review team (`seedCodeReviewTeam`, `application/seedTemplates.ts`), a
-  factory `Code review team` on each workspace's first team whose latest
-  files are exactly `CODE_REVIEW_TEAM_FILES`, made when missing and saved
-  again only when they differ, after `checkFactoryFiles`; and agent runs of
-  it, each a cloud session and its run as the app records them
+  factory on each workspace's first team with the name and alias the
+  template's own `factory.yml` gives (`Code review team`,
+  `code-review-team`), whose latest files are exactly
+  `CODE_REVIEW_TEAM_FILES`, made when missing (born with its `factory.yml`, as
+  any factory) and saved again only when they differ, after
+  `checkFactoryFiles`; and agent runs of it, each a cloud session and its run
+  as the app records them
   (`agentRunRecord`): a finished one (`seedDemoAgentRun`: a stopped session
   holding the orchestrator's report, `demo-agent-run-<workspace>`), and two
   that never ran, so none claims a conversation that is not there (one
   failed with no runner online, one a person stopped while it started,
   `demo-agent-run-<workspace>-no-runner` and `-stopped`). Each is recorded
   once: seeding again leaves a session already there as it is. A workspace
-  whose `Code review team` belongs to another team is left alone. It refuses
-  any database but a PGlite folder (`seedRefusal`, in `config.ts`), and
+  whose `Code review team` (by name, or else by alias) belongs to another
+  team, or where another factory has the name or alias, is left alone. It
+  refuses any database but a PGlite folder (`seedRefusal`, in `config.ts`), and
   refuses while anything listens on the configuration's `PORT`, on
   `127.0.0.1`, `::1` or its `API_HOST` (`seedProbeHosts`), since PGlite takes
   one process per folder: stop the API first. It does not see an API on
@@ -1949,7 +1998,11 @@ in `company/domain/agentRun.ts`, the use cases in
   `SESSION_REPOSITORY_DIR` and the row's id, plus `checkout`
   (`refs/pull/<n>/head` at the event's head), read back with `readAgentRun`
   (`agentRunStart`), and sent as `session.start`'s `agentRun`. The harness is
-  the first agent's, or `claude`.
+  the one its first agent runs on (`agentRunHarness`, factory-spec's
+  `agentHarnessOf`: its own `harness:`, else `factory.yml`'s
+  `defaults.harness`, else `claude`), and every agent it dispatches runs on it
+  too. A request for the orchestrator (from Slack or the web) takes its
+  harness the same way (`prepareOrchestratorStart`).
 - **Failure codes.** After its servers, the start is checked as every start
   is (`startRefusal`, above, "Cloud sessions"), and a refusal is recorded
   `failed`, with no runner and nothing sent, by its code (`REFUSAL_CODES`):
@@ -2007,19 +2060,22 @@ in `company/domain/agentRun.ts`, the use cases in
   the pass nor the text.
 - **Templates.** `GET /api/factory-templates` (`listFactoryTemplates`)
   answers `FACTORY_TEMPLATES` (`domain/factoryTemplates.ts`), agent teams
-  alone, in the order the web app lists them: `code-review-team`,
-  `codebase-qa` and `bug-fixer`, factory-spec's `CODE_REVIEW_TEAM_FILES`,
-  `CODEBASE_QA_FILES` and `BUG_FIXER_FILES`. Each carries what New factory
-  shows before anything is made: a `summary` for its row, how it uses GitHub
-  and Slack (`connections`: `required`, `optional` or `unused`, written by
-  hand beside its files), and its `agents` (the orchestrator first) and
-  `starts` (its enabled automations' triggers, each once), both read from
-  its files with `parseAgentTeam` as the module loads (`factoryTemplate`), so
-  they never drift from what a run reads. `factoryTemplates.test.ts` fails
-  unless every template's files save as they are (`checkFactoryFiles`). The
-  web app merges a template's files into a factory through the ordinary
-  save, which checks them as any others; the demo seed installs the code
-  review team too (above, "Runs"), through `checkFactoryFiles` first.
+  alone, as factory-spec writes them, in the order the web app lists them:
+  `code-review-team`, `codebase-qa` and `bug-fixer`, factory-spec's
+  `CODE_REVIEW_TEAM_FILES`, `CODEBASE_QA_FILES` and `BUG_FIXER_FILES`, each
+  with its own `factory.yml` naming the template. Each carries what New
+  factory shows before anything is made: a `summary` for its row, how it uses
+  GitHub and Slack (`connections`: `required`, `optional` or `unused`, written
+  by hand beside its files), and its `agents` (the orchestrator first) and
+  `starts` (its enabled automations' triggers, each once), both read from its
+  files with `parseAgentTeam` as the module loads (`factoryTemplate`), so they
+  never drift from what a run reads. `factoryTemplates.test.ts` fails unless
+  every template's files save as they are (`checkFactoryFiles`), named as the
+  template is. The web app merges a template's files into a factory through
+  the ordinary save, which checks them as any others; since a save takes the
+  name and alias its `factory.yml` gives, how the template's file meets the
+  factory's is the web app's to decide. The demo seed installs the code review
+  team too (above, "Runs"), through `checkFactoryFiles` first.
 - **Firing a real pull request locally.**
   `scripts/deliver-pull-request-event.mjs` sends the API the delivery GitHub
   would, with no GitHub and no tunnel. It reads the pull request with your
@@ -3688,6 +3744,8 @@ to show one waiting on the other.
   `ADD COLUMN … NOT NULL`, which fails on those rows: edit the generated SQL to
   add the column, fill it and then require it, and test it from a database
   migrated only as far as the one before. A backfill goes in the same
-  migration, after the SQL drizzle-kit wrote.
+  migration, after the SQL drizzle-kit wrote, as plain statements (`UPDATE`,
+  `DELETE FROM`): `src/rules.test.ts` reads every statement of the chain and
+  fails on one it cannot read, a `DO` block among them.
 - Postgres cuts a name at 63 characters, and drizzle's names for a composite
   foreign key run past that, so such a key is named in `tables.ts`.

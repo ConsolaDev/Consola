@@ -1,24 +1,31 @@
 /**
  * Reading a factory's agent team from its files:
  *
+ *   factory.yml                         what the factory is, and its runs' settings (`factoryYml.ts`)
  *   agents/<name>/agent.md              frontmatter + the agent's instructions
  *   automations/<name>/automation.md    frontmatter (triggers, target agent) + the starting prompt
  *   skills/<name>/SKILL.md              optional frontmatter + the skill; every other file of
  *                                       skills/<name>/ belongs to it
  *
  * Any other file is not this module's: a factory may also hold the steps design's files
- * (`agents/<name>.md`, `automations/<name>.yaml`, `factory.yml`). The team takes one thing from
- * `factory.yml`, its `repos:`, read as the steps design reads it (`factoryRepositories`), whose
- * problems are the steps design's parser's to report. Pure: no I/O.
+ * (`agents/<name>.md`, `automations/<name>.yaml`). The team takes `repos:` and `defaults:` from
+ * `factory.yml` as a run reads them (`factoryYmlOf`); that file's problems are the stored check's
+ * to report (`checkAgentTeamFiles`), never the team's, so a version saved before a rule changed
+ * runs as it did. Pure: no I/O.
  */
 import { stringify } from 'yaml';
 import { readAgentServers } from '../agents';
 import { CONSOLA_SERVER_WORDS, MCP_SERVER_NAME_PATTERN } from '../servers';
-import { factoryRepositories, isIgnoredFileName } from '../factory';
+import { isIgnoredFileName } from '../factory';
 import { readFrontmatter, splitFrontmatter } from '../frontmatter';
+import { MODEL_ID_PATTERN, modelIdWords, TEAM_NAME_PATTERN } from '../names';
+import { factoryYmlOf } from './factoryYml';
 import type {
+  AgentHarness,
+  AgentModel,
   AgentTeam,
   AgentType,
+  FactoryDefaults,
   ListFilter,
   TeamAgent,
   TeamAutomation,
@@ -28,9 +35,6 @@ import type {
   TeamTrigger,
   TeamTriggerFilter,
 } from './types';
-
-/** An agent's, an automation's or a skill's name: its folder's. */
-export const TEAM_NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 
 /** Every kind of agent, in the order `agentType`'s problem lists them. */
 export const AGENT_TYPES = [
@@ -115,6 +119,34 @@ export function agentFileOf(agent: TeamAgent): TeamFile {
   };
 }
 
+/**
+ * The harness `agent` runs on: its own `agent.md`'s `harness:`, else `factory.yml`'s
+ * `defaults.harness`, else `claude`. A run runs on its first agent's, and so does every agent it
+ * dispatches, in the same session, whatever their own say.
+ */
+export function agentHarnessOf(
+  team: Pick<AgentTeam, 'defaults'>,
+  agent: Pick<TeamAgent, 'harness'>,
+): AgentHarness {
+  return agent.harness ?? team.defaults.harness ?? 'claude';
+}
+
+/**
+ * The model `agent` runs on when it runs on `harness` (the run's: `agentHarnessOf` of its first
+ * agent), and where that is set: its own `agent.md`'s `model:`, on any harness; else
+ * `factory.yml`'s `defaults.model`, a model of `defaults.harness`, only when `harness` is that one.
+ * Undefined otherwise: the harness's default.
+ */
+export function agentModelOf(
+  team: Pick<AgentTeam, 'defaults'>,
+  agent: TeamAgent,
+  harness: AgentHarness,
+): AgentModel | undefined {
+  if (agent.model !== undefined) return { model: agent.model, from: 'agent' };
+  const { model, harness: modelHarness } = team.defaults;
+  return model !== undefined && modelHarness === harness ? { model, from: 'defaults' } : undefined;
+}
+
 type Frontmatter = { data: Record<string, unknown>; body: string };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -178,7 +210,13 @@ const nonEmptyString = (value: unknown): value is string =>
 
 type ParsedAgent = { agent: TeamAgent; file: TeamFile; ok: boolean };
 
-function parseAgent(name: string, file: TeamFile, problem: (message: string) => void) {
+/** `defaults` are `factory.yml`'s, which the agent's harness falls back on (`agentHarnessOf`). */
+function parseAgent(
+  name: string,
+  file: TeamFile,
+  defaults: FactoryDefaults,
+  problem: (message: string) => void,
+) {
   let ok = true;
   const fail = (message: string) => {
     ok = false;
@@ -211,8 +249,9 @@ function parseAgent(name: string, file: TeamFile, problem: (message: string) => 
     }
   }
   if (has(data, 'model')) {
-    if (nonEmptyString(data.model) && !/[\r\n]/.test(data.model)) agent.model = data.model;
-    else fail('Expected `model` to be a model id on one line, e.g. `claude-sonnet-5-5`.');
+    if (typeof data.model === 'string' && MODEL_ID_PATTERN.test(data.model)) {
+      agent.model = data.model;
+    } else fail(modelIdWords('model'));
   }
   if (has(data, 'harness')) {
     if (data.harness === 'claude' || data.harness === 'codex') agent.harness = data.harness;
@@ -236,9 +275,11 @@ function parseAgent(name: string, file: TeamFile, problem: (message: string) => 
         'A server in `mcpServers` names a connection: lowercase letters, digits and `-`, starting with a letter, at most 64 characters, e.g. `linear`.',
       );
     } else if (read.some((server) => server.name === 'consola')) fail(CONSOLA_SERVER_WORDS);
-    else if (read.length > 0 && agent.harness === 'codex') {
+    else if (read.length > 0 && agentHarnessOf({ defaults }, agent) === 'codex') {
       fail(
-        'Only Claude agents reach MCP servers in the cloud for now: set `harness: claude`, or remove `mcpServers`.',
+        agent.harness === undefined
+          ? "This agent runs on `codex`, factory.yml's `defaults.harness`, and only Claude agents reach MCP servers in the cloud for now: set `harness: claude`, or remove `mcpServers`."
+          : 'Only Claude agents reach MCP servers in the cloud for now: set `harness: claude`, or remove `mcpServers`.',
       );
     } else if (read.length > 0) agent.mcpServers = read;
   }
@@ -365,8 +406,9 @@ const byPath = (a: TeamFile, b: TeamFile) => (a.path < b.path ? -1 : a.path > b.
  * The team the files describe, and every problem with them. A file with a problem is left out
  * of the team (an automation naming such an agent is a problem too), so an automation in the
  * team can run as written. Files are read in path order; the team's lists keep that order.
- * `repositories` is `factory.yml`'s `repos:` (`factoryRepositories`): a problem there is not one
- * of the team's issues, as `parseFactory` reports it. Never throws.
+ * `repositories` and `defaults` are `factory.yml`'s, as a run reads it (`factoryYmlOf`): none when
+ * there is no `factory.yml` or it cannot be read, and its problems are never the team's issues.
+ * Never throws.
  */
 export function parseAgentTeam(files: readonly TeamFile[]): {
   team: AgentTeam;
@@ -398,9 +440,11 @@ export function parseAgentTeam(files: readonly TeamFile[]): {
     }
   }
 
+  const factory = factoryYmlOf(files);
+  const defaults: FactoryDefaults = { ...factory?.defaults };
   const parsedAgents: ParsedAgent[] = [];
   for (const [name, file] of agentFilesByName) {
-    const parsed = parseAgent(name, file, problemIn(file.path));
+    const parsed = parseAgent(name, file, defaults, problemIn(file.path));
     if (parsed) parsedAgents.push(parsed);
   }
   const allAgentNames = new Set(agentFilesByName.keys());
@@ -491,7 +535,8 @@ export function parseAgentTeam(files: readonly TeamFile[]): {
       automations,
       skills,
       ...(orchestrator ? { orchestrator } : {}),
-      repositories: factoryRepositories(files),
+      repositories: [...(factory?.repos ?? [])],
+      defaults,
     },
     issues,
   };

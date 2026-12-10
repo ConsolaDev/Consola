@@ -16,6 +16,7 @@ import { listRuns, readRun, recordRun } from './runs.js';
 import type { RunsQuery } from './runs.js';
 import { callerAs as caller, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
+import { factoryMaking } from '../domain/factory.test-helpers.js';
 
 let db: Database;
 let close: () => Promise<void>;
@@ -57,12 +58,8 @@ async function acme(): Promise<Acme> {
   await teams.addMember('acme', platform.id, 'person-fay');
   const [general] = await teams.list('acme');
   if (!general) throw new Error('Acme has no first team');
-  const site = await factories.create('acme', { name: 'Site', teamId: general.id, personId: 'p' });
-  const infra = await factories.create('acme', {
-    name: 'Infra',
-    teamId: platform.id,
-    personId: 'p',
-  });
+  const site = await factories.create('acme', factoryMaking('Site', general.id, 'p'));
+  const infra = await factories.create('acme', factoryMaking('Infra', platform.id, 'p'));
   if (typeof site === 'string' || typeof infra === 'string') throw new Error('not made');
   return { general, platform, site, infra };
 }
@@ -234,6 +231,8 @@ describe('readRun', () => {
       agent: 'orchestrator',
       request: { text: 'Do infra-ask.' },
       conversation: 'infra-ask',
+      // No session holds a run recorded alone.
+      harness: null,
       // Version 1 of a factory holds no files, so no team.
       agents: [],
     });
@@ -269,11 +268,10 @@ describe('readRun', () => {
 
     await makeTestWorkspace(db, membership, 'sprocket', [['person-dana', 'owner']]);
     const [sprocketTeam] = await teams.list('sprocket');
-    const sprocketFactory = await factories.create('sprocket', {
-      name: 'Sprocket',
-      teamId: sprocketTeam?.id ?? '',
-      personId: 'p',
-    });
+    const sprocketFactory = await factories.create(
+      'sprocket',
+      factoryMaking('Sprocket', sprocketTeam?.id ?? '', 'p'),
+    );
     if (typeof sprocketFactory === 'string') throw new Error('not made');
     await recorded('sprocket', agentRun('sprocket-run', sprocketFactory.id));
     expect(await readRun(teams, factories, runs, dana(), 'sprocket-run')).toEqual({

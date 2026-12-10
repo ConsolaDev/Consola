@@ -36,7 +36,7 @@ import type {
 } from '../domain/sessionRecord.js';
 import type { SandboxLink, SandboxLinkScope } from '../domain/sandboxLink.js';
 import type { Sealed } from '../domain/slack.js';
-import type { Factory, FactoryChange, FactoryFile, FactoryVersion } from '../domain/factory.js';
+import type { Factory, FactoryFile, FactoryIdentity, FactoryVersion } from '../domain/factory.js';
 import type { CheckedRun, Phase, PhaseCounts, RunCursor, RunSummary } from '../domain/run.js';
 import type { Team } from '../domain/team.js';
 import type { SecretSealer } from './slackPorts.js';
@@ -117,7 +117,13 @@ export type FactorySave =
   | { kind: 'saved'; version: FactoryVersion }
   | { kind: 'not-found' }
   /** The factory's latest version is no longer the one the files were saved from. */
-  | { kind: 'moved'; latestVersion: number };
+  | { kind: 'moved'; latestVersion: number }
+  /** Another factory of the workspace has the name the save gives, in any case. */
+  | { kind: 'name-taken' }
+  /** Another factory of the workspace has the alias the save gives. */
+  | { kind: 'alias-taken' }
+  /** The workspace has no team with the id the save moves the factory to. */
+  | { kind: 'team-not-found' };
 
 /**
  * A workspace's factories and the versions of their files. Every call is scoped by the
@@ -135,38 +141,53 @@ export type FactoryStore = {
    */
   workspaceOf(factoryId: string): Promise<string | null>;
   /**
-   * Makes a factory owned by the team, its files stored here, with a first version that holds no
-   * files, saved by `personId`. `name-taken` when another factory of the workspace has the name,
-   * in any case; `team-not-found` when the workspace has no such team.
+   * Makes a factory owned by the team, named `name` and `alias`, its files stored here, with a
+   * first version holding `files`, saved by `personId`, all at once or not at all. `name-taken`
+   * when another factory of the workspace has the name, in any case; `alias-taken` when another
+   * has the alias; `team-not-found` when the workspace has no such team.
    */
   create(
     workspaceId: string,
-    input: { name: string; teamId: string; personId: string },
-  ): Promise<Factory | 'name-taken' | 'team-not-found'>;
+    input: {
+      name: string;
+      alias: string;
+      teamId: string;
+      personId: string;
+      files: readonly FactoryFile[];
+    },
+  ): Promise<Factory | 'name-taken' | 'alias-taken' | 'team-not-found'>;
   /**
-   * Renames the factory, moves it to another team of the workspace, or both, in one statement:
-   * all of it or none. What `change` leaves out stays; its versions stay as they are.
-   * `not-found` when the workspace has no such factory, `name-taken` when another of its
-   * factories has the name, in any case, and `team-not-found` when it has no such team. A team
-   * being deleted at the same moment is one or the other: the move finds it gone, or the delete
-   * finds it owns the factory.
+   * Moves the factory to another team of the workspace. Its name, its alias and its versions stay
+   * as they are: those change only with a save. `not-found` when the workspace has no such
+   * factory, and `team-not-found` when it has no such team. A team being deleted at the same
+   * moment is one or the other: the move finds it gone, or the delete finds it owns the factory.
    */
-  change(
+  move(
     workspaceId: string,
     factoryId: string,
-    change: FactoryChange,
-  ): Promise<Factory | 'not-found' | 'name-taken' | 'team-not-found'>;
+    teamId: string,
+  ): Promise<Factory | 'not-found' | 'team-not-found'>;
   /** One version of a factory's files, its files by path, or null when there is no such version. */
   version(workspaceId: string, factoryId: string, version: number): Promise<FactoryVersion | null>;
   /**
    * Saves `files` as the factory's next version, saved by `personId`, if its latest version is
    * still `baseVersion`: a compare-and-set, so of two saves from one version only the first
-   * lands, and the other is `moved`, with nothing changed.
+   * lands, and the other is `moved`, with nothing changed. With `identity`, the factory takes the
+   * name and alias its new `factory.yml` gives, and with `teamId` it moves to that team, in the
+   * same statement as the compare-and-set: the version, the names and the move land together or
+   * not at all (`name-taken`, `alias-taken`, `team-not-found`). The use cases always hand
+   * `identity`, so a factory's name and alias are its latest `factory.yml`'s.
    */
   save(
     workspaceId: string,
     factoryId: string,
-    input: { baseVersion: number; files: readonly FactoryFile[]; personId: string },
+    input: {
+      baseVersion: number;
+      files: readonly FactoryFile[];
+      personId: string;
+      identity?: FactoryIdentity;
+      teamId?: string;
+    },
   ): Promise<FactorySave>;
 };
 
@@ -225,6 +246,11 @@ export type RunFound = {
   request: { text: string };
   /** The cloud session holding its conversation, by id. */
   conversation: string;
+  /**
+   * The harness that session runs on, as its row records it, which every agent of the run runs
+   * on; null when the workspace holds no such session (a run recorded alone, as tests do).
+   */
+  harness: Harness | null;
 };
 
 /**

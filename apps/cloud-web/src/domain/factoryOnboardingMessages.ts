@@ -89,8 +89,8 @@ export function continueRefusalWords(reason: ContinueRefusal): string {
 
 /** Why the factory was not made, in one line. */
 export function createRefusalWords(reason: CreateRefusal): string {
-  const { name, team, form } = messagesForFactoryChange(reason);
-  return name ?? team ?? form ?? 'The factory wasn’t made. Try again.';
+  const { name, alias, team, form } = messagesForFactoryChange(reason);
+  return name ?? alias ?? team ?? form ?? 'The factory wasn’t made. Try again.';
 }
 
 function problemsWord(count: number): string {
@@ -104,6 +104,9 @@ export function fillRefusalWords(reason: FillRefusal): string {
       return `The factory is made, but its files have ${problemsWord(reason.issues.length)}, so they weren’t saved. Open its definition to fix them.`;
     case 'version-moved':
       return 'The factory is made, and its files were saved meanwhile, perhaps by an earlier try. Open its definition to see them.';
+    case 'name-taken':
+    case 'alias-taken':
+      return `The factory is made, but its files weren’t saved: their factory.yml gives it ${reason.kind === 'name-taken' ? 'a name' : 'an alias'} another factory has. Open its definition to change it.`;
     default:
       return `The factory is made, but its files weren’t saved. ${messageForSave(reason)}`;
   }
@@ -350,6 +353,9 @@ export const DETAILS_LEDE =
   'Something your team will recognise in the sidebar. You can rename it later.';
 export const NAME_LABEL = 'Name';
 export const NAME_PLACEHOLDER = 'Releases';
+/** The alias's field, under the name's; its rule under it is Settings' (`ALIAS_HINT`). */
+export const ALIAS_LABEL = 'Alias';
+export const ALIAS_PLACEHOLDER = 'releases';
 export const TEAM_LABEL = 'Team';
 export const CHOOSE_TEAM = 'Choose a team';
 

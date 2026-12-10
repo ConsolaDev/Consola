@@ -15,6 +15,7 @@ const press = (starred: boolean, at: string, seq: number): StarPress => ({ starr
 const factory = (id: string, name: string, starredAt: string | null = null): Factory => ({
   id,
   name,
+  alias: id,
   teamId: 't-1',
   source: { kind: 'stored' },
   latestVersion: 1,

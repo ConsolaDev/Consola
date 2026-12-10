@@ -28,12 +28,12 @@ import './FactoriesPage.css';
 /**
  * The Factories page (`#/factories`), after Entire's Projects page: a search at the top left and
  * New factory at the right, then a row for each factory the API lists, exactly as it lists them:
- * its tile, its name over its team, and quiet facts at the right that the list itself says (where
+ * its tile, its name (its alias beside it, quiet) over its team, and quiet facts at the right that the list itself says (where
  * its files come from, its latest version and when that was saved; no count of its runs, which
  * would cost a read of Runs per factory). A row opens the factory's
  * definition. Its star, at its end, beside the link and never inside it, shows filled while the
  * person starred the factory, and otherwise while the row is pointed at or holds the keyboard; a
- * press that did not hold is said above the rows. The search narrows the rows as it is typed, by a factory's name or its team's
+ * press that did not hold is said above the rows. The search narrows the rows as it is typed, by a factory's name, alias or team's name
  * (`factoriesMatching`), the part that matched marked; `/` from anywhere on the page puts the
  * keyboard there, as on Runs.
  *
@@ -172,6 +172,12 @@ export function FactoriesPage() {
                   <span className="factories-row-text">
                     <span className="factories-row-name">
                       <Highlighted text={factory.name} query={query} />
+                      {factory.alias !== '' && (
+                        <span className="factories-row-alias">
+                          <span className="sr-only">, alias </span>
+                          <Highlighted text={factory.alias} query={query} />
+                        </span>
+                      )}
                     </span>
                     <span className="factories-row-team">
                       <span className="sr-only">Team: </span>

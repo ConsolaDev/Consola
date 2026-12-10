@@ -16,3 +16,19 @@ export function failedWith(error: unknown, code: string): boolean {
   }
   return false;
 }
+
+/**
+ * The name of the constraint (or unique index) a failed statement broke, read through its causes
+ * as `failedWith` reads its code: pg names it `constraint`, PGlite `constraint` or
+ * `constraint_name`. Null when no cause names one.
+ */
+export function brokenConstraint(error: unknown): string | null {
+  let current = error;
+  for (let depth = 0; current instanceof Error && depth < 5; depth++) {
+    const named = current as { constraint?: unknown; constraint_name?: unknown };
+    if (typeof named.constraint === 'string') return named.constraint;
+    if (typeof named.constraint_name === 'string') return named.constraint_name;
+    current = current.cause;
+  }
+  return null;
+}

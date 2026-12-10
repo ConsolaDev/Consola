@@ -1,7 +1,6 @@
 ---
 description: Takes a bug report, finds the cause, has the bug fixed and reviewed, and opens one pull request.
 agentType: ORCHESTRATOR
-model: claude-sonnet-5-5
 ---
 # Bug fixer
 

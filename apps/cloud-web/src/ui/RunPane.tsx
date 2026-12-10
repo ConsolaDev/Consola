@@ -7,6 +7,7 @@ import {
   messageForSessionAnswer,
   sessionRefreshFailedWords,
 } from '../domain/cloudSessionMessages';
+import { agentNamed } from '../domain/runFacts';
 import { starterOf } from '../domain/runs';
 import type { RunDetail, RunSummary } from '../domain/runs';
 import type { ConversationShowing } from '../domain/sessionChat';
@@ -108,6 +109,11 @@ export function RunPane({
             onRetry={readNow}
             onConversation={setShowing}
             onFacts={tellFacts}
+            agentModelFrom={
+              isAgentRun(session)
+                ? agentNamed(detail.agents, session.origin.agent)?.modelFrom
+                : undefined
+            }
           />
         </div>
       )}

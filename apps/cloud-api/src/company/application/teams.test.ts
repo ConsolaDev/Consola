@@ -19,6 +19,7 @@ import {
 } from './teams.js';
 import { callerAs as caller, fakeMembership } from './membership.test-helpers.js';
 import type { FakeMembership } from './membership.test-helpers.js';
+import { factoryMaking } from '../domain/factory.test-helpers.js';
 
 let db: Database;
 let close: () => Promise<void>;
@@ -220,7 +221,7 @@ describe('changing teams', () => {
     await acme();
     const made = await platform();
     const { factories } = createDrizzleStores(db);
-    await factories.create('acme', { name: 'Deploys', teamId: made.id, personId: 'person-dana' });
+    await factories.create('acme', factoryMaking('Deploys', made.id, 'person-dana'));
     expect(await deleteTeam(teams, dana(), made.id)).toEqual({ kind: 'owns-factories' });
   });
 

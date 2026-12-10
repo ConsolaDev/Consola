@@ -1,3 +1,4 @@
+import { isHarness } from '@consola/runner-protocol';
 import { and, desc, eq, ilike, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { RunFilter, RunFound, RunStore } from '../../application/ports.js';
@@ -5,7 +6,7 @@ import { NO_RUNS, WEB_TRIGGER_DETAIL } from '../../domain/run.js';
 import type { CheckedRun, Phase, PhaseCounts, RunSummary } from '../../domain/run.js';
 import type { Database } from './database.js';
 import { FOREIGN_KEY_VIOLATION, failedWith } from './sqlState.js';
-import { factories, runs } from './tables.js';
+import { cloudSessions, factories, runs } from './tables.js';
 
 type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 type Executor = Database | Transaction;
@@ -69,6 +70,12 @@ function summaryOf(row: SummaryRow): RunSummary {
 const ofFactory = and(
   eq(factories.workspaceId, runs.workspaceId),
   eq(factories.factoryId, runs.factoryId),
+);
+
+/** The session holding a run's conversation, in the run's own workspace. */
+const ofConversation = and(
+  eq(cloudSessions.workspaceId, runs.workspaceId),
+  eq(cloudSessions.id, runs.conversationSessionId),
 );
 
 /**
@@ -214,9 +221,11 @@ export function createRunStore(db: Database): RunStore {
           agent: runs.agent,
           requestText: runs.requestText,
           conversation: runs.conversationSessionId,
+          harness: cloudSessions.harness,
         })
         .from(runs)
         .innerJoin(factories, ofFactory)
+        .leftJoin(cloudSessions, ofConversation)
         .where(
           and(
             eq(runs.workspaceId, workspaceId),
@@ -225,12 +234,14 @@ export function createRunStore(db: Database): RunStore {
           ),
         );
       if (!row) return null;
-      const { agent, requestText, conversation, ...summaryRow } = row;
+      const { agent, requestText, conversation, harness, ...summaryRow } = row;
       return {
         run: summaryOf(summaryRow),
         agent,
         request: { text: requestText },
         conversation,
+        // The column is text: one the protocol names no harness reads as none known.
+        harness: isHarness(harness) ? harness : null,
       };
     },
   };

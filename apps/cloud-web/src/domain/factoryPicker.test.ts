@@ -139,6 +139,16 @@ describe('finding a factory by what is typed', () => {
     expect(factoriesMatching(factories, [], 'engineering')).toEqual([]);
   });
 
+  it('finds a factory by its alias, shown beside its name', () => {
+    const aliased = factories.map((factory, at) => ({
+      ...factory,
+      alias: ['sf', 'helpdesk', 'rn'][at],
+    }));
+    expect(factoriesMatching(aliased, teams, 'helpd').map((factory) => factory.id)).toEqual([
+      'f-2',
+    ]);
+  });
+
   it('marks where in a name it matched', () => {
     expect(matchIn('Software Factory', 'fact')).toEqual({ start: 9, end: 13 });
     expect(matchIn('Software Factory', ' SOFT ')).toEqual({ start: 0, end: 4 });

@@ -1,3 +1,8 @@
+import {
+  FACTORY_ALIAS_PATTERN,
+  MAX_FACTORY_NAME_LENGTH,
+  suggestFactoryAlias,
+} from '@consola/factory-spec';
 import type { Refusal } from './refusal';
 import type { components } from './apiContract';
 import type { FactoryIssue } from './factoryProblems';
@@ -7,9 +12,12 @@ import type { Team } from './teams';
  * A workspace's factories as the web app sees them. They live in the API,
  * which is the authority on every rule here, and on who sees what: owners and admins see every
  * factory, a member the factories of the teams they are in. The page never filters what the
- * API lists. It keeps its own copy of the name rule, to check a name before sending it, and
- * offers as owners only the teams the API lists for the person (`GET /api/teams`), which are
- * exactly the teams the API lets them make or move a factory for.
+ * API lists. It checks a name and an alias before sending them, by the rules `factory.yml` keeps
+ * (factory-spec's), and offers as owners only the teams the API lists for the person
+ * (`GET /api/teams`), which are exactly the teams the API lets them make or move a factory for.
+ *
+ * A factory's name and alias are what its latest version's `factory.yml` says: the API keeps a
+ * copy of them on the factory, so the list reads no file.
  */
 
 export type Factory = components['schemas']['Factory'];
@@ -17,25 +25,34 @@ export type Factory = components['schemas']['Factory'];
 /** Where a factory's files come from, as the API names it. */
 export type FactorySourceKind = Factory['source']['kind'];
 
-/** What the API names as a problem with a factory's name. */
-export type FactoryNameProblem = components['schemas']['InvalidFactory']['problems'][number];
+/** What the API names as a problem with a factory's name (`name_…`) or alias (`alias_…`). */
+export type FactoryFieldProblem = components['schemas']['InvalidFactory']['problems'][number];
 
-/** A problem with a new factory: its name's, or no team chosen to own it. */
-export type NewFactoryProblem = FactoryNameProblem | 'team_missing';
+export type FactoryNameProblem = Extract<FactoryFieldProblem, `name_${string}`>;
+export type FactoryAliasProblem = Extract<FactoryFieldProblem, `alias_${string}`>;
+
+/** A problem with a new factory: its name's, its alias's, or no team chosen to own it. */
+export type NewFactoryProblem = FactoryFieldProblem | 'team_missing';
 
 /** Every problem the API names; `factoryMessages.ts` has a sentence for each, keyed by the type. */
-const NAME_PROBLEMS: Record<FactoryNameProblem, true> = {
+const FIELD_PROBLEMS: Record<FactoryFieldProblem, true> = {
   name_missing: true,
   name_too_long: true,
   name_invalid: true,
+  alias_missing: true,
+  alias_too_long: true,
+  alias_invalid: true,
 };
 
-export function isFactoryNameProblem(value: unknown): value is FactoryNameProblem {
-  return typeof value === 'string' && Object.hasOwn(NAME_PROBLEMS, value);
+export function isFactoryFieldProblem(value: unknown): value is FactoryFieldProblem {
+  return typeof value === 'string' && Object.hasOwn(FIELD_PROBLEMS, value);
 }
 
-/** The longest a factory's name may be, in characters, once trimmed. */
-export const FACTORY_NAME_MAX = 64;
+/** The longest a factory's name may be, in characters, once trimmed: `factory.yml`'s rule. */
+export const FACTORY_NAME_MAX = MAX_FACTORY_NAME_LENGTH;
+
+/** The longest a factory's alias may be, in characters. */
+export const FACTORY_ALIAS_MAX = 63;
 
 const CONTROL = /\p{Cc}/u;
 
@@ -55,25 +72,80 @@ export function checkFactoryName(
   return problems.length === 0 ? { ok: true, name: trimmed } : { ok: false, problems };
 }
 
-/** A new factory's name and team as the person has filled them. `teamId` is null until chosen. */
-export type FactoryDraft = { name: string; teamId: string | null };
+/** The characters an alias may hold, wherever they are, whatever its length. */
+const ALIAS_CHARACTERS = /^[a-z0-9][a-z0-9_-]*$/;
 
 /**
- * A new factory, when the API would take it: a good name and one of `teams` to own it. A team
- * the person no longer sees counts as none chosen.
+ * A factory's alias, trimmed, when the API would take it: `factory.yml`'s rule
+ * (`FACTORY_ALIAS_PATTERN`), 1 to `FACTORY_ALIAS_MAX` lowercase letters, digits, `-` and `_`,
+ * starting with a letter or a digit. Every problem is named at once, as the API names them.
+ * Whether another factory has it is the API's to say (`alias-taken`).
+ */
+export function checkFactoryAlias(
+  alias: string,
+): { ok: true; alias: string } | { ok: false; problems: FactoryAliasProblem[] } {
+  const trimmed = alias.trim();
+  if (trimmed === '') return { ok: false, problems: ['alias_missing'] };
+  if (FACTORY_ALIAS_PATTERN.test(trimmed)) return { ok: true, alias: trimmed };
+  const problems: FactoryAliasProblem[] = [];
+  if (trimmed.length > FACTORY_ALIAS_MAX) problems.push('alias_too_long');
+  if (!ALIAS_CHARACTERS.test(trimmed)) problems.push('alias_invalid');
+  return { ok: false, problems };
+}
+
+/**
+ * What names a new factory as the person fills it in: its name, and its alias, which follows the
+ * name (`suggestFactoryAlias`) until the person types one of their own (`aliasEdited`).
+ */
+export type FactoryNaming = { name: string; alias: string; aliasEdited: boolean };
+
+/** The alias a name suggests: none while there is no name, else factory-spec's suggestion. */
+function suggestedAlias(name: string): string {
+  return name.trim() === '' ? '' : suggestFactoryAlias(name);
+}
+
+/** A new factory's naming before the person types an alias: `name`, and the alias it suggests. */
+export function newFactoryNaming(name = ''): FactoryNaming {
+  return { name, alias: suggestedAlias(name), aliasEdited: false };
+}
+
+/** The naming with a new name; the alias follows it unless the person typed their own. */
+export function withFactoryName<D extends FactoryNaming>(draft: D, name: string): D {
+  return { ...draft, name, alias: draft.aliasEdited ? draft.alias : suggestedAlias(name) };
+}
+
+/** The naming with an alias the person typed, lowercased. Emptying it hands it back to the name. */
+export function withFactoryAlias<D extends FactoryNaming>(draft: D, alias: string): D {
+  const lowered = alias.toLowerCase();
+  return { ...draft, alias: lowered, aliasEdited: lowered !== '' };
+}
+
+/**
+ * A new factory's name, alias and team as the person has filled them. `teamId` is null until
+ * chosen.
+ */
+export type FactoryDraft = { name: string; alias: string; teamId: string | null };
+
+/**
+ * A new factory, when the API would take it: a good name and alias, and one of `teams` to own it.
+ * A team the person no longer sees counts as none chosen.
  */
 export function checkNewFactory(
   draft: FactoryDraft,
   teams: readonly Team[],
 ):
-  | { ok: true; factory: { name: string; teamId: string } }
+  | { ok: true; factory: { name: string; alias: string; teamId: string } }
   | { ok: false; problems: NewFactoryProblem[] } {
   const name = checkFactoryName(draft.name);
-  const problems: NewFactoryProblem[] = name.ok ? [] : [...name.problems];
+  const alias = checkFactoryAlias(draft.alias);
+  const problems: NewFactoryProblem[] = [
+    ...(name.ok ? [] : name.problems),
+    ...(alias.ok ? [] : alias.problems),
+  ];
   const team = teams.find((listed) => listed.id === draft.teamId);
   if (!team) problems.push('team_missing');
-  if (!name.ok || !team) return { ok: false, problems };
-  return { ok: true, factory: { name: name.name, teamId: team.id } };
+  if (!name.ok || !alias.ok || !team) return { ok: false, problems };
+  return { ok: true, factory: { name: name.name, alias: alias.alias, teamId: team.id } };
 }
 
 /**
@@ -127,8 +199,17 @@ export type FactoriesState =
 /** What making, renaming or moving a factory came to. */
 export type FactoryChange =
   | { kind: 'changed'; factory: Factory }
-  | { kind: 'invalid'; problems: FactoryNameProblem[] }
+  | { kind: 'invalid'; problems: FactoryFieldProblem[] }
   | { kind: 'name-taken' }
+  | { kind: 'alias-taken' }
+  /**
+   * A rename only: its latest files cannot be saved with `factory.yml` renamed (no current
+   * `factory.yml`, or another problem), each problem named. Nothing changed: the person fixes the
+   * definition first.
+   */
+  | { kind: 'invalid-files'; issues: FactoryIssue[] }
+  /** A rename only: others kept saving the factory as it was renamed. Nothing changed. */
+  | { kind: 'version-moved'; latestVersion: number }
   /** The team is gone, or the person no longer sees it. */
   | { kind: 'team-not-found' }
   /** The factory is gone, or now belongs to a team the person is not in. */
@@ -169,6 +250,10 @@ export type FactorySave =
   | { kind: 'invalid'; issues: FactoryIssue[] }
   /** Someone saved a newer version since the files were read. Nothing was saved. */
   | { kind: 'version-moved'; latestVersion: number }
+  /** `factory.yml` names the factory as another factory of the workspace is named. Nothing was saved. */
+  | { kind: 'name-taken' }
+  /** `factory.yml` gives the factory another factory's alias. Nothing was saved. */
+  | { kind: 'alias-taken' }
   /** More than any factory's files can hold. Nothing was saved. */
   | { kind: 'too-large' }
   /** The factory is gone, or now belongs to a team the person is not in. */

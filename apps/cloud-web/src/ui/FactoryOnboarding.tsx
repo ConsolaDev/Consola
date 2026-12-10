@@ -24,6 +24,7 @@ import {
   startsSession,
   stepsFor,
   viewOf,
+  withAlias,
   withHarness,
   withName,
   withOrigin,
@@ -203,10 +204,10 @@ function useCreation(): {
  * a working factory, as the desktop's New workspace dialog does: the step on the left, a picture
  * of what it shapes on the right (`FactoryOnboardingPreview`), a row of bars for how far along.
  * The steps (`stepsFor`): the intro on a first factory, what it should do, GitHub when the origin
- * uses it, its name and team, its harness and key, whose Continue makes it (created empty, then
- * filled with the origin's files, `Creation`), its Slack app when the origin uses Slack, and
- * Ready. Every rule and sentence is the domain's (`factoryOnboarding.ts`,
- * `factoryOnboardingView.ts`, `factoryOnboardingMessages.ts`).
+ * uses it, its name, alias and team, its harness and key, whose Continue makes it (created with
+ * its `factory.yml` alone, then filled with the origin's files, `Creation`), its Slack app when
+ * the origin uses Slack, and Ready. Every rule and sentence is the domain's
+ * (`factoryOnboarding.ts`, `factoryOnboardingView.ts`, `factoryOnboardingMessages.ts`).
  *
  * The factory once made, `onMade` tells the dashboard (which reads its list again, so the panel
  * shows it behind), and closing the dialog any way opens it: on the page a Ready button names, or
@@ -358,7 +359,8 @@ export function FactoryOnboarding({
     // way, or once it is made, sends no second create.
     if (!mayCreate(creationNow())) return;
     setCreateRefused(null);
-    dispatch({ kind: 'create', files: filesFor(draft.origin, draft) });
+    // Its factory.yml names it as the API is asked to make it, so the save renames nothing.
+    dispatch({ kind: 'create', files: filesFor(draft.origin, draft, checked.factory) });
     const answer = await factoriesService.createFactory(workspace, checked.factory);
     const next = dispatch({ kind: 'create-answered', answer });
     if (next.kind === 'create-failed') {
@@ -583,11 +585,13 @@ export function FactoryOnboarding({
               <DetailsStep
                 headingId={titleId}
                 name={draft.name}
+                alias={draft.alias}
                 teamId={draft.teamId}
                 teams={teams}
                 problems={detailProblems}
                 apiWords={createDetailWords}
                 onName={(name) => change(withName(draft, name))}
+                onAlias={(alias) => change(withAlias(draft, alias))}
                 onTeam={(teamId) => change(withTeam(draft, teamId))}
               />
             )}

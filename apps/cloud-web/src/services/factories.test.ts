@@ -21,13 +21,21 @@ const platform: Team = {
 const releases: Factory = {
   id: 'f-1',
   name: 'Releases',
+  alias: 'releases',
   teamId: 't-1',
   source: { kind: 'stored' },
   latestVersion: 1,
   updatedAt: '2026-11-22T10:00:00.000Z',
   starredAt: null,
 };
-const docs: Factory = { ...releases, id: 'f-2', name: 'Docs', teamId: 't-2', latestVersion: 3 };
+const docs: Factory = {
+  ...releases,
+  id: 'f-2',
+  name: 'Docs',
+  alias: 'docs',
+  teamId: 't-2',
+  latestVersion: 3,
+};
 
 type Answer = { status: number; body?: unknown };
 type Seen = { method: string; url: string; workspace: string | null; body: string };
@@ -93,6 +101,31 @@ describe('loadFactories', () => {
       kind: 'listed',
       factories: [docs],
       teams: [platform],
+    });
+  });
+
+  it('still lists the factories of an API that gives no alias yet, each with an alias unknown', async () => {
+    // An API not migrated to aliases, as a rolling deploy may serve the page for a moment.
+    const { alias: _, ...unaliased } = releases;
+    const { service } = harness({
+      'GET /api/factories': { status: 200, body: { factories: [unaliased] } },
+      'GET /api/teams': { status: 200, body: { teams: [general], canManage: true } },
+      'GET /api/factories/f-1': {
+        status: 200,
+        body: {
+          factory: unaliased,
+          version: { version: 1, savedAt: '2026-11-22T10:00:00.000Z', savedBy: null, files: [] },
+        },
+      },
+    });
+    expect(await service.loadFactories(ACME)).toEqual({
+      kind: 'listed',
+      factories: [{ ...releases, alias: '' }],
+      teams: [general],
+    });
+    expect(await service.loadFactory(ACME, 'f-1')).toMatchObject({
+      kind: 'found',
+      factory: { ...releases, alias: '' },
     });
   });
 
@@ -197,13 +230,16 @@ describe('changing factories', () => {
         body: { ...releases, ...JSON.parse(body) },
       }),
     });
-    expect(await service.createFactory(ACME, { name: 'Releases', teamId: 't-1' })).toEqual({
-      kind: 'changed',
-      factory: releases,
-    });
-    expect(await service.renameFactory(ACME, 'f-1', 'Shipping')).toEqual({
+    expect(
+      await service.createFactory(ACME, { name: 'Releases', alias: 'releases', teamId: 't-1' }),
+    ).toEqual({ kind: 'changed', factory: releases });
+    expect(await service.renameFactory(ACME, 'f-1', { name: 'Shipping' })).toEqual({
       kind: 'changed',
       factory: { ...releases, name: 'Shipping' },
+    });
+    expect(await service.renameFactory(ACME, 'f-1', { alias: 'ship' })).toEqual({
+      kind: 'changed',
+      factory: { ...releases, alias: 'ship' },
     });
     expect(await service.moveFactory(ACME, 'f-1', 't-2')).toEqual({
       kind: 'changed',
@@ -217,9 +253,15 @@ describe('changing factories', () => {
         body,
       ]),
     ).toEqual([
-      ['POST', '/api/factories', 'ws-acme', '{"name":"Releases","teamId":"t-1"}'],
+      [
+        'POST',
+        '/api/factories',
+        'ws-acme',
+        '{"name":"Releases","alias":"releases","teamId":"t-1"}',
+      ],
       // Each change sends only what it changes.
       ['PATCH', '/api/factories/f-1', 'ws-acme', '{"name":"Shipping"}'],
+      ['PATCH', '/api/factories/f-1', 'ws-acme', '{"alias":"ship"}'],
       ['PATCH', '/api/factories/f-1', 'ws-acme', '{"teamId":"t-2"}'],
     ]);
   });
@@ -228,16 +270,20 @@ describe('changing factories', () => {
     const { service, seen } = harness({
       'PATCH /api/factories/a%2Fb': { status: 200, body: releases },
     });
-    expect((await service.renameFactory(ACME, 'a/b', 'Releases')).kind).toBe('changed');
+    expect((await service.renameFactory(ACME, 'a/b', { name: 'Releases' })).kind).toBe('changed');
     expect(new URL(seen[0]?.url ?? '').pathname).toBe('/api/factories/a%2Fb');
   });
 
   const REFUSALS: Array<[Answer, unknown]> = [
     [
-      { status: 400, body: { error: 'invalid_factory', problems: ['name_too_long', 'what'] } },
-      { kind: 'invalid', problems: ['name_too_long'] },
+      {
+        status: 400,
+        body: { error: 'invalid_factory', problems: ['name_too_long', 'what', 'alias_invalid'] },
+      },
+      { kind: 'invalid', problems: ['name_too_long', 'alias_invalid'] },
     ],
     [{ status: 409, body: { error: 'name_taken' } }, { kind: 'name-taken' }],
+    [{ status: 409, body: { error: 'alias_taken' } }, { kind: 'alias-taken' }],
     [{ status: 404, body: { error: 'team_not_found' } }, { kind: 'team-not-found' }],
     [{ status: 404, body: { error: 'factory_not_found' } }, { kind: 'factory-not-found' }],
     [SWITCHED_ANSWER, { kind: 'switched' }],
@@ -256,7 +302,7 @@ describe('changing factories', () => {
     for (const [answer, change] of REFUSALS) {
       const { service } = harness({ 'POST /api/factories': answer });
       expect(
-        await service.createFactory(ACME, { name: 'Releases', teamId: 't-1' }),
+        await service.createFactory(ACME, { name: 'Releases', alias: 'releases', teamId: 't-1' }),
         JSON.stringify(answer),
       ).toEqual(change);
     }
@@ -265,11 +311,34 @@ describe('changing factories', () => {
   it("answers in the page's terms for each refusal of a rename or a move", async () => {
     for (const [answer, change] of REFUSALS) {
       const { service } = harness({ 'PATCH /api/factories/f-1': answer });
-      expect(await service.renameFactory(ACME, 'f-1', 'Shipping'), JSON.stringify(answer)).toEqual(
-        change,
-      );
+      expect(
+        await service.renameFactory(ACME, 'f-1', { name: 'Shipping' }),
+        JSON.stringify(answer),
+      ).toEqual(change);
       expect(await service.moveFactory(ACME, 'f-1', 't-2'), JSON.stringify(answer)).toEqual(change);
     }
+  });
+
+  it('says why a rename waits on the definition, and that others kept saving', async () => {
+    const issues = [{ message: 'This factory.yml is version 1.', file: 'factory.yml', line: 1 }];
+    const renaming = (answer: Answer) =>
+      harness({ 'PATCH /api/factories/f-1': answer }).service.renameFactory(ACME, 'f-1', {
+        alias: 'ship',
+      });
+    expect(await renaming({ status: 400, body: { error: 'invalid_files', issues } })).toEqual({
+      kind: 'invalid-files',
+      issues,
+    });
+    expect(
+      await renaming({ status: 409, body: { error: 'version_moved', latestVersion: 7 } }),
+    ).toEqual({ kind: 'version-moved', latestVersion: 7 });
+    // Read strictly: anything else is the API not answering as it says.
+    expect(await renaming({ status: 400, body: { error: 'invalid_files' } })).toEqual({
+      kind: 'unavailable',
+    });
+    expect(await renaming({ status: 409, body: { error: 'version_moved' } })).toEqual({
+      kind: 'unavailable',
+    });
   });
 
   it('is unavailable when the API does not answer at all', async () => {
@@ -279,9 +348,9 @@ describe('changing factories', () => {
         throw new TypeError('Failed to fetch');
       },
     });
-    expect(await service.createFactory(ACME, { name: 'Releases', teamId: 't-1' })).toEqual({
-      kind: 'unavailable',
-    });
+    expect(
+      await service.createFactory(ACME, { name: 'Releases', alias: 'releases', teamId: 't-1' }),
+    ).toEqual({ kind: 'unavailable' });
     expect(await service.loadFactories(ACME)).toEqual({ kind: 'unavailable' });
   });
 });
@@ -334,6 +403,18 @@ describe('saveFactory', () => {
       kind: 'version-moved',
       latestVersion: 5,
     });
+  });
+
+  it('says factory.yml names the factory as another of the workspace is named', async () => {
+    for (const [error, kind] of [
+      ['name_taken', 'name-taken'],
+      ['alias_taken', 'alias-taken'],
+    ]) {
+      const { service } = harness({
+        'POST /api/factories/f-1/versions': { status: 409, body: { error } },
+      });
+      expect(await service.saveFactory(ACME, 'f-1', { baseVersion: 3, files })).toEqual({ kind });
+    }
   });
 
   it.each([

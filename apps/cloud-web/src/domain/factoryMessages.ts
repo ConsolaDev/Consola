@@ -1,4 +1,4 @@
-import { FACTORY_NAME_MAX } from './factories';
+import { FACTORY_ALIAS_MAX, FACTORY_NAME_MAX } from './factories';
 import type {
   FactoriesState,
   FactoryChange,
@@ -12,6 +12,7 @@ import { kindOfPath, PATH_MAX } from './factoryKinds';
 import type { NameCheck, NamingTarget, NewKind } from './factoryKinds';
 import type { FactoryPageId } from './factoryNav';
 import type { StarAnswer } from './factoryStars';
+import type { FactoryYmlFix } from './factoryYml';
 import { messageForTeamsState } from './teamMessages';
 
 /** What the Factories section says, for each rule and each answer. */
@@ -70,6 +71,10 @@ const PROBLEMS: Record<NewFactoryProblem, string> = {
   name_missing: 'Give the factory a name.',
   name_too_long: `Keep the name to ${FACTORY_NAME_MAX} characters.`,
   name_invalid: 'Use a name without line breaks or tabs.',
+  alias_missing: 'Give the factory an alias.',
+  alias_too_long: `Keep the alias to ${FACTORY_ALIAS_MAX} characters.`,
+  alias_invalid:
+    'Use lowercase letters, digits, dashes and underscores, starting with a letter or a digit.',
   team_missing: 'Choose the team that owns it.',
 };
 
@@ -77,17 +82,32 @@ export function messageForFactoryProblem(problem: NewFactoryProblem): string {
   return PROBLEMS[problem];
 }
 
-/** What a form says, by the field it is about: its name, its team, or the form as a whole. */
-export type FactoryFormMessages = { name?: string; team?: string; form?: string };
+/** What the alias field says, before anything is wrong with it. */
+export const ALIAS_HINT =
+  'Its short handle: lowercase letters, digits, dashes and underscores. No two factories in this workspace share one.';
 
-/** The problems with a new factory, each under its field. */
+/**
+ * What a form says, by the field it is about: its name, its alias, its team, or the form as a
+ * whole.
+ */
+export type FactoryFormMessages = { name?: string; alias?: string; team?: string; form?: string };
+
+/** The field a problem with a new factory is said under. */
+function fieldOf(problem: NewFactoryProblem): 'name' | 'alias' | 'team' {
+  if (problem === 'team_missing') return 'team';
+  return problem.startsWith('alias_') ? 'alias' : 'name';
+}
+
+/** The problems with a new factory, each under its field, a field's problems in one sentence. */
 export function messagesForFactoryProblems(
   problems: readonly NewFactoryProblem[],
 ): FactoryFormMessages {
-  const name = problems.filter((problem) => problem !== 'team_missing');
   const messages: FactoryFormMessages = {};
-  if (name.length > 0) messages.name = name.map(messageForFactoryProblem).join(' ');
-  if (problems.includes('team_missing')) messages.team = messageForFactoryProblem('team_missing');
+  for (const problem of problems) {
+    const field = fieldOf(problem);
+    const text = messageForFactoryProblem(problem);
+    messages[field] = messages[field] ? `${messages[field]} ${text}` : text;
+  }
   return messages;
 }
 
@@ -102,19 +122,63 @@ export function messageForFactoriesState(
 export const FACTORY_GONE = 'This factory was deleted, or moved to a team you’re not in.';
 
 /**
- * What a change that did not go through says, under the field it is about, or nothing for one
- * that did.
+ * Why a rename was refused for the factory's files: they have problems that a save would refuse,
+ * so the person fixes the definition first.
  */
-export function messagesForFactoryChange(change: FactoryChange): FactoryFormMessages {
+export function definitionProblemsWords(count: number): string {
+  return count === 1
+    ? 'This factory’s definition has a problem to fix before it can be renamed.'
+    : `This factory’s definition has ${count} problems to fix before it can be renamed.`;
+}
+
+/**
+ * What the Problems panel says of the change it offers a factory whose `factory.yml` is from
+ * before every factory named itself in one (`factoryYmlFixOf`): why, the press's label, and what
+ * is said once it is pressed. Nothing is saved until the person saves.
+ */
+export function factoryYmlFixWords(fix: FactoryYmlFix) {
+  if (fix.kind === 'add') {
+    return {
+      words: 'This factory has no factory.yml, which names it. Add one with its name and alias.',
+      label: 'Add factory.yml',
+      done: 'factory.yml added, naming this factory. Save to keep it.',
+    };
+  }
+  return {
+    words: `factory.yml is version ${fix.from}, from before every factory named itself in it. Moving it to version ${fix.to} adds this factory’s name and alias, and keeps its repositories and comments.`,
+    label: `Move to version ${fix.to}`,
+    done: `factory.yml moved to version ${fix.to}. Review it, then save.`,
+  };
+}
+
+/** The way to the definition, beside why a rename waits on it. */
+export const OPEN_DEFINITION = 'Open the definition';
+
+/**
+ * What a change that did not go through says, under the field it is about, or nothing for one
+ * that did. `about` is the field the person changed, which an unexplained refusal goes under.
+ */
+export function messagesForFactoryChange(
+  change: FactoryChange,
+  about: 'name' | 'alias' = 'name',
+): FactoryFormMessages {
   switch (change.kind) {
     case 'changed':
       return {};
     case 'invalid':
-      return {
-        name: change.problems.map(messageForFactoryProblem).join(' ') || 'That name can’t be used.',
-      };
+      return change.problems.length > 0
+        ? messagesForFactoryProblems(change.problems)
+        : { [about]: `That ${about} can’t be used.` };
     case 'name-taken':
       return { name: 'Another factory already has that name.' };
+    case 'alias-taken':
+      return { alias: 'Another factory already has that alias.' };
+    case 'invalid-files':
+      return { form: definitionProblemsWords(Math.max(change.issues.length, 1)) };
+    case 'version-moved':
+      return {
+        form: 'Someone saved this factory as it was being renamed, so nothing changed. Try again.',
+      };
     case 'team-not-found':
       return {
         team: 'That team was deleted, or you’re not in it any more. The list is up to date now.',
@@ -127,6 +191,13 @@ export function messagesForFactoryChange(change: FactoryChange): FactoryFormMess
       return { form: messageForFactoriesState(change) };
   }
 }
+
+/**
+ * Said beside a factory's name and alias while its definition has unsaved changes in this tab: a
+ * rename is saved as a version of its own, under them.
+ */
+export const RENAME_OVER_EDITS =
+  'Your unsaved changes to the definition stay. Renaming saves a version of its own, which the definition asks you to bring in before you save them.';
 
 /** Each page of a factory, as the panel lists it and the breadcrumb bar names it. */
 export const FACTORY_PAGE_LABELS: Record<FactoryPageId, string> = {
@@ -373,6 +444,14 @@ export function fixToSave(count: number): string {
 export const CHECK_UNAVAILABLE =
   'The files can’t be checked on this page right now. Saving still checks them.';
 
+/** Said on factory.yml's `name:` when a save found another factory of the workspace has it. */
+export const NAME_TAKEN_IN_FILE =
+  'Another factory in this workspace already has this name. Give this one another `name`.';
+
+/** Said on factory.yml's `alias:` when a save found another factory of the workspace has it. */
+export const ALIAS_TAKEN_IN_FILE =
+  'Another factory in this workspace already has this alias. Give this one another `alias`.';
+
 /** Said over the problems the API found that the page's own check did not. */
 export const API_FOUND_PROBLEMS = 'Saving found problems, so nothing was saved.';
 
@@ -432,7 +511,14 @@ function listOf(paths: readonly string[]): string {
 
 /** What a save that did not land says; a refusal of the files themselves shows as problems. */
 export function messageForSave(
-  answer: Exclude<FactorySave, { kind: 'saved' } | { kind: 'invalid' } | { kind: 'version-moved' }>,
+  answer: Exclude<
+    FactorySave,
+    | { kind: 'saved' }
+    | { kind: 'invalid' }
+    | { kind: 'version-moved' }
+    | { kind: 'name-taken' }
+    | { kind: 'alias-taken' }
+  >,
 ): string {
   switch (answer.kind) {
     case 'too-large':

@@ -14,6 +14,7 @@ import { tsBefore } from '../domain/slackThread.js';
 import type { SlackThreadEntry } from '../domain/slackThread.js';
 import type { FakeMembership } from './membership.test-helpers.js';
 import type { LinkTokens, SecretSealer, SlackAnswer, SlackApi } from './slackPorts.js';
+import { factoryMaking } from '../domain/factory.test-helpers.js';
 
 /** Seals by marking, so a test can see what was sealed; opens only what it marked. */
 export const markingSealer: SecretSealer = {
@@ -173,7 +174,7 @@ export async function holdSprocket(
   const pricing = await teams.create('sprocket', 'Pricing');
   if (!first || typeof pricing === 'string') throw new Error('Sprocket has no teams');
   const make = async (name: string, teamId: string) => {
-    const made = await factories.create('sprocket', { name, teamId, personId: 'person-dana' });
+    const made = await factories.create('sprocket', factoryMaking(name, teamId, 'person-dana'));
     if (typeof made === 'string') throw new Error(made);
     if (files.length === 0) return made;
     const saved = await factories.save('sprocket', made.id, {

@@ -11,6 +11,7 @@ import { openTestDatabase } from './database.test-helpers.js';
 import { createFactoryStore } from './factories.js';
 import { createRunStore } from './runs.js';
 import { createTeamStore, openWorkspace } from './teams.js';
+import { factoryMaking } from '../../domain/factory.test-helpers.js';
 
 let db: Database;
 let close: () => Promise<void>;
@@ -23,11 +24,10 @@ beforeEach(async () => {
   await db.transaction((tx) => openWorkspace(tx, { workspaceId: 'acme', ownerId: 'person-dana' }));
   const [first] = await createTeamStore(db).list('acme');
   if (!first) throw new Error('acme has no first team');
-  const factory = await createFactoryStore(db).create('acme', {
-    name: 'Code review',
-    teamId: first.id,
-    personId: 'person-dana',
-  });
+  const factory = await createFactoryStore(db).create(
+    'acme',
+    factoryMaking('Code review', first.id, 'person-dana'),
+  );
   if (typeof factory === 'string') throw new Error(factory);
   factoryId = factory.id;
 });
