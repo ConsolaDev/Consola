@@ -1,11 +1,9 @@
 import type { FactoryFile, FactoryVersion } from './factories';
-import { FACTORY_YML, templateFactoryYml, withRenameCarried } from './factoryYml';
-import type { FactoryIdentity } from './factoryYml';
+import { FACTORY_YML, withRenameCarried } from './factoryYml';
 
 /**
  * A person's changes to a factory's files, over the version they were made from: files edited,
- * added (one by one, or a template's at once, `withTemplate`), renamed and removed, all kept until
- * Save sends the whole set as the next version.
+ * added, renamed and removed, all kept until Save sends the whole set as the next version.
  *
  * Every file the person sees is a `DraftFile`: its text, where it is now, and the saved path it
  * came from (none for a file made since). A rename moves a file and keeps its text; renaming it
@@ -307,75 +305,6 @@ export function changeSummary(draft: FactoryDraft): ChangeSummary {
       marks.filter((mark) => mark.isNew || mark.renamedFrom !== null || mark.changed).length +
       removed,
   };
-}
-
-/** What merging files into a draft came to. */
-export type WithFiles = {
-  /** The draft holding them, as unsaved changes. */
-  draft: FactoryDraft;
-  /** Paths the draft did not hold. */
-  added: string[];
-  /** Paths it held with other text, which the merged files' text replaced. */
-  replaced: string[];
-  /** Paths waiting under "Removed on save", which the merged files left alone. */
-  skipped: string[];
-};
-
-/**
- * The draft with `files` merged in as unsaved changes, as a template's files join a factory: a
- * file at a path the tree holds takes the new text, a path the draft does not hold is added as a
- * new file, and one whose text is already the same is neither. A path the person removed waits
- * under "Removed on save" and is left alone, since adding it would undo their removal; Restore
- * brings it back. Nothing is saved: the person saves them as any change, and Discard drops them.
- */
-export function withFiles(
-  draft: FactoryDraft,
-  files: ReadonlyArray<{ path: string; content: string }>,
-): WithFiles {
-  let next = draft;
-  const added: string[] = [];
-  const replaced: string[] = [];
-  const skipped: string[] = [];
-  const removed = new Set(removedPaths(draft));
-  for (const { path, content } of files) {
-    const now = contentOf(next, path);
-    if (now === content) {
-      continue;
-    }
-    if (now !== undefined) {
-      replaced.push(path);
-      next = withEdit(next, path, content);
-    } else if (removed.has(path)) {
-      skipped.push(path);
-    } else {
-      added.push(path);
-      next = withFileAdded(next, path, content);
-    }
-  }
-  return { draft: next, added, replaced, skipped };
-}
-
-/**
- * The draft with a template's `files` merged in (`withFiles`), the factory keeping its identity:
- * the template's `factory.yml` never replaces the factory's own, whose name, alias and
- * repositories stand, and gives it only the defaults it sets none of, a harness and its model
- * together or neither; a factory with no `factory.yml` is given one naming it
- * (`templateFactoryYml`). Every other file merges as `withFiles` merges it.
- */
-export function withTemplate(
-  draft: FactoryDraft,
-  files: ReadonlyArray<{ path: string; content: string }>,
-  factory: FactoryIdentity,
-): WithFiles {
-  const own = contentOf(draft, FACTORY_YML);
-  return withFiles(
-    draft,
-    files.map((file) =>
-      file.path === FACTORY_YML
-        ? { path: file.path, content: templateFactoryYml(own, file.content, factory) }
-        : file,
-    ),
-  );
 }
 
 /**

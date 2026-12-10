@@ -1,24 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { checkFactory } from './factoryCheck';
-import {
-  factoryYmlFixOf,
-  factoryYmlFor,
-  identityOf,
-  templateFactoryYml,
-  withRenameCarried,
-} from './factoryYml';
+import { factoryYmlFixOf, factoryYmlFor, identityOf, withRenameCarried } from './factoryYml';
 
 const catalog = { name: 'Catalog reviews', alias: 'catalog-reviews' };
-
-/** A template's `factory.yml`, naming the template, as the API's templates write theirs. */
-const TEMPLATE = `version: 2
-name: Code review team
-alias: code-review-team
-repos: []
-defaults:
-  harness: claude
-  model: claude-sonnet-5-5
-`;
 
 /** What the page's check says of a factory whose only file is this `factory.yml`. */
 const problemsOf = (text: string) => checkFactory([{ path: 'factory.yml', content: text }]);
@@ -31,61 +15,6 @@ describe('factoryYmlFor', () => {
     expect(text).toMatch(/^alias: catalog-reviews$/m);
     expect(text).toMatch(/^repos: \[\]$/m);
     expect(problemsOf(text)).toEqual([]);
-  });
-});
-
-describe('templateFactoryYml', () => {
-  it('keeps the factory’s name, alias, repositories and comments, and takes the template’s defaults', () => {
-    const own = [
-      '# Ours.',
-      'version: 2',
-      'name: Catalog reviews',
-      'alias: catalog-reviews',
-      'repos: [sprocket/catalog-portal] # the one we work in',
-      '',
-    ].join('\n');
-    expect(templateFactoryYml(own, TEMPLATE, catalog)).toBe(
-      `${own}defaults:\n  harness: claude\n  model: claude-sonnet-5-5\n`,
-    );
-  });
-
-  it('keeps the defaults the factory sets', () => {
-    const own = `${factoryYmlFor(catalog)}defaults:\n  harness: claude\n  model: claude-opus-5-5\n`;
-    expect(templateFactoryYml(own, TEMPLATE, catalog)).toBe(own);
-  });
-
-  it('never gives a factory that names its harness the template’s model, which is another harness’s', () => {
-    const own = `${factoryYmlFor(catalog)}defaults:\n  harness: codex\n`;
-    expect(templateFactoryYml(own, TEMPLATE, catalog)).toBe(own);
-    expect(problemsOf(own)).toEqual([]);
-  });
-
-  it('changes nothing for a template with no defaults', () => {
-    const own = factoryYmlFor(catalog);
-    expect(templateFactoryYml(own, factoryYmlFor({ name: 'T', alias: 't' }), catalog)).toBe(own);
-  });
-
-  it('writes a factory with none its own, from its name and alias, never the template’s', () => {
-    const made = templateFactoryYml(undefined, TEMPLATE, catalog);
-    expect(made.startsWith(factoryYmlFor(catalog))).toBe(true);
-    expect(made).not.toContain('Code review team');
-    expect(made).toMatch(/^defaults:\n {2}harness: claude\n {2}model: claude-sonnet-5-5$/m);
-    expect(problemsOf(made)).toEqual([]);
-  });
-
-  it('moves a version 1 file to the current version, its repositories kept', () => {
-    const old = '# The repositories.\nversion: 1\nrepos: [sprocket/catalog-portal]\n';
-    expect(problemsOf(old)).not.toEqual([]);
-    const moved = templateFactoryYml(old, TEMPLATE, catalog);
-    expect(moved).toContain('# The repositories.');
-    expect(moved).toMatch(/^repos: \[sprocket\/catalog-portal\]$/m);
-    expect(moved).toMatch(/^name: Catalog reviews$/m);
-    expect(problemsOf(moved)).toEqual([]);
-  });
-
-  it('leaves a file it cannot read as the person wrote it', () => {
-    const broken = 'version: 2\nname: [unclosed\n';
-    expect(templateFactoryYml(broken, TEMPLATE, catalog)).toBe(broken);
   });
 });
 
@@ -133,15 +62,9 @@ describe('identityOf', () => {
 
   it('suggests an alias from the name where the API gave none yet, never an empty one', () => {
     expect(identityOf({ name: 'Catalog reviews', alias: '' })).toEqual(catalog);
-    for (const write of [
-      () => factoryYmlFor({ name: 'Catalog reviews', alias: '' }),
-      () => templateFactoryYml(undefined, TEMPLATE, { name: 'Catalog reviews', alias: '' }),
-      () => templateFactoryYml('version: 1\n', TEMPLATE, { name: 'Catalog reviews', alias: '' }),
-    ]) {
-      const text = write();
-      expect(text).toMatch(/^alias: catalog-reviews$/m);
-      expect(problemsOf(text)).toEqual([]);
-    }
+    const text = factoryYmlFor({ name: 'Catalog reviews', alias: '' });
+    expect(text).toMatch(/^alias: catalog-reviews$/m);
+    expect(problemsOf(text)).toEqual([]);
   });
 });
 

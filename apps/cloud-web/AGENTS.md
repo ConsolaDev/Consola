@@ -58,10 +58,9 @@ The app is built in layers, and imports point inward only.
   check that finds it as the person edits (`factoryCheck.ts`, factory-spec's
   `checkAgentTeamFiles`: see "Factories"), its `factory.yml` as the page
   changes it (`factoryYml.ts`: `identityOf`, `factoryYmlFor`,
-  `templateFactoryYml`, `factoryYmlFixOf`, `withRenameCarried`), a person's
+  `factoryYmlFixOf`, `withRenameCarried`), a person's
   changes over a version (`factoryDraft.ts`: `FactoryDraft`, `draftOf`,
-  `withEdit`, `withFileAdded`, `withFiles`, `withTemplate` (a template's
-  files),
+  `withEdit`, `withFileAdded`,
   `withRenamed`, `withSkillRenamed`, `withRemoved`, `withSkillRemoved`, `withRestored`, `discarded`, `filesOf`,
   `fileMarks`, `changeSummary`, `pathMoves`, `broughtIn`, `afterSave`), the
   kinds of file a factory holds, their names, skeletons and menus
@@ -665,8 +664,7 @@ Factories page lists them all.
   (`factoryLayout`) and loads only when it opens (`React.lazy`), since it
   carries the editor. A bar under the breadcrumb bar, which names the
   factory and the page ("Version N, saved <when>", "by you" when it was the
-  person, `savedWords`; what Save will do, `changeLine`; Add a template,
-  Discard and Save), the banner until it is
+  person, `savedWords`; what Save will do, `changeLine`; Discard and Save), the banner until it is
   hidden for good in this browser, then the files beside the editor:
   - **The files** (`FactoryFileTree`) as the folder holds them
     (`fileGroups`): `factory.yml`, then `agents/`, `automations/` and
@@ -681,8 +679,7 @@ Factories page lists them all.
     (`refs/queries.md`) sets its inner folder quieter instead, and that gives
     way first. A factory with no files (every factory is born with its
     `factory.yml`, so only one made before that has none) shows its empty
-    folders, and offers New
-    agent, New automation, `factory.yml` and Add a template where the editor
+    folders, and offers New agent, New automation and `factory.yml` where the editor
     would be, under a line that says the first agent leads the factory.
   - **New by kind, never by path** (`factoryKinds.ts`). The + at the tree's
     top offers New agent, New automation, New skill, and `factory.yml` while
@@ -775,8 +772,8 @@ Factories page lists them all.
     factory, or Move to version 2, which adds its name and alias where the
     file has none and keeps its repositories, comments and every other key.
     Settings' refusal to rename leads here. The page never rewrites the
-    person's file to quiet it: it changes only when they edit it, press that,
-    or add a template, and only in the draft, which they read and save. It is loaded
+    person's file to quiet it: it changes only when they edit it or press
+    that, and only in the draft, which they read and save. It is loaded
     with `import()` once the page opens: it carries YAML and zod. factory-spec is built as CommonJS, so
     `vite.config.ts` has the dev server pre-bundle it and the build convert
     it (`COMMONJS_LINKED`). A problem shows in the panel under the
@@ -814,22 +811,6 @@ Factories page lists them all.
     save is on its way is kept (`afterSave`), and what it removed leaves
     "Removed on save". Discard returns to the saved version: new files go,
     removed ones come back, renames are undone.
-  - **Add a template**, in the bar (and in a factory with no files), reads
-    `GET /api/factory-templates` as it opens and lists each template, agent
-    teams alone (the code review team, Codebase Q&A and the bug fixer), with
-    Add, which merges its files into the draft (`withTemplate`): a file at the
-    same path takes the template's text, but `factory.yml`, where the factory
-    keeps its identity: its name, alias and repositories never change, and it
-    takes each of the template's defaults only where its file sets none, the
-    harness and its model only together, to a file that sets neither, since a
-    model is its harness's (factory-spec's `completedFactoryYmlText`, which
-    keeps the person's comments and every other key; a factory with no
-    `factory.yml` is given one naming it first, and a version 1 file is moved
-    to the current version, its repositories kept). A path the draft lacks is
-    a new file, and one the person removed
-    stays under "Removed on save". A strip says how many were added,
-    replaced and left alone (`templateAddedLine`). Nothing is saved until
-    Save; Discard drops them with every other change.
   - **Unsaved edits** stay in the page's memory per workspace and factory
     while the person moves around the dashboard (`factoryDrafts.ts`), with a
     dot on the sidebar's Factory definition row; closing or reloading the tab

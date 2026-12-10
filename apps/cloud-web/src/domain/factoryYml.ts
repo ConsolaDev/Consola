@@ -4,7 +4,6 @@ import {
   FACTORY_YML_VERSIONS,
   factoryYmlNames,
   newFactoryYmlText,
-  readFactoryYml,
   renameFactoryYmlText,
   suggestFactoryAlias,
 } from '@consola/factory-spec';
@@ -16,8 +15,8 @@ import {
  * and keeps the person's comments and other keys where it edits.
  *
  * The page never rewrites the person's `factory.yml` on its own: a missing or version 1 file shows
- * its problem as any other does, and changes only when the person adds the file, moves it to the
- * current version (`factoryYmlFixOf`, a press of theirs) or adds a template.
+ * its problem as any other does, and changes only when the person adds the file or moves it to
+ * the current version (`factoryYmlFixOf`, a press of theirs).
  */
 
 /** Where every factory keeps its `factory.yml`. */
@@ -44,26 +43,6 @@ export function identityOf(factory: FactoryIdentity): FactoryIdentity {
  */
 export function factoryYmlFor(factory: FactoryIdentity): string {
   return newFactoryYmlText(identityOf(factory));
-}
-
-/**
- * A template's `factory.yml` joined to the factory's own (`own`, or none): the factory keeps its
- * identity, so its name, alias and repositories never change, and it takes the template's
- * defaults only where its file sets none: its harness and model together, only when the file sets
- * neither, since a model is its harness's. A factory with no file is given one naming it first,
- * and a version 1 file is moved to the current version, its repositories kept (factory-spec's
- * `completedFactoryYmlText`). A file that cannot be read stays as the person wrote it.
- */
-export function templateFactoryYml(
-  own: string | undefined,
-  template: string,
-  factory: FactoryIdentity,
-): string {
-  const defaults = readFactoryYml(template).factory?.defaults ?? {};
-  return completedFactoryYmlText(own ?? factoryYmlFor(factory), {
-    factory: identityOf(factory),
-    defaults,
-  });
 }
 
 /** A change to a factory's `factory.yml` the page offers on a press, and the text it comes to. */
