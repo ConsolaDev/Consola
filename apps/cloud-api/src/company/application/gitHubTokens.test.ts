@@ -424,4 +424,27 @@ describe('minting a GitHub token', () => {
     ).rejects.toThrow('the database is gone');
     expect(github.revoked).toEqual(['ghs_narrowed_1']);
   });
+
+  it('skips repositoriesOf when checkCoverage is false while still checking ownership, granted scope, and recording', async () => {
+    let listed = 0;
+    const base = fakeGitHub();
+    const github = {
+      ...base.github,
+      async repositoriesOf(installationId: number) {
+        listed += 1;
+        return base.github.repositoriesOf(installationId);
+      },
+    };
+    const outcome = await mintGitHubToken(
+      { mints, github, clock, log: memoryLog().log },
+      ask({ purpose: 'plugin-read', checkCoverage: false }),
+    );
+    expect(listed).toBe(0);
+    expect(outcome).toMatchObject({
+      kind: 'minted',
+      token: 'ghs_narrowed_1',
+      repositories: [{ id: 410, fullName: 'acme/catalog-portal' }],
+    });
+    expect(await mints.mintsOf('acme')).toHaveLength(1);
+  });
 });

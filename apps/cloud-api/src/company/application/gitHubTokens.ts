@@ -21,6 +21,12 @@ export type GitHubTokenRequest = {
    * it was granted (`session`'s `workflows`) is left out unless it is here.
    */
   granted?: Readonly<Record<string, string>>;
+  /**
+   * Whether to list the installation's repositories before minting to check coverage (default
+   * true). Set false when the caller already knows the repository id and lets GitHub's narrowed
+   * mint endpoint check coverage directly; `grantedAsAsked` still verifies what GitHub granted.
+   */
+  checkCoverage?: boolean;
 };
 
 /** How a request for a GitHub token ended. */
@@ -60,7 +66,8 @@ export type TokenRequestOutcome =
  *
  * 1. its repositories keep the purpose's rules: at least one, no more than it allows, each once;
  * 2. the workspace holds the installation, so a workspace only ever gets a token for its own;
- * 3. the installation covers every repository, as GitHub lists it now.
+ * 3. the installation covers every repository, as GitHub lists it now (unless `checkCoverage` is
+ *    false, in which case GitHub's narrowed mint itself refuses uncovered repositories).
  *
  * Then GitHub mints, and what it granted is checked against what was asked: anything else is
  * revoked, logged (`log`, by its ids) and never handed out. Every token handed out is recorded
@@ -92,11 +99,13 @@ export async function mintGitHubToken(
 
   const { github } = ports;
   if (!github) return { kind: 'not-configured' };
-  const listed = await github.repositoriesOf(scope.installationId);
-  if (listed.kind === 'gone') return { kind: 'installation-gone' };
-  if (listed.kind === 'unavailable') return listed;
-  const uncovered = uncoveredRepositories(scope, listed.repositories);
-  if (uncovered.length > 0) return { kind: 'not-covered', repositoryIds: uncovered };
+  if (request.checkCoverage !== false) {
+    const listed = await github.repositoriesOf(scope.installationId);
+    if (listed.kind === 'gone') return { kind: 'installation-gone' };
+    if (listed.kind === 'unavailable') return listed;
+    const uncovered = uncoveredRepositories(scope, listed.repositories);
+    if (uncovered.length > 0) return { kind: 'not-covered', repositoryIds: uncovered };
+  }
 
   const minted = await github.mintToken(scope.installationId, {
     repositoryIds: scope.repositoryIds,
