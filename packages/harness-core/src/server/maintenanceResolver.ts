@@ -3,7 +3,9 @@ import * as NodeCrypto from 'node:crypto';
 import type { ProviderDriverKind } from '@consola/conversation';
 import * as HostProcess from './HostProcess.ts';
 import * as Cache from 'effect/Cache';
+import * as Clock from 'effect/Clock';
 import * as Config from 'effect/Config';
+import * as Context from 'effect/Context';
 import * as DateTime from 'effect/DateTime';
 import * as Deferred from 'effect/Deferred';
 import * as Duration from 'effect/Duration';
@@ -460,6 +462,97 @@ const runProbe = Effect.fn('runProbe')(function* (
   );
 });
 
+const HOST_PROBE_CACHE_TTL_NANOS = 30_000_000_000n;
+const HOST_PROBE_CACHE_MAX_ENTRIES = 256;
+
+export interface MaintenanceProbeCacheEntry {
+  readonly value: string | null;
+  readonly expiresAtNanos: bigint;
+}
+
+export interface MaintenanceProbeCacheState {
+  readonly values: Map<string, MaintenanceProbeCacheEntry>;
+  readonly inFlight: Map<string, Deferred.Deferred<Option.Option<string | null>>>;
+}
+
+export const MaintenanceProbeCache = Context.Reference<MaintenanceProbeCacheState>(
+  '@consola/harness-core/server/maintenanceResolver/MaintenanceProbeCache',
+  {
+    defaultValue: () => ({
+      values: new Map(),
+      inFlight: new Map(),
+    }),
+  },
+);
+
+let spawnerCacheIdCount = 0;
+const spawnerCacheIds = new WeakMap<object, number>();
+function spawnerCacheId(spawner: object): number {
+  const known = spawnerCacheIds.get(spawner);
+  if (known !== undefined) return known;
+  const id = spawnerCacheIdCount++;
+  spawnerCacheIds.set(spawner, id);
+  return id;
+}
+
+const runCachedHostProbe = Effect.fn('runCachedHostProbe')(function* (
+  kind: 'brew-prefix' | 'pnpm-version' | 'mise-ls',
+  command: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv,
+) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const cache = yield* MaintenanceProbeCache;
+  const key = [kind, String(spawnerCacheId(spawner)), command, environmentCacheKey(env)].join('\0');
+  const nowNanos = yield* Clock.monotonicTimeNanos;
+  const cached = cache.values.get(key);
+  if (cached !== undefined && cached.expiresAtNanos > nowNanos) {
+    return cached.value;
+  }
+
+  const result = yield* Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const running = cache.inFlight.get(key);
+      if (running) return { running };
+      const own = Deferred.makeUnsafe<Option.Option<string | null>>();
+      cache.inFlight.set(key, own);
+      return { own };
+    }),
+    (claim) =>
+      claim.own ? runProbe(command, args, env).pipe(Effect.asSome) : Deferred.await(claim.running),
+    (claim, exit) =>
+      claim.own
+        ? Effect.sync(() => {
+            if (cache.inFlight.get(key) === claim.own) {
+              cache.inFlight.delete(key);
+            }
+          }).pipe(
+            Effect.andThen(
+              Deferred.succeed(claim.own, Exit.isSuccess(exit) ? exit.value : Option.none()),
+            ),
+          )
+        : Effect.void,
+  );
+
+  if (Option.isNone(result)) {
+    return yield* runProbe(command, args, env);
+  }
+
+  const resolved = result.value;
+  const completedAtNanos = yield* Clock.monotonicTimeNanos;
+  if (cache.values.size >= HOST_PROBE_CACHE_MAX_ENTRIES) {
+    const oldestKey = cache.values.keys().next().value;
+    if (oldestKey !== undefined) {
+      cache.values.delete(oldestKey);
+    }
+  }
+  cache.values.set(key, {
+    value: resolved,
+    expiresAtNanos: completedAtNanos + HOST_PROBE_CACHE_TTL_NANOS,
+  });
+  return resolved;
+});
+
 const decodeOutdated = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Record(Schema.String, Schema.Struct({ latest: Schema.optional(Schema.String) })),
@@ -530,11 +623,15 @@ const runNpmGlobalLatestVersions = Effect.fn('runNpmGlobalLatestVersions')(funct
   const others = yield* Effect.filter(
     Array.from(npmProviderPackageNames).filter((name) => name !== packageName),
     (name) =>
-      Effect.forEach([path.join(npmPrefix, 'lib'), npmPrefix], (root) =>
-        fileSystem
-          .exists(path.join(root, 'node_modules', ...name.split('/'), 'package.json'))
-          .pipe(Effect.orElseSucceed(() => false)),
+      Effect.forEach(
+        [path.join(npmPrefix, 'lib'), npmPrefix],
+        (root) =>
+          fileSystem
+            .exists(path.join(root, 'node_modules', ...name.split('/'), 'package.json'))
+            .pipe(Effect.orElseSucceed(() => false)),
+        { concurrency: 'unbounded' },
       ).pipe(Effect.map((found) => found.includes(true))),
+    { concurrency: 'unbounded' },
   );
   const packageNames = [packageName, ...others];
   const versions = new Map<string, string | null>(packageNames.map((name) => [name, null]));
@@ -713,6 +810,13 @@ function miseToolInstalls(
     : [];
 }
 
+const listMiseInstalled = (misePath: string, env: NodeJS.ProcessEnv) =>
+  runCachedHostProbe('mise-ls', misePath, ['ls', '--json', '--installed'], env).pipe(
+    Effect.map((output) =>
+      output ? Option.getOrUndefined(decodeMiseInstalls(output)) : undefined,
+    ),
+  );
+
 /**
  * Null when mise does not own the executable. Upgrades need an active `latest` install of the
  * driver's fixed mise tool, launched through a shim or the `latest` link `mise upgrade` moves;
@@ -749,27 +853,60 @@ export const resolveMiseProviderMaintenance = Effect.fn('resolveMiseProviderMain
       (yield* resolveCommandPath('mise', { env: context.env })) ??
       (isShim ? context.realCommandPath : null);
     if (!misePath) return notOwned(context.realCommandPath);
+    const isUnder = (path: string, dir: string) =>
+      path.startsWith(`${normalizeCommandPath(dir).replace(/\/+$/, '')}/`);
+
+    // Check the shared host-wide mise listing first when the binary is not under a standard
+    // mise path (custom `MISE_DATA_DIR`), so non-mise providers avoid spawning per-tool probes.
+    let prefetchedConfigured:
+      | Readonly<Record<string, ReadonlyArray<typeof MiseInstall.Type>>>
+      | undefined;
+    if (!looksMise) {
+      prefetchedConfigured = yield* listMiseInstalled(misePath, context.env);
+      if (prefetchedConfigured !== undefined) {
+        const candidateBinary = normalizeCommandPath(context.realCommandPath);
+        const installPaths = [
+          ...new Set(
+            Object.entries(prefetchedConfigured).flatMap(([tool, installs]) =>
+              tool === 'node' && miseTool !== 'node'
+                ? []
+                : installs.map((install) => install.install_path),
+            ),
+          ),
+        ];
+        const resolvedInstallPaths = yield* Effect.forEach(installPaths, realPath, {
+          concurrency: 'unbounded',
+        });
+        if (!resolvedInstallPaths.some((installPath) => isUnder(candidateBinary, installPath))) {
+          return null;
+        }
+      }
+    }
+
     // Asked even off mise's usual paths, since `MISE_DATA_DIR` can put installs anywhere.
-    const which = nonEmptyString(yield* runProbe(misePath, ['which', miseTool], context.env));
+    const [rawWhich, listing] = yield* Effect.all(
+      [
+        runProbe(misePath, ['which', miseTool], context.env),
+        runProbe(misePath, ['ls', '--json', '--installed', miseTool], context.env),
+      ],
+      { concurrency: 'unbounded' },
+    );
+    const which = nonEmptyString(rawWhich);
     const resolvedPath = which ? yield* realPath(which) : null;
     // Through a shim Consola runs whatever mise resolves; otherwise the configured binary.
     const binaryPath = isShim ? resolvedPath : context.realCommandPath;
     if (!binaryPath) return manual(context.realCommandPath);
     const binary = normalizeCommandPath(binaryPath);
     const runsBinary = resolvedPath !== null && normalizeCommandPath(resolvedPath) === binary;
-    const listing = yield* runProbe(
-      misePath,
-      ['ls', '--json', '--installed', miseTool],
-      context.env,
-    );
     if (!listing) return runsBinary ? manual(binaryPath) : notOwned(binaryPath);
-    const isUnder = (path: string, dir: string) =>
-      path.startsWith(`${normalizeCommandPath(dir).replace(/\/+$/, '')}/`);
     // An inactive or shadowed install is still mise's, even when `mise which` resolves another.
-    const owning = yield* Effect.filter(miseToolInstalls(listing, miseTool), (install) =>
-      realPath(install.install_path).pipe(
-        Effect.map((installPath) => isUnder(binary, installPath)),
-      ),
+    const owning = yield* Effect.filter(
+      miseToolInstalls(listing, miseTool),
+      (install) =>
+        realPath(install.install_path).pipe(
+          Effect.map((installPath) => isUnder(binary, installPath)),
+        ),
+      { concurrency: 'unbounded' },
     );
     // `mise which` also resolves binaries from other tools, such as npm globals under mise's Node.
     if (owning.length === 0) return notOwned(binaryPath);
@@ -789,9 +926,7 @@ export const resolveMiseProviderMaintenance = Effect.fn('resolveMiseProviderMain
       if (!latestDirs.some((dir) => isUnder(resolved, dir))) return manual(binaryPath);
     }
     // `mise upgrade <short name>` skips a tool configured by its backend name, like `npm:<pkg>`.
-    const configured = Option.getOrUndefined(
-      decodeMiseInstalls(yield* runProbe(misePath, ['ls', '--json', '--installed'], context.env)),
-    );
+    const configured = prefetchedConfigured ?? (yield* listMiseInstalled(misePath, context.env));
     const configuredTool =
       Object.entries(configured ?? {}).find(([, installs]) =>
         installs.some((candidate) => candidate.install_path === install.install_path),
@@ -1024,7 +1159,12 @@ export const resolvePackageManagedProviderMaintenance = Effect.fn(
   }
   if (commandPaths.some(isPnpmGlobalCommandPath)) {
     // pnpm 10 skips unapproved scripts; the approval flag requires 10.4+.
-    const pnpmVersion = yield* runProbe('pnpm', ['--version'], context.env);
+    const pnpmVersion = yield* runCachedHostProbe(
+      'pnpm-version',
+      'pnpm',
+      ['--version'],
+      context.env,
+    );
     const allowBuild =
       pnpmVersion !== null && satisfiesSemverRange(pnpmVersion, '>=10.4.0')
         ? [`--allow-build=${packageName}`]
@@ -1137,7 +1277,9 @@ export const resolveHomebrewProviderMaintenance = Effect.fn('resolveHomebrewProv
     if (!brewPath) {
       return null;
     }
-    const brewPrefix = nonEmptyString(yield* runProbe(brewPath, ['--prefix'], context.env));
+    const brewPrefix = nonEmptyString(
+      yield* runCachedHostProbe('brew-prefix', brewPath, ['--prefix'], context.env),
+    );
     const realBrewPrefix = brewPrefix
       ? yield* fileSystem.realPath(brewPrefix).pipe(Effect.orElseSucceed(() => brewPrefix))
       : null;
@@ -1210,8 +1352,14 @@ export const resolveMacPortsOwner = Effect.fn('resolveMacPortsOwner')(function* 
       if (path.dirname(dir) === dir) break;
     }
   }
-  for (const portPath of portPaths) {
-    if (!(yield* fileSystem.exists(portPath).pipe(Effect.orElseSucceed(() => false)))) continue;
+  const candidatePortPaths = [...portPaths];
+  const existsFlags = yield* Effect.forEach(
+    candidatePortPaths,
+    (portPath) => fileSystem.exists(portPath).pipe(Effect.orElseSucceed(() => false)),
+    { concurrency: 'unbounded' },
+  );
+  for (const [index, portPath] of candidatePortPaths.entries()) {
+    if (!existsFlags[index]) continue;
     const prefix = `${normalizeCommandPath(path.dirname(path.dirname(portPath)))}/`;
     const owned = commandPaths.filter((commandPath) =>
       normalizeCommandPath(commandPath).startsWith(prefix),
@@ -1423,17 +1571,36 @@ export const resolveProviderMaintenanceCapabilitiesEffect = Effect.fn(
     ),
 );
 
+type CachedMaintenanceResolver = (options?: {
+  readonly fresh?: boolean;
+}) => Effect.Effect<ProviderMaintenanceCapabilities>;
+
+const cachedMaintenanceInvalidators = new WeakMap<CachedMaintenanceResolver, Effect.Effect<void>>();
+
+/** Lazily invalidates a resolver created by `makeCachedProviderMaintenanceResolution`, without spawning probes. */
+export function invalidateCachedProviderMaintenance(
+  resolveMaintenance: CachedMaintenanceResolver,
+): Effect.Effect<void> | undefined {
+  return cachedMaintenanceInvalidators.get(resolveMaintenance);
+}
+
 export const makeCachedProviderMaintenanceResolution = Effect.fn(
   'makeCachedProviderMaintenanceResolution',
 )(function* (resolve: Effect.Effect<ProviderMaintenanceCapabilities>) {
+  const probeCache = yield* MaintenanceProbeCache;
   const cache = yield* Cache.make({
     capacity: 1,
     timeToLive: MAINTENANCE_CAPABILITIES_CACHE_TTL,
     lookup: () => resolve,
   });
   const cached = Cache.get(cache, undefined);
-  return (options?: { readonly fresh?: boolean }) =>
-    options?.fresh ? Cache.invalidate(cache, undefined).pipe(Effect.andThen(cached)) : cached;
+  const invalidate = Effect.sync(() => {
+    probeCache.values.clear();
+  }).pipe(Effect.andThen(Cache.invalidate(cache, undefined)));
+  const resolver: CachedMaintenanceResolver = (options) =>
+    options?.fresh ? invalidate.pipe(Effect.andThen(cached)) : cached;
+  cachedMaintenanceInvalidators.set(resolver, invalidate);
+  return resolver;
 });
 
 function manualUpdateMessage(latestVersion: string, installPath: string | undefined): string {

@@ -221,8 +221,19 @@ try {
   if (workerData.requireWal && mode !== "wal") {
     throw Object.assign(new Error("database uses journal_mode " + mode + ", not wal"), { code: ${JSON.stringify(NOT_WAL)} });
   }
+  let sqliteVersion;
+  if (workerData.walAutocheckpoint !== undefined) {
+    sqliteVersion = String(next.prepare("SELECT sqlite_version() AS version").get()?.version ?? "");
+    const [major = 0, minor = 0] = sqliteVersion.split(".").map(Number);
+    // Older SQLite treats NOOP as PASSIVE, so counting frames would checkpoint on every write.
+    if (major > 3 || (major === 3 && minor >= 51)) {
+      next.exec("PRAGMA wal_autocheckpoint = " + workerData.walAutocheckpoint + ";");
+    }
+  }
   db = next;
-  parentPort.postMessage({ type: "ready" });
+  parentPort.postMessage(
+    sqliteVersion !== undefined ? { type: "ready", sqliteVersion } : { type: "ready" },
+  );
 } catch (error) {
   parentPort.postMessage({ type: "unavailable", ...describe(error) });
 }
@@ -320,7 +331,7 @@ interface WorkerFailure {
 }
 
 type WorkerStartup =
-  | { readonly type: 'ready' }
+  | { readonly type: 'ready'; readonly sqliteVersion?: string }
   | ({ readonly type: 'unavailable' } & WorkerFailure);
 
 type WorkerReply =
@@ -363,6 +374,8 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
   readonly filename: string;
   readonly role: 'reader' | 'writer';
   readonly readOnly: boolean;
+  readonly walAutocheckpoint?: number | undefined;
+  readonly onReady?: (sqliteVersion: string | undefined) => void;
   readonly onReply?: () => void;
 }) {
   const label = options.role === 'reader' ? 'Database reader' : 'Database writer';
@@ -389,6 +402,9 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
         requireWal: options.role === 'reader',
         allowExtension: false,
         prepareCacheSize: 200,
+        ...(options.walAutocheckpoint !== undefined
+          ? { walAutocheckpoint: options.walAutocheckpoint }
+          : {}),
       },
     });
     let announce: (startup: WorkerStartup) => void = () => {};
@@ -421,6 +437,9 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
     };
     worker.on('message', (reply: WorkerReply | WorkerStartup) => {
       if ('type' in reply) {
+        if (reply.type === 'ready') {
+          options.onReady?.(reply.sqliteVersion);
+        }
         announce(reply);
         if (pending.size === 0) worker.unref();
         return;
@@ -714,58 +733,69 @@ const run = (force) => {
 parentPort.on("message", () => run(false));
 `;
 
-const sqliteVersion = () => {
-  const db = new NodeSqlite.DatabaseSync(':memory:');
-  try {
-    return String(db.prepare('SELECT sqlite_version() AS version').get()?.version);
-  } finally {
-    db.close();
-  }
+let cachedSqliteVersion: string | undefined;
+
+const supportsNoopCheckpoint = (version: string): boolean => {
+  const [major = 0, minor = 0] = version.split('.').map(Number);
+  return major > 3 || (major === 3 && minor >= 51);
 };
 
 // Returns the writer's per-statement notification, or undefined when the writer checkpoints alone.
-const startCheckpointWorker = Effect.fnUntraced(function* (filename: string) {
+const startCheckpointWorker = Effect.fnUntraced(function* (
+  filename: string,
+  version: string | undefined,
+  onUnavailable: () => Effect.Effect<void>,
+) {
   const warn = (reason: string) =>
     Effect.logWarning('SQLite checkpoint worker unavailable; the writer checkpoints its own WAL', {
       reason,
     });
-  const version = sqliteVersion();
-  const [major = 0, minor = 0] = version.split('.').map(Number);
   // Older SQLite treats NOOP as PASSIVE, so counting frames would checkpoint on every write.
-  if (major < 3 || (major === 3 && minor < 51)) {
+  if (version !== undefined && !supportsNoopCheckpoint(version)) {
     yield* warn(`SQLite ${version} has no NOOP checkpoint`);
     return undefined;
   }
-  const started = Result.try(
-    () =>
-      new NodeWorkerThreads.Worker(checkpointWorkerSource, {
-        eval: true,
-        workerData: { filename, frames: CHECKPOINT_FRAMES, idleMs: CHECKPOINT_IDLE_MS },
-      }),
-  );
-  if (Result.isFailure(started)) {
-    yield* warn(String(started.failure));
-    return undefined;
-  }
-  const worker = started.success;
-  worker.unref();
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
+  let worker: NodeWorkerThreads.Worker | undefined;
   let stopped = false;
   const stop = (reason: string) => {
     if (stopped) return;
     stopped = true;
-    void worker.terminate();
-    runFork(warn(reason));
+    const active = worker;
+    worker = undefined;
+    if (active !== undefined) void active.terminate();
+    runFork(warn(reason).pipe(Effect.andThen(onUnavailable())));
   };
-  worker.on('message', (message: { readonly type?: unknown; readonly message?: unknown }) => {
-    if (message?.type === 'failed') stop(String(message.message));
-  });
-  worker.on('error', (cause) => stop(cause.message));
-  worker.on('exit', (code) => stop(`exited with code ${code}`));
+  const ensureWorker = (): NodeWorkerThreads.Worker | undefined => {
+    if (stopped) return undefined;
+    if (worker !== undefined) return worker;
+    const started = Result.try(
+      () =>
+        new NodeWorkerThreads.Worker(checkpointWorkerSource, {
+          eval: true,
+          workerData: { filename, frames: CHECKPOINT_FRAMES, idleMs: CHECKPOINT_IDLE_MS },
+        }),
+    );
+    if (Result.isFailure(started)) {
+      stop(String(started.failure));
+      return undefined;
+    }
+    const next = started.success;
+    next.unref();
+    next.on('message', (message: { readonly type?: unknown; readonly message?: unknown }) => {
+      if (message?.type === 'failed') stop(String(message.message));
+    });
+    next.on('error', (cause) => stop(cause.message));
+    next.on('exit', (code) => stop(`exited with code ${code}`));
+    worker = next;
+    return next;
+  };
   yield* Effect.addFinalizer(() =>
-    Effect.promise(() => {
+    Effect.promise(async () => {
       stopped = true;
-      return worker.terminate();
+      const active = worker;
+      worker = undefined;
+      if (active !== undefined) await active.terminate();
     }),
   );
   let scheduled = false;
@@ -773,9 +803,11 @@ const startCheckpointWorker = Effect.fnUntraced(function* (filename: string) {
     if (stopped || scheduled) return;
     scheduled = true;
     // One check per event-loop turn is enough, however many statements finished in it.
+    // Spawning inside setImmediate also keeps checkpoint worker startup off initial DB open.
     setImmediate(() => {
       scheduled = false;
-      if (!stopped) worker.postMessage(0);
+      const active = ensureWorker();
+      if (!stopped && active !== undefined) active.postMessage(0);
     });
   };
 });
@@ -926,26 +958,34 @@ const make = Effect.fn('makeWithDatabase')(function* (
   const semaphore = yield* Semaphore.make(1);
   const writerWorker = options.writerWorker === true && isFileDatabase;
   let checkpointAfterWrite: (() => void) | undefined;
+  let writerSqliteVersion: string | undefined;
   const writerConnection: Effect.Effect<Connection, SqlError> = writerWorker
     ? yield* makeWorkerConnection({
         filename: options.filename,
         role: 'writer',
         readOnly: options.readonly ?? false,
+        walAutocheckpoint: options.readonly !== true ? WRITER_BACKSTOP_FRAMES : undefined,
+        onReady: (version) => {
+          if (version !== undefined && version.length > 0) {
+            writerSqliteVersion = version;
+            cachedSqliteVersion = version;
+          }
+        },
         onReply: () => checkpointAfterWrite?.(),
       })
     : Effect.succeed(yield* makeConnection);
   // Opening now fails the layer for a file that is not a database, not its first query.
   const opened = yield* writerConnection;
-  // Started after the writer, so it stops first and the writer's close can checkpoint.
+  // Registered after the writer, so it stops first and the writer's close can checkpoint.
   if (writerWorker && options.readonly !== true) {
-    checkpointAfterWrite = yield* startCheckpointWorker(options.filename);
-    if (checkpointAfterWrite !== undefined) {
-      yield* opened.executeUnprepared(
-        `PRAGMA wal_autocheckpoint = ${WRITER_BACKSTOP_FRAMES}`,
-        [],
-        undefined,
-      );
-    }
+    checkpointAfterWrite = yield* startCheckpointWorker(
+      options.filename,
+      writerSqliteVersion ?? cachedSqliteVersion,
+      () =>
+        opened
+          .executeUnprepared('PRAGMA wal_autocheckpoint = 1000', [], undefined)
+          .pipe(Effect.ignore),
+    );
   }
   const readerPool = { unavailable: false };
   const readers =

@@ -2,6 +2,8 @@ import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Schema from 'effect/Schema';
 import * as NodeDns from 'node:dns';
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Synchronous Context.Reference default reads /proc/self/maps once at boot.
+import * as NodeFS from 'node:fs';
 import * as NodeOS from 'node:os';
 import * as NodeSea from 'node:sea';
 
@@ -26,19 +28,58 @@ export const KernelRelease = Context.Reference<string>(
   },
 );
 
+const MUSL_LIBC_MAPS_PATTERN =
+  /\/(?:ld-musl-[^\s/]+\.so(?:\.\d+)*|libc\.musl-[^\s/]+\.so(?:\.\d+)*)(?:\s|$)/;
+const GNU_LIBC_MAPS_PATTERN =
+  /\/(?:libc\.so\.6|libc-\d+\.\d+\.so|ld-linux-[^\s/]+\.so(?:\.\d+)*)(?:\s|$)/;
+
+/**
+ * Fast Linux libc detection: inspects `/proc/self/maps` (<1ms) and only falls back to
+ * `process.report?.getReport()` (15-80ms diagnostic dump) when procfs is unreadable or inconclusive.
+ */
+export function detectLinuxLibc(options?: {
+  readonly platform?: NodeJS.Platform;
+  readonly readProcMaps?: () => string;
+  readonly getReport?: () =>
+    | { readonly header?: { readonly glibcVersionRuntime?: unknown } }
+    | undefined;
+}): 'gnu' | 'musl' {
+  const platform = options?.platform ?? process.platform;
+  if (platform !== 'linux') {
+    return 'musl';
+  }
+  try {
+    const maps = (
+      options?.readProcMaps ?? (() => NodeFS.readFileSync('/proc/self/maps', 'utf8'))
+    )();
+    if (MUSL_LIBC_MAPS_PATTERN.test(maps)) return 'musl';
+    if (GNU_LIBC_MAPS_PATTERN.test(maps)) return 'gnu';
+  } catch {
+    // Fall through to process.report fallback when /proc/self/maps is unavailable.
+  }
+  try {
+    const report: unknown = options?.getReport ? options.getReport() : process.report?.getReport();
+    const header: unknown =
+      typeof report === 'object' && report !== null && 'header' in report
+        ? report.header
+        : undefined;
+    return typeof header === 'object' &&
+      header !== null &&
+      'glibcVersionRuntime' in header &&
+      typeof header.glibcVersionRuntime === 'string'
+      ? 'gnu'
+      : 'musl';
+  } catch {
+    return 'musl';
+  }
+}
+
+let cachedDefaultLinuxLibc: 'gnu' | 'musl' | undefined;
+
 export const LinuxLibc = Context.Reference<'gnu' | 'musl'>(
   '@consola/harness-core/server/HostProcess/LinuxLibc',
   {
-    defaultValue: () => {
-      try {
-        const report = process.report?.getReport() as
-          | { header?: { glibcVersionRuntime?: unknown } }
-          | undefined;
-        return typeof report?.header?.glibcVersionRuntime === 'string' ? 'gnu' : 'musl';
-      } catch {
-        return 'musl';
-      }
-    },
+    defaultValue: () => (cachedDefaultLinuxLibc ??= detectLinuxLibc()),
   },
 );
 

@@ -15,6 +15,7 @@ import * as NodePath from 'node:path';
 import { describe, expect, it, vi } from 'vite-plus/test';
 
 import {
+  buildEnvironmentCaptureCommand,
   pathSetup,
   pathSetupCommand,
   CommandAvailability,
@@ -1868,4 +1869,74 @@ describe('pathSetupCommand', () => {
       pathSetup({ ...setup, platform: 'linux', configHome: '/home/theo/my cfg' }),
     ).toBeUndefined();
   });
+});
+
+describe('buildEnvironmentCaptureCommand optimizations', () => {
+  it('uses builtin command -v and avoids /bin/sh for POSIX shells while keeping DEBUG trap safety', () => {
+    const zshCmd = buildEnvironmentCaptureCommand('/bin/zsh', ['PATH', 'OPENAI_API_KEY']);
+    expect(zshCmd).toContain('trap - DEBUG 2>/dev/null || true;');
+    expect(zshCmd).not.toContain('(trap - DEBUG)');
+    expect(zshCmd).not.toContain('/bin/sh -c');
+    expect(zshCmd).toContain('if command -v printenv >/dev/null 2>&1;');
+    expect(zshCmd).toContain(
+      '[ -n "${OPENAI_API_KEY-}" ] && "$__CONSOLA_PRINTENV" OPENAI_API_KEY || true',
+    );
+
+    const kshCmd = buildEnvironmentCaptureCommand('/bin/ksh', ['PATH']);
+    expect(kshCmd).toContain('(trap - DEBUG) 2>/dev/null && trap - DEBUG;');
+    expect(kshCmd).not.toContain('/bin/sh -c');
+
+    const fishCmd = buildEnvironmentCaptureCommand('/usr/bin/fish', ['PATH']);
+    expect(fishCmd).toContain('if command -sq printenv;');
+    expect(fishCmd).toContain('if set -qx PATH;');
+  });
+
+  effectIt.effect('resolveCommandPath respects cacheMisses: false for negative lookups', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped();
+      const cache = new Map();
+      const env = { PATH: dir, PATHEXT: '.EXE' };
+      const binName = process.platform === 'win32' ? 'probe-tool.exe' : 'probe-tool';
+
+      expect(
+        yield* resolveCommandPath(binName, { env, cacheMisses: false }).pipe(
+          Effect.provideService(CommandResolutionCache, cache),
+        ),
+      ).toBeNull();
+      expect(cache.size).toBe(0);
+
+      const binPath = path.join(dir, binName);
+      yield* fs.writeFileString(binPath, '#!/bin/sh\n');
+      if (process.platform !== 'win32') yield* fs.chmod(binPath, 0o755);
+
+      expect(
+        yield* resolveCommandPath(binName, { env, cacheMisses: false }).pipe(
+          Effect.provideService(CommandResolutionCache, cache),
+        ),
+      ).toBe(binPath);
+      expect(cache.size).toBe(1);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  effectIt.effect('resolveSpawnCommand awaits async XcodeGitLocation on darwin', () =>
+    Effect.gen(function* () {
+      const xcodeGit = '/Library/Developer/CommandLineTools/usr/bin/git';
+      const locate = vi.fn(async () => xcodeGit);
+      const resolver = vi.fn((command: string) =>
+        command === 'git' ? '/usr/bin/git' : command === xcodeGit ? xcodeGit : undefined,
+      );
+      const resolved = yield* resolveSpawnCommand('git', ['status'], {
+        env: { PATH: '/usr/bin' },
+      }).pipe(
+        Effect.provideService(HostProcess.Platform, 'darwin'),
+        Effect.provideService(CommandResolutionCache, new Map()),
+        Effect.provideService(SpawnExecutableResolution, resolver),
+        Effect.provideService(XcodeGitLocation, locate),
+      );
+      expect(resolved).toEqual({ command: xcodeGit, args: ['status'], shell: false });
+      expect(locate).toHaveBeenCalledTimes(1);
+    }),
+  );
 });

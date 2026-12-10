@@ -64,9 +64,22 @@ export type ProviderCatalogsManifest = typeof ProviderCatalogsManifest.Type;
  */
 export const BUNDLED_MODEL_MANIFEST_JSON: unknown = bundledManifestJson;
 
-/** The bundled manifest's catalogs. */
-export const BUNDLED_PROVIDER_CATALOGS: ProviderCatalogsManifest =
-  Schema.decodeUnknownSync(ProviderCatalogsManifest)(bundledManifestJson);
+let cachedBundledProviderCatalogs: ProviderCatalogsManifest | undefined;
+
+function getBundledProviderCatalogs(): ProviderCatalogsManifest {
+  if (cachedBundledProviderCatalogs === undefined) {
+    cachedBundledProviderCatalogs =
+      Schema.decodeUnknownSync(ProviderCatalogsManifest)(bundledManifestJson);
+  }
+  return cachedBundledProviderCatalogs;
+}
+
+/** The bundled manifest's catalogs (decoded lazily on first access). */
+export const BUNDLED_PROVIDER_CATALOGS: ProviderCatalogsManifest = {
+  get providers() {
+    return getBundledProviderCatalogs().providers;
+  },
+};
 
 /** A driver's catalog from a manifest, or null when it lists none or its references break. */
 export function resolveProviderCatalog(
@@ -116,4 +129,4 @@ export const bundledProviderCatalog = (
   driverKind: ProviderDriverKind,
   nowMs?: number,
 ): ModelCatalog.ProviderCatalog | null =>
-  resolveProviderCatalog(BUNDLED_PROVIDER_CATALOGS, driverKind, nowMs);
+  resolveProviderCatalog(getBundledProviderCatalogs(), driverKind, nowMs);

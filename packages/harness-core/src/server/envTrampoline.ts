@@ -9,7 +9,7 @@ let chdirSupport: Promise<boolean> | undefined;
 export const supportsEnvChdir = (): Promise<boolean> =>
   (chdirSupport ??= new Promise((resolve) =>
     // Run against `/` and absolute paths, so the check itself cannot wait on a mount.
-    NodeChildProcess.execFile(ENV, ['-C', '/', '--', '/bin/sh', '-c', ':'], (error) =>
+    NodeChildProcess.execFile(ENV, ['-i', '-C', '/', '--', ENV], { timeout: 2000 }, (error) =>
       resolve(error === null),
     ),
   ));

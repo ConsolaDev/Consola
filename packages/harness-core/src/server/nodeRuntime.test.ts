@@ -7,6 +7,7 @@ import * as Result from 'effect/Result';
 
 import * as HostProcess from './HostProcess.ts';
 import { resolveNodeExecutable, resolveSelfInvocation, selfInvocationArgs } from './nodeRuntime.ts';
+import { CommandResolutionCache } from './shell.ts';
 import { symlinksSupported } from '../testing/symlinks.ts';
 
 describe('Self invocation', () => {
@@ -200,6 +201,43 @@ describe('Node runtime selection', () => {
         expect(error.message).toContain('Install Node.js');
       }).pipe(
         Effect.scoped,
+        Effect.provideService(HostProcess.IsExecutable, true),
+        Effect.provide(NodeServices.layer),
+      ),
+  );
+
+  it.effect(
+    'reuses positive CommandResolutionCache hits while discovering newly installed node',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const directory = yield* fs.makeTempDirectoryScoped();
+        const platform = yield* HostProcess.Platform;
+        const cache = new Map();
+        const env = { PATH: directory };
+
+        // A miss must not populate CommandResolutionCache, so a newly installed node is found immediately.
+        const missing = yield* resolveNodeExecutable('Local device support', env).pipe(
+          Effect.provideService(CommandResolutionCache, cache),
+          Effect.flip,
+        );
+        expect(missing._tag).toBe('NodeRuntimeUnavailableError');
+        expect(cache.size).toBe(0);
+
+        const node = path.join(directory, platform === 'win32' ? 'node.exe' : 'node');
+        yield* fs.copyFile(process.execPath, node);
+        if (platform !== 'win32') yield* fs.chmod(node, 0o755);
+
+        expect(
+          yield* resolveNodeExecutable('Local device support', env).pipe(
+            Effect.provideService(CommandResolutionCache, cache),
+          ),
+        ).toBe(node);
+        expect(cache.size).toBe(1);
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(HostProcess.ExecutablePath, '/packaged/t3'),
         Effect.provideService(HostProcess.IsExecutable, true),
         Effect.provide(NodeServices.layer),
       ),
