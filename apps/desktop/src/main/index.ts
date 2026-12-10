@@ -22,6 +22,7 @@ import {
   viewMemoryPort,
   zoomAppFromMenu,
 } from './ipc-handlers';
+import { warmLoginEnv } from './LoginEnvironment';
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 try {
@@ -74,6 +75,9 @@ if (profileSuffix) {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  // Probe the user's login shell asynchronously while Chromium initializes so
+  // the machine host and first sessions do not stall on a synchronous shell probe.
+  warmLoginEnv();
   app.on('second-instance', () => {
     const existingWindow = getAnyWindow();
     if (!existingWindow) return;

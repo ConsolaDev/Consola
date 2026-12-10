@@ -16,7 +16,7 @@ import type {
 } from '../../shared/machineConversation';
 import type { NewSessionFields, Session, Workspace } from '../../shared/workspace';
 import { guardedIpc } from '../guardedIpc';
-import { getLoginEnv } from '../LoginEnvironment';
+import { getCachedLoginEnv, resolveLoginEnv } from '../LoginEnvironment';
 import { JsonStateFile } from '../state/JsonStateFile';
 import { exposeToTests, isTest } from '../test-mode';
 import { getWorkspaceFor } from '../window-manager';
@@ -25,6 +25,7 @@ import { ConversationFollowers } from './ConversationFollowers';
 import { ConversationService, hostSessionIdOf, startsAsConversation } from './ConversationService';
 import type { ConversationWindow } from './ConversationService';
 import { FolderAnswerStore } from './FolderAnswerStore';
+import type { ConversationFollowerModule } from './followerContract';
 import { loadFollowerModule } from './followerModule';
 import type { FolderAnswersStateFile } from './FolderAnswerStore';
 import { machineHostFolders, machineHostLogFile, machineHostProgram } from './hostProgram';
@@ -163,13 +164,19 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     program,
     stateDir: folders.stateDir,
     socketPath: folders.socketPath,
-    env: getLoginEnv,
+    env: () => getCachedLoginEnv() ?? resolveLoginEnv(),
     logFile: machineHostLogFile({
       installed: app.isPackaged && !isTest,
       logs: app.getPath('logs'),
       userData,
     }),
   });
+  // Start the host as soon as it is configured so its startup overlaps the rest of IPC
+  // registration and window creation. Quitting stops it: SIGTERM now, and its stdin pipe
+  // closes as Consola's process ends.
+  const stopHost = () => void host.stop();
+  app.on('will-quit', stopHost);
+  host.start();
   // `@consola/runner-protocol` (ESM) is loaded now, never as main's modules load: should
   // `require` fail on it inside `app.asar`, only conversations stop, and say why.
   void loadRunnerProtocol().catch((error: unknown) =>
@@ -205,7 +212,14 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
   });
 
   // Main follows every conversation open on the host, with or without a window on it.
-  const followerModule = loadFollowerModule();
+  // Loading the bundled follower (~1 MB CJS) is deferred to the next turn so it does not
+  // block IPC registration or initial window creation; `followers.start()` syncs any
+  // session that opened in the meantime.
+  let followerModule: ConversationFollowerModule | null | undefined;
+  const ensureFollowerModule = (): ConversationFollowerModule | null => {
+    if (followerModule === undefined) followerModule = loadFollowerModule();
+    return followerModule;
+  };
   const followers = new ConversationFollowers({
     opened: () => service.openSessions(),
     onOpenedChange: (listener) => service.onOpenedChange(listener),
@@ -215,17 +229,24 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
       return { local: nodeRelayPortOf(port1), remote: port2 };
     },
     relay: openRelay,
-    follow: (options) =>
-      followerModule
-        ? followerModule.followConversation(options)
+    follow: (options) => {
+      const mod = ensureFollowerModule();
+      return mod
+        ? mod.followConversation(options)
         : {
             send: () => Promise.reject(new Error('Conversations are not followed in this build.')),
             resumeAfterLimit: () =>
               Promise.reject(new Error('Conversations are not followed in this build.')),
             close: () => undefined,
-          },
+          };
+    },
   });
-  if (followerModule) followers.start();
+  let disposed = false;
+  const loadFollowerTimer = setTimeout(() => {
+    if (disposed) return;
+    if (ensureFollowerModule()) followers.start();
+  }, 0);
+  loadFollowerTimer.unref?.();
 
   const stopEndingWithHost = host.onExit(() => service.hostEnded());
   const stopPruning = records.workspaces.onChange((all) => {
@@ -309,10 +330,6 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
     },
   );
 
-  host.start();
-  // Quitting stops the host: SIGTERM now, and its stdin pipe closes as Consola's process ends.
-  const stopHost = () => void host.stop();
-  app.on('will-quit', stopHost);
   if (isTest) exposeToTests('machineHost', { pid: () => host.pid, status: () => host.status });
   if (isTest) {
     exposeToTests('conversations', { portsGiven: (id: string) => portsGiven.get(id) ?? 0 });
@@ -337,6 +354,8 @@ export function setupConversations(records: ConversationRecordsAccess): Conversa
       documents.forgetWindow(contentsId);
     },
     dispose: () => {
+      disposed = true;
+      clearTimeout(loadFollowerTimer);
       followers.dispose();
       stopEndingWithHost();
       stopPruning();

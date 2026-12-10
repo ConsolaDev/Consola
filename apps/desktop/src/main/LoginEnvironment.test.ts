@@ -218,4 +218,69 @@ describe('LoginEnvironment', () => {
 
     expect(getLoginEnv().CLAUDECODE).toBeUndefined();
   });
+
+  describe('async login shell probing', () => {
+    it('probes asynchronously without execFileSync, deduplicates callers, and populates the cache', async () => {
+      answerBackgroundProbes({ stdout: `PATH=${LOGIN_PATH}\0NVM_DIR=/home/me/.nvm\0` });
+      const { getCachedLoginEnv, getLoginEnv, loginEnvRetry, resolveLoginEnv } = await load();
+
+      expect(getCachedLoginEnv()).toBeNull();
+      const first = resolveLoginEnv();
+      const second = resolveLoginEnv();
+      const retry = loginEnvRetry();
+      expect(retry).not.toBeNull();
+      expect(execFileSync).not.toHaveBeenCalled();
+
+      const [env1, env2] = await Promise.all([first, second, retry]);
+      expect(execFile).toHaveBeenCalledTimes(1);
+      expect(env1.PATH).toBe(LOGIN_PATH);
+      expect(env2).toBe(env1);
+      expect(getCachedLoginEnv()).toBe(env1);
+      expect(getLoginEnv()).toBe(env1);
+      expect(loginEnvRetry()).toBeNull();
+      expect(execFileSync).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the bare environment on async failure and recovers on a scheduled retry', async () => {
+      vi.useFakeTimers();
+      answerBackgroundProbes({ error: killedAfterTimeout() }, { stdout: `PATH=${LOGIN_PATH}\0` });
+      const { getLoginEnv, loginEnvProblem, resolveLoginEnv } = await load();
+
+      const fallback = await resolveLoginEnv();
+      expect(fallback.PATH).toBe('/usr/bin:/bin');
+      expect(loginEnvProblem()).toMatch(/did not finish within 20s/);
+      expect(execFile).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(execFile).toHaveBeenCalledTimes(2);
+      expect(getLoginEnv().PATH).toBe(LOGIN_PATH);
+      expect(loginEnvProblem()).toBeNull();
+    });
+
+    it('does not overwrite a successful synchronous probe if a concurrent async probe fails', async () => {
+      let rejectAsync!: (error: Error) => void;
+      execFile.mockImplementation(
+        (
+          _file: string,
+          _args: string[],
+          _options: unknown,
+          callback: (error: Error | null, stdout: string) => void,
+        ) => {
+          rejectAsync = (error) => callback(error, '');
+          return { stdin: { end: vi.fn() } };
+        },
+      );
+      execFileSync.mockReturnValue(`PATH=${LOGIN_PATH}\0`);
+      const { getLoginEnv, loginEnvProblem, resolveLoginEnv } = await load();
+
+      const pending = resolveLoginEnv();
+      expect(getLoginEnv().PATH).toBe(LOGIN_PATH);
+      rejectAsync(killedAfterTimeout());
+      const resolved = await pending;
+
+      expect(resolved.PATH).toBe(LOGIN_PATH);
+      expect(getLoginEnv().PATH).toBe(LOGIN_PATH);
+      expect(loginEnvProblem()).toBeNull();
+    });
+  });
 });
