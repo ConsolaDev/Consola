@@ -64,6 +64,18 @@ export function crumbsOf({ place, sectionLabel, home, factories, run }: CrumbsIn
     case 'section':
       return [workspace, { kind: 'here', label: sectionLabel }];
     case 'factory':
+      if (place.page === 'automations' && place.automation) {
+        return [
+          workspace,
+          ...factoryCrumb(place.factoryId),
+          {
+            kind: 'link',
+            label: FACTORY_PAGE_LABELS.automations,
+            href: hashOfFactoryPage(place.factoryId, 'automations'),
+          },
+          { kind: 'here', label: place.automation },
+        ];
+      }
       return [
         workspace,
         ...factoryCrumb(place.factoryId),

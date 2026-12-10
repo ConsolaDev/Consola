@@ -91,6 +91,12 @@ describe("the panel's row for the page on screen", () => {
       section: null,
       factory: 'settings',
     });
+    expect(
+      openRowsOf(placeOf('#/factories/f-1/automations/review-pr', 'factories'), 'f-1', null),
+    ).toEqual({
+      section: null,
+      factory: 'automations',
+    });
   });
 
   it('is none for another factory than the one the panel shows', () => {

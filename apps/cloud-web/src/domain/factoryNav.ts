@@ -14,10 +14,11 @@ export const FACTORIES_ID = 'factories';
 
 /**
  * A factory's pages, in the order the panel lists them: New session first, where the person
- * starts something with it, then what it is made of. Its runs sit between the two in the panel,
- * as the Runs list narrowed to it, which is no page of its own.
+ * starts something with it, then its automations, its definition and its settings. Its runs sit
+ * between New session and Automations in the panel, as the Runs list narrowed to it, which is no
+ * page of its own.
  */
-export const FACTORY_PAGES = ['session', 'definition', 'settings'] as const;
+export const FACTORY_PAGES = ['session', 'automations', 'definition', 'settings'] as const;
 
 export type FactoryPageId = (typeof FACTORY_PAGES)[number];
 
@@ -28,9 +29,14 @@ export type FactoryPageId = (typeof FACTORY_PAGES)[number];
 export const DEFAULT_FACTORY_PAGE: FactoryPageId = 'definition';
 
 /** A factory's page, as the address names it. */
-export type FactoryRoute = { factoryId: string; page: FactoryPageId };
+export type FactoryRoute = {
+  factoryId: string;
+  page: FactoryPageId;
+  /** The automation open on the Automations page (`#/factories/<id>/automations/<name>`), if any. */
+  automation?: string;
+};
 
-const FACTORIES_HASH = /^#\/factories(?:\/([^/?]*))?(?:\/([^/?]*))?(?:[/?].*)?$/s;
+const FACTORIES_HASH = /^#\/factories(?:\/([^/?]*))?(?:\/([^/?]*))?(?:\/([^/?]*))?(?:[/?].*)?$/s;
 
 function isFactoryPage(value: string | undefined): value is FactoryPageId {
   return (FACTORY_PAGES as ReadonlyArray<string | undefined>).includes(value);
@@ -46,13 +52,16 @@ function isFactoryPage(value: string | undefined): value is FactoryPageId {
 export function factoryRouteOfHash(hash: string): FactoryRoute | null {
   const match = FACTORIES_HASH.exec(hash);
   if (!match) return null;
-  const [, encoded, page] = match;
+  const [, encoded, page, encodedItem] = match;
   if (!encoded) return null;
   try {
-    return {
-      factoryId: decodeURIComponent(encoded),
-      page: isFactoryPage(page) ? page : DEFAULT_FACTORY_PAGE,
-    };
+    const factoryId = decodeURIComponent(encoded);
+    const resolvedPage = isFactoryPage(page) ? page : DEFAULT_FACTORY_PAGE;
+    if (resolvedPage === 'automations' && encodedItem) {
+      const automation = decodeURIComponent(encodedItem);
+      if (automation !== '') return { factoryId, page: resolvedPage, automation };
+    }
+    return { factoryId, page: resolvedPage };
   } catch {
     return null;
   }
@@ -61,6 +70,11 @@ export function factoryRouteOfHash(hash: string): FactoryRoute | null {
 /** The hash that opens a factory's page, its definition when none is named. */
 export function hashOfFactoryPage(factoryId: string, page: FactoryPageId = DEFAULT_FACTORY_PAGE) {
   return `${hashOfSection(FACTORIES_ID)}/${encodeURIComponent(factoryId)}/${page}`;
+}
+
+/** The hash that opens one automation inside a factory's Automations page. */
+export function hashOfFactoryAutomation(factoryId: string, automationName: string): string {
+  return `${hashOfFactoryPage(factoryId, 'automations')}/${encodeURIComponent(automationName)}`;
 }
 
 /**

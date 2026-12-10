@@ -202,6 +202,7 @@ export const RENAME_OVER_EDITS =
 /** Each page of a factory, as the panel lists it and the breadcrumb bar names it. */
 export const FACTORY_PAGE_LABELS: Record<FactoryPageId, string> = {
   session: 'New session',
+  automations: 'Automations',
   definition: 'Factory definition',
   settings: 'Settings',
 };
@@ -419,6 +420,10 @@ export const UNSAVED_EDITS = 'Unsaved changes';
 export const DEFINITION_NOT_LOADED =
   'The factory’s files couldn’t be loaded on this page. Reload it to try again.';
 
+/** Said where a factory's automations would be, when the page's code could not be loaded. */
+export const AUTOMATIONS_NOT_LOADED =
+  'The factory’s automations couldn’t be loaded on this page. Reload it to try again.';
+
 /** The banner over a factory's definition, until the person hides it for good. */
 export const DEFINITION_BANNER_TITLE = 'Your factory is defined in code';
 export const DEFINITION_BANNER_TEXT =
@@ -527,6 +532,20 @@ export function messageForSave(
       return FACTORY_GONE;
     default:
       return messageForFactoriesState(answer);
+  }
+}
+
+/** What a save from the Automations view says when it does not land. */
+export function messageForAutomationSave(
+  answer: Exclude<FactorySave, { kind: 'saved' } | { kind: 'invalid' } | { kind: 'version-moved' }>,
+): string {
+  switch (answer.kind) {
+    case 'name-taken':
+      return 'Another factory already uses this factory’s name in factory.yml. Fix it in Factory definition first.';
+    case 'alias-taken':
+      return 'Another factory already uses this factory’s alias in factory.yml. Fix it in Factory definition first.';
+    default:
+      return messageForSave(answer);
   }
 }
 

@@ -20,7 +20,7 @@ export type DashboardPlace =
   | { kind: 'section'; id: string }
   | { kind: 'runs'; filters: RunFilters }
   | { kind: 'run'; runId: string }
-  | { kind: 'factory'; factoryId: string; page: FactoryPageId };
+  | { kind: 'factory'; factoryId: string; page: FactoryPageId; automation?: string };
 
 /**
  * The place a hash names, given the section the dashboard chose for it (`chooseSection`, which
