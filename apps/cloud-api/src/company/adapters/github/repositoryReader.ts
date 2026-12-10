@@ -7,6 +7,7 @@ import { z } from 'zod';
 import type {
   FolderRead,
   RateLimited,
+  ReadFoldersOptions,
   RepositoryReader,
   WantedFolder,
 } from '../../application/pluginPorts.js';
@@ -26,6 +27,12 @@ const CALL_TIMEOUT_MS = 10_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 /** The most of an answer that is not an archive. */
 const ANSWER_MAX = 1024 * 1024;
+/** Bounded LRU cache for conditional GitHub REST API ETag/If-None-Match revalidation. */
+const ETAG_CACHE_MAX = 2000;
+
+function etagKey(url: string, accept: string, token: string | undefined): string {
+  return `${url}\0${accept}\0${token === undefined ? 'anon' : 'auth'}`;
+}
 
 /** What Consola reads of one repository. Its archive is streamed: only wanted folders are kept. */
 const COMPRESSED_MAX = 100 * 1024 * 1024;
@@ -112,12 +119,42 @@ type Gathering = {
   leftOut: Array<{ path: string; message: string }>;
   bytes: number;
   refused: string | null;
+  skipped: boolean;
 };
 
-/** A path inside `folder`, relative to it, or null when it is not inside. */
-function inside(folder: string, path: string): string | null {
-  if (folder === '') return path;
-  return path.startsWith(`${folder}/`) ? path.slice(folder.length + 1) : null;
+type ByteBudgetState = {
+  keptBytes: number;
+  maxBytes: number | undefined;
+};
+
+type EtagEntry = { etag: string; body: string };
+
+/** All active wanted folders containing `path`, in O(path depth). */
+function matchGatherings(
+  byPrefix: ReadonlyMap<string, Gathering[]>,
+  path: string,
+): Array<{ gathering: Gathering; path: string }> {
+  const matches: Array<{ gathering: Gathering; path: string }> = [];
+  const root = byPrefix.get('');
+  if (root) {
+    for (const gathering of root) {
+      if (!gathering.refused && !gathering.skipped) matches.push({ gathering, path });
+    }
+  }
+  let slash = path.indexOf('/');
+  while (slash !== -1) {
+    const found = byPrefix.get(path.slice(0, slash));
+    if (found) {
+      const relative = path.slice(slash + 1);
+      for (const gathering of found) {
+        if (!gathering.refused && !gathering.skipped) {
+          matches.push({ gathering, path: relative });
+        }
+      }
+    }
+    slash = path.indexOf('/', slash + 1);
+  }
+  return matches;
 }
 
 /** The text these bytes are, or null when they are not text: valid UTF-8 with no NUL. */
@@ -130,17 +167,27 @@ function textOf(bytes: Uint8Array): string | null {
   }
 }
 
-function refuse(gathering: Gathering, message: string) {
+function refuse(gathering: Gathering, message: string, budget: ByteBudgetState) {
+  if (!gathering.refused && !gathering.skipped) budget.keptBytes -= gathering.bytes;
+  gathering.bytes = 0;
   gathering.refused = message;
   gathering.files.clear();
   gathering.leftOut = [];
 }
 
+function skip(gathering: Gathering, budget: ByteBudgetState) {
+  if (!gathering.refused && !gathering.skipped) budget.keptBytes -= gathering.bytes;
+  gathering.bytes = 0;
+  gathering.skipped = true;
+  gathering.files.clear();
+  gathering.leftOut = [];
+}
+
 /** Notes a path that is not kept, and why. Its path is cut, since one too long may be why. */
-function leaveOut(gathering: Gathering, path: string, message: string) {
+function leaveOut(gathering: Gathering, path: string, message: string, budget: ByteBudgetState) {
   gathering.leftOut.push({ path: path.slice(0, KEPT_PATH_MAX), message });
   if (gathering.leftOut.length > PLUGIN_FILES_MAX) {
-    refuse(gathering, `It holds more than ${PLUGIN_FILES_MAX} links.`);
+    refuse(gathering, `It holds more than ${PLUGIN_FILES_MAX} links.`, budget);
   }
 }
 
@@ -148,12 +195,16 @@ function leaveOut(gathering: Gathering, path: string, message: string) {
 function fileSink(
   size: number,
   wantedBy: ReadonlyArray<{ gathering: Gathering; path: string }>,
+  budget: ByteBudgetState,
 ): TarSink {
   const hash: Hash = createHash('sha256');
   // A file this long is no text of a plugin's: its content is only digested.
   const keep =
     size <= PLUGIN_BYTES_MAX &&
-    wantedBy.some(({ gathering }) => gathering.wanted.keep === 'files' && !gathering.refused);
+    wantedBy.some(
+      ({ gathering }) =>
+        gathering.wanted.keep === 'files' && !gathering.refused && !gathering.skipped,
+    );
   const chunks: Uint8Array[] = [];
   return {
     write(chunk) {
@@ -165,14 +216,27 @@ function fileSink(
       const digest = hash.digest('hex');
       const text = keep ? textOf(Buffer.concat(chunks)) : null;
       for (const { gathering, path } of wantedBy) {
-        if (gathering.refused) continue;
+        if (gathering.refused || gathering.skipped) continue;
         const kept = gathering.wanted.keep === 'files' ? text : null;
-        if (kept !== null) gathering.bytes += size;
+        if (kept !== null) {
+          if (
+            budget.maxBytes !== undefined &&
+            budget.keptBytes > 0 &&
+            ((gathering.bytes === 0 && budget.keptBytes >= budget.maxBytes) ||
+              (budget.keptBytes > gathering.bytes &&
+                budget.keptBytes + size > budget.maxBytes + PLUGIN_BYTES_MAX))
+          ) {
+            skip(gathering, budget);
+            continue;
+          }
+          gathering.bytes += size;
+          budget.keptBytes += size;
+        }
         gathering.files.set(path, { digest, text: kept });
         if (gathering.files.size > PLUGIN_FILES_MAX) {
-          refuse(gathering, `It holds more than ${PLUGIN_FILES_MAX} files.`);
+          refuse(gathering, `It holds more than ${PLUGIN_FILES_MAX} files.`, budget);
         } else if (gathering.bytes > PLUGIN_BYTES_MAX) {
-          refuse(gathering, `Its texts are over ${PLUGIN_BYTES_MAX / (1024 * 1024)} MiB.`);
+          refuse(gathering, `Its texts are over ${PLUGIN_BYTES_MAX / (1024 * 1024)} MiB.`, budget);
         }
       }
     },
@@ -180,6 +244,9 @@ function fileSink(
 }
 
 function folderRead(gathering: Gathering): FolderRead {
+  if (gathering.skipped) {
+    return { ok: false, skipped: true, message: 'Skipped: read byte budget reached.' };
+  }
   if (gathering.refused) return { ok: false, message: gathering.refused };
   const files = [...gathering.files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const leftOut = gathering.leftOut.sort((a, b) => (a.path < b.path ? -1 : 1));
@@ -221,10 +288,31 @@ export function createRepositoryReader(deps: {
   fetch?: Fetch;
   log: Log;
   nowMs?: () => number;
+  etagCacheMax?: number;
 }): RepositoryReader {
   const call: Fetch = deps.fetch ?? ((input, init) => fetch(input, init));
   const log = (line: string, fields?: { kind: string }): void => deps.log.warn(line, fields);
   const nowMs = deps.nowMs ?? (() => Date.now());
+  const etagCacheMax = deps.etagCacheMax ?? ETAG_CACHE_MAX;
+  const etagCache = new Map<string, EtagEntry>();
+
+  function getCached(key: string): EtagEntry | undefined {
+    const entry = etagCache.get(key);
+    if (!entry) return undefined;
+    etagCache.delete(key);
+    etagCache.set(key, entry);
+    return entry;
+  }
+
+  function setCached(key: string, entry: EtagEntry): void {
+    if (etagCacheMax <= 0) return;
+    etagCache.delete(key);
+    if (etagCache.size >= etagCacheMax) {
+      const oldest = etagCache.keys().next().value;
+      if (oldest !== undefined) etagCache.delete(oldest);
+    }
+    etagCache.set(key, entry);
+  }
 
   async function request(
     what: string,
@@ -232,11 +320,12 @@ export function createRepositoryReader(deps: {
     asked: {
       token?: string | undefined;
       accept?: string;
+      ifNoneMatch?: string | undefined;
       signal: AbortSignal;
       /** The paths a redirect may lead to, on either of GitHub's hosts. */
       mayLeadTo: MayLeadTo;
     },
-  ): Promise<Response> {
+  ): Promise<{ response: Response; notModified: boolean }> {
     let address = url;
     for (let hops = 0; hops <= REDIRECTS_MAX; hops++) {
       const parsed = URL.canParse(address) ? new URL(address) : null;
@@ -263,6 +352,9 @@ export function createRepositoryReader(deps: {
       if (toApi) {
         headers['x-github-api-version'] = API_VERSION;
         if (asked.token !== undefined) headers.authorization = `Bearer ${asked.token}`;
+        if (hops === 0 && asked.ifNoneMatch !== undefined) {
+          headers['if-none-match'] = asked.ifNoneMatch;
+        }
       }
       let response: Response;
       try {
@@ -273,7 +365,10 @@ export function createRepositoryReader(deps: {
         });
         throw new Unanswered();
       }
-      if (response.status < 300 || response.status >= 400) return response;
+      if (response.status === 304) return { response, notModified: hops === 0 };
+      if (response.status < 300 || response.status >= 400) {
+        return { response, notModified: false };
+      }
       const location = response.headers.get('location');
       await response.body?.cancel().catch(() => {});
       if (location === null || !URL.canParse(location, parsed)) {
@@ -326,12 +421,32 @@ export function createRepositoryReader(deps: {
   /** What GitHub says a repository is. Throws when it does not answer. */
   async function describe(repository: string, token: string | undefined) {
     const about = 'what a repository is';
-    const found = await request(about, `${API}/repos/${repository}`, {
+    const url = `${API}/repos/${repository}`;
+    const accept = 'application/vnd.github+json';
+    const cacheKey = etagKey(url, accept, token);
+    const cached = getCached(cacheKey);
+    const { response: found, notModified } = await request(about, url, {
       token,
+      accept,
+      ifNoneMatch: cached?.etag,
       signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
       mayLeadTo: REPOSITORY_BY_ID,
     });
-    if (found.status !== 200) return refusal(about, found);
+    if (found.status === 304 && cached !== undefined) {
+      void found.body?.cancel().catch(() => {});
+      const freshEtag = found.headers.get('etag')?.trim();
+      if (freshEtag) setCached(cacheKey, { etag: freshEtag, body: cached.body });
+      const parsed = REPOSITORY_ANSWER.safeParse(JSON.parse(cached.body));
+      if (parsed.success) {
+        return { kind: 'described', repository: parsed.data, notModified } as const;
+      }
+      etagCache.delete(cacheKey);
+      return { kind: 'unavailable' } as const;
+    }
+    if (found.status !== 200) {
+      if (found.status === 404 || found.status === 451) etagCache.delete(cacheKey);
+      return refusal(about, found);
+    }
     let answer: unknown;
     try {
       answer = JSON.parse(await textAnswered(about, found));
@@ -340,19 +455,31 @@ export function createRepositoryReader(deps: {
       answer = undefined;
     }
     const parsed = REPOSITORY_ANSWER.safeParse(answer);
-    if (parsed.success) return { kind: 'described', repository: parsed.data } as const;
+    if (parsed.success) {
+      const etag = found.headers.get('etag')?.trim();
+      if (etag) setCached(cacheKey, { etag, body: JSON.stringify(parsed.data) });
+      else etagCache.delete(cacheKey);
+      return { kind: 'described', repository: parsed.data, notModified: false } as const;
+    }
     log(`GitHub answered ${about} with a body Consola does not know.`);
     return { kind: 'unavailable' } as const;
   }
 
   return {
-    async isPublic(repository) {
+    async isPublic(repository, token) {
       if (!REPOSITORY.test(repository)) return { kind: 'not-found' };
       try {
-        const described = await describe(repository, undefined);
+        const described = await describe(repository, token);
         if (described.kind !== 'described') return described;
         const { private: isPrivate, id } = described.repository;
-        return isPrivate ? { kind: 'not-found' } : { kind: 'public', id };
+        if (isPrivate) {
+          return described.notModified
+            ? { kind: 'not-found', notModified: true }
+            : { kind: 'not-found' };
+        }
+        return described.notModified
+          ? { kind: 'public', id, notModified: true }
+          : { kind: 'public', id };
       } catch (error) {
         if (error instanceof Unanswered) return { kind: 'unavailable' };
         throw error;
@@ -361,34 +488,61 @@ export function createRepositoryReader(deps: {
 
     async resolve(repository, { ref, token }) {
       if (!REPOSITORY.test(repository)) return { kind: 'not-found' };
+      let notModifiedCalls = 0;
+      const withCalls = <T extends { kind: string }>(
+        answer: T,
+      ): T & { notModifiedCalls?: number } =>
+        notModifiedCalls > 0 ? { ...answer, notModifiedCalls } : answer;
       try {
         const described = await describe(repository, token);
         if (described.kind !== 'described') return described;
+        if (described.notModified) notModifiedCalls += 1;
         const { id, full_name, private: isPrivate, default_branch } = described.repository;
 
         const at = 'which commit a ref names';
         const asked = encodeURIComponent(ref ?? default_branch);
         // `.` and `..` would name another address; neither is a ref.
-        if (asked === '.' || asked === '..') return { kind: 'no-such-ref' };
-        const named = await request(at, `${API}/repos/${full_name}/commits/${asked}`, {
+        if (asked === '.' || asked === '..') return withCalls({ kind: 'no-such-ref' as const });
+        const commitUrl = `${API}/repos/${full_name}/commits/${asked}`;
+        const commitAccept = 'application/vnd.github.sha';
+        const commitCacheKey = etagKey(commitUrl, commitAccept, token);
+        const cachedCommit = getCached(commitCacheKey);
+        const { response: named, notModified: commitNotModified } = await request(at, commitUrl, {
           token,
-          accept: 'application/vnd.github.sha',
+          accept: commitAccept,
+          ifNoneMatch: cachedCommit?.etag,
           signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
           mayLeadTo: NOWHERE,
         });
-        // 422: no commit has that name. 409: the repository is empty.
-        if ([404, 409, 422].includes(named.status)) {
+        let sha: string;
+        if (named.status === 304 && cachedCommit !== undefined) {
           void named.body?.cancel().catch(() => {});
-          return { kind: 'no-such-ref' };
+          if (commitNotModified) notModifiedCalls += 1;
+          const freshEtag = named.headers.get('etag')?.trim();
+          if (freshEtag) setCached(commitCacheKey, { etag: freshEtag, body: cachedCommit.body });
+          sha = cachedCommit.body;
+        } else {
+          // 422: no commit has that name. 409: the repository is empty.
+          if ([404, 409, 422].includes(named.status)) {
+            etagCache.delete(commitCacheKey);
+            void named.body?.cancel().catch(() => {});
+            return withCalls({ kind: 'no-such-ref' as const });
+          }
+          if (named.status !== 200) {
+            const refused = refusal(at, named);
+            return refused.kind === 'rate-limited' ? refused : withCalls(refused);
+          }
+          sha = (await textAnswered(at, named)).trim();
+          if (!SHA.test(sha)) {
+            log(`GitHub answered ${at} with no commit.`);
+            return withCalls({ kind: 'unavailable' as const });
+          }
+          const etag = named.headers.get('etag')?.trim();
+          if (etag) setCached(commitCacheKey, { etag, body: sha });
+          else etagCache.delete(commitCacheKey);
         }
-        if (named.status !== 200) return refusal(at, named);
-        const sha = (await textAnswered(at, named)).trim();
-        if (!SHA.test(sha)) {
-          log(`GitHub answered ${at} with no commit.`);
-          return { kind: 'unavailable' };
-        }
-        return {
-          kind: 'resolved',
+        return withCalls({
+          kind: 'resolved' as const,
           resolved: {
             id,
             repository: full_name,
@@ -396,14 +550,14 @@ export function createRepositoryReader(deps: {
             defaultBranch: default_branch,
             sha,
           },
-        };
+        });
       } catch (error) {
-        if (error instanceof Unanswered) return { kind: 'unavailable' };
+        if (error instanceof Unanswered) return withCalls({ kind: 'unavailable' as const });
         throw error;
       }
     },
 
-    async readFolders(repository, sha, folders, token) {
+    async readFolders(repository, sha, folders, token, options?: ReadFoldersOptions) {
       if (!REPOSITORY.test(repository) || !SHA.test(sha)) return { kind: 'not-found' };
       const what = "a repository's files";
       const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
@@ -414,14 +568,22 @@ export function createRepositoryReader(deps: {
           leftOut: [],
           bytes: 0,
           refused: null,
+          skipped: false,
         }),
       );
+      const byPrefix = new Map<string, Gathering[]>();
+      for (const gathering of gatherings) {
+        const list = byPrefix.get(gathering.wanted.path);
+        if (list) list.push(gathering);
+        else byPrefix.set(gathering.wanted.path, [gathering]);
+      }
+      const budget: ByteBudgetState = { keptBytes: 0, maxBytes: options?.maxBytes };
       try {
         const url =
           token === undefined
             ? `${ARCHIVES}/${repository}/tar.gz/${sha}`
             : `${API}/repos/${repository}/tarball/${sha}`;
-        const response = await request(what, url, {
+        const { response } = await request(what, url, {
           token,
           signal,
           mayLeadTo: archiveOfRepository(repository, sha),
@@ -434,10 +596,7 @@ export function createRepositoryReader(deps: {
           (entry) => {
             const path = inRepository(entry.path);
             if (path === null || entry.kind === 'folder') return null;
-            const wantedBy = gatherings.flatMap((gathering) => {
-              const relative = inside(gathering.wanted.path, path);
-              return relative === null || gathering.refused ? [] : [{ gathering, path: relative }];
-            });
+            const wantedBy = matchGatherings(byPrefix, path);
             if (wantedBy.length === 0) return null;
             const kept = wantedBy.filter(({ gathering, path: relative }) => {
               if (entry.kind === 'file' && relative.length <= KEPT_PATH_MAX) return true;
@@ -447,10 +606,11 @@ export function createRepositoryReader(deps: {
                 entry.kind === 'file'
                   ? 'Its path is too long: it was left out.'
                   : 'It is a link, which Consola does not follow: it was left out.',
+                budget,
               );
               return false;
             });
-            return kept.length === 0 ? null : fileSink(entry.size, kept);
+            return kept.length === 0 ? null : fileSink(entry.size, kept, budget);
           },
           (comment) => {
             // GitHub writes the commit into its archive: another's is not what was asked for.

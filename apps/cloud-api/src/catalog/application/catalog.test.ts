@@ -15,7 +15,7 @@ import type { Database } from '../adapters/persistence/database.js';
 import { openCatalogDatabase } from '../adapters/persistence/database.test-helpers.js';
 import { KEPT_LIST_UNREAD, KEPT_LISTS } from '../../shared/pluginLists.js';
 import { PRIVATE_ELSEWHERE } from '../../shared/pluginPlace.js';
-import { LINKS_PER_ROUND, PUBLIC_READS } from '../domain/catalog.js';
+import { AUTHENTICATED_PUBLIC_READS, LINKS_PER_ROUND, PUBLIC_READS } from '../domain/catalog.js';
 import type { CatalogKey, ContentKey } from '../domain/catalog.js';
 import { createCatalog } from './catalog.js';
 import { fakePublicGitHub, marketplaceFile, pluginFiles } from './catalog.test-helpers.js';
@@ -164,10 +164,7 @@ describe('a public marketplace', () => {
     gitHub.askedSince();
     now += 600;
     await catalog.refresh({ ...key, repository: REPOSITORY }, SPROCKET);
-    expect(gitHub.askedSince()).toEqual([
-      `resolve ${REPOSITORY}`,
-      `read ${REPOSITORY} .claude-plugin`,
-    ]);
+    expect(gitHub.askedSince()).toEqual([`resolve ${REPOSITORY}`]);
     push(tools(['notes', 'review-kit'], 'Another text.'));
     now += 600;
     await catalog.refresh({ ...key, repository: REPOSITORY }, SPROCKET);
@@ -265,8 +262,9 @@ describe('a public marketplace', () => {
 
 describe('a sync', () => {
   it('that one process runs is not run by another', async () => {
-    gitHub.repository(REPOSITORY, tools(['notes']));
+    const { push } = gitHub.repository(REPOSITORY, tools(['notes']));
     const { key } = await open(catalogOf());
+    push(tools(['notes'], 'Updated.'));
     now += 600;
     let goOn: () => void = () => {};
     gitHub.state.gate = new Promise((resolve) => {
@@ -326,6 +324,7 @@ describe('a sync', () => {
   it('cut off and taken over saves nothing of its own', async () => {
     const { push } = gitHub.repository(REPOSITORY, tools(['notes']));
     const { key } = await open(catalogOf());
+    push(tools(['notes'], 'In flight.'));
     let goOn: () => void = () => {};
     gitHub.state.gate = new Promise((resolve) => {
       goOn = resolve;
@@ -602,7 +601,7 @@ describe('GitHub’s limit for reads with no credential', () => {
   });
 
   it('is said to a person’s Sync now, which leaves the list as it was', async () => {
-    gitHub.repository(REPOSITORY, tools(['notes']));
+    const { push } = gitHub.repository(REPOSITORY, tools(['notes']));
     const catalog = catalogOf();
     const { key } = await open(catalog, REPOSITORY, UMBRELLA);
     now += 20 * 3600;
@@ -621,6 +620,7 @@ describe('GitHub’s limit for reads with no credential', () => {
     expect(gitHub.askedSince()).toEqual([]);
     expect((await listingOf(key)).sync).toEqual(sync);
     // Another’s is its own, and while it runs, the first is told it runs.
+    push(tools(['notes'], 'Updated.'));
     let goOn = () => {};
     gitHub.state.gate = new Promise((resolve) => {
       goOn = resolve;
@@ -1488,11 +1488,7 @@ describe('a list Consola keeps', () => {
     now += 26 * HOUR;
     await catalog.syncDue();
     // A commit that did not move asks nothing; a branch is asked.
-    expect(asked()).toEqual([
-      `resolve ${LIST.repository}`,
-      `read ${LIST.repository} .claude-plugin`,
-      'resolve sprocket/moving',
-    ]);
+    expect(asked()).toEqual([`resolve ${LIST.repository}`, 'resolve sprocket/moving']);
 
     const moved = pinned.push(pluginFiles('', 'pinned', 'Another.'));
     list.push(kept(moved, 'Newer.'));
@@ -1976,8 +1972,8 @@ describe('opening a plugin', () => {
       gitHub.askedSince();
       now += 26 * HOUR;
       await catalog.syncDue();
-      // The list alone.
-      expect(calls()).toMatchObject({ downloads: 1 });
+      // Commit unchanged and refused plugin already dropped: no archive download at all.
+      expect(calls()).toMatchObject({ downloads: 0 });
       expect(await statesOf(key)).toEqual({ own: 'refused' });
     });
   });
@@ -2070,5 +2066,132 @@ describe('a link to a folder', () => {
     expect(await catalog.lookUp('sprocket/agent-plugins', 'nope', '', SPROCKET)).toMatchObject({
       kind: 'invalid',
     });
+  });
+});
+
+describe('sync transport and performance optimizations', () => {
+  it('reuses the stored listing and skips rewriting public_plugin_listed when commit is unchanged', async () => {
+    const { push } = gitHub.repository(REPOSITORY, tools(['notes', 'review-kit']));
+    const catalog = catalogOf();
+    const { key } = await open(catalog);
+
+    const listedXmins = async () => {
+      const result = (await database.db.execute(
+        sql.raw('select name, xmin::text as xmin from public_plugin_listed order by name'),
+      )) as { rows: Array<{ name: string; xmin: string }> };
+      return result.rows;
+    };
+    const beforeRows = await listedXmins();
+    expect(beforeRows.map((row) => row.name)).toEqual(['notes', 'review-kit']);
+
+    gitHub.askedSince();
+    now += 600;
+    expect(await catalog.refresh({ ...key, repository: REPOSITORY }, SPROCKET)).toEqual({
+      kind: 'synced',
+      cut: false,
+    });
+    // Only metadata resolution ran — zero archive downloads.
+    expect(gitHub.askedSince()).toEqual([`resolve ${REPOSITORY}`]);
+    // public_plugin_listed rows were not deleted/reinserted.
+    expect(await listedXmins()).toEqual(beforeRows);
+
+    // When a new commit is pushed, the listing IS re-read and public_plugin_listed updates.
+    push(tools(['notes', 'review-kit', 'extra']));
+    now += 600;
+    expect(await catalog.refresh({ ...key, repository: REPOSITORY }, SPROCKET)).toEqual({
+      kind: 'synced',
+      cut: false,
+    });
+    const afterRows = await listedXmins();
+    expect(afterRows.map((row) => row.name)).toEqual(['extra', 'notes', 'review-kit']);
+    expect(afterRows[0]?.xmin).not.toBe(beforeRows[0]?.xmin);
+  });
+
+  it('downloads 15 plugins in a single readFolders call, flushes in batches, and parses from memory', async () => {
+    const pluginNames = Array.from({ length: 15 }, (_, index) => `p${index}`);
+    gitHub.repository(REPOSITORY, tools(pluginNames));
+    const filesSpy = vi.spyOn(store, 'files');
+    const keepContentSpy = vi.spyOn(store, 'keepContent');
+    const catalog = catalogOf();
+
+    const { key } = await open(catalog);
+    const readCalls = gitHub.asked.filter((each) => each.startsWith(`read ${REPOSITORY}`));
+    // One download for `.claude-plugin` manifest during lookUp, then ONE single-pass download for all 15 plugins.
+    expect(readCalls).toHaveLength(2);
+    expect(readCalls[0]).toBe(`read ${REPOSITORY} .claude-plugin`);
+    expect(readCalls[1]?.split(' ').slice(2)).toHaveLength(15);
+    // Flushed to Postgres in two batches (10 + 5) without re-downloading.
+    expect(keepContentSpy).toHaveBeenCalledTimes(2);
+    // Newly downloaded folders were parsed in memory without re-reading from Postgres.
+    expect(filesSpy).not.toHaveBeenCalled();
+    expect(Object.keys(await statesOf(key))).toHaveLength(15);
+  });
+
+  it('refunds public quota calls when resolve or isPublic returns 304 Not Modified', async () => {
+    gitHub.repository(REPOSITORY, tools(['notes']));
+    let resolveCalls = 0;
+    const cachedReader = {
+      ...gitHub.reader,
+      async resolve(repository: string, ref: string | null) {
+        resolveCalls += 1;
+        const answer = await gitHub.reader.resolve(repository, ref);
+        if (answer.kind === 'resolved' && resolveCalls > 1) {
+          return { ...answer, notModifiedCalls: 2 };
+        }
+        return answer;
+      },
+      async isPublic(repository: string) {
+        const answer = await gitHub.reader.isPublic(repository);
+        if (answer.kind === 'public') return { ...answer, notModified: true as const };
+        return answer;
+      },
+    };
+    const catalog = createCatalog({
+      reader: cachedReader,
+      store,
+      users: {
+        listingsInUse: async () => added.map((each) => ({ isInstalled: true, ...each })),
+        installedEntries: async () => wanted ?? gitHub.everyName(),
+        contentsInUse: async () => installed,
+      },
+      clock: { nowSeconds: () => now },
+      run: createLanes(3),
+      log: reported.log,
+    });
+
+    // Without 304 refunds, 20/hr asker budget would be exhausted after 10 resolves (2 calls each).
+    for (let index = 0; index < 15; index += 1) {
+      const found = await catalog.lookUp(REPOSITORY, null, '', SPROCKET);
+      expect(found.kind).toBe('found');
+      if (found.kind === 'found') await found.synced;
+    }
+    expect(resolveCalls).toBe(15);
+  });
+
+  it('scales public metadata quota when AUTHENTICATED_PUBLIC_READS is configured', async () => {
+    for (let index = 0; index < 25; index += 1) {
+      gitHub.repository(`sprocket/repo-${index}`, tools(['notes']));
+    }
+    const catalog = createCatalog({
+      reader: gitHub.reader,
+      store,
+      users: {
+        listingsInUse: async () => added.map((each) => ({ isInstalled: true, ...each })),
+        installedEntries: async () => wanted ?? gitHub.everyName(),
+        contentsInUse: async () => installed,
+      },
+      clock: { nowSeconds: () => now },
+      run: createLanes(3),
+      log: reported.log,
+      reads: AUTHENTICATED_PUBLIC_READS,
+    });
+
+    // Default unauthenticated limit is 20 calls/hr per asker (10 resolves); authenticated allows 25+ resolves easily.
+    expect(AUTHENTICATED_PUBLIC_READS.asker.calls).toBeGreaterThan(PUBLIC_READS.asker.calls);
+    for (let index = 0; index < 25; index += 1) {
+      const found = await catalog.lookUp(`sprocket/repo-${index}`, null, '', SPROCKET);
+      expect(found.kind).toBe('found');
+      if (found.kind === 'found') await found.synced;
+    }
   });
 });

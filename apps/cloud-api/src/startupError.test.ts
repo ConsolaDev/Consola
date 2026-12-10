@@ -23,6 +23,7 @@ const config: CloudConfig = {
     privateKeyPath: '/keys/github-app.pem',
   },
   githubApiUrl: null,
+  githubPublicCatalogToken: null,
   githubWebhookSecret: 'sprocket-test-webhook-secret-0123456789',
   runner: null,
   gateway: null,

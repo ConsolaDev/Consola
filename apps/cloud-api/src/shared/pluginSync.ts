@@ -259,6 +259,14 @@ export type AskedPlace =
   | { kind: 'refused'; problem: string }
   | ReadStop;
 
+/** Budget passed to a single-pass repository download so large archives flush in bounded batches. */
+export type ReadBudget = {
+  maxBytes: number;
+  maxStored: number;
+  batchSize: number;
+  deadline: number;
+};
+
 /** The folders of one home: what is stored of them, and reading and storing what is not. */
 export type FolderSource<Files> = {
   /**
@@ -267,9 +275,21 @@ export type FolderSource<Files> = {
    * left for the next sync, with what stopped it.
    */
   known(folders: readonly SyncFolder[], until: number): Promise<KnownFolders>;
-  /** Reads folders of one repository and commit, and stores them. Holds none of their files. */
-  read(folders: readonly SyncFolder[]): Promise<
-    | { kind: 'stored'; states: Map<string, FolderState> }
+  /**
+   * Reads folders of one repository and commit in a single download, flushing them to storage in
+   * batches. May return newly downloaded files in `files` so they can be parsed directly without a
+   * database round-trip.
+   */
+  read(
+    folders: readonly SyncFolder[],
+    budget?: ReadBudget,
+  ): Promise<
+    | {
+        kind: 'stored';
+        states: Map<string, FolderState>;
+        files?: ReadonlyMap<string, { digest: string; files: Files }>;
+        noRoom?: ReadonlySet<string>;
+      }
     /** None of them can be read, in words; nothing was stored. */
     | { kind: 'refused'; problem: string }
     | ReadStop
@@ -507,46 +527,63 @@ export async function syncEntries<Files, Summary>(
   for (const state of states.values()) stored += bytesOf(state);
   const unread = new Map<string, ReadStop>();
   const noRoom = new Set<string>();
+  const downloadedFiles = new Map<string, { digest: string; files: Files }>();
   for (const group of groups.values()) {
-    for (let at = 0; at < group.length; ) {
-      const [first] = group;
-      const room = Math.min(limits.foldersPerDownload, limits.plugins - spent.plugins);
-      if (
-        !first ||
-        room <= 0 ||
-        spent.bytes >= limits.bytes ||
-        nowSeconds() >= deadline ||
-        readStopped.has(first.home)
-      ) {
-        break;
-      }
-      if (stored >= limits.stored) {
-        for (const folder of group.slice(at)) noRoom.add(homeKey(folder));
-        break;
-      }
-      const batch = group.slice(at, at + room);
-      at += batch.length;
-      spent.plugins += batch.length;
-      const read = await sources[first.home].read(batch);
-      if (read.kind === 'stored') {
-        for (const [key, state] of read.states) {
-          spent.bytes += bytesOf(state);
-          stored += bytesOf(state);
-          states.set(`${first.home} ${key}`, state);
-        }
-      } else if (read.kind === 'refused') {
-        for (const folder of batch) {
-          const { problem } = read;
-          states.set(homeKey(folder), { state: 'refused', problem, isUnread: true });
-        }
-      } else if (read.kind === 'unavailable') {
-        for (const folder of batch) unread.set(homeKey(folder), read);
-        if (isOut(readTally, first.home)) readStopped.set(first.home, read);
-      } else readStopped.set(first.home, read);
+    const [first] = group;
+    const room = limits.plugins - spent.plugins;
+    if (!first || readStopped.has(first.home)) continue;
+    if (room <= 0 || spent.bytes >= limits.bytes || nowSeconds() >= deadline) break;
+    if (stored >= limits.stored) {
+      for (const folder of group) noRoom.add(homeKey(folder));
+      continue;
     }
+    const batch = group.slice(0, room);
+    const read = await sources[first.home].read(batch, {
+      maxBytes: limits.bytes - spent.bytes,
+      maxStored: limits.stored - stored,
+      batchSize: limits.foldersPerDownload,
+      deadline,
+    });
+    if (read.kind === 'stored') {
+      const batchSize = Math.max(1, limits.foldersPerDownload);
+      for (let at = 0; at < batch.length; at += batchSize) {
+        if (stored >= limits.stored) {
+          for (const folder of batch.slice(at)) noRoom.add(homeKey(folder));
+          break;
+        }
+        if (spent.bytes >= limits.bytes) break;
+        for (const folder of batch.slice(at, at + batchSize)) {
+          const key = folderKey(folder);
+          const fullKey = homeKey(folder);
+          if (read.noRoom?.has(key)) {
+            noRoom.add(fullKey);
+            continue;
+          }
+          const state = read.states.get(key);
+          if (!state) continue;
+          const bytes = bytesOf(state);
+          spent.plugins += 1;
+          spent.bytes += bytes;
+          stored += bytes;
+          states.set(fullKey, state);
+          const inMemory = read.files?.get(key);
+          if (inMemory) downloadedFiles.set(fullKey, inMemory);
+        }
+      }
+    } else if (read.kind === 'refused') {
+      spent.plugins += batch.length;
+      for (const folder of batch) {
+        const { problem } = read;
+        states.set(homeKey(folder), { state: 'refused', problem, isUnread: true });
+      }
+    } else if (read.kind === 'unavailable') {
+      spent.plugins += batch.length;
+      for (const folder of batch) unread.set(homeKey(folder), read);
+      if (isOut(readTally, first.home)) readStopped.set(first.home, read);
+    } else readStopped.set(first.home, read);
   }
 
-  // Each plugin, its files read back one at a time.
+  // Each plugin, parsing newly downloaded folders from memory and reading cached ones from storage.
   let summaries = 0;
   for (const { entry, folder } of folded) {
     const { name, row } = entry;
@@ -587,8 +624,12 @@ export async function syncEntries<Files, Summary>(
       leave(entry);
       continue;
     }
-    const source = sources[folder.home];
-    const read = sync.read(name, await source.files(folder, state.digest), folder);
+    const cached = downloadedFiles.get(homeKey(folder));
+    const files =
+      cached && cached.digest === state.digest
+        ? cached.files
+        : await sources[folder.home].files(folder, state.digest);
+    const read = sync.read(name, files, folder);
     if (read.ok) {
       summaries += JSON.stringify(read.summary).length;
       const { summary } = read;

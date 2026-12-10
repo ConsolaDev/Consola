@@ -45,6 +45,7 @@ import {
   NOT_PUBLIC,
   PUBLIC_ASKED_AGAIN_SECONDS,
   PUBLIC_HOLDS_SECONDS,
+  PUBLIC_READS,
   READS_AT_ONCE,
   READS_WAITING_MAX,
 } from '../domain/catalog.js';
@@ -57,7 +58,12 @@ import type {
   PinnedContent,
 } from '../domain/catalog.js';
 import type { CatalogPorts, PublicList, Resolved } from './ports.js';
-import { CALLS_PER_RESOLVE, createPublicQuota, readsAsAnyone } from './publicReads.js';
+import {
+  CALLS_PER_RESOLVE,
+  createPublicQuota,
+  pickReadAsAnyone,
+  readsAsAnyone,
+} from './publicReads.js';
 import type { AnyoneReader, Asker, AskerOrRound } from './publicReads.js';
 
 /*
@@ -363,10 +369,11 @@ type NotingReader = AnyoneReader & {
 /** The public plugin catalog, on the ports the deployment hands in. */
 export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> = {}) {
   const syncLimits = { ...SYNC_LIMITS, ...limits };
+  const readLimits = ports.reads ?? PUBLIC_READS;
   const { store, clock, run } = ports;
-  const quota = createPublicQuota(clock);
+  const quota = createPublicQuota(clock, readLimits);
   let cleanedAt = Number.NEGATIVE_INFINITY;
-  const readerFor = (asker: AskerOrRound) => noting(readsAsAnyone(ports, quota, asker));
+  const readerFor = (asker: AskerOrRound) => noting(readsAsAnyone(ports, quota, asker, readLimits));
   /** What was asked of GitHub since is right still, and is not asked again. */
   const askedAgainAt = () => isoOf(clock.nowSeconds() - PUBLIC_ASKED_AGAIN_SECONDS);
 
@@ -399,7 +406,8 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
         return answer;
       },
       isPublic,
-      readFolders: (repository, commit, folders) => reads.readFolders(repository, commit, folders),
+      readFolders: (repository, commit, folders, options) =>
+        reads.readFolders(repository, commit, folders, options),
       knows: (repository, id) => void ids.set(repository.toLowerCase(), id),
       async idOf(repository) {
         const name = repository.toLowerCase();
@@ -490,7 +498,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
         }
         return { states, unasked, stop: asked.stop };
       },
-      async read(folders) {
+      async read(folders, budget) {
         const [first] = folders;
         if (!first) return { kind: 'stored', states: new Map<string, FolderState>() };
         const { repository, commit } = first;
@@ -500,7 +508,12 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
         const named = await anyone.idOf(repository);
         if (named.kind === 'not-found') return { kind: 'refused', problem: PRIVATE_ELSEWHERE };
         if (named.kind !== 'public') return named;
-        const read = await anyone.readFolders(repository, commit, wanted);
+        const read = await anyone.readFolders(
+          repository,
+          commit,
+          wanted,
+          budget ? { maxBytes: budget.maxBytes } : undefined,
+        );
         switch (read.kind) {
           case 'unavailable':
           case 'spent':
@@ -516,8 +529,71 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
         }
         const readAt = isoOf(clock.nowSeconds());
         const { id: repositoryId } = named;
-        const content = { repository, repositoryId, commit, paths, read, readAt, arePathsPublic };
-        return { kind: 'stored', states: await store.keepContent(content) };
+        if (read.kind === 'too-large') {
+          const content = { repository, repositoryId, commit, paths, read, readAt, arePathsPublic };
+          return { kind: 'stored', states: await store.keepContent(content) };
+        }
+        const maxBytes = budget?.maxBytes ?? Number.POSITIVE_INFINITY;
+        const maxStored = budget?.maxStored ?? Number.POSITIVE_INFINITY;
+        const batchSize = Math.max(1, budget?.batchSize ?? syncLimits.foldersPerDownload);
+        const deadline = budget?.deadline ?? Number.POSITIVE_INFINITY;
+        const states = new Map<string, FolderState>();
+        const files = new Map<string, { digest: string; files: PluginFiles }>();
+        const noRoom = new Set<string>();
+        let keptBytes = 0;
+        let keptStored = 0;
+        let batchIndices: number[] = [];
+        const flush = async () => {
+          if (batchIndices.length === 0) return;
+          const batchPaths: string[] = [];
+          for (const index of batchIndices) {
+            const path = paths[index];
+            if (path !== undefined) batchPaths.push(path);
+          }
+          const batchRead = pickReadAsAnyone(read, batchIndices);
+          const storedStates = await store.keepContent({
+            repository,
+            repositoryId,
+            commit,
+            paths: batchPaths,
+            read: batchRead,
+            readAt,
+            arePathsPublic,
+          });
+          for (const [key, state] of storedStates) states.set(key, state);
+          batchIndices = [];
+        };
+        for (let index = 0; index < folders.length; index++) {
+          const folder = folders[index];
+          const got = read.folders[index];
+          if (!folder || !got) continue;
+          if (!got.ok && got.skipped) continue;
+          if (batchIndices.length === 0) {
+            if (keptStored >= maxStored) {
+              noRoom.add(folderKey(folder));
+              continue;
+            }
+            if (keptBytes >= maxBytes || clock.nowSeconds() >= deadline) break;
+          }
+          batchIndices.push(index);
+          if (got.ok) {
+            const folderBytes = got.files.texts.reduce(
+              (sum, text) => sum + Buffer.byteLength(text.content, 'utf8'),
+              0,
+            );
+            keptBytes += folderBytes;
+            keptStored += folderBytes;
+            files.set(folderKey(folder), { digest: got.digest, files: got.files });
+          }
+          if (batchIndices.length >= batchSize) await flush();
+        }
+        await flush();
+        return {
+          kind: 'stored',
+          states,
+          files,
+          ...(noRoom.size > 0 ? { noRoom } : {}),
+        };
       },
       files: (folder, digest) => store.files({ ...folder, digest }),
     };
@@ -556,6 +632,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     if (!before) return { kind: 'missing' };
     const anyone = readerFor(asker);
     let answer: ListAnswer;
+    let listUnchanged = false;
     // One read again since it was looked at above is read anew.
     if (given && !isStale(given, before)) answer = { kind: 'read', list: given };
     else {
@@ -564,7 +641,26 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
       else if (found.kind !== 'resolved') answer = found;
       // Another repository has the name now, or the name leads to another one.
       else if (found.resolved.id !== key.repositoryId) answer = { kind: 'not-found' };
-      else answer = await listAt(anyone, found, key.path, isoOf(clock.nowSeconds()));
+      else if (
+        before.commit !== '' &&
+        found.resolved.sha === before.commit &&
+        before.problems.length === 0 &&
+        (key.path === '' || sameRepository(found.resolved.repository, before.repository))
+      ) {
+        listUnchanged = true;
+        answer = {
+          kind: 'read',
+          list: {
+            repository: found.resolved.repository,
+            repositoryId: found.resolved.id,
+            commit: found.resolved.sha,
+            readAt: isoOf(clock.nowSeconds()),
+            marketplace: before.marketplace,
+            problems: before.problems,
+            proof: found,
+          },
+        };
+      } else answer = await listAt(anyone, found, key.path, isoOf(clock.nowSeconds()));
     }
     switch (answer.kind) {
       case 'invalid': {
@@ -588,15 +684,16 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     anyone.knows(list.repository, list.repositoryId);
     const source = publicSource(anyone, true);
     const entryOf = new Map(list.marketplace.plugins.map((entry) => [entry.name, entry]));
-    const listedBefore = new Map(
-      before.marketplace.plugins.map((entry) => [entry.name, JSON.stringify(entry)]),
-    );
+    const listedBefore = listUnchanged
+      ? null
+      : new Map(before.marketplace.plugins.map((entry) => [entry.name, JSON.stringify(entry)]));
     const rows = await store.rows(key);
     const installed = new Set(await ports.users.installedEntries(key));
     /** The entries the list says word for word as it did: their rows are right, or may be. */
     const same = new Set<string>();
     const entries = list.marketplace.plugins.map((entry) => {
-      const isSame = listedBefore.get(entry.name) === JSON.stringify(entry);
+      const isSame =
+        listedBefore === null || listedBefore.get(entry.name) === JSON.stringify(entry);
       if (isSame) same.add(entry.name);
       const row = (isSame ? rows.get(entry.name) : undefined) ?? null;
       return entryToSync(anyone, list, key.ref, entry, row);
@@ -620,6 +717,7 @@ export function createCatalog(ports: CatalogPorts, limits: Partial<SyncLimits> =
     const nextAt = cut === null || isSilent ? daily() : cut.nextAt;
     const saved = await store.saveSync(key, startedAt, {
       list,
+      listUnchanged,
       written: read.written,
       unchanged: read.unchanged,
       kept,

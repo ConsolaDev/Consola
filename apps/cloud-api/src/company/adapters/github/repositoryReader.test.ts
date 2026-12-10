@@ -16,7 +16,7 @@ type Asked = { url: string; headers: Record<string, string>; redirect: string | 
 type Answer = Response | Error | ((asked: Asked) => Response);
 
 /** A reader whose `fetch` answers by address, with what it asked and logged. */
-function readerOver(answers: Record<string, Answer>) {
+function readerOver(answers: Record<string, Answer>, options: { etagCacheMax?: number } = {}) {
   const asked: Asked[] = [];
   const logged = memoryLog();
   const reader = createRepositoryReader({
@@ -34,6 +34,7 @@ function readerOver(answers: Record<string, Answer>) {
     },
     log: logged.log,
     nowMs: () => NOW_MS,
+    ...(options.etagCacheMax === undefined ? {} : { etagCacheMax: options.etagCacheMax }),
   });
   return { reader, asked, logged };
 }
@@ -479,5 +480,257 @@ describe('readFolders', () => {
     // A stream of zeros is no deflate, so it is refused as soon as it is read, never kept.
     expect(answer).toEqual({ kind: 'unavailable' });
     expect(sent).toBeLessThan(20);
+  });
+
+  it('extracts more than ten folders plus the root from a single unauthenticated download', async () => {
+    const files: Record<string, string> = { 'README.md': 'Top' };
+    for (let index = 0; index < 25; index += 1) {
+      files[`plugins/p${index}/README.md`] = `Plugin ${index}`;
+    }
+    const { reader, asked } = readerOver({ [ARCHIVE]: archive(files) });
+    const wanted = [
+      ...Array.from({ length: 25 }, (_, index) => ({
+        path: `plugins/p${index}`,
+        keep: 'files' as const,
+      })),
+      { path: '', keep: 'files' as const },
+    ];
+    const answer = await reader.readFolders(REPOSITORY, SHA, wanted, undefined);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.url).toBe(ARCHIVE);
+    expect(asked[0]?.headers.authorization).toBeUndefined();
+    if (answer.kind !== 'read') throw new Error(answer.kind);
+    expect(answer.folders).toHaveLength(26);
+    expect(answer.folders.every((each) => each.ok)).toBe(true);
+    const twentyFifth = answer.folders[24];
+    expect(twentyFifth?.ok && twentyFifth.files.texts).toEqual([
+      { path: 'README.md', content: 'Plugin 24' },
+    ]);
+  });
+
+  it('skips folders past maxBytes while keeping earlier ones and still verifying the PAX commit', async () => {
+    const body = 'x'.repeat(200);
+    const { reader } = readerOver({
+      [ARCHIVE]: archive({
+        'a/README.md': body,
+        'b/README.md': body,
+        'c/README.md': body,
+      }),
+    });
+    const answer = await reader.readFolders(
+      REPOSITORY,
+      SHA,
+      [
+        { path: 'a', keep: 'files' },
+        { path: 'b', keep: 'files' },
+        { path: 'c', keep: 'files' },
+      ],
+      undefined,
+      { maxBytes: 200 },
+    );
+    if (answer.kind !== 'read') throw new Error(answer.kind);
+    expect(answer.folders[0]).toMatchObject({ ok: true });
+    expect(answer.folders[1]).toMatchObject({ ok: false, skipped: true });
+    expect(answer.folders[2]).toMatchObject({ ok: false, skipped: true });
+
+    // PAX commit verification still rejects a mismatched archive even when maxBytes is set.
+    const wrongCommit = readerOver({
+      [ARCHIVE]: archive({ 'a/README.md': body }, 'b'.repeat(40)),
+    });
+    expect(
+      await wrongCommit.reader.readFolders(
+        REPOSITORY,
+        SHA,
+        [{ path: 'a', keep: 'files' }],
+        undefined,
+        { maxBytes: 50 },
+      ),
+    ).toEqual({ kind: 'unavailable' });
+  });
+});
+
+describe('ETag caching and authenticated public metadata', () => {
+  const SHA2 = 'b'.repeat(40);
+
+  it('sends If-None-Match on resolve and reports notModifiedCalls for 304 responses', async () => {
+    let commitSha = SHA;
+    let commitTag = '"commit-1"';
+    const { reader, asked } = readerOver({
+      [API]: (call) =>
+        call.headers['if-none-match'] === '"repo-1"'
+          ? new Response(null, { status: 304, headers: { etag: '"repo-1"' } })
+          : new Response(
+              JSON.stringify({
+                id: 7,
+                full_name: REPOSITORY,
+                private: false,
+                default_branch: 'main',
+              }),
+              { status: 200, headers: { 'content-type': 'application/json', etag: '"repo-1"' } },
+            ),
+      [`${API}/commits/main`]: (call) =>
+        call.headers['if-none-match'] === commitTag
+          ? new Response(null, { status: 304, headers: { etag: commitTag } })
+          : new Response(commitSha, { status: 200, headers: { etag: commitTag } }),
+    });
+
+    const first = await reader.resolve(REPOSITORY, {});
+    expect(first).toEqual({
+      kind: 'resolved',
+      resolved: { id: 7, repository: REPOSITORY, private: false, defaultBranch: 'main', sha: SHA },
+    });
+    expect(asked.map((call) => call.headers['if-none-match'])).toEqual([undefined, undefined]);
+
+    // Both calls return 304 -> notModifiedCalls: 2 and cached payload is reused.
+    const second = await reader.resolve(REPOSITORY, {});
+    expect(second).toEqual({
+      kind: 'resolved',
+      resolved: { id: 7, repository: REPOSITORY, private: false, defaultBranch: 'main', sha: SHA },
+      notModifiedCalls: 2,
+    });
+    expect(asked.slice(2).map((call) => call.headers['if-none-match'])).toEqual([
+      '"repo-1"',
+      '"commit-1"',
+    ]);
+
+    // Commit advances: repo is 304, commit is 200 -> notModifiedCalls: 1 and new SHA returned.
+    commitSha = SHA2;
+    commitTag = '"commit-2"';
+    const third = await reader.resolve(REPOSITORY, {});
+    expect(third).toEqual({
+      kind: 'resolved',
+      resolved: { id: 7, repository: REPOSITORY, private: false, defaultBranch: 'main', sha: SHA2 },
+      notModifiedCalls: 1,
+    });
+  });
+
+  it('caches isPublic with ETag and supports an optional token without exposing private repos', async () => {
+    const { reader, asked } = readerOver({
+      [API]: (call) =>
+        call.headers['if-none-match'] === '"pub-1"'
+          ? new Response(null, { status: 304 })
+          : new Response(
+              JSON.stringify({
+                id: 7,
+                full_name: REPOSITORY,
+                private: false,
+                default_branch: 'main',
+              }),
+              { status: 200, headers: { 'content-type': 'application/json', etag: '"pub-1"' } },
+            ),
+      'https://api.github.com/repos/sprocket/secret': () => about({ id: 9, private: true }),
+    });
+
+    expect(await reader.isPublic(REPOSITORY, TOKEN)).toEqual({ kind: 'public', id: 7 });
+    expect(await reader.isPublic(REPOSITORY, TOKEN)).toEqual({
+      kind: 'public',
+      id: 7,
+      notModified: true,
+    });
+    expect(asked.map((call) => call.headers.authorization)).toEqual([
+      `Bearer ${TOKEN}`,
+      `Bearer ${TOKEN}`,
+    ]);
+    expect(asked[1]?.headers['if-none-match']).toBe('"pub-1"');
+
+    // Even with a token, a private repository is never reported as public.
+    expect(await reader.isPublic('sprocket/secret', TOKEN)).toEqual({ kind: 'not-found' });
+  });
+
+  it('isolates ETag cache entries by authentication presence', async () => {
+    const { reader, asked } = readerOver({
+      [API]: (call) => {
+        const tag = call.headers.authorization ? '"auth-tag"' : '"anon-tag"';
+        if (call.headers['if-none-match'] === tag) return new Response(null, { status: 304 });
+        return new Response(
+          JSON.stringify({ id: 7, full_name: REPOSITORY, private: false, default_branch: 'main' }),
+          { status: 200, headers: { 'content-type': 'application/json', etag: tag } },
+        );
+      },
+    });
+
+    await reader.isPublic(REPOSITORY);
+    await reader.isPublic(REPOSITORY, TOKEN);
+    await reader.isPublic(REPOSITORY);
+    await reader.isPublic(REPOSITORY, TOKEN);
+
+    expect(asked.map((call) => call.headers['if-none-match'])).toEqual([
+      undefined,
+      undefined,
+      '"anon-tag"',
+      '"auth-tag"',
+    ]);
+  });
+
+  it('evicts the least recently used entry when the ETag cache is full', async () => {
+    const repoUrl = (name: string) => `https://api.github.com/repos/sprocket/${name}`;
+    const handler = (name: string) => (call: Asked) => {
+      const tag = `"${name}"`;
+      if (call.headers['if-none-match'] === tag) return new Response(null, { status: 304 });
+      return new Response(
+        JSON.stringify({
+          id: 1,
+          full_name: `sprocket/${name}`,
+          private: false,
+          default_branch: 'main',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json', etag: tag } },
+      );
+    };
+    const { reader, asked } = readerOver(
+      {
+        [repoUrl('one')]: handler('one'),
+        [repoUrl('two')]: handler('two'),
+        [repoUrl('three')]: handler('three'),
+      },
+      { etagCacheMax: 2 },
+    );
+
+    await reader.isPublic('sprocket/one');
+    await reader.isPublic('sprocket/two');
+    // Touch 'one' to promote it ahead of 'two'.
+    expect(await reader.isPublic('sprocket/one')).toMatchObject({ notModified: true });
+    // Adding 'three' evicts 'two', not 'one'.
+    await reader.isPublic('sprocket/three');
+    expect(await reader.isPublic('sprocket/one')).toMatchObject({ notModified: true });
+    expect(await reader.isPublic('sprocket/two')).toEqual({ kind: 'public', id: 1 });
+    expect(asked.at(-1)?.headers['if-none-match']).toBeUndefined();
+  });
+
+  it('clears a cached ETag on 404/451 and does not report notModified after a 301 redirect', async () => {
+    let status = 200;
+    const { reader, asked } = readerOver({
+      [API]: (call) => {
+        if (status !== 200) return new Response(null, { status });
+        if (call.headers['if-none-match'] === '"live"') return new Response(null, { status: 304 });
+        return new Response(
+          JSON.stringify({ id: 7, full_name: REPOSITORY, private: false, default_branch: 'main' }),
+          { status: 200, headers: { 'content-type': 'application/json', etag: '"live"' } },
+        );
+      },
+      'https://api.github.com/repos/sprocket/old-name': moved(
+        'https://api.github.com/repositories/7',
+        301,
+      ),
+      'https://api.github.com/repositories/7': new Response(
+        JSON.stringify({ id: 7, full_name: REPOSITORY, private: false, default_branch: 'main' }),
+        { status: 200, headers: { 'content-type': 'application/json', etag: '"by-id"' } },
+      ),
+      [`${API}/commits/main`]: new Response(SHA),
+    });
+
+    expect(await reader.isPublic(REPOSITORY)).toEqual({ kind: 'public', id: 7 });
+    status = 404;
+    expect(await reader.isPublic(REPOSITORY)).toEqual({ kind: 'not-found' });
+    status = 200;
+    expect(await reader.isPublic(REPOSITORY)).toEqual({ kind: 'public', id: 7 });
+    expect(asked[2]?.headers['if-none-match']).toBeUndefined();
+
+    // Redirected resolve does not falsely claim notModifiedCalls.
+    const redirected = await reader.resolve('sprocket/old-name', {});
+    expect(redirected).toEqual({
+      kind: 'resolved',
+      resolved: { id: 7, repository: REPOSITORY, private: false, defaultBranch: 'main', sha: SHA },
+    });
   });
 });

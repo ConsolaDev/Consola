@@ -187,6 +187,12 @@ export type CloudConfig = {
    * `github.com` (sign-in, the install page, the code exchange).
    */
   githubApiUrl: string | null;
+  /**
+   * `GITHUB_PUBLIC_CATALOG_TOKEN`: an optional GitHub token used for the public plugin catalog's
+   * REST metadata calls (`api.github.com` alone; archive downloads stay unauthenticated so public
+   * visibility is still proved). Null when unset. Never logged.
+   */
+  githubPublicCatalogToken: string | null;
   /** Null when none of the runner's settings is set: no runner is admitted, nor session starts. */
   runner: RunnerConfig | null;
   /**
@@ -261,6 +267,7 @@ export function secretsOf(config: CloudConfig): string[] {
     config.github?.clientSecret ?? '',
     config.githubSignIn?.clientSecret ?? '',
     config.githubWebhookSecret ?? '',
+    config.githubPublicCatalogToken ?? '',
     config.connectionSecretsKey ?? '',
   ];
   try {
@@ -952,6 +959,14 @@ const rawEnv = z.object({
   GITHUB_SIGN_IN_CLIENT_ID: z.string().optional(),
   // No message quotes the value: it is a secret.
   GITHUB_SIGN_IN_CLIENT_SECRET: z.string().optional(),
+  // No message quotes the value: it is a token.
+  GITHUB_PUBLIC_CATALOG_TOKEN: z
+    .string()
+    .regex(
+      HEADER_SAFE,
+      'must be printable ASCII with no spaces, since it is sent in an Authorization header',
+    )
+    .optional(),
 });
 
 /** An optional variable set to nothing is unset, as `.env.example` leaves one. */
@@ -973,6 +988,7 @@ const OPTIONAL = [
   'RELAY_INTERNAL_ID_TOKEN',
   ...EMAIL_SETTINGS,
   ...GITHUB_SIGN_IN_SETTINGS,
+  'GITHUB_PUBLIC_CATALOG_TOKEN',
   'CONNECTION_SECRETS_KEY',
   'SLACK_PUBLIC_URL',
   'RELAY_ALLOW_LOOPBACK',
@@ -1247,6 +1263,7 @@ export function loadConfig(env: Record<string, string | undefined>): CloudConfig
         : null,
     github: github.app,
     githubApiUrl: githubApiUrl.url,
+    githubPublicCatalogToken: parsed.GITHUB_PUBLIC_CATALOG_TOKEN ?? null,
     githubWebhookSecret: webhookSecret.secret,
     runner:
       secret !== undefined && passPrivateKey !== undefined && sessionSecretsKey !== undefined

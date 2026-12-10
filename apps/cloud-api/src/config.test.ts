@@ -44,6 +44,7 @@ describe('loadConfig', () => {
       githubSignIn: null,
       github: null,
       githubApiUrl: null,
+      githubPublicCatalogToken: null,
       githubWebhookSecret: null,
       runner: null,
       gateway: null,
@@ -55,6 +56,20 @@ describe('loadConfig', () => {
       relayLoopback: false,
       mcpOAuthClients: [],
     });
+  });
+
+  it('reads GITHUB_PUBLIC_CATALOG_TOKEN, null when unset or empty, and rejects whitespace without echoing it', () => {
+    expect(
+      loadConfig({ ...valid, GITHUB_PUBLIC_CATALOG_TOKEN: 'ghp_publicCatalogToken123' })
+        .githubPublicCatalogToken,
+    ).toBe('ghp_publicCatalogToken123');
+    expect(
+      loadConfig({ ...valid, GITHUB_PUBLIC_CATALOG_TOKEN: '' }).githubPublicCatalogToken,
+    ).toBeNull();
+    const bad = 'ghp_secret with spaces';
+    const error = failureOf({ ...valid, GITHUB_PUBLIC_CATALOG_TOKEN: bad });
+    expect(error.message).toMatch(/GITHUB_PUBLIC_CATALOG_TOKEN/);
+    expect(error.message).not.toContain(bad);
   });
 
   it('reads RELAY_ALLOW_LOOPBACK, false when unset or empty', () => {
@@ -1292,6 +1307,7 @@ describe('secretsOf', () => {
       privateKeyPath: '/keys/github-app.pem',
     },
     githubWebhookSecret: 'sprocket-webhook-secret-0123456789',
+    githubPublicCatalogToken: 'sprocket-public-catalog-token-0123456789',
     githubApiUrl: null,
     runner: {
       secrets: ['sprocket-runner-secret-0123456789', 'sprocket-runner-previous-0123456789'],
